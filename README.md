@@ -37,6 +37,8 @@ To run setup from an agent, copy the entire `skills/setup-codex-computer-use` fo
 
 ### How Antigravity calls Codex Computer Use
 
+The integration needs a bridge to the installed OpenAI runtime and permission to control the requested app. The runtime includes a JavaScript tool server and a signed macOS helper. LCU connects Antigravity to that runtime without a separate Codex sign-in. Permission to control Calculator or another app is granted per app. [LCU runtime and app approvals](https://github.com/amontlabs/lcu/tree/v0.17.0)
+
 ![Antigravity sends a local MCP tool call through LCU to OpenAI Computer Use. The runtime interacts with the target Mac app and returns the result along the same path.](docs/antigravity-codex-computer-use.en.svg)
 
 1. **Antigravity plans the action.** `/Codex-Computer-Use` loads instructions that point the agent to the `js` tool on `lcu`. For example, the agent can send `await cua.getApp("com.apple.calculator")` as the code to run.
@@ -77,6 +79,8 @@ bash skills/setup-codex-computer-use/scripts/setup.sh both
 如果想直接让代理执行安装，在 Antigravity 把整个 `skills/setup-codex-computer-use` 目录复制到 `~/.gemini/config/skills/`，或在 Gemini Mac 的**自定义 → 技能**里导入该目录下的 `SKILL.md`。[安装 Skill](skills/setup-codex-computer-use/SKILL.md) · [调用 Skill](skills/codex-computer-use/SKILL.md)
 
 ### Antigravity 怎么调用 Codex Computer Use
+
+接入主要解决两件事。第一，让 Antigravity 调到本机的 OpenAI 运行时。第二，确认这个运行时能不能操作指定的 App。原版运行时包含 JavaScript 工具服务和已签名的 macOS 辅助程序。LCU 负责桥接，这条链路无需单独登录 Codex。要操作计算器或其他 App，仍需要目标 App 的授权。[LCU 运行时和应用授权](https://github.com/amontlabs/lcu/tree/v0.17.0)
 
 ![Antigravity 通过本地 MCP 把工具调用交给 LCU。LCU 转给 OpenAI Computer Use，运行时操作 Mac 上的目标 App，结果沿原路返回。](docs/antigravity-codex-computer-use.zh.svg)
 
