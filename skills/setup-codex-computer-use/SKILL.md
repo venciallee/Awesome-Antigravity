@@ -1,6 +1,6 @@
 ---
 name: setup-codex-computer-use
-description: Set up the original OpenAI Codex Computer Use runtime for Antigravity and Gemini Mac through LCU. Use this when the user asks to install, connect, or troubleshoot Codex Computer Use on their Apple Silicon Mac.
+description: Set up the original OpenAI Codex Computer Use runtime, MCP connection, and codex-computer-use invocation skill for Antigravity and Gemini Mac. Use this when the user asks to install, connect, or troubleshoot Codex Computer Use on their Apple Silicon Mac.
 ---
 
 # Set up Codex Computer Use
@@ -17,15 +17,19 @@ bash skills/setup-codex-computer-use/scripts/setup.sh both
 
 Replace `both` with `antigravity` or `gemini` to set up one client. Resolve the script relative to this skill when it is installed separately. The installer downloads a pinned LCU release if needed and verifies its SHA-256 before installing. An existing LCU install is reused.
 
-In Antigravity, use a **This Computer** session. Run the script in the local macOS Terminal if the agent's command environment cannot start macOS app services or open its loopback listener. For an imported Gemini skill, run the repository script in Terminal. Gemini's uploaded skill scripts cannot download dependencies.
+When acting on a setup request, run the command and complete the selected client's steps below during the same request. Use a **This Computer** session in Antigravity. Run the script in local macOS Terminal if the agent's command environment cannot start macOS app services or open its loopback listener. Gemini's uploaded skill scripts cannot download dependencies, so use the local Terminal for that part. Keep the Gemini relay in its own terminal session while completing the app steps.
 
 ## Antigravity
 
-The setup script uses LCU's documented Antigravity adapter with `--approval ask`. This registers the `lcu` MCP server and the turn lifecycle hooks in the user's Antigravity configuration. Reopen Antigravity to load them. In **Customizations → Installed → MCP Servers**, verify that `lcu` exposes `js` and `js_reset`.
+The setup script uses LCU's documented Antigravity adapter with `--approval ask` and installs the invocation skill at `~/.gemini/config/skills/codex-computer-use/SKILL.md`. It reuses identical files and preserves existing local edits. Reopen Antigravity to load the MCP server and turn lifecycle hooks. In **Customizations → Installed → MCP Servers**, verify that `lcu` exposes `js` and `js_reset`. In a new **This Computer** conversation, enter `/Codex-Computer-Use` and check for `codex-computer-use` in the picker.
 
 ## Gemini Mac
 
-Keep the setup process running in Terminal. In the Gemini desktop app, open **Customize → Connectors → Custom → Local MCP**. Use the connector name and command printed by the script. Keep the default file-access setting and follow the app's connection review. Select that connector in a **Task** when using the invocation skill.
+Use the app's UI to complete both steps if you have a desktop tool. Within Gemini, you can also use Gemini's native skill creation action with the `SKILL.md` printed by the setup command. Keep the name, description, and instructions from that file. If you have neither capability, provide the printed file path and upload steps and report that the app import is pending.
+
+1. Open **Customize → Skills** and search for `codex-computer-use`. If it is missing, use **Create → Upload skill → Files** and select the exact `Import file` path printed by setup. Confirm the imported preview is named `codex-computer-use`, click **Create**, and wait for it to appear in Skills. Reuse the existing entry if it is already present. Do this step even if the connector setup is pending.
+2. Open **Customize → Connectors → Custom → Local MCP**. Use the connector name and command printed by the script. Keep the default file-access setting and follow the app's connection review. Reuse a working connector if one is already configured for this relay.
+3. In a new **Task**, check that `@codex-computer-use` selects the skill and that the local connector is available. Use `/` on builds that show the Skills picker there.
 
 The relay listens on `127.0.0.1:18766`. Its authentication file lives under `~/.local/share/codex-computer-use-relay/` and is readable by its owner. Restart the relay with the same `gemini` setup command when needed. Stop it with Control-C when the session is over.
 
@@ -35,4 +39,4 @@ Use the [`codex-computer-use` skill](https://github.com/venciallee/Awesome-Antig
 
 If Gemini displays the connector but continues loading its actions, test the actual `js` call and confirm the Terminal relay is running. A listed connector alone verifies registration. If the relay never accepts a session, report the client connection error before attempting desktop actions.
 
-References: [LCU installation and approvals](https://github.com/amontlabs/lcu/blob/v0.17.0/docs/INSTALLATION.md), [OpenAI Computer Use](https://learn.chatgpt.com/docs/computer-use), [Gemini Skills](https://support.google.com/gemini/answer/17094296).
+[LCU installation and approvals](https://github.com/amontlabs/lcu/blob/v0.17.0/docs/INSTALLATION.md) · [OpenAI Computer Use](https://learn.chatgpt.com/docs/computer-use) · [Antigravity skill discovery](https://antigravity.google/docs/skills/) · [Gemini Skills](https://support.google.com/gemini/answer/17094296)
