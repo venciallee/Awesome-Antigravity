@@ -6,9 +6,12 @@ import {
 import { createConnection, createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 
 const host = '127.0.0.1';
+const backendShutdownMs = 8000;
+const idleCleanupGraceMs = 30000;
 const directory = join(homedir(), '.local', 'share', 'codex-computer-use-relay');
 const defaultLcu = join(homedir(), '.local', 'share', 'lcu', 'current', 'bin', 'lcu');
 const { positionals, values } = parseArgs({ allowPositionals: true, options: {
@@ -77,45 +80,109 @@ function readHeader(socket, onHeader) {
 
 function serve({ port, token }) {
   const backend = resolve(values.lcu ?? defaultLcu);
+  // Gemini's local MCP connector does not supply a task-end hook. LCU owns its idle turn cleanup.
+  const idleEndMs = Number(process.env.LCU_IDLE_END_MS || '60000');
+  if (!Number.isSafeInteger(idleEndMs) || idleEndMs < 1 || idleEndMs > 2 ** 31 - 1 - idleCleanupGraceMs) {
+    throw new Error('LCU_IDLE_END_MS must be a positive integer within the supported timer range');
+  }
+  const backendEnv = { ...process.env, LCU_IDLE_END_MS: String(idleEndMs) };
   const expectedToken = Buffer.from(token, 'ascii');
   const active = new Set();
+  let stopping = false;
   const server = createServer({ allowHalfOpen: true }, (socket) => {
     if (active.size >= 8) {
       socket.destroy();
       return;
     }
-    active.add(socket);
+    const connection = { socket, stopBackend: undefined };
+    active.add(connection);
     socket.on('error', () => socket.destroy());
-    socket.once('close', () => active.delete(socket));
+    socket.once('end', () => socket.end());
+    socket.once('close', () => {
+      if (!connection.stopBackend) active.delete(connection);
+    });
     readHeader(socket, (secret) => {
       if (secret.length !== expectedToken.length || !timingSafeEqual(secret, expectedToken)) {
         socket.destroy();
         return;
       }
-      const child = spawn(backend, ['mcp'], { stdio: ['pipe', 'pipe', 'inherit'] });
+      const child = spawn(backend, ['mcp'], { env: backendEnv, stdio: ['pipe', 'pipe', 'inherit'] });
+      let drainTimer;
+      let shutdownTimer;
+      connection.stopBackend = () => {
+        clearTimeout(drainTimer);
+        if (shutdownTimer || child.exitCode !== null || child.signalCode !== null) return;
+        child.stdin.end();
+        shutdownTimer = setTimeout(() => child.kill(), backendShutdownMs);
+        shutdownTimer.unref();
+      };
       child.on('error', (error) => {
         console.error(`LCU: ${error.message}`);
         socket.destroy();
       });
       child.stdin.on('error', () => socket.destroy());
+      child.once('close', () => {
+        clearTimeout(drainTimer);
+        clearTimeout(shutdownTimer);
+        active.delete(connection);
+        socket.end();
+      });
       child.once('spawn', () => {
         if (socket.destroyed) {
-          child.kill();
+          connection.stopBackend();
           return;
         }
         console.error('Authenticated local MCP session opened');
         socket.write('OK\n');
-        socket.pipe(child.stdin);
-        child.stdout.pipe(socket);
+        const pendingCalls = new Set();
+        let completedCall = false;
+        let messagesValid = true;
+        const observe = (stream, update) => {
+          const lines = createInterface({ input: stream, terminal: false });
+          lines.on('line', (line) => {
+            try {
+              const message = JSON.parse(line);
+              if (!message || typeof message !== 'object' || Array.isArray(message)) messagesValid = false;
+              else update(message);
+            } catch {
+              messagesValid = false;
+            }
+          });
+          return lines;
+        };
+        const requests = observe(socket, ({ id, method }) => {
+          if (method === 'tools/call') pendingCalls.add(id);
+        });
+        const responses = observe(child.stdout, ({ id, result, error }) => {
+          if ((result !== undefined || error !== undefined) && pendingCalls.delete(id)) completedCall = true;
+        });
+        socket.pipe(child.stdin, { end: false });
+        child.stdout.pipe(socket, { end: false });
+        socket.once('close', () => {
+          requests.close();
+          responses.close();
+          child.stdout.resume();
+          if (child.exitCode !== null || child.signalCode !== null) return;
+          if (stopping || !messagesValid || !completedCall || pendingCalls.size > 0) {
+            connection.stopBackend();
+            return;
+          }
+          // Keep an idle backend alive long enough for LCU's Stop and native cleanup to finish.
+          drainTimer = setTimeout(connection.stopBackend, idleEndMs + idleCleanupGraceMs);
+          drainTimer.unref();
+        });
       });
-      socket.once('close', () => child.kill());
     });
   });
   server.on('error', (error) => { console.error(error.message); process.exitCode = 1; });
   server.listen(port, host, () => console.error(`Codex Computer Use relay listening on ${host}:${port}`));
   const stop = () => {
+    stopping = true;
     server.close();
-    for (const socket of active) socket.destroy();
+    for (const connection of active) {
+      connection.stopBackend?.();
+      connection.socket.destroy();
+    }
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);

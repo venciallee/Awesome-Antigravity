@@ -31,6 +31,8 @@ bash skills/setup-codex-computer-use/scripts/setup.sh both
 - **Antigravity** setup registers the `lcu` MCP server and installs the `codex-computer-use` skill. Reopen Antigravity, start a **This Computer** conversation, type `/Codex-Computer-Use`, and select `codex-computer-use`.
 - **Gemini Mac** setup starts a local relay and prints the connector command and the path to `SKILL.md`. Under **Customize → Connectors → Custom → Local MCP**, enter the printed command. Under **Customize → Skills → Create → Upload skill**, import the printed `SKILL.md` if the skill is missing. A setup agent with desktop access can complete both steps in the app. Keep Terminal open while using the relay. In a **Task**, select `@codex-computer-use` and the local connector. Use `/` if your Gemini build opens the Skills picker with that shortcut.
 
+LCU cleans up after 60 seconds with no active tool call. If Gemini Mac disconnects after all calls complete, the relay keeps the idle backend alive long enough for that cleanup. A disconnect during a call triggers interruption instead. If a task often pauses between tool calls, set a longer `LCU_IDLE_END_MS` when starting the relay. Restart a running relay to load the update.
+
 When you authorize a desktop app, macOS may show a `lcu-owner-auth` prompt. Check that it names the app you asked to use. Approve in the system dialog with Touch ID or your Mac login password. An **always allow** approval lasts until you revoke it.
 
 To run setup from an agent, copy the entire `skills/setup-codex-computer-use` folder to `~/.gemini/config/skills/` in Antigravity, or import its `SKILL.md` under **Customize → Skills** in Gemini Mac. [Setup skill](skills/setup-codex-computer-use/SKILL.md) · [Invocation skill](skills/codex-computer-use/SKILL.md)
@@ -73,6 +75,8 @@ bash skills/setup-codex-computer-use/scripts/setup.sh both
 
 - **Antigravity** 会注册 `lcu` MCP 服务并自动安装 `codex-computer-use` Skill。重开 Antigravity，在 **This Computer** 对话里输入 `/Codex-Computer-Use`，选择 `codex-computer-use`。
 - **Gemini Mac** 会启动本地中继，并在终端打印连接命令和 `SKILL.md` 路径。在 **自定义 → 关联应用 → 自定义 → 本地 MCP** 填入连接命令。如果技能列表里还没有 `codex-computer-use`，到 **自定义 → 技能 → 创建 → 上传 Skill** 导入打印出来的文件。有桌面操作权限的代理可以在同一次安装中完成这两步。使用时保持终端窗口打开，在**任务**里选 `@codex-computer-use` 和刚配置的本地连接器。部分版本用 `/` 打开技能选择器。
+
+LCU 会在连续 60 秒没有运行中的工具调用后清理当前轮次。如果 Gemini Mac 在所有调用完成后断开，中继会让空闲的 LCU 进程留到清理完成所需的时间。如果断开时还有调用在运行，中继会触发中断。如果任务经常在两次调用之间停顿较久，可以在启动中继时把 `LCU_IDLE_END_MS` 调大。更新后要重启已运行的中继。
 
 授权某个桌面 App 时，macOS 可能弹出 `lcu-owner-auth`。确认弹窗里写的是你要操作的 App，再在系统弹窗里用 Touch ID 或 Mac 登录密码确认。如果显示 **always allow**，授权会持续到你撤销为止。
 

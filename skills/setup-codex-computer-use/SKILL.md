@@ -33,9 +33,13 @@ Use the app's UI to complete both steps if you have a desktop tool. Within Gemin
 
 The relay listens on `127.0.0.1:18766`. Its authentication file lives under `~/.local/share/codex-computer-use-relay/` and is readable by its owner. Restart the relay with the same `gemini` setup command when needed. Stop it with Control-C when the session is over.
 
+Gemini's local MCP interface has no documented task-end hook. LCU 0.17.0 or later cleans up after 60 seconds with no active tool call. If Gemini disconnects after its calls complete, the relay keeps that idle backend alive briefly so LCU can finish cleanup. If Gemini disconnects with a call still running, the relay closes LCU's input immediately to interrupt it. The next task can use the same listener. Set `LCU_IDLE_END_MS` to a longer interval when tasks often pause for more than a minute between tool calls. Restart an existing relay after updating. [LCU idle cleanup](https://github.com/amontlabs/lcu/blob/v0.17.0/docs/ADAPTERS.md#plain-mcp-clients-lcu-mcp)
+
 ## Verify from the selected client
 
 Use the [`codex-computer-use` skill](https://github.com/venciallee/Awesome-Antigravity/tree/main/skills/codex-computer-use) to call the selected connector's `js` and return a count from `cua.listApps({emit:false})`. Check the actual tool result in the new conversation. A returned count verifies the client-to-runtime path. For a requested desktop action, verify that action separately in a harmless target window such as Calculator. If the original failure was `client:list_mcp`, also rerun that call in a new Gemini task and record whether it completed and which entries reported errors.
+
+On Gemini Mac, click or type in Calculator so the Computer Use cursor appears. Keep the relay running after the task ends. Check that the cursor disappears after the idle interval, then start a second task and verify that Calculator still responds through the same relay.
 
 Before testing a target app, tell the user that macOS may show a local `lcu-owner-auth` prompt when authorizing that app. Ask them to check the app name and approve in the system dialog with Touch ID or their Mac login password. For Calculator, the prompt names `Calculator (com.apple.calculator)`. An “always allow” approval lasts until revoked. If the client cannot show LCU's in-app approval, follow the app-specific authorization instructions in the LCU documentation. Wait for the user to complete the authorization before retrying.
 
