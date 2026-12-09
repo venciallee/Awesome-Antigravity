@@ -35,7 +35,9 @@ The relay listens on `127.0.0.1:18766`. Its authentication file lives under `~/.
 
 ## Verify from the selected client
 
-Use the [`codex-computer-use` skill](https://github.com/venciallee/Awesome-Antigravity/tree/main/skills/codex-computer-use) to call `js` and return a count from `cua.listApps({emit:false})`. This verifies a real runtime call. Then test one harmless target window, such as Calculator. Complete any app authorization through LCU or macOS. If the client cannot show the prompt, follow LCU's app-specific authorization instructions.
+Use the [`codex-computer-use` skill](https://github.com/venciallee/Awesome-Antigravity/tree/main/skills/codex-computer-use) to call `js` and return a count from `cua.listApps({emit:false})`. Then test one harmless target window, such as Calculator.
+
+Before testing a target app, tell the user that macOS may show a local `lcu-owner-auth` prompt when authorizing that app. Ask them to check the app name and approve in the system dialog with Touch ID or their Mac login password. For Calculator, the prompt names `Calculator (com.apple.calculator)`. An “always allow” approval lasts until revoked. If the client cannot show LCU's in-app approval, follow the app-specific authorization instructions in the LCU documentation. Wait for the user to complete the authorization before retrying.
 
 If Gemini displays the connector but continues loading its actions, test the actual `js` call and confirm the Terminal relay is running. A listed connector alone verifies registration. If the relay never accepts a session, report the client connection error before attempting desktop actions.
 
