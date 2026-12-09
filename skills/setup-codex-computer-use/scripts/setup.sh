@@ -43,6 +43,32 @@ fi
 scripts_dir="$(cd -- "$(dirname -- "$0")" && pwd -P)"
 lcu_prefix="$HOME/.local/share/lcu"
 lcu="$lcu_prefix/current/bin/lcu"
+skill_source="$scripts_dir/../../codex-computer-use/SKILL.md"
+antigravity_skill="$HOME/.gemini/config/skills/codex-computer-use/SKILL.md"
+relay_dir="$HOME/.local/share/codex-computer-use-relay"
+gemini_skill="$relay_dir/skills/codex-computer-use/SKILL.md"
+
+# A standalone copy of the setup skill may have no sibling skill directory.
+skill_staging=''
+if [[ ! -r "$skill_source" ]]; then
+  skill_staging="$(mktemp -d)"
+  trap 'rm -rf -- "$skill_staging"' EXIT
+  skill_source="$skill_staging/SKILL.md"
+  revision=c2a9ad9c2d04d36762c055dc374db51b967e61de
+  expected_skill=0421ba346bcc8b380a5ab90079cf8f4a6c66c85edbcd60419d0936e9546636c9
+  /usr/bin/curl --proto '=https' --proto-redir '=https' -fLsS \
+    "https://raw.githubusercontent.com/venciallee/Awesome-Antigravity/$revision/skills/codex-computer-use/SKILL.md" \
+    -o "$skill_source"
+  (cd "$skill_staging" && printf '%s  SKILL.md\n' "$expected_skill" | /usr/bin/shasum -a 256 -c -)
+fi
+
+install_skill() {
+  local destination="$1"
+  /bin/mkdir -p -- "$(dirname -- "$destination")"
+  if ! /usr/bin/cmp -s "$skill_source" "$destination"; then
+    /usr/bin/install -m 644 "$skill_source" "$destination"
+  fi
+}
 
 install_lcu() (
   version=0.17.0
@@ -65,12 +91,19 @@ if [[ ! -x "$lcu" ]]; then
 fi
 if [[ "$target" != gemini ]]; then
   "$lcu" setup --agent antigravity --scope user --approval ask --yes
+  if [[ -e "$antigravity_skill" || -L "$antigravity_skill" ]] &&
+    ! /usr/bin/cmp -s "$skill_source" "$antigravity_skill"; then
+    printf 'Kept the existing Antigravity skill at %s.\n' "$antigravity_skill"
+  else
+    install_skill "$antigravity_skill"
+    printf 'Antigravity skill ready: %s\n' "$antigravity_skill"
+  fi
   printf 'Reopen Antigravity to load the lcu server.\n'
 fi
 if [[ "$target" == antigravity ]]; then exit 0; fi
 
-relay_dir="$HOME/.local/share/codex-computer-use-relay"
 /bin/mkdir -p -m 700 "$relay_dir"
+install_skill "$gemini_skill"
 relay_file="$relay_dir/relay.mjs"
 if [[ "$scripts_dir/relay.mjs" != "$relay_file" ]]; then
   /usr/bin/install -m 600 "$scripts_dir/relay.mjs" "$relay_file"
@@ -78,5 +111,11 @@ fi
 "$node_path" "$relay_file" init
 printf '\nGemini Mac → Customize → Connectors → Custom → Local MCP\n'
 printf 'Name: Codex Computer Use (LCU)\nCommand: %q %q client\n\n' "$node_path" "$relay_file"
+printf 'Gemini Mac → Customize → Skills → Create → Upload skill\n'
+printf 'Import file: %s\nSave as codex-computer-use if it is missing from Skills.\n\n' "$gemini_skill"
 printf 'Keep this Terminal window open while using the relay. Control-C stops it.\n'
+if [[ -n "$skill_staging" ]]; then
+  rm -rf -- "$skill_staging"
+  trap - EXIT
+fi
 exec "$node_path" "$relay_file" serve
