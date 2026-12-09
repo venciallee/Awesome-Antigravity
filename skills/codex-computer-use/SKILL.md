@@ -22,8 +22,8 @@ The registered skill ID is `codex-computer-use`. If entering `/Codex-Computer-Us
    nodeRepl.write({ count: (await cua.listApps({ emit: false })).length });
    ```
 
-2. Bind to the requested app with `cua.getApp` and read the returned window state. Use current accessibility elements for input and inspect a fresh state after acting. Keep read-only requests read-only. Use `js_reset` only for stale JavaScript bindings or when requested.
-3. Follow the target application's approval prompts. If LCU reports `Computer Use was not approved`, show the exact target app and ask the user to complete the supported authorization before retrying. Preserve any denied decision. If the connector or `js` is unavailable, report its actual error and point to the setup skill.
+2. Before requesting access to an app that may need approval, tell the user in their language that macOS may show a local `lcu-owner-auth` prompt for that app. If it appears, ask them to check the app name and approve with Touch ID or their Mac login password in the system dialog. If the prompt says “always allow,” the approval lasts until revoked. Authenticate only in the macOS dialog. Wait for the user's approval when required and respect a denial.
+3. Bind to the requested app with `cua.getApp` and read the returned window state. Use current accessibility elements for input and inspect a fresh state after acting. Keep read-only requests read-only. Use `js_reset` only for stale JavaScript bindings or when requested. If LCU reports `Computer Use was not approved`, show the exact target app and ask the user to complete the supported authorization before retrying. If the connector or `js` is unavailable, report its actual error and point to the setup skill.
 4. Report the observed result. A matching skill, visible connector, or MCP tool list alone verifies discovery. A returned observation or verified change establishes the task result.
 
 Example: `/Codex-Computer-Use Read the current Calculator display and report its value.`
