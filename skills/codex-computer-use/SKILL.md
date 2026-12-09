@@ -10,7 +10,7 @@ Use the original Codex Computer Use `cua` JavaScript API through the MCP server 
 ## Select the client and tool
 
 - **Antigravity:** start a **This Computer** conversation and select `codex-computer-use` from the `/` menu. Find the `js` tool belonging to the `lcu` MCP server. If the tool is loaded lazily, use Antigravity's MCP tool discovery and call the server named `lcu`.
-- **Gemini Mac:** import this `SKILL.md` under **Customize → Skills**. In a **Task**, select this skill using `/` or `@`, depending on the picker, and select the local Codex Computer Use connector printed by setup. Call its `js` tool.
+- **Gemini Mac:** import this `SKILL.md` under **Customize → Skills**. In a **Task**, select this skill using `/` or `@`, depending on the picker, and explicitly select the local Codex Computer Use connector printed by setup. Call that connector's `js` tool. If `client:list_mcp` times out and a direct call is available, call the selected connector directly. Report the actual `js` result and the discovery error, and follow the [Gemini timeout checks](https://github.com/venciallee/Awesome-Antigravity/tree/main/skills/setup-codex-computer-use#diagnose-gemini-mcp-timeouts) to diagnose discovery.
 
 The registered skill ID is `codex-computer-use`. If entering `/Codex-Computer-Use` does not surface it, type `/codex-computer-use` and select the match. Use the installed connector name to distinguish the original Codex runtime from the client's built-in desktop tools.
 

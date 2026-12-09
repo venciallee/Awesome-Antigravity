@@ -1,6 +1,6 @@
 ---
 name: setup-codex-computer-use
-description: Set up the original OpenAI Codex Computer Use runtime, MCP connection, and codex-computer-use invocation skill for Antigravity and Gemini Mac. Use this when the user asks to install, connect, or troubleshoot Codex Computer Use on their Apple Silicon Mac.
+description: Set up and verify the original OpenAI Codex Computer Use runtime and invocation skill for Antigravity and Gemini Mac. Use this for installation and for a Gemini local MCP connector that keeps loading or reports CLIENT_TIMEOUT.
 ---
 
 # Set up Codex Computer Use
@@ -29,16 +29,28 @@ Use the app's UI to complete both steps if you have a desktop tool. Within Gemin
 
 1. Open **Customize → Skills** and search for `codex-computer-use`. If it is missing, use **Create → Upload skill → Files** and select the exact `Import file` path printed by setup. Confirm the imported preview is named `codex-computer-use`, click **Create**, and wait for it to appear in Skills. Reuse the existing entry if it is already present. Do this step even if the connector setup is pending.
 2. Open **Customize → Connectors → Custom → Local MCP**. Use the connector name and command printed by the script. Keep the default file-access setting and follow the app's connection review. Reuse a working connector if one is already configured for this relay.
-3. In a new **Task**, check that `@codex-computer-use` selects the skill and that the local connector is available. Use `/` on builds that show the Skills picker there.
+3. In a new **Task**, select the skill and explicitly select the local connector by the name printed by setup. Use `/` on builds that show the Skills picker there. Run the verification below from that task.
 
 The relay listens on `127.0.0.1:18766`. Its authentication file lives under `~/.local/share/codex-computer-use-relay/` and is readable by its owner. Restart the relay with the same `gemini` setup command when needed. Stop it with Control-C when the session is over.
 
 ## Verify from the selected client
 
-Use the [`codex-computer-use` skill](https://github.com/venciallee/Awesome-Antigravity/tree/main/skills/codex-computer-use) to call `js` and return a count from `cua.listApps({emit:false})`. Then test one harmless target window, such as Calculator.
+Use the [`codex-computer-use` skill](https://github.com/venciallee/Awesome-Antigravity/tree/main/skills/codex-computer-use) to call the selected connector's `js` and return a count from `cua.listApps({emit:false})`. Check the actual tool result in the new conversation. A returned count verifies the client-to-runtime path. For a requested desktop action, verify that action separately in a harmless target window such as Calculator. If the original failure was `client:list_mcp`, also rerun that call in a new Gemini task and record whether it completed and which entries reported errors.
 
 Before testing a target app, tell the user that macOS may show a local `lcu-owner-auth` prompt when authorizing that app. Ask them to check the app name and approve in the system dialog with Touch ID or their Mac login password. For Calculator, the prompt names `Calculator (com.apple.calculator)`. An “always allow” approval lasts until revoked. If the client cannot show LCU's in-app approval, follow the app-specific authorization instructions in the LCU documentation. Wait for the user to complete the authorization before retrying.
 
-If Gemini displays the connector but continues loading its actions, test the actual `js` call and confirm the Terminal relay is running. A listed connector alone verifies registration. If the relay never accepts a session, report the client connection error before attempting desktop actions.
+## Diagnose Gemini MCP timeouts
 
-[LCU installation and approvals](https://github.com/amontlabs/lcu/blob/v0.17.0/docs/INSTALLATION.md) · [OpenAI Computer Use](https://learn.chatgpt.com/docs/computer-use) · [Antigravity skill discovery](https://antigravity.google/docs/skills/) · [Gemini Skills](https://support.google.com/gemini/answer/17094296)
+1. **Check the selected connector.** Confirm the local relay is running and compare the connector's command with the one printed by `setup.sh gemini`. The default relay port is `18766`. The Gemini command starts the thin relay client, which uses the host-side LCU process to reach the ChatGPT app's runtime. A direct LCU command registered in Gemini can fail during startup when the Gemini sandbox blocks access to that runtime. Keep the default file-access setting for the tested relay configuration.
+2. **Identify the failing server during discovery.** Gemini Task mode can discover the Antigravity entries from `~/.gemini/config/mcp_config.json` alongside connectors registered in the Gemini UI. A `CLIENT_TIMEOUT` on `client:list_mcp` can occur before the selected relay is called. Use the Gemini logs to match the error to a server ID and compare that ID with the shared config. Disconnecting or replacing a Gemini UI connector has no effect on its separate Antigravity entry.
+
+   ```sh
+   log show --last 10m --info --style compact \
+     --predicate 'process == "Gemini" AND (eventMessage CONTAINS "list_mcp" OR eventMessage CONTAINS "[StdioMCPClient]" OR eventMessage CONTAINS "Failed to list tools")'
+   ```
+
+3. **Retry after correcting the failing startup path.** Preserve unrelated MCP entries. If Gemini continues using stale startup state, close and reopen it once it is safe to interrupt running tasks. Start a new Gemini task. Verify that `client:list_mcp` completes, then call the selected relay's `js` and check the actual result. If the client permits a direct call while full discovery is failing, use it to verify the relay and report discovery as a separate outstanding failure.
+
+In one Gemini Task-mode run, `client:list_mcp` waited 25 seconds while an InstrumentsMCP entry exited during startup. The replacement Gemini connector used the same pinned InstrumentsMCP build from a user-local install directory with an absolute Node path. After reopening Gemini, discovery completed and the selected Codex relay returned an application count. The imported Antigravity entries `instruments`, `lcu`, and `xcode` still reported immediate startup errors. Report those errors by server ID, along with the discovery result and the direct tool result. Check `instruments_status` and `xctrace` separately if the user also needs iOS profiling.
+
+[LCU installation and approvals](https://github.com/amontlabs/lcu/blob/v0.17.0/docs/INSTALLATION.md) · [OpenAI Computer Use](https://learn.chatgpt.com/docs/computer-use) · [Antigravity MCP configuration](https://antigravity.google/docs/mcp/) · [Antigravity skill discovery](https://antigravity.google/docs/skills/) · [Gemini Skills](https://support.google.com/gemini/answer/17094296)
