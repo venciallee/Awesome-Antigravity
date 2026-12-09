@@ -35,6 +35,14 @@ When you authorize a desktop app, macOS may show a `lcu-owner-auth` prompt. Chec
 
 To run setup from an agent, copy the entire `skills/setup-codex-computer-use` folder to `~/.gemini/config/skills/` in Antigravity, or import its `SKILL.md` under **Customize → Skills** in Gemini Mac. [Setup skill](skills/setup-codex-computer-use/SKILL.md) · [Invocation skill](skills/codex-computer-use/SKILL.md)
 
+### How Antigravity calls Codex Computer Use
+
+![Antigravity sends a local MCP tool call through LCU to OpenAI Computer Use. The runtime interacts with the target Mac app and returns the result along the same path.](docs/antigravity-codex-computer-use.en.svg)
+
+1. **Antigravity plans the action.** `/Codex-Computer-Use` loads instructions that point the agent to the `js` tool on `lcu`. For example, the agent can send `await cua.getApp("com.apple.calculator")` as the code to run.
+2. **LCU forwards the request.** Antigravity talks to LCU over local MCP via standard input and output. LCU forwards the call to the OpenAI runtime supplied by the installed ChatGPT desktop app. LCU's Antigravity hooks also tell the runtime when the turn ends.
+3. **OpenAI Computer Use handles the desktop.** It runs the `cua` code, checks app approval, and reads the UI or performs the action. The result, such as UI state or a screenshot, comes back through LCU to Antigravity. [LCU Antigravity adapter](https://github.com/amontlabs/lcu/blob/v0.17.0/docs/ADAPTERS.md#antigravity)
+
 ## 中文
 
 这个仓库提供两套在 Mac 上使用的安装 Skill。做 iOS 开发时，可以让 Antigravity 调用 Xcode 和 Instruments 构建、测试和排查性能问题。需要读取或操作桌面 App 时，可以在 Antigravity 或 Gemini Mac 里调用 OpenAI 的 Codex Computer Use。
@@ -67,3 +75,11 @@ bash skills/setup-codex-computer-use/scripts/setup.sh both
 授权某个桌面 App 时，macOS 可能弹出 `lcu-owner-auth`。确认弹窗里写的是你要操作的 App，再在系统弹窗里用 Touch ID 或 Mac 登录密码确认。如果显示 **always allow**，授权会持续到你撤销为止。
 
 如果想直接让代理执行安装，在 Antigravity 把整个 `skills/setup-codex-computer-use` 目录复制到 `~/.gemini/config/skills/`，或在 Gemini Mac 的**自定义 → 技能**里导入该目录下的 `SKILL.md`。[安装 Skill](skills/setup-codex-computer-use/SKILL.md) · [调用 Skill](skills/codex-computer-use/SKILL.md)
+
+### Antigravity 怎么调用 Codex Computer Use
+
+![Antigravity 通过本地 MCP 把工具调用交给 LCU。LCU 转给 OpenAI Computer Use，运行时操作 Mac 上的目标 App，结果沿原路返回。](docs/antigravity-codex-computer-use.zh.svg)
+
+1. **Antigravity 决定怎么做。** `/Codex-Computer-Use` 加载 Skill，告诉代理选用 `lcu` 的 `js` 工具。比如要读取计算器，代理可以把 `await cua.getApp("com.apple.calculator")` 作为待执行的代码传过去。
+2. **LCU 负责转接。** Antigravity 通过本机的标准输入输出和 LCU 交换 MCP 消息。LCU 把调用交给本机 ChatGPT 桌面 App 提供的 OpenAI 运行时，并在一轮任务结束时通知它清理。
+3. **OpenAI Computer Use 操作桌面。** 它执行 `cua` 代码，检查目标 App 是否已授权，再读取界面或执行操作。界面状态、截图等结果通过 LCU 回到 Antigravity。[LCU 的 Antigravity 适配器](https://github.com/amontlabs/lcu/blob/v0.17.0/docs/ADAPTERS.md#antigravity)

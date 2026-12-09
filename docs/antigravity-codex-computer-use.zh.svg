@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 348" width="560" height="348" role="img" aria-labelledby="flow-title flow-description">
+<title id="flow-title">Antigravity 如何调用 Codex Computer Use</title>
+<desc id="flow-description">Antigravity → LCU → OpenAI Computer Use → macOS. 界面状态、截图或错误沿原路返回。</desc>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" markerWidth="7" markerHeight="7" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#69665D"/></marker>
+  <marker id="active-arrow" viewBox="0 0 10 10" markerWidth="7" markerHeight="7" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#D97757"/></marker>
+</defs>
+<style>
+  .copy,.edge-label,.scope { font-family: system-ui,-apple-system,"PingFang SC",sans-serif; }
+  .copy,.edge-label { font-size: 13px; }
+  .node-title { font: 600 15px ui-monospace,Menlo,"PingFang SC",monospace; }
+  .scope { font-size: 13px; font-weight: 600; fill: #4C4B45; }
+  .edge-label { fill: #4C4B45; paint-order: stroke; stroke: #FAF9F5; stroke-width: 6px; stroke-linejoin: round; }
+  .edge { fill: none; stroke: #69665D; stroke-width: 1.8; marker-end: url(#arrow); }
+</style>
+<rect width="560" height="348" rx="10" fill="#FAF9F5"/>
+<text class="scope" x="24" y="33">Mac 本地桌面调用链</text>
+<path class="edge" data-edge="2" d="M234 91H323"/>
+<path class="edge" data-edge="3" d="M431 126V196"/>
+<path class="edge" data-edge="4" d="M325 233H237"/>
+
+<g class="node">
+  <rect class="box" x="24" y="57" width="210" height="68" rx="10" fill="#EBF1F8" stroke="#759AC8" stroke-width="1.5"/>
+  <text x="39" y="86" class="node-title" fill="#141413">Antigravity</text>
+  <text x="39" y="107" class="copy" fill="#4C4B45">读取 Skill，生成操作指令</text>
+</g>
+<g class="node">
+  <rect class="box" x="326" y="57" width="210" height="68" rx="10" fill="#F0EFF8" stroke="#827DBD" stroke-width="1.5"/>
+  <text x="341" y="86" class="node-title" fill="#141413">LCU</text>
+  <text x="341" y="107" class="copy" fill="#4C4B45">适配 MCP 调用和会话</text>
+</g>
+<g class="node">
+  <rect class="box" x="326" y="199" width="210" height="68" rx="10" fill="#141413" stroke="#141413" stroke-width="1.5"/>
+  <text x="341" y="228" class="node-title" fill="#FAF9F5">OpenAI Computer Use</text>
+  <text x="341" y="249" class="copy" fill="#D6C8A4">执行 cua，读写界面</text>
+</g>
+<g class="node">
+  <rect class="box" x="24" y="199" width="210" height="68" rx="10" fill="#EAF2EF" stroke="#6E9888" stroke-width="1.5"/>
+  <text x="39" y="228" class="node-title" fill="#141413">macOS 目标 App</text>
+  <text x="39" y="249" class="copy" fill="#4C4B45">例如 Calculator 或飞书</text>
+</g>
+<text class="edge-label forward-label" x="280" y="80" text-anchor="middle">MCP · js</text>
+<text class="edge-label forward-label" x="420" y="166" text-anchor="end">转发调用</text>
+<text class="edge-label forward-label" x="280" y="222" text-anchor="middle">读界面 / 操作</text>
+<path d="M24 289H536" stroke="#D1CFC5"/>
+<text class="copy" x="24" y="319" fill="#4C4B45">界面状态、截图或错误沿原路返回。</text>
+</svg>
