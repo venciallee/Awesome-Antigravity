@@ -54,8 +54,8 @@ if [[ ! -r "$skill_source" ]]; then
   skill_staging="$(mktemp -d)"
   trap 'rm -rf -- "$skill_staging"' EXIT
   skill_source="$skill_staging/SKILL.md"
-  revision=c2a9ad9c2d04d36762c055dc374db51b967e61de
-  expected_skill=0421ba346bcc8b380a5ab90079cf8f4a6c66c85edbcd60419d0936e9546636c9
+  revision=fc68caf6fd439b4eb74c15bc9432d6c5c64223d7
+  expected_skill=487a3e765548a5a782716e655f23a578aba5452a62534ce503015f757c8ca4f3
   /usr/bin/curl --proto '=https' --proto-redir '=https' -fLsS \
     "https://raw.githubusercontent.com/venciallee/Awesome-Antigravity/$revision/skills/codex-computer-use/SKILL.md" \
     -o "$skill_source"
@@ -89,6 +89,11 @@ install_lcu() (
 if [[ ! -x "$lcu" ]]; then
   install_lcu
 fi
+
+printf '\nmacOS app approval: When authorizing a new app, lcu-owner-auth may ask to allow Computer Use to control it.\n'
+printf 'Check the app name and approve in the macOS dialog with Touch ID or your Mac login password.\n'
+printf 'An “always allow” approval lasts until it is revoked.\n\n'
+
 if [[ "$target" != gemini ]]; then
   "$lcu" setup --agent antigravity --scope user --approval ask --yes
   if [[ -e "$antigravity_skill" || -L "$antigravity_skill" ]] &&
