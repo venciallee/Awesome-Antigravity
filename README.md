@@ -122,7 +122,11 @@ The scripts need different tools for different jobs:
 
 **Other platforms.** The same skills also build for Claude Code, claude.ai, Codex, and the Gemini app. See [`tools/writing-skills/INSTALL.zh.md`](tools/writing-skills/INSTALL.zh.md), which is in Chinese.
 
-**Changing the rules.** Edit only `tools/writing-skills/src/`. Then run `python3 build.py --repo-skills ../../skills` from `tools/writing-skills/`. It rebuilds every platform and updates the five skills in `skills/`.
+**Changing the rules.** Edit only `tools/writing-skills/src/`. Then run `python3 build.py --repo-skills ../../skills` from `tools/writing-skills/`. It rebuilds every platform and updates the five skills in `skills/`. CI fails when `skills/` differs from a fresh build.
+
+### Contributing
+
+This repository is public, so it must not contain anyone's personal or work information. The rules and the checks are in [`AGENTS.md`](AGENTS.md). Before your first commit, run `git config core.hooksPath .githooks` to turn on the post-commit and pre-push checks.
 
 ## 中文
 
@@ -244,4 +248,8 @@ LCU 会在连续 60 秒没有运行中的工具调用后，清理当前这一轮
 
 **其他平台。** 同一套 Skill 还能构建出 Claude Code、claude.ai、Codex 和 Gemini App 的版本，安装方法见 [`tools/writing-skills/INSTALL.zh.md`](tools/writing-skills/INSTALL.zh.md)。
 
-**改规则。** 只改 `tools/writing-skills/src/`，然后在 `tools/writing-skills/` 里运行 `python3 build.py --repo-skills ../../skills`。它会重新生成所有平台的版本，并更新 `skills/` 里的 5 个写作 Skill。
+**改规则。** 只改 `tools/writing-skills/src/`，然后在 `tools/writing-skills/` 里运行 `python3 build.py --repo-skills ../../skills`。它会重新生成所有平台的版本，并更新 `skills/` 里的 5 个写作 Skill。`skills/` 和重新构建的结果不一致时，CI 会失败。
+
+### 参与修改
+
+这是公开仓库，不能有任何人的个人信息或工作信息。规则和检查方法见 [`AGENTS.md`](AGENTS.md)。第一次提交前运行 `git config core.hooksPath .githooks`，打开 post-commit 和 pre-push 检查。
