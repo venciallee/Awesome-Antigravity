@@ -1,0 +1,26 @@
+{
+ "style": "openai",
+ "size": [
+  1280,
+  720
+ ],
+ "fps": 30,
+ "transition": 0.3,
+ "scenes": [
+  {
+   "fig": "video/figs/video-step-1.svg",
+   "seconds": 7,
+   "caption": "(1) 上下文超过 80k token，harness 触发压缩"
+  },
+  {
+   "fig": "video/figs/video-step-2.svg",
+   "seconds": 7,
+   "caption": "(2) 模型先想清楚该留什么，再写约 1,000 token 的摘要"
+  },
+  {
+   "fig": "video/figs/video-step-3.svg",
+   "seconds": 7,
+   "caption": "(3) 用摘要替换旧历史，任务从原处继续"
+  }
+ ]
+}

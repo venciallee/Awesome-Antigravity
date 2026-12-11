@@ -4,90 +4,244 @@
 
 ## English
 
-This repository provides macOS setup skills for two workflows. Use Xcode and Instruments from Antigravity to build, test, and profile iOS apps. Use OpenAI’s Codex Computer Use from Antigravity or Gemini Mac to inspect and interact with desktop apps.
+This repository has eight skills for Antigravity on macOS. Three of them connect Antigravity to Apple's developer tools and to OpenAI's Codex Computer Use. The other five write technical articles with figures, in one of four house styles.
+
+| Skill | What it does | Section |
+|---|---|---|
+| [`setup-xcode-mcp`](skills/setup-xcode-mcp/SKILL.md) | Lets Antigravity build, test, and profile iOS apps with Xcode and Instruments | [Xcode and Instruments](#set-up-xcode-and-instruments-in-antigravity) |
+| [`setup-codex-computer-use`](skills/setup-codex-computer-use/SKILL.md) | Connects Antigravity or Gemini Mac to the Computer Use runtime in the ChatGPT desktop app | [Codex Computer Use](#set-up-codex-computer-use) |
+| [`codex-computer-use`](skills/codex-computer-use/SKILL.md) | Lets the agent read and operate a Mac app through that runtime | [Codex Computer Use](#set-up-codex-computer-use) |
+| [`write-and-draw`](skills/write-and-draw/SKILL.md) | Writes an article with figures, picks the article type and style for you, then checks its own facts | [Writing and figures](#write-articles-with-figures) |
+| `write-like-claude` · `write-like-codex` · `write-like-cursor` · `write-like-devin` | Same as `write-and-draw`, in the style you name | [Writing and figures](#write-articles-with-figures) |
+
+**To add any of these skills to Antigravity,** copy its whole folder from `skills/` to `~/.gemini/config/skills/`, then type `/` in a conversation and select it.
 
 ### Set up Xcode and Instruments in Antigravity
 
-On the Mac that runs Xcode, install Git and Node.js 20 or later with npm. Run the command below from the repository root.
+On the Mac that runs Xcode, install Git and Node.js 20 or later with npm. Then run this from the repository root:
 
 ```sh
 node skills/setup-xcode-mcp/scripts/setup.mjs
 ```
 
-The installer registers Apple’s `xcode` MCP and the `instruments` MCP in Antigravity. In Xcode, open your project and check **Settings → Intelligence → Allow External Agents to Use Xcode Tools**. Then open a **This Computer** conversation in Antigravity. Try listing the open Xcode workspaces and calling `instruments_status` to confirm that Instruments can reach `xctrace`. [Xcode and Instruments setup skill](skills/setup-xcode-mcp/SKILL.md)
+The installer registers two MCP (Model Context Protocol) servers in Antigravity: Apple's `xcode` server and the `instruments` server. MCP is the protocol Antigravity uses to call outside tools. Three steps finish the setup:
 
-To run setup from Antigravity, copy the entire `skills/setup-xcode-mcp` folder to `~/.gemini/config/skills/` and select `/setup-xcode-mcp`.
+1. In Xcode, open your project and turn on **Settings → Intelligence → Allow External Agents to Use Xcode Tools**.
+2. In Antigravity, open a **This Computer** conversation.
+3. Ask it to list the open Xcode workspaces, then call `instruments_status`. If both work, Instruments can reach `xctrace`.
+
+To have Antigravity run the setup for you, add the `setup-xcode-mcp` skill as shown above and select `/setup-xcode-mcp`.
 
 ### Set up Codex Computer Use
 
-You need an Apple Silicon Mac, the official ChatGPT desktop app with Computer Use installed, and Antigravity or Gemini Mac. Gemini also needs Node.js 20 or later for its local relay. LCU connects the two clients to the Computer Use runtime from the ChatGPT app.
+You need three things:
 
-Run this from the repository root in your local Terminal. Use `antigravity` or `gemini` in place of `both` to set up one app.
+- an Apple Silicon Mac;
+- the official ChatGPT desktop app, with Computer Use installed;
+- Antigravity or Gemini Mac. Gemini Mac also needs Node.js 20 or later, because it talks to Computer Use through a local relay.
+
+LCU is the bridge that connects these two clients to the Computer Use runtime inside the ChatGPT app. To set it up for both clients, run this from the repository root in your local Terminal:
 
 ```bash
 bash skills/setup-codex-computer-use/scripts/setup.sh both
 ```
 
-- **Antigravity** setup registers the `lcu` MCP server and installs the `codex-computer-use` skill. Reopen Antigravity, start a **This Computer** conversation, type `/Codex-Computer-Use`, and select `codex-computer-use`.
-- **Gemini Mac** setup starts a local relay and prints the connector command and the path to `SKILL.md`. Under **Customize → Connectors → Custom → Local MCP**, enter the printed command. Under **Customize → Skills → Create → Upload skill**, import the printed `SKILL.md` if the skill is missing. A setup agent with desktop access can complete both steps in the app. Keep Terminal open while using the relay. In a **Task**, select `@codex-computer-use` and the local connector. Use `/` if your Gemini build opens the Skills picker with that shortcut.
+To set up only one client, replace `both` with `antigravity` or `gemini`.
 
-LCU cleans up after 60 seconds with no active tool call. If Gemini Mac disconnects after all calls complete, the relay keeps the idle backend alive long enough for that cleanup. A disconnect during a call triggers interruption instead. If a task often pauses between tool calls, set a longer `LCU_IDLE_END_MS` when starting the relay. Restart a running relay to load the update.
+**In Antigravity,** the script registers the `lcu` MCP server and installs the `codex-computer-use` skill. Reopen Antigravity, start a **This Computer** conversation, type `/Codex-Computer-Use`, and select `codex-computer-use`.
 
-When you authorize a desktop app, macOS may show a `lcu-owner-auth` prompt. Check that it names the app you asked to use. Approve in the system dialog with Touch ID or your Mac login password. An **always allow** approval lasts until you revoke it.
+**In Gemini Mac,** the script starts the local relay and prints two things: a connector command and the path to `SKILL.md`. Then:
 
-To run setup from an agent, copy the entire `skills/setup-codex-computer-use` folder to `~/.gemini/config/skills/` in Antigravity, or import its `SKILL.md` under **Customize → Skills** in Gemini Mac. [Setup skill](skills/setup-codex-computer-use/SKILL.md) · [Invocation skill](skills/codex-computer-use/SKILL.md)
+1. Under **Customize → Connectors → Custom → Local MCP**, enter the printed command.
+2. If the skill is missing, import the printed `SKILL.md` under **Customize → Skills → Create → Upload skill**. A setup agent with desktop access can do steps 1 and 2 in the app for you.
+3. In a **Task**, select `@codex-computer-use` and the local connector. If your Gemini build opens the Skills picker with `/`, you can use that shortcut.
+
+> **Note: keep Terminal open while you use Gemini Mac.** The relay runs in that Terminal window.
+
+To have an agent run the setup, add the `setup-codex-computer-use` skill to Antigravity as shown above, or import its `SKILL.md` under **Customize → Skills** in Gemini Mac. [Setup skill](skills/setup-codex-computer-use/SKILL.md) · [Invocation skill](skills/codex-computer-use/SKILL.md)
+
+#### Approving an app
+
+When you authorize a desktop app for the agent, macOS may show an `lcu-owner-auth` prompt. Approve it with Touch ID or your Mac login password.
+
+> **Check that the prompt names the app you asked to use before you approve.** An **always allow** approval lasts until you revoke it.
+
+#### If Gemini Mac disconnects
+
+LCU cleans up the current turn after 60 seconds with no active tool call. What happens on a disconnect depends on timing:
+
+- If Gemini Mac disconnects after all calls finish, the relay keeps the idle backend alive long enough for that cleanup.
+- If it disconnects during a call, the relay interrupts the call.
+
+If a task often pauses between tool calls, set a longer `LCU_IDLE_END_MS` when you start the relay, then restart any relay that is already running.
 
 ### How Antigravity calls Codex Computer Use
 
-The integration needs a bridge to the installed OpenAI runtime and permission to control the requested app. The runtime includes a JavaScript tool server and a signed macOS helper. LCU connects Antigravity to that runtime without a separate Codex sign-in. Permission to control Calculator or another app is granted per app. [LCU runtime and app approvals](https://github.com/amontlabs/lcu/tree/v0.17.0)
+The integration has to solve two problems: reaching the OpenAI runtime that is already installed, and getting permission to control the app you asked for. The runtime includes a JavaScript tool server and a signed macOS helper. LCU connects Antigravity to that runtime, so **no separate Codex sign-in is needed**. Permission is still granted per app, for Calculator or any other app. [LCU runtime and app approvals](https://github.com/amontlabs/lcu/tree/v0.17.0)
 
-![Antigravity sends a local MCP tool call through LCU to OpenAI Computer Use. The runtime interacts with the target Mac app and returns the result along the same path.](docs/antigravity-codex-computer-use.en.svg)
+![Antigravity reaches a Mac app in 3 hops: it sends a js tool call over local MCP to LCU, LCU hands it to OpenAI Computer Use, and the runtime acts on the app. Results return the same way.](docs/antigravity-codex-computer-use.en.svg)
 
-1. **Antigravity plans the action.** `/Codex-Computer-Use` loads instructions that point the agent to the `js` tool on `lcu`. For example, the agent can send `await cua.getApp("com.apple.calculator")` as the code to run.
-2. **LCU forwards the request.** Antigravity talks to LCU over local MCP via standard input and output. LCU forwards the call to the OpenAI runtime supplied by the installed ChatGPT desktop app. LCU's Antigravity hooks also tell the runtime when the turn ends.
-3. **OpenAI Computer Use handles the desktop.** It runs the `cua` code, checks app approval, and reads the UI or performs the action. The result, such as UI state or a screenshot, comes back through LCU to Antigravity. [LCU Antigravity adapter](https://github.com/amontlabs/lcu/blob/v0.17.0/docs/ADAPTERS.md#antigravity)
+1. **Antigravity plans the action.** `/Codex-Computer-Use` loads instructions that point the agent to the `js` tool on `lcu`. For example, to read Calculator, the agent sends `await cua.getApp("com.apple.calculator")` as the code to run.
+2. **LCU forwards the request.** Antigravity and LCU exchange MCP messages over standard input and output on your Mac. LCU passes the call to the OpenAI runtime that the ChatGPT desktop app supplies. LCU's Antigravity hooks also tell the runtime when the turn ends, so it can clean up.
+3. **OpenAI Computer Use handles the desktop.** It runs the `cua` code, checks that the app is approved, then reads the UI or performs the action. The result, such as UI state or a screenshot, comes back through LCU to Antigravity. [LCU Antigravity adapter](https://github.com/amontlabs/lcu/blob/v0.17.0/docs/ADAPTERS.md#antigravity)
+
+### Write articles with figures
+
+`write-and-draw` turns a request such as "write a postmortem of last week's outage, with figures" into a Markdown article, SVG and PNG figures, and an optional short video. It goes from task to delivery in five steps:
+
+![write-and-draw goes from task to delivery in 5 steps: pick 1 of 16 article types, pick 1 of 4 styles, write the text and figures, self-check facts, flow and emphasis, then deliver](docs/writing-skills-flow.en.svg)
+
+The self-check is the step that catches mistakes before you publish. **Before delivery, the skill checks every fact against its source and hands you the check as a table.** It also checks four other things: the text, figures, and video agree with each other; sections and sentences follow from each other; jargon is explained at first use; and only one or two points per screen are emphasized.
+
+The four styles come from studying each company's own engineering blog. Each style has its own way of arguing and its own palette:
+
+| Style | How it argues | Palette |
+|---|---|---|
+| Claude | analogy, then mechanism, then numbers, then limits | warm off-white with coral |
+| OpenAI | a roadmap first, a numbered series of figures, limits in a table | white with one blue |
+| Cursor | short claims, one sentence per paragraph, few figures | one orange |
+| Devin | numbers in pairs, user scenarios, firm guardrails, a call to action | near-white with electric blue |
+
+Here is the same topic, Cursor's post on self-summarization, drawn in each style. The text inside these sample figures is in Chinese.
+
+| Claude | OpenAI |
+|---|---|
+| ![Claude style: when the context is nearly full, the agent writes the old history into a summary of about 1,000 tokens, then keeps working](docs/writing-skills/claude.svg) | ![OpenAI style, step 2 of 3: the model first decides what to keep, then writes a summary of about 1,000 tokens](docs/writing-skills/openai.svg) |
+| **Cursor** | **Devin** |
+| ![Cursor style: the trained self-summary averages about 1,000 tokens, while the prompted baseline exceeds 5,000](docs/writing-skills/cursor.svg) | ![Devin style: with the prompted baseline at 100, self-summarization cuts errors to 50](docs/writing-skills/devin.svg) |
+
+The full sample articles, their self-check table, and a short video sample are in [`tools/writing-skills/samples/`](tools/writing-skills/samples/).
+
+**To use it,** add the skills to Antigravity as shown at the top, then ask for an article in plain words. Antigravity picks `write-and-draw` from its description. The `write-like-*` skills run only when you name them, for example `/write-like-cursor explain our cache optimization`.
+
+The scripts need different tools for different jobs:
+
+- Drawing figures (`figkit.py`) needs only the Python standard library.
+- Rendering and checking PNGs (`check.py`) needs Chrome, or `pip install cairosvg pillow`.
+- Making videos (`vidkit.py`) also needs ffmpeg. Without it, the skill delivers a storyboard instead.
+
+**Other platforms.** The same skills also build for Claude Code, claude.ai, Codex, and the Gemini app. See [`tools/writing-skills/INSTALL.zh.md`](tools/writing-skills/INSTALL.zh.md), which is in Chinese.
+
+**Changing the rules.** Edit only `tools/writing-skills/src/`. Then run `python3 build.py --repo-skills ../../skills` from `tools/writing-skills/`. It rebuilds every platform and updates the five skills in `skills/`.
 
 ## 中文
 
-这个仓库提供两套在 Mac 上使用的安装 Skill。做 iOS 开发时，可以让 Antigravity 调用 Xcode 和 Instruments 构建、测试和排查性能问题。需要读取或操作桌面 App 时，可以在 Antigravity 或 Gemini Mac 里调用 OpenAI 的 Codex Computer Use。
+这个仓库有 8 个在 Mac 上给 Antigravity 用的 Skill。3 个把 Antigravity 接到苹果的开发工具和 OpenAI 的 Codex Computer Use 上；另外 5 个写带配图的技术文章，可以选四家公司之一的写作风格。
+
+| Skill | 做什么 | 章节 |
+|---|---|---|
+| [`setup-xcode-mcp`](skills/setup-xcode-mcp/SKILL.md) | 让 Antigravity 用 Xcode 和 Instruments 构建、测试 iOS App，并排查性能问题 | [Xcode 和 Instruments](#在-antigravity-接入-xcode-和-instruments) |
+| [`setup-codex-computer-use`](skills/setup-codex-computer-use/SKILL.md) | 把 Antigravity 或 Gemini Mac 接到 ChatGPT 桌面 App 自带的 Computer Use 运行时 | [Codex Computer Use](#安装-codex-computer-use) |
+| [`codex-computer-use`](skills/codex-computer-use/SKILL.md) | 让代理通过这个运行时读取和操作 Mac 上的 App | [Codex Computer Use](#安装-codex-computer-use) |
+| [`write-and-draw`](skills/write-and-draw/SKILL.md) | 写带配图的文章，自动选文章类型和风格，交付前自查事实 | [写作和画图](#写带配图的文章) |
+| `write-like-claude` · `write-like-codex` · `write-like-cursor` · `write-like-devin` | 和 `write-and-draw` 一样，但用你点名的风格 | [写作和画图](#写带配图的文章) |
+
+**在 Antigravity 里添加任何一个 Skill，** 都是把 `skills/` 下对应的整个目录复制到 `~/.gemini/config/skills/`，然后在对话里输入 `/` 选择它。
 
 ### 在 Antigravity 接入 Xcode 和 Instruments
 
-在运行 Xcode 的 Mac 上准备好 Git 和 Node.js 20 或更高版本，并确保可用 `npm`。在仓库根目录运行下面的命令。
+在运行 Xcode 的 Mac 上准备好 Git、Node.js 20 或更高版本，以及 `npm`。然后在仓库根目录运行：
 
 ```sh
 node skills/setup-xcode-mcp/scripts/setup.mjs
 ```
 
-脚本会在 Antigravity 里注册 Apple 官方的 `xcode` MCP 和 `instruments` MCP。先在 Xcode 打开项目，然后在 **Settings → Intelligence** 检查 **Allow External Agents to Use Xcode Tools** 是否已开启。回到 Antigravity 新建 **This Computer** 对话，试着列出 Xcode 当前打开的工作区，再调用 `instruments_status` 确认 Instruments 能找到 `xctrace`。[Xcode 和 Instruments 安装 Skill](skills/setup-xcode-mcp/SKILL.md)
+脚本会在 Antigravity 里注册两个 MCP（Model Context Protocol）服务：Apple 官方的 `xcode` 和 `instruments`。MCP 是 Antigravity 调用外部工具的协议。接下来还有三步：
 
-如果想从 Antigravity 发起安装，把整个 `skills/setup-xcode-mcp` 目录复制到 `~/.gemini/config/skills/`，然后选择 `/setup-xcode-mcp`。
+1. 在 Xcode 打开项目，到 **Settings → Intelligence** 打开 **Allow External Agents to Use Xcode Tools**。
+2. 回到 Antigravity，新建 **This Computer** 对话。
+3. 让它列出 Xcode 当前打开的工作区，再调用 `instruments_status`。两个都成功，说明 Instruments 能找到 `xctrace`。
+
+如果想让 Antigravity 替你执行安装，按上面的方法添加 `setup-xcode-mcp`，然后选择 `/setup-xcode-mcp`。
 
 ### 安装 Codex Computer Use
 
-准备一台 Apple 芯片的 Mac、已安装 Computer Use 的官方 ChatGPT 桌面 App，以及 Antigravity 或 Gemini Mac。如果用 Gemini Mac，还需要 Node.js 20 或更高版本来运行本地中继。LCU 负责把这两个客户端接到 ChatGPT App 自带的 Computer Use 运行时。
+需要准备三样东西：
 
-在本机终端进入仓库根目录，运行下面的命令。如果只装一个客户端，把 `both` 换成 `antigravity` 或 `gemini`。
+- 一台 Apple 芯片的 Mac；
+- 官方 ChatGPT 桌面 App，并已安装 Computer Use；
+- Antigravity 或 Gemini Mac。用 Gemini Mac 还需要 Node.js 20 或更高版本，因为它要通过本地中继连接 Computer Use。
+
+LCU 是一座桥，负责把这两个客户端接到 ChatGPT App 自带的 Computer Use 运行时。两个客户端都装的话，在本机终端进入仓库根目录，运行：
 
 ```bash
 bash skills/setup-codex-computer-use/scripts/setup.sh both
 ```
 
-- **Antigravity** 会注册 `lcu` MCP 服务并自动安装 `codex-computer-use` Skill。重开 Antigravity，在 **This Computer** 对话里输入 `/Codex-Computer-Use`，选择 `codex-computer-use`。
-- **Gemini Mac** 会启动本地中继，并在终端打印连接命令和 `SKILL.md` 路径。在 **自定义 → 关联应用 → 自定义 → 本地 MCP** 填入连接命令。如果技能列表里还没有 `codex-computer-use`，到 **自定义 → 技能 → 创建 → 上传 Skill** 导入打印出来的文件。有桌面操作权限的代理可以在同一次安装中完成这两步。使用时保持终端窗口打开，在**任务**里选 `@codex-computer-use` 和刚配置的本地连接器。部分版本用 `/` 打开技能选择器。
+只装一个客户端时，把 `both` 换成 `antigravity` 或 `gemini`。
 
-LCU 会在连续 60 秒没有运行中的工具调用后清理当前轮次。如果 Gemini Mac 在所有调用完成后断开，中继会让空闲的 LCU 进程留到清理完成所需的时间。如果断开时还有调用在运行，中继会触发中断。如果任务经常在两次调用之间停顿较久，可以在启动中继时把 `LCU_IDLE_END_MS` 调大。更新后要重启已运行的中继。
+**Antigravity：** 脚本会注册 `lcu` MCP 服务，并自动安装 `codex-computer-use` Skill。重开 Antigravity，在 **This Computer** 对话里输入 `/Codex-Computer-Use`，选择 `codex-computer-use`。
 
-授权某个桌面 App 时，macOS 可能弹出 `lcu-owner-auth`。确认弹窗里写的是你要操作的 App，再在系统弹窗里用 Touch ID 或 Mac 登录密码确认。如果显示 **always allow**，授权会持续到你撤销为止。
+**Gemini Mac：** 脚本会启动本地中继，并在终端打印两样东西：连接命令和 `SKILL.md` 的路径。接着：
 
-如果想直接让代理执行安装，在 Antigravity 把整个 `skills/setup-codex-computer-use` 目录复制到 `~/.gemini/config/skills/`，或在 Gemini Mac 的**自定义 → 技能**里导入该目录下的 `SKILL.md`。[安装 Skill](skills/setup-codex-computer-use/SKILL.md) · [调用 Skill](skills/codex-computer-use/SKILL.md)
+1. 在 **自定义 → 关联应用 → 自定义 → 本地 MCP** 填入打印出来的连接命令。
+2. 如果技能列表里还没有 `codex-computer-use`，到 **自定义 → 技能 → 创建 → 上传 Skill** 导入打印出来的 `SKILL.md`。有桌面操作权限的代理可以替你在 App 里完成第 1、2 步。
+3. 在**任务**里选择 `@codex-computer-use` 和刚配置的本地连接器。部分版本用 `/` 打开技能选择器。
+
+> **注意：用 Gemini Mac 时要保持终端窗口打开。** 本地中继就运行在这个终端里。
+
+如果想直接让代理执行安装，在 Antigravity 按上面的方法添加 `setup-codex-computer-use`，或在 Gemini Mac 的**自定义 → 技能**里导入该目录下的 `SKILL.md`。[安装 Skill](skills/setup-codex-computer-use/SKILL.md) · [调用 Skill](skills/codex-computer-use/SKILL.md)
+
+#### 授权 App
+
+给代理授权某个桌面 App 时，macOS 可能弹出 `lcu-owner-auth`。用 Touch ID 或 Mac 登录密码确认即可。
+
+> **确认前先看清弹窗里写的是不是你要操作的 App。** 如果选了 **always allow**，授权会一直有效，直到你撤销。
+
+#### Gemini Mac 断开连接时
+
+LCU 会在连续 60 秒没有运行中的工具调用后，清理当前这一轮任务。断开时会发生什么，取决于断开的时机：
+
+- 所有调用都已完成后断开：中继会让空闲的 LCU 进程多留一会儿，等清理完成。
+- 调用还在运行时断开：中继会中断这次调用。
+
+如果任务经常在两次调用之间停顿较久，可以在启动中继时把 `LCU_IDLE_END_MS` 调大，再重启已经在运行的中继。
 
 ### Antigravity 怎么调用 Codex Computer Use
 
-接入主要解决两件事。第一，让 Antigravity 调到本机的 OpenAI 运行时。第二，确认这个运行时能不能操作指定的 App。原版运行时包含 JavaScript 工具服务和已签名的 macOS 辅助程序。LCU 负责桥接，这条链路无需单独登录 Codex。要操作计算器或其他 App，仍需要目标 App 的授权。[LCU 运行时和应用授权](https://github.com/amontlabs/lcu/tree/v0.17.0)
+接入要解决两个问题：一是让 Antigravity 调到本机已安装的 OpenAI 运行时，二是确认这个运行时有权操作你指定的 App。这个运行时包含一个 JavaScript 工具服务和一个已签名的 macOS 辅助程序。LCU 负责把 Antigravity 接到它上面，所以**不需要单独登录 Codex**。但每个 App 仍要单独授权，计算器也不例外。[LCU 运行时和应用授权](https://github.com/amontlabs/lcu/tree/v0.17.0)
 
-![Antigravity 通过本地 MCP 把工具调用交给 LCU。LCU 转给 OpenAI Computer Use，运行时操作 Mac 上的目标 App，结果沿原路返回。](docs/antigravity-codex-computer-use.zh.svg)
+![Antigravity 经过 3 跳操作 Mac 上的 App：通过本地 MCP 把 js 调用交给 LCU，LCU 转给 OpenAI Computer Use，运行时再读界面或操作 App，结果沿原路返回](docs/antigravity-codex-computer-use.zh.svg)
 
-1. **Antigravity 决定怎么做。** `/Codex-Computer-Use` 加载 Skill，告诉代理选用 `lcu` 的 `js` 工具。比如要读取计算器，代理可以把 `await cua.getApp("com.apple.calculator")` 作为待执行的代码传过去。
-2. **LCU 负责转接。** Antigravity 通过本机的标准输入输出和 LCU 交换 MCP 消息。LCU 把调用交给本机 ChatGPT 桌面 App 提供的 OpenAI 运行时，并在一轮任务结束时通知它清理。
-3. **OpenAI Computer Use 操作桌面。** 它执行 `cua` 代码，检查目标 App 是否已授权，再读取界面或执行操作。界面状态、截图等结果通过 LCU 回到 Antigravity。[LCU 的 Antigravity 适配器](https://github.com/amontlabs/lcu/blob/v0.17.0/docs/ADAPTERS.md#antigravity)
+1. **Antigravity 决定怎么做。** `/Codex-Computer-Use` 会加载 Skill，告诉代理使用 `lcu` 的 `js` 工具。比如要读取计算器，代理会把 `await cua.getApp("com.apple.calculator")` 作为待执行的代码传过去。
+2. **LCU 负责转接。** Antigravity 和 LCU 在本机通过标准输入输出交换 MCP 消息。LCU 把调用交给 ChatGPT 桌面 App 提供的 OpenAI 运行时，并在一轮任务结束时通知它清理。
+3. **OpenAI Computer Use 操作桌面。** 它执行 `cua` 代码，检查目标 App 是否已授权，再读取界面或执行操作。界面状态、截图等结果经过 LCU 回到 Antigravity。[LCU 的 Antigravity 适配器](https://github.com/amontlabs/lcu/blob/v0.17.0/docs/ADAPTERS.md#antigravity)
+
+### 写带配图的文章
+
+`write-and-draw` 能把「写一篇上周故障的复盘，配几张图」这样的要求，变成一篇 Markdown 文章、几张 SVG 和 PNG 配图，需要时再加一段短视频。从任务到交付分五步：
+
+![write-and-draw 从任务到交付分 5 步：从 16 种文章类型里选 1 种，从 4 种风格里选 1 种，写正文和配图，按事实、连贯和突出自检，再交付](docs/writing-skills-flow.zh.svg)
+
+其中自检这一步负责在发布前把错误拦下来。**交付前，skill 会把每个事实对回来源，并把核对结果做成一张自检表交给你。** 此外还查四件事：文字、图和视频说的是同一回事；章节之间、句子之间前后衔接；术语在第一次出现时讲清楚；每一屏只突出一两处重点。
+
+四种风格来自对四家公司工程博客的拆解，每种风格有自己的论述顺序和配色：
+
+| 风格 | 怎么讲 | 配色 |
+|---|---|---|
+| Claude | 先类比，再讲机制，然后给数字，最后说局限 | 暖白底，珊瑚橙 |
+| OpenAI | 开头先给路线图，配一组编号图，局限写进表格 | 白底，一种蓝 |
+| Cursor | 短句下判断，一句一段，图很少 | 一种橙 |
+| Devin | 数字成对出现，有用户场景，护栏用绝对句，结尾给行动号召 | 近白底，电光蓝 |
+
+下面是同一个主题（Cursor 关于自摘要的博客）用四种风格画出来的样子：
+
+| Claude | OpenAI |
+|---|---|
+| ![Claude 风格：上下文快满时，agent 把旧历史写成约 1,000 token 的摘要，再带着摘要继续干活](docs/writing-skills/claude.svg) | ![OpenAI 风格，三步中的第 2 步：模型先想清楚该留什么，再写约 1,000 token 的摘要](docs/writing-skills/openai.svg) |
+| **Cursor** | **Devin** |
+| ![Cursor 风格：训练后的自摘要平均约 1,000 token，提示词基线超过 5,000 token](docs/writing-skills/cursor.svg) | ![Devin 风格：以提示词基线为 100，自摘要压缩带来的错误降到 50](docs/writing-skills/devin.svg) |
+
+完整的样例文章、自检表和短视频样例都在 [`tools/writing-skills/samples/`](tools/writing-skills/samples/)。
+
+**使用方法：** 按开头的方法把 Skill 加进 Antigravity，然后直接说要写什么，Antigravity 会按描述选用 `write-and-draw`。`write-like-*` 只在你点名时运行，比如 `/write-like-cursor 讲讲我们的缓存优化`。
+
+脚本做不同的事，需要的工具也不同：
+
+- 画图（`figkit.py`）只用 Python 标准库。
+- 渲染并检查 PNG（`check.py`）需要本机 Chrome，或 `pip install cairosvg pillow`。
+- 做视频（`vidkit.py`）还需要 ffmpeg。没有 ffmpeg 时，skill 会改交分镜表。
+
+**其他平台。** 同一套 Skill 还能构建出 Claude Code、claude.ai、Codex 和 Gemini App 的版本，安装方法见 [`tools/writing-skills/INSTALL.zh.md`](tools/writing-skills/INSTALL.zh.md)。
+
+**改规则。** 只改 `tools/writing-skills/src/`，然后在 `tools/writing-skills/` 里运行 `python3 build.py --repo-skills ../../skills`。它会重新生成所有平台的版本，并更新 `skills/` 里的 5 个写作 Skill。

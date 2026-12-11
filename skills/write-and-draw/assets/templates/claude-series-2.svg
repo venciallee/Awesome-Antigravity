@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="582" height="138" viewBox="0 0 582 138" data-style="claude" role="img" aria-label="一次工具调用分三步：模型提出调用、harness 执行、结果写回上下文">
+<title>一次工具调用分三步：模型提出调用、harness 执行、结果写回上下文</title>
+<defs><marker id="arr-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b0aea5"/></marker><marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d97757"/></marker><marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b0aea5"/></marker></defs>
+<rect x="0.5" y="0.5" width="581" height="137" rx="0" fill="#faf9f5" data-role="canvas"/>
+<path d="M156.0,69.0 L229.2,69.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<rect x="177.9" y="45.0" width="31.4" height="18" rx="9" fill="#faf9f5" data-role="edge-label"/>
+<text x="193.6" y="58.5" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">call</text>
+<path d="M351.2,69.0 L424.3,69.0" fill="none" stroke="#b0aea5" stroke-width="1.2" stroke-dasharray="5 5" marker-end="url(#arr-g)" data-role="edge"/>
+<rect x="365.2" y="45.0" width="47.2" height="18" rx="9" fill="#faf9f5" data-role="edge-label"/>
+<text x="388.7" y="58.5" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">result</text>
+<g data-role="node" data-id="m">
+<rect x="36.0" y="36.0" width="120.0" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="96.0" y="64.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#73726c" text-anchor="middle">模型</text>
+<text x="96.0" y="84.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#b0aea5" text-anchor="middle">提出调用</text>
+</g>
+<g data-role="node" data-id="h">
+<rect x="231.2" y="36.0" width="120.0" height="66.0" rx="8.0" fill="#f7e9e2" stroke="#d97757" stroke-width="1.5"/>
+<text x="291.2" y="64.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">Harness</text>
+<text x="291.2" y="84.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#ba5430" text-anchor="middle">执行工具</text>
+</g>
+<g data-role="node" data-id="c">
+<rect x="426.3" y="36.0" width="120.0" height="66.0" rx="8.0" fill="none" stroke="#b0aea5" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="486.3" y="64.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#b0aea5" text-anchor="middle">上下文</text>
+<text x="486.3" y="84.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#b0aea5" text-anchor="middle">写回结果</text>
+</g>
+</svg>

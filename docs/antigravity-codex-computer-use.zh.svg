@@ -1,47 +1,39 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 348" width="560" height="348" role="img" aria-labelledby="flow-title flow-description">
-<title id="flow-title">Antigravity 如何调用 Codex Computer Use</title>
-<desc id="flow-description">Antigravity → LCU → OpenAI Computer Use → macOS. 界面状态、截图或错误沿原路返回。</desc>
-<defs>
-  <marker id="arrow" viewBox="0 0 10 10" markerWidth="7" markerHeight="7" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#69665D"/></marker>
-  <marker id="active-arrow" viewBox="0 0 10 10" markerWidth="7" markerHeight="7" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#D97757"/></marker>
-</defs>
-<style>
-  .copy,.edge-label,.scope { font-family: system-ui,-apple-system,"PingFang SC",sans-serif; }
-  .copy,.edge-label { font-size: 13px; }
-  .node-title { font: 600 15px ui-monospace,Menlo,"PingFang SC",monospace; }
-  .scope { font-size: 13px; font-weight: 600; fill: #4C4B45; }
-  .edge-label { fill: #4C4B45; paint-order: stroke; stroke: #FAF9F5; stroke-width: 6px; stroke-linejoin: round; }
-  .edge { fill: none; stroke: #69665D; stroke-width: 1.8; marker-end: url(#arrow); }
-</style>
-<rect width="560" height="348" rx="10" fill="#FAF9F5"/>
-<text class="scope" x="24" y="33">Mac 本地桌面调用链</text>
-<path class="edge" data-edge="2" d="M234 91H323"/>
-<path class="edge" data-edge="3" d="M431 126V196"/>
-<path class="edge" data-edge="4" d="M325 233H237"/>
-
-<g class="node">
-  <rect class="box" x="24" y="57" width="210" height="68" rx="10" fill="#EBF1F8" stroke="#759AC8" stroke-width="1.5"/>
-  <text x="39" y="86" class="node-title" fill="#141413">Antigravity</text>
-  <text x="39" y="107" class="copy" fill="#4C4B45">读取 Skill，生成操作指令</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1112" height="204" viewBox="0 0 1112 204" data-style="claude" role="img" aria-label="Antigravity 经过 3 跳操作 Mac 上的 App：通过本地 MCP 把 js 调用交给 LCU，LCU 转给 OpenAI Computer Use，运行时再读界面或操作 App，结果沿原路返回">
+<title>Antigravity 经过 3 跳操作 Mac 上的 App：通过本地 MCP 把 js 调用交给 LCU，LCU 转给 OpenAI Computer Use，运行时再读界面或操作 App，结果沿原路返回</title>
+<defs><marker id="arr-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b0aea5"/></marker><marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d97757"/></marker><marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b0aea5"/></marker></defs>
+<rect x="0.5" y="0.5" width="1111" height="203" rx="0" fill="#faf9f5" data-role="canvas"/>
+<rect x="36.0" y="40.0" width="1040.0" height="128.0" rx="12" fill="none" stroke="#d3d2ca" stroke-width="1" stroke-dasharray="0" data-role="container"/>
+<text x="50.0" y="59.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="600" fill="#73726c" text-anchor="start" letter-spacing="0.06em">全部在本机运行</text>
+<path d="M200.8,117.0 L334.8,117.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<rect x="227.0" y="93.0" width="83.8" height="18" rx="9" fill="#faf9f5" data-role="edge-label"/>
+<text x="268.8" y="106.5" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">(1) MCP · js</text>
+<path d="M456.8,117.0 L590.8,117.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<rect x="483.4" y="93.0" width="82.9" height="18" rx="9" fill="#faf9f5" data-role="edge-label"/>
+<text x="524.8" y="106.5" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">(2) 转发调用</text>
+<path d="M788.6,117.0 L922.6,117.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<rect x="802.6" y="93.0" width="108.0" height="18" rx="9" fill="#faf9f5" data-role="edge-label"/>
+<text x="856.6" y="106.5" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">(3) 读界面 / 操作</text>
+<path d="M991.3,150.0 L991.3,180.0 L127.4,180.0 L127.4,152.0" fill="none" stroke="#b0aea5" stroke-width="1.2" stroke-dasharray="5 5" marker-end="url(#arr-n)" data-role="edge"/>
+<rect x="463.4" y="170.0" width="192.0" height="18" rx="9" fill="#faf9f5" data-role="edge-label"/>
+<text x="559.4" y="183.5" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">界面状态、截图或错误沿原路返回</text>
+<g data-role="node" data-id="a">
+<rect x="54.0" y="84.0" width="146.8" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="127.4" y="112.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">Antigravity</text>
+<text x="127.4" y="132.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">按 Skill 决定怎么做</text>
 </g>
-<g class="node">
-  <rect class="box" x="326" y="57" width="210" height="68" rx="10" fill="#F0EFF8" stroke="#827DBD" stroke-width="1.5"/>
-  <text x="341" y="86" class="node-title" fill="#141413">LCU</text>
-  <text x="341" y="107" class="copy" fill="#4C4B45">适配 MCP 调用和会话</text>
+<g data-role="node" data-id="l">
+<rect x="336.8" y="84.0" width="120.0" height="66.0" rx="8.0" fill="#f7e9e2" stroke="#d97757" stroke-width="1.5"/>
+<text x="396.8" y="112.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">LCU</text>
+<text x="396.8" y="132.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#ba5430" text-anchor="middle">本仓库装的桥</text>
 </g>
-<g class="node">
-  <rect class="box" x="326" y="199" width="210" height="68" rx="10" fill="#141413" stroke="#141413" stroke-width="1.5"/>
-  <text x="341" y="228" class="node-title" fill="#FAF9F5">OpenAI Computer Use</text>
-  <text x="341" y="249" class="copy" fill="#D6C8A4">执行 cua，读写界面</text>
+<g data-role="node" data-id="o">
+<rect x="592.8" y="84.0" width="195.8" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="690.7" y="112.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">OpenAI Computer Use</text>
+<text x="690.7" y="132.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">执行 cua 代码</text>
 </g>
-<g class="node">
-  <rect class="box" x="24" y="199" width="210" height="68" rx="10" fill="#EAF2EF" stroke="#6E9888" stroke-width="1.5"/>
-  <text x="39" y="228" class="node-title" fill="#141413">macOS 目标 App</text>
-  <text x="39" y="249" class="copy" fill="#4C4B45">例如 Calculator 或飞书</text>
+<g data-role="node" data-id="t">
+<rect x="924.6" y="84.0" width="133.4" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="991.3" y="112.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">目标 Mac App</text>
+<text x="991.3" y="132.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">例如计算器</text>
 </g>
-<text class="edge-label forward-label" x="280" y="80" text-anchor="middle">MCP · js</text>
-<text class="edge-label forward-label" x="420" y="166" text-anchor="end">转发调用</text>
-<text class="edge-label forward-label" x="280" y="222" text-anchor="middle">读界面 / 操作</text>
-<path d="M24 289H536" stroke="#D1CFC5"/>
-<text class="copy" x="24" y="319" fill="#4C4B45">界面状态、截图或错误沿原路返回。</text>
 </svg>

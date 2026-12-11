@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="790" height="360" viewBox="0 0 790 360" data-style="openai" role="img" aria-label="压缩前上下文约 100k token，压缩后约 20k，主要省在旧历史">
+<title>压缩前上下文约 100k token，压缩后约 20k，主要省在旧历史</title>
+<defs></defs>
+<rect x="0.5" y="0.5" width="789" height="359" rx="0" fill="#ffffff" data-role="canvas"/>
+<text x="36.0" y="58.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="20" font-weight="700" fill="#0d0d0d" text-anchor="start" data-role="title">压缩后只剩五分之一</text>
+<text x="36.0" y="82.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="400" fill="#6e6e6e" text-anchor="start" data-role="subtitle">一次请求的上下文构成（token）</text>
+<text x="72.0" y="163.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#0d0d0d" text-anchor="end">之前</text>
+<rect x="85.0" y="138" width="26.0" height="40" rx="3" fill="#ebebeb" data-role="segment"/>
+<text x="98.0" y="195.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="500" fill="#6e6e6e" text-anchor="middle">系统</text>
+<rect x="113.0" y="138" width="446.0" height="40" rx="3" fill="#c1c3b9" data-role="segment"/>
+<text x="336.0" y="162.5" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="600" fill="#0d0d0d" text-anchor="middle">旧历史</text>
+<rect x="561.0" y="138" width="82.0" height="40" rx="3" fill="#ebebeb" data-role="segment"/>
+<text x="602.0" y="162.5" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="600" fill="#6e6e6e" text-anchor="middle">最近</text>
+<text x="654.0" y="163.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="700" fill="#6e6e6e" text-anchor="start">100k</text>
+<text x="72.0" y="261.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#0d0d0d" text-anchor="end">之后</text>
+<rect x="85.0" y="236" width="26.0" height="40" rx="3" fill="#ebebeb" data-role="segment"/>
+<text x="98.0" y="293.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="500" fill="#6e6e6e" text-anchor="middle">系统</text>
+<rect x="113.0" y="236" width="3.6" height="40" rx="3" fill="#2a78d6" data-role="segment"/>
+<line x1="114.8" y1="233" x2="114.8" y2="227" stroke="#1f4e94" stroke-width="1"/>
+<text x="114.8" y="223.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="600" fill="#1f4e94" text-anchor="middle">摘要</text>
+<rect x="118.6" y="236" width="82.0" height="40" rx="3" fill="#ebebeb" data-role="segment"/>
+<text x="159.6" y="260.5" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="600" fill="#6e6e6e" text-anchor="middle">最近</text>
+<text x="211.6" y="261.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="700" fill="#1f4e94" text-anchor="start">21k</text>
+<text x="36.0" y="336.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#6e6e6e" text-anchor="start" data-role="note">模板：示意数字。</text>
+</svg>

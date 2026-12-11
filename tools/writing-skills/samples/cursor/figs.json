@@ -1,0 +1,20 @@
+{
+ "name": "fig1-summary-length",
+ "kind": "bars",
+ "style": "cursor",
+ "unit": " token",
+ "alt": "自摘要平均约 1,000 token，提示词基线压缩后仍超过 5,000 token，约是前者的五倍",
+ "items": [
+  {
+   "label": "提示词基线",
+   "value": 5000,
+   "display": "超过 5,000 token"
+  },
+  {
+   "label": "自摘要",
+   "value": 1000,
+   "display": "约 1,000 token",
+   "highlight": true
+  }
+ ]
+}

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="598" height="190" viewBox="0 0 598 190" data-style="openai" role="img" aria-label="一次工具调用分三步：模型提出调用、harness 执行、结果写回上下文">
+<title>一次工具调用分三步：模型提出调用、harness 执行、结果写回上下文</title>
+<defs><marker id="arr-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8f8f8f"/></marker><marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2a78d6"/></marker><marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c1c3b9"/></marker></defs>
+<rect x="0.5" y="0.5" width="597" height="189" rx="0" fill="#ffffff" data-role="canvas"/>
+<text x="36.0" y="58.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="20" font-weight="700" fill="#0d0d0d" text-anchor="start" data-role="title">(2) Harness 执行工具</text>
+<path d="M156.0,121.0 L237.2,121.0" fill="none" stroke="#8f8f8f" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<rect x="177.2" y="97.0" width="40.8" height="18" rx="9" fill="#ffffff" data-role="edge-label"/>
+<text x="197.6" y="110.5" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="12" font-weight="500" fill="#6e6e6e" text-anchor="middle" letter-spacing="0.04em">CALL</text>
+<path d="M359.2,121.0 L440.4,121.0" fill="none" stroke="#c1c3b9" stroke-width="1.2" stroke-dasharray="5 5" marker-end="url(#arr-g)" data-role="edge"/>
+<rect x="373.2" y="97.0" width="55.2" height="18" rx="9" fill="#ffffff" data-role="edge-label"/>
+<text x="400.8" y="110.5" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="12" font-weight="500" fill="#6e6e6e" text-anchor="middle" letter-spacing="0.04em">RESULT</text>
+<g data-role="node" data-id="m">
+<rect x="36.0" y="88.0" width="120.0" height="66.0" rx="33.0" fill="#ffffff" stroke="#0d0d0d" stroke-width="1"/>
+<text x="96.0" y="116.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="600" fill="#6e6e6e" text-anchor="middle">模型</text>
+<text x="96.0" y="136.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#c1c3b9" text-anchor="middle">提出调用</text>
+</g>
+<g data-role="node" data-id="h">
+<rect x="239.2" y="88.0" width="120.0" height="66.0" rx="33.0" fill="#b7d4fe" stroke="#2a78d6" stroke-width="1.5"/>
+<text x="299.2" y="116.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="600" fill="#0d0d0d" text-anchor="middle">HARNESS</text>
+<text x="299.2" y="136.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#1f4e94" text-anchor="middle">执行工具</text>
+</g>
+<g data-role="node" data-id="c">
+<rect x="442.4" y="88.0" width="120.0" height="66.0" rx="33.0" fill="none" stroke="#c1c3b9" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="502.4" y="116.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="600" fill="#c1c3b9" text-anchor="middle">上下文</text>
+<text x="502.4" y="136.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#c1c3b9" text-anchor="middle">写回结果</text>
+</g>
+</svg>
