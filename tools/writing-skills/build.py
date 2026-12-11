@@ -64,7 +64,7 @@ STYLES = {
 }
 
 SHARED_REFS = ["common-writing.md", "common-figures.md", "article-types.md", "figure-spec.md", "render-check.md",
-               "facts-and-flow.md", "video.md"]
+               "facts-and-flow.md", "video.md", "revise.md"]
 SCRIPTS = ["figkit.py", "check.py", "vidkit.py"]
 
 # 通用模板：同一份内容，四种风格各出一套，供不能跑脚本时手改。
