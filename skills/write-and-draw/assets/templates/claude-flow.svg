@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="230" viewBox="0 0 620 230" data-style="claude" role="img" aria-label="请求依次经过解析、检索、生成三步，检索占总延迟的 70%">
+<title>请求依次经过解析、检索、生成三步，检索占总延迟的 70%</title>
+<defs><marker id="arr-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b0aea5"/></marker><marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d97757"/></marker><marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b0aea5"/></marker></defs>
+<rect x="0.5" y="0.5" width="619" height="229" rx="0" fill="#faf9f5" data-role="canvas"/>
+<rect x="36.0" y="40.0" width="548.2" height="128.0" rx="12" fill="none" stroke="#d3d2ca" stroke-width="1" stroke-dasharray="0" data-role="container"/>
+<text x="50.0" y="59.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="600" fill="#73726c" text-anchor="start" letter-spacing="0.06em">服务端</text>
+<path d="M174.0,117.0 L248.1,117.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<rect x="190.2" y="93.0" width="43.8" height="18" rx="9" fill="#faf9f5" data-role="edge-label"/>
+<text x="212.1" y="106.5" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">query</text>
+<path d="M370.1,117.0 L444.2,117.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<rect x="384.1" y="93.0" width="48.1" height="18" rx="9" fill="#faf9f5" data-role="edge-label"/>
+<text x="408.2" y="106.5" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">top 20</text>
+<g data-role="node" data-id="a">
+<rect x="54.0" y="84.0" width="120.0" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="114.0" y="112.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">解析</text>
+<text x="114.0" y="132.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">20 ms</text>
+</g>
+<g data-role="node" data-id="b">
+<rect x="250.1" y="84.0" width="120.0" height="66.0" rx="8.0" fill="#f7e9e2" stroke="#d97757" stroke-width="1.5"/>
+<text x="310.1" y="112.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">检索</text>
+<text x="310.1" y="132.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#ba5430" text-anchor="middle">350 ms</text>
+</g>
+<g data-role="node" data-id="c">
+<rect x="446.2" y="84.0" width="120.0" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="506.2" y="112.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">生成</text>
+<text x="506.2" y="132.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">130 ms</text>
+</g>
+<text x="36.0" y="206.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="start" data-role="note">模板：把节点、数字换成你的内容。</text>
+</svg>

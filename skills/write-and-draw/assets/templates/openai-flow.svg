@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="634" height="306" viewBox="0 0 634 306" data-style="openai" role="img" aria-label="请求依次经过解析、检索、生成三步，检索占总延迟的 70%">
+<title>请求依次经过解析、检索、生成三步，检索占总延迟的 70%</title>
+<defs><marker id="arr-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8f8f8f"/></marker><marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2a78d6"/></marker><marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c1c3b9"/></marker></defs>
+<rect x="0.5" y="0.5" width="633" height="305" rx="0" fill="#ffffff" data-role="canvas"/>
+<text x="36.0" y="58.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="20" font-weight="700" fill="#0d0d0d" text-anchor="start" data-role="title">请求经过三步，慢在第二步</text>
+<text x="36.0" y="82.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="400" fill="#6e6e6e" text-anchor="start" data-role="subtitle">每一步的 p50 延迟</text>
+<rect x="36.0" y="116.0" width="562.4" height="128.0" rx="18" fill="#e8f3fe" data-role="container"/>
+<text x="50.0" y="135.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="12" font-weight="600" fill="#6e6e6e" text-anchor="start" letter-spacing="0.06em">服务端</text>
+<path d="M174.0,193.0 L255.2,193.0" fill="none" stroke="#8f8f8f" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<rect x="191.6" y="169.0" width="48.0" height="18" rx="9" fill="#ffffff" data-role="edge-label"/>
+<text x="215.6" y="182.5" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="12" font-weight="500" fill="#6e6e6e" text-anchor="middle" letter-spacing="0.04em">QUERY</text>
+<path d="M377.2,193.0 L458.4,193.0" fill="none" stroke="#8f8f8f" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<rect x="391.2" y="169.0" width="55.2" height="18" rx="9" fill="#ffffff" data-role="edge-label"/>
+<text x="418.8" y="182.5" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="12" font-weight="500" fill="#6e6e6e" text-anchor="middle" letter-spacing="0.04em">TOP 20</text>
+<g data-role="node" data-id="a">
+<rect x="54.0" y="160.0" width="120.0" height="66.0" rx="33.0" fill="#ffffff" stroke="#0d0d0d" stroke-width="1"/>
+<text x="114.0" y="188.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="600" fill="#0d0d0d" text-anchor="middle">解析</text>
+<text x="114.0" y="208.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#6e6e6e" text-anchor="middle">20 ms</text>
+</g>
+<g data-role="node" data-id="b">
+<rect x="257.2" y="160.0" width="120.0" height="66.0" rx="33.0" fill="#b7d4fe" stroke="#2a78d6" stroke-width="1.5"/>
+<text x="317.2" y="188.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="600" fill="#0d0d0d" text-anchor="middle">检索</text>
+<text x="317.2" y="208.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#1f4e94" text-anchor="middle">350 ms</text>
+</g>
+<g data-role="node" data-id="c">
+<rect x="460.4" y="160.0" width="120.0" height="66.0" rx="33.0" fill="#ffffff" stroke="#0d0d0d" stroke-width="1"/>
+<text x="520.4" y="188.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="600" fill="#0d0d0d" text-anchor="middle">生成</text>
+<text x="520.4" y="208.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#6e6e6e" text-anchor="middle">130 ms</text>
+</g>
+<text x="36.0" y="282.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#6e6e6e" text-anchor="start" data-role="note">模板：把节点、数字换成你的内容。</text>
+</svg>

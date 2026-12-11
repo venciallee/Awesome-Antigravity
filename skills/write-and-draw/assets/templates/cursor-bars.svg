@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="643" height="204" viewBox="0 0 643 204" data-style="cursor" role="img" aria-label="新方案的平均构建耗时 6 分钟，旧方案 12 分钟">
+<title>新方案的平均构建耗时 6 分钟，旧方案 12 分钟</title>
+<defs></defs>
+<rect x="0.5" y="0.5" width="642" height="203" rx="0" fill="#ffffff" data-role="canvas"/>
+<text x="85.0" y="54.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="400" fill="#7a7a76" text-anchor="end">旧方案</text>
+<rect x="97.0" y="36" width="420.0" height="26" rx="3" fill="#d9d9d4" data-role="bar"/>
+<text x="525.0" y="54.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="500" fill="#7a7a76" text-anchor="start">12 分钟</text>
+<text x="85.0" y="94.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="400" fill="#7a7a76" text-anchor="end">加缓存</text>
+<rect x="97.0" y="76" width="315.0" height="26" rx="3" fill="#d9d9d4" data-role="bar"/>
+<text x="420.0" y="94.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="500" fill="#7a7a76" text-anchor="start">9</text>
+<text x="85.0" y="134.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141414" text-anchor="end">新方案</text>
+<rect x="97.0" y="116" width="210.0" height="26" rx="3" fill="#f54e00" data-role="accent-bar"/>
+<text x="315.0" y="134.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="700" fill="#c23e00" text-anchor="start">6</text>
+<text x="36.0" y="180.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#7a7a76" text-anchor="start" data-role="note">模板：数据来源和口径写在这里。</text>
+</svg>

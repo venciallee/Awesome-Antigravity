@@ -1,0 +1,107 @@
+[
+ {
+  "name": "video-step",
+  "kind": "series",
+  "style": "openai",
+  "nodes": [
+   {
+    "id": "ctx",
+    "label": "上下文",
+    "sub": "当前对话历史"
+   },
+   {
+    "id": "trig",
+    "label": "触发",
+    "sub": "超过 80k token"
+   },
+   {
+    "id": "sum",
+    "label": "摘要",
+    "sub": "约 1,000 token"
+   },
+   {
+    "id": "next",
+    "label": "续跑",
+    "sub": "摘要 + 计划 + 剩余任务"
+   }
+  ],
+  "edges": [
+   {
+    "from": "ctx",
+    "to": "trig",
+    "label": "检查长度"
+   },
+   {
+    "from": "trig",
+    "to": "sum",
+    "label": "总结请求"
+   },
+   {
+    "from": "sum",
+    "to": "next",
+    "label": "替换旧历史"
+   }
+  ],
+  "groups": [
+   {
+    "label": "Harness",
+    "nodes": [
+     "ctx",
+     "trig"
+    ]
+   },
+   {
+    "label": "模型",
+    "nodes": [
+     "sum",
+     "next"
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "title": "(1) 上下文超过 80k token，harness 触发压缩",
+    "highlight": [
+     "trig"
+    ],
+    "show": [
+     "ctx",
+     "trig"
+    ]
+   },
+   {
+    "title": "(2) 模型先想清楚该留什么，再写约 1,000 token 的摘要",
+    "highlight": [
+     "sum"
+    ],
+    "show": [
+     "ctx",
+     "trig",
+     "sum"
+    ],
+    "done": [
+     "ctx",
+     "trig"
+    ]
+   },
+   {
+    "title": "(3) 用摘要替换旧历史，任务从原处继续",
+    "highlight": [
+     "next"
+    ],
+    "show": [
+     "ctx",
+     "trig",
+     "sum",
+     "next"
+    ],
+    "done": [
+     "ctx",
+     "trig",
+     "sum"
+    ]
+   }
+  ],
+  "title_in_image": false
+ }
+]
