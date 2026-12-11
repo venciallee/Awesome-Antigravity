@@ -1,0 +1,15 @@
+#!/bin/sh
+# Runs after every commit. Git has already made the commit, so this hook can only report;
+# the pre-push hook is what stops a bad commit from leaving this machine.
+root=$(git rev-parse --show-toplevel) || exit 0
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "privacy-check: python3 not found, the commit was not checked" >&2
+  exit 0
+fi
+if ! python3 "$root/tools/check-private-info.py" --commit HEAD; then
+  echo "" >&2
+  echo "privacy-check: this commit contains personal or work information (listed above)." >&2
+  echo "Fix the files, then run: git add <files> && git commit --amend" >&2
+  echo "Pushing is blocked until it is fixed." >&2
+fi
+exit 0
