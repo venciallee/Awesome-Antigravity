@@ -2,8 +2,8 @@
 """check: 把配图渲染成 PNG 给你（和模型）看，并按四家共同规则自查；也能粗查文章。
 
   python3 check.py fig  图.svg [图2.svg ...] --style claude [--png-dir out] [--allow-categories]
-  python3 check.py article 文章.md
-  python3 check.py facts 文章.md --figs figures/*.svg [--video video.json] [--table 自检表.md]
+  python3 check.py article 文章.md [--kind design]
+  python3 check.py facts 文章.md --figs figures/*.svg [--video video.json] [--table 自检表.md] [--renamed 旧名=新名]
   python3 check.py video video/video.mp4 --spec video.json
 
 fig 做三件事：
@@ -14,8 +14,12 @@ fig 做三件事：
 
 渲染器都没有时只做第 3 步，并提示你手动截图检查。
 
-facts 列出正文、图、视频字幕里的数字和说法，找出图或视频里有、正文里没有的数字，
-列出疑似黑话和没解释的缩写，打印「主线视图」（目录 + 每段第一句）和「突出视图」（标题、加粗、
+article 粗查小标题、开头、段落长度、套话，以及中文里的 AI 味：「不是…而是」、排比、填充语、
+每段粗体起头、中英文和数字之间没空格。--kind design 用于方案、设计、规范、手册：不要求结论式
+小标题和开头的数字，另外查正文里的「你」。
+
+facts 列出正文、图、视频字幕里的数字和说法，找出图或视频里有、正文里没有的数字和英文名称，
+列出疑似黑话、没解释的缩写、否定判断和没有数字的快慢比较，查改名后旧名是否还在，打印「主线视图」（目录 + 每段第一句）和「突出视图」（标题、加粗、
 提示框、图），统计每屏突出了几处，并生成自检表草稿。
 规则见 references/facts-and-flow.md。
 
@@ -178,7 +182,7 @@ def area_stats(png, tok):
     return {k: round(v * 100 / n, 2) for k, v in c.items()}
 
 
-def lint_svg(path):
+def lint_svg(path, allow_legend=False):
     issues, info = [], {}
     root = ET.parse(path).getroot()
     sizes = set()
@@ -194,8 +198,11 @@ def lint_svg(path):
             if len(texts) > 2:
                 issues.append(f"节点 {g.get('data-id')} 里有 {len(texts)} 行字，最多两行（粗体名字 + 一行灰字）")
     blob = ET.tostring(root, encoding="unicode")
-    if re.search(r'data-role="legend"|>图例<|>Legend<', blob):
-        issues.append("有图例：能直接标在图形旁边的，就别用图例（编码超过三种才用）")
+    if not allow_legend and re.search(r'data-role="legend"|>图例<|>Legend<', blob):
+        issues.append("有图例：能直接标在图形旁边的，就别用图例（编码超过三种才用；变更图加 --allow-categories）")
+    unspaced = sorted({u for el in root.iter(NS + "text") for u in _unspaced("".join(el.itertext()))})
+    if unspaced:
+        issues.append("图里中英文、数字之间没空格：" + "、".join(f"「{u}」" for u in unspaced[:6]))
     title = subtitle = None
     for el in root.iter(NS + "text"):
         if el.get("data-role") == "title":
@@ -221,7 +228,7 @@ def check_fig(paths, style, png_dir, allow_cat):
     report = []
     for p in paths:
         r = {"file": p, "issues": []}
-        iss, info = lint_svg(p)
+        iss, info = lint_svg(p, allow_cat)
         tok = TOKENS.get(info.get("style") or style or "claude")
         r["issues"] += iss
         r.update(info)
@@ -253,21 +260,87 @@ def check_fig(paths, style, png_dir, allow_cat):
 
 BANNED = ["赋能", "抓手", "打通", "闭环", "进行了", "实现了", "如图所示", "众所周知", "随着.*的发展", "不言而喻"]
 
+# 中文里的 AI 味：单看不算错，堆在一起就是模板腔（规则见 common-writing.md 第 4 节）
+AI_PATTERNS = [
+    (r"不是[^。！？\n]{1,40}?而是", "「不是…而是」立论：直接说是什么"),
+    (r"不仅[^。！？\n]{1,40}?(?:更|还|也)", "「不仅…更」：只留有证据的那一半"),
+    (r"不止[^。！？\n]{1,40}?更", "「不止…更」：只留有证据的那一半"),
+]
+FILLERS = ["值得注意的是", "需要注意的是", "值得一提的是", "简单来说", "总的来说", "总而言之", "换句话说",
+           "说白了", "其实呢", "不难发现", "毋庸置疑", "让我们"]
+SPACING_RE = re.compile(r"(?<=[\u4e00-\u9fff])(?=[A-Za-z0-9])|(?<=[A-Za-z0-9])(?=[\u4e00-\u9fff])")
+CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
-def check_article(path):
+
+def _unspaced(text):
+    """中文和英文、数字直接挨着的地方，带一点上下文。"""
+    return [text[max(0, m.start() - 3):m.start() + 3].replace("*", "").strip() for m in SPACING_RE.finditer(text)]
+
+
+def _prose(body):
+    """去掉行内代码、链接地址、图片和 HTML 标签，只留读者读到的字。"""
+    t = re.sub(r"`[^`]*`", " ", body)
+    t = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", t)
+    t = re.sub(r"\]\([^)]*\)", "]", t)
+    t = re.sub(r"https?://\S+", " ", t)
+    return re.sub(r"<[^>]+>", " ", t)
+
+
+def _parallel(text):
+    """同一个字打头的三个短分句连着出现（「更快、更稳、更省」），多半是排比。"""
+    hits = []
+    for sent in re.split(r"[。！？!?\n]", text):
+        parts = [x.strip(" *") for x in re.split(r"[，、；,;]", sent)]
+        for i in range(len(parts) - 2):
+            a, b, c = parts[i:i + 3]
+            if not (b and c and 0 < len(b) <= 8 and 0 < len(c) <= 8 and b[0] == c[0]):
+                continue
+            k = a.rfind(b[0])   # 第一项可能带着主语：「新方案更快、更稳、更省」
+            if (k >= 0 and 0 < len(a) - k <= 8 and CJK_RE.match(b[0])
+                    and b[0] not in "第一二三四五六七八九十每和或与及的在"):
+                hits.append("、".join((a[k:], b, c)))
+                break
+    return hits
+
+
+def _ai_flavor(prose, paras, kind):
+    issues = []
+    for pat, msg in AI_PATTERNS:
+        for m in re.finditer(pat, prose):
+            issues.append(f"{msg}：「{m.group(0)[:30]}」")
+    for w in FILLERS:
+        n = prose.count(w)
+        if n:
+            issues.append(f"填充语「{w}」{n} 处：删掉，直接说")
+    for hit in _parallel(prose):
+        issues.append(f"疑似排比「{hit}」：只留有数字支撑的那一项")
+    leads = [p for p in paras if re.match(r"\*\*[^*]{13,}\*\*", p)]   # 「第一步：触发。」这类短标签不算
+    if len(leads) >= 3:
+        issues.append(f"{len(leads)} 段用粗体句起头：中文正文每段都这样写像模板，只在并列条目里用")
+    un = _unspaced(prose)
+    if un:
+        issues.append(f"中英文、数字之间没空格 {len(un)} 处，例如：" + "、".join(f"「{u}」" for u in un[:5]))
+    if kind == "design":
+        n = prose.count("你")
+        if n:
+            issues.append(f"正文出现 {n} 次「你」：方案、设计、规范类文档用陈述句")
+    return issues
+
+
+def check_article(path, kind="blog"):
     text = open(path, encoding="utf-8").read()
     body = re.sub(r"```.*?```", "", text, flags=re.S)
     issues = []
     heads = re.findall(r"^(#{2,3})\s+(.+)$", body, flags=re.M)
-    for lvl, h in heads:
+    for lvl, h in heads if kind == "blog" else []:
         hs = re.sub(r"[`*_]", "", h).strip()
         # 短且没有数字、没有判断词的，多半是主题词（「背景」「方案」「护栏」）
         if len(hs) <= 6 and not re.search(r"\d|[是不会要能该把让靠比在有仍]", hs):
-            issues.append(f"小标题「{hs}」像主题词：改成一句结论（OpenAI 研究文、Devin 功能发布可以用主题词，但该节第一句必须是结论）")
+            issues.append(f"小标题「{hs}」像主题词：改成一句结论（OpenAI 研究文、Devin 功能发布可以用主题词，但该节第一句必须是结论；方案、设计类文档加 --kind design）")
     paras = [p.strip() for p in re.split(r"\n\s*\n", body)
              if p.strip() and not p.strip().startswith(("#", "|", "-", "!", ">", "*图", "<", "`"))
              and not re.match(r"\d+\.\s", p.strip())]   # 编号列表按步骤算，不按段落算
-    if paras:
+    if paras and kind == "blog":
         first = " ".join(paras[:2])
         if not re.search(r"\d", first):
             issues.append("前两段没有数字：开头应给结果和对照（发生了什么、多少、和什么比）")
@@ -278,6 +351,7 @@ def check_article(path):
     for w in BANNED:
         for m in re.finditer(w, body):
             issues.append(f"空词或套话「{m.group(0)}」：换成具体的动作和数字")
+    issues += _ai_flavor(_prose(body), paras, kind)
     if not re.search(r"局限|不适用|不成立|还没|推测|推断|边界|代价|有损|丢掉|做不到|风险", body):
         issues.append("没看到局限：单独写一段哪里不成立、哪些还没验证")
     figs = re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", body)
@@ -290,9 +364,14 @@ def check_article(path):
 
 # ---------------------------------------------------------------- facts：事实与自洽、连贯
 
-JARGON = ["抓手", "颗粒度", "拉通", "对齐", "沉淀", "链路", "心智", "底层逻辑", "赋能", "闭环", "打通",
-          "组合拳", "落地", "赛道", "痛点", "感知", "触达", "倒逼", "反哺", "复盘一下", "方法论", "顶层设计",
-          "体感", "水位", "兜底", "对标"]
+JARGON = ["抓手", "颗粒度", "拉通", "沉淀", "心智", "底层逻辑", "赋能", "闭环", "打通",
+          "组合拳", "落地", "赛道", "痛点", "触达", "倒逼", "反哺", "复盘一下", "方法论", "顶层设计",
+          "体感", "对标"]
+# 工程里有确切含义的词：可以用，但第一次出现要说清指什么
+JARGON_TECH = ["链路", "对齐", "兜底", "水位", "感知"]
+NEG_RE = re.compile(r"没有|不支持|做不到|无法|不能|只能|不存在|拿不到|读不了|用不了|不可能")
+CMP_RE = re.compile(r"(?:更|会|变得?)(?:慢|快|贵|便宜|省|费|重|轻)|比[^，。；]{1,15}(?:慢|快|贵|便宜|省|费|重|轻)")
+FIG_WORDS_OK = {"ms", "token", "tokens", "fps", "px", "p50", "p90", "p95", "p99"}
 ACRO_OK = {"AI", "API", "URL", "HTTP", "HTTPS", "JSON", "SVG", "PNG", "PDF", "CPU", "GPU", "UI", "OK", "CLI",
            "SDK", "ID", "MB", "GB", "KB", "MP4", "CSV", "HTML", "CSS", "README", "PR", "SQL", "IDE", "iOS", "MAC"}
 NUM_RE = re.compile(r"(?<![\w.#])(\d[\d,]*(?:\.\d+)?)\s*(%|ms|秒|分钟|小时|天|倍|万|亿|k|K|M|x|×|fps|px)?")
@@ -336,7 +415,7 @@ def _svg_texts(path):
     return [t for t in texts if t]
 
 
-def check_facts(path, figs, video, table):
+def check_facts(path, figs, video, table, renamed=()):
     body = _body(path)
     prose = re.sub(r"`[^`]*`", "", body)
     issues, rows = [], []
@@ -354,7 +433,8 @@ def check_facts(path, figs, video, table):
         if _nums(h):
             rows.append((h.strip()[:60], "标题", "", "待查：正文要有证据"))
 
-    # 2. 图和视频里有、正文里没有的数字
+    # 2. 图和视频里有、正文里没有的数字和英文名称
+    fig_texts = {}
     for f in figs:
         try:
             texts = _svg_texts(f)
@@ -369,6 +449,13 @@ def check_facts(path, figs, video, table):
         for t in texts:
             if _nums(t):
                 rows.append((t[:60], os.path.basename(f), "", "待查"))
+        # 只比像标识符的名称（驼峰、带下划线或数字），普通英文词和全大写标签不比
+        names = sorted({w for w in re.findall(r"[A-Za-z][A-Za-z0-9_.+-]{2,}", " ".join(texts))
+                        if re.search(r"[a-z][A-Z]|_|[A-Za-z]\d", w) and w.lower() not in body.lower()
+                        and w.lower() not in FIG_WORDS_OK})
+        if names:
+            issues.append(f"{os.path.basename(f)} 里有、正文没有的英文名称：{', '.join(names[:10])}（名称要和正文一致）")
+        fig_texts[f] = texts
     if video:
         spec = json.load(open(video, encoding="utf-8"))
         for k, sc in enumerate(spec.get("scenes", []), 1):
@@ -379,11 +466,40 @@ def check_facts(path, figs, video, table):
             if cap:
                 rows.append((cap[:60], f"视频场景 {k}", "", "不通过：正文没有" if extra else "待查"))
 
+    # 改名：旧名在正文和图里应该一处不剩
+    for pair in renamed or ():
+        old, _, new = pair.partition("=")
+        if not old:
+            continue
+        where = [f"正文 {body.count(old)} 处"] if body.count(old) else []
+        for f, texts in fig_texts.items():
+            k = sum(t.count(old) for t in texts)
+            if k:
+                where.append(f"{os.path.basename(f)} {k} 处")
+        if where:
+            issues.append(f"旧名「{old}」还在：{'，'.join(where)}（改成「{new}」，图要重新生成）")
+
+    # 否定判断和快慢、轻重比较：最容易没查、没量就写
+    claims = []
+    for i, p in enumerate(paras, 1):
+        for sent in SENT_RE.findall(re.sub(r"`[^`]*`|\*\*", "", p)):
+            sent = sent.strip()
+            if NEG_RE.search(sent):
+                claims.append(f"否定  第 {i} 段：{sent[:60]}")
+                rows.append((sent[:60], f"正文第 {i} 段", "", "待查：否定判断，写明搜过哪里，或标推断"))
+            if CMP_RE.search(sent) and not re.search(r"\d|推断|示意|估计|预计", sent):
+                claims.append(f"比较  第 {i} 段：{sent[:60]}")
+                issues.append(f"第 {i} 段「{sent[:30]}」是没有数字的比较：给出两边的测量，或标「推断」并写明要量什么")
+
     # 3. 黑话、缩写、同一个词的不同写法
     for w in JARGON:
         n = len(re.findall(w, prose))
         if n:
             issues.append(f"疑似黑话「{w}」出现 {n} 次：确认读者懂，否则换成具体说的是什么")
+    for w in JARGON_TECH:
+        n = len(re.findall(w, prose))
+        if n:
+            issues.append(f"「{w}」出现 {n} 次：工程里有确切含义时可以用，第一次出现说清指什么；当套话用就换掉")
     seen = set()
     for m in re.finditer(r"(?<![A-Za-z])([A-Z][A-Z0-9]{1,5})(?![A-Za-z])", prose):
         a = m.group(1)
@@ -456,7 +572,7 @@ def check_facts(path, figs, video, table):
             for r in rows:
                 f.write("| " + " | ".join(x.replace("|", "\\|") for x in r) + " |\n")
     return {"file": path, "issues": issues, "facts": len(rows), "outline": outline, "highlight": highlight,
-            "table": table}
+            "claims": claims, "table": table}
 
 
 # ---------------------------------------------------------------- video：抽帧检查
@@ -553,12 +669,16 @@ def main():
     f.add_argument("--json", action="store_true")
     a2 = sub.add_parser("article")
     a2.add_argument("path")
+    a2.add_argument("--kind", choices=["blog", "design"], default="blog",
+                    help="design：方案、设计、规范、手册类文档")
     a2.add_argument("--json", action="store_true")
     f3 = sub.add_parser("facts")
     f3.add_argument("path")
     f3.add_argument("--figs", nargs="*", default=[])
     f3.add_argument("--video", help="video.json，检查字幕和正文是否一致")
     f3.add_argument("--table", help="把自检表草稿写到这个 Markdown 文件")
+    f3.add_argument("--renamed", action="append", default=[], metavar="旧名=新名",
+                    help="改名后检查旧名是否还留在正文和图里，可以给多次")
     f3.add_argument("--json", action="store_true")
     v = sub.add_parser("video")
     v.add_argument("path")
@@ -567,7 +687,7 @@ def main():
     v.add_argument("--json", action="store_true")
     a = ap.parse_args()
     if a.cmd == "facts":
-        r = check_facts(a.path, a.figs, a.video, a.table)
+        r = check_facts(a.path, a.figs, a.video, a.table, a.renamed)
         if a.json:
             print(json.dumps(r, ensure_ascii=False, indent=2))
             return
@@ -580,6 +700,10 @@ def main():
         print("-- 突出视图（只读这些，应该能说出全文要点；有不重要的就降回正文）")
         for ln in r["highlight"]:
             print("   " + ln)
+        if r["claims"]:
+            print("-- 否定和比较（逐条写明依据：搜过哪里、量过什么；没有就标「推断」）")
+            for ln in r["claims"][:20]:
+                print("   " + ln)
         return
     if a.cmd == "video":
         out = a.frames_dir or os.path.join(os.path.dirname(os.path.abspath(a.path)), "frames")
@@ -610,7 +734,7 @@ def main():
             for i in r["issues"] or ["通过"]:
                 print("   - " + i)
     else:
-        r = check_article(a.path)
+        r = check_article(a.path, a.kind)
         if a.json:
             print(json.dumps(r, ensure_ascii=False, indent=2))
             return
