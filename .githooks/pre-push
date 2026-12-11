@@ -1,0 +1,9 @@
+#!/bin/sh
+# Refuses the push when any commit being pushed carries personal or work information,
+# or was made with an email address that is not a noreply address.
+root=$(git rev-parse --show-toplevel) || exit 1
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "privacy-check: python3 not found; install it, the push is blocked until the check can run" >&2
+  exit 1
+fi
+exec python3 "$root/tools/check-private-info.py" --pre-push
