@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1344" height="138" viewBox="0 0 1344 138" data-style="claude" role="img" aria-label="write-and-draw goes from task to delivery in 5 steps: pick 1 of 16 article types, pick 1 of 4 styles, write the text and figures, self-check facts, flow and emphasis, then deliver">
+<title>write-and-draw goes from task to delivery in 5 steps: pick 1 of 16 article types, pick 1 of 4 styles, write the text and figures, self-check facts, flow and emphasis, then deliver</title>
+<defs><marker id="arr-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b0aea5"/></marker><marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d97757"/></marker><marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b0aea5"/></marker></defs>
+<rect x="0.5" y="0.5" width="1343" height="137" rx="0" fill="#faf9f5" data-role="canvas"/>
+<path d="M201.9,69.0 L263.9,69.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<path d="M395.7,69.0 L457.7,69.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<path d="M579.7,69.0 L641.7,69.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<path d="M819.0,69.0 L881.0,69.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<path d="M1042.6,69.0 L1104.6,69.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<g data-role="node" data-id="t">
+<rect x="36.0" y="36.0" width="165.9" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="119.0" y="64.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">Your task</text>
+<text x="119.0" y="84.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">topic, readers, length</text>
+</g>
+<g data-role="node" data-id="k">
+<rect x="265.9" y="36.0" width="129.8" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="330.8" y="64.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">Article type</text>
+<text x="330.8" y="84.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">1 of 16</text>
+</g>
+<g data-role="node" data-id="s">
+<rect x="459.7" y="36.0" width="120.0" height="66.0" rx="8.0" fill="#f7e9e2" stroke="#d97757" stroke-width="1.5"/>
+<text x="519.7" y="64.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">Style</text>
+<text x="519.7" y="84.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#ba5430" text-anchor="middle">1 of 4</text>
+</g>
+<g data-role="node" data-id="o">
+<rect x="643.7" y="36.0" width="175.3" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="731.4" y="64.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">Text + figures</text>
+<text x="731.4" y="84.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">headings as conclusions</text>
+</g>
+<g data-role="node" data-id="c">
+<rect x="883.0" y="36.0" width="159.6" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="962.8" y="64.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">Self-check</text>
+<text x="962.8" y="84.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">facts, flow, emphasis</text>
+</g>
+<g data-role="node" data-id="d">
+<rect x="1106.6" y="36.0" width="201.4" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="1207.3" y="64.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">Deliver</text>
+<text x="1207.3" y="84.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">article, figures, check table</text>
+</g>
+</svg>

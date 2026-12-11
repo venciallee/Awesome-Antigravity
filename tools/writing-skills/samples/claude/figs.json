@@ -1,0 +1,94 @@
+[
+ {
+  "name": "fig1-loop",
+  "kind": "flow",
+  "style": "claude",
+  "alt": "上下文快满时，agent 多做一步：把旧历史写成约 1,000 token 的摘要，再带着摘要继续干活",
+  "nodes": [
+   {
+    "id": "gen",
+    "label": "继续生成",
+    "sub": "读上下文，调工具"
+   },
+   {
+    "id": "trig",
+    "label": "到达阈值",
+    "sub": "例如 80k token"
+   },
+   {
+    "id": "sum",
+    "label": "写摘要",
+    "sub": "100k token → 约 1,000",
+    "highlight": true
+   },
+   {
+    "id": "resume",
+    "label": "带着摘要续跑",
+    "sub": "计划、剩余任务"
+   }
+  ],
+  "edges": [
+   {
+    "from": "gen",
+    "to": "trig"
+   },
+   {
+    "from": "trig",
+    "to": "sum"
+   },
+   {
+    "from": "sum",
+    "to": "resume"
+   },
+   {
+    "from": "resume",
+    "to": "gen",
+    "back": true,
+    "label": "同一个任务"
+   }
+  ],
+  "groups": [
+   {
+    "label": "Agent 循环",
+    "nodes": [
+     "gen",
+     "trig",
+     "sum",
+     "resume"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "fig2-before-after",
+  "kind": "stack",
+  "style": "claude",
+  "unit": "",
+  "alt": "在 170 轮的任务里，超过 100k token 的历史被压成约 1,000 token 的摘要，不到原来的 1%",
+  "rows": [
+   {
+    "label": "压缩前",
+    "display": "超过 100k",
+    "segments": [
+     {
+      "label": "历史",
+      "value": 100
+     }
+    ]
+   },
+   {
+    "label": "压缩后",
+    "display": "约 1,000",
+    "highlight": true,
+    "segments": [
+     {
+      "label": "摘要",
+      "value": 1,
+      "tone": "accent"
+     }
+    ]
+   }
+  ],
+  "max": 100
+ }
+]

@@ -1,47 +1,39 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 348" width="560" height="348" role="img" aria-labelledby="flow-title flow-description">
-<title id="flow-title">How Antigravity calls Codex Computer Use</title>
-<desc id="flow-description">Antigravity → LCU → OpenAI Computer Use → macOS. UI state, screenshots, or errors travel back along the same path.</desc>
-<defs>
-  <marker id="arrow" viewBox="0 0 10 10" markerWidth="7" markerHeight="7" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#69665D"/></marker>
-  <marker id="active-arrow" viewBox="0 0 10 10" markerWidth="7" markerHeight="7" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#D97757"/></marker>
-</defs>
-<style>
-  .copy,.edge-label,.scope { font-family: system-ui,-apple-system,"PingFang SC",sans-serif; }
-  .copy,.edge-label { font-size: 13px; }
-  .node-title { font: 600 15px ui-monospace,Menlo,"PingFang SC",monospace; }
-  .scope { font-size: 13px; font-weight: 600; fill: #4C4B45; }
-  .edge-label { fill: #4C4B45; paint-order: stroke; stroke: #FAF9F5; stroke-width: 6px; stroke-linejoin: round; }
-  .edge { fill: none; stroke: #69665D; stroke-width: 1.8; marker-end: url(#arrow); }
-</style>
-<rect width="560" height="348" rx="10" fill="#FAF9F5"/>
-<text class="scope" x="24" y="33">Desktop tool path on the Mac</text>
-<path class="edge" data-edge="2" d="M234 91H323"/>
-<path class="edge" data-edge="3" d="M431 126V196"/>
-<path class="edge" data-edge="4" d="M325 233H237"/>
-
-<g class="node">
-  <rect class="box" x="24" y="57" width="210" height="68" rx="10" fill="#EBF1F8" stroke="#759AC8" stroke-width="1.5"/>
-  <text x="39" y="86" class="node-title" fill="#141413">Antigravity</text>
-  <text x="39" y="107" class="copy" fill="#4C4B45">Plans from skill instructions</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1170" height="204" viewBox="0 0 1170 204" data-style="claude" role="img" aria-label="Antigravity reaches a Mac app in 3 hops: it sends a js tool call over local MCP to LCU, LCU hands it to OpenAI Computer Use, and the runtime acts on the app. Results return the same way.">
+<title>Antigravity reaches a Mac app in 3 hops: it sends a js tool call over local MCP to LCU, LCU hands it to OpenAI Computer Use, and the runtime acts on the app. Results return the same way.</title>
+<defs><marker id="arr-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b0aea5"/></marker><marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d97757"/></marker><marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b0aea5"/></marker></defs>
+<rect x="0.5" y="0.5" width="1169" height="203" rx="0" fill="#faf9f5" data-role="canvas"/>
+<rect x="36.0" y="40.0" width="1098.4" height="128.0" rx="12" fill="none" stroke="#d3d2ca" stroke-width="1" stroke-dasharray="0" data-role="container"/>
+<text x="50.0" y="59.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="600" fill="#73726c" text-anchor="start" letter-spacing="0.06em">ON YOUR MAC</text>
+<path d="M204.2,117.0 L341.8,117.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<rect x="232.1" y="93.0" width="83.8" height="18" rx="9" fill="#faf9f5" data-role="edge-label"/>
+<text x="274.0" y="106.5" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">(1) MCP · js</text>
+<path d="M490.3,117.0 L627.9,117.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<rect x="520.0" y="93.0" width="80.2" height="18" rx="9" fill="#faf9f5" data-role="edge-label"/>
+<text x="560.1" y="106.5" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">(2) tool call</text>
+<path d="M825.7,117.0 L963.3,117.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<rect x="839.7" y="93.0" width="111.6" height="18" rx="9" fill="#faf9f5" data-role="edge-label"/>
+<text x="895.5" y="106.5" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">(3) observe / act</text>
+<path d="M1040.8,150.0 L1040.8,180.0 L129.1,180.0 L129.1,152.0" fill="none" stroke="#b0aea5" stroke-width="1.2" stroke-dasharray="5 5" marker-end="url(#arr-n)" data-role="edge"/>
+<rect x="420.9" y="170.0" width="328.1" height="18" rx="9" fill="#faf9f5" data-role="edge-label"/>
+<text x="585.0" y="183.5" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">UI state, screenshots or errors come back the same way</text>
+<g data-role="node" data-id="a">
+<rect x="54.0" y="84.0" width="150.2" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="129.1" y="112.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">Antigravity</text>
+<text x="129.1" y="132.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">plans from the skill</text>
 </g>
-<g class="node">
-  <rect class="box" x="326" y="57" width="210" height="68" rx="10" fill="#F0EFF8" stroke="#827DBD" stroke-width="1.5"/>
-  <text x="341" y="86" class="node-title" fill="#141413">LCU</text>
-  <text x="341" y="107" class="copy" fill="#4C4B45">Adapts MCP calls and sessions</text>
+<g data-role="node" data-id="l">
+<rect x="343.8" y="84.0" width="146.5" height="66.0" rx="8.0" fill="#f7e9e2" stroke="#d97757" stroke-width="1.5"/>
+<text x="417.0" y="112.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">LCU</text>
+<text x="417.0" y="132.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#ba5430" text-anchor="middle">bridge set up here</text>
 </g>
-<g class="node">
-  <rect class="box" x="326" y="199" width="210" height="68" rx="10" fill="#141413" stroke="#141413" stroke-width="1.5"/>
-  <text x="341" y="228" class="node-title" fill="#FAF9F5">OpenAI Computer Use</text>
-  <text x="341" y="249" class="copy" fill="#D6C8A4">Runs cua to control the UI</text>
+<g data-role="node" data-id="o">
+<rect x="629.9" y="84.0" width="195.8" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="727.8" y="112.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">OpenAI Computer Use</text>
+<text x="727.8" y="132.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">runs cua code</text>
 </g>
-<g class="node">
-  <rect class="box" x="24" y="199" width="210" height="68" rx="10" fill="#EAF2EF" stroke="#6E9888" stroke-width="1.5"/>
-  <text x="39" y="228" class="node-title" fill="#141413">Target macOS app</text>
-  <text x="39" y="249" class="copy" fill="#4C4B45">For example, Calculator</text>
+<g data-role="node" data-id="t">
+<rect x="965.3" y="84.0" width="151.1" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="1040.8" y="112.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">Target Mac app</text>
+<text x="1040.8" y="132.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">e.g. Calculator</text>
 </g>
-<text class="edge-label forward-label" x="280" y="80" text-anchor="middle">MCP · js</text>
-<text class="edge-label forward-label" x="420" y="166" text-anchor="end">Tool call</text>
-<text class="edge-label forward-label" x="280" y="222" text-anchor="middle">Observe / act</text>
-<path d="M24 289H536" stroke="#D1CFC5"/>
-<text class="copy" x="24" y="319" fill="#4C4B45">UI state, screenshots, or errors travel back along the same path.</text>
 </svg>

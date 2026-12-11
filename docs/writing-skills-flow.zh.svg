@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1172" height="138" viewBox="0 0 1172 138" data-style="claude" role="img" aria-label="write-and-draw 从任务到交付分 5 步：从 16 种文章类型里选 1 种，从 4 种风格里选 1 种，写正文和配图，按事实、连贯和突出自检，再交付">
+<title>write-and-draw 从任务到交付分 5 步：从 16 种文章类型里选 1 种，从 4 种风格里选 1 种，写正文和配图，按事实、连贯和突出自检，再交付</title>
+<defs><marker id="arr-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b0aea5"/></marker><marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d97757"/></marker><marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b0aea5"/></marker></defs>
+<rect x="0.5" y="0.5" width="1171" height="137" rx="0" fill="#faf9f5" data-role="canvas"/>
+<path d="M176.0,69.0 L238.0,69.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<path d="M360.0,69.0 L422.0,69.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<path d="M544.0,69.0 L606.0,69.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<path d="M728.0,69.0 L790.0,69.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<path d="M932.0,69.0 L994.0,69.0" fill="none" stroke="#b0aea5" stroke-width="1.2" marker-end="url(#arr-n)" data-role="edge"/>
+<g data-role="node" data-id="t">
+<rect x="36.0" y="36.0" width="140.0" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="106.0" y="64.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">你的任务</text>
+<text x="106.0" y="84.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">主题、读者、篇幅</text>
+</g>
+<g data-role="node" data-id="k">
+<rect x="240.0" y="36.0" width="120.0" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="300.0" y="64.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">文章类型</text>
+<text x="300.0" y="84.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">16 选 1</text>
+</g>
+<g data-role="node" data-id="s">
+<rect x="424.0" y="36.0" width="120.0" height="66.0" rx="8.0" fill="#f7e9e2" stroke="#d97757" stroke-width="1.5"/>
+<text x="484.0" y="64.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">风格</text>
+<text x="484.0" y="84.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#ba5430" text-anchor="middle">4 选 1</text>
+</g>
+<g data-role="node" data-id="o">
+<rect x="608.0" y="36.0" width="120.0" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="668.0" y="64.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">正文和配图</text>
+<text x="668.0" y="84.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">小标题写结论</text>
+</g>
+<g data-role="node" data-id="c">
+<rect x="792.0" y="36.0" width="140.0" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="862.0" y="64.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">自检</text>
+<text x="862.0" y="84.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">事实、连贯、突出</text>
+</g>
+<g data-role="node" data-id="d">
+<rect x="996.0" y="36.0" width="140.0" height="66.0" rx="8.0" fill="#f0eee6" stroke="#73726c" stroke-width="1"/>
+<text x="1066.0" y="64.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="middle">交付</text>
+<text x="1066.0" y="84.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="middle">文章、图、自检表</text>
+</g>
+</svg>

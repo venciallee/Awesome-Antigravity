@@ -1,0 +1,63 @@
+[
+ {
+  "name": "fig1-error",
+  "kind": "bars",
+  "style": "devin",
+  "title": "压缩错误：自摘要 vs 提示词基线",
+  "metric": "relative error",
+  "subtitle": "自摘要把压缩带来的错误降低 50%，只用五分之一的 token。",
+  "note": "以提示词基线为 100 换算。数据来源：Cursor 博客《Training Composer for longer horizons》，2026-03-17。",
+  "alt": "以提示词基线为 100，自摘要压缩带来的错误降到 50",
+  "items": [
+   {
+    "label": "提示词基线",
+    "value": 100
+   },
+   {
+    "label": "自摘要",
+    "value": 50,
+    "highlight": true
+   }
+  ],
+  "max": 100
+ },
+ {
+  "name": "fig2-arch",
+  "kind": "flow",
+  "style": "devin",
+  "title": "压缩的三个部件",
+  "metric": "architecture",
+  "subtitle": "压缩由三块组成，模型只负责其中一块：写摘要。",
+  "alt": "压缩由 3 个部件组成：触发器和续跑器在 harness 里，只有写约 1,000 token 摘要的摘要器在模型里",
+  "nodes": [
+   {
+    "id": "t",
+    "label": "触发器",
+    "sub": "80k 或 40k token"
+   },
+   {
+    "id": "s",
+    "label": "摘要器",
+    "sub": "约 1,000 token"
+   },
+   {
+    "id": "r",
+    "label": "续跑器",
+    "sub": "计划 + 剩余任务"
+   }
+  ],
+  "edges": [
+   {
+    "from": "t",
+    "to": "s",
+    "label": "总结请求"
+   },
+   {
+    "from": "s",
+    "to": "r",
+    "label": "替换旧历史"
+   }
+  ],
+  "note": "按原文描述画的示意，部件名是本文起的。数据来源：Cursor 博客《Training Composer for longer horizons》，2026-03-17。"
+ }
+]

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="643" height="284" viewBox="0 0 643 284" data-style="devin" role="img" aria-label="新方案的平均构建耗时 6 分钟，旧方案 12 分钟">
+<title>新方案的平均构建耗时 6 分钟，旧方案 12 分钟</title>
+<defs></defs>
+<rect x="0.5" y="0.5" width="642" height="283" rx="12" fill="#fcfcfc" stroke="#e4e4e4" stroke-width="1" data-role="canvas"/>
+<text x="36.0" y="58.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="20" font-weight="700" fill="#19191a" text-anchor="start" data-role="title">新方案把耗时降到一半</text>
+<rect x="248.0" y="42.0" width="90.0" height="22" rx="11" fill="#f2f2f2" data-role="pill"/>
+<text x="293.0" y="57.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="12" font-weight="500" fill="#93949a" text-anchor="middle">BUILD TIME</text>
+<text x="36.0" y="82.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="400" fill="#595957" text-anchor="start" data-role="subtitle">每次构建的平均耗时</text>
+<text x="85.0" y="134.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="400" fill="#595957" text-anchor="end">旧方案</text>
+<rect x="97.0" y="116" width="420.0" height="26" rx="3" fill="#cccccc" data-role="bar"/>
+<text x="525.0" y="134.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="500" fill="#595957" text-anchor="start">12 分钟</text>
+<text x="85.0" y="174.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="400" fill="#595957" text-anchor="end">加缓存</text>
+<rect x="97.0" y="156" width="315.0" height="26" rx="3" fill="#cccccc" data-role="bar"/>
+<text x="420.0" y="174.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="500" fill="#595957" text-anchor="start">9 分钟</text>
+<text x="85.0" y="214.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#19191a" text-anchor="end">新方案</text>
+<rect x="97.0" y="196" width="210.0" height="26" rx="3" fill="#2600ff" data-role="accent-bar"/>
+<text x="315.0" y="214.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="700" fill="#2600ff" text-anchor="start">6 分钟</text>
+<text x="36.0" y="260.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#93949a" text-anchor="start" data-role="note">模板：数据来源和口径写在这里。</text>
+</svg>
