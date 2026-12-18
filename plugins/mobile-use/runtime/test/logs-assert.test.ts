@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { loadProjectConfig, resolveThresholds } from '../src/config/project.ts';
+import type { MobileDriver, RawUiNode } from '../src/drivers/types.ts';
+import { UiTreeCache } from '../src/drivers/ui-tree.ts';
+import { runAssertion } from '../src/testing/assert.ts';
+import { classifyLogs } from '../src/testing/logs.ts';
+import { encodePng } from '../src/utils/png.ts';
+
+test('classifyLogs detects Android crashes, ANRs, errors, and warnings', () => {
+  const sample = [
+    '12-18 10:00:01.100 I/DemoApp(100): Boot complete',
+    '12-18 10:00:02.200 W/DemoApp(100): Slow disk read',
+    '12-18 10:00:03.300 E/AndroidRuntime(100): FATAL EXCEPTION: main',
+    '12-18 10:00:04.400 E/ActivityManager(50): ANR in com.example.demoapp',
+  ].join('\n');
+
+  const res = classifyLogs(sample);
+  assert.equal(res.totalLines, 4);
+  assert.equal(res.crashCount, 1);
+  assert.equal(res.anrCount, 1);
+  assert.equal(res.errorCount, 2);
+  assert.equal(res.warningCount, 1);
+  assert.equal(res.fatalExcerpts.length, 2);
+});
+
+test('runAssertion polls until element_visible succeeds and checks no_crash_logs', async () => {
+  let treeCallCount = 0;
+  const fakeDriver = {
+    platform: 'android' as const,
+    async getRawUiTree(): Promise<RawUiNode[]> {
+      treeCallCount += 1;
+      if (treeCallCount < 2) return [];
+      return [
+        {
+          role: 'TextView',
+          text: 'Offline mode enabled',
+          visible: true,
+          enabled: true,
+          interactive: false,
+          bounds: { x: 0.1, y: 0.1, width: 0.8, height: 0.05 },
+        },
+      ];
+    },
+    async getRawLogs() {
+      return '12-18 10:00:01.000 I/DemoApp: Network offline banner shown';
+    },
+    async takeScreenshot(_id: string, outPath: string) {
+      const data = new Uint8Array(64 * 64 * 4);
+      for (let i = 0; i < 64 * 64; i++) {
+        data[i * 4] = (i * 7) & 0xff;
+        data[i * 4 + 1] = (i * 13) & 0xff;
+        data[i * 4 + 2] = 180;
+        data[i * 4 + 3] = 255;
+      }
+      writeFileSync(outPath, encodePng({ width: 64, height: 64, data }));
+    },
+    async isAppRunning() {
+      return true;
+    },
+  } as unknown as MobileDriver;
+
+  const cache = new UiTreeCache();
+  const vis = await runAssertion(
+    fakeDriver,
+    cache,
+    'emulator-5554',
+    { type: 'element_visible', text: 'Offline mode' },
+    { timeoutMs: 2000, pollIntervalMs: 150 },
+  );
+  assert.equal(vis.passed, true);
+  assert.equal(vis.attempts, 2);
+
+  const logs = await runAssertion(
+    fakeDriver,
+    cache,
+    'emulator-5554',
+    { type: 'no_crash_logs' },
+    { timeoutMs: 100 },
+  );
+  assert.equal(logs.passed, true);
+
+  const running = await runAssertion(
+    fakeDriver,
+    cache,
+    'emulator-5554',
+    { type: 'app_running', packageOrBundleId: 'com.example.demoapp' },
+    { timeoutMs: 100 },
+  );
+  assert.equal(running.passed, true);
+});
+
+test('loadProjectConfig discovers .agents/mobile-use.json from nested directory', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mobile-use-proj-'));
+  try {
+    mkdirSync(join(dir, '.agents'), { recursive: true });
+    mkdirSync(join(dir, 'packages', 'app'), { recursive: true });
+    writeFileSync(
+      join(dir, '.agents', 'mobile-use.json'),
+      JSON.stringify({
+        projectName: 'Example App',
+        thresholds: { jankyPercent: 3.5 },
+        scenarios: [{ id: 's1', name: 'Feed', deepLink: 'demoapp://feed' }],
+      }),
+    );
+    const loaded = loadProjectConfig(join(dir, 'packages', 'app'));
+    assert.ok(loaded.path?.endsWith('.agents/mobile-use.json'));
+    assert.equal(loaded.config.projectName, 'Example App');
+    const merged = resolveThresholds(loaded.config.thresholds, { p95Ms60Hz: 15 });
+    assert.equal(merged.jankyPercent, 3.5);
+    assert.equal(merged.p95Ms60Hz, 15);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

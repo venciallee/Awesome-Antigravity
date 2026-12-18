@@ -1,0 +1,12 @@
+{
+  "name": "mobile-use",
+  "displayName": "Mobile Use",
+  "version": "0.1.0",
+  "description": "Cross-platform iOS Simulator and Android Emulator automation, live browser preview, functional assertions, scroll performance benchmarking, and fault injection for Antigravity.",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "Verify the current app changes on the simulator with live preview",
+    "Run a scroll smoothness and rendering benchmark on the main feed",
+    "Run functional and fault-resilience checks (offline, rotation, background resume)"
+  ]
+}

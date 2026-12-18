@@ -1,0 +1,2461 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mobile Use — Live Preview Hub</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #0c0d10;
+      --surface: #14151a;
+      --surface-elevated: rgba(24, 25, 32, 0.95);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.15);
+      --text: #eceef2;
+      --muted: #8a8f98;
+      --accent: #5e6ad2;
+      --accent-soft: rgba(94, 106, 210, 0.16);
+      --ok: #22c55e;
+      --fail: #ef4444;
+      --bezel-outer: #26282e;
+      --bezel-inner: #050507;
+      --bezel-ring: rgba(255, 255, 255, 0.16);
+      --bezel-shadow: 0 28px 64px -16px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.06);
+      --dock-bg: rgba(24, 25, 31, 0.9);
+      --dock-hover: rgba(255, 255, 255, 0.08);
+      --code-bg: rgba(255, 255, 255, 0.06);
+      --btn-primary-bg: #eceef2;
+      --btn-primary-text: #0c0d10;
+    }
+
+    :root[data-theme="light"] {
+      --bg: #f7f7f8;
+      --surface: #ffffff;
+      --surface-elevated: rgba(255, 255, 255, 0.96);
+      --border: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.14);
+      --text: #111318;
+      --muted: #646a73;
+      --accent: #4f5bd5;
+      --accent-soft: rgba(79, 91, 213, 0.10);
+      --ok: #16a34a;
+      --bezel-outer: #1d1e22;
+      --bezel-inner: #09090b;
+      --bezel-ring: rgba(255, 255, 255, 0.22);
+      --bezel-shadow: 0 24px 54px -16px rgba(15, 23, 42, 0.32), 0 4px 16px rgba(15, 23, 42, 0.10);
+      --dock-bg: rgba(255, 255, 255, 0.94);
+      --dock-hover: rgba(15, 23, 42, 0.06);
+      --code-bg: rgba(15, 23, 42, 0.05);
+      --btn-primary-bg: #111318;
+      --btn-primary-text: #ffffff;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Ultra-clean Linear top bar */
+    header {
+      height: 44px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0 10px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      position: relative;
+      z-index: 25;
+    }
+    .top-left, .top-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+
+    .seg {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 8px;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .seg-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 3px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 140ms ease;
+    }
+    .seg-btn:hover { color: var(--text); }
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+    }
+
+    /* Custom Linear device picker */
+    .picker-wrap { position: relative; min-width: 0; }
+    .picker-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      max-width: 210px;
+      padding: 0 8px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+    .picker-trigger:hover, .picker-trigger.open {
+      background: var(--dock-hover);
+      border-color: var(--border);
+    }
+    .picker-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .picker-chevron {
+      width: 12px;
+      height: 12px;
+      stroke: var(--muted);
+      fill: none;
+      stroke-width: 1.8;
+      flex-shrink: 0;
+      transition: transform 160ms ease;
+    }
+    .picker-trigger.open .picker-chevron { transform: rotate(180deg); }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.16);
+      flex-shrink: 0;
+    }
+    .status-dot.offline { background: var(--muted); box-shadow: none; }
+    .status-dot.booting {
+      background: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+
+    .picker-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      width: 264px;
+      max-height: 320px;
+      overflow-y: auto;
+      padding: 5px;
+      border-radius: 12px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.24), 0 2px 8px rgba(0, 0, 0, 0.10);
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+      pointer-events: none;
+      transition: opacity 140ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 40;
+    }
+    .picker-menu.open { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+    .picker-section {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 6px 8px 4px;
+    }
+    .picker-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 8px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text);
+      font-size: 12px;
+      text-align: left;
+      cursor: pointer;
+      transition: background 100ms ease;
+    }
+    .picker-item:hover { background: var(--dock-hover); }
+    .picker-item.selected { background: var(--accent-soft); }
+    .picker-item-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .picker-item-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .picker-item-meta { font-size: 10.5px; color: var(--muted); white-space: nowrap; flex-shrink: 0; }
+    .picker-boot-pill {
+      font-size: 10.5px;
+      font-weight: 500;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--code-bg);
+      color: var(--muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 120ms ease, color 120ms ease;
+    }
+    .picker-item:hover .picker-boot-pill {
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+    }
+    .picker-empty {
+      padding: 12px 10px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* Perf badge: hidden until a benchmark is recorded */
+    .perf-chip {
+      display: none;
+      align-items: center;
+      gap: 5px;
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .perf-chip.visible { display: inline-flex; }
+    .perf-chip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+    .perf-chip.pass { color: var(--ok); border-color: rgba(34, 197, 94, 0.28); }
+    .perf-chip.pass .dot { background: var(--ok); }
+    .perf-chip.fail { color: var(--fail); border-color: rgba(239, 68, 68, 0.32); }
+    .perf-chip.fail .dot { background: var(--fail); }
+
+    .lang-btn {
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+    .lang-btn:hover { background: var(--dock-hover); color: var(--text); border-color: var(--border-strong); }
+
+    .icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+    .icon-btn:hover { background: var(--dock-hover); color: var(--text); }
+    .icon-btn.active {
+      background: var(--accent-soft);
+      color: var(--text);
+      border-color: rgba(94, 106, 210, 0.35);
+    }
+    .icon-btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* Main stage */
+    main {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 14px 16px 12px;
+      gap: 14px;
+    }
+
+    .bezel-wrap {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .phone-frame {
+      position: relative;
+      height: 100%;
+      max-height: 760px;
+      aspect-ratio: 9 / 19.5;
+      max-width: 100%;
+      border-radius: 42px;
+      padding: 9px;
+      background: linear-gradient(155deg, #32353d 0%, var(--bezel-outer) 35%, #121317 100%);
+      box-shadow: var(--bezel-shadow);
+      display: flex;
+      transition: border-radius 220ms ease, aspect-ratio 220ms ease;
+    }
+    .phone-frame::before {
+      content: "";
+      position: absolute;
+      left: -3px;
+      top: 108px;
+      width: 3px;
+      height: 42px;
+      border-radius: 2px 0 0 2px;
+      background: #2f323b;
+      box-shadow: 0 54px 0 #2f323b;
+      transition: opacity 180ms ease;
+    }
+    .phone-frame::after {
+      content: "";
+      position: absolute;
+      right: -3px;
+      top: 132px;
+      width: 3px;
+      height: 58px;
+      border-radius: 0 2px 2px 0;
+      background: #2f323b;
+      transition: all 180ms ease;
+    }
+    .phone-frame[data-platform="android"] {
+      border-radius: 28px;
+      aspect-ratio: 9 / 20;
+    }
+    .phone-frame[data-platform="android"]::before { opacity: 0; }
+    .phone-frame[data-platform="android"]::after {
+      top: 112px;
+      height: 34px;
+      box-shadow: 0 48px 0 #2f323b;
+    }
+
+    .bezel-notch {
+      position: absolute;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 74px;
+      height: 19px;
+      border-radius: 999px;
+      background: #0a0b0e;
+      z-index: 6;
+      pointer-events: none;
+      transition: all 220ms ease;
+    }
+    .phone-frame[data-platform="android"] .bezel-notch {
+      top: 19px;
+      width: 11px;
+      height: 11px;
+    }
+    .phone-frame.has-live .bezel-notch { opacity: 0; }
+
+    .phone-screen {
+      position: relative;
+      flex: 1;
+      border-radius: 34px;
+      overflow: hidden;
+      background: var(--surface);
+      box-shadow: inset 0 0 0 1px var(--bezel-ring);
+      display: flex;
+      flex-direction: column;
+      transition: border-radius 220ms ease;
+    }
+    .phone-frame[data-platform="android"] .phone-screen { border-radius: 21px; }
+    .phone-screen iframe { width: 100%; height: 100%; border: 0; background: #000; }
+    .phone-screen img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      user-select: none;
+      -webkit-user-drag: none;
+      touch-action: none;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 220ms ease;
+    }
+    .phone-screen img.loaded { opacity: 1; }
+
+    .screen-loader {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 12px;
+      pointer-events: none;
+      transition: opacity 200ms ease;
+    }
+    .screen-loader.hidden { opacity: 0; }
+
+    /* Inner 4-state views */
+    .state-view {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 52px 18px 20px;
+      gap: 11px;
+      overflow-y: auto;
+      animation: fadeUp 180ms ease-out;
+    }
+    .state-center {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 10px;
+      padding: 16px 4px;
+    }
+    .state-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text);
+    }
+    .state-icon svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    .state-title {
+      font-size: 15.5px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin: 0;
+    }
+    .state-sub {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+      margin: 0;
+      max-width: 240px;
+    }
+
+    .check-card {
+      width: 100%;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      text-align: left;
+    }
+    .check-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-weight: 500;
+    }
+    .check-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .badge {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      flex-shrink: 0;
+    }
+    .badge.ok { background: var(--ok); color: #fff; }
+    .badge.miss { border: 1.5px solid var(--muted); }
+    .badge.err { background: var(--fail); color: #fff; font-weight: 700; }
+    .badge.spin { border: 1.5px solid var(--border-strong); border-top-color: var(--accent); animation: spin 720ms linear infinite; }
+
+    .setup-banner {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      max-width: calc(100vw - 24px);
+      padding: 6px 8px 6px 12px;
+      border-radius: 999px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      font-size: 11.5px;
+      color: var(--text);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+    }
+    .setup-banner.visible { display: inline-flex; }
+    .setup-banner.error { border-color: rgba(239, 68, 68, 0.45); }
+    .setup-banner-btn {
+      border: 0;
+      border-radius: 999px;
+      padding: 4px 10px;
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .setup-banner-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .cmd-box {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 7px 9px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px;
+      line-height: 1.4;
+      color: var(--text);
+      text-align: left;
+    }
+    .cmd-box span {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .copy-pill {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 7px;
+      padding: 4px 9px;
+      font-size: 11px;
+      font-weight: 500;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .copy-pill:hover { border-color: var(--accent); }
+
+    .footer-actions {
+      margin-top: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 8px;
+    }
+    .btn-primary {
+      width: 100%;
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: opacity 120ms ease;
+    }
+    .btn-primary:hover { opacity: 0.9; }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .btn-secondary {
+      width: 100%;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 9px 12px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+    .btn-secondary:hover { background: var(--dock-hover); border-color: var(--accent); }
+    .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .link-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      cursor: pointer;
+      padding: 2px;
+      white-space: nowrap;
+    }
+    .link-btn:hover { color: var(--text); }
+
+    .progress-bar {
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--code-bg);
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 42%;
+      border-radius: 999px;
+      background: var(--accent);
+      animation: indeterminate 1.4s ease-in-out infinite;
+    }
+    .job-log {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+
+    .spinner {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2px solid var(--border-strong);
+      border-top-color: var(--text);
+      animation: spin 720ms linear infinite;
+    }
+
+    .tap-ripple {
+      position: absolute;
+      width: 28px;
+      height: 28px;
+      margin-left: -14px;
+      margin-top: -14px;
+      border-radius: 50%;
+      border: 2px solid rgba(94, 106, 210, 0.9);
+      background: rgba(94, 106, 210, 0.25);
+      pointer-events: none;
+      animation: ripple 420ms ease-out forwards;
+    }
+
+    /* Bottom floating pill dock */
+    .dock {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 4px 6px;
+      border-radius: 999px;
+      background: var(--dock-bg);
+      border: 1px solid var(--border-strong);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+    }
+    .dock .icon-btn { width: 32px; height: 30px; border-radius: 999px; }
+    .dock-sep { width: 1px; height: 16px; background: var(--border); margin: 0 3px; }
+
+    /* Slide-up inspector sheet */
+    .sheet-backdrop {
+      position: fixed;
+      inset: 44px 0 0 0;
+      background: rgba(0, 0, 0, 0.36);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 160ms ease;
+      z-index: 20;
+    }
+    .sheet-backdrop.open { opacity: 1; pointer-events: auto; }
+
+    .sheet {
+      position: fixed;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      max-height: 68vh;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      transform: translateY(110%);
+      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 21;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .sheet.open { transform: translateY(0); }
+
+    .sheet-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .tabs {
+      display: inline-flex;
+      gap: 4px;
+      background: var(--code-bg);
+      padding: 2px;
+      border-radius: 8px;
+    }
+    .tab {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .tab.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+    }
+    .sheet-body {
+      padding: 12px 14px 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 12.5px;
+    }
+
+    .metric-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .metric-tile { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; }
+    .metric-label { font-size: 11px; color: var(--muted); }
+    .metric-val { font-size: 14px; font-weight: 600; margin-top: 2px; }
+
+    .scenario-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .scenario-item:hover { border-color: var(--accent); }
+    .scenario-tag {
+      font-size: 10.5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--text);
+      text-transform: uppercase;
+    }
+
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 11px; color: var(--muted); font-weight: 500; }
+    .field input, .field select {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--text);
+      padding: 7px 9px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .field select { font-family: inherit; }
+    .field input:focus, .field select:focus { outline: none; border-color: var(--accent); }
+
+    .toast {
+      position: fixed;
+      top: 54px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-8px);
+      max-width: calc(100vw - 24px);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 12px;
+      font-size: 12px;
+      line-height: 1.45;
+      text-align: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 150ms ease, transform 150ms ease;
+      z-index: 45;
+      white-space: normal;
+      word-break: break-word;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .muted { color: var(--muted); }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes ripple { 0% { transform: scale(0.4); opacity: 0.95; } 100% { transform: scale(1.65); opacity: 0; } }
+    @keyframes indeterminate { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="top-left">
+      <div class="seg" role="group" aria-label="Platform">
+        <button id="plat-ios" class="seg-btn" type="button">iOS</button>
+        <button id="plat-android" class="seg-btn" type="button">Android</button>
+      </div>
+      <div class="picker-wrap">
+        <button id="picker-trigger" class="picker-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+          <span id="status-dot" class="status-dot booting"></span>
+          <span id="picker-label" class="picker-label">正在连接...</span>
+          <svg class="picker-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div id="picker-menu" class="picker-menu" role="listbox"></div>
+      </div>
+    </div>
+    <div class="top-right">
+      <button id="perf-chip" class="perf-chip" type="button" title="滚动性能压测结果">
+        <span class="dot"></span>
+        <span id="perf-chip-text">Perf</span>
+      </button>
+      <button id="lang-btn" class="lang-btn" type="button" title="Switch to English">EN</button>
+      <button id="theme-btn" class="icon-btn" type="button" title="切换亮色 / 暗色模式">
+        <svg viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <div class="bezel-wrap">
+      <div id="phone-frame" class="phone-frame" data-platform="ios">
+        <div class="bezel-notch" aria-hidden="true"></div>
+        <div id="phone-screen" class="phone-screen"></div>
+      </div>
+    </div>
+
+    <div id="setup-banner" class="setup-banner" aria-live="polite"></div>
+
+    <div class="dock" role="toolbar" aria-label="Device controls">
+      <button id="btn-home" class="icon-btn" type="button" title="Home">
+        <svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      </button>
+      <button id="btn-back" class="icon-btn" type="button" title="Back / Escape">
+        <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+      <button id="btn-shot" class="icon-btn" type="button" title="保存截图">
+        <svg viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+      </button>
+      <button id="btn-appearance" class="icon-btn" type="button" title="切换设备深浅色">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </button>
+      <div class="dock-sep"></div>
+      <button id="btn-refresh" class="icon-btn" type="button" title="刷新设备与画面">
+        <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+      </button>
+      <button id="btn-restart" class="icon-btn" type="button" title="重启 Mobile Use（全量 kill 并重新初始化）">
+        <svg viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+      </button>
+      <button id="btn-drawer" class="icon-btn" type="button" title="环境与路径配置">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 15h18"/></svg>
+      </button>
+    </div>
+  </main>
+
+  <div id="sheet-backdrop" class="sheet-backdrop"></div>
+  <section id="sheet" class="sheet" aria-label="设置与环境">
+    <div class="sheet-header">
+      <div class="tabs">
+        <button class="tab active" data-tab="setup" type="button">环境检测</button>
+        <button class="tab" data-tab="paths" type="button">路径配置</button>
+        <button class="tab" data-tab="perf" type="button" style="display:none;">性能报告</button>
+        <button class="tab" data-tab="scenarios" type="button" style="display:none;">快捷场景</button>
+      </div>
+      <button id="sheet-close" class="icon-btn" type="button" title="关闭">
+        <svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div id="sheet-body" class="sheet-body"></div>
+  </section>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const explicitUrlPlatform = params.get('platform');
+    const explicitUrlLang = params.get('lang');
+    let activePlatform = explicitUrlPlatform === 'android' ? 'android' : 'ios';
+    let activeDevice = params.get('device') || '';
+    let userPickedPlatform = Boolean(explicitUrlPlatform);
+    let deviceAppearance = 'light';
+    let snapshotTimer = null;
+    let triggerScreenTick = null;
+    let jobPollTimer = null;
+    let activeTab = 'setup';
+    let isConnecting = true;
+    let latestStatus = null;
+    let latestDoctor = null;
+    let doctorError = null;
+    let latestDevices = [];
+    let latestJobs = [];
+    let latestConfigData = null;
+
+    const I18N = {
+      zh: {
+        htmlLang: 'zh-CN',
+        langToggleText: 'EN',
+        langToggleTitle: 'Switch to English',
+        langSwitchedToast: '已切换为中文',
+        themeToLight: '切换为亮色模式',
+        themeToDark: '切换为暗色模式',
+        themeSwitchedLight: '已切换为亮色模式',
+        themeSwitchedDark: '已切换为暗色模式',
+        deviceDarkTitle: '设备深色模式（点击切浅色）',
+        deviceLightTitle: '设备浅色模式（点击切深色）',
+        deviceAppearanceToast: (mode) => `设备已切至${mode === 'dark' ? '深色' : '浅色'}模式`,
+        perfChipTitle: '滚动性能压测结果',
+        perfPass: '性能 · 通过',
+        perfFail: '性能 · 未达标',
+        dockHome: 'Home',
+        dockBack: '返回 / Escape',
+        dockShot: '保存截图',
+        dockRefresh: '刷新设备与画面',
+        dockRestart: '重启 Mobile Use',
+        dockDrawer: '环境检测与路径配置',
+        sheetAria: '设置与环境',
+        sheetClose: '关闭',
+        tabSetup: '环境检测',
+        tabPaths: '路径配置',
+        tabPerf: '性能报告',
+        tabScenarios: '快捷场景',
+        connecting: '正在连接...',
+        bootingSim: '正在启动模拟器...',
+        disconnectedSim: '未连接模拟器',
+        notInstalledPlat: (p) => `未安装 ${p === 'ios' ? 'iOS' : 'Android'}`,
+        sectionRunning: '运行中',
+        sectionAvailable: '已安装（未启动）',
+        bootBtn: '启动',
+        noDeviceFound: (p) => `未检测到 ${p === 'ios' ? 'iOS 模拟器' : 'Android 设备'}`,
+        openEnvPaths: '打开环境与路径配置',
+        platSimName: (p) => (p === 'ios' ? 'iOS 模拟器' : 'Android 模拟器'),
+        bootingTitle: (name) => `正在启动 ${name}`,
+        bootingSubDefault: '等待模拟器开机完成...',
+        connectingTitle: (name) => `正在连接 ${name}`,
+        connectingSub: '正在检测已启动设备与本机虚拟环境...',
+        oldServerTitle: '预览服务需要更新',
+        oldServerSub: '检测到后台仍是旧版预览服务。请关闭当前页面，在 Antigravity 中重新打开预览即可自动升级。',
+        unreachableTitle: '未能连接到预览服务',
+        unreachableSub: '本地预览服务暂时无响应，请点击重试连接或重启 Mobile Use。',
+        retryConnect: '重试连接',
+        restartApp: '重启 Mobile Use',
+        disconnectTitle: (name) => `未能连接到 ${name}`,
+        disconnectCountSub: (n) => `检测到本机已安装 ${n} 台模拟器，当前尚未启动或连接超时。`,
+        disconnectReadySub: '本机虚拟机已就绪，点击下方重试连接并启动。',
+        readyTag: '已就绪',
+        notInstalledTag: '未安装',
+        setupErrTitle: '准备过程出现异常',
+        setupErrSub: '已完成步骤会自动保留，点击下方按钮可一键重试继续配置。',
+        setupMissTitle: (name) => `未检测到 ${name}`,
+        setupMissSub: '点击下方「一键 Setup」即可自动安装镜像、触控依赖并启动模拟器。',
+        stepDone: '完成',
+        stepError: '失败',
+        stepRunning: '进行中',
+        stepPending: '等待',
+        setupRunningBtn: '正在自动配置环境...',
+        setupRetryBtn: '重试一键 Setup',
+        setupOneClickBtn: '一键 Setup',
+        setupErrFallback: '配置异常，请重试',
+        pathsLink: '已安装但未识别？配置 SDK 路径',
+        bannerIdbRunning: '正在配置 iOS 触控与按键 (idb)...',
+        bannerIdbErr: 'iOS 触控配置异常',
+        bannerIdbMiss: 'iOS 触控与 Home 键未就绪',
+        bannerBtnRunning: '配置中...',
+        bannerBtnRetry: '重试 Setup',
+        bannerBtnSetup: '一键 Setup',
+        loadingStream: '正在加载实时画面...',
+        tapFailed: '点击失败（iOS 触控需安装 idb）',
+        swipeFailed: '滑动失败（iOS 触控需安装 idb）',
+        noPerfMsg: '暂无滚动性能测试记录。在 Antigravity 中运行 <code>mobile_perf_scroll_bench</code> 后此处将展示帧率与卡顿指标。',
+        updatedAt: (ts) => `更新于 ${ts}`,
+        metricJank: '掉帧率',
+        metricP95: 'P95 帧耗时',
+        metricUi: 'UI 线程慢帧',
+        metricDraw: '绘制瓶颈',
+        noScenariosMsg: '未配置项目场景。可在 App 仓库添加 <code>.agents/mobile-use.json</code> 启用一键深链场景。',
+        scenarioOpened: (name) => `已打开 ${name}`,
+        scenarioFailed: '场景打开失败',
+        doctorLoading: '正在检测环境或服务端尚未就绪...',
+        requiredTag: '必需',
+        optionalTag: '可选',
+        installServeSimBtn: '一键安装 serve-sim（60 FPS + WebSocket 跟手引擎）',
+        installIdbBtn: '一键安装 idb（兜底触控与按键引擎）',
+        copyBtn: '复制',
+        copiedToast: '已复制命令',
+        pathsDesc: '本机路径覆盖（保存至 <code>~/.gemini/antigravity/mobile-use/config.json</code>，不会提交到 Git）。',
+        fieldPlatform: '默认平台',
+        optAuto: '自动检测已安装虚拟机',
+        optIos: '优先 iOS 模拟器',
+        optAndroid: '优先 Android 模拟器 / 设备',
+        fieldSdk: 'Android SDK 路径 (ANDROID_HOME)',
+        fieldAvd: 'Android AVD 目录 (ANDROID_AVD_HOME，可选)',
+        fieldXcode: 'Xcode 开发者目录 (DEVELOPER_DIR，可选)',
+        saveRescanBtn: '保存并重新检测',
+        savedRescanToast: '已保存配置，正在重新检测...',
+        saveFailToast: '保存配置失败',
+        opStartFail: '操作启动失败',
+        opTriggerFail: '无法触发操作，请先重启 Mobile Use',
+        bootFailedToast: '启动失败，请重试',
+        restartingToast: '正在重启 Mobile Use...',
+        restartCantToast: '当前服务无法页面内重启，请关闭预览页并在 Antigravity 中重新打开',
+        restartTimeoutToast: '重启超时，请点击刷新',
+        noDeviceToast: '未连接设备',
+        keyFailedToast: (label) => `${label} 失败`,
+        savedShotToast: '已保存截图',
+        refreshingToast: '正在刷新...',
+        checks: {
+          xcodebuild: 'Xcode',
+          simctl: 'iOS 模拟器工具 (simctl)',
+          'ios-simulator-runtime': 'iOS 模拟器镜像',
+          adb: 'Android 调试桥 (adb)',
+          'android-target': 'Android 模拟器 (AVD) 或真机',
+          emulator: 'Android 模拟器引擎',
+          idb: 'iOS 触控引擎 (idb)',
+          'serve-sim': 'iOS 实时推流 (serve-sim)',
+          'ws-scrcpy': 'Android 实时推流 (ws-scrcpy)',
+          scrcpy: 'Android 投屏工具 (scrcpy)',
+          xctrace: 'iOS 性能采样 (xctrace)',
+        },
+      },
+      en: {
+        htmlLang: 'en',
+        langToggleText: '中文',
+        langToggleTitle: '切换为中文',
+        langSwitchedToast: 'Switched to English',
+        themeToLight: 'Switch to Light Mode',
+        themeToDark: 'Switch to Dark Mode',
+        themeSwitchedLight: 'Switched to Light Mode',
+        themeSwitchedDark: 'Switched to Dark Mode',
+        deviceDarkTitle: 'Device Dark Mode (click for Light)',
+        deviceLightTitle: 'Device Light Mode (click for Dark)',
+        deviceAppearanceToast: (mode) => `Device set to ${mode} mode`,
+        perfChipTitle: 'Scroll performance benchmark',
+        perfPass: 'Perf · Pass',
+        perfFail: 'Perf · Fail',
+        dockHome: 'Home',
+        dockBack: 'Back / Escape',
+        dockShot: 'Save Screenshot',
+        dockRefresh: 'Refresh Devices & Screen',
+        dockRestart: 'Restart Mobile Use',
+        dockDrawer: 'Environment & Paths',
+        sheetAria: 'Settings & Environment',
+        sheetClose: 'Close',
+        tabSetup: 'Environment',
+        tabPaths: 'Paths',
+        tabPerf: 'Performance',
+        tabScenarios: 'Scenarios',
+        connecting: 'Connecting...',
+        bootingSim: 'Booting simulator...',
+        disconnectedSim: 'No simulator connected',
+        notInstalledPlat: (p) => `${p === 'ios' ? 'iOS' : 'Android'} not installed`,
+        sectionRunning: 'Running',
+        sectionAvailable: 'Installed (Stopped)',
+        bootBtn: 'Boot',
+        noDeviceFound: (p) => `No ${p === 'ios' ? 'iOS Simulator' : 'Android device'} found`,
+        openEnvPaths: 'Open Environment & Paths',
+        platSimName: (p) => (p === 'ios' ? 'iOS Simulator' : 'Android Emulator'),
+        bootingTitle: (name) => `Booting ${name}`,
+        bootingSubDefault: 'Waiting for virtual device to finish booting...',
+        connectingTitle: (name) => `Connecting to ${name}`,
+        connectingSub: 'Checking running devices and local toolchain...',
+        oldServerTitle: 'Preview Hub Update Needed',
+        oldServerSub: 'An older preview server is running in the background. Close this tab and reopen Preview from Antigravity to upgrade automatically.',
+        unreachableTitle: 'Cannot Reach Preview Hub',
+        unreachableSub: 'Local preview server is not responding. Retry connection or restart Mobile Use.',
+        retryConnect: 'Retry Connection',
+        restartApp: 'Restart Mobile Use',
+        disconnectTitle: (name) => `Cannot Connect to ${name}`,
+        disconnectCountSub: (n) => `${n} simulator(s) found locally, but none are booted or connection timed out.`,
+        disconnectReadySub: 'Local virtual device is ready. Click below to connect and boot.',
+        readyTag: 'Ready',
+        notInstalledTag: 'Missing',
+        setupErrTitle: 'Setup Encountered an Error',
+        setupErrSub: 'Completed steps are preserved. Click below to retry and continue setup.',
+        setupMissTitle: (name) => `${name} Not Detected`,
+        setupMissSub: 'Click One-Click Setup below to install runtime, touch dependencies, and boot a simulator automatically.',
+        stepDone: 'Done',
+        stepError: 'Failed',
+        stepRunning: 'Running',
+        stepPending: 'Pending',
+        setupRunningBtn: 'Setting up environment...',
+        setupRetryBtn: 'Retry One-Click Setup',
+        setupOneClickBtn: 'One-Click Setup',
+        setupErrFallback: 'Setup failed, please retry',
+        pathsLink: 'Already installed? Configure SDK paths',
+        bannerIdbRunning: 'Setting up iOS touch & keys (idb)...',
+        bannerIdbErr: 'iOS touch setup failed',
+        bannerIdbMiss: 'iOS touch & Home key not ready',
+        bannerBtnRunning: 'Setting up...',
+        bannerBtnRetry: 'Retry Setup',
+        bannerBtnSetup: 'One-Click Setup',
+        loadingStream: 'Loading live screen...',
+        tapFailed: 'Tap failed (iOS touch requires idb)',
+        swipeFailed: 'Swipe failed (iOS touch requires idb)',
+        noPerfMsg: 'No scroll benchmark recorded yet. Run <code>mobile_perf_scroll_bench</code> in Antigravity to view frame metrics here.',
+        updatedAt: (ts) => `Updated ${ts}`,
+        metricJank: 'Janky Frames',
+        metricP95: 'P95 Frame Time',
+        metricUi: 'Slow UI Thread',
+        metricDraw: 'Draw Bottlenecks',
+        noScenariosMsg: 'No project scenarios configured. Add <code>.agents/mobile-use.json</code> to your app repo for quick deep-link actions.',
+        scenarioOpened: (name) => `Opened ${name}`,
+        scenarioFailed: 'Failed to open scenario',
+        doctorLoading: 'Inspecting local environment or server not ready...',
+        requiredTag: 'Required',
+        optionalTag: 'Optional',
+        installServeSimBtn: 'One-Click Install serve-sim (60 FPS + WebSocket)',
+        installIdbBtn: 'One-Click Install idb (Fallback Touch & Keys)',
+        copyBtn: 'Copy',
+        copiedToast: 'Command copied',
+        pathsDesc: 'Local path overrides (saved to <code>~/.gemini/antigravity/mobile-use/config.json</code>, never committed to Git).',
+        fieldPlatform: 'Default Platform',
+        optAuto: 'Auto-detect installed simulator',
+        optIos: 'Prefer iOS Simulator',
+        optAndroid: 'Prefer Android Emulator / Device',
+        fieldSdk: 'Android SDK Path (ANDROID_HOME)',
+        fieldAvd: 'Android AVD Home (ANDROID_AVD_HOME, optional)',
+        fieldXcode: 'Xcode Developer Dir (DEVELOPER_DIR, optional)',
+        saveRescanBtn: 'Save & Re-check',
+        savedRescanToast: 'Saved. Re-checking environment...',
+        saveFailToast: 'Failed to save configuration',
+        opStartFail: 'Failed to start action',
+        opTriggerFail: 'Unable to trigger action. Please restart Mobile Use.',
+        bootFailedToast: 'Boot failed, please retry',
+        restartingToast: 'Restarting Mobile Use...',
+        restartCantToast: 'Cannot restart from browser. Close this tab and reopen from Antigravity.',
+        restartTimeoutToast: 'Restart timed out, please refresh',
+        noDeviceToast: 'No device connected',
+        keyFailedToast: (label) => `${label} failed`,
+        savedShotToast: 'Screenshot saved',
+        refreshingToast: 'Refreshing...',
+        checks: {
+          xcodebuild: 'Xcode',
+          simctl: 'iOS Simulator CLI (simctl)',
+          'ios-simulator-runtime': 'iOS Simulator Runtime',
+          adb: 'Android Debug Bridge (adb)',
+          'android-target': 'Android Emulator (AVD) or Device',
+          emulator: 'Android Emulator Engine',
+          idb: 'iOS Touch Engine (idb)',
+          'serve-sim': 'iOS Live Stream (serve-sim)',
+          'ws-scrcpy': 'Android Live Stream (ws-scrcpy)',
+          scrcpy: 'Android Screen Mirror (scrcpy)',
+          xctrace: 'iOS Instruments (xctrace)',
+        },
+      },
+    };
+
+    const savedLang = (() => { try { return localStorage.getItem('mobile-use-lang'); } catch { return null; } })();
+    const browserLang = (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en';
+    let activeLang = explicitUrlLang === 'en' || explicitUrlLang === 'zh'
+      ? explicitUrlLang
+      : (savedLang === 'en' || savedLang === 'zh' ? savedLang : browserLang);
+
+    const t = () => I18N[activeLang] || I18N.zh;
+    const checkLabel = (name) => t().checks[name] || name;
+
+    const platIosBtn = document.getElementById('plat-ios');
+    const platAndroidBtn = document.getElementById('plat-android');
+    const pickerTrigger = document.getElementById('picker-trigger');
+    const pickerLabel = document.getElementById('picker-label');
+    const pickerMenu = document.getElementById('picker-menu');
+    const statusDot = document.getElementById('status-dot');
+    const perfChip = document.getElementById('perf-chip');
+    const perfChipText = document.getElementById('perf-chip-text');
+    const phoneFrame = document.getElementById('phone-frame');
+    const phoneScreen = document.getElementById('phone-screen');
+    const sheet = document.getElementById('sheet');
+    const sheetBackdrop = document.getElementById('sheet-backdrop');
+    const sheetBody = document.getElementById('sheet-body');
+    const toastEl = document.getElementById('toast');
+    const setupBanner = document.getElementById('setup-banner');
+    const btnDrawer = document.getElementById('btn-drawer');
+    const langBtn = document.getElementById('lang-btn');
+    const themeBtn = document.getElementById('theme-btn');
+    const appearanceBtn = document.getElementById('btn-appearance');
+
+    const SUN_ICON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+    const MOON_ICON = '<svg viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
+    const CHECK_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+
+    function applyStaticTranslations() {
+      const tr = t();
+      document.documentElement.lang = tr.htmlLang;
+      langBtn.textContent = tr.langToggleText;
+      langBtn.title = tr.langToggleTitle;
+      perfChip.title = tr.perfChipTitle;
+      document.getElementById('btn-home').title = tr.dockHome;
+      document.getElementById('btn-back').title = tr.dockBack;
+      document.getElementById('btn-shot').title = tr.dockShot;
+      document.getElementById('btn-refresh').title = tr.dockRefresh;
+      document.getElementById('btn-restart').title = tr.dockRestart;
+      btnDrawer.title = tr.dockDrawer;
+      sheet.setAttribute('aria-label', tr.sheetAria);
+      document.getElementById('sheet-close').title = tr.sheetClose;
+
+      const tabMap = { setup: tr.tabSetup, paths: tr.tabPaths, perf: tr.tabPerf, scenarios: tr.tabScenarios };
+      document.querySelectorAll('.tab').forEach((el) => {
+        if (tabMap[el.dataset.tab]) el.textContent = tabMap[el.dataset.tab];
+      });
+
+      const currentTheme = document.documentElement.dataset.theme || 'dark';
+      themeBtn.title = currentTheme === 'dark' ? tr.themeToLight : tr.themeToDark;
+      updateAppearanceButton();
+      updatePerfChip(latestStatus);
+    }
+
+    function applyLanguage(lang, persist = false) {
+      activeLang = lang === 'en' ? 'en' : 'zh';
+      if (persist) {
+        try { localStorage.setItem('mobile-use-lang', activeLang); } catch {}
+      }
+      applyStaticTranslations();
+      renderDevicePicker();
+      renderSetupBanner();
+      if (!activeDevice) renderScreen();
+      if (sheet.classList.contains('open')) renderSheet();
+    }
+
+    function applyShellTheme(theme, persist = false) {
+      document.documentElement.dataset.theme = theme;
+      themeBtn.innerHTML = theme === 'dark' ? SUN_ICON : MOON_ICON;
+      themeBtn.title = theme === 'dark' ? t().themeToLight : t().themeToDark;
+      if (persist) {
+        try { localStorage.setItem('mobile-use-shell-theme', theme); } catch {}
+      }
+    }
+
+    function updateAppearanceButton() {
+      appearanceBtn.innerHTML = deviceAppearance === 'dark' ? MOON_ICON : SUN_ICON;
+      appearanceBtn.classList.toggle('active', deviceAppearance === 'dark');
+      appearanceBtn.title = deviceAppearance === 'dark' ? t().deviceDarkTitle : t().deviceLightTitle;
+    }
+
+    function syncPlatformButtons() {
+      platIosBtn.classList.toggle('active', activePlatform === 'ios');
+      platAndroidBtn.classList.toggle('active', activePlatform === 'android');
+      phoneFrame.dataset.platform = activePlatform;
+    }
+
+    const savedTheme = (() => { try { return localStorage.getItem('mobile-use-shell-theme'); } catch { return null; } })();
+    const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+    applyShellTheme(savedTheme || (prefersLight ? 'light' : 'dark'), false);
+    applyStaticTranslations();
+    syncPlatformButtons();
+
+    if (window.matchMedia) {
+      window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {
+        const stored = (() => { try { return localStorage.getItem('mobile-use-shell-theme'); } catch { return null; } })();
+        if (!stored) applyShellTheme(e.matches ? 'light' : 'dark', false);
+      });
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
+    }
+
+    function updateUrl() {
+      const next = new URL(window.location.href);
+      next.searchParams.set('platform', activePlatform);
+      if (activeDevice) next.searchParams.set('device', activeDevice);
+      else next.searchParams.delete('device');
+      window.history.replaceState({}, '', next.toString());
+    }
+
+    function closePicker() {
+      pickerMenu.classList.remove('open');
+      pickerTrigger.classList.remove('open');
+      pickerTrigger.setAttribute('aria-expanded', 'false');
+    }
+
+    function togglePicker() {
+      const next = !pickerMenu.classList.contains('open');
+      pickerMenu.classList.toggle('open', next);
+      pickerTrigger.classList.toggle('open', next);
+      pickerTrigger.setAttribute('aria-expanded', String(next));
+    }
+
+    function syncDynamicSheetTabs() {
+      const hasPerf = Boolean(latestStatus && latestStatus.lastPerf && Object.keys(latestStatus.lastPerf).length > 0);
+      const hasScenarios = Boolean(latestStatus && latestStatus.scenarios && latestStatus.scenarios.length > 0);
+      const perfTab = document.querySelector('.tab[data-tab="perf"]');
+      const scTab = document.querySelector('.tab[data-tab="scenarios"]');
+      if (perfTab) perfTab.style.display = hasPerf ? '' : 'none';
+      if (scTab) scTab.style.display = hasScenarios ? '' : 'none';
+      if ((activeTab === 'perf' && !hasPerf) || (activeTab === 'scenarios' && !hasScenarios)) {
+        activeTab = 'setup';
+      }
+    }
+
+    function openSheet(tab) {
+      closePicker();
+      if (tab) activeTab = tab;
+      syncDynamicSheetTabs();
+      document.querySelectorAll('.tab').forEach((el) => {
+        el.classList.toggle('active', el.dataset.tab === activeTab);
+      });
+      sheet.classList.add('open');
+      sheetBackdrop.classList.add('open');
+      btnDrawer.classList.add('active');
+      renderSheet();
+      if (activeTab === 'paths') loadConfig().then(renderSheet);
+    }
+
+    function closeSheet() {
+      sheet.classList.remove('open');
+      sheetBackdrop.classList.remove('open');
+      btnDrawer.classList.remove('active');
+    }
+
+    async function triggerSetupAction(action, platform = activePlatform, deviceId) {
+      closePicker();
+      try {
+        const res = await fetch('/api/setup/action', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action, platform, deviceId }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showToast(data.error || t().opStartFail);
+          return;
+        }
+        showToast(data.job.label);
+        await pollSetupJobs();
+      } catch {
+        showToast(t().opTriggerFail);
+      }
+    }
+
+    async function pollSetupJobs() {
+      try {
+        const res = await fetch('/api/setup/status');
+        if (!res.ok) return;
+        const data = await res.json();
+        latestJobs = data.jobs || [];
+      } catch {
+        return;
+      }
+
+      const anyRunning = latestJobs.some((j) => j.status === 'running');
+      renderDevicePicker();
+      renderSetupBanner();
+      if (!activeDevice) renderScreen();
+      if (sheet.classList.contains('open') && activeTab === 'setup') renderSheet();
+
+      if (anyRunning) {
+        if (!jobPollTimer) jobPollTimer = setInterval(pollSetupJobs, 1200);
+      } else if (jobPollTimer) {
+        clearInterval(jobPollTimer);
+        jobPollTimer = null;
+        const latestJob = latestJobs[0];
+        if (latestJob && latestJob.status === 'error') {
+          showToast(latestJob.error || t().bootFailedToast);
+        }
+        if (activeDevice && (!latestJob || latestJob.action !== 'boot_device')) {
+          await loadDoctor();
+          if (latestJob && latestJob.action === 'install_ios_serve_sim' && latestJob.status === 'done') {
+            await ensureServeSimForDevice(activeDevice);
+            renderScreen();
+          }
+          renderSetupBanner();
+          if (sheet.classList.contains('open')) renderSheet();
+        } else {
+          await bootstrapAll();
+        }
+      }
+    }
+
+    async function restartMobileUse() {
+      showToast(t().restartingToast);
+      try {
+        const res = await fetch('/api/restart', { method: 'POST' });
+        if (!res.ok) {
+          showToast(t().restartCantToast);
+          return;
+        }
+      } catch {
+        // Expected while server closes
+      }
+      isConnecting = true;
+      renderDevicePicker();
+      renderScreen();
+      const deadline = Date.now() + 8000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 350));
+        try {
+          const h = await fetch('/api/health', { cache: 'no-store' });
+          if (h.ok) {
+            window.location.reload();
+            return;
+          }
+        } catch {}
+      }
+      showToast(t().restartTimeoutToast);
+      isConnecting = false;
+      renderScreen();
+    }
+
+    function renderDevicePicker() {
+      const tr = t();
+      const platDevices = latestDevices.filter((d) => d.platform === activePlatform);
+      const booted = platDevices.filter((d) => d.state === 'booted');
+      const available = platDevices
+        .filter((d) => d.state !== 'booted')
+        .sort((a, b) => Number(b.name.includes('iPhone')) - Number(a.name.includes('iPhone')));
+      const runningBoot = latestJobs.find((j) => j.platform === activePlatform && j.action === 'boot_device' && j.status === 'running');
+      const activeObj = booted.find((d) => d.id === activeDevice);
+      const hasVm = Boolean((latestDoctor && latestDoctor.ready && latestDoctor.ready[activePlatform]) || platDevices.length > 0);
+
+      if (isConnecting || runningBoot) {
+        statusDot.className = 'status-dot booting';
+        pickerLabel.textContent = runningBoot ? tr.bootingSim : tr.connecting;
+      } else if (activeObj) {
+        statusDot.className = 'status-dot';
+        pickerLabel.textContent = `${activeObj.name} · ${activeObj.osVersion}`;
+      } else if (available.length > 0 || hasVm) {
+        statusDot.className = 'status-dot offline';
+        pickerLabel.textContent = tr.disconnectedSim;
+      } else {
+        statusDot.className = 'status-dot offline';
+        pickerLabel.textContent = tr.notInstalledPlat(activePlatform);
+      }
+
+      pickerMenu.innerHTML = '';
+      if (booted.length > 0) {
+        const sec = document.createElement('div');
+        sec.className = 'picker-section';
+        sec.textContent = tr.sectionRunning;
+        pickerMenu.appendChild(sec);
+        for (const dev of booted) {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = `picker-item${dev.id === activeDevice ? ' selected' : ''}`;
+          item.innerHTML = `
+            <span class="picker-item-left">
+              <span class="status-dot"></span>
+              <span class="picker-item-name">${dev.name}</span>
+            </span>
+            <span class="picker-item-meta">${dev.id === activeDevice ? CHECK_SVG : dev.osVersion}</span>
+          `;
+          item.onclick = () => {
+            activeDevice = dev.id;
+            closePicker();
+            renderDevicePicker();
+            updateUrl();
+            renderScreen();
+          };
+          pickerMenu.appendChild(item);
+        }
+      }
+
+      if (available.length > 0) {
+        const sec = document.createElement('div');
+        sec.className = 'picker-section';
+        sec.textContent = tr.sectionAvailable;
+        pickerMenu.appendChild(sec);
+        for (const dev of available.slice(0, 12)) {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'picker-item';
+          item.innerHTML = `
+            <span class="picker-item-left">
+              <span class="status-dot offline"></span>
+              <span class="picker-item-name">${dev.name}</span>
+            </span>
+            <span class="picker-boot-pill">${tr.bootBtn}</span>
+          `;
+          item.onclick = () => triggerSetupAction('boot_device', activePlatform, dev.id);
+          pickerMenu.appendChild(item);
+        }
+      }
+
+      if (booted.length === 0 && available.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'picker-empty';
+        empty.innerHTML = `
+          <div>${tr.noDeviceFound(activePlatform)}</div>
+          <button class="copy-pill" type="button" style="margin-top:8px;">${tr.openEnvPaths}</button>
+        `;
+        empty.querySelector('button').onclick = () => openSheet('paths');
+        pickerMenu.appendChild(empty);
+      }
+    }
+
+    function renderConnectingView(titleText, subText) {
+      const wrap = document.createElement('div');
+      wrap.className = 'state-view';
+      wrap.innerHTML = `
+        <div class="state-center">
+          <div class="spinner"></div>
+          <div class="state-title">${titleText}</div>
+          <div class="state-sub">${subText}</div>
+        </div>
+      `;
+      return wrap;
+    }
+
+    function renderDisconnectedOrInstallView() {
+      const tr = t();
+      const platName = tr.platSimName(activePlatform);
+      const runningBoot = latestJobs.find((j) => j.platform === activePlatform && j.action === 'boot_device' && j.status === 'running');
+      if (runningBoot) {
+        return renderConnectingView(tr.bootingTitle(platName), runningBoot.lastLine || tr.bootingSubDefault);
+      }
+
+      if (isConnecting) {
+        return renderConnectingView(tr.connectingTitle(platName), tr.connectingSub);
+      }
+
+      // Unreachable or outdated backend fallback
+      if (!latestDoctor && doctorError) {
+        const isOldServer = doctorError.includes('404');
+        const wrap = document.createElement('div');
+        wrap.className = 'state-view';
+        wrap.innerHTML = `
+          <div class="state-center">
+            <div class="state-icon">
+              <svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            </div>
+            <div class="state-title">${isOldServer ? tr.oldServerTitle : tr.unreachableTitle}</div>
+            <div class="state-sub">${isOldServer ? tr.oldServerSub : tr.unreachableSub}</div>
+          </div>
+          <div class="footer-actions">
+            <button class="btn-primary" id="btn-retry-old" type="button">${tr.retryConnect}</button>
+            <button class="btn-secondary" id="btn-restart-old" type="button">${tr.restartApp}</button>
+          </div>
+        `;
+        wrap.querySelector('#btn-retry-old').onclick = () => bootstrapAll();
+        wrap.querySelector('#btn-restart-old').onclick = () => restartMobileUse();
+        return wrap;
+      }
+
+      const platDevices = latestDevices.filter((d) => d.platform === activePlatform);
+      const hasVm = Boolean(
+        (latestDoctor && latestDoctor.ready && latestDoctor.ready[activePlatform]) || platDevices.length > 0,
+      );
+
+      // State 2: Has simulator/AVD installed, but not connected / not booted
+      if (hasVm) {
+        const firstSim = platDevices.find((d) => d.name.includes('iPhone')) || platDevices[0];
+        const wrap = document.createElement('div');
+        wrap.className = 'state-view';
+        wrap.innerHTML = `
+          <div class="state-center">
+            <div class="state-icon">
+              <svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            </div>
+            <div class="state-title">${tr.disconnectTitle(platName)}</div>
+            <div class="state-sub">${platDevices.length > 0 ? tr.disconnectCountSub(platDevices.length) : tr.disconnectReadySub}</div>
+            ${firstSim ? `
+              <div class="check-card" style="margin-top:4px;">
+                <div class="check-row">
+                  <span class="check-left"><span class="badge ok">✓</span><span>${firstSim.name} · ${firstSim.osVersion}</span></span>
+                  <span class="muted" style="font-size:11px;white-space:nowrap;">${tr.readyTag}</span>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+          <div class="footer-actions">
+            <button class="btn-primary" id="btn-retry-connect" type="button">${tr.retryConnect}</button>
+            <button class="btn-secondary" id="btn-restart-vm" type="button">${tr.restartApp}</button>
+          </div>
+        `;
+        wrap.querySelector('#btn-retry-connect').onclick = async () => {
+          await loadDevices();
+          resolveDeviceForActivePlatform();
+          if (activeDevice) {
+            renderDevicePicker();
+            updateUrl();
+            renderScreen();
+            return;
+          }
+          const freshPlat = latestDevices.filter((d) => d.platform === activePlatform);
+          const target = freshPlat.find((d) => d.name.includes('iPhone')) || freshPlat[0];
+          triggerSetupAction('boot_device', activePlatform, target && target.id);
+        };
+        wrap.querySelector('#btn-restart-vm').onclick = () => restartMobileUse();
+        return wrap;
+      }
+
+      // State 3: No simulator / missing VM toolchain — unified One-Click Setup with step progress & exception fallback
+      const checks = (latestDoctor && latestDoctor.checks || []).filter((c) => c.platform === activePlatform && c.required);
+      const platJob = latestJobs.find((j) => j.platform === activePlatform && j.action !== 'boot_device');
+      const runningJob = platJob && platJob.status === 'running' ? platJob : null;
+      const errorJob = platJob && platJob.status === 'error' ? platJob : null;
+      const wrap = document.createElement('div');
+      wrap.className = 'state-view';
+
+      const head = document.createElement('div');
+      head.style.cssText = 'text-align:center;display:flex;flex-direction:column;align-items:center;gap:6px;margin-bottom:2px;';
+      head.innerHTML = `
+        <div class="state-title">${errorJob ? tr.setupErrTitle : tr.setupMissTitle(platName)}</div>
+        <div class="state-sub">${errorJob ? tr.setupErrSub : tr.setupMissSub}</div>
+      `;
+      wrap.appendChild(head);
+
+      if (platJob && Array.isArray(platJob.steps) && platJob.steps.length > 0) {
+        const stepsCard = document.createElement('div');
+        stepsCard.className = 'check-card';
+        for (const st of platJob.steps) {
+          const badgeClass = st.status === 'done' ? 'ok' : st.status === 'error' ? 'err' : st.status === 'running' ? 'spin' : 'miss';
+          const badgeText = st.status === 'done' ? '✓' : st.status === 'error' ? '!' : '';
+          const statusLabel = st.status === 'done' ? tr.stepDone : st.status === 'error' ? tr.stepError : st.status === 'running' ? tr.stepRunning : tr.stepPending;
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;flex-direction:column;gap:3px;padding:3px 0;';
+          row.innerHTML = `
+            <div class="check-row">
+              <span class="check-left"><span class="badge ${badgeClass}">${badgeText}</span><span>${st.label}</span></span>
+              <span class="muted" style="font-size:10.5px;white-space:nowrap;${st.status === 'error' ? 'color:var(--fail);' : ''}">${statusLabel}</span>
+            </div>
+            ${st.detail ? `<div class="job-log" style="padding-left:24px;${st.status === 'error' ? 'color:var(--fail);' : ''}">${st.detail}</div>` : ''}
+          `;
+          stepsCard.appendChild(row);
+        }
+        if (runningJob) {
+          const bar = document.createElement('div');
+          bar.className = 'progress-bar';
+          bar.style.marginTop = '4px';
+          bar.innerHTML = '<div class="progress-fill"></div>';
+          stepsCard.appendChild(bar);
+        }
+        wrap.appendChild(stepsCard);
+      } else {
+        for (const item of checks) {
+          const card = document.createElement('div');
+          card.className = 'check-card';
+          card.innerHTML = `
+            <div class="check-row">
+              <span class="check-left"><span class="badge ${item.available ? 'ok' : 'miss'}">${item.available ? '✓' : ''}</span><span>${checkLabel(item.name)}</span></span>
+              <span class="muted" style="font-size:11px;white-space:nowrap;">${item.available ? tr.readyTag : tr.notInstalledTag}</span>
+            </div>
+            ${item.available && item.version ? `<div class="muted" style="font-size:11px;">${item.version}</div>` : ''}
+          `;
+          wrap.appendChild(card);
+        }
+
+        if (runningJob) {
+          const prog = document.createElement('div');
+          prog.className = 'check-card';
+          prog.innerHTML = `
+            <div style="font-weight:600;font-size:11.5px;">${runningJob.label}</div>
+            <div class="progress-bar"><div class="progress-fill"></div></div>
+            <div class="job-log">${runningJob.lastLine || ''}</div>
+          `;
+          wrap.appendChild(prog);
+        } else if (errorJob) {
+          const errCard = document.createElement('div');
+          errCard.className = 'check-card';
+          errCard.innerHTML = `<div style="color:var(--fail);font-size:11.5px;line-height:1.45;">${errorJob.error || tr.setupErrFallback}</div>`;
+          wrap.appendChild(errCard);
+        }
+      }
+
+      const footer = document.createElement('div');
+      footer.className = 'footer-actions';
+
+      const setupAction = activePlatform === 'ios' ? 'setup_ios_all' : 'setup_android_all';
+      const installBtn = document.createElement('button');
+      installBtn.className = 'btn-primary';
+      installBtn.type = 'button';
+      installBtn.disabled = Boolean(runningJob);
+      installBtn.textContent = runningJob
+        ? tr.setupRunningBtn
+        : errorJob
+          ? tr.setupRetryBtn
+          : tr.setupOneClickBtn;
+      installBtn.onclick = () => triggerSetupAction(setupAction, activePlatform);
+
+      const restartBtn = document.createElement('button');
+      restartBtn.className = 'btn-secondary';
+      restartBtn.type = 'button';
+      restartBtn.textContent = tr.restartApp;
+      restartBtn.onclick = () => restartMobileUse();
+
+      const pathsLink = document.createElement('button');
+      pathsLink.className = 'link-btn';
+      pathsLink.type = 'button';
+      pathsLink.textContent = tr.pathsLink;
+      pathsLink.onclick = () => openSheet('paths');
+
+      footer.append(installBtn, restartBtn, pathsLink);
+      wrap.appendChild(footer);
+      return wrap;
+    }
+
+    function renderSetupBanner() {
+      if (!setupBanner) return;
+      if (!activeDevice || activePlatform !== 'ios' || !latestDoctor) {
+        setupBanner.className = 'setup-banner';
+        setupBanner.innerHTML = '';
+        return;
+      }
+      const hasTouch = (latestDoctor.checks || []).some(
+        (c) => (c.name === 'idb' || c.name === 'serve-sim') && c.available,
+      );
+      if (hasTouch) {
+        setupBanner.className = 'setup-banner';
+        setupBanner.innerHTML = '';
+        return;
+      }
+      const tr = t();
+      const idbJob = latestJobs.find((j) => j.platform === 'ios' && (j.action === 'install_ios_idb' || j.action === 'setup_ios_all'));
+      const isRunning = Boolean(idbJob && idbJob.status === 'running');
+      const isError = Boolean(idbJob && idbJob.status === 'error');
+      setupBanner.className = `setup-banner visible${isError ? ' error' : ''}`;
+      setupBanner.innerHTML = `
+        <span class="setup-banner-msg" style="${isError ? 'cursor:pointer;text-decoration:underline;text-underline-offset:2px;' : ''}" title="${isError && idbJob && idbJob.error ? idbJob.error.replace(/"/g, '&quot;') : ''}">${isRunning ? tr.bannerIdbRunning : isError ? tr.bannerIdbErr : tr.bannerIdbMiss}</span>
+        <button class="setup-banner-btn" type="button" ${isRunning ? 'disabled' : ''}>${isRunning ? tr.bannerBtnRunning : isError ? tr.bannerBtnRetry : tr.bannerBtnSetup}</button>
+      `;
+      const msgEl = setupBanner.querySelector('.setup-banner-msg');
+      if (msgEl && isError) {
+        msgEl.onclick = () => openSheet('setup');
+      }
+      const btn = setupBanner.querySelector('button');
+      if (btn) {
+        btn.onclick = () => triggerSetupAction('install_ios_idb', 'ios');
+      }
+    }
+
+    function renderScreen() {
+      renderSetupBanner();
+      const prevImg = phoneScreen.querySelector('img');
+      if (prevImg) prevImg.src = '';
+      if (snapshotTimer) {
+        clearTimeout(snapshotTimer);
+        snapshotTimer = null;
+      }
+      triggerScreenTick = null;
+
+      const upstreams = latestStatus && latestStatus.upstreams;
+      if (upstreams && upstreams[activePlatform] && activeDevice) {
+        phoneFrame.classList.add('has-live');
+        const frame = document.createElement('iframe');
+        frame.src = activePlatform === 'ios' && upstreams.iosUrl
+          ? upstreams.iosUrl
+          : `/${activePlatform}/?device=${encodeURIComponent(activeDevice)}`;
+        frame.allow = 'clipboard-read; clipboard-write';
+        frame.title = `${activePlatform} live stream`;
+        phoneScreen.replaceChildren(frame);
+        return;
+      }
+
+      if (!activeDevice) {
+        phoneFrame.classList.remove('has-live');
+        phoneScreen.replaceChildren(renderDisconnectedOrInstallView());
+        return;
+      }
+
+      // State 4: Connected Live Preview
+      phoneFrame.classList.add('has-live');
+      const loader = document.createElement('div');
+      loader.className = 'screen-loader';
+      loader.innerHTML = `<div class="spinner"></div><span>${t().loadingStream}</span>`;
+
+      const img = document.createElement('img');
+      img.alt = 'Live device preview';
+      img.addEventListener('load', () => {
+        img.classList.add('loaded');
+        loader.classList.add('hidden');
+      });
+      let dragStart = null;
+      let liveTouchActive = false;
+      let liveTouchOk = true;
+      let lastMoveSentAt = 0;
+      let touchChain = Promise.resolve();
+      const sendLiveTouch = (phase, x, y) => {
+        const dev = activeDevice;
+        touchChain = touchChain.then(async () => {
+          try {
+            const r = await fetch('/api/touch', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ platform: 'ios', deviceId: dev, phase, x, y }),
+            });
+            if (!r.ok) liveTouchOk = false;
+          } catch {
+            liveTouchOk = false;
+          }
+        });
+        return touchChain;
+      };
+
+      img.addEventListener('pointerdown', (ev) => {
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        const rect = img.getBoundingClientRect();
+        const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+        const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+        dragStart = { clientX: ev.clientX, clientY: ev.clientY, x, y, ts: Date.now() };
+        try { img.setPointerCapture(ev.pointerId); } catch {}
+        // Stream live HID touch immediately everywhere except the bottom 6% Home strip
+        if (activePlatform === 'ios' && y < 0.94) {
+          liveTouchActive = true;
+          liveTouchOk = true;
+          lastMoveSentAt = Date.now();
+          sendLiveTouch('down', x, y);
+        } else {
+          liveTouchActive = false;
+        }
+      });
+      img.addEventListener('pointermove', (ev) => {
+        if (!dragStart || !liveTouchActive || !liveTouchOk) return;
+        const now = Date.now();
+        if (now - lastMoveSentAt < 16) return;
+        lastMoveSentAt = now;
+        const rect = img.getBoundingClientRect();
+        const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+        const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+        sendLiveTouch('move', x, y);
+      });
+      img.addEventListener('pointercancel', () => {
+        if (dragStart && liveTouchActive) {
+          sendLiveTouch('cancel', dragStart.x, dragStart.y);
+        }
+        dragStart = null;
+        liveTouchActive = false;
+      });
+      img.addEventListener('pointerup', async (ev) => {
+        if (!dragStart) return;
+        const start = dragStart;
+        const wasLiveTouch = liveTouchActive;
+        dragStart = null;
+        liveTouchActive = false;
+        try { img.releasePointerCapture(ev.pointerId); } catch {}
+        const rect = img.getBoundingClientRect();
+        const endX = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+        const endY = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+        const distPx = Math.hypot(ev.clientX - start.clientX, ev.clientY - start.clientY);
+
+        const ripple = document.createElement('span');
+        ripple.className = 'tap-ripple';
+        ripple.style.left = `${endX * 100}%`;
+        ripple.style.top = `${endY * 100}%`;
+        phoneScreen.appendChild(ripple);
+        setTimeout(() => ripple.remove(), 450);
+
+        if (wasLiveTouch) {
+          await sendLiveTouch('up', endX, endY);
+          if (liveTouchOk) {
+            setTimeout(tick, 90);
+            return;
+          }
+        }
+
+        if (distPx >= 12) {
+          const durationMs = Math.max(80, Math.min(240, Math.round((Date.now() - start.ts) * 0.5)));
+          const res = await fetch('/api/swipe', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              platform: activePlatform,
+              deviceId: activeDevice,
+              from: { x: start.x, y: start.y },
+              to: { x: endX, y: endY },
+              durationMs,
+            }),
+          });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            showToast(err.error || t().swipeFailed);
+          } else {
+            setTimeout(tick, 120);
+          }
+          return;
+        }
+
+        const res = await fetch('/api/tap', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ platform: activePlatform, deviceId: activeDevice, x: endX, y: endY }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          showToast(err.error || t().tapFailed);
+        } else {
+          setTimeout(tick, 90);
+        }
+      });
+
+      // Mac trackpad / mouse wheel two-finger scroll support
+      let wheelAccY = 0;
+      let wheelAccX = 0;
+      let wheelPt = { x: 0.5, y: 0.5 };
+      let wheelTimer = null;
+      img.addEventListener('wheel', (ev) => {
+        if (!activeDevice) return;
+        ev.preventDefault();
+        const rect = img.getBoundingClientRect();
+        wheelPt = {
+          x: Math.max(0.1, Math.min(0.9, (ev.clientX - rect.left) / rect.width)),
+          y: Math.max(0.15, Math.min(0.85, (ev.clientY - rect.top) / rect.height)),
+        };
+        wheelAccY += ev.deltaY;
+        wheelAccX += ev.deltaX;
+        if (wheelTimer) return;
+        wheelTimer = setTimeout(() => {
+          const dy = Math.max(-0.42, Math.min(0.42, -(wheelAccY / rect.height) * 1.4));
+          const dx = Math.max(-0.35, Math.min(0.35, -(wheelAccX / rect.width) * 1.4));
+          wheelAccY = 0;
+          wheelAccX = 0;
+          wheelTimer = null;
+          if (Math.hypot(dx, dy) < 0.02) return;
+          fetch('/api/swipe', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              platform: activePlatform,
+              deviceId: activeDevice,
+              from: wheelPt,
+              to: {
+                x: Math.max(0.05, Math.min(0.95, wheelPt.x + dx)),
+                y: Math.max(0.08, Math.min(0.92, wheelPt.y + dy)),
+              },
+              durationMs: 120,
+            }),
+          }).catch(() => {});
+        }, 45);
+      }, { passive: false });
+
+      phoneScreen.replaceChildren(img, loader);
+      let tickSeq = 0;
+      let inFlight = false;
+      let usingMjpeg = false;
+      const scheduleNext = (delayMs) => {
+        if (snapshotTimer) clearTimeout(snapshotTimer);
+        snapshotTimer = setTimeout(() => { if (!document.hidden) tick(); else scheduleNext(600); }, delayMs);
+      };
+      const tick = () => {
+        if (!activeDevice || inFlight || usingMjpeg) return;
+        inFlight = true;
+        const mySeq = ++tickSeq;
+        const fmt = activePlatform === 'ios' ? '&format=jpeg' : '';
+        const finish = (delayMs) => {
+          if (mySeq !== tickSeq) return;
+          inFlight = false;
+          scheduleNext(delayMs);
+        };
+        img.onload = () => {
+          img.classList.add('loaded');
+          loader.classList.add('hidden');
+          finish(260);
+        };
+        img.onerror = () => finish(800);
+        img.src = `/api/snapshot?platform=${encodeURIComponent(activePlatform)}&device=${encodeURIComponent(activeDevice)}${fmt}&t=${Date.now()}`;
+      };
+      triggerScreenTick = () => {
+        if (usingMjpeg) return;
+        if (snapshotTimer) clearTimeout(snapshotTimer);
+        inFlight = false;
+        tick();
+      };
+      if (activePlatform === 'ios') {
+        usingMjpeg = true;
+        let fallbackDone = false;
+        const fallbackToSnapshots = (reason) => {
+          if (fallbackDone) return;
+          fallbackDone = true;
+          usingMjpeg = false;
+          console.warn('[mobile-use] MJPEG stream fallback -> snapshot polling:', reason);
+          tick();
+        };
+        const streamTimeout = setTimeout(() => {
+          if (!img.classList.contains('loaded')) fallbackToSnapshots('timeout 4200ms waiting for first frame');
+        }, 4200);
+        img.onload = () => {
+          clearTimeout(streamTimeout);
+          if (!img.classList.contains('loaded')) {
+            console.info('[mobile-use] MJPEG live stream connected');
+          }
+          img.classList.add('loaded');
+          loader.classList.add('hidden');
+        };
+        img.onerror = () => {
+          clearTimeout(streamTimeout);
+          fallbackToSnapshots('img onerror');
+        };
+        img.src = `/api/stream?platform=ios&device=${encodeURIComponent(activeDevice)}&t=${Date.now()}`;
+      } else {
+        tick();
+      }
+    }
+
+    function updatePerfChip(status) {
+      const key = `${activePlatform}:${activeDevice}`;
+      const latest = (status && status.lastPerf && (status.lastPerf[key] || Object.values(status.lastPerf)[0])) || null;
+      if (!latest) {
+        perfChip.className = 'perf-chip';
+        return;
+      }
+      perfChip.className = `perf-chip visible ${latest.passed ? 'pass' : 'fail'}`;
+      perfChipText.textContent = latest.passed ? t().perfPass : t().perfFail;
+    }
+
+    function renderSheet() {
+      const tr = t();
+      if (activeTab === 'perf') {
+        const key = `${activePlatform}:${activeDevice}`;
+        const latest = (latestStatus && latestStatus.lastPerf && (latestStatus.lastPerf[key] || Object.values(latestStatus.lastPerf)[0])) || null;
+        if (!latest) {
+          sheetBody.innerHTML = `<div class="muted">${tr.noPerfMsg}</div>`;
+          return;
+        }
+        const gfx = latest.metrics && latest.metrics.gfxinfo;
+        const violations = (latest.metrics && latest.metrics.violations) || [];
+        sheetBody.innerHTML = `
+          <div style="font-weight:600;">${latest.summary}</div>
+          <div class="muted" style="font-size:11px;">${tr.updatedAt(latest.updatedAt)}</div>
+          ${gfx ? `
+            <div class="metric-grid">
+              <div class="metric-tile"><div class="metric-label">${tr.metricJank}</div><div class="metric-val">${gfx.jankyPercent}% (${gfx.jankyFrames}/${gfx.totalFrames})</div></div>
+              <div class="metric-tile"><div class="metric-label">${tr.metricP95}</div><div class="metric-val">${gfx.p95Ms} ms</div></div>
+              <div class="metric-tile"><div class="metric-label">${tr.metricUi}</div><div class="metric-val">${gfx.slowUiThreadCount}</div></div>
+              <div class="metric-tile"><div class="metric-label">${tr.metricDraw}</div><div class="metric-val">${gfx.slowIssueDrawCommands}</div></div>
+            </div>
+          ` : ''}
+          ${violations.length ? `<div style="color:var(--fail);">${violations.join('<br>')}</div>` : ''}
+        `;
+        return;
+      }
+
+      if (activeTab === 'scenarios') {
+        const scenarios = (latestStatus && latestStatus.scenarios) || [];
+        if (!scenarios.length) {
+          sheetBody.innerHTML = `<div class="muted">${tr.noScenariosMsg}</div>`;
+          return;
+        }
+        sheetBody.innerHTML = '';
+        for (const sc of scenarios) {
+          const btn = document.createElement('button');
+          btn.className = 'scenario-item';
+          btn.type = 'button';
+          btn.disabled = !sc.deepLink;
+          btn.innerHTML = `<span>${sc.name}</span><span class="scenario-tag">${sc.category || 'flow'}</span>`;
+          btn.onclick = async () => {
+            if (!sc.deepLink || !activeDevice) return;
+            const res = await fetch('/api/scenario', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ platform: activePlatform, deviceId: activeDevice, deepLink: sc.deepLink }),
+            });
+            showToast(res.ok ? tr.scenarioOpened(sc.name) : tr.scenarioFailed);
+          };
+          sheetBody.appendChild(btn);
+        }
+        return;
+      }
+
+      if (activeTab === 'setup') {
+        const checks = (latestDoctor && latestDoctor.checks || []).filter((c) => c.platform === activePlatform);
+        if (!checks.length) {
+          sheetBody.innerHTML = `<div class="muted">${tr.doctorLoading}</div>`;
+          return;
+        }
+        sheetBody.innerHTML = '';
+        for (const item of checks) {
+          const card = document.createElement('div');
+          card.className = 'check-card';
+          card.innerHTML = `
+            <div class="check-row">
+              <span class="check-left"><span class="badge ${item.available ? 'ok' : 'miss'}">${item.available ? '✓' : ''}</span><span>${checkLabel(item.name)}</span></span>
+              <span class="muted" style="font-size:10.5px;">${item.required ? tr.requiredTag : tr.optionalTag}</span>
+            </div>
+            ${item.available && item.version ? `<div class="muted" style="font-size:11px;">${item.version}</div>` : ''}
+          `;
+          if (!item.available) {
+            if (item.name === 'serve-sim') {
+              const ssJob = latestJobs.find((j) => j.platform === 'ios' && j.action === 'install_ios_serve_sim');
+              const isRunning = Boolean(ssJob && ssJob.status === 'running');
+              const isError = Boolean(ssJob && ssJob.status === 'error');
+              if (isRunning) {
+                const bar = document.createElement('div');
+                bar.className = 'progress-bar';
+                bar.innerHTML = '<div class="progress-fill"></div>';
+                card.appendChild(bar);
+                if (ssJob.lastLine) {
+                  const log = document.createElement('div');
+                  log.className = 'job-log';
+                  log.textContent = ssJob.lastLine;
+                  card.appendChild(log);
+                }
+              } else if (isError) {
+                const errLog = document.createElement('div');
+                errLog.className = 'job-log';
+                errLog.style.color = 'var(--fail)';
+                errLog.textContent = ssJob.error || tr.setupErrFallback;
+                card.appendChild(errLog);
+              }
+              const btn = document.createElement('button');
+              btn.className = 'btn-primary';
+              btn.type = 'button';
+              btn.disabled = isRunning;
+              btn.textContent = isRunning
+                ? tr.bannerBtnRunning
+                : isError
+                  ? tr.bannerBtnRetry
+                  : tr.installServeSimBtn;
+              btn.onclick = () => triggerSetupAction('install_ios_serve_sim', 'ios');
+              card.appendChild(btn);
+            } else if (item.name === 'idb') {
+              const idbJob = latestJobs.find((j) => j.platform === 'ios' && (j.action === 'install_ios_idb' || j.action === 'setup_ios_all'));
+              const isRunning = Boolean(idbJob && idbJob.status === 'running');
+              const isError = Boolean(idbJob && idbJob.status === 'error');
+              if (isRunning) {
+                const bar = document.createElement('div');
+                bar.className = 'progress-bar';
+                bar.innerHTML = '<div class="progress-fill"></div>';
+                card.appendChild(bar);
+                if (idbJob.lastLine) {
+                  const log = document.createElement('div');
+                  log.className = 'job-log';
+                  log.textContent = idbJob.lastLine;
+                  card.appendChild(log);
+                }
+              } else if (isError) {
+                const errLog = document.createElement('div');
+                errLog.className = 'job-log';
+                errLog.style.color = 'var(--fail)';
+                errLog.textContent = idbJob.error || tr.setupErrFallback;
+                card.appendChild(errLog);
+              }
+              const btn = document.createElement('button');
+              btn.className = 'btn-secondary';
+              btn.type = 'button';
+              btn.disabled = isRunning;
+              btn.textContent = isRunning
+                ? tr.bannerBtnRunning
+                : isError
+                  ? tr.bannerBtnRetry
+                  : tr.installIdbBtn;
+              btn.onclick = () => triggerSetupAction('install_ios_idb', 'ios');
+              card.appendChild(btn);
+            } else if (item.fixCommand) {
+              const box = document.createElement('div');
+              box.className = 'cmd-box';
+              box.innerHTML = `<span>${item.fixCommand}</span><button class="copy-pill" type="button">${tr.copyBtn}</button>`;
+              box.querySelector('button').onclick = () => {
+                navigator.clipboard?.writeText(item.fixCommand);
+                showToast(tr.copiedToast);
+              };
+              card.appendChild(box);
+            }
+          }
+          sheetBody.appendChild(card);
+        }
+        return;
+      }
+
+      if (activeTab === 'paths') {
+        const cfg = (latestConfigData && latestConfigData.config) || { preferredPlatform: 'auto' };
+        const eff = (latestConfigData && latestConfigData.effectiveEnv) || {};
+        sheetBody.innerHTML = `
+          <div class="muted" style="font-size:11.5px;">${tr.pathsDesc}</div>
+          <div class="field">
+            <label for="cfg-platform">${tr.fieldPlatform}</label>
+            <select id="cfg-platform">
+              <option value="auto" ${cfg.preferredPlatform === 'auto' ? 'selected' : ''}>${tr.optAuto}</option>
+              <option value="ios" ${cfg.preferredPlatform === 'ios' ? 'selected' : ''}>${tr.optIos}</option>
+              <option value="android" ${cfg.preferredPlatform === 'android' ? 'selected' : ''}>${tr.optAndroid}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cfg-sdk">${tr.fieldSdk}</label>
+            <input id="cfg-sdk" type="text" placeholder="${eff.ANDROID_HOME || '~/Library/Android/sdk'}" value="${cfg.androidSdkRoot || ''}">
+          </div>
+          <div class="field">
+            <label for="cfg-avd">${tr.fieldAvd}</label>
+            <input id="cfg-avd" type="text" placeholder="${eff.ANDROID_AVD_HOME || '~/.android/avd'}" value="${cfg.androidAvdHome || ''}">
+          </div>
+          <div class="field">
+            <label for="cfg-xcode">${tr.fieldXcode}</label>
+            <input id="cfg-xcode" type="text" placeholder="${eff.DEVELOPER_DIR || '/Applications/Xcode.app/Contents/Developer'}" value="${cfg.xcodeDeveloperDir || ''}">
+          </div>
+          <button id="cfg-save" class="btn-primary" type="button">${tr.saveRescanBtn}</button>
+        `;
+        document.getElementById('cfg-save').onclick = async () => {
+          const payload = {
+            preferredPlatform: document.getElementById('cfg-platform').value,
+            androidSdkRoot: document.getElementById('cfg-sdk').value.trim(),
+            androidAvdHome: document.getElementById('cfg-avd').value.trim(),
+            xcodeDeveloperDir: document.getElementById('cfg-xcode').value.trim(),
+          };
+          const res = await fetch('/api/config', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if (res.ok) {
+            showToast(t().savedRescanToast);
+            userPickedPlatform = payload.preferredPlatform !== 'auto';
+            closeSheet();
+            await bootstrapAll();
+          } else {
+            showToast(t().saveFailToast);
+          }
+        };
+      }
+    }
+
+    async function loadDoctor() {
+      doctorError = null;
+      try {
+        const res = await fetch('/api/doctor');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        latestDoctor = data.report || null;
+      } catch (err) {
+        latestDoctor = null;
+        doctorError = err && err.message ? err.message : 'Failed to load doctor report';
+      }
+    }
+
+    async function loadConfig() {
+      try {
+        const res = await fetch('/api/config');
+        if (res.ok) latestConfigData = await res.json();
+      } catch {}
+    }
+
+    async function loadDevices() {
+      try {
+        const res = await fetch('/api/devices');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.devices)) {
+          latestDevices = data.devices;
+        }
+      } catch {
+        // Keep existing device list on transient fetch errors
+      }
+    }
+
+    function resolveDeviceForActivePlatform() {
+      const booted = latestDevices.filter((d) => d.state === 'booted' && d.platform === activePlatform);
+      if (booted.length === 0) activeDevice = '';
+      else if (!activeDevice || !booted.some((d) => d.id === activeDevice)) activeDevice = booted[0].id;
+    }
+
+    function resolveAutoPlatform() {
+      if (userPickedPlatform) return;
+      const pref = latestStatus && latestStatus.localConfig && latestStatus.localConfig.preferredPlatform;
+      if (pref === 'ios' || pref === 'android') { activePlatform = pref; return; }
+      const bootedIos = latestDevices.some((d) => d.state === 'booted' && d.platform === 'ios');
+      const bootedAndroid = latestDevices.some((d) => d.state === 'booted' && d.platform === 'android');
+      if (bootedIos && !bootedAndroid) { activePlatform = 'ios'; return; }
+      if (bootedAndroid && !bootedIos) { activePlatform = 'android'; return; }
+      if (latestDoctor && latestDoctor.recommendedPlatform) { activePlatform = latestDoctor.recommendedPlatform; return; }
+      if (latestStatus && latestStatus.defaultPlatform) activePlatform = latestStatus.defaultPlatform;
+    }
+
+    async function loadStatus() {
+      try {
+        const res = await fetch('/api/status');
+        latestStatus = await res.json();
+        updatePerfChip(latestStatus);
+        if (latestStatus && latestStatus.diagnostics) {
+          const d = latestStatus.diagnostics;
+          console.info('[mobile-use] diag', {
+            mode: d.stream && d.stream.mode,
+            activeStreams: d.stream && d.stream.activeStreams,
+            fps: d.stream && d.stream.fps,
+            frames: d.stream && d.stream.framesTotal,
+            dropped: d.stream && d.stream.droppedFrames,
+            frameKB: d.stream ? Math.round((d.stream.lastFrameBytes || 0) / 1024) : 0,
+            lastControl: d.ios && d.ios.lastControl,
+            streamErr: (d.stream && d.stream.lastError) || (d.ios && d.ios.lastStreamError) || null,
+            bridgeErr: d.ios && d.ios.lastBridgeError || null,
+          });
+        }
+      } catch {}
+    }
+
+    async function ensureServeSimForDevice(deviceId) {
+      if (!deviceId || activePlatform !== 'ios') return false;
+      try {
+        const res = await fetch('/api/serve-sim/ensure', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ deviceId }),
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+        if (data && data.available && data.url) {
+          latestStatus = latestStatus || {};
+          latestStatus.upstreams = { ...(latestStatus.upstreams || {}), ios: true, iosUrl: data.url };
+          console.info('[mobile-use] serve-sim active (60 FPS + WebSocket):', data.url);
+          return true;
+        }
+      } catch {}
+      return false;
+    }
+
+    async function bootstrapAll() {
+      const startedAt = Date.now();
+      isConnecting = true;
+      renderDevicePicker();
+      if (!activeDevice) renderScreen();
+
+      const doctorPromise = loadDoctor();
+      await Promise.all([loadDevices(), loadStatus()]);
+      resolveAutoPlatform();
+      resolveDeviceForActivePlatform();
+      syncPlatformButtons();
+      updateUrl();
+
+      if (activeDevice) {
+        if (activePlatform === 'ios') {
+          await ensureServeSimForDevice(activeDevice);
+        }
+        isConnecting = false;
+        renderDevicePicker();
+        renderScreen();
+        await doctorPromise;
+        renderSetupBanner();
+        if (sheet.classList.contains('open')) renderSheet();
+        return;
+      }
+
+      await doctorPromise;
+      const remaining = 320 - (Date.now() - startedAt);
+      if (remaining > 0) await new Promise((r) => setTimeout(r, remaining));
+      isConnecting = false;
+      resolveAutoPlatform();
+      resolveDeviceForActivePlatform();
+      syncPlatformButtons();
+      renderDevicePicker();
+      updateUrl();
+      renderScreen();
+      if (sheet.classList.contains('open')) renderSheet();
+    }
+
+    function switchPlatform(nextPlatform) {
+      closePicker();
+      if (activePlatform === nextPlatform) return;
+      userPickedPlatform = true;
+      activePlatform = nextPlatform;
+      activeDevice = '';
+      resolveDeviceForActivePlatform();
+      syncPlatformButtons();
+      renderDevicePicker();
+      updateUrl();
+      renderScreen();
+      if (sheet.classList.contains('open')) renderSheet();
+    }
+
+    async function sendKey(payload, label) {
+      if (!activeDevice) return showToast(t().noDeviceToast);
+      const res = await fetch('/api/key', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ platform: activePlatform, deviceId: activeDevice, ...payload }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || t().keyFailedToast(label));
+      } else {
+        showToast(label);
+        if (triggerScreenTick) setTimeout(() => triggerScreenTick(), 90);
+      }
+    }
+
+    platIosBtn.addEventListener('click', () => switchPlatform('ios'));
+    platAndroidBtn.addEventListener('click', () => switchPlatform('android'));
+    pickerTrigger.addEventListener('click', (e) => { e.stopPropagation(); togglePicker(); });
+    document.addEventListener('click', (e) => {
+      if (!pickerMenu.contains(e.target) && !pickerTrigger.contains(e.target)) closePicker();
+    });
+
+    langBtn.addEventListener('click', () => {
+      const next = activeLang === 'zh' ? 'en' : 'zh';
+      applyLanguage(next, true);
+      showToast(t().langSwitchedToast);
+    });
+
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      applyShellTheme(next, true);
+      showToast(next === 'light' ? t().themeSwitchedLight : t().themeSwitchedDark);
+    });
+
+    perfChip.addEventListener('click', () => openSheet('perf'));
+    btnDrawer.addEventListener('click', () => (sheet.classList.contains('open') ? closeSheet() : openSheet(activeTab)));
+    document.getElementById('sheet-close').addEventListener('click', closeSheet);
+    sheetBackdrop.addEventListener('click', closeSheet);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePicker(); closeSheet(); } });
+
+    document.querySelectorAll('.tab').forEach((btn) => {
+      btn.addEventListener('click', () => openSheet(btn.dataset.tab));
+    });
+
+    document.getElementById('btn-home').addEventListener('click', () => sendKey({ key: 'home' }, t().dockHome));
+    document.getElementById('btn-back').addEventListener('click', () => sendKey({ key: 'back' }, t().dockBack));
+    appearanceBtn.addEventListener('click', async () => {
+      deviceAppearance = deviceAppearance === 'light' ? 'dark' : 'light';
+      updateAppearanceButton();
+      await sendKey({ appearance: deviceAppearance }, t().deviceAppearanceToast(deviceAppearance));
+      setTimeout(() => renderScreen(), 350);
+    });
+    document.getElementById('btn-shot').addEventListener('click', () => {
+      if (!activeDevice) return showToast(t().noDeviceToast);
+      const a = document.createElement('a');
+      a.href = `/api/snapshot?platform=${encodeURIComponent(activePlatform)}&device=${encodeURIComponent(activeDevice)}&t=${Date.now()}`;
+      a.download = `mobile-use-${activePlatform}-${Date.now()}.png`;
+      a.click();
+      showToast(t().savedShotToast);
+    });
+    document.getElementById('btn-refresh').addEventListener('click', () => {
+      bootstrapAll();
+      showToast(t().refreshingToast);
+    });
+    document.getElementById('btn-restart').addEventListener('click', () => restartMobileUse());
+
+    bootstrapAll();
+    setInterval(() => loadStatus(), 3000);
+  </script>
+</body>
+</html>

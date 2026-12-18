@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "mobile-use": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "if [ -f runtime/dist/mcp-server.js ]; then exec node runtime/dist/mcp-server.js; else exec node \"$HOME/.gemini/config/plugins/mobile-use/runtime/dist/mcp-server.js\"; fi"
+      ],
+      "env": {
+        "MOBILE_USE_HUB_HOST": "127.0.0.1",
+        "MOBILE_USE_HUB_PORT": "3847"
+      }
+    }
+  }
+}

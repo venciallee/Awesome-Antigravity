@@ -1,0 +1,218 @@
+export type Platform = 'ios' | 'android';
+
+export interface NormalizedPoint {
+  /** Normalized horizontal ratio in [0.0, 1.0] */
+  x: number;
+  /** Normalized vertical ratio in [0.0, 1.0] */
+  y: number;
+}
+
+export interface NormalizedBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ScreenSize {
+  width: number;
+  height: number;
+}
+
+export interface DeviceInfo {
+  id: string;
+  name: string;
+  platform: Platform;
+  osVersion: string;
+  state: 'booted' | 'shutdown' | 'offline' | 'unknown';
+  isSimulator: boolean;
+}
+
+export type AppActionType =
+  | 'install'
+  | 'launch'
+  | 'terminate'
+  | 'open_url'
+  | 'clear_data'
+  | 'uninstall';
+
+export interface AppActionRequest {
+  action: AppActionType;
+  target: string;
+  args?: string[];
+  env?: Record<string, string>;
+}
+
+export interface AppActionResult {
+  action: AppActionType;
+  target: string;
+  detail: string;
+}
+
+export interface RawUiNode {
+  role: string;
+  label?: string;
+  text?: string;
+  testId?: string;
+  resourceId?: string;
+  visible: boolean;
+  enabled: boolean;
+  interactive: boolean;
+  bounds: NormalizedBounds;
+}
+
+export interface PrunedUiNode {
+  ref: string;
+  role: string;
+  label?: string;
+  text?: string;
+  testId?: string;
+  bounds: NormalizedBounds;
+  center: [number, number];
+}
+
+export interface UiTreeSnapshot {
+  platform: Platform;
+  deviceId: string;
+  treeVersion: number;
+  capturedAt: string;
+  totalRawNodes: number;
+  returnedNodes: number;
+  truncated: boolean;
+  nodes: PrunedUiNode[];
+  formattedLines: string[];
+}
+
+export interface SwipeSegment {
+  from: NormalizedPoint;
+  to: NormalizedPoint;
+  durationMs: number;
+  steps?: number;
+  label?: string;
+}
+
+export type MobileKey =
+  | 'home'
+  | 'back'
+  | 'lock'
+  | 'escape'
+  | 'enter'
+  | 'volume_up'
+  | 'volume_down';
+
+export type AppearanceMode = 'dark' | 'light';
+
+export type FaultType =
+  | 'network_profile'
+  | 'permission'
+  | 'memory_warning'
+  | 'background_resume'
+  | 'orientation'
+  | 'kill_process'
+  | 'reset_all';
+
+export interface FaultInjectRequest {
+  fault: FaultType;
+  packageOrBundleId?: string;
+  params?: {
+    profile?: 'offline' | '3g' | 'lossy' | 'online';
+    permission?: 'camera' | 'microphone' | 'photos' | 'location' | 'notifications' | 'contacts';
+    state?: 'grant' | 'revoke' | 'reset';
+    level?: 'moderate' | 'critical';
+    durationMs?: number;
+    orientation?: 'portrait' | 'landscape_left' | 'landscape_right';
+    relaunch?: boolean;
+  };
+}
+
+export interface FaultInjectResult {
+  fault: FaultType;
+  applied: boolean;
+  supported: boolean;
+  detail: string;
+  warnings?: string[];
+}
+
+export interface LogQueryOptions {
+  sinceSec?: number;
+  filter?: string;
+  level?: 'error' | 'warn' | 'info' | 'all';
+  packageOrBundleId?: string;
+  maxLines?: number;
+}
+
+export interface DriverCapabilities {
+  streamProxy: boolean;
+  nativeGfxInfo: boolean;
+  animationHitchesTrace: boolean;
+  networkFaultInjection: boolean;
+  permissionFaultInjection: boolean;
+  memoryWarningInjection: boolean;
+  appearanceToggle: boolean;
+}
+
+export interface MobileDriver {
+  readonly platform: Platform;
+  readonly capabilities: DriverCapabilities;
+
+  listDevices(): Promise<DeviceInfo[]>;
+  bootDevice(deviceId?: string, waitReadySec?: number): Promise<DeviceInfo>;
+  getScreenSize(deviceId: string): Promise<ScreenSize>;
+
+  appAction(deviceId: string, request: AppActionRequest): Promise<AppActionResult>;
+  isAppRunning(deviceId: string, packageOrBundleId: string): Promise<boolean>;
+
+  takeScreenshot(deviceId: string, outputPath: string): Promise<void>;
+  getRawUiTree(deviceId: string): Promise<RawUiNode[]>;
+
+  tapPoint(
+    deviceId: string,
+    point: NormalizedPoint,
+    options?: { longPressMs?: number; doubleTap?: boolean },
+  ): Promise<void>;
+  swipe(deviceId: string, segment: SwipeSegment): Promise<void>;
+  typeText(
+    deviceId: string,
+    text: string,
+    options?: { clearFirst?: boolean; submit?: boolean },
+  ): Promise<void>;
+  pressKey(
+    deviceId: string,
+    key?: MobileKey,
+    appearance?: AppearanceMode,
+  ): Promise<string>;
+
+  getRawLogs(deviceId: string, options: LogQueryOptions): Promise<string>;
+  injectFault(deviceId: string, request: FaultInjectRequest): Promise<FaultInjectResult>;
+
+  /** Optional native frame metrics hooks (Android gfxinfo, iOS xctrace). */
+  resetPerfCounters?(deviceId: string, packageOrBundleId: string): Promise<void>;
+  collectGfxInfo?(deviceId: string, packageOrBundleId: string): Promise<string>;
+  recordAnimationHitches?(
+    deviceId: string,
+    durationSec: number,
+    work: () => Promise<void>,
+  ): Promise<{ hitchTimeRatioMsPerSec: number | null; tracePath: string; detail: string }>;
+}
+
+export function clampNormalized(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+export function assertNormalizedPoint(point: NormalizedPoint): NormalizedPoint {
+  if (
+    !point ||
+    typeof point.x !== 'number' ||
+    typeof point.y !== 'number' ||
+    point.x < 0 ||
+    point.x > 1 ||
+    point.y < 0 ||
+    point.y > 1
+  ) {
+    throw new Error(
+      `Coordinates must be normalized within [0.0, 1.0]. Received (${String(point?.x)}, ${String(point?.y)}).`,
+    );
+  }
+  return point;
+}

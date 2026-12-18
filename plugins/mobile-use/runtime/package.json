@@ -1,0 +1,23 @@
+{
+  "name": "@awesome-antigravity/mobile-use-runtime",
+  "version": "0.1.0",
+  "description": "Zero-dependency TypeScript runtime for the Antigravity Mobile Use plugin (MCP server, iOS/Android drivers, Preview Hub, scroll perf benchmark, and fault injection).",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "mobile-use-mcp": "./dist/mcp-server.js",
+    "mobile-use-doctor": "./dist/doctor.js"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.ts",
+    "doctor": "node dist/doctor.js",
+    "mcp": "node dist/mcp-server.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}

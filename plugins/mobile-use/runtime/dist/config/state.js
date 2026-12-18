@@ -1,0 +1,154 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+                                      
+              
+               
+               
+                    
+                   
+ 
+
+                                 
+                            
+                                               
+                             
+                      
+                     
+                     
+                    
+                    
+                                     
+     
+ 
+
+                                       
+                                                 
+                          
+                          
+                             
+ 
+
+export function getStateBaseDir()         {
+  return process.env.MOBILE_USE_STATE_DIR
+    ?? join(homedir(), '.gemini', 'antigravity', 'mobile-use');
+}
+
+export function getStateFilePath()         {
+  return join(getStateBaseDir(), 'state.json');
+}
+
+export function getLocalConfigFilePath()         {
+  return join(getStateBaseDir(), 'config.json');
+}
+
+export function getArtifactsDir()         {
+  const dir = join(getStateBaseDir(), 'artifacts');
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export function readLocalConfig()                       {
+  const filePath = getLocalConfigFilePath();
+  if (!existsSync(filePath)) {
+    return { preferredPlatform: 'auto' };
+  }
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8'))                                 ;
+    return {
+      preferredPlatform:
+        parsed.preferredPlatform === 'ios' || parsed.preferredPlatform === 'android'
+          ? parsed.preferredPlatform
+          : 'auto',
+      androidSdkRoot: typeof parsed.androidSdkRoot === 'string' && parsed.androidSdkRoot.trim()
+        ? parsed.androidSdkRoot.trim()
+        : undefined,
+      androidAvdHome: typeof parsed.androidAvdHome === 'string' && parsed.androidAvdHome.trim()
+        ? parsed.androidAvdHome.trim()
+        : undefined,
+      xcodeDeveloperDir: typeof parsed.xcodeDeveloperDir === 'string' && parsed.xcodeDeveloperDir.trim()
+        ? parsed.xcodeDeveloperDir.trim()
+        : undefined,
+    };
+  } catch {
+    return { preferredPlatform: 'auto' };
+  }
+}
+
+export function writeLocalConfig(config                      )                       {
+  const sanitized                       = {
+    preferredPlatform:
+      config.preferredPlatform === 'ios' || config.preferredPlatform === 'android'
+        ? config.preferredPlatform
+        : 'auto',
+    androidSdkRoot: config.androidSdkRoot?.trim() || undefined,
+    androidAvdHome: config.androidAvdHome?.trim() || undefined,
+    xcodeDeveloperDir: config.xcodeDeveloperDir?.trim() || undefined,
+  };
+  const filePath = getLocalConfigFilePath();
+  mkdirSync(dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.tmp`;
+  writeFileSync(tmpPath, `${JSON.stringify(sanitized, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+  renameSync(tmpPath, filePath);
+  return sanitized;
+}
+
+export function isProcessAlive(pid        )          {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function readState()                 {
+  const filePath = getStateFilePath();
+  if (!existsSync(filePath)) {
+    return { streams: {} };
+  }
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8'))                           ;
+    return {
+      hub: parsed.hub,
+      streams: parsed.streams && typeof parsed.streams === 'object' ? parsed.streams : {},
+      lastPerf: parsed.lastPerf && typeof parsed.lastPerf === 'object' ? parsed.lastPerf : {},
+    };
+  } catch {
+    return { streams: {} };
+  }
+}
+
+export function writeState(state                )       {
+  const filePath = getStateFilePath();
+  mkdirSync(dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.tmp`;
+  writeFileSync(tmpPath, `${JSON.stringify(state, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+  renameSync(tmpPath, filePath);
+}
+
+export function pruneDeadProcesses(state                )                 {
+  const next                 = {
+    hub: state.hub && isProcessAlive(state.hub.pid) ? state.hub : undefined,
+    streams: {},
+    lastPerf: state.lastPerf ?? {},
+  };
+  for (const [key, proc] of Object.entries(state.streams)) {
+    if (isProcessAlive(proc.pid)) {
+      next.streams[key] = proc;
+    }
+  }
+  return next;
+}
+
+export function stopPid(pid        )          {
+  if (!isProcessAlive(pid)) return false;
+  try {
+    process.kill(pid, 'SIGTERM');
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -1,0 +1,781 @@
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import {
+  createServer,
+  request as httpRequest,
+                       
+              
+                      
+} from 'node:http';
+import { connect as netConnect,             } from 'node:net';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runDoctor } from '../cli/doctor.js';
+import {
+  SETUP_ALLOWED_ACTIONS,
+  SetupRunner,
+                     
+} from '../cli/setup.js';
+import { loadProjectConfig,                             } from '../config/project.js';
+import {
+  getArtifactsDir,
+  getLocalConfigFilePath,
+  pruneDeadProcesses,
+  readLocalConfig,
+  readState,
+  stopPid,
+  writeLocalConfig,
+  writeState,
+                            
+} from '../config/state.js';
+                                                             
+                                                                               
+import { buildRuntimeEnv } from '../utils/exec.js';
+
+export const DEFAULT_HUB_HOST = '127.0.0.1';
+export const DEFAULT_HUB_PORT = 3847;
+export const HUB_API_VERSION = 12;
+
+                                    
+                
+                
+                           
+                      
+                       
+                                                                        
+ 
+
+                                   
+               
+               
+                  
+                 
+                                                                                            
+                                             
+                         
+ 
+
+function sendJson(res                , status        , body         )       {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  });
+  res.end(payload);
+}
+
+async function readJsonBody   (req                 )             {
+  const chunks           = [];
+  for await (const chunk of req) chunks.push(chunk          );
+  const raw = Buffer.concat(chunks).toString('utf8');
+  return (raw ? JSON.parse(raw) : {})     ;
+}
+
+function proxyHttp(
+  req                 ,
+  res                ,
+  upstream                                ,
+  strippedPath        ,
+)       {
+  const proxyReq = httpRequest(
+    {
+      hostname: upstream.host,
+      port: upstream.port,
+      path: strippedPath || '/',
+      method: req.method,
+      headers: {
+        ...req.headers,
+        host: `${upstream.host}:${upstream.port}`,
+      },
+    },
+    (proxyRes) => {
+      res.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers);
+      proxyRes.pipe(res);
+    },
+  );
+
+  proxyReq.on('error', (err) => {
+    if (!res.headersSent) {
+      sendJson(res, 502, {
+        ok: false,
+        error: `Upstream stream proxy unavailable: ${err.message}`,
+      });
+    }
+  });
+
+  req.pipe(proxyReq);
+}
+
+function proxyWebSocket(
+  req                 ,
+  clientSocket        ,
+  head        ,
+  upstream                                ,
+  strippedPath        ,
+)       {
+  const upstreamSocket = netConnect(upstream.port, upstream.host, () => {
+    const headers           = [];
+    for (let i = 0; i < req.rawHeaders.length; i += 2) {
+      const name = req.rawHeaders[i];
+      const value = req.rawHeaders[i + 1] ?? '';
+      if (!name) continue;
+      if (name.toLowerCase() === 'host') {
+        headers.push(`Host: ${upstream.host}:${upstream.port}`);
+      } else {
+        headers.push(`${name}: ${value}`);
+      }
+    }
+    const rawRequest =
+      `${req.method ?? 'GET'} ${strippedPath || '/'} HTTP/${req.httpVersion}\r\n` +
+      `${headers.join('\r\n')}\r\n\r\n`;
+    upstreamSocket.write(rawRequest);
+    if (head.length > 0) {
+      upstreamSocket.write(head);
+    }
+    upstreamSocket.pipe(clientSocket);
+    clientSocket.pipe(upstreamSocket);
+  });
+
+  upstreamSocket.on('error', () => {
+    clientSocket.destroy();
+  });
+  clientSocket.on('error', () => {
+    upstreamSocket.destroy();
+  });
+}
+
+export async function startPreviewHub(options                    = {})                            {
+  // Enforce loopback-only binding for security
+  const host = DEFAULT_HUB_HOST;
+  const port = options.port ?? Number(process.env.MOBILE_USE_HUB_PORT ?? DEFAULT_HUB_PORT);
+  const upstreams                                                            = {
+    ...(options.upstreams ?? {}),
+  };
+  let projectRoot = options.projectRoot;
+  const setupRunner = options.setup ?? new SetupRunner(options.drivers);
+  const activeStreams = new Map                    ();
+  const streamDiag = {
+    mode: 'idle'                                 ,
+    activeStreams: 0,
+    fps: 0,
+    framesTotal: 0,
+    droppedFrames: 0,
+    lastFrameBytes: 0,
+    lastFrameAt: null                 ,
+    lastError: null                 ,
+    _windowFrames: 0,
+    _windowStart: Date.now(),
+  };
+
+  const uiHtmlPath = join(dirname(fileURLToPath(import.meta.url)), 'ui', 'index.html');
+
+  const resolveProject = ()                                                          => {
+    try {
+      return loadProjectConfig(projectRoot);
+    } catch {
+      return { path: null, config: {} };
+    }
+  };
+
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? '/', `http://${host}:${port}`);
+      const pathname = url.pathname;
+
+      // Same-origin reverse proxy for /ios/* and /android/*
+      if (pathname === '/ios' || pathname.startsWith('/ios/')) {
+        const upstream = upstreams.ios;
+        if (!upstream) {
+          sendJson(res, 503, {
+            ok: false,
+            error: 'No serve-sim stream upstream configured. Preview UI will use live screenshot polling.',
+          });
+          return;
+        }
+        const stripped = pathname.slice('/ios'.length) || '/';
+        proxyHttp(req, res, upstream, `${stripped}${url.search}`);
+        return;
+      }
+
+      if (pathname === '/android' || pathname.startsWith('/android/')) {
+        const upstream = upstreams.android;
+        if (!upstream) {
+          sendJson(res, 503, {
+            ok: false,
+            error: 'No ws-scrcpy stream upstream configured. Preview UI will use live screenshot polling.',
+          });
+          return;
+        }
+        const stripped = pathname.slice('/android'.length) || '/';
+        proxyHttp(req, res, upstream, `${stripped}${url.search}`);
+        return;
+      }
+
+      if (pathname === '/api/health') {
+        sendJson(res, 200, {
+          ok: true,
+          apiVersion: HUB_API_VERSION,
+          pid: process.pid,
+          host,
+          port,
+          upstreams: {
+            ios: Boolean(upstreams.ios),
+            android: Boolean(upstreams.android),
+          },
+        });
+        return;
+      }
+
+      if (pathname === '/api/restart' && req.method === 'POST') {
+        const standaloneScript = join(dirname(fileURLToPath(import.meta.url)), 'standalone.js');
+        sendJson(res, 200, { ok: true, restarting: true, fullReinit: true });
+        setTimeout(() => {
+          // Force-stop active MJPEG streams & managed processes so server.close() completes immediately
+          for (const stop of Array.from(activeStreams.values())) {
+            try { stop(); } catch {}
+          }
+          activeStreams.clear();
+          stopManagedPreviewProcesses({ all: true });
+          const launchFresh = () => {
+            const child = spawn(process.execPath, [standaloneScript], {
+              detached: true,
+              stdio: 'ignore',
+              env: {
+                ...process.env,
+                MOBILE_USE_HUB_PORT: String(actualPort),
+                ...(projectRoot ? { MOBILE_USE_PROJECT_ROOT: projectRoot } : {}),
+              },
+            });
+            child.unref();
+            setTimeout(() => process.exit(0), 60);
+          };
+          server.close(launchFresh);
+          server.closeAllConnections?.();
+        }, 120);
+        return;
+      }
+
+      if (pathname === '/api/doctor') {
+        const platform = (url.searchParams.get('platform')                                    ) ?? 'all';
+        const report = await runDoctor(platform);
+        sendJson(res, 200, { ok: true, report });
+        return;
+      }
+
+      if (pathname === '/api/config' && req.method === 'GET') {
+        const env = buildRuntimeEnv();
+        sendJson(res, 200, {
+          ok: true,
+          configPath: getLocalConfigFilePath(),
+          config: readLocalConfig(),
+          effectiveEnv: {
+            ANDROID_HOME: env.ANDROID_HOME ?? null,
+            ANDROID_AVD_HOME: env.ANDROID_AVD_HOME ?? null,
+            DEVELOPER_DIR: env.DEVELOPER_DIR ?? null,
+          },
+        });
+        return;
+      }
+
+      if (pathname === '/api/config' && req.method === 'POST') {
+        const body = await readJsonBody                      (req);
+        const saved = writeLocalConfig(body);
+        sendJson(res, 200, { ok: true, config: saved });
+        return;
+      }
+
+      if (pathname === '/api/setup/status' && req.method === 'GET') {
+        sendJson(res, 200, { ok: true, jobs: setupRunner.listJobs() });
+        return;
+      }
+
+      if (pathname === '/api/setup/action' && req.method === 'POST') {
+        const body = await readJsonBody  
+                                 
+                              
+                            
+          (req);
+        if (!body.action || !SETUP_ALLOWED_ACTIONS.includes(body.action)) {
+          sendJson(res, 400, { ok: false, error: 'Unsupported setup action.' });
+          return;
+        }
+        const job = setupRunner.launch(body.action, body.platform, body.deviceId);
+        sendJson(res, 202, { ok: true, job });
+        return;
+      }
+
+      if (pathname === '/api/status') {
+        const state = pruneDeadProcesses(readState());
+        const proj = resolveProject();
+        const iosDiag = options.drivers
+          ? (options.drivers.get('ios')                                                 ).getDiagnostics?.() ?? null
+          : null;
+        sendJson(res, 200, {
+          ok: true,
+          projectConfigPath: proj.path,
+          projectName: proj.config.projectName ?? null,
+          defaultPlatform: proj.config.defaultPlatform ?? null,
+          localConfig: readLocalConfig(),
+          scenarios: proj.config.scenarios ?? [],
+          upstreams: {
+            ios: Boolean(upstreams.ios),
+            iosUrl: upstreams.ios ? ['http:', '', `${upstreams.ios.host}:${upstreams.ios.port}`].join('/') : null,
+            android: Boolean(upstreams.android),
+          },
+          lastPerf: state.lastPerf ?? {},
+          diagnostics: {
+            stream: {
+              mode: streamDiag.mode,
+              activeStreams: activeStreams.size,
+              fps: streamDiag.fps,
+              framesTotal: streamDiag.framesTotal,
+              droppedFrames: streamDiag.droppedFrames,
+              lastFrameBytes: streamDiag.lastFrameBytes,
+              lastFrameAt: streamDiag.lastFrameAt,
+              lastError: streamDiag.lastError,
+            },
+            ios: iosDiag,
+          },
+        });
+        return;
+      }
+
+      if (pathname === '/api/devices' && options.drivers) {
+        const results = await Promise.allSettled(
+          options.drivers.listPlatforms().map((p) => options.drivers .get(p).listDevices()),
+        );
+        const devices = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+        sendJson(res, 200, { ok: true, devices });
+        return;
+      }
+
+      if (pathname === '/favicon.ico') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
+      if (pathname === '/api/stream' && options.drivers) {
+        const platform = url.searchParams.get('platform')                   ;
+        const deviceId = url.searchParams.get('device');
+        if (platform !== 'ios' || !deviceId) {
+          sendJson(res, 400, { ok: false, error: 'Live MJPEG stream requires platform=ios and device.' });
+          return;
+        }
+        const streamKey = `${platform}:${deviceId}`;
+        // Ensure only ONE encoder/stream runs per device (prevents duplicate 2x CPU & 90fps flooding)
+        const prevStop = activeStreams.get(streamKey);
+        if (prevStop) prevStop();
+
+        const iosDriver = options.drivers.get('ios')                
+                                                                                                    
+         ;
+        const proc = iosDriver.startMjpegStream ? await iosDriver.startMjpegStream(deviceId, 45) : null;
+        if (!proc || !proc.stdout) {
+          sendJson(res, 503, { ok: false, error: 'idb live MJPEG stream unavailable.' });
+          return;
+        }
+        res.socket?.setNoDelay(true);
+        let closed = false;
+        let headersSent = false;
+        let lastSentAt = 0;
+        let buf         = Buffer.alloc(0);
+        const SOI = Buffer.from([0xff, 0xd8]);
+        const EOI = Buffer.from([0xff, 0xd9]);
+        const CRLF = Buffer.from('\r\n');
+
+        const stopStream = () => {
+          if (closed) return;
+          closed = true;
+          if (activeStreams.get(streamKey) === stopStream) {
+            activeStreams.delete(streamKey);
+          }
+          try { proc.kill('SIGTERM'); } catch {}
+          if (!res.writableEnded) res.end();
+        };
+        activeStreams.set(streamKey, stopStream);
+        req.on('close', stopStream);
+        const startupTimer = setTimeout(() => {
+          if (!headersSent) {
+            sendJson(res, 504, { ok: false, error: 'MJPEG stream timed out waiting for first frame.' });
+            stopStream();
+          }
+        }, 4000);
+
+        proc.stdout.on('data', (chunk        ) => {
+          if (closed) return;
+          buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
+          let latestFrame                = null;
+          let parsedInChunk = 0;
+          while (true) {
+            const start = buf.indexOf(SOI);
+            if (start < 0) { buf = Buffer.alloc(0); break; }
+            if (start > 0) buf = buf.subarray(start);
+            const end = buf.indexOf(EOI, 2);
+            if (end < 0) break;
+            latestFrame = buf.subarray(0, end + 2);
+            buf = buf.subarray(end + 2);
+            parsedInChunk += 1;
+          }
+          if (!latestFrame) return;
+          if (parsedInChunk > 1) streamDiag.droppedFrames += parsedInChunk - 1;
+          const now = Date.now();
+          if (headersSent && now - lastSentAt < 14) {
+            streamDiag.droppedFrames += 1;
+            return;
+          }
+          if (!headersSent) {
+            clearTimeout(startupTimer);
+            headersSent = true;
+            streamDiag.mode = 'mjpeg';
+            streamDiag.lastError = null;
+            streamDiag._windowFrames = 0;
+            streamDiag._windowStart = now;
+            res.writeHead(200, {
+              'content-type': 'multipart/x-mixed-replace; boundary=frame',
+              'cache-control': 'no-store, no-cache, must-revalidate',
+              connection: 'keep-alive',
+            });
+          } else if (res.writableNeedDrain) {
+            streamDiag.droppedFrames += 1;
+            return;
+          }
+          lastSentAt = now;
+          streamDiag.framesTotal += 1;
+          streamDiag.lastFrameBytes = latestFrame.length;
+          streamDiag.lastFrameAt = new Date().toISOString();
+          streamDiag._windowFrames += 1;
+          const elapsedMs = now - streamDiag._windowStart;
+          if (elapsedMs >= 1000) {
+            streamDiag.fps = Math.round((streamDiag._windowFrames * 1000) / elapsedMs);
+            streamDiag._windowFrames = 0;
+            streamDiag._windowStart = now;
+          }
+          const header = Buffer.from(
+            `--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${latestFrame.length}\r\n\r\n`,
+          );
+          res.write(Buffer.concat([header, latestFrame, CRLF]));
+        });
+        proc.on('exit', () => {
+          clearTimeout(startupTimer);
+          if (!headersSent && !closed) {
+            sendJson(res, 503, { ok: false, error: 'MJPEG stream exited before sending frames.' });
+          }
+          stopStream();
+        });
+        proc.on('error', () => {
+          clearTimeout(startupTimer);
+          if (!headersSent && !closed) {
+            sendJson(res, 503, { ok: false, error: 'MJPEG stream failed to start.' });
+          }
+          stopStream();
+        });
+        return;
+      }
+
+      if (pathname === '/api/snapshot' && options.drivers) {
+        const platform = url.searchParams.get('platform')                   ;
+        const deviceId = url.searchParams.get('device');
+        const useJpeg = platform === 'ios' && url.searchParams.get('format') === 'jpeg';
+        if (!platform || !deviceId || (platform !== 'ios' && platform !== 'android')) {
+          sendJson(res, 400, { ok: false, error: 'Missing platform or device query parameter.' });
+          return;
+        }
+        const driver = options.drivers.get(platform);
+        const ext = useJpeg ? 'jpg' : 'png';
+        const shotPath = join(getArtifactsDir(), `hub-live-${platform}-${deviceId.replace(/[^a-zA-Z0-9_-]/g, '_')}.${ext}`);
+        await driver.takeScreenshot(deviceId, shotPath);
+        const buf = readFileSync(shotPath);
+        res.writeHead(200, {
+          'content-type': useJpeg ? 'image/jpeg' : 'image/png',
+          'cache-control': 'no-store',
+        });
+        res.end(buf);
+        return;
+      }
+
+      if (pathname === '/api/serve-sim/ensure' && req.method === 'POST' && options.drivers) {
+        const body = await readJsonBody                       (req);
+        if (!body.deviceId) {
+          sendJson(res, 400, { ok: false, error: 'deviceId is required.' });
+          return;
+        }
+        const iosDriver = options.drivers.get('ios')                
+                                                                                                       
+         ;
+        const endpoint = iosDriver.ensureServeSim ? await iosDriver.ensureServeSim(body.deviceId) : null;
+        if (endpoint) {
+          upstreams.ios = { host: endpoint.host, port: endpoint.port };
+          sendJson(res, 200, { ok: true, available: true, url: endpoint.url, port: endpoint.port });
+        } else {
+          sendJson(res, 200, { ok: true, available: false });
+        }
+        return;
+      }
+
+      if (pathname === '/api/touch' && req.method === 'POST' && options.drivers) {
+        const body = await readJsonBody  
+                              
+                            
+                                                    
+                     
+                     
+          (req);
+        if (
+          body.platform !== 'ios' ||
+          !body.deviceId ||
+          !body.phase ||
+          typeof body.x !== 'number' ||
+          typeof body.y !== 'number'
+        ) {
+          sendJson(res, 400, { ok: false, error: 'platform=ios, deviceId, phase, x, and y are required.' });
+          return;
+        }
+        const iosDriver = options.drivers.get('ios')                
+                                                                                                                               
+         ;
+        const ok = iosDriver.sendTouch ? await iosDriver.sendTouch(body.deviceId, body.phase, { x: body.x, y: body.y }) : false;
+        sendJson(res, ok ? 200 : 503, ok ? { ok: true } : { ok: false, error: 'iOS live touch unavailable.' });
+        return;
+      }
+
+      if (pathname === '/api/tap' && req.method === 'POST' && options.drivers) {
+        const body = await readJsonBody                                                                    (req);
+        if (!body.platform || !body.deviceId || typeof body.x !== 'number' || typeof body.y !== 'number') {
+          sendJson(res, 400, { ok: false, error: 'platform, deviceId, x, and y are required.' });
+          return;
+        }
+        await options.drivers.get(body.platform).tapPoint(body.deviceId, { x: body.x, y: body.y });
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (pathname === '/api/swipe' && req.method === 'POST' && options.drivers) {
+        const body = await readJsonBody  
+                              
+                            
+                                          
+                                        
+                              
+          (req);
+        if (
+          !body.platform ||
+          !body.deviceId ||
+          !body.from ||
+          !body.to ||
+          typeof body.from.x !== 'number' ||
+          typeof body.from.y !== 'number' ||
+          typeof body.to.x !== 'number' ||
+          typeof body.to.y !== 'number'
+        ) {
+          sendJson(res, 400, { ok: false, error: 'platform, deviceId, from, and to are required.' });
+          return;
+        }
+        const driver = options.drivers.get(body.platform);
+        const isIosBottomHomeSwipe =
+          body.platform === 'ios' &&
+          body.from.y >= 0.94 &&
+          body.from.y - body.to.y >= 0.14 &&
+          Math.abs(body.to.x - body.from.x) < 0.25;
+        if (isIosBottomHomeSwipe) {
+          await driver.pressKey(body.deviceId, 'home');
+        } else {
+          await driver.swipe(body.deviceId, {
+            from: body.from,
+            to: body.to,
+            durationMs: body.durationMs ?? 280,
+          });
+        }
+        sendJson(res, 200, { ok: true, homeGesture: isIosBottomHomeSwipe });
+        return;
+      }
+
+      if (pathname === '/api/key' && req.method === 'POST' && options.drivers) {
+        const body = await readJsonBody  
+                              
+                            
+                          
+                                      
+          (req);
+        if (!body.platform || !body.deviceId) {
+          sendJson(res, 400, { ok: false, error: 'platform and deviceId are required.' });
+          return;
+        }
+        const detail = await options.drivers.get(body.platform).pressKey(body.deviceId, body.key, body.appearance);
+        sendJson(res, 200, { ok: true, detail });
+        return;
+      }
+
+      if (pathname === '/api/scenario' && req.method === 'POST' && options.drivers) {
+        const body = await readJsonBody                                                               (req);
+        if (!body.platform || !body.deviceId || !body.deepLink) {
+          sendJson(res, 400, { ok: false, error: 'platform, deviceId, and deepLink are required.' });
+          return;
+        }
+        const result = await options.drivers.get(body.platform).appAction(body.deviceId, {
+          action: 'open_url',
+          target: body.deepLink,
+        });
+        sendJson(res, 200, { ok: true, result });
+        return;
+      }
+
+      if (pathname === '/' || pathname === '/index.html') {
+        const html = readFileSync(uiHtmlPath, 'utf8');
+        res.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+        });
+        res.end(html);
+        return;
+      }
+
+      sendJson(res, 404, { ok: false, error: `Not found: ${pathname}` });
+    } catch (error) {
+      sendJson(res, 500, {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  server.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url ?? '/', `http://${host}:${port}`);
+    if (url.pathname === '/ios' || url.pathname.startsWith('/ios/')) {
+      const upstream = upstreams.ios;
+      if (!upstream) {
+        socket.destroy();
+        return;
+      }
+      const stripped = url.pathname.slice('/ios'.length) || '/';
+      proxyWebSocket(req, socket          , head, upstream, `${stripped}${url.search}`);
+      return;
+    }
+    if (url.pathname === '/android' || url.pathname.startsWith('/android/')) {
+      const upstream = upstreams.android;
+      if (!upstream) {
+        socket.destroy();
+        return;
+      }
+      const stripped = url.pathname.slice('/android'.length) || '/';
+      proxyWebSocket(req, socket          , head, upstream, `${stripped}${url.search}`);
+      return;
+    }
+    socket.destroy();
+  });
+
+  await new Promise      ((resolveListen, rejectListen) => {
+    server.once('error', rejectListen);
+    server.listen(port, host, () => {
+      server.removeListener('error', rejectListen);
+      resolveListen();
+    });
+  });
+
+  const addr = server.address();
+  const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+  const baseUrl = `http://${host}:${actualPort}`;
+
+  const state = pruneDeadProcesses(readState());
+  state.hub = {
+    pid: process.pid,
+    port: actualPort,
+    host,
+    startedAt: new Date().toISOString(),
+  };
+  writeState(state);
+
+  return {
+    host,
+    port: actualPort,
+    baseUrl,
+    server,
+    setUpstream(platform, target) {
+      if (target) upstreams[platform] = target;
+      else delete upstreams[platform];
+    },
+    setProjectRoot(nextRoot) {
+      projectRoot = nextRoot;
+    },
+    async close() {
+      await new Promise      ((resolveClose) => server.close(() => resolveClose()));
+      const current = pruneDeadProcesses(readState());
+      if (current.hub?.pid === process.pid) {
+        current.hub = undefined;
+        writeState(current);
+      }
+    },
+  };
+}
+
+                                
+              
+                     
+               
+ 
+
+export async function getHubHealth(
+  host = DEFAULT_HUB_HOST,
+  port = DEFAULT_HUB_PORT,
+)                                {
+  try {
+    const res = await fetch(`http://${host}:${port}/api/health`, {
+      signal: AbortSignal.timeout(1200),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => ({})))                          ;
+    return {
+      ok: Boolean(data.ok ?? true),
+      apiVersion: typeof data.apiVersion === 'number' ? data.apiVersion : 1,
+      pid: typeof data.pid === 'number' ? data.pid : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function checkHubHealth(host = DEFAULT_HUB_HOST, port = DEFAULT_HUB_PORT)                   {
+  const info = await getHubHealth(host, port);
+  return Boolean(info?.ok);
+}
+
+export function stopManagedPreviewProcesses(options   
+                      
+                    
+                
+ )                                                                           {
+  const state = pruneDeadProcesses(readState());
+  const stoppedPids           = [];
+  let hubStopped = false;
+
+  if (options.all || (!options.platform && !options.deviceId)) {
+    for (const [key, proc] of Object.entries(state.streams)) {
+      if (stopPid(proc.pid)) stoppedPids.push(proc.pid);
+      delete state.streams[key];
+    }
+    if (state.hub) {
+      if (state.hub.pid !== process.pid && stopPid(state.hub.pid)) {
+        stoppedPids.push(state.hub.pid);
+      }
+      state.hub = undefined;
+      hubStopped = true;
+    }
+  } else {
+    const prefix = options.deviceId
+      ? `${options.platform ?? ''}:${options.deviceId}`
+      : `${options.platform}:`;
+    for (const [key, proc] of Object.entries(state.streams)) {
+      if (key === prefix || key.startsWith(prefix)) {
+        if (stopPid(proc.pid)) stoppedPids.push(proc.pid);
+        delete state.streams[key];
+      }
+    }
+  }
+
+  writeState(state);
+  return {
+    stoppedPids,
+    remainingStreams: Object.keys(state.streams).length,
+    hubStopped,
+  };
+}

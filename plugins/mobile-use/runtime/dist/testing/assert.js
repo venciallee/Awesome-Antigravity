@@ -1,0 +1,169 @@
+import { join } from 'node:path';
+import { getArtifactsDir } from '../config/state.js';
+                                                        
+import { pruneUiTree,                  } from '../drivers/ui-tree.js';
+import { analyzePngFile, comparePngFiles } from '../perf/frame-diff.js';
+import { sleep } from '../utils/exec.js';
+import { classifyLogs } from './logs.js';
+
+                           
+                     
+                         
+                  
+                 
+                      
+                    
+                   
+                  
+
+                                
+                      
+                
+                  
+                
+                 
+                                  
+                             
+                             
+                    
+ 
+
+                                  
+                  
+                      
+                   
+                    
+                 
+                                     
+ 
+
+function matchesSelector(
+  node                                                                  ,
+  spec               ,
+)          {
+  if (spec.role && !node.role.toLowerCase().includes(spec.role.toLowerCase())) {
+    return false;
+  }
+  if (spec.testId) {
+    if (!node.testId || !node.testId.toLowerCase().includes(spec.testId.toLowerCase())) {
+      return false;
+    }
+  }
+  if (spec.text) {
+    const target = spec.text.toLowerCase();
+    const combined = `${node.label ?? ''} ${node.text ?? ''}`.toLowerCase();
+    if (!combined.includes(target)) return false;
+  }
+  if (spec.regex) {
+    const rx = new RegExp(spec.regex, 'i');
+    const combined = `${node.label ?? ''} ${node.text ?? ''} ${node.testId ?? ''}`;
+    if (!rx.test(combined)) return false;
+  }
+  return true;
+}
+
+export async function runAssertion(
+  driver              ,
+  uiCache             ,
+  deviceId        ,
+  spec               ,
+  options                                                  = {},
+)                           {
+  const timeoutMs = Math.max(0, Math.min(options.timeoutMs ?? 8000, 60_000));
+  const pollIntervalMs = Math.max(150, Math.min(options.pollIntervalMs ?? 500, 3000));
+  const start = Date.now();
+  let attempts = 0;
+  let lastDetail = 'Assertion did not run.';
+  let lastEvidence                                     ;
+
+  while (true) {
+    attempts += 1;
+    let passed = false;
+
+    if (
+      spec.type === 'element_visible' ||
+      spec.type === 'element_not_visible' ||
+      spec.type === 'text_present' ||
+      spec.type === 'text_absent'
+    ) {
+      const raw = await driver.getRawUiTree(deviceId);
+      const snap = pruneUiTree(raw, {
+        platform: driver.platform,
+        deviceId,
+        treeVersion: uiCache.nextVersion(),
+      });
+      uiCache.set(snap);
+
+      const matched = snap.nodes.find((node) => matchesSelector(node, spec));
+      const wantPresent = spec.type === 'element_visible' || spec.type === 'text_present';
+      passed = wantPresent ? Boolean(matched) : !matched;
+      lastDetail = matched
+        ? `Matched ${matched.ref} [${matched.role}] "${matched.label ?? matched.text ?? matched.testId ?? ''}"`
+        : 'No matching element found in UI tree.';
+      lastEvidence = {
+        treeVersion: snap.treeVersion,
+        matchedNode: matched ?? null,
+        inspectedNodes: snap.returnedNodes,
+      };
+    } else if (spec.type === 'screen_not_blank') {
+      const shotPath = join(getArtifactsDir(), `assert-${driver.platform}-${Date.now()}.png`);
+      await driver.takeScreenshot(deviceId, shotPath);
+      const health = analyzePngFile(shotPath);
+      passed = !health.isLikelyBlank;
+      lastDetail = passed
+        ? `Screen rendered normally (stdDev=${health.luminanceStdDev}, dominantColorRatio=${health.dominantColorRatio}).`
+        : (health.reason ?? 'Screen appears blank.');
+      lastEvidence = { screenshotPath: shotPath, health };
+    } else if (spec.type === 'screen_changed') {
+      if (!spec.baselineScreenshotPath) {
+        throw new Error('screen_changed assertion requires baselineScreenshotPath.');
+      }
+      const shotPath = join(getArtifactsDir(), `assert-diff-${driver.platform}-${Date.now()}.png`);
+      await driver.takeScreenshot(deviceId, shotPath);
+      const diff = comparePngFiles(spec.baselineScreenshotPath, shotPath, {
+        minPixelDiffRatio: spec.minPixelDiffRatio ?? 0.02,
+      });
+      passed = diff.didChange;
+      lastDetail = `pixelDiffRatio=${diff.pixelDiffRatio} (threshold=${spec.minPixelDiffRatio ?? 0.02}).`;
+      lastEvidence = { screenshotPath: shotPath, diff };
+    } else if (spec.type === 'no_crash_logs') {
+      const rawLogs = await driver.getRawLogs(deviceId, {
+        sinceSec: spec.sinceSec ?? 60,
+        packageOrBundleId: spec.packageOrBundleId,
+      });
+      const summary = classifyLogs(rawLogs);
+      passed = summary.crashCount === 0 && summary.anrCount === 0;
+      lastDetail = passed
+        ? `No crashes or ANRs detected across ${summary.totalLines} log lines.`
+        : `Detected ${summary.crashCount} crash(es) and ${summary.anrCount} ANR(s).`;
+      lastEvidence = {
+        crashCount: summary.crashCount,
+        anrCount: summary.anrCount,
+        fatalExcerpts: summary.fatalExcerpts,
+      };
+    } else if (spec.type === 'app_running') {
+      if (!spec.packageOrBundleId) {
+        throw new Error('app_running assertion requires packageOrBundleId.');
+      }
+      passed = await driver.isAppRunning(deviceId, spec.packageOrBundleId);
+      lastDetail = passed
+        ? `App ${spec.packageOrBundleId} is running.`
+        : `App ${spec.packageOrBundleId} is not running.`;
+      lastEvidence = { packageOrBundleId: spec.packageOrBundleId, running: passed };
+    }
+
+    const elapsedMs = Date.now() - start;
+    if (passed || elapsedMs >= timeoutMs) {
+      return {
+        passed,
+        type: spec.type,
+        attempts,
+        elapsedMs,
+        detail: lastDetail,
+        evidence: lastEvidence,
+      };
+    }
+
+    await sleep(Math.min(pollIntervalMs, Math.max(50, timeoutMs - elapsedMs)));
+  }
+}

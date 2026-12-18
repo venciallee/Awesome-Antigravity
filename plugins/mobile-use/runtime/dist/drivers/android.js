@@ -1,0 +1,487 @@
+import { execFile } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { promisify } from 'node:util';
+import {
+  defaultCommandRunner,
+  runChecked,
+  sleep,
+                     
+} from '../utils/exec.js';
+import {
+  assertNormalizedPoint,
+                        
+                       
+                      
+                  
+                          
+                          
+                         
+                       
+                    
+                 
+                       
+                 
+                  
+                    
+} from './types.js';
+import { parseAndroidUiAutomatorXml } from './ui-tree.js';
+
+const execFileBuffer = promisify(execFile);
+
+                                       
+                         
+ 
+
+const ANDROID_KEYCODES                            = {
+  home: '3',
+  back: '4',
+  lock: '26',
+  escape: '111',
+  enter: '66',
+  volume_up: '24',
+  volume_down: '25',
+};
+
+const ANDROID_PERMISSIONS                         = {
+  camera: 'android.permission.CAMERA',
+  microphone: 'android.permission.RECORD_AUDIO',
+  photos: 'android.permission.READ_MEDIA_IMAGES',
+  location: 'android.permission.ACCESS_FINE_LOCATION',
+  notifications: 'android.permission.POST_NOTIFICATIONS',
+  contacts: 'android.permission.READ_CONTACTS',
+};
+
+function isAsciiPrintable(text        )          {
+  return /^[\x20-\x7e]+$/.test(text);
+}
+
+export class AndroidDriver                         {
+           platform = 'android'         ;
+           capabilities                     = {
+    streamProxy: true,
+    nativeGfxInfo: true,
+    animationHitchesTrace: false,
+    networkFaultInjection: true,
+    permissionFaultInjection: true,
+    memoryWarningInjection: true,
+    appearanceToggle: true,
+  };
+
+                   runner               ;
+
+  constructor(options                       = {}) {
+    this.runner = options.runner ?? defaultCommandRunner;
+  }
+
+  async listDevices()                        {
+    const stdout = await runChecked(this.runner, 'adb', ['devices', '-l']);
+    const lines = stdout
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0 && !l.startsWith('List of devices') && !l.startsWith('*'));
+
+    const devices               = [];
+    for (const line of lines) {
+      const parts = line.split(/\s+/);
+      const id = parts[0];
+      const rawState = parts[1];
+      if (!id || !rawState) continue;
+
+      const modelMatch = /model:([^\s]+)/.exec(line);
+      const state                      =
+        rawState === 'device' ? 'booted' : rawState === 'offline' ? 'offline' : 'unknown';
+
+      let osVersion = 'Android';
+      if (state === 'booted') {
+        const verRes = await this.runner('adb', ['-s', id, 'shell', 'getprop', 'ro.build.version.release']);
+        if (verRes.exitCode === 0 && verRes.stdout.trim()) {
+          osVersion = `Android ${verRes.stdout.trim()}`;
+        }
+      }
+
+      devices.push({
+        id,
+        name: modelMatch?.[1]?.replace(/_/g, ' ') ?? id,
+        platform: 'android',
+        osVersion,
+        state,
+        isSimulator: id.startsWith('emulator-'),
+      });
+    }
+
+    return devices;
+  }
+
+  async bootDevice(deviceId         , waitReadySec = 90)                      {
+    const existing = await this.listDevices();
+    const match = deviceId
+      ? existing.find((d) => d.id === deviceId || d.name.toLowerCase() === deviceId.toLowerCase())
+      : existing.find((d) => d.state === 'booted');
+
+    if (match && match.state === 'booted') {
+      return match;
+    }
+
+    // Try launching an AVD via `emulator` if no booted device matched
+    const avdsRes = await this.runner('emulator', ['-list-avds']);
+    const avds = avdsRes.stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const avdName = deviceId && avds.includes(deviceId) ? deviceId : avds[0];
+    if (!avdName) {
+      throw new Error('No booted Android device and no AVD found via `emulator -list-avds`.');
+    }
+
+    // Start emulator detached via sh so it does not block
+    await this.runner('sh', [
+      '-c',
+      'nohup emulator -avd "$1" -no-snapshot-save >/dev/null 2>&1 &',
+      '--',
+      avdName,
+    ]);
+
+    const deadline = Date.now() + waitReadySec * 1000;
+    while (Date.now() < deadline) {
+      const current = await this.listDevices();
+      const booted = current.find((d) => d.state === 'booted');
+      if (booted) {
+        const bootCompleted = await this.runner('adb', ['-s', booted.id, 'shell', 'getprop', 'sys.boot_completed']);
+        if (bootCompleted.stdout.trim() === '1') {
+          return booted;
+        }
+      }
+      await sleep(1500);
+    }
+
+    throw new Error(`Timed out after ${waitReadySec}s waiting for Android Emulator "${avdName}" to boot.`);
+  }
+
+  async getScreenSize(deviceId        )                      {
+    const out = await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'wm', 'size']);
+    const overrideMatch = /Override size:\s*(\d+)x(\d+)/i.exec(out);
+    const physicalMatch = /Physical size:\s*(\d+)x(\d+)/i.exec(out);
+    const match = overrideMatch ?? physicalMatch;
+    if (!match || !match[1] || !match[2]) {
+      return { width: 1080, height: 2400 };
+    }
+    return { width: Number(match[1]), height: Number(match[2]) };
+  }
+
+  async appAction(deviceId        , request                  )                           {
+    switch (request.action) {
+      case 'install':
+        await runChecked(this.runner, 'adb', ['-s', deviceId, 'install', '-r', request.target], {
+          timeoutMs: 120_000,
+        });
+        return { action: 'install', target: request.target, detail: 'Installed APK via adb install -r.' };
+      case 'uninstall':
+        await runChecked(this.runner, 'adb', ['-s', deviceId, 'uninstall', request.target]);
+        return { action: 'uninstall', target: request.target, detail: 'Uninstalled package.' };
+      case 'terminate':
+        await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'am', 'force-stop', request.target]);
+        return { action: 'terminate', target: request.target, detail: 'Force-stopped Android package.' };
+      case 'clear_data':
+        await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'pm', 'clear', request.target]);
+        return { action: 'clear_data', target: request.target, detail: 'Cleared package data and cache via pm clear.' };
+      case 'open_url':
+        await runChecked(this.runner, 'adb', [
+          '-s', deviceId, 'shell', 'am', 'start',
+          '-a', 'android.intent.action.VIEW',
+          '-d', request.target,
+        ]);
+        return { action: 'open_url', target: request.target, detail: `Opened deep link ${request.target}` };
+      case 'launch': {
+        if (request.target.includes('/')) {
+          const extras = (request.args ?? []).flatMap((arg) => arg.split(' '));
+          await runChecked(this.runner, 'adb', [
+            '-s', deviceId, 'shell', 'am', 'start', '-W', '-n', request.target, ...extras,
+          ]);
+        } else {
+          await runChecked(this.runner, 'adb', [
+            '-s', deviceId, 'shell', 'monkey', '-p', request.target,
+            '-c', 'android.intent.category.LAUNCHER', '1',
+          ]);
+        }
+        return { action: 'launch', target: request.target, detail: `Launched ${request.target}` };
+      }
+    }
+  }
+
+  async isAppRunning(deviceId        , packageOrBundleId        )                   {
+    const res = await this.runner('adb', ['-s', deviceId, 'shell', 'pidof', packageOrBundleId]);
+    return res.exitCode === 0 && res.stdout.trim().length > 0;
+  }
+
+  async takeScreenshot(deviceId        , outputPath        )                {
+    if (this.runner !== defaultCommandRunner) {
+      // Allow mocked runner in tests to write or simulate screencap
+      await runChecked(this.runner, 'adb', ['-s', deviceId, 'exec-out', 'screencap', '-p', outputPath]);
+      return;
+    }
+    const { stdout } = await execFileBuffer('adb', ['-s', deviceId, 'exec-out', 'screencap', '-p'], {
+      encoding: 'buffer',
+      maxBuffer: 32 * 1024 * 1024,
+      timeout: 20_000,
+    });
+    writeFileSync(outputPath, stdout);
+  }
+
+  async getRawUiTree(deviceId        )                       {
+    const screen = await this.getScreenSize(deviceId);
+    const dumpRes = await this.runner('adb', [
+      '-s', deviceId, 'shell', 'uiautomator', 'dump', '/sdcard/mobile-use-uidump.xml',
+    ]);
+    if (dumpRes.exitCode !== 0) {
+      throw new Error(`Android uiautomator dump failed: ${dumpRes.stderr.trim() || dumpRes.stdout.trim()}`);
+    }
+    const xml = await runChecked(this.runner, 'adb', [
+      '-s', deviceId, 'shell', 'cat', '/sdcard/mobile-use-uidump.xml',
+    ]);
+    return parseAndroidUiAutomatorXml(xml, screen);
+  }
+
+  async tapPoint(
+    deviceId        ,
+    point                 ,
+    options                                                = {},
+  )                {
+    assertNormalizedPoint(point);
+    const screen = await this.getScreenSize(deviceId);
+    const px = Math.round(point.x * screen.width);
+    const py = Math.round(point.y * screen.height);
+
+    if (options.longPressMs) {
+      await runChecked(this.runner, 'adb', [
+        '-s', deviceId, 'shell', 'input', 'swipe',
+        String(px), String(py), String(px), String(py), String(Math.round(options.longPressMs)),
+      ]);
+      return;
+    }
+
+    await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'input', 'tap', String(px), String(py)]);
+    if (options.doubleTap) {
+      await sleep(80);
+      await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'input', 'tap', String(px), String(py)]);
+    }
+  }
+
+  async swipe(deviceId        , segment              )                {
+    assertNormalizedPoint(segment.from);
+    assertNormalizedPoint(segment.to);
+    const screen = await this.getScreenSize(deviceId);
+    const x1 = Math.round(segment.from.x * screen.width);
+    const y1 = Math.round(segment.from.y * screen.height);
+    const x2 = Math.round(segment.to.x * screen.width);
+    const y2 = Math.round(segment.to.y * screen.height);
+    const durationMs = Math.max(50, Math.round(segment.durationMs || 300));
+
+    await runChecked(this.runner, 'adb', [
+      '-s', deviceId, 'shell', 'input', 'swipe',
+      String(x1), String(y1), String(x2), String(y2), String(durationMs),
+    ]);
+  }
+
+  async typeText(
+    deviceId        ,
+    text        ,
+    options                                             = {},
+  )                {
+    if (options.clearFirst) {
+      // Select all (Ctrl+A via keycombination) + delete
+      await this.runner('adb', ['-s', deviceId, 'shell', 'input', 'keyevent', 'KEYCODE_MOVE_END']);
+      await this.runner('adb', ['-s', deviceId, 'shell', 'input', 'keycombination', '113', '29']);
+      await this.runner('adb', ['-s', deviceId, 'shell', 'input', 'keyevent', '67']);
+    }
+
+    if (isAsciiPrintable(text)) {
+      const escaped = text.replace(/ /g, '%s').replace(/([&|;<>()$`\\"'*?~#])/g, '\\$1');
+      await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'input', 'text', escaped]);
+    } else {
+      // Unicode / CJK safe path: try ADBKeyboard broadcast first, then Android cmd clipboard paste
+      const b64 = Buffer.from(text, 'utf8').toString('base64');
+      const adbKb = await this.runner('adb', [
+        '-s', deviceId, 'shell', 'am', 'broadcast',
+        '-a', 'ADB_INPUT_B64', '--es', 'msg', b64,
+      ]);
+      if (adbKb.exitCode !== 0 || !adbKb.stdout.includes('result=0')) {
+        await runChecked(this.runner, 'adb', [
+          '-s', deviceId, 'shell', 'cmd', 'clipboard', 'set', 'text', text,
+        ]);
+        await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'input', 'keyevent', '279']);
+      }
+    }
+
+    if (options.submit) {
+      await this.pressKey(deviceId, 'enter');
+    }
+  }
+
+  async pressKey(
+    deviceId        ,
+    key            ,
+    appearance                 ,
+  )                  {
+    const actions           = [];
+    if (appearance) {
+      const nightVal = appearance === 'dark' ? 'yes' : 'no';
+      await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'cmd', 'uimode', 'night', nightVal]);
+      actions.push(`appearance=${appearance}`);
+    }
+    if (key) {
+      const code = ANDROID_KEYCODES[key] ?? '66';
+      await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'input', 'keyevent', code]);
+      actions.push(`key=${key}`);
+    }
+    return actions.join(', ') || 'no-op';
+  }
+
+  async getRawLogs(deviceId        , options                 )                  {
+    const args = ['-s', deviceId, 'logcat', '-d', '-v', 'time', '-t', String(Math.max(50, (options.maxLines ?? 200) * 3))];
+    if (options.packageOrBundleId) {
+      const pidRes = await this.runner('adb', ['-s', deviceId, 'shell', 'pidof', options.packageOrBundleId]);
+      const pid = pidRes.stdout.trim().split(/\s+/)[0];
+      if (pid && /^\d+$/.test(pid)) {
+        args.push(`--pid=${pid}`);
+      }
+    }
+    const res = await this.runner('adb', args);
+    return res.stdout || res.stderr;
+  }
+
+  async resetPerfCounters(deviceId        , packageOrBundleId        )                {
+    await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'dumpsys', 'gfxinfo', packageOrBundleId, 'reset']);
+  }
+
+  async collectGfxInfo(deviceId        , packageOrBundleId        )                  {
+    return runChecked(this.runner, 'adb', [
+      '-s', deviceId, 'shell', 'dumpsys', 'gfxinfo', packageOrBundleId, 'framestats',
+    ]);
+  }
+
+  async injectFault(deviceId        , request                    )                             {
+    switch (request.fault) {
+      case 'network_profile': {
+        const profile = request.params?.profile ?? 'offline';
+        if (profile === 'offline') {
+          await this.runner('adb', ['-s', deviceId, 'shell', 'svc', 'wifi', 'disable']);
+          await this.runner('adb', ['-s', deviceId, 'shell', 'svc', 'data', 'disable']);
+        } else if (profile === 'online') {
+          await this.runner('adb', ['-s', deviceId, 'shell', 'svc', 'wifi', 'enable']);
+          await this.runner('adb', ['-s', deviceId, 'shell', 'svc', 'data', 'enable']);
+          await this.runner('adb', ['-s', deviceId, 'emu', 'network', 'speed', 'full']);
+          await this.runner('adb', ['-s', deviceId, 'emu', 'network', 'delay', 'none']);
+        } else if (profile === '3g') {
+          await this.runner('adb', ['-s', deviceId, 'shell', 'svc', 'wifi', 'enable']);
+          await this.runner('adb', ['-s', deviceId, 'emu', 'network', 'speed', 'umts']);
+          await this.runner('adb', ['-s', deviceId, 'emu', 'network', 'delay', 'umts']);
+        } else if (profile === 'lossy') {
+          await this.runner('adb', ['-s', deviceId, 'shell', 'svc', 'wifi', 'enable']);
+          await this.runner('adb', ['-s', deviceId, 'emu', 'network', 'speed', 'edge']);
+          await this.runner('adb', ['-s', deviceId, 'emu', 'network', 'delay', 'gprs']);
+        }
+        return {
+          fault: 'network_profile',
+          applied: true,
+          supported: true,
+          detail: `Applied Android network profile: ${profile}.`,
+        };
+      }
+      case 'permission': {
+        const permKey = request.params?.permission ?? '';
+        const androidPerm = ANDROID_PERMISSIONS[permKey] ?? permKey;
+        const state = request.params?.state ?? 'revoke';
+        if (!androidPerm || !request.packageOrBundleId) {
+          throw new Error('Android permission fault requires packageOrBundleId and params.permission.');
+        }
+        const verb = state === 'grant' ? 'grant' : 'revoke';
+        await runChecked(this.runner, 'adb', [
+          '-s', deviceId, 'shell', 'pm', verb, request.packageOrBundleId, androidPerm,
+        ]);
+        return {
+          fault: 'permission',
+          applied: true,
+          supported: true,
+          detail: `Ran pm ${verb} ${androidPerm} on ${request.packageOrBundleId}.`,
+        };
+      }
+      case 'memory_warning': {
+        if (!request.packageOrBundleId) {
+          throw new Error('Android memory_warning requires packageOrBundleId.');
+        }
+        const level = request.params?.level === 'moderate' ? 'RUNNING_MODERATE' : 'RUNNING_CRITICAL';
+        await runChecked(this.runner, 'adb', [
+          '-s', deviceId, 'shell', 'am', 'send-trim-memory', request.packageOrBundleId, level,
+        ]);
+        return {
+          fault: 'memory_warning',
+          applied: true,
+          supported: true,
+          detail: `Sent ${level} trim-memory signal to ${request.packageOrBundleId}.`,
+        };
+      }
+      case 'background_resume': {
+        if (!request.packageOrBundleId) {
+          throw new Error('background_resume requires packageOrBundleId.');
+        }
+        const durationMs = Math.max(500, request.params?.durationMs ?? 2500);
+        await this.pressKey(deviceId, 'home');
+        await sleep(durationMs);
+        await this.appAction(deviceId, { action: 'launch', target: request.packageOrBundleId });
+        return {
+          fault: 'background_resume',
+          applied: true,
+          supported: true,
+          detail: `Sent app to background for ${durationMs}ms and resumed ${request.packageOrBundleId}.`,
+        };
+      }
+      case 'orientation': {
+        const orientation = request.params?.orientation ?? 'portrait';
+        const rotationVal =
+          orientation === 'landscape_left' ? '1' : orientation === 'landscape_right' ? '3' : '0';
+        await runChecked(this.runner, 'adb', [
+          '-s', deviceId, 'shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0',
+        ]);
+        await runChecked(this.runner, 'adb', [
+          '-s', deviceId, 'shell', 'settings', 'put', 'system', 'user_rotation', rotationVal,
+        ]);
+        return {
+          fault: 'orientation',
+          applied: true,
+          supported: true,
+          detail: `Locked Android orientation to ${orientation} (user_rotation=${rotationVal}).`,
+        };
+      }
+      case 'kill_process': {
+        if (!request.packageOrBundleId) {
+          throw new Error('kill_process requires packageOrBundleId.');
+        }
+        await this.appAction(deviceId, { action: 'terminate', target: request.packageOrBundleId });
+        if (request.params?.relaunch) {
+          await sleep(400);
+          await this.appAction(deviceId, { action: 'launch', target: request.packageOrBundleId });
+        }
+        return {
+          fault: 'kill_process',
+          applied: true,
+          supported: true,
+          detail: request.params?.relaunch
+            ? `Force-stopped and relaunched ${request.packageOrBundleId}.`
+            : `Force-stopped ${request.packageOrBundleId}.`,
+        };
+      }
+      case 'reset_all': {
+        await this.injectFault(deviceId, { fault: 'network_profile', params: { profile: 'online' } });
+        await this.runner('adb', ['-s', deviceId, 'shell', 'settings', 'put', 'system', 'user_rotation', '0']);
+        await this.runner('adb', ['-s', deviceId, 'shell', 'settings', 'put', 'system', 'accelerometer_rotation', '1']);
+        await this.runner('adb', ['-s', deviceId, 'shell', 'cmd', 'uimode', 'night', 'no']);
+        return {
+          fault: 'reset_all',
+          applied: true,
+          supported: true,
+          detail: 'Restored online network, portrait/auto-rotation, and light appearance.',
+        };
+      }
+    }
+  }
+}
