@@ -169,7 +169,17 @@ export function sanitizeSkyDiveConfig(raw?: Partial<SkyDiveConfig>): SkyDiveConf
   };
 }
 
-export function toPublicSkyDiveConfig(config: SkyDiveConfig): SkyDivePublicConfig {
+// Credentials belong to one protocol and endpoint. An empty key explicitly clears it.
+export function mergeSkyDiveConfig(previous: SkyDiveConfig | undefined, patch: Partial<SkyDiveConfig>): SkyDiveConfig {
+  const changed = patch.provider !== undefined && patch.provider !== previous?.provider;
+  const next = sanitizeSkyDiveConfig({ ...(changed ? {} : previous), ...patch });
+  if (changed || next.baseUrl !== previous?.baseUrl || patch.apiKey !== undefined) {
+    next.apiKey = patch.apiKey?.trim() || undefined;
+  }
+  return next;
+}
+
+export function toPublicSkyDiveConfig(config: SkyDiveConfig = sanitizeSkyDiveConfig()): SkyDivePublicConfig {
   return {
     provider: config.provider,
     model: config.model,

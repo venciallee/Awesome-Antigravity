@@ -1,9 +1,11 @@
+import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { getArtifactsDir } from '../config/state.js';
                                                         
 import { pruneUiTree,                  } from '../drivers/ui-tree.js';
 import { analyzePngFile, comparePngFiles } from '../perf/frame-diff.js';
-import { sleep } from '../utils/exec.js';
+import { runChecked, defaultCommandRunner, sleep } from '../utils/exec.js';
 import { classifyLogs } from './logs.js';
 
                            
@@ -11,6 +13,7 @@ import { classifyLogs } from './logs.js';
                          
                   
                  
+
                       
                     
                    
@@ -45,7 +48,7 @@ function matchesSelector(
     return false;
   }
   if (spec.testId) {
-    if (!node.testId || !node.testId.toLowerCase().includes(spec.testId.toLowerCase())) {
+    if (!node.testId || node.testId !== spec.testId) {
       return false;
     }
   }
@@ -62,21 +65,43 @@ function matchesSelector(
   return true;
 }
 
+export function validateAssertion(spec               ) {
+  if (!spec || !['element_visible', 'element_not_visible', 'text_present', 'text_absent',
+    'screen_text', 'screen_not_blank', 'screen_changed', 'app_running', 'no_crash_logs'].includes(spec.type)) {
+    throw new Error('Unknown assertion type.');
+  }
+  if (/^(element_|text_)/.test(spec.type) &&
+      ![spec.testId, spec.text, spec.regex, spec.role].some(v => typeof v === 'string' && v.trim())) {
+    throw new Error('Missing assertion selector.');
+  }
+  if (spec.type === 'screen_text' && (!spec.text?.trim() || process.platform !== 'darwin')) {
+    throw new Error('screen_text requires text and a macOS host with Swift and Vision.');
+  }
+  if (spec.regex) new RegExp(spec.regex, 'i');
+  if (spec.type === 'app_running' && !spec.packageOrBundleId?.trim()) throw new Error('Missing app identifier.');
+  if (spec.minPixelDiffRatio !== undefined && !(spec.minPixelDiffRatio > 0 && spec.minPixelDiffRatio <= 1)) {
+    throw new Error('Invalid pixel difference threshold.');
+  }
+}
+
 export async function runAssertion(
   driver              ,
   uiCache             ,
   deviceId        ,
   spec               ,
-  options                                                  = {},
+  options                                                                        = {},
 )                           {
+  validateAssertion(spec);
   const timeoutMs = Math.max(0, Math.min(options.timeoutMs ?? 8000, 60_000));
   const pollIntervalMs = Math.max(150, Math.min(options.pollIntervalMs ?? 500, 3000));
   const start = Date.now();
+  const shotPath = join(getArtifactsDir(), 'assert-' + driver.platform + '-' + randomUUID() + '.png');
   let attempts = 0;
   let lastDetail = 'Assertion did not run.';
   let lastEvidence                                     ;
 
   while (true) {
+    options.signal?.throwIfAborted();
     attempts += 1;
     let passed = false;
 
@@ -96,7 +121,7 @@ export async function runAssertion(
 
       const matched = snap.nodes.find((node) => matchesSelector(node, spec));
       const wantPresent = spec.type === 'element_visible' || spec.type === 'text_present';
-      passed = wantPresent ? Boolean(matched) : !matched;
+      passed = wantPresent ? Boolean(matched) : !matched && snap.returnedNodes > 0 && !snap.truncated;
       lastDetail = matched
         ? `Matched ${matched.ref} [${matched.role}] "${matched.label ?? matched.text ?? matched.testId ?? ''}"`
         : 'No matching element found in UI tree.';
@@ -105,8 +130,15 @@ export async function runAssertion(
         matchedNode: matched ?? null,
         inspectedNodes: snap.returnedNodes,
       };
+    } else if (spec.type === 'screen_text') {
+      await driver.takeScreenshot(deviceId, shotPath);
+      const script = fileURLToPath(new URL('./read-screen.swift', import.meta.url));
+      const output = await runChecked(defaultCommandRunner, 'xcrun', ['swift', script, shotPath], { timeoutMs: 55000 });
+      const normalize = (s        ) => s.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+      passed = normalize(output).includes(normalize(spec.text ));
+      lastDetail = passed ? 'Expected text found using local OCR.' : 'Expected text missing from screen.';
+      lastEvidence = { screenshotPath: shotPath };
     } else if (spec.type === 'screen_not_blank') {
-      const shotPath = join(getArtifactsDir(), `assert-${driver.platform}-${Date.now()}.png`);
       await driver.takeScreenshot(deviceId, shotPath);
       const health = analyzePngFile(shotPath);
       passed = !health.isLikelyBlank;
@@ -118,7 +150,6 @@ export async function runAssertion(
       if (!spec.baselineScreenshotPath) {
         throw new Error('screen_changed assertion requires baselineScreenshotPath.');
       }
-      const shotPath = join(getArtifactsDir(), `assert-diff-${driver.platform}-${Date.now()}.png`);
       await driver.takeScreenshot(deviceId, shotPath);
       const diff = comparePngFiles(spec.baselineScreenshotPath, shotPath, {
         minPixelDiffRatio: spec.minPixelDiffRatio ?? 0.02,

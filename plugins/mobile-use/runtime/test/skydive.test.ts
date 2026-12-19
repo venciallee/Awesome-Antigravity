@@ -119,7 +119,7 @@ test('buildGeminiLiveSetupMessage builds valid BidiGenerateContent setup payload
   assert.equal(msg.setup.tools[0].functionDeclarations[0].name, 'mobile_act');
 });
 
-test('SkyDiveEngine executes full-duplex loop with batched actions, steer, and done', async () => {
+test('SkyDiveEngine executes mocked HTTP loop with batched actions, steer, and done', async () => {
   const calls: string[] = [];
   const driver = createMockDriver(calls);
   const registry = new DriverRegistry([driver]);
@@ -255,4 +255,63 @@ test('executionMode persists auto / mobile-use / skydive without losing skydive 
     else process.env.MOBILE_USE_STATE_DIR = prevDir;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('provider probe checks a synthetic image without running driver actions', async () => {
+  const { probeSkyDiveModel } = await import('../src/skydive/providers.ts');
+  const { decodePng } = await import('../src/utils/png.ts');
+  const config = sanitizeSkyDiveConfig({
+    model: 'vision', apiKey: 'fixture', baseUrl: 'https://example.com/v1', systemPrompt: 'private prompt',
+  });
+  const result = await probeSkyDiveModel(config, async (url, init) => {
+    assert.equal(url, 'https://example.com/v1/chat/completions');
+    assert.equal(init?.redirect, 'error');
+    assert.ok(!String(init?.body).includes('private prompt'));
+    const body = JSON.parse(String(init?.body));
+    const data = body.messages[1].content[1].image_url.url.split(',')[1];
+    const frame = decodePng(Buffer.from(data, 'base64'));
+    const x = frame.data[0] === 255 ? .25 : .75;
+    const content = JSON.stringify({ actions: [{ type: 'tap', x, y: .5 }] });
+    return Response.json({ choices: [{ message: { content } }] });
+  });
+  assert.equal(result.check, 'image_action');
+  await assert.rejects(probeSkyDiveModel(config, async () => Response.json({ choices: [] })), /No valid tap/);
+});
+
+test('invalid model coordinates never synthesize a center tap or swipe', () => {
+  for (const action of [{ type: 'tap' }, { type: 'swipe', from: {} }]) {
+    assert.deepEqual(parseSkyDiveCommands(JSON.stringify({ actions: [action] })).commands, []);
+  }
+});
+
+test('steering invalidates a pending model response before it touches the device', async () => {
+  const calls: string[] = [];
+  let unblock!: () => void;
+  const delay = new Promise<void>(resolve => { unblock = resolve; });
+  let started!: () => void;
+  const pending = new Promise<void>(resolve => { started = resolve; });
+  let count = 0;
+  const engine = new SkyDiveEngine({
+    drivers: new DriverRegistry([createMockDriver(calls)]),
+    customTurnRunner: async () => {
+      if (++count === 1) {
+        started();
+        await delay;
+        return { commands: [{ type: 'tap', x: .5, y: .2 }], thought: 'old', rttMs: 10 };
+      }
+      return { commands: [{ type: 'done', reason: 'revised' }], thought: 'new', rttMs: 1 };
+    },
+  });
+  try {
+    await engine.start({ platform: 'ios', deviceId: 'sim', config: {}, goal: 'initial' });
+    await pending;
+    engine.steer('stop tapping');
+    unblock();
+    const end = Date.now() + 2000;
+    while (engine.getSnapshot().status === 'running' && Date.now() < end) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.equal(engine.getSnapshot().status, 'completed');
+    assert.deepEqual(calls, []);
+  } finally { engine.stop(); }
 });

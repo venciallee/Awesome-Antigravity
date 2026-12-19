@@ -50,6 +50,8 @@ export class SkyDiveEngine {
 
   private frameBuffer: SkyDiveFrameBuffer | null = null;
   private geminiLive: GeminiLiveSession | null = null;
+  private revision = 0;
+  private actionQueue: Promise<void> = Promise.resolve();
   private abortController: AbortController | null = null;
   private loopPromise: Promise<void> | null = null;
   private maxActions = 30;
@@ -168,12 +170,14 @@ export class SkyDiveEngine {
     const startedMs = Date.now();
     this.setStatus('connecting');
 
+    const sessionSignal = this.abortController.signal;
     this.frameBuffer = new SkyDiveFrameBuffer({
       driver,
       platform: params.platform,
       deviceId: params.deviceId,
       fps: this.config.fps ?? 2,
       onFrame: (frame) => {
+        if (sessionSignal.aborted) return;
         this.stats.framesObserved += 1;
         const elapsedSec = Math.max(0.5, (Date.now() - startedMs) / 1000);
         this.stats.effectiveFps = Math.round((this.stats.framesObserved / elapsedSec) * 10) / 10;
@@ -195,6 +199,7 @@ export class SkyDiveEngine {
         });
       },
       onError: (err) => {
+        if (sessionSignal.aborted) return;
         this.emit({
           kind: 'log',
           at: new Date().toISOString(),
@@ -227,6 +232,7 @@ export class SkyDiveEngine {
   steer(text: string): boolean {
     const clean = text.trim();
     if (!clean || (this.status !== 'running' && this.status !== 'paused')) return false;
+    this.revision++;
     this.emit({ kind: 'steer', at: new Date().toISOString(), text: clean });
     if (this.config.provider === 'gemini-live' && this.geminiLive) {
       this.geminiLive.sendText(`Live user steering: ${clean}`);
@@ -241,6 +247,7 @@ export class SkyDiveEngine {
 
   pause(reason?: string): SkyDiveSessionSnapshot {
     if (this.status === 'running') {
+      this.revision++;
       this.frameBuffer?.setPaused(true);
       this.setStatus('paused');
       if (reason) {
@@ -266,6 +273,7 @@ export class SkyDiveEngine {
   }
 
   stop(): SkyDiveSessionSnapshot {
+    this.revision++;
     this.clearTimers();
     this.abortController?.abort();
     this.abortController = null;
@@ -283,6 +291,7 @@ export class SkyDiveEngine {
   private setStatus(next: SkyDiveSessionStatus, error?: string): void {
     if (next === 'completed' || next === 'error' || next === 'idle') {
       this.clearTimers();
+      this.abortController?.abort();
     }
     this.status = next;
     if (error !== undefined) this.lastError = error;
@@ -306,15 +315,17 @@ export class SkyDiveEngine {
   }
 
   private startGeminiLive(driver: MobileDriver, deviceId: string, goal: string): void {
+    const signal = this.abortController!.signal;
     this.geminiLive = new GeminiLiveSession(this.config, {
       onReady: () => {
+        if (signal.aborted) return;
         if (this.status === 'connecting') {
           this.setStatus('running');
           this.emit({
             kind: 'log',
             at: new Date().toISOString(),
             level: 'info',
-            message: `Gemini Live full-duplex WebSocket connected (${this.config.model}).`,
+            message: `Gemini Live WebSocket connected (${this.config.model}).`,
           });
           const latest = this.frameBuffer?.getLatest();
           if (latest && this.geminiLive?.sendFrame(latest)) {
@@ -322,7 +333,8 @@ export class SkyDiveEngine {
           }
         }
       },
-      onToolCall: async (_callId, _name, args, rttMs) => {
+      onToolCall: async (_callId, name, args, rttMs) => {
+        if (name !== 'mobile_act' || signal.aborted || this.status !== 'running') return { ok: false };
         this.recordRtt(rttMs);
         const parsed = parseSkyDiveCommands(JSON.stringify(args), this.config.maxActionsPerBatch ?? 2);
         this.lastThought = parsed.thought || this.lastThought;
@@ -335,12 +347,13 @@ export class SkyDiveEngine {
         });
         const execResults = await this.executeBatch(driver, deviceId, parsed.commands);
         return {
-          ok: execResults.every((r) => r.ok),
+          ok: execResults.length > 0 && execResults.length === parsed.commands.length && execResults.every((r) => r.ok),
           executed: execResults,
           monotonicUs: String(process.hrtime.bigint() / 1000n),
         };
       },
       onText: (text, rttMs) => {
+        if (signal.aborted || this.status !== 'running') return;
         this.recordRtt(rttMs);
         const parsed = parseSkyDiveCommands(text, this.config.maxActionsPerBatch ?? 2);
         this.lastThought = parsed.thought || text.slice(0, 160);
@@ -351,15 +364,15 @@ export class SkyDiveEngine {
           thought: this.lastThought,
           commands: parsed.commands,
         });
-        if (parsed.commands.length > 0) {
-          void this.executeBatch(driver, deviceId, parsed.commands);
-        }
+        // Only typed function calls can actuate the device.
       },
       onError: (err) => {
+        if (signal.aborted) return;
         this.frameBuffer?.stop();
         this.setStatus('error', err.message);
       },
       onClose: (code, reason) => {
+        if (signal.aborted) return;
         if (this.status === 'running' || this.status === 'connecting') {
           this.frameBuffer?.stop();
           this.setStatus('error', `Gemini Live WebSocket closed (${code}): ${reason}`);
@@ -404,6 +417,7 @@ export class SkyDiveEngine {
         lastSentSeq = frame.seq;
         lastModelAt = Date.now();
         this.stats.framesSent += 1;
+        const revision = this.revision;
         const steers = this.pendingSteers.splice(0, this.pendingSteers.length);
 
         const turn = this.customTurnRunner
@@ -423,7 +437,8 @@ export class SkyDiveEngine {
               this.fetchImpl,
             );
 
-        if (signal.aborted || this.status === 'idle') break;
+        if (signal.aborted) break;
+        if (revision !== this.revision) continue;
 
         this.recordRtt(turn.rttMs);
         this.lastThought = turn.thought || this.lastThought;
@@ -441,7 +456,6 @@ export class SkyDiveEngine {
         }
 
         await this.executeBatch(driver, deviceId, turn.commands);
-        if (this.status === 'completed') break;
       }
     } catch (err) {
       if (signal.aborted) return;
@@ -450,7 +464,15 @@ export class SkyDiveEngine {
     }
   }
 
-  private async executeBatch(
+  private executeBatch(driver: MobileDriver, deviceId: string, commands: SkyDiveCommand[]) {
+    const revision = this.revision;
+    const result = this.actionQueue.then(() => this.executeSerial(revision, driver, deviceId, commands));
+    this.actionQueue = result.then(() => {}, () => {});
+    return result;
+  }
+
+  private async executeSerial(
+    revision: number,
     driver: MobileDriver,
     deviceId: string,
     commands: SkyDiveCommand[],
@@ -458,7 +480,7 @@ export class SkyDiveEngine {
     const results: Array<{ type: string; ok: boolean; latencyMs: number; error?: string }> = [];
 
     for (const cmd of commands) {
-      if (this.status !== 'running') break;
+      if (revision !== this.revision || this.status !== 'running') break;
       const t0 = Date.now();
       let ok = true;
       let error: string | undefined;
@@ -499,6 +521,7 @@ export class SkyDiveEngine {
         error = err instanceof Error ? err.message : String(err);
       }
 
+      if (revision !== this.revision) break;
       const latencyMs = Date.now() - t0;
       const monotonicUs = String(process.hrtime.bigint() / 1000n);
       if (cmd.type !== 'wait') {
@@ -518,7 +541,8 @@ export class SkyDiveEngine {
         this.geminiLive?.close();
         this.setStatus('error', `Reached maxActions limit (${this.maxActions}) before stop condition was met.`);
         break;
-      }      if (this.recentExecSummary.length > 10) this.recentExecSummary.shift();
+      }
+      if (this.recentExecSummary.length > 10) this.recentExecSummary.shift();
 
       this.emit({
         kind: 'exec',
@@ -530,6 +554,7 @@ export class SkyDiveEngine {
         error,
       });
       results.push({ type: cmd.type, ok, latencyMs, error });
+      if (!ok) break;
     }
 
     return results;

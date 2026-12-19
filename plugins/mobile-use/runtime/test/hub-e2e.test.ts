@@ -6,7 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DriverRegistry } from '../src/drivers/registry.ts';
 import type { DeviceInfo, MobileDriver } from '../src/drivers/types.ts';
-import { startPreviewHub } from '../src/hub/server.ts';
+import { HUB_API_VERSION, startPreviewHub } from '../src/hub/server.ts';
 import { encodePng } from '../src/utils/png.ts';
 
 function makeFakeDriver(platform: 'ios' | 'android', devices: DeviceInfo[]): MobileDriver {
@@ -262,7 +262,35 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
 
     const health = await (await fetch(`${hub.baseUrl}/api/health`)).json() as { ok: boolean; apiVersion: number };
     assert.equal(health.ok, true);
-    assert.equal(health.apiVersion, 2);
+    assert.equal(health.apiVersion, HUB_API_VERSION);
+
+    // First-run setup must work without any pre-existing model credentials.
+    for (const route of ['config', 'skydive/status']) {
+      const response = await fetch(hub.baseUrl + '/api/' + route);
+      assert.equal(response.status, 200);
+      const { config } = await response.json();
+      assert.equal((config.skydive ?? config).hasApiKey, false);
+    }
+    const post = (route: string, body: object) => fetch(hub.baseUrl + '/api/' + route, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const endpoint = 'https://example.com/model';
+    const other = 'https://example.com/other';
+    const saved = await post('skydive/config', { baseUrl: endpoint, apiKey: 'fixture-value' });
+    const publicConfig = (await saved.json()).config;
+    assert.equal(publicConfig.hasApiKey, true);
+    assert.equal('apiKey' in publicConfig, false);
+    const mismatch = await post('skydive/start', {
+      platform: 'ios', deviceId: 'SIM-1', goal: 'test', config: { baseUrl: other },
+    });
+    assert.equal(mismatch.status, 400);
+    const same = await post('skydive/config', { fps: 3 });
+    assert.equal((await same.json()).config.hasApiKey, true);
+    const cleared = await post('skydive/config', { clearApiKey: true });
+    assert.equal((await cleared.json()).config.hasApiKey, false);
+    await post('skydive/config', { baseUrl: endpoint, apiKey: 'fixture-value' });
+    const switched = await post('config', { skydive: { baseUrl: other } });
+    assert.equal((await switched.json()).config.skydive.hasApiKey, false);
 
     // 2. Doctor & devices
     const docRes = await (await fetch(`${hub.baseUrl}/api/doctor`)).json() as { ok: boolean; report: { checks: unknown[] } };

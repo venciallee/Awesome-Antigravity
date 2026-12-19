@@ -1,4 +1,4 @@
-                                         
+
 
                                   
                                                   
@@ -152,6 +152,7 @@
  
 
                                
+
                               
                                             
 
@@ -203,8 +204,8 @@ export function clampNormalized(value        )         {
 export function assertNormalizedPoint(point                 )                  {
   if (
     !point ||
-    typeof point.x !== 'number' ||
-    typeof point.y !== 'number' ||
+    !Number.isFinite(point.x) ||
+    !Number.isFinite(point.y) ||
     point.x < 0 ||
     point.x > 1 ||
     point.y < 0 ||

@@ -94,7 +94,7 @@ export class SkyDiveFrameBuffer {
   }
 
   async captureNow()                                {
-    if (this.inFlight && this.latest) return this.latest;
+    if (this.inFlight) return this.latest;
     return await this.captureOnce();
   }
 

@@ -23,7 +23,7 @@ export interface MobileUseState {
   }>;
 }
 
-import { sanitizeSkyDiveConfig, type SkyDiveConfig } from '../skydive/types.ts';
+import { mergeSkyDiveConfig, sanitizeSkyDiveConfig, type SkyDiveConfig } from '../skydive/types.ts';
 
 export type ExecutionMode = 'auto' | 'mobile-use' | 'skydive';
 
@@ -90,11 +90,7 @@ export function readLocalConfig(): MobileUseLocalConfig {
 export function writeLocalConfig(config: MobileUseLocalConfig): MobileUseLocalConfig {
   const existing = readLocalConfig();
   const nextSkydive = config.skydive !== undefined
-    ? sanitizeSkyDiveConfig({
-        ...existing.skydive,
-        ...config.skydive,
-        apiKey: config.skydive.apiKey !== undefined ? config.skydive.apiKey : existing.skydive?.apiKey,
-      })
+    ? mergeSkyDiveConfig(existing.skydive, config.skydive)
     : existing.skydive;
   const sanitized: MobileUseLocalConfig = {
     executionMode:

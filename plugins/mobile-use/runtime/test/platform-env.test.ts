@@ -72,3 +72,17 @@ test('local config persists VM environment paths and buildRuntimeEnv injects the
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('watchOS readiness requires a Watch runtime and both idb components for input', async () => {
+  const runner: CommandRunner = async (command, args) => ({
+    stdout: command === 'xcrun' && args[0] === 'simctl'
+      ? JSON.stringify({ runtimes: [{ name: 'watchOS 11', isAvailable: true }] })
+      : 'available',
+    stderr: '', exitCode: args.includes('idb_companion') ? 1 : 0,
+  });
+  const result = await runDoctor('watchos', runner);
+  assert.equal(result.ready.watchos, true);
+  assert.equal(result.ready.ios, false);
+  assert.equal(result.interactiveReady.watchos, false);
+  assert.equal(result.recommendedPlatform, 'watchos');
+});

@@ -1,10 +1,11 @@
+import type { Platform } from '../drivers/types.ts';
 import { defaultCommandRunner, type CommandRunner } from '../utils/exec.ts';
 
-export type DoctorPlatform = 'ios' | 'android' | 'all';
+export type DoctorPlatform = Platform | 'all';
 
 export interface DependencyCheck {
   name: string;
-  platform: 'common' | 'ios' | 'android';
+  platform: 'common' | Platform;
   required: boolean;
   available: boolean;
   version?: string;
@@ -17,13 +18,15 @@ export interface DoctorReport {
   os: string;
   ready: {
     ios: boolean;
+    watchos: boolean;
     android: boolean;
   };
   interactiveReady: {
     ios: boolean;
+    watchos: boolean;
     android: boolean;
   };
-  recommendedPlatform: 'ios' | 'android' | null;
+  recommendedPlatform: Platform | null;
   checks: DependencyCheck[];
   fixCommands: string[];
 }
@@ -55,7 +58,8 @@ async function checkBinary(
   };
 }
 
-async function checkIosRuntime(runner: CommandRunner): Promise<DependencyCheck> {
+async function checkAppleRuntime(runner: CommandRunner, platform: 'ios' | 'watchos'): Promise<DependencyCheck> {
+  const os = platform === 'ios' ? 'iOS' : 'watchOS';
   const res = await runner('xcrun', ['simctl', 'list', 'runtimes', 'available', '-j'], {
     timeoutMs: 10_000,
   });
@@ -64,18 +68,18 @@ async function checkIosRuntime(runner: CommandRunner): Promise<DependencyCheck> 
       const parsed = JSON.parse(res.stdout) as {
         runtimes?: Array<{ name?: string; identifier?: string; isAvailable?: boolean }>;
       };
-      const iosRuntimes = (parsed.runtimes ?? []).filter(
+      const availableRuntimes = (parsed.runtimes ?? []).filter(
         (r) =>
           r.isAvailable !== false &&
-          ((r.name ?? '').includes('iOS') || (r.identifier ?? '').includes('iOS')),
+          ((r.name ?? '').includes(os) || (r.identifier ?? '').includes(os)),
       );
-      if (iosRuntimes.length > 0) {
+      if (availableRuntimes.length > 0) {
         return {
-          name: 'ios-simulator-runtime',
-          platform: 'ios',
+          name: platform + '-simulator-runtime',
+          platform,
           required: true,
           available: true,
-          version: iosRuntimes.map((r) => r.name ?? r.identifier).slice(0, 3).join(', '),
+          version: availableRuntimes.map((r) => r.name ?? r.identifier).slice(0, 3).join(', '),
         };
       }
     } catch {
@@ -83,11 +87,11 @@ async function checkIosRuntime(runner: CommandRunner): Promise<DependencyCheck> 
     }
   }
   return {
-    name: 'ios-simulator-runtime',
-    platform: 'ios',
+    name: platform + '-simulator-runtime',
+    platform,
     required: true,
     available: false,
-    fixCommand: 'xcodebuild -downloadPlatform iOS',
+    fixCommand: 'xcodebuild -downloadPlatform ' + os,
   };
 }
 
@@ -141,35 +145,43 @@ export async function runDoctor(
 ): Promise<DoctorReport> {
   const tasks: Array<Promise<DependencyCheck>> = [];
 
-  if (platform === 'all' || platform === 'ios') {
+  if (platform !== 'android') {
+    const apple = platform === 'watchos' ? 'watchos' : 'ios';
     tasks.push(
       checkBinary(runner, 'xcodebuild', 'xcodebuild', ['-version'], {
-        platform: 'ios',
+        platform: apple,
         required: true,
         fixCommand: 'xcode-select --install && open -a Xcode',
       }),
       checkBinary(runner, 'simctl', 'xcrun', ['--find', 'simctl'], {
-        platform: 'ios',
+        platform: apple,
         required: true,
         fixCommand: 'sudo xcode-select -s /Applications/Xcode.app/Contents/Developer',
       }),
-      checkIosRuntime(runner),
+      checkAppleRuntime(runner, apple),
       checkBinary(runner, 'xctrace', 'xcrun', ['xctrace', 'version'], {
-        platform: 'ios',
+        platform: apple,
         required: false,
         fixCommand: 'Open Xcode once to finish installing Instruments / xctrace command-line tools',
       }),
       checkBinary(runner, 'serve-sim', 'which', ['serve-sim'], {
-        platform: 'ios',
+        platform: apple,
         required: false,
         fixCommand: 'npm install -g serve-sim',
       }),
       checkBinary(runner, 'idb', 'which', ['idb'], {
-        platform: 'ios',
+        platform: apple,
         required: false,
         fixCommand: 'brew tap facebook/fb && brew install idb-companion && pipx install fb-idb',
       }),
     );
+  }
+
+  if (platform === 'all') tasks.push(checkAppleRuntime(runner, 'watchos'));
+  if (platform === 'all' || platform === 'watchos') {
+    tasks.push(checkBinary(runner, 'idb_companion', 'which', ['idb_companion'], {
+      platform: 'watchos', required: false, fixCommand: 'Install idb-companion for Watch input',
+    }));
   }
 
   if (platform === 'all' || platform === 'android') {
@@ -210,8 +222,10 @@ export async function runDoctor(
   const iosReady = iosChecks.length > 0 && iosChecks.every((c) => c.available);
   const androidReady = androidChecks.length > 0 && androidChecks.every((c) => c.available);
   const hasIosTouch = checks.some((c) => (c.name === 'idb' || c.name === 'serve-sim') && c.available);
-  const recommendedPlatform: 'ios' | 'android' | null =
-    iosReady && !androidReady ? 'ios' : androidReady && !iosReady ? 'android' : null;
+  const present = (name: string) => checks.some(c => c.name === name && c.available);
+  const watchReady = present('watchos-simulator-runtime') && present('xcodebuild') && present('simctl');
+  const recommendedPlatform: Platform | null =
+    platform === 'watchos' && watchReady ? 'watchos' : iosReady && !androidReady ? 'ios' : androidReady && !iosReady ? 'android' : null;
 
   return {
     platform,
@@ -219,10 +233,12 @@ export async function runDoctor(
     os: `${process.platform}/${process.arch}`,
     ready: {
       ios: iosReady,
+      watchos: watchReady,
       android: androidReady,
     },
     interactiveReady: {
       ios: iosReady && hasIosTouch,
+      watchos: watchReady && present('idb') && present('idb_companion'),
       android: androidReady,
     },
     recommendedPlatform,

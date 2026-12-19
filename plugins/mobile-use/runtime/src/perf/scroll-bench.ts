@@ -32,7 +32,7 @@ export interface ScrollBenchRequest {
 }
 
 export interface ScrollBenchResult {
-  platform: 'ios' | 'android';
+  platform: MobileDriver['platform'];
   deviceId: string;
   packageOrBundleId: string;
   mode: 'fast' | 'deep';

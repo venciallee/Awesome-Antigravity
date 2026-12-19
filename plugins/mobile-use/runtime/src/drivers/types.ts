@@ -1,4 +1,4 @@
-export type Platform = 'ios' | 'android';
+export type Platform = 'ios' | 'android' | 'watchos';
 
 export interface NormalizedPoint {
   /** Normalized horizontal ratio in [0.0, 1.0] */
@@ -152,6 +152,7 @@ export interface DriverCapabilities {
 }
 
 export interface MobileDriver {
+  dispose?(): void;
   readonly platform: Platform;
   readonly capabilities: DriverCapabilities;
 
@@ -203,8 +204,8 @@ export function clampNormalized(value: number): number {
 export function assertNormalizedPoint(point: NormalizedPoint): NormalizedPoint {
   if (
     !point ||
-    typeof point.x !== 'number' ||
-    typeof point.y !== 'number' ||
+    !Number.isFinite(point.x) ||
+    !Number.isFinite(point.y) ||
     point.x < 0 ||
     point.x > 1 ||
     point.y < 0 ||

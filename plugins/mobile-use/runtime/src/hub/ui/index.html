@@ -1150,7 +1150,7 @@
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     .muted { color: var(--muted); }
 
-    /* Two-Tab Mode Switcher & SkyDive Full-Duplex Workspace */
+    /* Two-Tab Mode Switcher & SkyDive Workspace */
     .mode-seg .seg-btn {
       display: inline-flex;
       align-items: center;
@@ -1214,7 +1214,7 @@
       body[data-mode="skydive"] { overflow-y: auto; }
       body[data-mode="skydive"] main { flex: 0 0 auto; min-height: calc(100vh - 44px); justify-content: flex-start; }
       body[data-mode="skydive"] .stage-row { flex-direction: column; align-items: center; flex: 0 0 auto; }
-      body[data-mode="skydive"] .stage-left { flex: 0 0 auto; width: 100%; height: min(520px, calc(100vh - 220px)); min-height: 360px; }
+      body[data-mode="skydive"] .stage-left { flex: 0 0 auto; width: 100%; height: min(680px, calc(100vh - 96px)); min-height: 540px; }
       body[data-mode="skydive"] .skydive-panel { width: 100%; max-width: 520px; min-width: 0; max-height: none; flex-shrink: 0; }
     }
 
@@ -1510,7 +1510,7 @@
         </div>
       </div>
 
-      <aside id="skydive-panel" class="skydive-panel" aria-label="Mobile SkyDive Full-Duplex">
+      <aside id="skydive-panel" class="skydive-panel" aria-label="Mobile SkyDive">
         <div class="sd-head">
           <div class="sd-head-left">
             <span class="sd-title">Mobile SkyDive</span>
@@ -1525,12 +1525,14 @@
               <button class="sd-preset-btn" data-preset="gemini-live" type="button">Gemini Live</button>
               <button class="sd-preset-btn" data-preset="deepseek" type="button">DeepSeek</button>
               <button class="sd-preset-btn" data-preset="gemini-http" type="button">Gemini HTTP</button>
+              <button class="sd-preset-btn" data-preset="openai" type="button">OpenAI</button>
               <button class="sd-preset-btn" data-preset="custom" type="button">Custom</button>
             </div>
             <div class="field">
               <label for="sd-apikey" id="sd-lbl-apikey">API Key <span id="sd-key-badge" class="muted"></span></label>
               <div class="sd-steer-row">
                 <input id="sd-apikey" type="password" placeholder="粘贴 API Key（仅存本机）" autocomplete="off">
+                <button id="sd-probe" class="copy-pill" type="button">测试连接</button>
                 <button id="sd-save-cfg" class="copy-pill" type="button">保存</button>
               </div>
             </div>
@@ -2175,6 +2177,10 @@
       await bootstrapAll();
     }
 
+    function devicePlatform() {
+      return latestDevices.find(d => d.id === activeDevice && d.platform === activePlatform)?.runtime || activePlatform;
+    }
+
     function renderDevicePicker() {
       const tr = t();
       const platDevices = latestDevices.filter((d) => d.platform === activePlatform);
@@ -2182,7 +2188,7 @@
       const available = platDevices
         .filter((d) => d.state !== 'booted')
         .sort((a, b) => Number(b.name.includes('iPhone')) - Number(a.name.includes('iPhone')));
-      const runningBoot = latestJobs.find((j) => j.platform === activePlatform && j.action === 'boot_device' && j.status === 'running');
+      const runningBoot = latestJobs.find((j) => (j.platform === activePlatform || (activePlatform === 'ios' && j.platform === 'watchos')) && j.action === 'boot_device' && j.status === 'running');
       const activeObj = booted.find((d) => d.id === activeDevice);
       const hasVm = Boolean((latestDoctor && latestDoctor.ready && latestDoctor.ready[activePlatform]) || platDevices.length > 0);
 
@@ -2244,7 +2250,7 @@
             </span>
             <span class="picker-boot-pill">${tr.bootBtn}</span>
           `;
-          item.onclick = () => triggerSetupAction('boot_device', activePlatform, dev.id);
+          item.onclick = () => triggerSetupAction('boot_device', dev.runtime || activePlatform, dev.id);
           pickerMenu.appendChild(item);
         }
       }
@@ -2277,7 +2283,7 @@
     function renderDisconnectedOrInstallView() {
       const tr = t();
       const platName = tr.platSimName(activePlatform);
-      const runningBoot = latestJobs.find((j) => j.platform === activePlatform && j.action === 'boot_device' && j.status === 'running');
+      const runningBoot = latestJobs.find((j) => (j.platform === activePlatform || (activePlatform === 'ios' && j.platform === 'watchos')) && j.action === 'boot_device' && j.status === 'running');
       if (runningBoot) {
         return renderConnectingView(tr.bootingTitle(platName), runningBoot.lastLine || tr.bootingSubDefault);
       }
@@ -2351,7 +2357,7 @@
           }
           const freshPlat = latestDevices.filter((d) => d.platform === activePlatform);
           const target = freshPlat.find((d) => d.name.includes('iPhone')) || freshPlat[0];
-          triggerSetupAction('boot_device', activePlatform, target && target.id);
+          triggerSetupAction('boot_device', target?.runtime || activePlatform, target && target.id);
         };
         wrap.querySelector('#btn-restart-vm').onclick = () => restartMobileUse();
         return wrap;
@@ -2635,7 +2641,7 @@
       triggerScreenTick = null;
 
       const upstreams = latestStatus && latestStatus.upstreams;
-      if (upstreams && upstreams[activePlatform] && activeDevice) {
+      if (upstreams && upstreams[devicePlatform()] && activeDevice) {
         phoneFrame.classList.add('has-live');
         const frame = document.createElement('iframe');
         frame.src = activePlatform === 'ios' && upstreams.iosUrl
@@ -2669,12 +2675,13 @@
       let touchChain = Promise.resolve();
       const sendLiveTouch = (phase, x, y) => {
         const dev = activeDevice;
+        const platform = devicePlatform();
         touchChain = touchChain.then(async () => {
           try {
             const r = await fetch('/api/touch', {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ platform: 'ios', deviceId: dev, phase, x, y }),
+              body: JSON.stringify({ platform, deviceId: dev, phase, x, y }),
             });
             if (!r.ok) liveTouchOk = false;
           } catch {
@@ -2718,23 +2725,25 @@
         const pt = getImageContentPoint(ev.clientX, ev.clientY);
         const { x, y } = pt;
         dragStart = { clientX: ev.clientX, clientY: ev.clientY, x, y, ts: Date.now() };
+        liveTouchActive = false;
+        liveTouchOk = true;
         try { img.setPointerCapture(ev.pointerId); } catch {}
-        // Stream live HID touch immediately everywhere except the bottom 6% Home strip
-        if (activePlatform === 'ios' && y < 0.94) {
-          liveTouchActive = true;
-          liveTouchOk = true;
-          lastMoveSentAt = Date.now();
-          sendLiveTouch('down', x, y);
-        } else {
-          liveTouchActive = false;
-        }
       });
       img.addEventListener('pointermove', (ev) => {
-        if (!dragStart || !liveTouchActive || !liveTouchOk) return;
+        if (!dragStart || !liveTouchOk) return;
+        const pt = getImageContentPoint(ev.clientX, ev.clientY);
+        if (!liveTouchActive) {
+          if (activePlatform !== 'ios' || dragStart.y >= 0.94) return;
+          if (Math.hypot(ev.clientX - dragStart.clientX, ev.clientY - dragStart.clientY) < 6) return;
+          liveTouchActive = true;
+          lastMoveSentAt = Date.now();
+          sendLiveTouch('down', dragStart.x, dragStart.y);
+          sendLiveTouch('move', pt.x, pt.y);
+          return;
+        }
         const now = Date.now();
         if (now - lastMoveSentAt < 16) return;
         lastMoveSentAt = now;
-        const pt = getImageContentPoint(ev.clientX, ev.clientY);
         sendLiveTouch('move', pt.x, pt.y);
       });
       img.addEventListener('pointercancel', () => {
@@ -2777,7 +2786,7 @@
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
-              platform: activePlatform,
+              platform: devicePlatform(),
               deviceId: activeDevice,
               from: { x: start.x, y: start.y },
               to: { x: endX, y: endY },
@@ -2796,7 +2805,7 @@
         const res = await fetch('/api/tap', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ platform: activePlatform, deviceId: activeDevice, x: endX, y: endY }),
+          body: JSON.stringify({ platform: devicePlatform(), deviceId: activeDevice, x: endX, y: endY }),
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
@@ -2833,7 +2842,7 @@
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
-              platform: activePlatform,
+              platform: devicePlatform(),
               deviceId: activeDevice,
               from: wheelPt,
               to: {
@@ -2870,7 +2879,7 @@
           finish(260);
         };
         img.onerror = () => finish(800);
-        img.src = `/api/snapshot?platform=${encodeURIComponent(activePlatform)}&device=${encodeURIComponent(activeDevice)}${fmt}&t=${Date.now()}`;
+        img.src = `/api/snapshot?platform=${encodeURIComponent(devicePlatform())}&device=${encodeURIComponent(activeDevice)}${fmt}&t=${Date.now()}`;
       };
       triggerScreenTick = () => {
         if (usingMjpeg) return;
@@ -2900,7 +2909,7 @@
         const connectMjpeg = () => {
           if (!activeDevice || !usingMjpeg) return;
           lastHealthyAt = Date.now();
-          img.src = `/api/stream?platform=ios&device=${encodeURIComponent(activeDevice)}&t=${Date.now()}`;
+          img.src = `/api/stream?platform=${devicePlatform()}&device=${encodeURIComponent(activeDevice)}&t=${Date.now()}`;
         };
 
         const streamTimeout = setTimeout(() => {
@@ -3014,7 +3023,7 @@
             const res = await fetch('/api/scenario', {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ platform: activePlatform, deviceId: activeDevice, deepLink: sc.deepLink }),
+              body: JSON.stringify({ platform: devicePlatform(), deviceId: activeDevice, deepLink: sc.deepLink }),
             });
             showToast(res.ok ? tr.scenarioOpened(sc.name) : tr.scenarioFailed);
           };
@@ -3200,7 +3209,9 @@
         if (!res.ok) return;
         const data = await res.json();
         if (Array.isArray(data.devices)) {
-          latestDevices = data.devices;
+          // The Apple picker groups simulators, while requests use their actual driver.
+          latestDevices = data.devices.map(d => d.platform === 'watchos'
+            ? { ...d, runtime: 'watchos', platform: 'ios' } : d);
         }
       } catch {
         // Keep existing device list on transient fetch errors
@@ -3248,7 +3259,7 @@
     }
 
     async function ensureServeSimForDevice(deviceId) {
-      if (!deviceId || activePlatform !== 'ios') return false;
+      if (!deviceId || devicePlatform() !== 'ios') return false;
       try {
         const res = await fetchWithTimeout('/api/serve-sim/ensure', {
           method: 'POST',
@@ -3328,7 +3339,7 @@
       const res = await fetch('/api/key', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ platform: activePlatform, deviceId: activeDevice, ...payload }),
+        body: JSON.stringify({ platform: devicePlatform(), deviceId: activeDevice, ...payload }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -3402,7 +3413,7 @@
     document.getElementById('btn-shot').addEventListener('click', () => {
       if (!activeDevice) return showToast(t().noDeviceToast);
       const a = document.createElement('a');
-      a.href = `/api/snapshot?platform=${encodeURIComponent(activePlatform)}&device=${encodeURIComponent(activeDevice)}&t=${Date.now()}`;
+      a.href = `/api/snapshot?platform=${encodeURIComponent(devicePlatform())}&device=${encodeURIComponent(activeDevice)}&t=${Date.now()}`;
       a.download = `mobile-use-${activePlatform}-${Date.now()}.png`;
       a.click();
       showToast(t().savedShotToast);
@@ -3427,7 +3438,7 @@
     });
     document.getElementById('btn-restart').addEventListener('click', () => restartMobileUse());
 
-    // ================= SkyDive Full-Duplex Mode =================
+    // ================= SkyDive Mode =================
     const modeAutoBtn = document.getElementById('mode-auto');
     const modeMobileBtn = document.getElementById('mode-mobile');
     const sdModeHintEl = document.getElementById('sd-mode-hint');
@@ -3444,6 +3455,7 @@
     const sdKeyBadgeEl = document.getElementById('sd-key-badge');
     const sdFpsEl = document.getElementById('sd-fps');
     const sdBatchEl = document.getElementById('sd-batch');
+    const sdProbeBtn = document.getElementById('sd-probe');
     const sdSaveCfgBtn = document.getElementById('sd-save-cfg');
     const sdGoalEl = document.getElementById('sd-goal');
     const sdStartBtn = document.getElementById('sd-start');
@@ -3473,13 +3485,14 @@
       },
       'gemini-http': {
         provider: 'openai-compatible',
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.8-flash',
         baseUrl: ['https:', '', 'generativelanguage.googleapis.com', 'v1beta', 'openai'].join('/'),
       },
-      custom: {
+      custom: { provider: 'openai-compatible', model: '', baseUrl: '' },
+      openai: {
         provider: 'openai-compatible',
         model: 'gpt-4o-mini',
-        baseUrl: '',
+        baseUrl: 'https://api.openai.com/v1',
       },
     };
 
@@ -3522,6 +3535,8 @@
       document.getElementById('sd-lbl-batch').textContent = sdText('单轮批量动作', 'Batch Size');
       const advSum = document.getElementById('sd-adv-summary');
       if (advSum) advSum.textContent = sdText('▸ 高级设置（模型 / Base URL / 帧率）', '▸ Advanced (Model / Base URL / FPS)');
+      sdProbeBtn.textContent = sdText('测试连接', 'Test connection');
+      sdProbeBtn.title = sdText('只用合成图片或 Live 握手，可能消耗模型额度', 'Uses a synthetic image or Live handshake. May use model credits.');
       sdSaveCfgBtn.textContent = sdText('保存', 'Save');
       sdGoalEl.placeholder = sdText(
         '输入移动端任务目标，例如：打开设置并开启深色模式，或搜索某个商品...',
@@ -3549,8 +3564,8 @@
         );
       } else if (activeMode === 'skydive') {
         sdModeHintEl.textContent = sdText(
-          'Mobile SkyDive 模式：默认优先使用全双工 Mobile SkyDive 执行 UI 交互',
-          'Mobile SkyDive mode: Defaults to full-duplex Mobile SkyDive for UI interactions',
+          'Mobile SkyDive 模式：页面启动需要模型密钥。免密钥测试请用 MCP 的 agent 模式。',
+          'Mobile SkyDive mode: Start requires a model key. Use MCP agent mode for keyless tests.',
         );
       } else {
         sdModeHintEl.textContent = '';
@@ -3597,6 +3612,10 @@
       sdProviderEl.value = cfg.provider === 'openai-compatible' ? 'openai-compatible' : 'gemini-live';
       sdModelEl.value = cfg.model || (sdProviderEl.value === 'gemini-live' ? 'gemini-live-1' : 'deepseek-flash');
       sdBaseUrlEl.value = cfg.baseUrl || '';
+      document.querySelectorAll('.sd-preset-btn').forEach((b) => {
+        const p = SD_PRESETS[b.dataset.preset];
+        b.classList.toggle('active', Boolean(p && p.model === cfg.model && p.provider === cfg.provider && (!p.baseUrl || p.baseUrl === cfg.baseUrl)));
+      });
       sdFpsEl.value = String(cfg.fps || 2);
       sdBatchEl.value = String(cfg.maxActionsPerBatch || 2);
       sdKeyBadgeEl.textContent = cfg.hasApiKey
@@ -3657,7 +3676,7 @@
     function renderSkyDiveTimeline() {
       const visible = (sdState.recentEvents || []).filter((ev) => ev.kind !== 'frame').slice(-30).reverse();
       if (!visible.length) {
-        sdTimelineEl.innerHTML = `<div class="muted" style="text-align:center;padding:18px 8px;">${sdText('启动后将实时展示边看边做的模型推理、批量动作与耗时。', 'Live full-duplex model thoughts, batched actions, and latencies will stream here.')}</div>`;
+        sdTimelineEl.innerHTML = `<div class="muted" style="text-align:center;padding:18px 8px;">${sdText('启动后将实时展示边看边做的模型推理、批量动作与耗时。', 'Model updates, batched actions, and latencies will stream here.')}</div>`;
         return;
       }
       sdTimelineEl.innerHTML = '';
@@ -3704,7 +3723,7 @@
       const statusLabels = {
         idle: sdText('空闲', 'Idle'),
         connecting: sdText('连接中', 'Connecting'),
-        running: sdText('全双工运行中', 'Live'),
+        running: sdText('运行中', 'Running'),
         paused: sdText('已暂停', 'Paused'),
         completed: sdText('已完成', 'Completed'),
         error: sdText('异常', 'Error'),
@@ -3807,12 +3826,15 @@
     async function loadSkyDiveStatus() {
       try {
         const res = await fetch('/api/skydive/status');
-        if (!res.ok) return;
+        if (!res.ok) throw new Error('SkyDive HTTP ' + res.status);
         const data = await res.json();
         if (data.session) sdState = data.session;
         if (data.config) hydrateSkyDiveConfig(data.config);
         renderSkyDiveUi();
-      } catch {}
+      } catch (err) {
+        sdStatusPill.textContent = sdText('无法获取状态', 'Unavailable');
+        showToast(err.message);
+      }
     }
 
     function collectSkyDiveConfigPayload() {
@@ -3824,6 +3846,10 @@
         maxActionsPerBatch: Number(sdBatchEl.value) || 2,
       };
       const rawKey = sdApiKeyEl.value.trim();
+      if (!payload.model) throw new Error(sdText('请填写模型名称', 'Enter a model name.'));
+      if (!payload.baseUrl && payload.provider === 'openai-compatible') {
+        throw new Error(sdText('请填写模型服务地址', 'Enter a Base URL for this model.'));
+      }
       if (rawKey) payload.apiKey = rawKey;
       return payload;
     }
@@ -3852,11 +3878,21 @@
         if (!sdApiKeyEl.value) sdApiKeyEl.focus({ preventScroll: true });
       }
     });
-    sdProviderEl.addEventListener('change', syncSkyDiveProviderVisibility);
+    function resetEndpointKey() {
+      sdApiKeyEl.value = '';
+      sdKeyBadgeEl.textContent = sdText('（切换地址请重新输入）', '(enter key for new endpoint)');
+    }
+    sdBaseUrlEl.addEventListener('input', resetEndpointKey);
+    sdProviderEl.addEventListener('change', () => {
+      resetEndpointKey();
+      sdBaseUrlEl.value = '';
+      syncSkyDiveProviderVisibility();
+    });
     document.querySelectorAll('.sd-preset-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const preset = SD_PRESETS[btn.dataset.preset];
         if (!preset) return;
+        resetEndpointKey();
         sdProviderEl.value = preset.provider;
         sdModelEl.value = preset.model;
         sdBaseUrlEl.value = preset.baseUrl;
@@ -3867,11 +3903,33 @@
       });
     });
 
+    sdProbeBtn.addEventListener('click', async () => {
+      sdProbeBtn.disabled = true;
+      try {
+        const res = await fetch('/api/skydive/probe', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(collectSkyDiveConfigPayload()),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Connection failed');
+        const label = data.check === 'live_setup'
+          ? sdText('Live 握手成功，未测试操作', 'Live handshake only')
+          : sdText('合成图片定位通过', 'Synthetic image tap passed');
+        showToast(label + ' · ' + data.elapsedMs + ' ms');
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        sdProbeBtn.disabled = false;
+      }
+    });
+
     sdSaveCfgBtn.addEventListener('click', async () => {
+      let config;
+      try { config = collectSkyDiveConfigPayload(); } catch (err) { return showToast(err.message); }
       const res = await fetch('/api/skydive/config', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(collectSkyDiveConfigPayload()),
+        body: JSON.stringify(config),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.config) {
@@ -3890,14 +3948,16 @@
       const goal = sdGoalEl.value.trim();
       if (!goal) return showToast(sdText('请先输入任务目标', 'Please enter a task goal'));
       connectSkyDiveEvents();
+      let config;
+      try { config = collectSkyDiveConfigPayload(); } catch (err) { return showToast(err.message); }
       const res = await fetch('/api/skydive/start', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          platform: activePlatform,
+          platform: devicePlatform(),
           deviceId: activeDevice,
           goal,
-          config: collectSkyDiveConfigPayload(),
+          config,
         }),
       });
       const data = await res.json().catch(() => ({}));

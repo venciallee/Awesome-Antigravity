@@ -247,11 +247,11 @@ export class SetupRunner {
     const id = `${action}-${Date.now()}`;
 
     if (action === 'boot_device') {
-      const targetPlatform: Platform = platform === 'android' ? 'android' : 'ios';
+      const targetPlatform: Platform = platform ?? 'ios';
       const job: SetupJob = {
         id,
         action,
-        label: targetPlatform === 'ios' ? 'Booting iOS Simulator' : 'Booting Android Emulator',
+        label: targetPlatform === 'android' ? 'Booting Android Emulator' : 'Booting ' + targetPlatform + ' Simulator',
         platform: targetPlatform,
         status: 'running',
         startedAt: new Date().toISOString(),
@@ -412,10 +412,35 @@ export class SetupRunner {
 
           const env = buildRuntimeEnv();
           const sdkRoot = env.ANDROID_HOME || `${process.env.HOME ?? ''}/Library/Android/sdk`;
-          await runShellStep(job, steps[1]!, 'sh', [
-            '-c',
-            `if ! command -v sdkmanager >/dev/null 2>&1; then brew install --cask android-commandlinetools; fi && mkdir -p "${sdkRoot}" && (yes | sdkmanager --sdk_root="${sdkRoot}" --licenses >/dev/null 2>&1 || true) && sdkmanager --sdk_root="${sdkRoot}" "platform-tools" "emulator" "platforms;android-35" "${sysImg}"`,
-          ]);
+          const androidSdkScript = [
+            'set -e',
+            'export HOMEBREW_NO_AUTO_UPDATE=1',
+            'export HOMEBREW_NO_INSTALL_CLEANUP=1',
+            'if ! command -v sdkmanager >/dev/null 2>&1; then brew install --cask android-commandlinetools; fi',
+            `mkdir -p "${sdkRoot}"`,
+            'PROXY_ARGS=""',
+            'PROXY_URL="${HTTPS_PROXY:-${https_proxy:-${HTTP_PROXY:-${http_proxy:-}}}}"',
+            'if [ -n "$PROXY_URL" ]; then',
+            '  P_HOST="$(printf "%s" "$PROXY_URL" | sed -E \'s#^https?://([^/:]+).*#\\1#\')"',
+            '  P_PORT="$(printf "%s" "$PROXY_URL" | sed -E \'s#^https?://[^/:]+:([0-9]+).*#\\1#\')"',
+            '  if [ -n "$P_HOST" ] && [ -n "$P_PORT" ] && [ "$P_HOST" != "$PROXY_URL" ] && [ "$P_PORT" != "$PROXY_URL" ]; then',
+            '    PROXY_ARGS="--proxy=http --proxy_host=$P_HOST --proxy_port=$P_PORT"',
+            '  fi',
+            'elif command -v scutil >/dev/null 2>&1; then',
+            '  SC="$(scutil --proxy 2>/dev/null || true)"',
+            '  if printf "%s" "$SC" | grep -q "HTTPEnable : 1"; then',
+            '    P_HOST="$(printf "%s" "$SC" | awk \'/HTTPProxy :/{print $3; exit}\')"',
+            '    P_PORT="$(printf "%s" "$SC" | awk \'/HTTPPort :/{print $3; exit}\')"',
+            '    if [ -n "$P_HOST" ] && [ -n "$P_PORT" ]; then',
+            '      PROXY_ARGS="--proxy=http --proxy_host=$P_HOST --proxy_port=$P_PORT"',
+            '    fi',
+            '  fi',
+            'fi',
+            'export JAVA_OPTS="-Djava.net.useSystemProxies=true ${JAVA_OPTS:-}"',
+            `(yes | sdkmanager --sdk_root="${sdkRoot}" $PROXY_ARGS --licenses >/dev/null 2>&1 || true)`,
+            `sdkmanager --sdk_root="${sdkRoot}" $PROXY_ARGS "platform-tools" "emulator" "platforms;android-35" "${sysImg}"`,
+          ].join('\n');
+          await runShellStep(job, steps[1]!, 'sh', ['-c', androidSdkScript]);
 
           await runShellStep(job, steps[2]!, 'sh', [
             '-c',

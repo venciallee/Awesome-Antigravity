@@ -30,9 +30,10 @@ import {
 } from '../config/state.ts';
 import type { DriverRegistry } from '../drivers/registry.ts';
 import type { AppearanceMode, MobileKey, Platform } from '../drivers/types.ts';
+import { probeSkyDiveModel } from '../skydive/providers.ts';
 import { SkyDiveEngine } from '../skydive/engine.ts';
 import {
-  sanitizeSkyDiveConfig,
+  mergeSkyDiveConfig,
   toPublicSkyDiveConfig,
   type SkyDiveConfig,
 } from '../skydive/types.ts';
@@ -40,7 +41,7 @@ import { buildRuntimeEnv } from '../utils/exec.ts';
 
 export const DEFAULT_HUB_HOST = '127.0.0.1';
 export const DEFAULT_HUB_PORT = 3847;
-export const HUB_API_VERSION = 16;
+export const HUB_API_VERSION = 17;
 
 function maskLocalConfigForClient(cfg: MobileUseLocalConfig) {
   return {
@@ -290,7 +291,7 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
       }
 
       if (pathname === '/api/doctor') {
-        const platform = (url.searchParams.get('platform') as 'ios' | 'android' | 'all' | null) ?? 'all';
+        const platform = (url.searchParams.get('platform') as Platform | 'all' | null) ?? 'all';
         const report = await runDoctor(platform);
         sendJson(res, 200, { ok: true, report });
         return;
@@ -349,18 +350,27 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
         return;
       }
 
+      if (pathname === '/api/skydive/probe' && req.method === 'POST') {
+        const patch = await readJsonBody<Partial<SkyDiveConfig>>(req);
+        const config = mergeSkyDiveConfig(readLocalConfig().skydive, patch);
+        if (!config.apiKey) {
+          sendJson(res, 400, { ok: false, error: 'Enter a key for this endpoint first.' });
+          return;
+        }
+        try {
+          sendJson(res, 200, { ok: true, ...await probeSkyDiveModel(config) });
+        } catch (err) {
+          const message = err instanceof Error ? err.message : 'Connection failed';
+          sendJson(res, 502, { ok: false, error: message.replaceAll(config.apiKey, '****') });
+        }
+        return;
+      }
+
       if (pathname === '/api/skydive/config' && req.method === 'POST') {
         const body = await readJsonBody<Partial<SkyDiveConfig> & { clearApiKey?: boolean }>(req);
         const existing = readLocalConfig().skydive;
-        const nextKey = body.clearApiKey
-          ? ''
-          : (typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : existing?.apiKey ?? '');
-        const merged = sanitizeSkyDiveConfig({
-          ...existing,
-          ...body,
-          apiKey: nextKey,
-        });
-        const saved = writeLocalConfig({ skydive: merged });
+        const merged = mergeSkyDiveConfig(existing, body.clearApiKey ? { ...body, apiKey: '' } : body);
+        const saved = writeLocalConfig({ skydive: { ...merged, apiKey: merged.apiKey ?? '' } });
         sendJson(res, 200, { ok: true, config: toPublicSkyDiveConfig(saved.skydive) });
         return;
       }
@@ -382,14 +392,15 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
           return;
         }
         const existing = readLocalConfig().skydive;
-        const merged = sanitizeSkyDiveConfig({
-          ...existing,
-          ...(body.config ?? {}),
-          apiKey:
-            typeof body.config?.apiKey === 'string' && body.config.apiKey.trim()
-              ? body.config.apiKey.trim()
-              : (existing?.apiKey ?? ''),
-        });
+        const merged = mergeSkyDiveConfig(existing, body.config ?? {});
+        if (!merged.apiKey) {
+          sendJson(res, 400, { ok: false, error: 'This endpoint needs its own API key. For keyless tests use MCP agent mode.' });
+          return;
+        }
+        if (['connecting', 'running', 'paused'].includes(skydiveEngine.getSnapshot().status)) {
+          sendJson(res, 409, { ok: false, error: 'Stop the active SkyDive session first.' });
+          return;
+        }
         if (body.config) {
           writeLocalConfig({ skydive: merged });
         }
@@ -435,6 +446,11 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
       }
 
       if (pathname === '/api/skydive/stop' && req.method === 'POST') {
+        const { sessionId } = await readJsonBody<{ sessionId?: string }>(req);
+        if (sessionId && sessionId !== skydiveEngine.getSnapshot().sessionId) {
+          sendJson(res, 409, { ok: false, error: 'SkyDive session replaced.' });
+          return;
+        }
         sendJson(res, 200, { ok: true, session: skydiveEngine.stop() });
         return;
       }
@@ -513,15 +529,15 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
       if (pathname === '/api/stream' && options.drivers) {
         const platform = url.searchParams.get('platform') as Platform | null;
         const deviceId = url.searchParams.get('device');
-        if (platform !== 'ios' || !deviceId) {
-          sendJson(res, 400, { ok: false, error: 'Live MJPEG stream requires platform=ios and device.' });
+        if ((platform !== 'ios' && platform !== 'watchos') || !deviceId) {
+          sendJson(res, 400, { ok: false, error: 'Live MJPEG stream requires an Apple simulator and device.' });
           return;
         }
         const streamKey = `${platform}:${deviceId}`;
         let hub = activeStreams.get(streamKey);
 
         if (!hub) {
-          const iosDriver = options.drivers.get('ios') as unknown as {
+          const iosDriver = options.drivers.get(platform) as unknown as {
             startMjpegStream?: (id: string, fps?: number) => Promise<ReturnType<typeof spawn> | null>;
           };
           const proc = iosDriver.startMjpegStream ? await iosDriver.startMjpegStream(deviceId, 45) : null;
@@ -700,7 +716,7 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
         const platform = url.searchParams.get('platform') as Platform | null;
         const deviceId = url.searchParams.get('device');
         const useJpeg = platform === 'ios' && url.searchParams.get('format') === 'jpeg';
-        if (!platform || !deviceId || (platform !== 'ios' && platform !== 'android')) {
+        if (!platform || !deviceId || (platform !== 'ios' && platform !== 'watchos' && platform !== 'android')) {
           sendJson(res, 400, { ok: false, error: 'Missing platform or device query parameter.' });
           return;
         }
@@ -745,7 +761,7 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
           y?: number;
         }>(req);
         if (
-          body.platform !== 'ios' ||
+          (body.platform !== 'ios' && body.platform !== 'watchos') ||
           !body.deviceId ||
           !body.phase ||
           typeof body.x !== 'number' ||
@@ -754,7 +770,7 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
           sendJson(res, 400, { ok: false, error: 'platform=ios, deviceId, phase, x, and y are required.' });
           return;
         }
-        const iosDriver = options.drivers.get('ios') as unknown as {
+        const iosDriver = options.drivers.get(body.platform) as unknown as {
           sendTouch?: (id: string, phase: 'down' | 'move' | 'up' | 'cancel', pt: { x: number; y: number }) => Promise<boolean>;
         };
         const ok = iosDriver.sendTouch ? await iosDriver.sendTouch(body.deviceId, body.phase, { x: body.x, y: body.y }) : false;

@@ -104,10 +104,37 @@ test('IosDriver discovers both iOS and watchOS simulators with accurate osVersio
     exitCode: 0,
   });
   const driver = new IosDriver({ runner });
-  const devices = await driver.listDevices();
+  const watches = await new IosDriver({ runner, platform: 'watchos' }).listDevices();
+  assert.equal(watches.length, 2);
+  assert.ok(watches.every(d => d.platform === 'watchos'));
+  const devices = [...await driver.listDevices(), ...watches];
   assert.equal(devices.length, 3);
   assert.equal(devices[0].osVersion, 'iOS 27.3');
   assert.equal(devices[1].name, 'Apple Watch Ultra 3 (49mm)');
   assert.equal(devices[1].osVersion, 'watchOS 27.3');
   assert.equal(devices[2].osVersion, 'watchOS 27.3');
+});
+
+test('Android refuses stale or incomplete UI dumps and cleans each temporary path', async () => {
+  const paths: string[] = [];
+  const removed: string[] = [];
+  const runner: CommandRunner = async (_cmd, args) => {
+    if (args.includes('dump')) paths.push(args.at(-1)!);
+    if (args.includes('rm')) removed.push(args.at(-1)!);
+    const stdout = args.includes('wm') ? 'Physical size: 1080x2400' : '<hierarchy>';
+    return { stdout, stderr: '', exitCode: 0 };
+  };
+  const driver = new AndroidDriver({ runner });
+  for (let i = 0; i < 2; i++) await assert.rejects(driver.getRawUiTree('sim'), /Incomplete/);
+  assert.equal(new Set(paths).size, 4);
+  assert.deepEqual(removed, paths);
+});
+
+test('Apple process checks exclude sibling bundles and stopped services', async () => {
+  const driver = new IosDriver({ runner: async () => ({
+    exitCode: 0, stderr: '',
+    stdout: '-  0 UIKitApplication:com.example.app[1]\n51 0 UIKitApplication:com.example.app.watch[2]',
+  }) });
+  assert.equal(await driver.isAppRunning('sim', 'com.example.app'), false);
+  assert.equal(await driver.isAppRunning('sim', 'com.example.app.watch'), true);
 });

@@ -30,6 +30,7 @@ import {
 import { parseIosAccessibilityTree } from './ui-tree.ts';
 
 export interface IosDriverOptions {
+  platform?: 'ios' | 'watchos';
   runner?: CommandRunner;
   /** Optional loopback base URL for a running serve-sim instance */
   serveSimUrl?: string;
@@ -234,7 +235,7 @@ interface IdbBridgeEntry {
 }
 
 export class IosDriver implements MobileDriver {
-  readonly platform = 'ios' as const;
+  readonly platform: 'ios' | 'watchos';
   readonly capabilities: DriverCapabilities = {
     streamProxy: true,
     nativeGfxInfo: false,
@@ -256,9 +257,16 @@ export class IosDriver implements MobileDriver {
   private screenSizeCache = new Map<string, { size: ScreenSize; fetchedAt: number }>();
 
   constructor(options: IosDriverOptions = {}) {
+    this.platform = options.platform ?? 'ios';
     this.runner = options.runner ?? defaultCommandRunner;
     this.useCustomRunner = Boolean(options.runner);
     this.serveSimUrl = options.serveSimUrl;
+  }
+
+  dispose(): void {
+    for (const entry of [...this.bridges.values(), ...this.companions.values()]) {
+      entry.proc.kill('SIGTERM');
+    }
   }
 
   getDiagnostics(): {
@@ -643,7 +651,7 @@ export class IosDriver implements MobileDriver {
     for (const [runtimeKey, list] of Object.entries(parsed.devices ?? {})) {
       const isWatch = runtimeKey.includes('watchOS');
       const isIos = runtimeKey.includes('iOS');
-      if (!isIos && !isWatch) continue;
+      if (this.platform === 'watchos' ? !isWatch : !isIos) continue;
       const prefix = isWatch ? 'watchOS' : 'iOS';
       const versionMatch = /(?:iOS|watchOS)[- ](\d+[-.]\d+(?:[-.]\d+)?)/.exec(runtimeKey);
       const osVersion = versionMatch?.[1]?.replace(/-/g, '.') ?? runtimeKey;
@@ -656,7 +664,7 @@ export class IosDriver implements MobileDriver {
         devices.push({
           id: item.udid,
           name: item.name,
-          platform: 'ios',
+          platform: this.platform,
           osVersion: `${prefix} ${osVersion}`,
           state,
           isSimulator: true,
@@ -748,6 +756,7 @@ export class IosDriver implements MobileDriver {
       }
     }
 
+    if (this.platform === 'watchos' && !cached) throw new Error('Cannot determine Watch screen dimensions. Check idb.');
     return cached?.size ?? { width: 393, height: 852 };
   }
 
@@ -850,7 +859,12 @@ export class IosDriver implements MobileDriver {
   async isAppRunning(deviceId: string, packageOrBundleId: string): Promise<boolean> {
     const res = await this.runner('xcrun', ['simctl', 'spawn', deviceId, 'launchctl', 'list']);
     if (res.exitCode !== 0) return false;
-    return res.stdout.includes(packageOrBundleId);
+    return res.stdout.split('\n').some(line => {
+      const [pid, , label] = line.trim().split(/\s+/);
+      return /^[1-9]\d*$/.test(pid ?? "") && (label === packageOrBundleId ||
+        label?.startsWith('UIKitApplication:' + packageOrBundleId + '[') ||
+        label?.startsWith('application.' + packageOrBundleId + '.'));
+    });
   }
 
   async takeScreenshot(deviceId: string, outputPath: string): Promise<void> {
@@ -915,11 +929,11 @@ export class IosDriver implements MobileDriver {
     const screen = await this.getScreenSize(deviceId);
     const px = Math.round(point.x * screen.width);
     const py = Math.round(point.y * screen.height);
-    const duration = options.longPressMs ? options.longPressMs / 1000 : null;
+    const duration = options.longPressMs ? options.longPressMs / 1000 : 0.06;
     if (await this.sendBridge(deviceId, { op: 'tap', x: px, y: py, duration })) {
       if (options.doubleTap && !options.longPressMs) {
         await sleep(80);
-        await this.sendBridge(deviceId, { op: 'tap', x: px, y: py, duration: null });
+        await this.sendBridge(deviceId, { op: 'tap', x: px, y: py, duration: 0.06 });
       }
       return;
     }
@@ -989,14 +1003,9 @@ export class IosDriver implements MobileDriver {
       if (res.ok) return;
     }
 
-    await runChecked(this.runner, 'sh', [
-      '-c',
-      'printf "%s" "$1" | xcrun simctl pbcopy "$2"',
-      '--',
-      text,
-      deviceId,
-    ]);
-    await this.runIdb(['ui', 'key-sequence', '--udid', deviceId, 'paste']);
+    if (options.clearFirst) throw new Error('Clearing text requires the preview paste driver.');
+    // idb key-sequence accepts numeric HID codes only. Text uses the text command.
+    await this.runIdb(['ui', 'text', '--udid', deviceId, '--', text]);
     if (options.submit) {
       await this.pressKey(deviceId, 'enter');
     }

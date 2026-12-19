@@ -37,10 +37,40 @@ import { analyzeDecodedFrame } from '../perf/frame-diff.ts';
 import { runScrollBenchmark } from '../perf/scroll-bench.ts';
 import { sanitizeSkyDiveConfig, type SkyDiveSessionSnapshot } from '../skydive/types.ts';
 import { runAssertion, type AssertionSpec } from '../testing/assert.ts';
+import { flowSchema, runTestFlow } from '../testing/flow.ts';
 import { classifyLogs } from '../testing/logs.ts';
 import { decodePng, downscaleRgba, encodePng } from '../utils/png.ts';
 import { jsonToolResult, McpStdioServer } from './protocol.ts';
 
+
+const assertionSchema = {
+  type: 'object',
+  required: ['type'],
+  properties: {
+    type: {
+      type: 'string',
+      enum: [
+        'element_visible',
+        'element_not_visible',
+        'text_present',
+        'text_absent',
+        'screen_text',
+        'screen_not_blank',
+        'screen_changed',
+        'no_crash_logs',
+        'app_running',
+      ],
+    },
+    text: { type: 'string' },
+    testId: { type: 'string' },
+    role: { type: 'string' },
+    regex: { type: 'string' },
+    baselineScreenshotPath: { type: 'string' },
+    minPixelDiffRatio: { type: 'number' },
+    packageOrBundleId: { type: 'string' },
+    sinceSec: { type: 'number' },
+  },
+};
 
 function getExecutionModeRouting() {
   const cfg = readLocalConfig();
@@ -50,12 +80,12 @@ function getExecutionModeRouting() {
     executionMode === 'skydive'
       ? skydiveConfigured
         ? 'User selected SkyDive mode: default to mobile_skydive_run for UI interaction flows (still use mobile_assert/mobile_logs/mobile_perf_scroll for deterministic checks; fall back to traditional MCP only if fallbackToTraditionalMcp=true).'
-        : 'User selected SkyDive mode, but no SkyDive API key is configured: fall back to traditional Mobile Use MCP tools (mobile_ui_tree, mobile_tap, mobile_swipe, mobile_screenshot) and inform the user they can configure a SkyDive API key in Preview Hub -> Mobile SkyDive.'
+        : 'Use mobile_skydive_run with mode=agent and explicit testSteps ending in an assertion, or use single-step MCP tools.'
       : executionMode === 'mobile-use'
         ? 'User selected traditional Mobile Use mode: use single-step MCP tools (mobile_ui_tree, mobile_tap, mobile_swipe, mobile_screenshot); do NOT call mobile_skydive_run unless the user explicitly asks for SkyDive.'
         : skydiveConfigured
           ? 'User selected Auto mode (SkyDive API key configured): choose mobile_skydive_run for 3+ consecutive UI steps (with explicit steps and stopCondition) and traditional single-step MCP for 1-2 steps or deterministic assertions/logs/perf.'
-          : 'User selected Auto mode, and no Mobile SkyDive API key is configured: use traditional Mobile Use MCP tools directly (mobile_ui_tree, mobile_tap, mobile_swipe, mobile_screenshot) and do NOT call mobile_skydive_run.';
+          : 'Use keyless mobile_skydive_run with mode=agent and testSteps for tests, or single-step MCP tools.';
   return { executionMode, skydiveConfigured, recommendedExecutionPolicy };
 }
 
@@ -68,8 +98,8 @@ export interface MobileUseContext {
 }
 
 function asPlatform(value: unknown): Platform {
-  if (value === 'ios' || value === 'android') return value;
-  throw new Error(`Invalid platform "${String(value)}". Expected "ios" or "android".`);
+  if (value === 'ios' || value === 'watchos' || value === 'android') return value;
+  throw new Error(`Invalid platform "${String(value)}". Expected "ios", "watchos" or "android".`);
 }
 
 function asString(value: unknown, field: string): string {
@@ -92,6 +122,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
     windowId: ctx?.windowId ?? randomBytes(4).toString('hex'),
   };
 
+  let activeFlow: AbortController | undefined;
   const server = new McpStdioServer({
     name: 'mobile-use',
     version: '0.1.0',
@@ -101,18 +132,18 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
   server.registerTool(
     {
       name: 'mobile_doctor',
-      description: 'Inspect local iOS and Android automation dependencies (Xcode/simctl/xctrace/adb/emulator/serve-sim/scrcpy) and return actionable fix commands.',
+      description: 'Inspect local iOS, watchOS and Android automation dependencies (Xcode/simctl/xctrace/adb/emulator/serve-sim/scrcpy) and return actionable fix commands.',
       inputSchema: {
         type: 'object',
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android', 'all'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android', 'all'] },
         },
       },
     },
     async (args) => {
       const platform = (args.platform as DoctorPlatform | undefined) ?? 'all';
       const report = await runDoctor(platform);
-      return jsonToolResult({ ok: true, ...report });
+      return jsonToolResult({ ok: true, ...report, ...getExecutionModeRouting() });
     },
   );
 
@@ -145,6 +176,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
     },
     async (args) => {
       const platform = asPlatform(args.platform);
+      if (platform === 'watchos') throw new Error('Use mobile_boot for watchOS.');
       const defaultAction: SetupActionId = platform === 'ios' ? 'setup_ios_all' : 'setup_android_all';
       const action = (typeof args.action === 'string' ? args.action : defaultAction) as SetupActionId;
       if (!SETUP_ALLOWED_ACTIONS.includes(action)) {
@@ -179,7 +211,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
       inputSchema: {
         type: 'object',
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
         },
       },
     },
@@ -209,7 +241,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
         type: 'object',
         required: ['platform'],
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
           waitReadySec: { type: 'number' },
         },
@@ -236,7 +268,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
         type: 'object',
         required: ['platform', 'deviceId', 'action', 'target'],
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
           action: {
             type: 'string',
@@ -277,7 +309,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
         type: 'object',
         required: ['platform', 'deviceId'],
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
           projectRoot: { type: 'string' },
         },
@@ -342,7 +374,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
       inputSchema: {
         type: 'object',
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
           all: { type: 'boolean' },
         },
@@ -372,7 +404,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
         type: 'object',
         required: ['platform', 'deviceId'],
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
           label: { type: 'string' },
           maxWidth: { type: 'number' },
@@ -420,7 +452,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
         type: 'object',
         required: ['platform', 'deviceId'],
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
           filter: { type: 'string' },
           maxNodes: { type: 'number' },
@@ -460,7 +492,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
         type: 'object',
         required: ['platform', 'deviceId'],
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
           ref: { type: 'string' },
           testId: { type: 'string' },
@@ -520,7 +552,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
         type: 'object',
         required: ['platform', 'deviceId', 'from', 'to'],
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
           from: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } } },
           to: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } } },
@@ -553,7 +585,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
         type: 'object',
         required: ['platform', 'deviceId', 'text'],
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
           text: { type: 'string' },
           ref: { type: 'string' },
@@ -591,7 +623,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
         type: 'object',
         required: ['platform', 'deviceId'],
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
           key: {
             type: 'string',
@@ -618,40 +650,14 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
   server.registerTool(
     {
       name: 'mobile_assert',
-      description: 'Run a polling functional or stability assertion (element_visible, element_not_visible, text_present, text_absent, screen_not_blank, screen_changed, no_crash_logs, app_running).',
+      description: 'Run a polling functional or stability assertion (element_visible, element_not_visible, text_present, text_absent, screen_text (local macOS OCR), screen_not_blank, screen_changed, no_crash_logs, app_running).',
       inputSchema: {
         type: 'object',
         required: ['platform', 'deviceId', 'assertion'],
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
-          assertion: {
-            type: 'object',
-            required: ['type'],
-            properties: {
-              type: {
-                type: 'string',
-                enum: [
-                  'element_visible',
-                  'element_not_visible',
-                  'text_present',
-                  'text_absent',
-                  'screen_not_blank',
-                  'screen_changed',
-                  'no_crash_logs',
-                  'app_running',
-                ],
-              },
-              text: { type: 'string' },
-              testId: { type: 'string' },
-              role: { type: 'string' },
-              regex: { type: 'string' },
-              baselineScreenshotPath: { type: 'string' },
-              minPixelDiffRatio: { type: 'number' },
-              packageOrBundleId: { type: 'string' },
-              sinceSec: { type: 'number' },
-            },
-          },
+          assertion: assertionSchema,
           timeoutMs: { type: 'number' },
           pollIntervalMs: { type: 'number' },
         },
@@ -683,7 +689,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
         type: 'object',
         required: ['platform', 'deviceId', 'packageOrBundleId'],
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
           packageOrBundleId: { type: 'string' },
           mode: { type: 'string', enum: ['fast', 'deep'] },
@@ -749,7 +755,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
         type: 'object',
         required: ['platform', 'deviceId'],
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
           sinceSec: { type: 'number' },
           filter: { type: 'string' },
@@ -789,7 +795,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
         type: 'object',
         required: ['platform', 'deviceId', 'fault'],
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
           fault: {
             type: 'string',
@@ -865,13 +871,15 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
     {
       name: 'mobile_skydive_run',
       description:
-        'Execute a multi-step (3+ actions) continuous GUI sequence via the full-duplex SkyDive engine (observe while acting) with explicit steps, stopCondition, and guardrails. Returns a compact structured summary and final screenshot. If no SkyDive API key is configured, returns fallbackToTraditionalMcp=true so the caller can smoothly fall back to single-step MCP tools.',
+        'Run a host-planned, keyless test with mode=agent and testSteps ending in an assertion. Otherwise use the configured model and goal. A model completion alone is not a verified test.',
       inputSchema: {
         type: 'object',
         required: ['platform', 'deviceId', 'goal'],
         properties: {
-          platform: { type: 'string', enum: ['ios', 'android'] },
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
+          mode: { type: 'string', enum: ['agent', 'model'] },
+          testSteps: flowSchema(assertionSchema),
           goal: { type: 'string', description: 'Concise business objective for this UI flow.' },
           steps: {
             type: 'array',
@@ -928,6 +936,25 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
           : undefined;
       const projectRoot = typeof args.projectRoot === 'string' ? args.projectRoot : undefined;
 
+      if (activeFlow) throw new Error('An agent test is already running on this MCP server.');
+      if (args.mode === 'agent' || (args.mode === undefined && args.testSteps !== undefined)) {
+        const controller = new AbortController();
+        activeFlow = controller;
+        const timer = setTimeout(() => controller.abort(new Error('Test timed out')), timeoutSec * 1000);
+        try {
+          const driver = context.drivers.get(platform);
+          const target = (await driver.listDevices()).find(d => d.id === deviceId);
+          if (target?.state !== 'booted') throw new Error('Select a booted device on the requested platform.');
+          const report = await runTestFlow(driver, context.uiCache, deviceId, args.testSteps, controller.signal, maxActions);
+          return jsonToolResult({ platform, deviceId, goal, ...report });
+        } finally {
+          clearTimeout(timer);
+          activeFlow = undefined;
+        }
+      }
+      if (args.testSteps !== undefined || (args.mode !== undefined && args.mode !== 'model')) {
+        throw new Error('Use mode=agent with testSteps.');
+      }
       const skydiveCfg = sanitizeSkyDiveConfig(readLocalConfig().skydive);
       if (!skydiveCfg.apiKey) {
         return jsonToolResult({
@@ -986,14 +1013,16 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
         const statusJson = (await statusRes.json()) as { session?: SkyDiveSessionSnapshot };
         latest = statusJson.session;
         if (!latest) break;
-        if (targetSessionId && latest.sessionId && latest.sessionId !== targetSessionId) break;
+        if (latest.sessionId !== targetSessionId) {
+          return jsonToolResult({ ok: false, error: 'SkyDive session replaced.', platform, deviceId });
+        }
         if (latest.status === 'completed' || latest.status === 'error' || latest.status === 'idle') {
           break;
         }
       }
 
       if (latest && (latest.status === 'running' || latest.status === 'connecting' || latest.status === 'paused')) {
-        await fetch(`${baseUrl}/api/skydive/stop`, { method: 'POST' }).catch(() => undefined);
+        await fetch(`${baseUrl}/api/skydive/stop`, { method: 'POST', body: JSON.stringify({ sessionId: targetSessionId }) }).catch(() => undefined);
       }
 
       context.uiCache.invalidate(platform, deviceId);
@@ -1003,9 +1032,9 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
       let imageBlocks: Array<{ type: 'image'; data: string; mimeType: string }> | undefined;
       try {
         const outPath = join(getArtifactsDir(), `skydive-final-${platform}-${Date.now()}.png`);
-        const shot = await context.drivers.get(platform).takeScreenshot(deviceId, outPath);
-        finalScreenshotPath = shot.path;
-        const originalBytes = readFileSync(shot.path);
+        await context.drivers.get(platform).takeScreenshot(deviceId, outPath);
+        finalScreenshotPath = outPath;
+        const originalBytes = readFileSync(outPath);
         const decoded = decodePng(originalBytes);
         const scaled = downscaleRgba(decoded, 720);
         const previewPng = scaled === decoded ? originalBytes : encodePng(scaled);
@@ -1053,7 +1082,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
   server.registerTool(
     {
       name: 'mobile_skydive_steer',
-      description: 'Send a live mid-flight steering instruction to an active SkyDive full-duplex session.',
+      description: 'Send a live mid-flight steering instruction to an active SkyDive model session.',
       inputSchema: {
         type: 'object',
         required: ['text'],
@@ -1063,6 +1092,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
       },
     },
     async (args) => {
+      if (activeFlow) throw new Error('Stop the agent test before submitting a revised plan.');
       const text = asString(args.text, 'text');
       const port = Number(process.env.MOBILE_USE_HUB_PORT ?? DEFAULT_HUB_PORT);
       const baseUrl = context.hub?.baseUrl ?? `http://${DEFAULT_HUB_HOST}:${port}`;
@@ -1080,10 +1110,14 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
   server.registerTool(
     {
       name: 'mobile_skydive_stop',
-      description: 'Immediately stop any active SkyDive full-duplex session on the Local Preview Hub.',
+      description: 'Stop the active local agent test or the model session on the Preview Hub.',
       inputSchema: { type: 'object', properties: {} },
     },
     async () => {
+      if (activeFlow) {
+        activeFlow.abort(new Error('Stopped by caller'));
+        return jsonToolResult({ ok: true, mode: 'agent', stopping: true });
+      }
       const port = Number(process.env.MOBILE_USE_HUB_PORT ?? DEFAULT_HUB_PORT);
       const baseUrl = context.hub?.baseUrl ?? `http://${DEFAULT_HUB_HOST}:${port}`;
       const res = await fetch(`${baseUrl}/api/skydive/stop`, { method: 'POST' });

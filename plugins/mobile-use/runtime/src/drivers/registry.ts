@@ -12,6 +12,7 @@ export class DriverRegistry {
       }
     } else {
       this.register(new IosDriver());
+      this.register(new IosDriver({ platform: 'watchos' }));
       this.register(new AndroidDriver());
     }
   }

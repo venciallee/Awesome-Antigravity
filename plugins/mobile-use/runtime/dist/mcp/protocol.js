@@ -140,8 +140,15 @@ export class McpStdioServer {
   listen(
     input                        = process.stdin,
     output                        = process.stdout,
+    onDrained             ,
   )       {
     const rl = createInterface({ input, crlfDelay: Infinity });
+    let pending = 0;
+    let closed = false;
+    rl.on('close', () => {
+      closed = true;
+      if (!pending) onDrained?.();
+    });
     rl.on('line', async (line) => {
       const trimmed = line.trim();
       if (!trimmed) return;
@@ -161,9 +168,13 @@ export class McpStdioServer {
         return;
       }
 
-      const response = await this.handleMessage(parsed);
-      if (response) {
-        output.write(`${JSON.stringify(response)}\n`);
+      pending++;
+      try {
+        const response = await this.handleMessage(parsed);
+        if (response) output.write(JSON.stringify(response) + '\n');
+      } finally {
+        pending--;
+        if (pending === 0 && closed) onDrained?.();
       }
     });
   }

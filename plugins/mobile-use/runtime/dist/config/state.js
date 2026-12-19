@@ -23,7 +23,7 @@ import { dirname, join } from 'node:path';
      
  
 
-import { sanitizeSkyDiveConfig,                    } from '../skydive/types.js';
+import { mergeSkyDiveConfig, sanitizeSkyDiveConfig,                    } from '../skydive/types.js';
 
                                                               
 
@@ -90,11 +90,7 @@ export function readLocalConfig()                       {
 export function writeLocalConfig(config                      )                       {
   const existing = readLocalConfig();
   const nextSkydive = config.skydive !== undefined
-    ? sanitizeSkyDiveConfig({
-        ...existing.skydive,
-        ...config.skydive,
-        apiKey: config.skydive.apiKey !== undefined ? config.skydive.apiKey : existing.skydive?.apiKey,
-      })
+    ? mergeSkyDiveConfig(existing.skydive, config.skydive)
     : existing.skydive;
   const sanitized                       = {
     executionMode:

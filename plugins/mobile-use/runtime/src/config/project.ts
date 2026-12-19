@@ -35,9 +35,10 @@ export interface ProjectScenario {
 export interface MobileUseProjectConfig {
   schemaVersion?: number;
   projectName?: string;
-  defaultPlatform?: 'ios' | 'android';
+  defaultPlatform?: 'ios' | 'watchos' | 'android';
   apps?: {
     ios?: PlatformAppConfig;
+    watchos?: PlatformAppConfig;
     android?: PlatformAppConfig;
   };
   thresholds?: ProjectThresholds;

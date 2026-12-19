@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { promisify } from 'node:util';
@@ -229,16 +230,26 @@ export class AndroidDriver                         {
 
   async getRawUiTree(deviceId        )                       {
     const screen = await this.getScreenSize(deviceId);
-    const dumpRes = await this.runner('adb', [
-      '-s', deviceId, 'shell', 'uiautomator', 'dump', '/sdcard/mobile-use-uidump.xml',
-    ]);
-    if (dumpRes.exitCode !== 0) {
-      throw new Error(`Android uiautomator dump failed: ${dumpRes.stderr.trim() || dumpRes.stdout.trim()}`);
+    // A failed dump can leave a previous XML file in place even with exit code zero.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const rows = await this.dumpUiTree(deviceId, screen);
+      if (rows) return rows;
+      if (!attempt) await sleep(300);
     }
-    const xml = await runChecked(this.runner, 'adb', [
-      '-s', deviceId, 'shell', 'cat', '/sdcard/mobile-use-uidump.xml',
-    ]);
-    return parseAndroidUiAutomatorXml(xml, screen);
+    throw new Error('Incomplete Android UI hierarchy. Wait for the foreground window to settle.');
+  }
+
+          async dumpUiTree(deviceId        , screen            )                              {
+    const path = '/data/local/tmp/mobile-use-' + randomUUID() + '.xml';
+    const shell = ['-s', deviceId, 'shell'];
+    try {
+      await runChecked(this.runner, 'adb', [...shell, 'uiautomator', 'dump', path]);
+      const read = await this.runner('adb', [...shell, 'cat', path]);
+      if (read.exitCode !== 0 || !read.stdout.includes('</hierarchy>')) return null;
+      return parseAndroidUiAutomatorXml(read.stdout, screen);
+    } finally {
+      await this.runner('adb', [...shell, 'rm', '-f', path]).catch(() => {});
+    }
   }
 
   async tapPoint(
