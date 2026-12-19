@@ -62,7 +62,7 @@ function makeFakeDriver(platform: 'ios' | 'android', devices: DeviceInfo[]): Mob
   };
 }
 
-test('Preview Hub UI HTML has valid inline script syntax and Linear device picker markup', () => {
+test('Preview Hub UI HTML has valid inline script syntax, Auto layout, and runtime DOM bootstrap', async () => {
   const htmlPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'hub', 'ui', 'index.html');
   const html = readFileSync(htmlPath, 'utf8');
 
@@ -72,11 +72,158 @@ test('Preview Hub UI HTML has valid inline script syntax and Linear device picke
   assert.ok(html.includes('id="picker-trigger"'), 'Custom device picker trigger missing');
   assert.ok(html.includes('id="picker-menu"'), 'Custom device picker popover missing');
   assert.ok(html.includes('id="perf-chip-text">Perf<'), 'Perf chip should be clearly labeled Perf');
+  assert.ok(
+    !html.includes('body[data-mode="auto"] .skydive-panel'),
+    'Auto mode must keep the clean full-size device stage and NOT show the SkyDive side panel',
+  );
 
   // Verify inline <script> parses cleanly without syntax errors
   const match = /<script>([\s\S]*?)<\/script>/.exec(html);
   assert.ok(match && match[1], 'Inline <script> block missing');
   assert.doesNotThrow(() => new Function(match[1]!));
+
+  // Execute inline <script> in a mocked DOM VM to catch runtime ReferenceErrors (e.g. undefined caches)
+  const vm = await import('node:vm');
+  const elements = new Map<string, Record<string, unknown>>();
+  const makeClassList = () => {
+    const set = new Set<string>();
+    return {
+      add: (...cs: string[]) => cs.forEach((c) => set.add(c)),
+      remove: (...cs: string[]) => cs.forEach((c) => set.delete(c)),
+      toggle: (c: string, force?: boolean) => (force === undefined ? (set.has(c) ? (set.delete(c), false) : (set.add(c), true)) : (force ? (set.add(c), true) : (set.delete(c), false))),
+      contains: (c: string) => set.has(c),
+    };
+  };
+  const makeEl = (tag = 'div', id = '') => {
+    const listeners = new Map<string, Array<(...a: unknown[]) => void>>();
+    const children: Array<Record<string, unknown>> = [];
+    const el: Record<string, unknown> = {
+      tagName: tag.toUpperCase(),
+      id,
+      className: '',
+      textContent: '',
+      innerHTML: '',
+      value: '',
+      src: '',
+      alt: '',
+      title: '',
+      disabled: false,
+      style: {},
+      dataset: {},
+      offsetWidth: 320,
+      naturalWidth: 0,
+      naturalHeight: 0,
+      children,
+      classList: makeClassList(),
+      setAttribute: () => {},
+      getAttribute: () => '',
+      addEventListener: (ev: string, fn: (...a: unknown[]) => void) => {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev)!.push(fn);
+      },
+      dispatchEvent: (ev: { type: string }) => {
+        for (const fn of listeners.get(ev.type) || []) fn(ev);
+      },
+      click: () => {
+        for (const fn of listeners.get('click') || []) fn({ stopPropagation() {}, preventDefault() {} });
+      },
+      appendChild: (c: Record<string, unknown>) => { children.push(c); return c; },
+      append: (...cs: Array<Record<string, unknown>>) => { children.push(...cs); },
+      replaceChildren: (...cs: Array<Record<string, unknown>>) => { children.length = 0; children.push(...cs); },
+      querySelector: (sel: string) =>
+        children.find((c) => String(c.tagName || '').toLowerCase() === sel.toLowerCase()) ||
+        (String(el.innerHTML || '').toLowerCase().includes(`<${sel.toLowerCase()}`) ? makeEl(sel) : null),
+      querySelectorAll: () => [],
+      contains: () => false,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 844 }),
+      remove: () => {},
+      lastElementChild: { textContent: '' },
+    };
+    if (id) elements.set(id, el);
+    return el;
+  };
+
+  const docListeners = new Map<string, Array<(...a: unknown[]) => void>>();
+  const bodyEl = makeEl('body', 'body');
+  const docEl = {
+    documentElement: makeEl('html', 'html'),
+    body: bodyEl,
+    hidden: false,
+    getElementById: (id: string) => elements.get(id) || makeEl('div', id),
+    createElement: (tag: string) => makeEl(tag),
+    querySelector: () => makeEl('div'),
+    querySelectorAll: () => [],
+    addEventListener: (ev: string, fn: (...a: unknown[]) => void) => {
+      if (!docListeners.has(ev)) docListeners.set(ev, []);
+      docListeners.get(ev)!.push(fn);
+    },
+  };
+
+  const mockDevices = [
+    { id: 'SIM-1', name: 'iPhone 18 Pro', platform: 'ios', osVersion: 'iOS 27.3', state: 'booted', isSimulator: true },
+    { id: 'SIM-2', name: 'iPhone Duo', platform: 'ios', osVersion: 'iOS 27.3', state: 'shutdown', isSimulator: true },
+    { id: 'SIM-3', name: 'Apple Watch Ultra 3 (49mm)', platform: 'ios', osVersion: 'watchOS 27.3', state: 'shutdown', isSimulator: true },
+  ];
+  const mockFetch = async (url: string) => {
+    let data: unknown = { ok: true };
+    if (url.startsWith('/api/devices')) data = { ok: true, devices: mockDevices };
+    else if (url.startsWith('/api/status')) data = { ok: true, upstreams: { ios: false, android: false }, diagnostics: { stream: { mode: 'mjpeg', activeStreams: 1, fps: 30, framesTotal: 10, droppedFrames: 0, lastFrameBytes: 40960, lastFrameAt: new Date().toISOString(), lastError: null } } };
+    else if (url.startsWith('/api/doctor')) data = { ok: true, report: { ready: { ios: true, android: false }, checks: [{ name: 'idb', platform: 'ios', available: true }] } };
+    else if (url.startsWith('/api/config')) data = { ok: true, config: { executionMode: 'auto', preferredPlatform: 'auto' }, effectiveEnv: {} };
+    else if (url.startsWith('/api/serve-sim/ensure')) data = { ok: true, available: false };
+    else if (url.startsWith('/api/skydive/status')) data = { ok: true, session: { status: 'idle', stats: {}, recentEvents: [] }, config: { provider: 'gemini-live', hasApiKey: false } };
+    return { ok: true, status: 200, json: async () => data };
+  };
+
+  const timers: Array<ReturnType<typeof setTimeout>> = [];
+  const runtimeErrors: unknown[] = [];
+  const mockHref = ['http:', '', '127.0.0.1:3847', '?platform=ios&device=SIM-1'].join('/');
+  const sandbox: Record<string, unknown> = {
+    window: {
+      location: { search: '?platform=ios&device=SIM-1', href: mockHref, reload: () => {} },
+      history: { replaceState: () => {} },
+      matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+    },
+    document: docEl,
+    navigator: { language: 'zh-CN', clipboard: { writeText: () => {} } },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    URL,
+    URLSearchParams,
+    fetch: mockFetch,
+    EventSource: class { addEventListener() {} close() {} },
+    console: { info: () => {}, warn: () => {}, error: (...a: unknown[]) => runtimeErrors.push(a) },
+    setTimeout: (fn: () => void, ms?: number) => {
+      const id = setTimeout(fn, ms ?? 0);
+      timers.push(id);
+      return id;
+    },
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval: () => {},
+  };
+
+  vm.runInNewContext(match[1]!, sandbox);
+  await new Promise((r) => setTimeout(r, 40));
+  for (const id of timers) clearTimeout(id);
+
+  assert.equal(runtimeErrors.length, 0, `Unexpected runtime errors: ${JSON.stringify(runtimeErrors)}`);
+  const phoneFrame = elements.get('phone-frame')!;
+  const phoneScreen = elements.get('phone-screen')!;
+  assert.equal((phoneFrame.classList as { contains: (c: string) => boolean }).contains('has-live'), true, 'phone-frame must enter has-live state after bootstrap');
+  const screenChildren = phoneScreen.children as Array<Record<string, unknown>>;
+  const img = screenChildren.find((c) => c.tagName === 'IMG');
+  assert.ok(img, 'phone-screen must mount live <img> element');
+  assert.ok(String(img.src).startsWith('/api/stream?platform=ios&device=SIM-1'), `Expected MJPEG stream src, got: ${String(img.src)}`);
+  if (typeof img.onload === 'function') (img.onload as () => void)();
+  assert.equal((img.classList as { contains: (c: string) => boolean }).contains('loaded'), true, 'img should mark loaded on onload');
+
+  // Switching to Mobile Use and SkyDive modes must not throw
+  (elements.get('mode-mobile')!.click as () => void)();
+  assert.equal((bodyEl.dataset as Record<string, string>).mode, 'mobile-use');
+  (elements.get('mode-skydive')!.click as () => void)();
+  assert.equal((bodyEl.dataset as Record<string, string>).mode, 'skydive');
+  (elements.get('mode-auto')!.click as () => void)();
+  assert.equal((bodyEl.dataset as Record<string, string>).mode, 'auto');
 });
 
 test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, setup, tap, key, snapshot)', async (t) => {

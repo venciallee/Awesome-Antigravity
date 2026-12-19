@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   createServer,
   request as httpRequest,
@@ -40,7 +40,7 @@ import { buildRuntimeEnv } from '../utils/exec.js';
 
 export const DEFAULT_HUB_HOST = '127.0.0.1';
 export const DEFAULT_HUB_PORT = 3847;
-export const HUB_API_VERSION = 15;
+export const HUB_API_VERSION = 16;
 
 function maskLocalConfigForClient(cfg                      ) {
   return {
@@ -171,7 +171,15 @@ export async function startPreviewHub(options                    = {})          
   let projectRoot = options.projectRoot;
   const setupRunner = options.setup ?? new SetupRunner(options.drivers);
   const skydiveEngine = new SkyDiveEngine({ drivers: options.drivers });
-  const activeStreams = new Map                    ();
+                             
+                     
+                                                                                                                  
+                             
+                                                     
+                     
+                                                                
+   
+  const activeStreams = new Map                         ();
   const streamDiag = {
     mode: 'idle'                                 ,
     activeStreams: 0,
@@ -245,17 +253,23 @@ export async function startPreviewHub(options                    = {})          
       }
 
       if (pathname === '/api/restart' && req.method === 'POST') {
-        const standaloneScript = join(dirname(fileURLToPath(import.meta.url)), 'standalone.js');
-        sendJson(res, 200, { ok: true, restarting: true, fullReinit: true });
+        const hubDir = dirname(fileURLToPath(import.meta.url));
+        const jsEntry = join(hubDir, 'standalone.js');
+        const tsEntry = join(hubDir, 'standalone.ts');
+        const standaloneScript = existsSync(jsEntry) ? jsEntry : tsEntry;
+        sendJson(res, 200, { ok: true, restarting: true, fullReinit: true, pid: process.pid });
         setTimeout(() => {
           // Force-stop active MJPEG streams & managed processes so server.close() completes immediately
           skydiveEngine.stop();
-          for (const stop of Array.from(activeStreams.values())) {
-            try { stop(); } catch {}
+          for (const hub of Array.from(activeStreams.values())) {
+            try { hub.stop(); } catch {}
           }
           activeStreams.clear();
           stopManagedPreviewProcesses({ all: true });
+          let launched = false;
           const launchFresh = () => {
+            if (launched) return;
+            launched = true;
             const child = spawn(process.execPath, [standaloneScript], {
               detached: true,
               stdio: 'ignore',
@@ -270,6 +284,7 @@ export async function startPreviewHub(options                    = {})          
           };
           server.close(launchFresh);
           server.closeAllConnections?.();
+          setTimeout(launchFresh, 500);
         }, 120);
         return;
       }
@@ -466,7 +481,7 @@ export async function startPreviewHub(options                    = {})          
           diagnostics: {
             stream: {
               mode: streamDiag.mode,
-              activeStreams: activeStreams.size,
+              activeStreams: Array.from(activeStreams.values()).reduce((sum, h) => sum + h.subscribers.size, 0),
               fps: streamDiag.fps,
               framesTotal: streamDiag.framesTotal,
               droppedFrames: streamDiag.droppedFrames,
@@ -503,113 +518,181 @@ export async function startPreviewHub(options                    = {})          
           return;
         }
         const streamKey = `${platform}:${deviceId}`;
-        // Ensure only ONE encoder/stream runs per device (prevents duplicate 2x CPU & 90fps flooding)
-        const prevStop = activeStreams.get(streamKey);
-        if (prevStop) prevStop();
+        let hub = activeStreams.get(streamKey);
 
-        const iosDriver = options.drivers.get('ios')                
-                                                                                                    
-         ;
-        const proc = iosDriver.startMjpegStream ? await iosDriver.startMjpegStream(deviceId, 45) : null;
-        if (!proc || !proc.stdout) {
-          sendJson(res, 503, { ok: false, error: 'idb live MJPEG stream unavailable.' });
-          return;
-        }
-        res.socket?.setNoDelay(true);
-        let closed = false;
-        let headersSent = false;
-        let lastSentAt = 0;
-        let buf         = Buffer.alloc(0);
-        const SOI = Buffer.from([0xff, 0xd8]);
-        const EOI = Buffer.from([0xff, 0xd9]);
-        const CRLF = Buffer.from('\r\n');
-
-        const stopStream = () => {
-          if (closed) return;
-          closed = true;
-          if (activeStreams.get(streamKey) === stopStream) {
-            activeStreams.delete(streamKey);
-          }
-          try { proc.kill('SIGTERM'); } catch {}
-          if (!res.writableEnded) res.end();
-        };
-        activeStreams.set(streamKey, stopStream);
-        req.on('close', stopStream);
-        const startupTimer = setTimeout(() => {
-          if (!headersSent) {
-            sendJson(res, 504, { ok: false, error: 'MJPEG stream timed out waiting for first frame.' });
-            stopStream();
-          }
-        }, 4000);
-
-        proc.stdout.on('data', (chunk        ) => {
-          if (closed) return;
-          buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
-          let latestFrame                = null;
-          let parsedInChunk = 0;
-          while (true) {
-            const start = buf.indexOf(SOI);
-            if (start < 0) { buf = Buffer.alloc(0); break; }
-            if (start > 0) buf = buf.subarray(start);
-            const end = buf.indexOf(EOI, 2);
-            if (end < 0) break;
-            latestFrame = buf.subarray(0, end + 2);
-            buf = buf.subarray(end + 2);
-            parsedInChunk += 1;
-          }
-          if (!latestFrame) return;
-          if (parsedInChunk > 1) streamDiag.droppedFrames += parsedInChunk - 1;
-          const now = Date.now();
-          if (headersSent && now - lastSentAt < 14) {
-            streamDiag.droppedFrames += 1;
+        if (!hub) {
+          const iosDriver = options.drivers.get('ios')                
+                                                                                                      
+           ;
+          const proc = iosDriver.startMjpegStream ? await iosDriver.startMjpegStream(deviceId, 45) : null;
+          if (!proc || !proc.stdout) {
+            sendJson(res, 503, { ok: false, error: 'idb live MJPEG stream unavailable.' });
             return;
           }
-          if (!headersSent) {
-            clearTimeout(startupTimer);
-            headersSent = true;
+
+          let closed = false;
+          let lastSentAt = 0;
+          let buf         = Buffer.alloc(0);
+          const SOI = Buffer.from([0xff, 0xd8]);
+          const EOI = Buffer.from([0xff, 0xd9]);
+          const CRLF = Buffer.from('\r\n');
+
+          const writeFrameToSub = (
+            sub                                                                                             ,
+            frame        ,
+          ) => {
+            if (sub.res.writableEnded || sub.res.destroyed) return;
+            if (!sub.headersSent) {
+              if (sub.startupTimer) {
+                clearTimeout(sub.startupTimer);
+                sub.startupTimer = undefined;
+              }
+              sub.headersSent = true;
+              sub.res.writeHead(200, {
+                'content-type': 'multipart/x-mixed-replace; boundary=frame',
+                'cache-control': 'no-store, no-cache, must-revalidate',
+                connection: 'keep-alive',
+              });
+            } else if (sub.res.writableNeedDrain) {
+              streamDiag.droppedFrames += 1;
+              return;
+            }
+            const header = Buffer.from(
+              `--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${frame.length}\r\n\r\n`,
+            );
+            try {
+              sub.res.write(Buffer.concat([header, frame, CRLF]));
+            } catch {
+              // Subscriber disconnected mid-write
+            }
+          };
+
+          const createdHub                  = {
+            deviceId,
+            subscribers: new Set(),
+            lastFrame: null,
+            graceTimer: null,
+            stop() {
+              if (closed) return;
+              closed = true;
+              if (createdHub.graceTimer) {
+                clearTimeout(createdHub.graceTimer);
+                createdHub.graceTimer = null;
+              }
+              if (activeStreams.get(streamKey) === createdHub) {
+                activeStreams.delete(streamKey);
+              }
+              for (const sub of Array.from(createdHub.subscribers)) {
+                if (sub.startupTimer) clearTimeout(sub.startupTimer);
+                if (!sub.headersSent && !sub.res.writableEnded) {
+                  sendJson(sub.res, 503, { ok: false, error: 'MJPEG stream stopped.' });
+                } else if (!sub.res.writableEnded) {
+                  sub.res.end();
+                }
+              }
+              createdHub.subscribers.clear();
+              try { proc.kill('SIGTERM'); } catch {}
+            },
+            attach(clientReq, clientRes) {
+              clientRes.socket?.setNoDelay(true);
+              if (createdHub.graceTimer) {
+                clearTimeout(createdHub.graceTimer);
+                createdHub.graceTimer = null;
+              }
+              const sub                                                                                              = {
+                res: clientRes,
+                headersSent: false,
+              };
+              createdHub.subscribers.add(sub);
+
+              const detach = () => {
+                if (sub.startupTimer) {
+                  clearTimeout(sub.startupTimer);
+                  sub.startupTimer = undefined;
+                }
+                createdHub.subscribers.delete(sub);
+                if (!clientRes.writableEnded) clientRes.end();
+                if (createdHub.subscribers.size === 0 && !closed) {
+                  // Keep encoder warm briefly so fast page refreshes reconnect instantaneously
+                  createdHub.graceTimer = setTimeout(() => {
+                    if (createdHub.subscribers.size === 0) createdHub.stop();
+                  }, 1500);
+                }
+              };
+              clientReq.on('close', detach);
+
+              if (createdHub.lastFrame) {
+                writeFrameToSub(sub, createdHub.lastFrame);
+              } else {
+                sub.startupTimer = setTimeout(() => {
+                  if (!sub.headersSent && !clientRes.writableEnded) {
+                    sendJson(clientRes, 504, { ok: false, error: 'MJPEG stream timed out waiting for first frame.' });
+                    detach();
+                  }
+                }, 4000);
+              }
+            },
+          };
+
+          activeStreams.set(streamKey, createdHub);
+          hub = createdHub;
+
+          proc.stdout.on('data', (chunk        ) => {
+            if (closed) return;
+            buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
+            let latestFrame                = null;
+            let parsedInChunk = 0;
+            while (true) {
+              const start = buf.indexOf(SOI);
+              if (start < 0) { buf = Buffer.alloc(0); break; }
+              if (start > 0) buf = buf.subarray(start);
+              const end = buf.indexOf(EOI, 2);
+              if (end < 0) break;
+              latestFrame = buf.subarray(0, end + 2);
+              buf = buf.subarray(end + 2);
+              parsedInChunk += 1;
+            }
+            if (!latestFrame) return;
+            if (parsedInChunk > 1) streamDiag.droppedFrames += parsedInChunk - 1;
+            const now = Date.now();
+            if (createdHub.lastFrame && now - lastSentAt < 14) {
+              streamDiag.droppedFrames += 1;
+              return;
+            }
+            createdHub.lastFrame = latestFrame;
+            lastSentAt = now;
             streamDiag.mode = 'mjpeg';
             streamDiag.lastError = null;
-            streamDiag._windowFrames = 0;
-            streamDiag._windowStart = now;
-            res.writeHead(200, {
-              'content-type': 'multipart/x-mixed-replace; boundary=frame',
-              'cache-control': 'no-store, no-cache, must-revalidate',
-              connection: 'keep-alive',
-            });
-          } else if (res.writableNeedDrain) {
-            streamDiag.droppedFrames += 1;
-            return;
-          }
-          lastSentAt = now;
-          streamDiag.framesTotal += 1;
-          streamDiag.lastFrameBytes = latestFrame.length;
-          streamDiag.lastFrameAt = new Date().toISOString();
-          streamDiag._windowFrames += 1;
-          const elapsedMs = now - streamDiag._windowStart;
-          if (elapsedMs >= 1000) {
-            streamDiag.fps = Math.round((streamDiag._windowFrames * 1000) / elapsedMs);
-            streamDiag._windowFrames = 0;
-            streamDiag._windowStart = now;
-          }
-          const header = Buffer.from(
-            `--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${latestFrame.length}\r\n\r\n`,
-          );
-          res.write(Buffer.concat([header, latestFrame, CRLF]));
-        });
-        proc.on('exit', () => {
-          clearTimeout(startupTimer);
-          if (!headersSent && !closed) {
-            sendJson(res, 503, { ok: false, error: 'MJPEG stream exited before sending frames.' });
-          }
-          stopStream();
-        });
-        proc.on('error', () => {
-          clearTimeout(startupTimer);
-          if (!headersSent && !closed) {
-            sendJson(res, 503, { ok: false, error: 'MJPEG stream failed to start.' });
-          }
-          stopStream();
-        });
+            streamDiag.framesTotal += 1;
+            streamDiag.lastFrameBytes = latestFrame.length;
+            streamDiag.lastFrameAt = new Date().toISOString();
+            streamDiag._windowFrames += 1;
+            const elapsedMs = now - streamDiag._windowStart;
+            if (elapsedMs >= 1000) {
+              streamDiag.fps = Math.round((streamDiag._windowFrames * 1000) / elapsedMs);
+              streamDiag._windowFrames = 0;
+              streamDiag._windowStart = now;
+            }
+            for (const sub of Array.from(createdHub.subscribers)) {
+              writeFrameToSub(sub, latestFrame);
+            }
+          });
+
+          proc.on('exit', () => {
+            if (!closed) {
+              streamDiag.lastError = 'MJPEG stream exited';
+              createdHub.stop();
+            }
+          });
+          proc.on('error', (err) => {
+            if (!closed) {
+              streamDiag.lastError = `MJPEG stream error: ${err.message}`;
+              createdHub.stop();
+            }
+          });
+        }
+
+        hub.attach(req, res);
         return;
       }
 
@@ -730,6 +813,24 @@ export async function startPreviewHub(options                    = {})          
         return;
       }
 
+      if (pathname === '/api/duo/posture' && req.method === 'POST' && options.drivers) {
+        const body = await readJsonBody                       (req);
+        if (!body.deviceId) {
+          sendJson(res, 400, { ok: false, error: 'deviceId is required.' });
+          return;
+        }
+        const iosDriver = options.drivers.get('ios')                
+                              
+                       
+                                                                                                     
+         ;
+        const result = iosDriver.toggleDuoPosture
+          ? await iosDriver.toggleDuoPosture(body.deviceId)
+          : { ok: false, toggled: false, detail: 'Duo posture toggle unavailable.' };
+        sendJson(res, result.ok ? 200 : 202, result);
+        return;
+      }
+
       if (pathname === '/api/key' && req.method === 'POST' && options.drivers) {
         const body = await readJsonBody  
                               
@@ -839,6 +940,10 @@ export async function startPreviewHub(options                    = {})          
     },
     async close() {
       skydiveEngine.stop();
+      for (const hub of Array.from(activeStreams.values())) {
+        try { hub.stop(); } catch {}
+      }
+      activeStreams.clear();
       await new Promise      ((resolveClose) => server.close(() => resolveClose()));
       const current = pruneDeadProcesses(readState());
       if (current.hub?.pid === process.pid) {

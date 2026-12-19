@@ -160,6 +160,19 @@ async def main():
                 elif op == "key":
                     await finish_touch(send_up=True)
                     await client.key(int(req["code"]))
+                elif op == "describe":
+                    desc = await client.describe()
+                    sd = getattr(desc, "screen_dimensions", None)
+                    w = int(getattr(sd, "width_points", 0) or 0)
+                    h = int(getattr(sd, "height_points", 0) or 0)
+                    if (w <= 0 or h <= 0) and sd is not None:
+                        density = float(getattr(sd, "density", 1) or 1)
+                        w = int(round((getattr(sd, "width", 0) or 0) / density))
+                        h = int(round((getattr(sd, "height", 0) or 0) / density))
+                    if rid is not None:
+                        sys.stdout.write(json.dumps({"id": rid, "ok": True, "data": {"width": w, "height": h}}) + "\n")
+                        sys.stdout.flush()
+                    continue
                 else:
                     raise ValueError(f"Unsupported op: {op}")
                 if rid is not None:
@@ -217,7 +230,7 @@ asyncio.run(main())
                      
                           
                  
-                                                                              
+                                                                                            
  
 
 export class IosDriver                         {
@@ -240,6 +253,7 @@ export class IosDriver                         {
           lastBridgeError                = null;
           lastStreamError                = null;
           lastControl                                                                               = null;
+          screenSizeCache = new Map                                                 ();
 
   constructor(options                   = {}) {
     this.runner = options.runner ?? defaultCommandRunner;
@@ -376,7 +390,7 @@ export class IosDriver                         {
       return null;
     }
     proc.unref();
-    const pending = new Map                                                               ();
+    const pending = new Map                                                                             ();
     let buf = '';
     let resolveReady                        ;
     let readySettled = false;
@@ -396,14 +410,14 @@ export class IosDriver                         {
         buf = buf.slice(idx + 1);
         if (line) {
           try {
-            const msg = JSON.parse(line)                                                                  ;
+            const msg = JSON.parse(line)                                                                                  ;
             if (msg.ready) {
               finishReady(true);
             } else if (typeof msg.id === 'number') {
               const p = pending.get(msg.id);
               if (p) {
                 pending.delete(msg.id);
-                if (msg.ok) p.resolve();
+                if (msg.ok) p.resolve(msg.data);
                 else p.reject(new Error(msg.error || 'idb bridge error'));
               }
             }
@@ -441,32 +455,37 @@ export class IosDriver                         {
     return (await ready) ? entry : null;
   }
 
-          async sendBridge(deviceId        , payload                         )                   {
+          async sendBridgeQuery(
+    deviceId        ,
+    payload                         ,
+  )                                           {
     const t0 = Date.now();
     const bridge = await this.ensureBridge(deviceId);
-    if (!bridge || !bridge.proc.stdin?.writable) return false;
+    if (!bridge || !bridge.proc.stdin?.writable) return { ok: false };
     const id = bridge.nextId++;
-    return await new Promise         ((resolve) => {
+    return await new Promise                                 ((resolve) => {
       const timer = setTimeout(() => {
         bridge.pending.delete(id);
         this.lastBridgeError = `bridge timeout on ${String(payload.op)}`;
-        resolve(false);
+        resolve({ ok: false });
       }, 4000);
       bridge.pending.set(id, {
-        resolve: () => {
+        resolve: (data) => {
           clearTimeout(timer);
-          this.lastControl = {
-            op: String(payload.op ?? 'unknown'),
-            mode: 'bridge',
-            latencyMs: Date.now() - t0,
-            at: new Date().toISOString(),
-          };
-          resolve(true);
+          if (payload.op !== 'describe') {
+            this.lastControl = {
+              op: String(payload.op ?? 'unknown'),
+              mode: 'bridge',
+              latencyMs: Date.now() - t0,
+              at: new Date().toISOString(),
+            };
+          }
+          resolve({ ok: true, data });
         },
         reject: (err) => {
           clearTimeout(timer);
           this.lastBridgeError = err.message;
-          resolve(false);
+          resolve({ ok: false });
         },
       });
       try {
@@ -474,9 +493,14 @@ export class IosDriver                         {
       } catch {
         clearTimeout(timer);
         bridge.pending.delete(id);
-        resolve(false);
+        resolve({ ok: false });
       }
     });
+  }
+
+          async sendBridge(deviceId        , payload                         )                   {
+    const res = await this.sendBridgeQuery(deviceId, payload);
+    return res.ok;
   }
 
   async ensureServeSim(deviceId        )                                                              {
@@ -681,11 +705,109 @@ export class IosDriver                         {
           }
         }
       } catch {
-        // Fall through to default logical dimensions
+        // Fall through to idb / cached logical dimensions
       }
     }
-    void deviceId;
-    return { width: 393, height: 852 };
+
+    const cached = this.screenSizeCache.get(deviceId);
+    if (cached && Date.now() - cached.fetchedAt < 2500) {
+      return cached.size;
+    }
+
+    if (!this.useCustomRunner) {
+      const q = await this.sendBridgeQuery(deviceId, { op: 'describe' });
+      const d = q.data                                                   ;
+      if (q.ok && d && d.width && d.height && d.width > 0 && d.height > 0) {
+        const size = { width: d.width, height: d.height };
+        this.screenSizeCache.set(deviceId, { size, fetchedAt: Date.now() });
+        return size;
+      }
+
+      try {
+        const res = await this.runner('idb', ['describe', '--udid', deviceId, '--json'], { timeoutMs: 2500 });
+        if (res.exitCode === 0 && res.stdout.trim()) {
+          const parsed = JSON.parse(res.stdout)     
+                                                                                                                                     
+           ;
+          const sd = parsed.screen_dimensions;
+          let w = sd?.width_points ?? 0;
+          let h = sd?.height_points ?? 0;
+          if ((w <= 0 || h <= 0) && sd?.width && sd?.height) {
+            const density = sd.density && sd.density > 0 ? sd.density : 1;
+            w = Math.round(sd.width / density);
+            h = Math.round(sd.height / density);
+          }
+          if (w > 0 && h > 0) {
+            const size = { width: w, height: h };
+            this.screenSizeCache.set(deviceId, { size, fetchedAt: Date.now() });
+            return size;
+          }
+        }
+      } catch {
+        // Fall back to cached or default size
+      }
+    }
+
+    return cached?.size ?? { width: 393, height: 852 };
+  }
+
+  async toggleDuoPosture(
+    deviceId        ,
+  )                                                                                        {
+    const script = [
+      'tell application "Simulator" to activate',
+      'delay 0.15',
+      'tell application "System Events"',
+      '  tell process "Simulator"',
+      '    repeat with m in menus of menu bar 1',
+      '      repeat with mi in menu items of m',
+      '        try',
+      '          set n to name of mi',
+      '          if n is not missing value then',
+      '            if n contains "Unfold" or n contains "Fold" or n contains "展开" or n contains "折叠" then',
+      '              click mi',
+      '              return n',
+      '            end if',
+      '          end if',
+      '          if (count of menus of mi) > 0 then',
+      '            repeat with submi in menu items of menu 1 of mi',
+      '              try',
+      '                set sn to name of submi',
+      '                if sn is not missing value then',
+      '                  if sn contains "Unfold" or sn contains "Fold" or sn contains "Open" or sn contains "Close" or sn contains "展开" or sn contains "折叠" then',
+      '                    click submi',
+      '                    return sn',
+      '                  end if',
+      '                end if',
+      '              end try',
+      '            end repeat',
+      '          end if',
+      '        end try',
+      '      end repeat',
+      '    end repeat',
+      '  end tell',
+      'end tell',
+      'return ""',
+    ].join('\n');
+
+    const res = await this.runner('osascript', ['-e', script], { timeoutMs: 5000 });
+    const clicked = res.stdout.trim();
+    if (res.exitCode === 0 && clicked) {
+      this.screenSizeCache.delete(deviceId);
+      return { ok: true, toggled: true, detail: clicked };
+    }
+
+    await this.runner('open', ['-a', 'Simulator'], { timeoutMs: 3000 }).catch(() => {});
+    const errMsg = (res.stderr || '').trim();
+    const needsPerm = /not allowed assistive access|1002|assistive|permission/i.test(errMsg);
+    return {
+      ok: false,
+      toggled: false,
+      openedSimulator: true,
+      detail: needsPerm
+        ? '已拉起 Xcode Simulator，请在菜单栏 Device 中切换展开/折叠（或在系统设置→辅助功能授权后即可一键切换）'
+        : '已拉起 Xcode Simulator，请在 Simulator 窗口菜单栏中切换展开/折叠，预览会自动跟随适配',
+    };
   }
 
   async appAction(deviceId        , request                  )                           {

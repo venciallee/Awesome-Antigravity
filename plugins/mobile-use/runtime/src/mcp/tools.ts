@@ -48,10 +48,14 @@ function getExecutionModeRouting() {
   const skydiveConfigured = Boolean(sanitizeSkyDiveConfig(cfg.skydive).apiKey);
   const recommendedExecutionPolicy =
     executionMode === 'skydive'
-      ? 'User selected SkyDive mode: default to mobile_skydive_run for UI interaction flows (still use mobile_assert/mobile_logs/mobile_perf_scroll for deterministic checks; fall back to traditional MCP only if fallbackToTraditionalMcp=true).'
+      ? skydiveConfigured
+        ? 'User selected SkyDive mode: default to mobile_skydive_run for UI interaction flows (still use mobile_assert/mobile_logs/mobile_perf_scroll for deterministic checks; fall back to traditional MCP only if fallbackToTraditionalMcp=true).'
+        : 'User selected SkyDive mode, but no SkyDive API key is configured: fall back to traditional Mobile Use MCP tools (mobile_ui_tree, mobile_tap, mobile_swipe, mobile_screenshot) and inform the user they can configure a SkyDive API key in Preview Hub -> Mobile SkyDive.'
       : executionMode === 'mobile-use'
         ? 'User selected traditional Mobile Use mode: use single-step MCP tools (mobile_ui_tree, mobile_tap, mobile_swipe, mobile_screenshot); do NOT call mobile_skydive_run unless the user explicitly asks for SkyDive.'
-        : 'User selected Auto mode: choose mobile_skydive_run for 3+ consecutive UI steps (with explicit steps and stopCondition) and traditional single-step MCP for 1-2 steps or deterministic assertions/logs/perf.';
+        : skydiveConfigured
+          ? 'User selected Auto mode (SkyDive API key configured): choose mobile_skydive_run for 3+ consecutive UI steps (with explicit steps and stopCondition) and traditional single-step MCP for 1-2 steps or deterministic assertions/logs/perf.'
+          : 'User selected Auto mode, and no Mobile SkyDive API key is configured: use traditional Mobile Use MCP tools directly (mobile_ui_tree, mobile_tap, mobile_swipe, mobile_screenshot) and do NOT call mobile_skydive_run.';
   return { executionMode, skydiveConfigured, recommendedExecutionPolicy };
 }
 
