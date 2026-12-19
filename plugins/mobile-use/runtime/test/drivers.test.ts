@@ -83,3 +83,31 @@ test('AndroidDriver converts normalized coordinates using wm size and injects fa
   assert.equal(faultRes.applied, true);
   assert.ok(calls.some((c) => c.args.includes('send-trim-memory') && c.args.includes('RUNNING_CRITICAL')));
 });
+
+test('IosDriver discovers both iOS and watchOS simulators with accurate osVersion', async () => {
+  const runner = async () => ({
+    stdout: JSON.stringify({
+      devices: {
+        'com.apple.CoreSimulator.SimRuntime.iOS-27-3': [
+          { udid: 'ios-1', name: 'iPhone 18 Pro', state: 'Booted', isAvailable: true },
+        ],
+        'com.apple.CoreSimulator.SimRuntime.watchOS-27-3': [
+          { udid: 'watch-1', name: 'Apple Watch Ultra 3 (49mm)', state: 'Shutdown', isAvailable: true },
+          { udid: 'watch-2', name: 'Apple Watch Series 11 (46mm)', state: 'Shutdown', isAvailable: true },
+        ],
+        'com.apple.CoreSimulator.SimRuntime.tvOS-27-3': [
+          { udid: 'tv-1', name: 'Apple TV 4K', state: 'Shutdown', isAvailable: true },
+        ],
+      },
+    }),
+    stderr: '',
+    exitCode: 0,
+  });
+  const driver = new IosDriver({ runner });
+  const devices = await driver.listDevices();
+  assert.equal(devices.length, 3);
+  assert.equal(devices[0].osVersion, 'iOS 27.3');
+  assert.equal(devices[1].name, 'Apple Watch Ultra 3 (49mm)');
+  assert.equal(devices[1].osVersion, 'watchOS 27.3');
+  assert.equal(devices[2].osVersion, 'watchOS 27.3');
+});

@@ -617,8 +617,11 @@ export class IosDriver                         {
     const devices               = [];
 
     for (const [runtimeKey, list] of Object.entries(parsed.devices ?? {})) {
-      if (!runtimeKey.includes('iOS')) continue;
-      const versionMatch = /iOS[- ](\d+[-.]\d+(?:[-.]\d+)?)/.exec(runtimeKey);
+      const isWatch = runtimeKey.includes('watchOS');
+      const isIos = runtimeKey.includes('iOS');
+      if (!isIos && !isWatch) continue;
+      const prefix = isWatch ? 'watchOS' : 'iOS';
+      const versionMatch = /(?:iOS|watchOS)[- ](\d+[-.]\d+(?:[-.]\d+)?)/.exec(runtimeKey);
       const osVersion = versionMatch?.[1]?.replace(/-/g, '.') ?? runtimeKey;
 
       for (const item of list) {
@@ -630,7 +633,7 @@ export class IosDriver                         {
           id: item.udid,
           name: item.name,
           platform: 'ios',
-          osVersion: `iOS ${osVersion}`,
+          osVersion: `${prefix} ${osVersion}`,
           state,
           isSimulator: true,
         });
