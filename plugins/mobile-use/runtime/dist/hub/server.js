@@ -30,11 +30,27 @@ import {
 } from '../config/state.js';
                                                              
                                                                                
+import { SkyDiveEngine } from '../skydive/engine.js';
+import {
+  sanitizeSkyDiveConfig,
+  toPublicSkyDiveConfig,
+                     
+} from '../skydive/types.js';
 import { buildRuntimeEnv } from '../utils/exec.js';
 
 export const DEFAULT_HUB_HOST = '127.0.0.1';
 export const DEFAULT_HUB_PORT = 3847;
-export const HUB_API_VERSION = 12;
+export const HUB_API_VERSION = 14;
+
+function maskLocalConfigForClient(cfg                      ) {
+  return {
+    preferredPlatform: cfg.preferredPlatform,
+    androidSdkRoot: cfg.androidSdkRoot,
+    androidAvdHome: cfg.androidAvdHome,
+    xcodeDeveloperDir: cfg.xcodeDeveloperDir,
+    skydive: toPublicSkyDiveConfig(cfg.skydive),
+  };
+}
 
                                     
                 
@@ -153,6 +169,7 @@ export async function startPreviewHub(options                    = {})          
   };
   let projectRoot = options.projectRoot;
   const setupRunner = options.setup ?? new SetupRunner(options.drivers);
+  const skydiveEngine = new SkyDiveEngine({ drivers: options.drivers });
   const activeStreams = new Map                    ();
   const streamDiag = {
     mode: 'idle'                                 ,
@@ -231,6 +248,7 @@ export async function startPreviewHub(options                    = {})          
         sendJson(res, 200, { ok: true, restarting: true, fullReinit: true });
         setTimeout(() => {
           // Force-stop active MJPEG streams & managed processes so server.close() completes immediately
+          skydiveEngine.stop();
           for (const stop of Array.from(activeStreams.values())) {
             try { stop(); } catch {}
           }
@@ -267,7 +285,7 @@ export async function startPreviewHub(options                    = {})          
         sendJson(res, 200, {
           ok: true,
           configPath: getLocalConfigFilePath(),
-          config: readLocalConfig(),
+          config: maskLocalConfigForClient(readLocalConfig()),
           effectiveEnv: {
             ANDROID_HOME: env.ANDROID_HOME ?? null,
             ANDROID_AVD_HOME: env.ANDROID_AVD_HOME ?? null,
@@ -280,7 +298,128 @@ export async function startPreviewHub(options                    = {})          
       if (pathname === '/api/config' && req.method === 'POST') {
         const body = await readJsonBody                      (req);
         const saved = writeLocalConfig(body);
-        sendJson(res, 200, { ok: true, config: saved });
+        sendJson(res, 200, { ok: true, config: maskLocalConfigForClient(saved) });
+        return;
+      }
+
+      if (pathname === '/api/skydive/status' && req.method === 'GET') {
+        sendJson(res, 200, {
+          ok: true,
+          session: skydiveEngine.getSnapshot(),
+          config: toPublicSkyDiveConfig(readLocalConfig().skydive),
+        });
+        return;
+      }
+
+      if (pathname === '/api/skydive/events' && req.method === 'GET') {
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache, no-transform',
+          connection: 'keep-alive',
+        });
+        res.write(`event: snapshot\ndata: ${JSON.stringify(skydiveEngine.getSnapshot())}\n\n`);
+        const unsub = skydiveEngine.subscribe((event) => {
+          if (!res.writableEnded) {
+            res.write(`event: ${event.kind}\ndata: ${JSON.stringify(event)}\n\n`);
+          }
+        });
+        const pingTimer = setInterval(() => {
+          if (!res.writableEnded) res.write(': ping\n\n');
+        }, 15_000);
+        req.on('close', () => {
+          clearInterval(pingTimer);
+          unsub();
+        });
+        return;
+      }
+
+      if (pathname === '/api/skydive/config' && req.method === 'POST') {
+        const body = await readJsonBody                                                    (req);
+        const existing = readLocalConfig().skydive;
+        const nextKey = body.clearApiKey
+          ? ''
+          : (typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : existing?.apiKey ?? '');
+        const merged = sanitizeSkyDiveConfig({
+          ...existing,
+          ...body,
+          apiKey: nextKey,
+        });
+        const saved = writeLocalConfig({ skydive: merged });
+        sendJson(res, 200, { ok: true, config: toPublicSkyDiveConfig(saved.skydive) });
+        return;
+      }
+
+      if (pathname === '/api/skydive/start' && req.method === 'POST') {
+        const body = await readJsonBody  
+                              
+                            
+                        
+                           
+                                 
+                                
+                              
+                              
+                                          
+          (req);
+        if (!body.platform || !body.deviceId || !body.goal?.trim()) {
+          sendJson(res, 400, { ok: false, error: 'platform, deviceId, and goal are required.' });
+          return;
+        }
+        const existing = readLocalConfig().skydive;
+        const merged = sanitizeSkyDiveConfig({
+          ...existing,
+          ...(body.config ?? {}),
+          apiKey:
+            typeof body.config?.apiKey === 'string' && body.config.apiKey.trim()
+              ? body.config.apiKey.trim()
+              : (existing?.apiKey ?? ''),
+        });
+        if (body.config) {
+          writeLocalConfig({ skydive: merged });
+        }
+        const session = await skydiveEngine.start({
+          platform: body.platform,
+          deviceId: body.deviceId,
+          goal: body.goal,
+          steps: body.steps,
+          stopCondition: body.stopCondition,
+          guardrails: body.guardrails,
+          maxActions: body.maxActions,
+          timeoutSec: body.timeoutSec,
+          config: merged,
+        });
+        sendJson(res, 200, { ok: true, session, config: toPublicSkyDiveConfig(merged) });
+        return;
+      }
+
+      if (pathname === '/api/skydive/steer' && req.method === 'POST') {
+        const body = await readJsonBody                   (req);
+        if (!body.text?.trim()) {
+          sendJson(res, 400, { ok: false, error: 'text is required.' });
+          return;
+        }
+        const accepted = skydiveEngine.steer(body.text);
+        sendJson(res, accepted ? 200 : 409, {
+          ok: accepted,
+          session: skydiveEngine.getSnapshot(),
+          ...(accepted ? {} : { error: 'SkyDive session is not running.' }),
+        });
+        return;
+      }
+
+      if (pathname === '/api/skydive/pause' && req.method === 'POST') {
+        const body = await readJsonBody                     (req);
+        sendJson(res, 200, { ok: true, session: skydiveEngine.pause(body.reason) });
+        return;
+      }
+
+      if (pathname === '/api/skydive/resume' && req.method === 'POST') {
+        sendJson(res, 200, { ok: true, session: skydiveEngine.resume() });
+        return;
+      }
+
+      if (pathname === '/api/skydive/stop' && req.method === 'POST') {
+        sendJson(res, 200, { ok: true, session: skydiveEngine.stop() });
         return;
       }
 
@@ -315,7 +454,7 @@ export async function startPreviewHub(options                    = {})          
           projectConfigPath: proj.path,
           projectName: proj.config.projectName ?? null,
           defaultPlatform: proj.config.defaultPlatform ?? null,
-          localConfig: readLocalConfig(),
+          localConfig: maskLocalConfigForClient(readLocalConfig()),
           scenarios: proj.config.scenarios ?? [],
           upstreams: {
             ios: Boolean(upstreams.ios),
@@ -698,6 +837,7 @@ export async function startPreviewHub(options                    = {})          
       projectRoot = nextRoot;
     },
     async close() {
+      skydiveEngine.stop();
       await new Promise      ((resolveClose) => server.close(() => resolveClose()));
       const current = pruneDeadProcesses(readState());
       if (current.hub?.pid === process.pid) {

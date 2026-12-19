@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runDoctor,                     } from '../cli/doctor.js';
@@ -6,6 +7,7 @@ import { loadProjectConfig,                        } from '../config/project.js'
 import {
   getArtifactsDir,
   pruneDeadProcesses,
+  readLocalConfig,
   readState,
   stopPid,
   writeState,
@@ -33,6 +35,7 @@ import {
 } from '../hub/server.js';
 import { analyzeDecodedFrame } from '../perf/frame-diff.js';
 import { runScrollBenchmark } from '../perf/scroll-bench.js';
+import { sanitizeSkyDiveConfig,                             } from '../skydive/types.js';
 import { runAssertion,                    } from '../testing/assert.js';
 import { classifyLogs } from '../testing/logs.js';
 import { decodePng, downscaleRgba, encodePng } from '../utils/png.js';
@@ -43,6 +46,7 @@ import { jsonToolResult, McpStdioServer } from './protocol.js';
                        
                      
                          
+                   
  
 
 function asPlatform(value         )           {
@@ -67,6 +71,7 @@ export function createMobileUseServer(ctx                            )
     uiCache: ctx?.uiCache ?? new UiTreeCache(),
     setup: ctx?.setup ?? new SetupRunner(drivers),
     hub: ctx?.hub,
+    windowId: ctx?.windowId ?? randomBytes(4).toString('hex'),
   };
 
   const server = new McpStdioServer({
@@ -296,11 +301,12 @@ export function createMobileUseServer(ctx                            )
         }
       }
 
-      const previewUrl = `${baseUrl}/?platform=${encodeURIComponent(platform)}&device=${encodeURIComponent(deviceId)}`;
+      const previewUrl = `${baseUrl}/?platform=${encodeURIComponent(platform)}&device=${encodeURIComponent(deviceId)}&window=${encodeURIComponent(context.windowId)}`;
       return jsonToolResult({
         ok: true,
         platform,
         deviceId,
+        windowId: context.windowId,
         previewUrl,
         host: DEFAULT_HUB_HOST,
         port,
@@ -797,6 +803,272 @@ export function createMobileUseServer(ctx                            )
       const result = await context.drivers.get(platform).injectFault(deviceId, req);
       context.uiCache.invalidate(platform, deviceId);
       return jsonToolResult({ ok: result.applied, platform, deviceId, ...result });
+    },
+  );
+
+
+  async function ensureLiveHubBaseUrl(projectRoot         )                                             {
+    const port = Number(process.env.MOBILE_USE_HUB_PORT ?? DEFAULT_HUB_PORT);
+    let baseUrl = `http://${DEFAULT_HUB_HOST}:${port}`;
+    if (context.hub) {
+      context.hub.setProjectRoot(projectRoot);
+      baseUrl = context.hub.baseUrl;
+    } else {
+      const health = await getHubHealth(DEFAULT_HUB_HOST, port);
+      if (!health || health.apiVersion < HUB_API_VERSION) {
+        if (health) {
+          if (health.pid && health.pid !== process.pid) {
+            stopPid(health.pid);
+          }
+          stopManagedPreviewProcesses({ all: true });
+          const deadline = Date.now() + 1800;
+          while (Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 120));
+            if (!(await getHubHealth(DEFAULT_HUB_HOST, port))) break;
+          }
+        }
+        context.hub = await startPreviewHub({
+          host: DEFAULT_HUB_HOST,
+          port,
+          drivers: context.drivers,
+          setup: context.setup,
+          projectRoot,
+        });
+        baseUrl = context.hub.baseUrl;
+      }
+    }
+    return { baseUrl, port };
+  }
+
+  // 18. mobile_skydive_run
+  server.registerTool(
+    {
+      name: 'mobile_skydive_run',
+      description:
+        'Execute a multi-step (3+ actions) continuous GUI sequence via the full-duplex SkyDive engine (observe while acting) with explicit steps, stopCondition, and guardrails. Returns a compact structured summary and final screenshot. If no SkyDive API key is configured, returns fallbackToTraditionalMcp=true so the caller can smoothly fall back to single-step MCP tools.',
+      inputSchema: {
+        type: 'object',
+        required: ['platform', 'deviceId', 'goal'],
+        properties: {
+          platform: { type: 'string', enum: ['ios', 'android'] },
+          deviceId: { type: 'string' },
+          goal: { type: 'string', description: 'Concise business objective for this UI flow.' },
+          steps: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Explicit ordered steps to perform (strongly recommended for reliable multi-step flows).',
+          },
+          stopCondition: {
+            type: 'string',
+            description: 'Exact visual condition indicating the flow is complete and SkyDive should emit done.',
+          },
+          guardrails: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Actions or buttons SkyDive must NEVER trigger (e.g. logout, delete account, purchase).',
+          },
+          maxActions: {
+            type: 'number',
+            description: 'Maximum executed actions before aborting (1..100, default 20).',
+          },
+          timeoutSec: {
+            type: 'number',
+            description: 'Timeout in seconds (5..300, default 60).',
+          },
+          fps: {
+            type: 'number',
+            description: 'Optional observation FPS override (1..4).',
+          },
+          projectRoot: { type: 'string' },
+        },
+      },
+    },
+    async (args) => {
+      const platform = asPlatform(args.platform);
+      const deviceId = asString(args.deviceId, 'deviceId');
+      const goal = asString(args.goal, 'goal');
+      const steps = Array.isArray(args.steps)
+        ? args.steps.filter((s)              => typeof s === 'string' && s.trim().length > 0)
+        : undefined;
+      const stopCondition = typeof args.stopCondition === 'string' ? args.stopCondition.trim() : undefined;
+      const guardrails = Array.isArray(args.guardrails)
+        ? args.guardrails.filter((g)              => typeof g === 'string' && g.trim().length > 0)
+        : undefined;
+      const maxActions =
+        typeof args.maxActions === 'number' && Number.isFinite(args.maxActions)
+          ? Math.max(1, Math.min(100, Math.round(args.maxActions)))
+          : 20;
+      const timeoutSec =
+        typeof args.timeoutSec === 'number' && Number.isFinite(args.timeoutSec)
+          ? Math.max(5, Math.min(300, Math.round(args.timeoutSec)))
+          : 60;
+      const fps =
+        typeof args.fps === 'number' && Number.isFinite(args.fps)
+          ? Math.max(1, Math.min(4, Math.round(args.fps)))
+          : undefined;
+      const projectRoot = typeof args.projectRoot === 'string' ? args.projectRoot : undefined;
+
+      const skydiveCfg = sanitizeSkyDiveConfig(readLocalConfig().skydive);
+      if (!skydiveCfg.apiKey) {
+        return jsonToolResult({
+          ok: false,
+          fallbackToTraditionalMcp: true,
+          platform,
+          deviceId,
+          error:
+            'SkyDive API key is not configured. Configure a Gemini Live or DeepSeek/OpenAI-compatible API key in Preview Hub -> SkyDive tab, or fall back to traditional single-step MCP tools (mobile_ui_tree, mobile_tap, mobile_swipe, mobile_screenshot).',
+        });
+      }
+
+      const { baseUrl } = await ensureLiveHubBaseUrl(projectRoot);
+      const previewUrl = `${baseUrl}/?platform=${encodeURIComponent(platform)}&device=${encodeURIComponent(deviceId)}&window=${encodeURIComponent(context.windowId)}&mode=skydive`;
+
+      const startedAt = Date.now();
+      const startRes = await fetch(`${baseUrl}/api/skydive/start`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          platform,
+          deviceId,
+          goal,
+          steps,
+          stopCondition,
+          guardrails,
+          maxActions,
+          timeoutSec,
+          config: fps ? { fps } : undefined,
+        }),
+      });
+      const startJson = (await startRes.json())     
+                     
+                       
+                                         
+       ;
+      if (!startRes.ok || !startJson.ok) {
+        return jsonToolResult({
+          ok: false,
+          fallbackToTraditionalMcp: true,
+          platform,
+          deviceId,
+          previewUrl,
+          error: startJson.error ?? `SkyDive start failed (HTTP ${startRes.status})`,
+        });
+      }
+
+      const targetSessionId = startJson.session?.sessionId ?? null;
+      let latest                                     = startJson.session;
+      const hardDeadline = Date.now() + (timeoutSec + 6) * 1000;
+
+      while (Date.now() < hardDeadline) {
+        await new Promise((r) => setTimeout(r, 350));
+        const statusRes = await fetch(`${baseUrl}/api/skydive/status`);
+        if (!statusRes.ok) continue;
+        const statusJson = (await statusRes.json())                                        ;
+        latest = statusJson.session;
+        if (!latest) break;
+        if (targetSessionId && latest.sessionId && latest.sessionId !== targetSessionId) break;
+        if (latest.status === 'completed' || latest.status === 'error' || latest.status === 'idle') {
+          break;
+        }
+      }
+
+      if (latest && (latest.status === 'running' || latest.status === 'connecting' || latest.status === 'paused')) {
+        await fetch(`${baseUrl}/api/skydive/stop`, { method: 'POST' }).catch(() => undefined);
+      }
+
+      context.uiCache.invalidate(platform, deviceId);
+
+      // Capture final downscaled screenshot so the calling Agent immediately sees final state
+      let finalScreenshotPath                    ;
+      let imageBlocks                                                                      ;
+      try {
+        const outPath = join(getArtifactsDir(), `skydive-final-${platform}-${Date.now()}.png`);
+        const shot = await context.drivers.get(platform).takeScreenshot(deviceId, outPath);
+        finalScreenshotPath = shot.path;
+        const originalBytes = readFileSync(shot.path);
+        const decoded = decodePng(originalBytes);
+        const scaled = downscaleRgba(decoded, 720);
+        const previewPng = scaled === decoded ? originalBytes : encodePng(scaled);
+        imageBlocks = [{ type: 'image', data: previewPng.toString('base64'), mimeType: 'image/png' }];
+      } catch {
+        // Non-fatal if screenshot capture fails after run
+      }
+
+      const recentActions = (latest?.recentEvents ?? [])
+        .filter((ev) => ev.kind === 'exec')
+        .slice(-12)
+        .map((ev) =>
+          ev.kind === 'exec'
+            ? `${ev.command.type}${'label' in ev.command && ev.command.label ? `(${ev.command.label})` : ''}:${ev.ok ? 'ok' : 'err'}:${ev.latencyMs}ms`
+            : '',
+        );
+
+      return jsonToolResult(
+        {
+          ok: latest?.status === 'completed',
+          status: latest?.status ?? 'unknown',
+          platform,
+          deviceId,
+          windowId: context.windowId,
+          previewUrl,
+          goal,
+          provider: latest?.provider ?? skydiveCfg.provider,
+          model: latest?.model ?? skydiveCfg.model,
+          elapsedMs: Date.now() - startedAt,
+          actionsExecuted: latest?.stats.actionsExecuted ?? 0,
+          modelTurns: latest?.stats.modelTurns ?? 0,
+          avgRttMs: latest?.stats.avgRttMs ?? null,
+          avgExecMs: latest?.stats.avgExecMs ?? null,
+          lastThought: latest?.lastThought ?? null,
+          lastError: latest?.lastError ?? null,
+          recentActions,
+          finalScreenshotPath,
+        },
+        imageBlocks,
+      );
+    },
+  );
+
+  // 19. mobile_skydive_steer
+  server.registerTool(
+    {
+      name: 'mobile_skydive_steer',
+      description: 'Send a live mid-flight steering instruction to an active SkyDive full-duplex session.',
+      inputSchema: {
+        type: 'object',
+        required: ['text'],
+        properties: {
+          text: { type: 'string' },
+        },
+      },
+    },
+    async (args) => {
+      const text = asString(args.text, 'text');
+      const port = Number(process.env.MOBILE_USE_HUB_PORT ?? DEFAULT_HUB_PORT);
+      const baseUrl = context.hub?.baseUrl ?? `http://${DEFAULT_HUB_HOST}:${port}`;
+      const res = await fetch(`${baseUrl}/api/skydive/steer`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      const json = (await res.json())                           ;
+      return jsonToolResult({ ok: res.ok && Boolean(json.ok), ...json });
+    },
+  );
+
+  // 20. mobile_skydive_stop
+  server.registerTool(
+    {
+      name: 'mobile_skydive_stop',
+      description: 'Immediately stop any active SkyDive full-duplex session on the Local Preview Hub.',
+      inputSchema: { type: 'object', properties: {} },
+    },
+    async () => {
+      const port = Number(process.env.MOBILE_USE_HUB_PORT ?? DEFAULT_HUB_PORT);
+      const baseUrl = context.hub?.baseUrl ?? `http://${DEFAULT_HUB_HOST}:${port}`;
+      const res = await fetch(`${baseUrl}/api/skydive/stop`, { method: 'POST' });
+      const json = (await res.json())                           ;
+      return jsonToolResult({ ok: res.ok && Boolean(json.ok), ...json });
     },
   );
 

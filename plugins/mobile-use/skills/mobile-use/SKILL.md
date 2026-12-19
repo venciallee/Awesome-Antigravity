@@ -42,8 +42,21 @@ Bootstrap & Pre-flight Environment Check:
 Before performing UI interactions or benchmarks:
 
 1. Call `mobile_ensure_preview` with `{ platform, deviceId, projectRoot }`.
-2. Open the returned `http://127.0.0.1:3847/?platform=...&device=...` URL in Antigravity's built-in browser. If that preview tab is already open, reuse it instead of opening duplicate tabs.
+2. Open the returned `http://127.0.0.1:3847/?platform=...&device=...` URL in Antigravity's built-in browser. Pass `&window=<windowId>` verbatim.
+   - **Same-window reuse**: If an existing preview tab already carries the exact same `window=<windowId>` parameter from this session, reuse and update that tab instead of opening duplicate tabs.
+   - **Cross-window isolation**: NEVER reuse a preview tab belonging to another window/session (missing `window=` or a different `window=<otherId>`); always open a fresh tab/window for the current session's `windowId`.
 3. Keep the preview hub running across turns so the stream stays live; only call `mobile_stop_preview` when the user asks to shut it down or clean up background processes.
+
+## 2.5 Multi-Step Execution Routing (SkyDive vs. Traditional MCP)
+
+Choose the right execution mode based on step count and determinism needs:
+
+- **Traditional single-step MCP (`<= 2` steps or deterministic checks)**: Use `mobile_ui_tree`, `mobile_tap`, `mobile_swipe`, `mobile_assert`, `mobile_logs`, `mobile_perf_scroll`, and `mobile_fault_inject` directly. Zero external API key required.
+- **Full-duplex SkyDive (`>= 3` consecutive UI steps)**: For multi-screen navigation, onboarding, forms, or visual-heavy flows, delegate the sequence to `mobile_skydive_run` (or dispatch the `mobile-verifier` subagent).
+  1. Always specify explicit `goal`, ordered `steps`, exact `stopCondition`, and safety `guardrails` (plus `maxActions` / `timeoutSec`) before calling `mobile_skydive_run`.
+  2. Use `mobile_skydive_steer` to redirect mid-flight or `mobile_skydive_stop` to abort immediately.
+  3. **Automatic fallback**: If `mobile_skydive_run` returns `fallbackToTraditionalMcp: true` (e.g. no SkyDive API key configured), immediately fall back to traditional single-step MCP tools without blocking the task.
+  4. Once SkyDive completes, follow up with deterministic `mobile_assert` / `mobile_logs` checks on the final screen.
 
 ## 3. Functional Testing Loop
 

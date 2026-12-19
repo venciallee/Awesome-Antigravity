@@ -824,6 +824,272 @@
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     .muted { color: var(--muted); }
 
+    /* Two-Tab Mode Switcher & SkyDive Full-Duplex Workspace */
+    .mode-seg .seg-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-weight: 600;
+    }
+    .sd-live-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: none;
+    }
+    .sd-live-dot.running {
+      display: inline-block;
+      background: var(--ok);
+      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.22);
+      animation: pulse 1.1s ease-in-out infinite;
+    }
+    .sd-live-dot.paused {
+      display: inline-block;
+      background: #f59e0b;
+    }
+
+    .stage-row {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 16px;
+    }
+    .stage-left {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+    }
+    .skydive-panel {
+      display: none;
+      width: 396px;
+      max-width: 44vw;
+      min-width: 320px;
+      min-height: 0;
+      flex-direction: column;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.22);
+    }
+    body[data-mode="skydive"] .skydive-panel { display: flex; }
+    body[data-mode="skydive"] main { padding: 12px 14px; }
+
+    @media (max-width: 860px) {
+      body[data-mode="skydive"] { overflow-y: auto; }
+      body[data-mode="skydive"] .stage-row { flex-direction: column; align-items: center; }
+      body[data-mode="skydive"] .skydive-panel { width: 100%; max-width: 520px; min-width: 0; max-height: 520px; }
+    }
+
+    .sd-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 11px 13px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .sd-head-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .sd-title { font-size: 13px; font-weight: 600; letter-spacing: -0.01em; }
+    .sd-status-pill {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--code-bg);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .sd-status-pill.running { color: var(--ok); border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.10); }
+    .sd-status-pill.connecting { color: var(--accent); border-color: rgba(94, 106, 210, 0.35); background: var(--accent-soft); }
+    .sd-status-pill.paused { color: #f59e0b; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.10); }
+    .sd-status-pill.error { color: var(--fail); border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.10); }
+    .sd-status-pill.completed { color: var(--ok); border-color: rgba(34, 197, 94, 0.35); }
+
+    .sd-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 11px 13px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .sd-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .sd-presets { display: flex; flex-wrap: wrap; gap: 5px; }
+    .sd-preset-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 120ms ease;
+    }
+    .sd-preset-btn:hover, .sd-preset-btn.active {
+      color: var(--text);
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .sd-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .sd-textarea {
+      width: 100%;
+      min-height: 62px;
+      max-height: 120px;
+      resize: vertical;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 10px;
+      font-size: 12.5px;
+      line-height: 1.45;
+      font-family: inherit;
+    }
+    .sd-textarea:focus { outline: none; border-color: var(--accent); }
+    .sd-btn-row { display: flex; gap: 7px; }
+    .sd-btn-row .btn-primary, .sd-btn-row .btn-secondary { padding: 8px 10px; font-size: 12px; }
+    .sd-steer-row { display: flex; gap: 6px; }
+    .sd-steer-row input {
+      flex: 1;
+      min-width: 0;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      padding: 6px 9px;
+      font-size: 12px;
+    }
+    .sd-steer-row input:focus { outline: none; border-color: var(--accent); }
+    .sd-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .sd-kpi {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 6px 7px;
+      text-align: center;
+    }
+    .sd-kpi-label { font-size: 10px; color: var(--muted); }
+    .sd-kpi-val { font-size: 12.5px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .sd-thought {
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--text);
+      background: var(--accent-soft);
+      border: 1px solid rgba(94, 106, 210, 0.28);
+      border-radius: 10px;
+      padding: 8px 10px;
+      display: none;
+    }
+    .sd-thought.visible { display: block; }
+    .sd-timeline {
+      flex: 1;
+      min-height: 140px;
+      max-height: 300px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 11.5px;
+    }
+    .sd-ev {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      border-radius: 9px;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .sd-ev-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10.5px; }
+    .sd-tag {
+      font-weight: 700;
+      font-size: 9.5px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .sd-tag.model { background: var(--accent-soft); color: var(--accent); }
+    .sd-tag.exec { background: rgba(34, 197, 94, 0.14); color: var(--ok); }
+    .sd-tag.steer { background: rgba(245, 158, 11, 0.16); color: #f59e0b; }
+    .sd-tag.session { background: var(--code-bg); color: var(--text); }
+    .sd-tag.log { background: rgba(239, 68, 68, 0.14); color: var(--fail); }
+
+    /* Live SkyDive HUD & Action Overlay inside Phone Screen */
+    .skydive-hud {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 12;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(12, 13, 16, 0.82);
+      border: 1px solid rgba(94, 106, 210, 0.55);
+      color: #fff;
+      font-size: 10.5px;
+      font-weight: 600;
+      backdrop-filter: blur(8px);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    .skydive-hud.visible { display: inline-flex; }
+    .skydive-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 11;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .sd-reticle {
+      position: absolute;
+      width: 34px;
+      height: 34px;
+      margin-left: -17px;
+      margin-top: -17px;
+      border-radius: 50%;
+      border: 2px solid #22c55e;
+      background: rgba(34, 197, 94, 0.22);
+      box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.15);
+      animation: ripple 650ms ease-out forwards;
+    }
+    .sd-reticle-label {
+      position: absolute;
+      transform: translate(-50%, -140%);
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(12, 13, 16, 0.86);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
     @keyframes spin { to { transform: rotate(360deg); } }
     @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
     @keyframes fadeUp { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
@@ -831,9 +1097,16 @@
     @keyframes indeterminate { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
   </style>
 </head>
-<body>
+<body data-mode="mobile">
   <header>
     <div class="top-left">
+      <div class="seg mode-seg" role="tablist" aria-label="Mode">
+        <button id="mode-mobile" class="seg-btn active" role="tab" aria-selected="true" type="button">Mobile Use</button>
+        <button id="mode-skydive" class="seg-btn" role="tab" aria-selected="false" type="button">
+          <span>SkyDive</span>
+          <span id="sd-tab-dot" class="sd-live-dot"></span>
+        </button>
+      </div>
       <div class="seg" role="group" aria-label="Platform">
         <button id="plat-ios" class="seg-btn" type="button">iOS</button>
         <button id="plat-android" class="seg-btn" type="button">Android</button>
@@ -860,38 +1133,128 @@
   </header>
 
   <main>
-    <div class="bezel-wrap">
-      <div id="phone-frame" class="phone-frame" data-platform="ios">
-        <div class="bezel-notch" aria-hidden="true"></div>
-        <div id="phone-screen" class="phone-screen"></div>
+    <div class="stage-row">
+      <div class="stage-left">
+        <div class="bezel-wrap">
+          <div id="phone-frame" class="phone-frame" data-platform="ios">
+            <div class="bezel-notch" aria-hidden="true"></div>
+            <div id="phone-screen" class="phone-screen"></div>
+            <div id="skydive-hud" class="skydive-hud"></div>
+            <div id="skydive-overlay" class="skydive-overlay"></div>
+          </div>
+        </div>
+
+        <div id="setup-banner" class="setup-banner" aria-live="polite"></div>
+
+        <div class="dock" role="toolbar" aria-label="Device controls">
+          <button id="btn-home" class="icon-btn" type="button" title="Home">
+            <svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          </button>
+          <button id="btn-back" class="icon-btn" type="button" title="Back / Escape">
+            <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <button id="btn-shot" class="icon-btn" type="button" title="保存截图">
+            <svg viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+          </button>
+          <button id="btn-appearance" class="icon-btn" type="button" title="切换设备深浅色">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </button>
+          <div class="dock-sep"></div>
+          <button id="btn-refresh" class="icon-btn" type="button" title="刷新设备与画面">
+            <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          </button>
+          <button id="btn-restart" class="icon-btn" type="button" title="重启 Mobile Use（全量 kill 并重新初始化）">
+            <svg viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+          </button>
+          <button id="btn-drawer" class="icon-btn" type="button" title="环境与路径配置">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 15h18"/></svg>
+          </button>
+        </div>
       </div>
-    </div>
 
-    <div id="setup-banner" class="setup-banner" aria-live="polite"></div>
+      <aside id="skydive-panel" class="skydive-panel" aria-label="SkyDive Full-Duplex">
+        <div class="sd-head">
+          <div class="sd-head-left">
+            <span class="sd-title">SkyDive Full-Duplex</span>
+            <span id="sd-status-pill" class="sd-status-pill">Idle</span>
+          </div>
+          <button id="sd-cfg-toggle" class="copy-pill" type="button">模型配置</button>
+        </div>
+        <div class="sd-body">
+          <div id="sd-cfg-card" class="sd-card">
+            <div class="sd-presets">
+              <button class="sd-preset-btn" data-preset="gemini-live" type="button">Gemini Live (WS)</button>
+              <button class="sd-preset-btn" data-preset="deepseek" type="button">DeepSeek V4.1 Flash</button>
+              <button class="sd-preset-btn" data-preset="gemini-http" type="button">Gemini HTTP</button>
+              <button class="sd-preset-btn" data-preset="custom" type="button">Custom OpenAI</button>
+            </div>
+            <div class="sd-row-2">
+              <div class="field">
+                <label for="sd-provider" id="sd-lbl-provider">协议 / Provider</label>
+                <select id="sd-provider">
+                  <option value="gemini-live">Gemini Live (WebSocket)</option>
+                  <option value="openai-compatible">OpenAI-Compatible (HTTP)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="sd-model" id="sd-lbl-model">模型名称</label>
+                <input id="sd-model" type="text" placeholder="gemini-live-1">
+              </div>
+            </div>
+            <div class="field" id="sd-baseurl-wrap">
+              <label for="sd-baseurl" id="sd-lbl-baseurl">Base URL</label>
+              <input id="sd-baseurl" type="text" placeholder="api.deepseek.com/v1">
+            </div>
+            <div class="field">
+              <label for="sd-apikey" id="sd-lbl-apikey">API Key <span id="sd-key-badge" class="muted"></span></label>
+              <input id="sd-apikey" type="password" placeholder="粘贴 API Key（仅存本机 config.json）" autocomplete="off">
+            </div>
+            <div class="sd-row-2">
+              <div class="field">
+                <label for="sd-fps" id="sd-lbl-fps">观察帧率 (FPS)</label>
+                <select id="sd-fps">
+                  <option value="1">1 FPS</option>
+                  <option value="2" selected>2 FPS</option>
+                  <option value="3">3 FPS</option>
+                  <option value="4">4 FPS</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="sd-batch" id="sd-lbl-batch">单轮批量动作</label>
+                <select id="sd-batch">
+                  <option value="1">1 action</option>
+                  <option value="2" selected>2 actions</option>
+                  <option value="3">3 actions</option>
+                </select>
+              </div>
+            </div>
+            <button id="sd-save-cfg" class="btn-secondary" type="button">保存模型配置</button>
+          </div>
 
-    <div class="dock" role="toolbar" aria-label="Device controls">
-      <button id="btn-home" class="icon-btn" type="button" title="Home">
-        <svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-      </button>
-      <button id="btn-back" class="icon-btn" type="button" title="Back / Escape">
-        <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
-      </button>
-      <button id="btn-shot" class="icon-btn" type="button" title="保存截图">
-        <svg viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
-      </button>
-      <button id="btn-appearance" class="icon-btn" type="button" title="切换设备深浅色">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-      </button>
-      <div class="dock-sep"></div>
-      <button id="btn-refresh" class="icon-btn" type="button" title="刷新设备与画面">
-        <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-      </button>
-      <button id="btn-restart" class="icon-btn" type="button" title="重启 Mobile Use（全量 kill 并重新初始化）">
-        <svg viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
-      </button>
-      <button id="btn-drawer" class="icon-btn" type="button" title="环境与路径配置">
-        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 15h18"/></svg>
-      </button>
+          <div class="sd-card">
+            <textarea id="sd-goal" class="sd-textarea" placeholder="输入移动端任务目标，例如：打开设置并开启深色模式，或搜索某个商品..."></textarea>
+            <div class="sd-btn-row">
+              <button id="sd-start" class="btn-primary" type="button">启动 SkyDive</button>
+              <button id="sd-pause" class="btn-secondary" type="button" style="display:none;width:auto;">暂停</button>
+              <button id="sd-stop" class="btn-secondary" type="button" style="display:none;width:auto;">停止</button>
+            </div>
+            <div class="sd-steer-row">
+              <input id="sd-steer-input" type="text" placeholder="运行中实时插话（例如：先点右上角跳过）" disabled>
+              <button id="sd-steer-send" class="copy-pill" type="button" disabled>插话</button>
+            </div>
+          </div>
+
+          <div class="sd-kpi-grid">
+            <div class="sd-kpi"><div class="sd-kpi-label">FPS</div><div id="sd-kpi-fps" class="sd-kpi-val">0</div></div>
+            <div class="sd-kpi"><div class="sd-kpi-label">RTT</div><div id="sd-kpi-rtt" class="sd-kpi-val">—</div></div>
+            <div class="sd-kpi"><div class="sd-kpi-label">Exec</div><div id="sd-kpi-exec" class="sd-kpi-val">—</div></div>
+            <div class="sd-kpi"><div class="sd-kpi-label">Actions</div><div id="sd-kpi-actions" class="sd-kpi-val">0</div></div>
+          </div>
+
+          <div id="sd-thought" class="sd-thought"></div>
+          <div id="sd-timeline" class="sd-timeline"></div>
+        </div>
+      </aside>
     </div>
   </main>
 
@@ -1828,6 +2191,7 @@
       img.addEventListener('pointerdown', (ev) => {
         if (ev.button !== 0) return;
         ev.preventDefault();
+        if (typeof pauseSkyDiveOnTakeover === 'function') pauseSkyDiveOnTakeover();
         const rect = img.getBoundingClientRect();
         const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
         const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
@@ -2453,6 +2817,477 @@
       showToast(t().refreshingToast);
     });
     document.getElementById('btn-restart').addEventListener('click', () => restartMobileUse());
+
+    // ================= SkyDive Full-Duplex Mode =================
+    const modeMobileBtn = document.getElementById('mode-mobile');
+    const modeSkyDiveBtn = document.getElementById('mode-skydive');
+    const sdTabDot = document.getElementById('sd-tab-dot');
+    const sdStatusPill = document.getElementById('sd-status-pill');
+    const sdCfgToggle = document.getElementById('sd-cfg-toggle');
+    const sdCfgCard = document.getElementById('sd-cfg-card');
+    const sdProviderEl = document.getElementById('sd-provider');
+    const sdModelEl = document.getElementById('sd-model');
+    const sdBaseUrlWrap = document.getElementById('sd-baseurl-wrap');
+    const sdBaseUrlEl = document.getElementById('sd-baseurl');
+    const sdApiKeyEl = document.getElementById('sd-apikey');
+    const sdKeyBadgeEl = document.getElementById('sd-key-badge');
+    const sdFpsEl = document.getElementById('sd-fps');
+    const sdBatchEl = document.getElementById('sd-batch');
+    const sdSaveCfgBtn = document.getElementById('sd-save-cfg');
+    const sdGoalEl = document.getElementById('sd-goal');
+    const sdStartBtn = document.getElementById('sd-start');
+    const sdPauseBtn = document.getElementById('sd-pause');
+    const sdStopBtn = document.getElementById('sd-stop');
+    const sdSteerInput = document.getElementById('sd-steer-input');
+    const sdSteerSend = document.getElementById('sd-steer-send');
+    const sdKpiFps = document.getElementById('sd-kpi-fps');
+    const sdKpiRtt = document.getElementById('sd-kpi-rtt');
+    const sdKpiExec = document.getElementById('sd-kpi-exec');
+    const sdKpiActions = document.getElementById('sd-kpi-actions');
+    const sdThoughtEl = document.getElementById('sd-thought');
+    const sdTimelineEl = document.getElementById('sd-timeline');
+    const sdHudEl = document.getElementById('skydive-hud');
+    const sdOverlayEl = document.getElementById('skydive-overlay');
+
+    const SD_PRESETS = {
+      'gemini-live': {
+        provider: 'gemini-live',
+        model: 'gemini-live-1',
+        baseUrl: '',
+      },
+      deepseek: {
+        provider: 'openai-compatible',
+        model: 'deepseek-flash',
+        baseUrl: ['https:', '', 'api.deepseek.com', 'v1'].join('/'),
+      },
+      'gemini-http': {
+        provider: 'openai-compatible',
+        model: 'gemini-2.5-flash',
+        baseUrl: ['https:', '', 'generativelanguage.googleapis.com', 'v1beta', 'openai'].join('/'),
+      },
+      custom: {
+        provider: 'openai-compatible',
+        model: 'gpt-4o-mini',
+        baseUrl: '',
+      },
+    };
+
+    const explicitUrlMode = params.get('mode');
+    const savedMode = (() => { try { return localStorage.getItem('mobile-use-mode'); } catch { return null; } })();
+    let activeMode = explicitUrlMode === 'skydive' || (!explicitUrlMode && savedMode === 'skydive') ? 'skydive' : 'mobile';
+    let sdEventSource = null;
+    let sdConfigLoaded = false;
+    let sdState = {
+      status: 'idle',
+      lastThought: null,
+      lastError: null,
+      stats: { effectiveFps: 0, lastRttMs: null, lastExecMs: null, actionsExecuted: 0 },
+      recentEvents: [],
+    };
+
+    function sdText(zh, en) {
+      return activeLang === 'en' ? en : zh;
+    }
+
+    function applySkyDiveI18n() {
+      sdCfgToggle.textContent = sdText('模型配置', 'Model Config');
+      document.getElementById('sd-lbl-provider').textContent = sdText('协议 / Provider', 'Provider');
+      document.getElementById('sd-lbl-model').textContent = sdText('模型名称', 'Model');
+      document.getElementById('sd-lbl-fps').textContent = sdText('观察帧率 (FPS)', 'Observe FPS');
+      document.getElementById('sd-lbl-batch').textContent = sdText('单轮批量动作', 'Batch Size');
+      sdSaveCfgBtn.textContent = sdText('保存模型配置', 'Save Model Config');
+      sdGoalEl.placeholder = sdText(
+        '输入移动端任务目标，例如：打开设置并开启深色模式，或搜索某个商品...',
+        'Describe your mobile task, e.g. Open Settings and enable Dark Mode...',
+      );
+      sdSteerInput.placeholder = sdText(
+        '运行中实时插话（例如：先点右上角跳过）',
+        'Live steer while running (e.g. Tap Skip at top-right first)',
+      );
+      sdSteerSend.textContent = sdText('插话', 'Steer');
+      sdApiKeyEl.placeholder = sdText(
+        '粘贴 API Key（仅存本机 config.json）',
+        'Paste API Key (stored locally in config.json)',
+      );
+      renderSkyDiveUi();
+    }
+
+    function setActiveMode(mode, persist = true) {
+      activeMode = mode === 'skydive' ? 'skydive' : 'mobile';
+      document.body.dataset.mode = activeMode;
+      modeMobileBtn.classList.toggle('active', activeMode === 'mobile');
+      modeMobileBtn.setAttribute('aria-selected', String(activeMode === 'mobile'));
+      modeSkyDiveBtn.classList.toggle('active', activeMode === 'skydive');
+      modeSkyDiveBtn.setAttribute('aria-selected', String(activeMode === 'skydive'));
+      if (persist) {
+        try { localStorage.setItem('mobile-use-mode', activeMode); } catch {}
+        const next = new URL(window.location.href);
+        if (activeMode === 'skydive') next.searchParams.set('mode', 'skydive');
+        else next.searchParams.delete('mode');
+        window.history.replaceState({}, '', next.toString());
+      }
+      if (activeMode === 'skydive') {
+        loadSkyDiveStatus();
+        connectSkyDiveEvents();
+      }
+    }
+
+    function syncSkyDiveProviderVisibility() {
+      const isLive = sdProviderEl.value === 'gemini-live';
+      sdBaseUrlWrap.style.display = isLive ? 'none' : '';
+      sdModelEl.placeholder = isLive ? 'gemini-live-1' : 'deepseek-flash';
+    }
+
+    function hydrateSkyDiveConfig(cfg) {
+      if (!cfg) return;
+      sdProviderEl.value = cfg.provider === 'openai-compatible' ? 'openai-compatible' : 'gemini-live';
+      sdModelEl.value = cfg.model || (sdProviderEl.value === 'gemini-live' ? 'gemini-live-1' : 'deepseek-flash');
+      sdBaseUrlEl.value = cfg.baseUrl || '';
+      sdFpsEl.value = String(cfg.fps || 2);
+      sdBatchEl.value = String(cfg.maxActionsPerBatch || 2);
+      sdKeyBadgeEl.textContent = cfg.hasApiKey
+        ? sdText(`（已保存 ${cfg.apiKeyMasked}）`, `(saved ${cfg.apiKeyMasked})`)
+        : sdText('（未配置）', '(not set)');
+      syncSkyDiveProviderVisibility();
+      if (!sdConfigLoaded) {
+        sdConfigLoaded = true;
+        sdCfgCard.style.display = cfg.hasApiKey ? 'none' : '';
+      }
+    }
+
+    function renderSkyDiveActionOverlay(cmd) {
+      if (!sdOverlayEl || !cmd) return;
+      if (cmd.type === 'tap') {
+        const dot = document.createElement('div');
+        dot.className = 'sd-reticle';
+        dot.style.left = `${cmd.x * 100}%`;
+        dot.style.top = `${cmd.y * 100}%`;
+        if (cmd.label) {
+          const lbl = document.createElement('span');
+          lbl.className = 'sd-reticle-label';
+          lbl.textContent = cmd.label;
+          dot.appendChild(lbl);
+        }
+        sdOverlayEl.appendChild(dot);
+        setTimeout(() => dot.remove(), 750);
+      } else if (cmd.type === 'swipe' && cmd.from && cmd.to) {
+        for (const [pt, text] of [[cmd.from, 'Swipe'], [cmd.to, '']]) {
+          const dot = document.createElement('div');
+          dot.className = 'sd-reticle';
+          dot.style.left = `${pt.x * 100}%`;
+          dot.style.top = `${pt.y * 100}%`;
+          if (text) {
+            const lbl = document.createElement('span');
+            lbl.className = 'sd-reticle-label';
+            lbl.textContent = text;
+            dot.appendChild(lbl);
+          }
+          sdOverlayEl.appendChild(dot);
+          setTimeout(() => dot.remove(), 750);
+        }
+      }
+    }
+
+    function formatSkyDiveCmd(cmd) {
+      if (!cmd) return '';
+      if (cmd.type === 'tap') return `tap(${cmd.x.toFixed(2)}, ${cmd.y.toFixed(2)})${cmd.label ? ` · ${cmd.label}` : ''}`;
+      if (cmd.type === 'swipe') return `swipe(${cmd.from.x.toFixed(2)},${cmd.from.y.toFixed(2)} -> ${cmd.to.x.toFixed(2)},${cmd.to.y.toFixed(2)})`;
+      if (cmd.type === 'type') return `type("${cmd.text}")`;
+      if (cmd.type === 'key') return `key(${cmd.key})`;
+      if (cmd.type === 'wait') return `wait(${cmd.ms || 250}ms)`;
+      if (cmd.type === 'done') return `done${cmd.reason ? `: ${cmd.reason}` : ''}`;
+      return cmd.type || '';
+    }
+
+    function renderSkyDiveTimeline() {
+      const visible = (sdState.recentEvents || []).filter((ev) => ev.kind !== 'frame').slice(-30).reverse();
+      if (!visible.length) {
+        sdTimelineEl.innerHTML = `<div class="muted" style="text-align:center;padding:18px 8px;">${sdText('启动后将实时展示边看边做的模型推理、批量动作与耗时。', 'Live full-duplex model thoughts, batched actions, and latencies will stream here.')}</div>`;
+        return;
+      }
+      sdTimelineEl.innerHTML = '';
+      for (const ev of visible) {
+        const el = document.createElement('div');
+        el.className = 'sd-ev';
+        const time = ev.at ? ev.at.slice(11, 19) : '';
+        let detail = '';
+        let right = time;
+        if (ev.kind === 'model') {
+          right = `${ev.rttMs}ms · ${time}`;
+          const cmds = (ev.commands || []).map(formatSkyDiveCmd).join(' -> ');
+          detail = `${ev.thought ? ev.thought + (cmds ? '\n' : '') : ''}${cmds}`;
+        } else if (ev.kind === 'exec') {
+          right = `${ev.latencyMs}ms · ${ev.ok ? 'OK' : 'ERR'}`;
+          detail = formatSkyDiveCmd(ev.command) + (ev.error ? ` (${ev.error})` : '');
+        } else if (ev.kind === 'steer') {
+          detail = ev.text || '';
+        } else if (ev.kind === 'session') {
+          detail = `${ev.status}${ev.error ? `: ${ev.error}` : ''}`;
+        } else if (ev.kind === 'log') {
+          detail = ev.message || '';
+        }
+        el.innerHTML = `
+          <div class="sd-ev-head">
+            <span class="sd-tag ${ev.kind}">${ev.kind}</span>
+            <span class="muted">${right}</span>
+          </div>
+          <div style="white-space:pre-wrap;word-break:break-word;"></div>
+        `;
+        el.lastElementChild.textContent = detail;
+        sdTimelineEl.appendChild(el);
+      }
+    }
+
+    function renderSkyDiveUi() {
+      const st = sdState.status || 'idle';
+      const isRunning = st === 'running' || st === 'connecting';
+      const isPaused = st === 'paused';
+      const isActive = isRunning || isPaused;
+
+      sdTabDot.className = `sd-live-dot${isRunning ? ' running' : isPaused ? ' paused' : ''}`;
+      sdStatusPill.className = `sd-status-pill ${st}`;
+      const statusLabels = {
+        idle: sdText('空闲', 'Idle'),
+        connecting: sdText('连接中', 'Connecting'),
+        running: sdText('全双工运行中', 'Live'),
+        paused: sdText('已暂停', 'Paused'),
+        completed: sdText('已完成', 'Completed'),
+        error: sdText('异常', 'Error'),
+      };
+      sdStatusPill.textContent = statusLabels[st] || st;
+
+      sdStartBtn.style.display = isActive ? 'none' : '';
+      sdStartBtn.textContent = sdText('启动 SkyDive', 'Start SkyDive');
+      sdPauseBtn.style.display = isActive ? '' : 'none';
+      sdPauseBtn.textContent = isPaused ? sdText('继续', 'Resume') : sdText('暂停', 'Pause');
+      sdStopBtn.style.display = isActive ? '' : 'none';
+      sdStopBtn.textContent = sdText('停止', 'Stop');
+      sdSteerInput.disabled = !isActive;
+      sdSteerSend.disabled = !isActive;
+
+      const stats = sdState.stats || {};
+      sdKpiFps.textContent = String(stats.effectiveFps ?? 0);
+      sdKpiRtt.textContent = stats.lastRttMs != null ? `${stats.lastRttMs}ms` : '—';
+      sdKpiExec.textContent = stats.lastExecMs != null ? `${stats.lastExecMs}ms` : '—';
+      sdKpiActions.textContent = String(stats.actionsExecuted ?? 0);
+
+      if (sdState.lastError && st === 'error') {
+        sdThoughtEl.className = 'sd-thought visible';
+        sdThoughtEl.style.borderColor = 'rgba(239, 68, 68, 0.45)';
+        sdThoughtEl.style.background = 'rgba(239, 68, 68, 0.10)';
+        sdThoughtEl.textContent = sdState.lastError;
+      } else if (sdState.lastThought) {
+        sdThoughtEl.className = 'sd-thought visible';
+        sdThoughtEl.style.borderColor = '';
+        sdThoughtEl.style.background = '';
+        sdThoughtEl.textContent = sdState.lastThought;
+      } else {
+        sdThoughtEl.className = 'sd-thought';
+      }
+
+      if (isActive) {
+        sdHudEl.className = 'skydive-hud visible';
+        sdHudEl.textContent = isPaused
+          ? sdText('SkyDive · 已暂停（可人工操作）', 'SkyDive · Paused (Manual Takeover)')
+          : `SkyDive · ${stats.lastRttMs != null ? `${stats.lastRttMs}ms RTT` : sdText('观察中', 'Observing')}`;
+      } else {
+        sdHudEl.className = 'skydive-hud';
+      }
+
+      renderSkyDiveTimeline();
+    }
+
+    function applySkyDiveEvent(kind, payload) {
+      if (kind === 'snapshot') {
+        sdState = payload;
+        renderSkyDiveUi();
+        return;
+      }
+      sdState.recentEvents = [...(sdState.recentEvents || []), payload].slice(-60);
+      if (kind === 'session') {
+        sdState.status = payload.status;
+        if (payload.error) sdState.lastError = payload.error;
+        if (payload.status === 'running') sdState.lastError = null;
+      } else if (kind === 'model') {
+        sdState.lastThought = payload.thought || sdState.lastThought;
+        sdState.stats = { ...(sdState.stats || {}), lastRttMs: payload.rttMs };
+      } else if (kind === 'exec') {
+        sdState.stats = {
+          ...(sdState.stats || {}),
+          lastExecMs: payload.latencyMs,
+          actionsExecuted: (sdState.stats?.actionsExecuted || 0) + (payload.command?.type === 'wait' ? 0 : 1),
+        };
+        renderSkyDiveActionOverlay(payload.command);
+        if (triggerScreenTick) setTimeout(() => triggerScreenTick(), 80);
+      } else if (kind === 'frame') {
+        sdState.stats = {
+          ...(sdState.stats || {}),
+          framesObserved: (sdState.stats?.framesObserved || 0) + 1,
+        };
+        if (sdState.stats.startedAt) {
+          const sec = Math.max(0.5, (Date.now() - Date.parse(sdState.stats.startedAt)) / 1000);
+          sdState.stats.effectiveFps = Math.round((sdState.stats.framesObserved / sec) * 10) / 10;
+        }
+        sdKpiFps.textContent = String(sdState.stats.effectiveFps ?? 0);
+        return;
+      }
+      renderSkyDiveUi();
+    }
+
+    function connectSkyDiveEvents() {
+      if (sdEventSource) return;
+      try {
+        sdEventSource = new EventSource('/api/skydive/events');
+        for (const kind of ['snapshot', 'session', 'frame', 'model', 'exec', 'steer', 'log']) {
+          sdEventSource.addEventListener(kind, (e) => {
+            try { applySkyDiveEvent(kind, JSON.parse(e.data)); } catch {}
+          });
+        }
+        sdEventSource.onerror = () => {
+          if (sdEventSource) { sdEventSource.close(); sdEventSource = null; }
+        };
+      } catch {}
+    }
+
+    async function loadSkyDiveStatus() {
+      try {
+        const res = await fetch('/api/skydive/status');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.session) sdState = data.session;
+        if (data.config) hydrateSkyDiveConfig(data.config);
+        renderSkyDiveUi();
+      } catch {}
+    }
+
+    function collectSkyDiveConfigPayload() {
+      const payload = {
+        provider: sdProviderEl.value,
+        model: sdModelEl.value.trim(),
+        baseUrl: sdBaseUrlEl.value.trim(),
+        fps: Number(sdFpsEl.value) || 2,
+        maxActionsPerBatch: Number(sdBatchEl.value) || 2,
+      };
+      const rawKey = sdApiKeyEl.value.trim();
+      if (rawKey) payload.apiKey = rawKey;
+      return payload;
+    }
+
+    async function pauseSkyDiveOnTakeover() {
+      if (sdState.status !== 'running') return;
+      try {
+        await fetch('/api/skydive/pause', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ reason: 'Human takeover on live screen' }),
+        });
+        showToast(sdText('已人工接管（SkyDive 已自动暂停）', 'Manual takeover (SkyDive paused)'));
+      } catch {}
+    }
+
+    modeMobileBtn.addEventListener('click', () => setActiveMode('mobile'));
+    modeSkyDiveBtn.addEventListener('click', () => setActiveMode('skydive'));
+    sdCfgToggle.addEventListener('click', () => {
+      sdCfgCard.style.display = sdCfgCard.style.display === 'none' ? '' : 'none';
+    });
+    sdProviderEl.addEventListener('change', syncSkyDiveProviderVisibility);
+    document.querySelectorAll('.sd-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const preset = SD_PRESETS[btn.dataset.preset];
+        if (!preset) return;
+        sdProviderEl.value = preset.provider;
+        sdModelEl.value = preset.model;
+        sdBaseUrlEl.value = preset.baseUrl;
+        syncSkyDiveProviderVisibility();
+        document.querySelectorAll('.sd-preset-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    sdSaveCfgBtn.addEventListener('click', async () => {
+      const res = await fetch('/api/skydive/config', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(collectSkyDiveConfigPayload()),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.config) {
+        sdApiKeyEl.value = '';
+        hydrateSkyDiveConfig(data.config);
+        sdCfgCard.style.display = 'none';
+        showToast(sdText('SkyDive 模型配置已保存', 'SkyDive model config saved'));
+      } else {
+        showToast(data.error || sdText('保存失败', 'Failed to save'));
+      }
+    });
+
+    sdStartBtn.addEventListener('click', async () => {
+      if (!activeDevice) return showToast(t().noDeviceToast);
+      const goal = sdGoalEl.value.trim();
+      if (!goal) return showToast(sdText('请先输入任务目标', 'Please enter a task goal'));
+      connectSkyDiveEvents();
+      const res = await fetch('/api/skydive/start', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          platform: activePlatform,
+          deviceId: activeDevice,
+          goal,
+          config: collectSkyDiveConfigPayload(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        sdApiKeyEl.value = '';
+        if (data.config) hydrateSkyDiveConfig(data.config);
+        if (data.session) sdState = data.session;
+        sdCfgCard.style.display = 'none';
+        renderSkyDiveUi();
+      } else {
+        showToast(data.error || sdText('启动 SkyDive 失败', 'Failed to start SkyDive'));
+      }
+    });
+
+    sdPauseBtn.addEventListener('click', async () => {
+      const endpoint = sdState.status === 'paused' ? '/api/skydive/resume' : '/api/skydive/pause';
+      const res = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.session) {
+        sdState = data.session;
+        renderSkyDiveUi();
+      }
+    });
+
+    sdStopBtn.addEventListener('click', async () => {
+      const res = await fetch('/api/skydive/stop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.session) {
+        sdState = data.session;
+        renderSkyDiveUi();
+      }
+    });
+
+    async function sendSkyDiveSteer() {
+      const text = sdSteerInput.value.trim();
+      if (!text) return;
+      const res = await fetch('/api/skydive/steer', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      if (res.ok) {
+        sdSteerInput.value = '';
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || sdText('插话发送失败', 'Failed to send steering'));
+      }
+    }
+    sdSteerSend.addEventListener('click', sendSkyDiveSteer);
+    sdSteerInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendSkyDiveSteer(); });
+    sdGoalEl.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') sdStartBtn.click(); });
+    langBtn.addEventListener('click', () => setTimeout(applySkyDiveI18n, 0));
+
+    applySkyDiveI18n();
+    setActiveMode(activeMode, false);
 
     bootstrapAll();
     setInterval(() => loadStatus(), 3000);

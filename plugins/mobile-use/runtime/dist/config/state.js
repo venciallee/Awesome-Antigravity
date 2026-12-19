@@ -23,11 +23,14 @@ import { dirname, join } from 'node:path';
      
  
 
+import { sanitizeSkyDiveConfig,                    } from '../skydive/types.js';
+
                                        
                                                  
                           
                           
                              
+                          
  
 
 export function getStateBaseDir()         {
@@ -70,6 +73,7 @@ export function readLocalConfig()                       {
       xcodeDeveloperDir: typeof parsed.xcodeDeveloperDir === 'string' && parsed.xcodeDeveloperDir.trim()
         ? parsed.xcodeDeveloperDir.trim()
         : undefined,
+      skydive: parsed.skydive ? sanitizeSkyDiveConfig(parsed.skydive) : undefined,
     };
   } catch {
     return { preferredPlatform: 'auto' };
@@ -77,14 +81,32 @@ export function readLocalConfig()                       {
 }
 
 export function writeLocalConfig(config                      )                       {
+  const existing = readLocalConfig();
+  const nextSkydive = config.skydive !== undefined
+    ? sanitizeSkyDiveConfig({
+        ...existing.skydive,
+        ...config.skydive,
+        apiKey: config.skydive.apiKey !== undefined ? config.skydive.apiKey : existing.skydive?.apiKey,
+      })
+    : existing.skydive;
   const sanitized                       = {
     preferredPlatform:
       config.preferredPlatform === 'ios' || config.preferredPlatform === 'android'
         ? config.preferredPlatform
-        : 'auto',
-    androidSdkRoot: config.androidSdkRoot?.trim() || undefined,
-    androidAvdHome: config.androidAvdHome?.trim() || undefined,
-    xcodeDeveloperDir: config.xcodeDeveloperDir?.trim() || undefined,
+        : (config.preferredPlatform === undefined ? existing.preferredPlatform ?? 'auto' : 'auto'),
+    androidSdkRoot:
+      config.androidSdkRoot !== undefined
+        ? (config.androidSdkRoot.trim() || undefined)
+        : existing.androidSdkRoot,
+    androidAvdHome:
+      config.androidAvdHome !== undefined
+        ? (config.androidAvdHome.trim() || undefined)
+        : existing.androidAvdHome,
+    xcodeDeveloperDir:
+      config.xcodeDeveloperDir !== undefined
+        ? (config.xcodeDeveloperDir.trim() || undefined)
+        : existing.xcodeDeveloperDir,
+    skydive: nextSkydive,
   };
   const filePath = getLocalConfigFilePath();
   mkdirSync(dirname(filePath), { recursive: true });

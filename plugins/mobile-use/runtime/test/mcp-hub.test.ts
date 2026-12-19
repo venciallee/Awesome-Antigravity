@@ -6,7 +6,7 @@ import type { MobileDriver } from '../src/drivers/types.ts';
 import { startPreviewHub } from '../src/hub/server.ts';
 import { createMobileUseServer } from '../src/mcp/tools.ts';
 
-test('MCP server advertises all 17 tools and handles initialize, mobile_setup, and STALE_REF errors', async () => {
+test('MCP server advertises all 20 tools and handles initialize, mobile_setup, and STALE_REF errors', async () => {
   const fakeDriver = {
     platform: 'ios' as const,
     async listDevices() {
@@ -52,7 +52,7 @@ test('MCP server advertises all 17 tools and handles initialize, mobile_setup, a
     params: {},
   });
   const tools = (listRes?.result as { tools: Array<{ name: string }> }).tools;
-  assert.equal(tools.length, 17);
+  assert.equal(tools.length, 20);
   const names = new Set(tools.map((t) => t.name));
   for (const expected of [
     'mobile_doctor',
@@ -62,6 +62,9 @@ test('MCP server advertises all 17 tools and handles initialize, mobile_setup, a
     'mobile_app_action',
     'mobile_ensure_preview',
     'mobile_stop_preview',
+    'mobile_skydive_run',
+    'mobile_skydive_steer',
+    'mobile_skydive_stop',
     'mobile_screenshot',
     'mobile_ui_tree',
     'mobile_tap',

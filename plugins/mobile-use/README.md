@@ -2,7 +2,7 @@
 
 Cross-platform **iOS Simulator** and **Android Emulator** automation plugin for Antigravity. It bundles:
 
-- **17-tool stdio MCP Server** covering environment diagnostics & one-click setup, lifecycle, live browser preview, functional UI testing & polling assertions, scroll smoothness & rendering benchmarks, and fault/exception injection.
+- **20-tool stdio MCP Server** covering environment diagnostics & one-click setup, lifecycle, live browser preview, functional UI testing & polling assertions, scroll smoothness & rendering benchmarks, and fault/exception injection.
 - **Local Preview Hub (`127.0.0.1:3847`)** with same-origin `/ios` and `/android` reverse proxying (HTTP + WebSocket), live snapshot fallback, project scenario quick-jump buttons, and a live performance badge.
 - **Zero-dependency TypeScript runtime** (Node 20+ built-ins only, pure-JS PNG decoder/downscaler/frame-diff).
 - **Project-decoupled configuration** via `.agents/mobile-use.json` in each target mobile repository.
@@ -85,6 +85,7 @@ All coordinates use normalized `[0.0, 1.0]` ratios. `mobile_ui_tree` prunes invi
 | --- | --- |
 | Environment & Lifecycle | `mobile_doctor`, `mobile_setup`, `mobile_list_devices`, `mobile_boot`, `mobile_app_action` |
 | Live Preview | `mobile_ensure_preview`, `mobile_stop_preview` |
+| Full-Duplex SkyDive | `mobile_skydive_run`, `mobile_skydive_steer`, `mobile_skydive_stop` |
 | Functional Testing | `mobile_screenshot`, `mobile_ui_tree`, `mobile_tap`, `mobile_swipe`, `mobile_type`, `mobile_press_key`, `mobile_assert` |
 | Performance & Rendering | `mobile_perf_scroll_bench` |
 | Faults & Logs | `mobile_get_logs`, `mobile_fault_inject` |
