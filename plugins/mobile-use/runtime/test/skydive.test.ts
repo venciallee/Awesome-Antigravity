@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import test from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readLocalConfig, writeLocalConfig } from '../src/config/state.ts';
 import { DriverRegistry } from '../src/drivers/registry.ts';
 import type { MobileDriver } from '../src/drivers/types.ts';
 import { SkyDiveEngine } from '../src/skydive/engine.ts';
@@ -229,4 +233,26 @@ test('SkyDiveEngine enforces maxActions guardrail and stops cleanly', async () =
   assert.equal(snap.stats.actionsExecuted, 2);
   assert.ok((snap.lastError ?? '').includes('maxActions limit (2)'));
   engine.stop();
+});
+
+test('executionMode persists auto / mobile-use / skydive without losing skydive API key', () => {
+  const prevDir = process.env.MOBILE_USE_STATE_DIR;
+  const dir = mkdtempSync(join(tmpdir(), 'mobile-use-mode-'));
+  process.env.MOBILE_USE_STATE_DIR = dir;
+  try {
+    assert.equal(readLocalConfig().executionMode, 'auto');
+    writeLocalConfig({ skydive: { provider: 'gemini-live', model: 'gemini-live-1', apiKey: 'sk-keep-me' } });
+    writeLocalConfig({ executionMode: 'skydive' });
+    const c1 = readLocalConfig();
+    assert.equal(c1.executionMode, 'skydive');
+    assert.equal(c1.skydive?.apiKey, 'sk-keep-me');
+    writeLocalConfig({ executionMode: 'mobile-use' });
+    assert.equal(readLocalConfig().executionMode, 'mobile-use');
+    writeLocalConfig({ executionMode: 'auto' });
+    assert.equal(readLocalConfig().executionMode, 'auto');
+  } finally {
+    if (prevDir === undefined) delete process.env.MOBILE_USE_STATE_DIR;
+    else process.env.MOBILE_USE_STATE_DIR = prevDir;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

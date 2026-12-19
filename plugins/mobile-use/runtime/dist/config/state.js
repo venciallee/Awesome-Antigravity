@@ -25,7 +25,10 @@ import { dirname, join } from 'node:path';
 
 import { sanitizeSkyDiveConfig,                    } from '../skydive/types.js';
 
+                                                              
+
                                        
+                                
                                                  
                           
                           
@@ -55,11 +58,15 @@ export function getArtifactsDir()         {
 export function readLocalConfig()                       {
   const filePath = getLocalConfigFilePath();
   if (!existsSync(filePath)) {
-    return { preferredPlatform: 'auto' };
+    return { executionMode: 'auto', preferredPlatform: 'auto' };
   }
   try {
     const parsed = JSON.parse(readFileSync(filePath, 'utf8'))                                 ;
     return {
+      executionMode:
+        parsed.executionMode === 'mobile-use' || parsed.executionMode === 'skydive'
+          ? parsed.executionMode
+          : 'auto',
       preferredPlatform:
         parsed.preferredPlatform === 'ios' || parsed.preferredPlatform === 'android'
           ? parsed.preferredPlatform
@@ -76,7 +83,7 @@ export function readLocalConfig()                       {
       skydive: parsed.skydive ? sanitizeSkyDiveConfig(parsed.skydive) : undefined,
     };
   } catch {
-    return { preferredPlatform: 'auto' };
+    return { executionMode: 'auto', preferredPlatform: 'auto' };
   }
 }
 
@@ -90,6 +97,10 @@ export function writeLocalConfig(config                      )                  
       })
     : existing.skydive;
   const sanitized                       = {
+    executionMode:
+      config.executionMode === 'auto' || config.executionMode === 'mobile-use' || config.executionMode === 'skydive'
+        ? config.executionMode
+        : (existing.executionMode ?? 'auto'),
     preferredPlatform:
       config.preferredPlatform === 'ios' || config.preferredPlatform === 'android'
         ? config.preferredPlatform

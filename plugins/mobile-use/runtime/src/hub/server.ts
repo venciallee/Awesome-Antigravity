@@ -40,10 +40,11 @@ import { buildRuntimeEnv } from '../utils/exec.ts';
 
 export const DEFAULT_HUB_HOST = '127.0.0.1';
 export const DEFAULT_HUB_PORT = 3847;
-export const HUB_API_VERSION = 14;
+export const HUB_API_VERSION = 15;
 
 function maskLocalConfigForClient(cfg: MobileUseLocalConfig) {
   return {
+    executionMode: cfg.executionMode ?? 'auto',
     preferredPlatform: cfg.preferredPlatform,
     androidSdkRoot: cfg.androidSdkRoot,
     androidAvdHome: cfg.androidAvdHome,

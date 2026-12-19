@@ -881,13 +881,15 @@
       overflow: hidden;
       box-shadow: 0 12px 36px rgba(0, 0, 0, 0.22);
     }
-    body[data-mode="skydive"] .skydive-panel { display: flex; }
-    body[data-mode="skydive"] main { padding: 12px 14px; }
+    body[data-mode="skydive"] .skydive-panel,
+    body[data-mode="auto"] .skydive-panel { display: flex; }
+    body[data-mode="skydive"] main,
+    body[data-mode="auto"] main { padding: 12px 14px; }
 
     @media (max-width: 860px) {
-      body[data-mode="skydive"] { overflow-y: auto; }
-      body[data-mode="skydive"] .stage-row { flex-direction: column; align-items: center; }
-      body[data-mode="skydive"] .skydive-panel { width: 100%; max-width: 520px; min-width: 0; max-height: 520px; }
+      body[data-mode="skydive"], body[data-mode="auto"] { overflow-y: auto; }
+      body[data-mode="skydive"] .stage-row, body[data-mode="auto"] .stage-row { flex-direction: column; align-items: center; }
+      body[data-mode="skydive"] .skydive-panel, body[data-mode="auto"] .skydive-panel { width: 100%; max-width: 520px; min-width: 0; max-height: 520px; }
     }
 
     .sd-head {
@@ -1097,13 +1099,14 @@
     @keyframes indeterminate { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
   </style>
 </head>
-<body data-mode="mobile">
+<body data-mode="auto">
   <header>
     <div class="top-left">
       <div class="seg mode-seg" role="tablist" aria-label="Mode">
-        <button id="mode-mobile" class="seg-btn active" role="tab" aria-selected="true" type="button">Mobile Use</button>
+        <button id="mode-auto" class="seg-btn active" role="tab" aria-selected="true" type="button">Auto</button>
+        <button id="mode-mobile" class="seg-btn" role="tab" aria-selected="false" type="button">Mobile Use</button>
         <button id="mode-skydive" class="seg-btn" role="tab" aria-selected="false" type="button">
-          <span>SkyDive</span>
+          <span>Mobile SkyDive</span>
           <span id="sd-tab-dot" class="sd-live-dot"></span>
         </button>
       </div>
@@ -1172,14 +1175,15 @@
         </div>
       </div>
 
-      <aside id="skydive-panel" class="skydive-panel" aria-label="SkyDive Full-Duplex">
+      <aside id="skydive-panel" class="skydive-panel" aria-label="Mobile SkyDive Full-Duplex">
         <div class="sd-head">
           <div class="sd-head-left">
-            <span class="sd-title">SkyDive Full-Duplex</span>
+            <span class="sd-title">Mobile SkyDive</span>
             <span id="sd-status-pill" class="sd-status-pill">Idle</span>
           </div>
           <button id="sd-cfg-toggle" class="copy-pill" type="button">模型配置</button>
         </div>
+        <div id="sd-mode-hint" style="padding:6px 13px;font-size:11px;color:var(--text-muted);border-bottom:1px solid var(--border);background:var(--surface-2);"></div>
         <div class="sd-body">
           <div id="sd-cfg-card" class="sd-card">
             <div class="sd-presets">
@@ -1234,7 +1238,7 @@
           <div class="sd-card">
             <textarea id="sd-goal" class="sd-textarea" placeholder="输入移动端任务目标，例如：打开设置并开启深色模式，或搜索某个商品..."></textarea>
             <div class="sd-btn-row">
-              <button id="sd-start" class="btn-primary" type="button">启动 SkyDive</button>
+              <button id="sd-start" class="btn-primary" type="button">启动 Mobile SkyDive</button>
               <button id="sd-pause" class="btn-secondary" type="button" style="display:none;width:auto;">暂停</button>
               <button id="sd-stop" class="btn-secondary" type="button" style="display:none;width:auto;">停止</button>
             </div>
@@ -2819,7 +2823,9 @@
     document.getElementById('btn-restart').addEventListener('click', () => restartMobileUse());
 
     // ================= SkyDive Full-Duplex Mode =================
+    const modeAutoBtn = document.getElementById('mode-auto');
     const modeMobileBtn = document.getElementById('mode-mobile');
+    const sdModeHintEl = document.getElementById('sd-mode-hint');
     const modeSkyDiveBtn = document.getElementById('mode-skydive');
     const sdTabDot = document.getElementById('sd-tab-dot');
     const sdStatusPill = document.getElementById('sd-status-pill');
@@ -2874,7 +2880,14 @@
 
     const explicitUrlMode = params.get('mode');
     const savedMode = (() => { try { return localStorage.getItem('mobile-use-mode'); } catch { return null; } })();
-    let activeMode = explicitUrlMode === 'skydive' || (!explicitUrlMode && savedMode === 'skydive') ? 'skydive' : 'mobile';
+    function normalizeHubMode(val) {
+      if (val === 'skydive') return 'skydive';
+      if (val === 'mobile-use' || val === 'mobile') return 'mobile-use';
+      return 'auto';
+    }
+    let activeMode = explicitUrlMode
+      ? normalizeHubMode(explicitUrlMode)
+      : (savedMode ? normalizeHubMode(savedMode) : 'auto');
     let sdEventSource = null;
     let sdConfigLoaded = false;
     let sdState = {
@@ -2909,24 +2922,51 @@
         '粘贴 API Key（仅存本机 config.json）',
         'Paste API Key (stored locally in config.json)',
       );
+      updateModeHint();
       renderSkyDiveUi();
     }
 
-    function setActiveMode(mode, persist = true) {
-      activeMode = mode === 'skydive' ? 'skydive' : 'mobile';
+    function updateModeHint() {
+      if (!sdModeHintEl) return;
+      if (activeMode === 'auto') {
+        sdModeHintEl.textContent = sdText(
+          'Auto 模式：Agent 自动决策（3 步及以上连续操作走 Mobile SkyDive，精确断言/日志走 Mobile Use）',
+          'Auto mode: Agent routes 3+ step UI flows to Mobile SkyDive and deterministic checks to Mobile Use',
+        );
+      } else if (activeMode === 'skydive') {
+        sdModeHintEl.textContent = sdText(
+          'Mobile SkyDive 模式：默认优先使用全双工 Mobile SkyDive 执行 UI 交互',
+          'Mobile SkyDive mode: Defaults to full-duplex Mobile SkyDive for UI interactions',
+        );
+      } else {
+        sdModeHintEl.textContent = '';
+      }
+    }
+
+    function setActiveMode(mode, persist = true, syncBackend = false) {
+      activeMode = normalizeHubMode(mode);
       document.body.dataset.mode = activeMode;
-      modeMobileBtn.classList.toggle('active', activeMode === 'mobile');
-      modeMobileBtn.setAttribute('aria-selected', String(activeMode === 'mobile'));
+      modeAutoBtn.classList.toggle('active', activeMode === 'auto');
+      modeAutoBtn.setAttribute('aria-selected', String(activeMode === 'auto'));
+      modeMobileBtn.classList.toggle('active', activeMode === 'mobile-use');
+      modeMobileBtn.setAttribute('aria-selected', String(activeMode === 'mobile-use'));
       modeSkyDiveBtn.classList.toggle('active', activeMode === 'skydive');
       modeSkyDiveBtn.setAttribute('aria-selected', String(activeMode === 'skydive'));
+      updateModeHint();
       if (persist) {
         try { localStorage.setItem('mobile-use-mode', activeMode); } catch {}
         const next = new URL(window.location.href);
-        if (activeMode === 'skydive') next.searchParams.set('mode', 'skydive');
-        else next.searchParams.delete('mode');
+        next.searchParams.set('mode', activeMode);
         window.history.replaceState({}, '', next.toString());
       }
-      if (activeMode === 'skydive') {
+      if (syncBackend) {
+        fetch('/api/config', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ executionMode: activeMode }),
+        }).catch(() => {});
+      }
+      if (activeMode === 'skydive' || activeMode === 'auto') {
         loadSkyDiveStatus();
         connectSkyDiveEvents();
       }
@@ -3057,7 +3097,7 @@
       sdStatusPill.textContent = statusLabels[st] || st;
 
       sdStartBtn.style.display = isActive ? 'none' : '';
-      sdStartBtn.textContent = sdText('启动 SkyDive', 'Start SkyDive');
+      sdStartBtn.textContent = sdText('启动 Mobile SkyDive', 'Start Mobile SkyDive');
       sdPauseBtn.style.display = isActive ? '' : 'none';
       sdPauseBtn.textContent = isPaused ? sdText('继续', 'Resume') : sdText('暂停', 'Pause');
       sdStopBtn.style.display = isActive ? '' : 'none';
@@ -3088,8 +3128,8 @@
       if (isActive) {
         sdHudEl.className = 'skydive-hud visible';
         sdHudEl.textContent = isPaused
-          ? sdText('SkyDive · 已暂停（可人工操作）', 'SkyDive · Paused (Manual Takeover)')
-          : `SkyDive · ${stats.lastRttMs != null ? `${stats.lastRttMs}ms RTT` : sdText('观察中', 'Observing')}`;
+          ? sdText('Mobile SkyDive · 已暂停（可人工操作）', 'Mobile SkyDive · Paused (Manual Takeover)')
+          : `Mobile SkyDive · ${stats.lastRttMs != null ? `${stats.lastRttMs}ms RTT` : sdText('观察中', 'Observing')}`;
       } else {
         sdHudEl.className = 'skydive-hud';
       }
@@ -3181,12 +3221,13 @@
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ reason: 'Human takeover on live screen' }),
         });
-        showToast(sdText('已人工接管（SkyDive 已自动暂停）', 'Manual takeover (SkyDive paused)'));
+        showToast(sdText('已人工接管（Mobile SkyDive 已自动暂停）', 'Manual takeover (Mobile SkyDive paused)'));
       } catch {}
     }
 
-    modeMobileBtn.addEventListener('click', () => setActiveMode('mobile'));
-    modeSkyDiveBtn.addEventListener('click', () => setActiveMode('skydive'));
+    modeAutoBtn.addEventListener('click', () => setActiveMode('auto', true, true));
+    modeMobileBtn.addEventListener('click', () => setActiveMode('mobile-use', true, true));
+    modeSkyDiveBtn.addEventListener('click', () => setActiveMode('skydive', true, true));
     sdCfgToggle.addEventListener('click', () => {
       sdCfgCard.style.display = sdCfgCard.style.display === 'none' ? '' : 'none';
     });
@@ -3214,7 +3255,7 @@
         sdApiKeyEl.value = '';
         hydrateSkyDiveConfig(data.config);
         sdCfgCard.style.display = 'none';
-        showToast(sdText('SkyDive 模型配置已保存', 'SkyDive model config saved'));
+        showToast(sdText('Mobile SkyDive 模型配置已保存', 'Mobile SkyDive model config saved'));
       } else {
         showToast(data.error || sdText('保存失败', 'Failed to save'));
       }
@@ -3243,7 +3284,7 @@
         sdCfgCard.style.display = 'none';
         renderSkyDiveUi();
       } else {
-        showToast(data.error || sdText('启动 SkyDive 失败', 'Failed to start SkyDive'));
+        showToast(data.error || sdText('启动 Mobile SkyDive 失败', 'Failed to start Mobile SkyDive'));
       }
     });
 
@@ -3287,7 +3328,14 @@
     langBtn.addEventListener('click', () => setTimeout(applySkyDiveI18n, 0));
 
     applySkyDiveI18n();
-    setActiveMode(activeMode, false);
+    setActiveMode(activeMode, false, false);
+    if (!explicitUrlMode) {
+      fetch('/api/config').then((r) => r.json()).then((d) => {
+        if (d && d.config && d.config.executionMode) {
+          setActiveMode(d.config.executionMode, false, false);
+        }
+      }).catch(() => {});
+    }
 
     bootstrapAll();
     setInterval(() => loadStatus(), 3000);

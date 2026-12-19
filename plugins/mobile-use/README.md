@@ -85,7 +85,7 @@ All coordinates use normalized `[0.0, 1.0]` ratios. `mobile_ui_tree` prunes invi
 | --- | --- |
 | Environment & Lifecycle | `mobile_doctor`, `mobile_setup`, `mobile_list_devices`, `mobile_boot`, `mobile_app_action` |
 | Live Preview | `mobile_ensure_preview`, `mobile_stop_preview` |
-| Full-Duplex SkyDive | `mobile_skydive_run`, `mobile_skydive_steer`, `mobile_skydive_stop` |
+| Full-Duplex Mobile SkyDive | `mobile_skydive_run`, `mobile_skydive_steer`, `mobile_skydive_stop` |
 | Functional Testing | `mobile_screenshot`, `mobile_ui_tree`, `mobile_tap`, `mobile_swipe`, `mobile_type`, `mobile_press_key`, `mobile_assert` |
 | Performance & Rendering | `mobile_perf_scroll_bench` |
 | Faults & Logs | `mobile_get_logs`, `mobile_fault_inject` |

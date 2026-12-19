@@ -47,16 +47,15 @@ Before performing UI interactions or benchmarks:
    - **Cross-window isolation**: NEVER reuse a preview tab belonging to another window/session (missing `window=` or a different `window=<otherId>`); always open a fresh tab/window for the current session's `windowId`.
 3. Keep the preview hub running across turns so the stream stays live; only call `mobile_stop_preview` when the user asks to shut it down or clean up background processes.
 
-## 2.5 Multi-Step Execution Routing (SkyDive vs. Traditional MCP)
+## 2.5 Execution Mode Routing (`Auto` | `Mobile Use` | `Mobile SkyDive`)
 
-Choose the right execution mode based on step count and determinism needs:
+Always respect the `executionMode` returned by `mobile_ensure_preview` or `mobile_doctor` (synced directly from the Preview Hub top-bar tab):
 
-- **Traditional single-step MCP (`<= 2` steps or deterministic checks)**: Use `mobile_ui_tree`, `mobile_tap`, `mobile_swipe`, `mobile_assert`, `mobile_logs`, `mobile_perf_scroll`, and `mobile_fault_inject` directly. Zero external API key required.
-- **Full-duplex SkyDive (`>= 3` consecutive UI steps)**: For multi-screen navigation, onboarding, forms, or visual-heavy flows, delegate the sequence to `mobile_skydive_run` (or dispatch the `mobile-verifier` subagent).
-  1. Always specify explicit `goal`, ordered `steps`, exact `stopCondition`, and safety `guardrails` (plus `maxActions` / `timeoutSec`) before calling `mobile_skydive_run`.
-  2. Use `mobile_skydive_steer` to redirect mid-flight or `mobile_skydive_stop` to abort immediately.
-  3. **Automatic fallback**: If `mobile_skydive_run` returns `fallbackToTraditionalMcp: true` (e.g. no SkyDive API key configured), immediately fall back to traditional single-step MCP tools without blocking the task.
-  4. Once SkyDive completes, follow up with deterministic `mobile_assert` / `mobile_logs` checks on the final screen.
+- **`executionMode: "skydive"` (Mobile SkyDive Tab selected)**: Default to `mobile_skydive_run` for UI interaction flows (always specifying `goal`, ordered `steps`, `stopCondition`, and `guardrails`). Still use `mobile_assert`, `mobile_logs`, `mobile_perf_scroll`, and `mobile_fault_inject` for deterministic checks. Fall back to traditional single-step MCP only if `mobile_skydive_run` returns `fallbackToTraditionalMcp: true`.
+- **`executionMode: "mobile-use"` (Mobile Use Tab selected)**: Strictly use traditional single-step MCP tools (`mobile_ui_tree`, `mobile_tap`, `mobile_swipe`, `mobile_type`, `mobile_screenshot`). Do NOT call `mobile_skydive_run` unless the user explicitly asks for Mobile SkyDive in their prompt.
+- **`executionMode: "auto"` (Auto Tab selected, default)**: Decide automatically based on step count and determinism needs:
+  - `<= 2` steps or deterministic checks → traditional single-step MCP.
+  - `>= 3` consecutive UI steps (navigation, onboarding, forms, visual flows) → call `mobile_skydive_run` (or dispatch `mobile-verifier`) with explicit `goal`, `steps`, `stopCondition`, and `guardrails`, falling back smoothly to traditional MCP if `fallbackToTraditionalMcp: true`.
 
 ## 3. Functional Testing Loop
 

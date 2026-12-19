@@ -41,6 +41,20 @@ import { classifyLogs } from '../testing/logs.ts';
 import { decodePng, downscaleRgba, encodePng } from '../utils/png.ts';
 import { jsonToolResult, McpStdioServer } from './protocol.ts';
 
+
+function getExecutionModeRouting() {
+  const cfg = readLocalConfig();
+  const executionMode = cfg.executionMode ?? 'auto';
+  const skydiveConfigured = Boolean(sanitizeSkyDiveConfig(cfg.skydive).apiKey);
+  const recommendedExecutionPolicy =
+    executionMode === 'skydive'
+      ? 'User selected SkyDive mode: default to mobile_skydive_run for UI interaction flows (still use mobile_assert/mobile_logs/mobile_perf_scroll for deterministic checks; fall back to traditional MCP only if fallbackToTraditionalMcp=true).'
+      : executionMode === 'mobile-use'
+        ? 'User selected traditional Mobile Use mode: use single-step MCP tools (mobile_ui_tree, mobile_tap, mobile_swipe, mobile_screenshot); do NOT call mobile_skydive_run unless the user explicitly asks for SkyDive.'
+        : 'User selected Auto mode: choose mobile_skydive_run for 3+ consecutive UI steps (with explicit steps and stopCondition) and traditional single-step MCP for 1-2 steps or deterministic assertions/logs/perf.';
+  return { executionMode, skydiveConfigured, recommendedExecutionPolicy };
+}
+
 export interface MobileUseContext {
   drivers: DriverRegistry;
   uiCache: UiTreeCache;
@@ -302,6 +316,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
       }
 
       const previewUrl = `${baseUrl}/?platform=${encodeURIComponent(platform)}&device=${encodeURIComponent(deviceId)}&window=${encodeURIComponent(context.windowId)}`;
+      const routing = getExecutionModeRouting();
       return jsonToolResult({
         ok: true,
         platform,
@@ -310,6 +325,7 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
         previewUrl,
         host: DEFAULT_HUB_HOST,
         port,
+        ...routing,
       });
     },
   );
