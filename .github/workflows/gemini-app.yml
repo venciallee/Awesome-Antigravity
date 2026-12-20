@@ -1,0 +1,29 @@
+name: Gemini App MCP
+on:
+  pull_request:
+    paths:
+      - 'plugins/gemini-app/**'
+      - '.github/workflows/gemini-app.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'plugins/gemini-app/**'
+      - '.github/workflows/gemini-app.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: plugins/gemini-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run build:helper
+      - run: sh scripts/test-approval.sh
+      - run: npm test

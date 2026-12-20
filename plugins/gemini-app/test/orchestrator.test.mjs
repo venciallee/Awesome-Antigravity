@@ -1,0 +1,492 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { loadConfig } from "../src/core/config.mjs";
+import { runGit } from "../src/core/git-sandbox.mjs";
+import { TaskOrchestrator } from "../src/core/orchestrator.mjs";
+import { canonicalizePath } from "../src/core/path-utils.mjs";
+import { TaskStore } from "../src/core/store.mjs";
+import { MockGeminiDriver } from "../src/driver/mock-driver.mjs";
+
+function setupEnv() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gemini-app-orch-test-"));
+  const repoDir = path.join(root, "repo");
+  const stateDir = path.join(root, "state");
+  fs.mkdirSync(repoDir, { recursive: true });
+
+  runGit(["init", "--quiet", "-b", "main"], repoDir);
+  runGit(["config", "user.name", "Author"], repoDir);
+  runGit(["config", "user.email", "agent@users.noreply.github.com"], repoDir);
+  runGit(["config", "commit.gpgsign", "false"], repoDir);
+  fs.writeFileSync(path.join(repoDir, "index.txt"), "hello\n");
+  runGit(["add", "index.txt"], repoDir);
+  runGit(["commit", "--quiet", "-m", "Init"], repoDir);
+  const baseSha = runGit(["rev-parse", "HEAD"], repoDir).trim();
+
+  const config = loadConfig({
+    GEMINI_APP_ALLOWED_REPOS: repoDir,
+    GEMINI_APP_STATE_DIR: stateDir,
+    GEMINI_APP_DEFAULT_WAIT_MS: "500",
+    GEMINI_APP_POLL_INTERVAL_MS: "25",
+  });
+  const store = new TaskStore(config.stateDir);
+  return { root, repoDir, stateDir, baseSha, config, store };
+}
+
+test("full lifecycle: dispatch, auto-allow exact folder dialog, complete, result, rework feedback, no raw transcript persisted", async () => {
+  const { root, repoDir, baseSha, config, store } = setupEnv();
+  try {
+    let dispatchedWorkspace = null;
+    let firstCommitSha = null;
+    let secondCommitSha = null;
+
+    const driver = new MockGeminiDriver({
+      onDispatch: (conv) => {
+        dispatchedWorkspace = conv.workspacePath;
+      },
+      pollSteps: [{ type: "running" }],
+    });
+
+    const orch = new TaskOrchestrator({ config, store, driver });
+    const dispatchRes = await orch.dispatch({
+      repo_path: repoDir,
+      prompt: "Update index.txt to hello world",
+    });
+
+    assert.equal(dispatchRes.status, "running");
+    assert.equal(dispatchRes.base_sha, baseSha);
+
+    // Duplicate dispatch while active MUST fail due to global single-task lock
+    await assert.rejects(
+      () => orch.dispatch({ repo_path: repoDir, prompt: "Second concurrent task" }),
+      { code: "TASK_LOCK_HELD" }
+    );
+
+    // Simulate persistence across process restart: new store & orchestrator see the lock
+    const restartedStore = new TaskStore(config.stateDir);
+    const restartedOrch = new TaskOrchestrator({ config, store: restartedStore, driver });
+    await assert.rejects(
+      () => restartedOrch.dispatch({ repo_path: repoDir, prompt: "After restart" }),
+      { code: "TASK_LOCK_HELD" }
+    );
+
+    // Simulate Gemini committing in the isolated workspace and emitting folder dialog + completion
+    fs.writeFileSync(path.join(dispatchedWorkspace, "index.txt"), "hello world\n");
+    runGit(["add", "index.txt"], dispatchedWorkspace);
+    runGit(["commit", "--quiet", "-m", "Update greeting"], dispatchedWorkspace);
+    firstCommitSha = runGit(["rev-parse", "HEAD"], dispatchedWorkspace).trim();
+
+    const displayTmpPath = canonicalizePath(dispatchedWorkspace);
+    const sensitiveBanner = "PRIVATE_WINDOW_TEXT_MUST_NOT_BE_SAVED_ON_DISK";
+    driver.pollSteps = [
+      {
+        type: "approval_dialog",
+        dialogText: `允许 Gemini 访问文件夹「\u2066${displayTmpPath}\u2069」吗？`,
+      },
+      {
+        type: "complete",
+        replyText: `${sensitiveBanner}\nUpdated index.txt.\nGEMINI_TASK_RECEIPT: {"task_id":"${dispatchRes.task_id}","base_sha":"${baseSha}","commit_sha":"${firstCommitSha}"}`,
+      },
+    ];
+
+    const waitRes = await restartedOrch.wait({
+      task_id: dispatchRes.task_id,
+      timeout_ms: 2000,
+      poll_interval_ms: 20,
+    });
+
+    assert.equal(waitRes.status, "completed");
+    assert.equal(waitRes.timed_out, false);
+    assert.equal(waitRes.auto_approved_folder_count, 1);
+    assert.equal(driver.autoApprovedDialogs.length, 1);
+
+    // Persisted task JSON MUST NOT contain full window conversation transcript
+    const rawSaved = fs.readFileSync(restartedStore.taskPath(dispatchRes.task_id), "utf8");
+    assert.equal(rawSaved.includes(sensitiveBanner), false);
+    assert.equal(rawSaved.includes("lastTranscriptText"), false);
+    assert.equal(rawSaved.includes(firstCommitSha), true);
+
+    // Verify round 1 result
+    const res1 = await restartedOrch.result({ task_id: dispatchRes.task_id });
+    assert.equal(res1.verified, true);
+    assert.equal(res1.headSha, firstCommitSha);
+    assert.equal(res1.checks.directParentMatches, true);
+    assert.equal(res1.checks.receiptBaseShaMatches, true);
+    assert.equal(res1.checks.receiptMatchesHead, true);
+
+    // Send rework feedback into the SAME conversation
+    const fbRes = await restartedOrch.feedback({
+      task_id: dispatchRes.task_id,
+      feedback: "Add exclamation mark",
+    });
+    assert.equal(fbRes.status, "running");
+    assert.equal(fbRes.turn_count, 2);
+    assert.equal(fbRes.expected_parent_sha, firstCommitSha);
+
+    // Round 2 with WRONG-ROUND receipt (base_sha still round 1 baseSha) MUST fail verification!
+    fs.writeFileSync(path.join(dispatchedWorkspace, "index.txt"), "hello world!\n");
+    runGit(["add", "index.txt"], dispatchedWorkspace);
+    runGit(["commit", "--quiet", "-m", "Add exclamation mark"], dispatchedWorkspace);
+    secondCommitSha = runGit(["rev-parse", "HEAD"], dispatchedWorkspace).trim();
+
+    driver.pollSteps = [
+      {
+        type: "complete",
+        replyText: `Done rework.\nGEMINI_TASK_RECEIPT: {"task_id":"${dispatchRes.task_id}","base_sha":"${baseSha}","commit_sha":"${secondCommitSha}"}`,
+      },
+    ];
+    await restartedOrch.wait({ task_id: dispatchRes.task_id, timeout_ms: 2000, poll_interval_ms: 20 });
+    const wrongRoundRes = await restartedOrch.result({ task_id: dispatchRes.task_id });
+    assert.equal(restartedStore.getTask(dispatchRes.task_id).lastReceipt, null);
+    assert.equal(wrongRoundRes.verified, false);
+    assert.equal(wrongRoundRes.checks.receiptBaseShaMatches, false);
+
+    // Now test round 3 with proper base_sha === secondCommitSha -> verified === true
+    await restartedOrch.feedback({
+      task_id: dispatchRes.task_id,
+      feedback: "Add trailing newline",
+    });
+    fs.writeFileSync(path.join(dispatchedWorkspace, "index.txt"), "hello world!!\n");
+    runGit(["add", "index.txt"], dispatchedWorkspace);
+    runGit(["commit", "--quiet", "-m", "Add second exclamation"], dispatchedWorkspace);
+    const thirdCommitSha = runGit(["rev-parse", "HEAD"], dispatchedWorkspace).trim();
+
+    driver.pollSteps = [
+      {
+        type: "complete",
+        replyText: `Done rework 3.\nGEMINI_TASK_RECEIPT: {"task_id":"${dispatchRes.task_id}","base_sha":"${secondCommitSha}","commit_sha":"${thirdCommitSha}"}`,
+      },
+    ];
+    await restartedOrch.wait({ task_id: dispatchRes.task_id, timeout_ms: 2000, poll_interval_ms: 20 });
+    const res3 = await restartedOrch.result({ task_id: dispatchRes.task_id });
+    assert.equal(res3.verified, true);
+    assert.equal(res3.headSha, thirdCommitSha);
+    assert.equal(res3.expectedParentSha, secondCommitSha);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("acquireLock never steals a live lock whose task file is not yet written or previously terminal", () => {
+  const { root, store } = setupEnv();
+  try {
+    // Case A: lock created before task JSON file is written -> second acquire MUST fail
+    const lockA = store.acquireLock("gt_unwritten_task");
+    assert.throws(() => store.acquireLock("gt_second_task"), { code: "TASK_LOCK_HELD" });
+    assert.equal(store.readLock().token, lockA.token);
+    store.releaseLock("gt_unwritten_task", lockA.token);
+
+    // Case B: task was previously completed, then feedback acquires lock before updating task status
+    store.saveTask({
+      taskId: "gt_prev_done",
+      status: "completed",
+    });
+    const lockB = store.acquireLock("gt_prev_done");
+    assert.throws(() => store.acquireLock("gt_intruder"), { code: "TASK_LOCK_HELD" });
+    assert.equal(store.readLock().token, lockB.token);
+    store.releaseLock("gt_prev_done", lockB.token);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("concurrent feedback calls on completed task cannot both dispatch rework", async () => {
+  const { root, repoDir, config, store } = setupEnv();
+  try {
+    let feedbackCalls = 0;
+    const driver = new MockGeminiDriver({
+      onFeedback: async () => {
+        feedbackCalls += 1;
+        await new Promise((r) => setTimeout(r, 60));
+      },
+    });
+    const orch = new TaskOrchestrator({ config, store, driver });
+    const d = await orch.dispatch({ repo_path: repoDir, prompt: "Initial" });
+    driver.pollSteps = [{ type: "complete", replyText: "Done" }];
+    await orch.wait({ task_id: d.task_id, timeout_ms: 1000, poll_interval_ms: 20 });
+
+    const [r1, r2] = await Promise.allSettled([
+      orch.feedback({ task_id: d.task_id, feedback: "Rework A" }),
+      orch.feedback({ task_id: d.task_id, feedback: "Rework B" }),
+    ]);
+
+    const fulfilled = [r1, r2].filter((r) => r.status === "fulfilled");
+    const rejected = [r1, r2].filter((r) => r.status === "rejected");
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].reason.code, "TASK_LOCK_HELD");
+    assert.equal(feedbackCalls, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("cancel does not report success or release lock if stopping is not confirmed", async () => {
+  const { root, repoDir, config, store } = setupEnv();
+  try {
+    const driver = new MockGeminiDriver({
+      onCancel: async () => ({ ok: true, stopped: false, reason: "stop_button_not_visible" }),
+    });
+    const orch = new TaskOrchestrator({ config, store, driver });
+    const d = await orch.dispatch({ repo_path: repoDir, prompt: "Running task" });
+
+    await assert.rejects(() => orch.cancel({ task_id: d.task_id }), {
+      code: "CANCEL_NOT_CONFIRMED",
+    });
+
+    // Task must NOT be cancelled and lock must STILL be held
+    const st = await orch.status({ task_id: d.task_id });
+    assert.equal(st.status, "running");
+    assert.equal(store.readLock()?.taskId, d.task_id);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("wait vs cancel race does not resurrect cancelled task state", async () => {
+  const { root, repoDir, config, store } = setupEnv();
+  try {
+    let releasePoll;
+    const pollStarted = new Promise((resolve) => {
+      releasePoll = resolve;
+    });
+    let finishPoll;
+    const pollGate = new Promise((resolve) => {
+      finishPoll = resolve;
+    });
+
+    const driver = new MockGeminiDriver({
+      onPoll: async () => {
+        releasePoll();
+        await pollGate;
+        return { type: "running" };
+      },
+    });
+    const orch = new TaskOrchestrator({ config, store, driver });
+    const d = await orch.dispatch({ repo_path: repoDir, prompt: "Race task" });
+
+    const waitPromise = orch.wait({ task_id: d.task_id, timeout_ms: 2000, poll_interval_ms: 20 });
+    await pollStarted;
+
+    // Cancel completes while poll is still in flight
+    const cancelRes = await orch.cancel({ task_id: d.task_id });
+    assert.equal(cancelRes.status, "cancelled");
+    assert.equal(cancelRes.lock_released, true);
+
+    // Now let the stale in-flight poll resolve
+    finishPoll();
+    const waitRes = await waitPromise;
+    assert.equal(waitRes.status, "cancelled");
+
+    // Persisted status MUST still be cancelled (never resurrected to running)
+    const persisted = store.getTask(d.task_id);
+    assert.equal(persisted.status, "cancelled");
+    assert.equal(store.readLock(), null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("poll refuses to mark completed when conversationMatched or folderMatched is false", async () => {
+  const { root, repoDir, config, store } = setupEnv();
+  try {
+    const driver = new MockGeminiDriver({
+      pollSteps: [
+        { type: "complete", conversationMatched: false, folderMatched: true, replyText: "Other chat" },
+        { type: "complete", conversationMatched: true, folderMatched: false, replyText: "Other folder" },
+      ],
+    });
+    const orch = new TaskOrchestrator({ config, store, driver });
+    const d = await orch.dispatch({ repo_path: repoDir, prompt: "Check poll match" });
+
+    // Poll 1: conversationMatched = false -> must NOT complete, must keep lock
+    const st1 = await orch.status({ task_id: d.task_id, probe: true });
+    assert.equal(st1.status, "running");
+    assert.equal(st1.mismatch?.reason, "poll_context_mismatch_not_completed");
+    assert.equal(st1.mismatch?.conversationMatched, false);
+    assert.equal(store.readLock()?.taskId, d.task_id);
+
+    // Poll 2: folderMatched = false -> must NOT complete, must keep lock
+    const st2 = await orch.status({ task_id: d.task_id, probe: true });
+    assert.equal(st2.status, "running");
+    assert.equal(st2.mismatch?.reason, "poll_context_mismatch_not_completed");
+    assert.equal(st2.mismatch?.folderMatched, false);
+    assert.equal(store.readLock()?.taskId, d.task_id);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("non-folder approval pauses, and feedback blocks on mismatched conversation or draft", async () => {
+  const { root, repoDir, config, store } = setupEnv();
+  try {
+    const driver = new MockGeminiDriver({
+      pollSteps: [
+        {
+          type: "approval_dialog",
+          dialogText: "允许 Gemini 运行命令 `rm -rf build` 吗？",
+        },
+      ],
+    });
+    const orch = new TaskOrchestrator({ config, store, driver });
+    const d = await orch.dispatch({ repo_path: repoDir, prompt: "Test approval pause" });
+
+    const waitRes = await orch.wait({ task_id: d.task_id, timeout_ms: 1000, poll_interval_ms: 20 });
+    assert.equal(waitRes.status, "awaiting_approval");
+    assert.equal(waitRes.timed_out, false);
+    assert.equal(driver.autoApprovedDialogs.length, 0);
+    assert.equal(waitRes.approval.reason, "high_risk_dialog_cue");
+
+    // Finish task cleanly
+    driver.pollSteps = [{ type: "complete", replyText: "Done" }];
+    await orch.wait({ task_id: d.task_id, timeout_ms: 500, poll_interval_ms: 20 });
+
+    // User has an unsent draft in feedback box -> refuse to overwrite
+    driver.activeConversation.draftText = "user typing something";
+    await assert.rejects(
+      () => orch.feedback({ task_id: d.task_id, feedback: "Fix lint" }),
+      { code: "INPUT_NOT_EMPTY" }
+    );
+
+    // User switched to a different conversation -> refuse to touch
+    driver.activeConversation.draftText = "";
+    driver.activeConversation.transcript = ["Some unrelated user chat"];
+    await assert.rejects(
+      () => orch.feedback({ task_id: d.task_id, feedback: "Fix lint" }),
+      { code: "CONVERSATION_MISMATCH" }
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Rule One: a declined transfer is never retried, and the prompt stays out of state", async t => {
+  const {root, repoDir, config, store} = setupEnv();
+  t.after(() => fs.rmSync(root, {recursive:true,force:true}));
+  let attempts = 0;
+  const driver = {async dispatch() {
+    attempts++;
+    throw Object.assign(new Error("Declined"), {code:"USER_DECLINED"});
+  }};
+  const orch = new TaskOrchestrator({config,store,driver});
+  await assert.rejects(orch.dispatch({repo_path:repoDir,prompt:"sample confidential input"}),
+    {code:"USER_DECLINED"});
+  assert.equal(attempts,1);
+  assert.equal(store.readLock(),null);
+  assert.equal(store.listTasks()[0].status,"failed");
+  assert.ok(!JSON.stringify(store.listTasks()).includes("sample confidential input"));
+});
+
+test("Rule One: state files must not be shared with other users", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(),"state-test-"));
+  t.after(() => fs.rmSync(root, {recursive:true,force:true}));
+  fs.chmodSync(root,0o755);
+  assert.throws(() => new TaskStore(root),/private state/);
+});
+
+test("parent can take over sandbox checks and continue a blocked round without a dummy commit", async t => {
+  const {root, repoDir, config, store, baseSha} = setupEnv();
+  t.after(() => fs.rmSync(root, {recursive:true,force:true}));
+  const driver = new MockGeminiDriver();
+  const orch = new TaskOrchestrator({config,store,driver});
+  const {task_id,workspace_path} = await orch.dispatch({repo_path:repoDir,prompt:"Update greeting"});
+  const report = (turn, handoff, commit_sha = "") => {
+    const data = {task_id,base_sha:baseSha,commit_sha,turn,handoff};
+    driver.pollSteps.push({type:"complete", replyText:"GEMINI_TASK_RECEIPT: "+JSON.stringify(data)});
+    return orch.wait({task_id});
+  };
+  const blocked = await report(1,"permission");
+  assert.equal(blocked.status,"needs_parent");
+  assert.match(blocked.handoff.next_step,/user/);
+  assert.equal((await orch.result({task_id})).commit_verified,false);
+  assert.equal(store.readLock(),null);
+
+  const next = await orch.feedback({task_id,feedback:"Limit work to the offline change."});
+  assert.equal(next.expected_parent_sha,baseSha);
+  fs.writeFileSync(path.join(workspace_path,"index.txt"),"updated");
+  runGit(["commit","-qam","example"],workspace_path);
+  const head = runGit(["rev-parse","HEAD"],workspace_path);
+  const waiting = await report(2,"verification",head);
+  assert.equal(waiting.status,"needs_parent");
+  const result = await orch.result({task_id});
+  assert.equal(result.handoff.reason,"verification");
+  assert.equal(result.commit_verified,true);
+  assert.equal(result.verified,false);
+  assert.equal(runGit(["rev-parse","HEAD"],repoDir),baseSha);
+});
+
+test("handoff is scoped to the turn and never forwards free-form instructions", async () => {
+  const {parseReceipt,parentHandoff} = await import("../src/core/prompt-builder.mjs");
+  const task = {taskId:"task-1",turnCount:2,expectedParentSha:"a".repeat(40)};
+  const receipt = parseReceipt("GEMINI_TASK_RECEIPT: "+JSON.stringify({
+    task_id:task.taskId,base_sha:task.expectedParentSha,turn:1,handoff:"untrusted text"
+  }));
+  assert.equal(parentHandoff(task,receipt),null);
+  assert.equal(JSON.stringify(receipt).includes("untrusted text"),false);
+  assert.equal(parentHandoff(task,{...receipt,turn:2}).reason,"uncertain");
+});
+
+test("native review returns immediately, holds the lock, then handles a separate feedback denial", async t => {
+  const {root, repoDir, config, store} = setupEnv();
+  t.after(() => fs.rmSync(root, {recursive:true,force:true}));
+  const driver = new MockGeminiDriver();
+  driver.requiresUserReview = true;
+  let approve, deny;
+  driver.dispatch = args => new Promise(resolve => {
+    approve = () => {
+      args.onAllowed();
+      resolve({state:"running",autoApprovedFolder:true});
+    };
+  });
+  driver.feedback = () => new Promise((resolve,reject) => {
+    deny = () => reject(Object.assign(new Error("Declined"), {code:"USER_DECLINED"}));
+  });
+  const orch = new TaskOrchestrator({config,store,driver});
+  const pending = await orch.dispatch({repo_path:repoDir,prompt:"Example"});
+  const task_id = pending.task_id;
+  assert.equal(pending.status,"waiting_user_approval");
+  assert.equal((await orch.status({task_id,probe:true})).status,pending.status);
+  assert.equal(driver.callLog.length,0);
+  await assert.rejects(orch.cancel({task_id}), {code:"TRANSFER_IN_PROGRESS"});
+  await assert.rejects(orch.dispatch({repo_path:repoDir,prompt:"duplicate"}),{code:"TASK_LOCK_HELD"});
+  approve();
+  assert.equal(store.getTask(task_id).status,"dispatching");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(store.getTask(task_id).status,"running");
+  driver.poll = async () => ({state:"idle",conversationMatched:true,folderMatched:true});
+  await orch.wait({task_id});
+  const rework = await orch.feedback({task_id,feedback:"Example revision"});
+  assert.equal(rework.status,"waiting_user_approval");
+  assert.equal(rework.turn_count,2);
+  deny();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(store.getTask(task_id).status,"cancelled");
+  assert.equal(store.getTask(task_id).lastError.retry,false);
+  assert.equal(store.readLock(),null);
+});
+
+test("explicit read-only probe recovers only a manually completed matching folder transfer", async t => {
+  const {root, repoDir, config, store, baseSha} = setupEnv();
+  t.after(() => fs.rmSync(root, {recursive:true,force:true}));
+  const driver = new MockGeminiDriver();
+  const orch = new TaskOrchestrator({config,store,driver});
+  const {task_id} = await orch.dispatch({repo_path:repoDir,prompt:"test"});
+  const initial = store.getTask(task_id);
+  store.saveTask({...initial,status:"failed",lastError:{code:"FOLDER_APPROVAL_REQUIRED"}});
+  store.releaseLock(task_id);
+  const responses = [false,true];
+  driver.poll = async ({autoAllowFolder}) => {
+    assert.equal(autoAllowFolder,false);
+    return {state:"idle",conversationMatched:true,folderMatched:responses.shift(),
+      transcriptText:"GEMINI_TASK_RECEIPT: "+JSON.stringify({
+        task_id,base_sha:baseSha,commit_sha:"",turn:1,handoff:"verification"
+      })};
+  };
+  assert.equal((await orch.status({task_id})).status,"failed");
+  assert.equal((await orch.status({task_id,probe:true})).status,"failed");
+  assert.equal((await orch.status({task_id,probe:true})).status,"needs_parent");
+  assert.equal((await orch.result({task_id})).verified,false);
+  assert.equal(driver.callLog.length,1);
+});
