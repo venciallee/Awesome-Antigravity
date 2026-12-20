@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { runGit } from './git-sandbox.mjs'
 import { exclusiveFile, TERMINAL_STATES } from './store.mjs'
-import { inScope, recover } from './recovery.mjs'
+import { inScope, recover, finishFromFile } from './recovery.mjs'
 
 // One read-only watcher per lock generation. A second client can start a
 // replacement after a crash. The OS lock also covers concurrent startups.
@@ -22,7 +22,8 @@ export function launchWatcher(store, config, id) {
       env:{
         HOME:process.env.HOME, PATH:process.env.PATH, TMPDIR:process.env.TMPDIR,
         GEMINI_APP_STATE_DIR:store.stateDir, GEMINI_APP_WORKSPACES_DIR:config.workspacesDir,
-        GEMINI_APP_ALLOWED_REPOS:task.sourceRepo, GEMINI_APP_HELPER_PATH:config.helperPath,
+        GEMINI_APP_ALLOWED_REPOS:config.allowedRepos.includes(task.sourceRepo) ? task.sourceRepo : "",
+        GEMINI_WATCH_CLIENT:config.clientName, GEMINI_APP_HELPER_PATH:config.helperPath,
         GEMINI_APP_POLL_INTERVAL_MS:String(config.pollIntervalMs),
         GEMINI_WATCH_TOKEN:lock.token,
       }
@@ -56,6 +57,7 @@ export function startMonitor(orchestrator, token) {
       const task = store.getTask(lock.taskId)
       if (!task || TERMINAL_STATES.has(task.status) || !inScope(config, task)) return stop()
       if (!['running','awaiting_approval'].includes(task.status)) return
+      if (finishFromFile(orchestrator,task,lock)) return stop()
       const head = runGit(['rev-parse','HEAD'], task.workspacePath)
       // The receipt often appears just after Git updates HEAD. Check again
       // sooner while the new commit still lacks an independently verified reply.

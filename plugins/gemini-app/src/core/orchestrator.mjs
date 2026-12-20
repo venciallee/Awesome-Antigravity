@@ -1,7 +1,9 @@
-import { recover, receiptForTurn, checkDelivery, inScope } from "./recovery.mjs";
+import { recover, receiptForTurn, checkDelivery, inScope, finishFromFile } from "./recovery.mjs";
+import { prepareRound } from "./delivery.mjs";
 import crypto from "node:crypto";
-import { assertRepoAllowed, clampInt } from "./config.mjs";
-import { createIsolatedWorkspace, runGit, verifyWorkspaceResult } from "./git-sandbox.mjs";
+import { clampInt } from "./config.mjs";
+import { RepositoryAccess, taskAuthorized } from "./repository-access.mjs";
+import { createIsolatedWorkspace, runGit, scanSnapshot, verifyWorkspaceResult } from "./git-sandbox.mjs";
 import {
   buildDispatchPrompt,
   buildFeedbackPrompt,
@@ -27,6 +29,44 @@ export class TaskOrchestrator {
     this.config = config;
     this.store = store;
     this.driver = driver;
+    this.access = new RepositoryAccess(config,store,driver);
+  }
+
+  initializeClient(name) {
+    if (this.config.clientName) return;
+    // A local namespace, not an authenticated identity. Never accept it as
+    // a tool argument or reset it mid-connection.
+    if (typeof name === "string" && /^[\p{L}\p{N}_. ()@/:-]{1,96}$/u.test(name) && name.trim() === name) {
+      this.config.clientName = name;
+    }
+    this.watch?.();
+  }
+
+  // One local decision permits one request for the exact commit on this
+  // connection. The host and the final transfer dialog still decide separately.
+  #reviewed = new Map();
+  async preflight({repo_path, base_ref = "HEAD"}) {
+    const grant = await this.access.request(repo_path);
+    if (!grant) return {decision:"declined",stage:"repository_access",retry:false};
+    const sourceRepo = grant.root;
+    const report = {...scanSnapshot(sourceRepo, base_ref), repository_access:grant.mode};
+    if (!report.flagged) {
+      this.access.finish(grant,report.base_sha);
+      return {...report, decision:"no_pattern_match",
+        next_step:"Check sharing policy and content manually. No files have been sent."};
+    }
+    const release = this.store.tryUI();
+    if (!release) throw Object.assign(new Error("Desktop busy. No review performed."), {code:"UI_BUSY"});
+    try {
+      const key = sourceRepo + "\0" + report.base_sha;
+      this.#reviewed.delete(key);
+      const decision = await this.driver.reviewSnapshot({sourceRepo,...report});
+      if (decision?.approved !== true) return {...report, decision:"declined",retry:false};
+      this.access.finish(grant,report.base_sha);
+      this.#reviewed.set(key, Date.now() + 600000);
+      return {...report, decision:"allow_request",
+        next_step:"Request dispatch once for this exact SHA. No code sent. Host policy and human transfer approval still apply."};
+    } finally { release(); }
   }
 
   async recover(args) {
@@ -89,6 +129,8 @@ export class TaskOrchestrator {
   // Hold the desktop during interactive approval and transfer only.
   // Return the task ID immediately. Only the native dialog can authorize a send.
   startReview(task, lock, operation, promptText) {
+    if (!inScope(this.config, task)) throw new Error("Invalid task workspace.");
+    task = prepareRound(task);
     let release = this.store.tryUI();
     let pending;
     try {
@@ -112,19 +154,21 @@ export class TaskOrchestrator {
         if (!this.store.owns(lock)) return;
         if (pending.status === "queued" && !record("waiting_user_approval")) return;
         if (!inScope(this.config,task)) throw new Error("Checkout or approved repository changed while waiting.");
-        const peer = operation === "dispatch" ? this.peer(task.taskId) : undefined;
+        const peer = this.peer(task.taskId);
         if (operation === "dispatch" && !peer && this.store.locks().some(l => l.taskId !== task.taskId &&
             this.store.getTask(l.taskId)?.status !== "queued")) {
           throw Object.assign(new Error("Peer scope or state changed. No transfer attempted."),{code:"UI_BUSY"});
         }
         const response = await this.driver[operation]({
           peer,
+          route: this.store.route(task.taskId),
           taskId: task.taskId, sourceRepo: task.sourceRepo, workspacePath: task.workspacePath,
           promptText, autoAllowFolder: true,
           onAllowed: phase => phase === "folder"
             ? record("waiting_user_approval", {lastApproval:{reason:"check_gemini_folder_dialog"}})
             : record("dispatching"),
         });
+        if (response.route) this.store.bind(task.taskId,response.route);
         record(response.state === "awaiting_approval" ? "awaiting_approval" : "running", {
           autoApprovedFolderCount: task.autoApprovedFolderCount + Number(!!response.autoApprovedFolder),
           lastApproval: response.approval || null,
@@ -158,8 +202,19 @@ export class TaskOrchestrator {
       throw err;
     }
 
-    const sourceRepo = assertRepoAllowed(repo_path, this.config.allowedRepos);
+    const grant = this.access.consume(repo_path, base_ref);
+    const sourceRepo = grant.root;
+    const snapshot = scanSnapshot(sourceRepo, base_ref);
+    if (snapshot.flagged) {
+      const key = sourceRepo + "\0" + snapshot.base_sha;
+      const expires = this.#reviewed.get(key);
+      this.#reviewed.delete(key);
+      if (!expires || Date.now() >= expires || base_ref !== snapshot.base_sha) {
+        throw Object.assign(new Error("Sensitive patterns found. No transfer started. Use gemini_preflight before requesting dispatch with the reviewed SHA."), {code:"PREFLIGHT_REQUIRED"});
+      }
+    }
     const previousRecovery = await this.checkBeforeDispatch();
+    this.access.validate(grant);
     const taskId = generateTaskId();
 
     // Reserve an independent slot before creating the checkout.
@@ -169,7 +224,7 @@ export class TaskOrchestrator {
     try {
       const workspace = createIsolatedWorkspace({
         sourceRepo,
-        baseRef: base_ref,
+        baseRef: snapshot.base_sha,
         taskId,
         workspacesDir: this.config.workspacesDir,
         authorName: this.config.gitAuthorName,
@@ -190,6 +245,7 @@ export class TaskOrchestrator {
         status: "dispatching",
         preparedOnly: !!this.driver.requiresUserReview,
         sourceRepo: workspace.sourceRepo,
+        ...(grant.mode !== "configured" ? {repositoryAccess:grant} : {}),
         workspacePath: workspace.workspacePath,
         branch: workspace.branch,
         baseRef: workspace.baseRef,
@@ -272,6 +328,9 @@ export class TaskOrchestrator {
     }
 
     let current = task;
+    if (task.receiptFile && finishFromFile(this,task,this.store.readLock(task.taskId))) {
+      return this.formatStatusSummary(this.resolveTask(task.taskId));
+    }
     // After manual folder approval the user may have sent the reviewed request
     // in Gemini. Recover a finished round only from its own matching receipt.
     // This path never types, approves a dialog or launches another task.
@@ -311,9 +370,20 @@ export class TaskOrchestrator {
       throw err;
     }
 
+    if (task.receiptFile && finishFromFile(this,task,this.store.readLock(task.taskId))) {
+      return {...this.formatStatusSummary(this.resolveTask(task.taskId)),timed_out:false};
+    }
     if (focus === true) {
       if (!task_id) throw new Error("Explicit task_id required to focus a conversation.");
-      if (["running","needs_parent","completed"].includes(task.status)) await this.focus(task);
+      if (["running","needs_parent","completed"].includes(task.status)) {
+        try { await this.focus(task); }
+        catch (error) {
+          // Older callers asked for focus whenever a task was in the background.
+          // A missing route must not block Git-based delivery.
+          if (!["FOCUS_REQUIRED","CONVERSATION_MISMATCH","GEMINI_WINDOW_NOT_FOUND",
+            "GEMINI_APP_NOT_RUNNING","UI_BUSY"].includes(error.code)) throw error;
+        }
+      }
     }
     if (TERMINAL_STATES.has(task.status) || task.status === "cancelling") {
       return {
@@ -351,7 +421,7 @@ export class TaskOrchestrator {
       current = await this.pollOnce(freshBefore);
 
       if (
-        (current.background && current.candidateHead) || TERMINAL_STATES.has(current.status) ||
+        (current.background && current.candidateHead && !current.receiptFile) || TERMINAL_STATES.has(current.status) ||
         current.status === "cancelling" ||
         current.status === "awaiting_approval"
       ) {
@@ -367,7 +437,7 @@ export class TaskOrchestrator {
           ...this.formatStatusSummary(current),
           timed_out: true,
           next_step: current.background
-            ? "Background task: wait again or use focus=true with the same task_id to inspect pending work."
+            ? "Background task. Review any candidate locally and continue waiting by ID. Do not switch or resend."
             : "Wait again on this task_id. Do not resubmit.",
         };
       }
@@ -381,7 +451,7 @@ export class TaskOrchestrator {
    * Never merges into source repo and never pushes.
    */
   async result({ task_id } = {}) {
-    const task = this.resolveTask(task_id);
+    let task = this.resolveTask(task_id);
     if (!task) {
       const err = new Error(
         task_id ? `Task not found: ${task_id}` : "No active or recent task found."
@@ -390,6 +460,10 @@ export class TaskOrchestrator {
       throw err;
     }
 
+    if (task.receiptFile && !TERMINAL_STATES.has(task.status)) {
+      finishFromFile(this,task,this.store.readLock(task.taskId));
+      task = this.resolveTask(task.taskId);
+    }
     // File badges may render after the stop button disappears. Permit a
     // read-only retry for a missing receipt without reopening a completed task.
     let receipt = task.lastReceipt;
@@ -419,6 +493,10 @@ export class TaskOrchestrator {
       verification.verified = false;
       verification.warnings.push("Wait for the task to finish before accepting the result.");
     }
+    const answerOnly = task.status === "completed" && receiptForTurn(task,receipt) &&
+      receipt.answerOnly === true && verification.checks.remoteFree && verification.checks.branchMatches &&
+      verification.checks.workingTreeClean && verification.headSha === task.expectedParentSha;
+    if (answerOnly) verification.warnings = [];
     const commitVerified = verification.verified;
     if (receipt?.handoff || task.status === "needs_parent") {
       verification.verified = false;
@@ -430,7 +508,9 @@ export class TaskOrchestrator {
       status: task.status,
       turn_count: task.turnCount,
       source_repo: task.sourceRepo,
+      receipt_source: task.receiptSource ?? null,
       handoff,
+      answer_only: answerOnly,
       commit_verified: commitVerified,
       ...verification,
     };
@@ -481,13 +561,7 @@ export class TaskOrchestrator {
       }
 
       const currentHead = runGit(["rev-parse", "HEAD"], task.workspacePath).trim();
-      const promptText = buildFeedbackPrompt({
-        turn: task.turnCount + 1,
-        taskId: task.taskId,
-        expectedParentSha: currentHead,
-        branch: task.branch,
-        feedback,
-      });
+      const promptText = buildFeedbackPrompt({ feedback });
 
       if (this.driver.requiresUserReview) {
         return this.startReview({
@@ -654,14 +728,16 @@ export class TaskOrchestrator {
 
     const lock = this.store.readLock(before.taskId);
     if (lock?.taskId !== before.taskId || !inScope(this.config,before)) throw new Error("No matching authorized task lock.");
+    if (finishFromFile(this,before,lock)) return this.store.getTask(before.taskId);
     let pollRes;
     try {
       pollRes = await this.driver.poll({
         taskId: before.taskId, workspacePath: before.workspacePath,
+        captureRoute: !this.store.route(before.taskId),
         autoAllowFolder: !this.driver.requiresUserReview,
       });
     } catch (error) {
-      if (error.code !== "CONVERSATION_MISMATCH") throw error;
+      if (!["CONVERSATION_MISMATCH","GEMINI_WINDOW_NOT_FOUND","GEMINI_APP_NOT_RUNNING"].includes(error.code)) throw error;
       if (!this.store.owns(lock)) return this.store.getTask(task.taskId) ?? before;
       const head = runGit(["rev-parse","HEAD"],before.workspacePath);
       return {...before, background:true, candidateHead:head === before.expectedParentSha ? null : head};
@@ -694,6 +770,7 @@ export class TaskOrchestrator {
     const conversationMatched = pollRes.conversationMatched === true;
     const folderMatched = pollRes.folderMatched === true;
     const contextMatched = conversationMatched && folderMatched;
+    if (contextMatched && pollRes.route) this.store.bind(after.taskId,pollRes.route);
 
     // Persist ONLY the parsed receipt (never store full window conversation transcript)
     const parsedReceipt =
@@ -736,6 +813,7 @@ export class TaskOrchestrator {
       const updated = this.store.saveTask({
         ...after,
         status: parentHandoff(after, nextReceipt) ? "needs_parent" : "completed",
+        receiptSource: "window",
         autoApprovedFolderCount: (after.autoApprovedFolderCount || 0) + autoApprovedInc,
         lastApproval: null,
         lastReceipt: nextReceipt,
@@ -775,13 +853,14 @@ export class TaskOrchestrator {
       if (lockedTask) return lockedTask;
     }
     const all = this.store.listTasks();
-    return all.find(task => task.status !== "archived" && this.config.allowedRepos.includes(task.sourceRepo)) || null;
+    return all.find(task => task.status !== "archived" && taskAuthorized(this.config,task)) || null;
   }
 
   formatStatusSummary(task) {
     return {
       ...(task.background ? {background:true, candidate_head:task.candidateHead,
-        next_step:"Use gemini_wait with this task_id and focus=true to read its receipt. If unavailable, select the matching Gemini conversation manually."} : {}),
+        next_step:"Review the candidate diff locally. Continue waiting by ID for the receipt. Do not switch windows or resubmit."} : {}),
+      receipt_source: task.receiptSource ?? null,
       handoff: task.status === "needs_parent" ? parentHandoff(task, task.lastReceipt) : null,
       task_id: task.taskId,
       status: task.status,

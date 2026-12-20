@@ -102,7 +102,7 @@ function makeFramingClient(framing = "ndjson") {
   return { root, repoDir, driver, send };
 }
 
-test("stdio MCP server supports initialize, tools/list, and all 7 tools over NDJSON", async () => {
+test("stdio MCP server supports initialize, tools/list, and all 8 tools over NDJSON", async () => {
   const { root, repoDir, driver, send } = makeFramingClient("ndjson");
   try {
     const init = await send("initialize", {
@@ -118,6 +118,7 @@ test("stdio MCP server supports initialize, tools/list, and all 7 tools over NDJ
       "gemini_cancel",
       "gemini_dispatch",
       "gemini_feedback",
+      "gemini_preflight",
       "gemini_recover",
       "gemini_result",
       "gemini_status",
@@ -211,4 +212,77 @@ test("stdio MCP server supports Content-Length (LSP) framing", async () => {
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("preflight scans only the pinned tree, never exports findings, and requires one human decision per flagged request", async t => {
+  const {root, repoDir, driver, send} = makeFramingClient("ndjson");
+  t.after(() => fs.rmSync(root, {recursive:true,force:true}));
+  const call = async (name, args = {}) => (await send("tools/call", {
+    name, arguments:{repo_path:repoDir,...args}
+  })).result;
+  const preview = args => call("gemini_preflight",args);
+  const dispatch = args => call("gemini_dispatch",{prompt:"example",...args});
+  const fixture = ["eyJ"+"x".repeat(8),"x".repeat(8),"y".repeat(8)].join(".");
+  const filename = "example-input.txt";
+  fs.writeFileSync(path.join(repoDir,filename),fixture+"\n"+"password"+" = "+"z".repeat(16));
+  const clean = await preview();
+  assert.equal(clean.structuredContent.decision,"no_pattern_match");
+  runGit(["add",filename],repoDir);
+  runGit(["commit","-qm","Synthetic test strings"],repoDir);
+  const sha = runGit(["rev-parse","HEAD"],repoDir);
+  fs.writeFileSync(path.join(repoDir,filename),"changed locally");
+  let decisions = 0;
+  driver.reviewSnapshot = async () => ({approved: ++decisions > 1});
+  assert.equal((await preview({repo_path:root})).structuredContent.error,"REPO_NOT_ALLOWED");
+  assert.equal((await preview({approved:true})).isError,true);
+  assert.equal((await dispatch({base_ref:sha})).structuredContent.error,"PREFLIGHT_REQUIRED");
+  const denied = await preview();
+  assert.equal(denied.structuredContent.decision,"declined");
+  assert.deepEqual(denied.structuredContent.counts,{jwt_like:1,credential_like:1});
+  assert.equal(JSON.stringify(denied).includes(filename),false);
+  assert.equal(JSON.stringify(denied).includes(fixture),false);
+  assert.equal((await dispatch({base_ref:sha})).structuredContent.error,"PREFLIGHT_REQUIRED");
+  assert.equal((await preview()).structuredContent.decision,"allow_request");
+  assert.equal(decisions,2);
+  assert.equal(driver.callLog.length,0);
+  assert.equal(fs.existsSync(path.join(root,"state","workspaces")),false);
+  runGit(["commit","--allow-empty","-qm","different commit"],repoDir);
+  const newer = runGit(["rev-parse","HEAD"],repoDir);
+  assert.equal((await dispatch({base_ref:newer})).structuredContent.error,"PREFLIGHT_REQUIRED");
+  assert.equal((await dispatch({base_ref:sha})).structuredContent.status,"running");
+  assert.equal((await dispatch({base_ref:sha})).structuredContent.error,"PREFLIGHT_REQUIRED");
+  assert.equal(driver.callLog.filter(x=>x.op==="dispatch").length,1);
+});
+
+test("blocked snapshots and failed reviews never allow dispatch", async t => {
+  const {root, repoDir, driver, send} = makeFramingClient("ndjson");
+  t.after(() => fs.rmSync(root, {recursive:true,force:true}));
+  const preview = async () => (await send("tools/call", {
+    name:"gemini_preflight", arguments:{repo_path:repoDir}
+  })).result;
+  fs.writeFileSync(path.join(repoDir,".env"),"example");
+  runGit(["add","-f",".env"],repoDir);
+  runGit(["commit","-qm","test blocked filename"],repoDir);
+  assert.equal((await preview()).structuredContent.error,"SNAPSHOT_REVIEW_REQUIRED");
+  assert.equal(driver.callLog.length,0);
+});
+
+test("interrupted and expired risk decisions fail closed, with no task or transfer", async t => {
+  const {root, repoDir, driver, send} = makeFramingClient("ndjson");
+  t.after(() => fs.rmSync(root,{recursive:true,force:true}));
+  fs.writeFileSync(path.join(repoDir,"file.txt"),"client_secret"+" = "+"x".repeat(16));
+  runGit(["commit","-qam","example input"],repoDir);
+  const base_ref = runGit(["rev-parse","HEAD"],repoDir);
+  const call = async (name, fields={}) => (await send("tools/call", {
+    name,arguments:{repo_path:repoDir,base_ref,...fields}
+  })).result.structuredContent;
+  driver.reviewSnapshot = async () => { throw Object.assign(new Error("Interrupted"),{code:"REVIEW_INTERRUPTED"}); };
+  assert.equal((await call("gemini_preflight")).error,"REVIEW_INTERRUPTED");
+  assert.equal((await call("gemini_dispatch",{prompt:"example"})).error,"PREFLIGHT_REQUIRED");
+  driver.reviewSnapshot = async () => ({approved:true});
+  assert.equal((await call("gemini_preflight")).decision,"allow_request");
+  const now = Date.now();
+  t.mock.method(Date,"now",()=>now+601000);
+  assert.equal((await call("gemini_dispatch",{prompt:"example"})).error,"PREFLIGHT_REQUIRED");
+  assert.equal(driver.callLog.length,0);
 });

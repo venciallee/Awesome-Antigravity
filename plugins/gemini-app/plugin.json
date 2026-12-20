@@ -1,7 +1,7 @@
 {
   "name": "gemini-app",
   "displayName": "Gemini App Task",
-  "version": "0.3.0",
+  "version": "0.6.0",
   "description": "Local stdio MCP server for delegating isolated coding tasks to the signed-in Gemini Mac desktop app without an API key.",
   "suggestedPrompts": [
     "Dispatch a coding task to Gemini Mac Task in an isolated snapshot of my repo",

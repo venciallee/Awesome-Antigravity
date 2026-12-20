@@ -24,7 +24,6 @@ function main() {
   });
 
   server.start();
-  watch?.();
 }
 
 main();

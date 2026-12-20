@@ -3,11 +3,13 @@ import path from "node:path";
 import { isPidAlive, TERMINAL_STATES } from "./store.mjs";
 import { parseReceipt, parentHandoff, isFullSha } from "./prompt-builder.mjs";
 import { verifyWorkspaceResult, runGit } from "./git-sandbox.mjs";
+import { taskAuthorized } from "./repository-access.mjs";
+import { readRoundReceipt } from "./delivery.mjs";
 
 // Compare the recorded scope before resolving any path from an old task.
 // Neither the source nor the checkout is inspected when the root was revoked.
 export function inScope(config, task) {
-  if (!task || !config.allowedRepos.includes(task.sourceRepo)) return false;
+  if (!taskAuthorized(config, task)) return false;
   try {
     const expected = path.join(fs.realpathSync(config.workspacesDir), "repo-" + task.taskId);
     return fs.realpathSync(task.sourceRepo) === task.sourceRepo &&
@@ -20,7 +22,7 @@ export function inScope(config, task) {
 
 export function receiptForTurn(task, receipt) {
   return receipt?.taskId === task.taskId && receipt.baseSha === task.expectedParentSha &&
-    (!receipt.handoff || receipt.turn === task.turnCount);
+    (!(receipt.handoff || receipt.answerOnly) || receipt.turn === task.turnCount);
 }
 
 export function checkDelivery(task, receipt) {
@@ -30,10 +32,26 @@ export function checkDelivery(task, receipt) {
     expectedParentSha: task.expectedParentSha, expectedBranch: task.branch,
     taskId: task.taskId, receipt,
   });
+  if (receipt.answerOnly) return receipt.commitSha === "" && result.checks.remoteFree &&
+    result.checks.branchMatches && result.checks.workingTreeClean && result.headSha === task.expectedParentSha;
   if (result.verified) return true;
   // A blocked worker may deliberately leave uncommitted edits. Keep them.
   return !!receipt.handoff && receipt.commitSha === "" &&
     result.checks.remoteFree && result.checks.branchMatches && result.headSha === task.expectedParentSha;
+}
+
+// Receipts are untrusted evidence, not instructions. Cross-check the Git
+// state before the token/revision guarded archive and lock release.
+export function finishFromFile({config,store}, task, lock) {
+  if (!task?.receiptFile || !["running","awaiting_approval"].includes(task.status) ||
+      lock?.taskId !== task.taskId || !store.owns(lock) || !inScope(config,task)) return null;
+  const receipt = readRoundReceipt(task);
+  if (!receipt || !checkDelivery(task,receipt)) return null;
+  const status = parentHandoff(task,receipt) ? "needs_parent" : "completed";
+  const saved = store.archive(lock,task,"verified_file_receipt",{
+    status, lastReceipt:receipt, receiptSource:"file", lastMismatch:null, lastApproval:null, lastError:null,
+  });
+  return saved ? status : null;
 }
 
 export async function recover(orchestrator, {task_id, action = "check"} = {}, watchToken) {
@@ -85,16 +103,20 @@ export async function recover(orchestrator, {task_id, action = "check"} = {}, wa
   let reason = !task ? "missing_record" : "outside_authorized_scope";
   if (authorized) {
     try {
-      const view = await driver.poll({taskId:id, workspacePath:task.workspacePath, autoAllowFolder:false});
+      const delivered = finishFromFile(orchestrator,task,lock);
+      if (delivered) return report(delivered,"verified_file_receipt",true);
+      const view = await driver.poll({taskId:id, workspacePath:task.workspacePath, autoAllowFolder:false,
+        captureRoute:!store.route(id)});
       if (!store.owns(lock)) return changed();
       if (view.state === "awaiting_approval") return report("busy","approval_pending");
       if (view.conversationMatched === true && view.folderMatched === true) {
+        if (view.route) store.bind(id,view.route);
         if (view.state === "running" || view.stopButtonVisible) return report("busy","gemini_running");
         if (view.state === "idle") {
           const receipt = parseReceipt(view.transcriptText) || task.lastReceipt;
           if (checkDelivery(task,receipt)) {
             const status = parentHandoff(task,receipt) ? "needs_parent" : "completed";
-            return finish(status,"verified_receipt",{lastReceipt:receipt,lastMismatch:null,lastApproval:null,lastError:null});
+            return finish(status,"verified_receipt",{lastReceipt:receipt,receiptSource:"window",lastMismatch:null,lastApproval:null,lastError:null});
           }
           reason = "unverified_delivery";
         } else reason = "unknown_window_state";

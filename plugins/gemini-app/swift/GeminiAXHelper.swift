@@ -879,6 +879,83 @@ final class GeminiAXController {
     let rework: Bool
   }
 
+  static func reviewRepository(source: String, client: String) -> String {
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    let zh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+    let alert = NSAlert()
+    alert.alertStyle = .warning
+    alert.messageText = zh ? "允许 Gemini App MCP 在本机读取这个工作树？" :
+      "Allow Gemini App MCP to read this worktree locally?"
+    alert.informativeText = zh
+      ? """
+        客户端标识（自报）　\(client)
+        \(source)
+
+        本次只在本机检查指定提交，尚未发送代码。派单时当前 Gemini 账号将能访问完整提交快照和 Git 元数据，届时仍需单独确认。
+
+        仅允许一次适用于本次预检和一次同版本派单申请。始终允许只记住该客户端标识和工作树，不包括其他目录。请先核对组织政策，不确定时拒绝。
+        """
+      : """
+        Client (self-reported): \(client)
+        \(source)
+
+        Local inspection only. No code is sent. Sharing the entire snapshot and Git metadata with the signed-in Gemini account still requires separate approval.
+
+        Allow Once covers this check and one request for the same commit. Always Allow remembers only this client name and exact worktree. Check organizational rules. Deny if unsure.
+        """
+    let deny = alert.addButton(withTitle: zh ? "拒绝" : "Deny")
+    deny.keyEquivalent = "\r"
+    alert.addButton(withTitle: zh ? "仅允许一次" : "Allow Once").keyEquivalent = ""
+    alert.addButton(withTitle: zh ? "始终允许此工作树" : "Always Allow This Worktree").keyEquivalent = ""
+    alert.window.defaultButtonCell = deny.cell as? NSButtonCell
+    alert.window.level = .floating
+    if #available(macOS 14.0, *) { application.activate() }
+    else { application.activate(ignoringOtherApps: true) }
+    switch alert.runModal() {
+    case .alertSecondButtonReturn: return "once"
+    case .alertThirdButtonReturn: return "always"
+    default: return "deny"
+    }
+  }
+
+  static func reviewSnapshot(source: String, sha: String, jwt: String, credentials: String) -> Bool {
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    let zh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+    let alert = NSAlert()
+    alert.alertStyle = .warning
+    alert.messageText = zh ? "检测到疑似凭证，允许申请派单吗？" : "Possible credentials. Allow a dispatch request?"
+    let scope = "\(PathMatcher.stripBidiMarks(source))\n\(sha)"
+    alert.informativeText = zh
+      ? """
+        \(scope)
+
+        疑似 JWT 的文本文件有 \(jwt) 个，其他疑似凭证的有 \(credentials) 个。两类可能重叠。未验证真伪，未扫描二进制内容。
+
+        派单会让当前 Gemini 账号访问整个提交快照和 Git 元数据。若存在真实密钥、无权共享或无法判断，请拒绝。
+
+        此处允许仅限申请一次派单，尚未发送。仍须通过客户端审批和本机共享确认。
+        """
+      : """
+        \(scope)
+
+        JWT-like text in \(jwt) files. Other credential patterns in \(credentials) files. Counts may overlap. Binary data and credential validity were not checked.
+
+        The current Gemini account would receive the full snapshot and Git metadata. Deny if these are real secrets, sharing is prohibited or you are unsure.
+
+        Allow requests one dispatch review only. Nothing sent. Host checks and transfer confirmation still apply.
+        """
+    let deny = alert.addButton(withTitle: zh ? "拒绝" : "Deny")
+    deny.keyEquivalent = "\r"
+    alert.addButton(withTitle: zh ? "允许申请一次" : "Allow once").keyEquivalent = ""
+    alert.window.defaultButtonCell = deny.cell as? NSButtonCell
+    alert.window.level = .floating
+    if #available(macOS 14.0, *) { application.activate() }
+    else { application.activate(ignoringOtherApps: true) }
+    return alert.runModal() == .alertSecondButtonReturn
+  }
+
   static func reviewArchive(taskID: String, reason: String) -> Bool {
     let application = NSApplication.shared
     application.setActivationPolicy(.accessory)
@@ -907,18 +984,17 @@ final class GeminiAXController {
     alert.alertStyle = .warning
     let zh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
     let project = (source as NSString).lastPathComponent
-    let separator = rework ? "\nFeedback:\n" : "\nTask:\n"
-    let request = prompt.range(of: separator).map { String(prompt[$0.upperBound...]) } ?? prompt
+    let request = rework ? prompt : (prompt.range(of: "\nTask:\n").map { String(prompt[$0.upperBound...]) } ?? prompt)
     let clean = PathMatcher.stripBidiMarks(request).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     let summary = String(clean.prefix(115)) + (clean.count > 115 ? "…" : "")
     alert.messageText = zh
-      ? (rework ? "允许向 Gemini 发送返工要求？" : "允许 Gemini 访问项目并执行任务？")
-      : (rework ? "Send feedback to Gemini?" : "Share this project with Gemini?")
+      ? (rework ? "允许切回原任务并发送这条消息？" : "允许 Gemini 访问项目并执行任务？")
+      : (rework ? "Return to the original task and send this message?" : "Share this project with Gemini?")
     let folderName = (workspace as NSString).lastPathComponent
     let notice = zh
       ? "仅限本次副本 \(folderName)\n你允许后，插件将尝试自动确认 Gemini 对此目录的访问。若仍弹窗，请核对目录后决定。\n\n"
       : "This checkout only: \(folderName)\nAfter you allow, the plugin will try to confirm Gemini’s access to this folder. If prompted again, verify the folder first.\n\n"
-    alert.informativeText = (rework ? "" : notice) + (zh
+    alert.informativeText = (rework ? folderName + "\n" : notice) + (zh
       ? "项目　\(project)\n任务　\(summary)\n\n独立 Git 副本 · 本地提交 · 不自动合入或推送\n\n请核对当前 Gemini 账号。共享范围包括全部已跟踪文件、提交者信息和请求内容。不确定时请拒绝。"
       : "Project: \(project)\nTask: \(summary)\n\nSeparate checkout · Local commits · No automatic merge or push\n\nVerify the current Gemini account. Sharing includes all tracked files, commit metadata and the request. Deny if unsure.")
     let details = zh ? "查看完整请求和权限详情" : "Show full request and permissions"
@@ -1021,20 +1097,39 @@ final class GeminiAXController {
     }
   }
 
-  func focus(taskId: String, workspace: String, options: [String:String]) throws -> [String:Any] {
+  func taskRoute(_ window: AXUIElement, id: String, path: String) -> String {
+    guard matchesTask(window, id: id, path: path),
+          let key = visibleRoute(window), let current = try? mainWindow(),
+          CFEqual(current,window), matchesTask(current,id:id,path:path) else { return "" }
+    return key
+  }
+
+  func focus(taskId: String, workspace: String, options: [String:String], reviewed: Bool = false) throws -> [String:Any] {
     let window = try mainWindow()
     if matchesTask(window, id: taskId, path: workspace) { return ["ok":true] }
     try ensureClear(window)
-    guard let key = options["route"], let peer = options["peer-id"],
-          let peerPath = options["peer-workspace"], peer != taskId,
-          matchesTask(window, id: peer, path: peerPath) else {
-      throw HelperError("FOCUS_REQUIRED","Select the original Gemini task manually. No verified route from this window.")
+    guard let key = options["route"], key.hasPrefix("sidebar.conversation.c_") else {
+      throw HelperError("FOCUS_REQUIRED","No verified route for the original conversation.")
     }
-    let peerKey = visibleRoute(window) ?? ""
+    func managed() -> Bool {
+      guard let peer = options["peer-id"], let other = options["peer-workspace"],
+            peer != taskId else { return false }
+      return matchesTask(window,id:peer,path:other)
+    }
+    let leavingPeer = managed()
+    let peerKey = leavingPeer ? (visibleRoute(window) ?? "") : ""
+    // Only the separately reviewed feedback action may navigate away from
+    // an idle, unrelated window. Never switch away from a draft or busy chat.
+    let labels = GeminiAXConstants.feedbackInputLabels + GeminiAXConstants.assignInputLabels + ["问问 Gemini","Ask Gemini"]
+    let canLeaveIdle = reviewed && findByIdentifier("stop_button",in:window) == nil &&
+      findInputBox(labels:labels,in:window).map { AX.valueString($0).isEmpty } == true
+    guard leavingPeer || canLeaveIdle else {
+      throw HelperError("FOCUS_REQUIRED","Leave unrelated work undisturbed.")
+    }
     let targets = sidebarButtons(window).filter { AX.identifier($0) == key }
-    guard targets.count == 1, key != peerKey, !peerKey.isEmpty,
+    guard targets.count == 1, key != peerKey,
           CFEqual(try mainWindow(),window),
-          matchesTask(window,id:peer,path:peerPath) else {
+          (leavingPeer ? managed() : findByIdentifier("stop_button",in:window) == nil) else {
       throw HelperError("FOCUS_REQUIRED", "Cannot uniquely identify the requested conversation.")
     }
     try ensureClear(window)
@@ -1221,12 +1316,16 @@ final class GeminiAXController {
       self.findByIdentifier(GeminiAXConstants.stopButtonIdentifier, in: win) != nil ? true : nil
     }) ?? false
 
+    // Best effort only. A delayed title must not invalidate a sent task.
+    let route = (try? mainWindow()).map { taskRoute($0,id:taskId,path:workspacePath) } ?? ""
+
     return [
       "ok": true,
       "state": "running",
       "taskId": taskId,
       "autoApprovedFolder": autoApprovedFolder,
       "stopButtonVisible": stopObserved,
+      "route": route,
       "peerKey": peerKey,
       "folderMatched": true,
     ]
@@ -1235,6 +1334,7 @@ final class GeminiAXController {
   func poll(
     taskId: String,
     workspacePath: String,
+    captureRoute: Bool,
     autoAllowFolder: Bool
   ) throws -> [String: Any] {
     let win = try mainWindow()
@@ -1285,6 +1385,7 @@ final class GeminiAXController {
       "autoApprovedFolder": approval.autoApproved,
       "stopButtonVisible": stopVisible,
       "feedbackBoxVisible": feedbackBoxVisible,
+      "route": captureRoute ? taskRoute(win,id:taskId,path:workspacePath) : "",
       "conversationMatched": conversationMatched,
       "folderMatched": folderCheck.ok,
       "transcriptText": transcript.components(separatedBy: .newlines)
@@ -1295,9 +1396,12 @@ final class GeminiAXController {
   func feedback(
     taskId: String,
     workspacePath: String,
-    promptText: String
+    promptText: String,
+    options: [String:String]
   ) throws -> [String: Any] {
-    let win = try activateWindow()
+    _ = try activateWindow()
+    let navigation = try focus(taskId:taskId,workspace:workspacePath,options:options,reviewed:true)
+    let win = try mainWindow()
 
     // Strict verification: conversation MUST contain unique task marker AND match workspace folder
     let transcript = AX.collectText(in: win, maxChars: 128000)
@@ -1345,8 +1449,9 @@ final class GeminiAXController {
     }) else {
       throw HelperError("SEND_BUTTON_NOT_FOUND", "Could not locate send_button for feedback.")
     }
-    guard AX.valueString(feedbackBox) == promptText,
-          verifyAttachedWorkspace(in: win, workspacePath: workspacePath, requireUnique: true).ok,
+    guard AX.stringAttr(feedbackBox, kAXValueAttribute) == promptText,
+          CFEqual(try mainWindow(), win),
+          matchesTask(win, id: taskId, path: workspacePath),
           AX.press(sendBtn) else {
       throw HelperError("SEND_BUTTON_PRESS_FAILED", "Failed to press send_button for feedback.")
     }
@@ -1355,6 +1460,7 @@ final class GeminiAXController {
       "ok": true,
       "state": "running",
       "taskId": taskId,
+      "peerKey": navigation["peerKey"] as? String ?? "",
       "conversationMatched": true,
       "folderMatched": true,
     ]
@@ -1451,12 +1557,25 @@ enum GeminiAXHelperMain {
       let args = try CLIArgs.parse(CommandLine.arguments)
       // The OS releases this lock on helper exit, even if its MCP parent dies.
       // Hold it through the approval dialog and each mutating desktop operation.
-      if ["dispatch","focus","feedback","cancel","review-archive"].contains(args.subcommand) {
+      if ["dispatch","focus","feedback","cancel","review-archive","review-snapshot","review-repository"].contains(args.subcommand) {
         let guardFile = FileManager.default.homeDirectoryForCurrentUser
           .appendingPathComponent(".gemini-app-mcp-ui.guard")
         guard open(guardFile.path, O_CREAT | O_RDWR | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK | O_CLOEXEC, 0o600) >= 0 else {
           throw HelperError("UI_BUSY","Another Gemini UI operation is still active.")
         }
+      }
+      if args.subcommand == "review-repository" {
+        let choice = try GeminiAXController.reviewRepository(
+          source: args.require("source-repo"), client: args.require("client"))
+        emitJSON(["ok":true, "decision":choice])
+        exit(0)
+      }
+      if args.subcommand == "review-snapshot" {
+        let allowed = try GeminiAXController.reviewSnapshot(
+          source: args.require("source-repo"), sha: args.require("sha"),
+          jwt: args.require("jwt"), credentials: args.require("credentials"))
+        emitJSON(["ok":true, "approved":allowed])
+        exit(0)
       }
       if args.subcommand == "review-archive" {
         let approved = try GeminiAXController.reviewArchive(
@@ -1502,6 +1621,7 @@ enum GeminiAXHelperMain {
         result = try controller.poll(
           taskId: taskId,
           workspacePath: workspace,
+          captureRoute: args.bool("capture-route", default:false),
           autoAllowFolder: autoAllow
         )
 
@@ -1515,7 +1635,7 @@ enum GeminiAXHelperMain {
         result = try controller.feedback(
           taskId: taskId,
           workspacePath: workspace,
-          promptText: promptText
+          promptText: promptText, options:args.options
         )
 
       case "cancel":

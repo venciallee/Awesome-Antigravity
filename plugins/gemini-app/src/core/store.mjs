@@ -12,7 +12,7 @@ export const ACTIVE_STATES = new Set([
   "cancelling",
 ]);
 
-function atomicWriteJson(filePath, data) {
+export function atomicWriteJson(filePath, data) {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmpFile = path.join(

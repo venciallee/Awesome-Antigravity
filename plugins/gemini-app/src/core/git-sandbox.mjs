@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { isFullSha, parseReceipt } from "./prompt-builder.mjs";
@@ -25,6 +25,7 @@ function buildCleanGitEnv() {
   env.GIT_CONFIG_GLOBAL = "/dev/null";
   env.GIT_CONFIG_NOSYSTEM = "1";
   env.GIT_ALLOW_PROTOCOL = "file";
+  env.GIT_NO_LAZY_FETCH = "1";
   env.GIT_NO_REPLACE_OBJECTS = "1";
   delete env.GIT_TEMPLATE_DIR;
   return env;
@@ -45,19 +46,8 @@ export function runGit(args, cwd) {
   }
 }
 
-/**
- * Create an isolated git workspace containing ONLY a depth=1 committed snapshot
- * of baseRef from sourceRepo, with zero remotes, an independent task branch,
- * a leaf directory containing taskId, and a generic noreply git identity.
- */
-export function createIsolatedWorkspace({
-  sourceRepo,
-  baseRef = "HEAD",
-  taskId,
-  workspacesDir,
-  authorName = "Gemini Task",
-  authorEmail = "agent@users.noreply.github.com",
-}) {
+function inspectTree(sourceRepo, baseRef = "HEAD") {
+  if (typeof baseRef !== "string" || !baseRef || baseRef.startsWith("-")) throw new Error("Invalid base_ref");
   const resolvedSource = realpathSafe(sourceRepo);
   if (!fs.existsSync(resolvedSource) || !fs.statSync(resolvedSource).isDirectory()) {
     const err = new Error(`Source repository directory does not exist: ${resolvedSource}`);
@@ -76,8 +66,6 @@ export function createIsolatedWorkspace({
     throw err;
   }
 
-  const branch = `gemini-task/${taskId}`;
-  if (!/^[a-zA-Z0-9_-]{4,64}$/.test(taskId)) throw new Error("Invalid task ID");
   const entries = runGit(["ls-tree", "-rz", baseSha], resolvedSource).split("\0");
   for (const entry of entries) {
     if (!entry) continue;
@@ -87,6 +75,39 @@ export function createIsolatedWorkspace({
       throw Object.assign(new Error("Snapshot includes a sensitive filename, link or submodule. Ask the user to select a reviewed, sanitized source."), {code:"SNAPSHOT_REVIEW_REQUIRED"});
     }
   }
+  return {resolvedSource, baseSha};
+}
+
+// Scan committed text locally. Only counts leave this function. Never log
+// git output, matching values, or paths (including on command errors).
+export function scanSnapshot(sourceRepo, baseRef) {
+  const {resolvedSource, baseSha} = inspectTree(sourceRepo, baseRef);
+  const patterns = {
+    jwt_like: "eyJ[A-Za-z0-9_-]{5,}[.][A-Za-z0-9_-]{4,}[.][A-Za-z0-9_-]{4,}",
+    credential_like: `(api[_-]?key|access[_-]?token|auth[_-]?token|password|client[_-]?secret)["']?[[:space:]]*[:=][[:space:]]*["']?[[:alnum:]_+./=-]{12,}|bearer[[:space:]]+[[:alnum:]_+./=-]{16,}|-----BEGIN ([A-Z0-9]+ )?PRIVATE KEY-----`,
+  };
+  const counts = {};
+  for (const [category, pattern] of Object.entries(patterns)) {
+    const result = spawnSync("git", ["grep", "--no-textconv", "-I", "-i", "-l", "-z",
+      "-E", "-e", pattern, baseSha, "--"], {
+      cwd:resolvedSource, env:{...buildCleanGitEnv(), LC_ALL:"C"}, timeout:15000,
+      stdio:["ignore","pipe","ignore"],
+    });
+    if (result.error || ![0,1].includes(result.status)) {
+      throw Object.assign(new Error("Local text scan incomplete. Stop and review locally."), {code:"SCAN_INCOMPLETE"});
+    }
+    counts[category] = result.stdout.reduce((n, b) => n + Number(b === 0), 0);
+  }
+  return {base_sha:baseSha, counts, flagged:Object.values(counts).some(n => n > 0)};
+}
+
+export function createIsolatedWorkspace({
+  sourceRepo, baseRef = "HEAD", taskId, workspacesDir,
+  authorName = "Gemini Task", authorEmail = "agent@users.noreply.github.com",
+}) {
+  const {resolvedSource, baseSha} = inspectTree(sourceRepo,baseRef);
+  const branch = `gemini-task/${taskId}`;
+  if (!/^[a-zA-Z0-9_-]{4,64}$/.test(taskId)) throw new Error("Invalid task ID");
   // Leaf directory name includes taskId to avoid basename collisions across tasks
   const workspacePath = path.join(path.resolve(workspacesDir), `repo-${taskId}`);
   fs.mkdirSync(workspacesDir, { recursive: true, mode: 0o700 });

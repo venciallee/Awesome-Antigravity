@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { realpathSync } from "node:fs";
 import { stripBidiMarks } from "./path-utils.mjs";
 
-function exactRoot(entry) {
+export function exactRoot(entry) {
   if (!path.isAbsolute(entry) || entry !== entry.trim() || entry !== stripBidiMarks(entry) ||
       /[\x00-\x1f\x7f:]/.test(entry)) {
     throw new Error("Provide an unambiguous absolute repository path.");

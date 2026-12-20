@@ -5,6 +5,7 @@ import { startMonitor } from './core/monitor.mjs'
 import { SwiftAXDriver } from './driver/ax-driver.mjs'
 
 const config = loadConfig()
+config.clientName = process.env.GEMINI_WATCH_CLIENT
 const store = new TaskStore(config.stateDir)
 const driver = new SwiftAXDriver({helperPath:config.helperPath})
 const token = process.env.GEMINI_WATCH_TOKEN
