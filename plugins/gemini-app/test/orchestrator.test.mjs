@@ -455,7 +455,8 @@ test("native review returns immediately, holds the lock, then handles a separate
   assert.equal(store.getTask(task_id).status,"dispatching");
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(store.getTask(task_id).status,"running");
-  driver.poll = async () => ({state:"idle",conversationMatched:true,folderMatched:true});
+  driver.poll = async () => ({state:"idle",conversationMatched:true,folderMatched:true,
+    transcriptText:"GEMINI_TASK_RECEIPT: "+JSON.stringify({task_id,base_sha:pending.base_sha,commit_sha:"",handoff:"sandbox",turn:1})});
   await orch.wait({task_id});
   const rework = await orch.feedback({task_id,feedback:"Example revision"});
   assert.equal(rework.status,"waiting_user_approval");
@@ -475,7 +476,7 @@ test("explicit read-only probe recovers only a manually completed matching folde
   const {task_id} = await orch.dispatch({repo_path:repoDir,prompt:"test"});
   const initial = store.getTask(task_id);
   store.saveTask({...initial,status:"failed",lastError:{code:"FOLDER_APPROVAL_REQUIRED"}});
-  store.releaseLock(task_id);
+  store.releaseLock(task_id,store.readLock().token);
   const responses = [false,true];
   driver.poll = async ({autoAllowFolder}) => {
     assert.equal(autoAllowFolder,false);

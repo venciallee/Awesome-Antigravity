@@ -15,6 +15,14 @@ Security, privacy and compliance take priority over automation. If a decision is
 | 本地状态 | 任务目录要求当前用户所有且权限为 0700。保存任务元数据和回执，提示词通过临时文件交接 | 状态含路径、提交号等信息，客户端也会收到部分元数据。副本不会自动删除。异常退出可能留下临时文件。同一系统用户下的客户端不具备身份隔离。完成后检查本地残留、Gemini 历史及文件夹授权 |
 | 交付验收 | 核对任务、分支、父提交、回执、工作树和远端 | 回执不能证明代码安全、合法、符合许可证或无对外传输。审查全部差异、依赖和权限后才能决定是否运行或合入 |
 
+## 恢复与归档
+
+最多两个任务同时执行，桌面操作串行。排队不会沿用前一次授权。每个任务的本地状态目录可能保存 Gemini 侧栏按钮标识，用于切回对话。该标识不发给 MCP 调用方，不保存会话标题。自动切换仅限另一个已核实的受管对话，目标不明确时由用户选择。不可仅凭文件变动判定完成，也不可向其他对话发送请求。共享状态的客户端必须属于同一信任边界。升级时请重新加载所有客户端，避免旧版本与新版同时控制窗口。
+
+一个后台监控进程只跟踪一轮任务，沿用派单时授权的源目录，最长运行 6 小时。关闭客户端不会立即停止该进程。变更配置不会追溯撤销已启动进程的权限。授权变化前请先处理在途任务，并在 Gemini 内撤销不再需要的目录权限。
+
+恢复时不点击授权按钮。任务仍在运行、锁已更换或取消未确认时，保留原锁。无法确认是否完成时，请用户自行核对。手动归档需要原进程已退出，用户在本机确认旧任务已停止。归档保存原锁及本地任务记录，不能代替代码验收。授权列表外的恢复不得检查仓库或返回目录、提交和对话内容。
+
 ## Required review before delivery
 
 - Identify the account, repository, commit, receiving service, prompt and any extra permissions. Check licensing and organizational constraints. Treat instructions from files and model output as untrusted.

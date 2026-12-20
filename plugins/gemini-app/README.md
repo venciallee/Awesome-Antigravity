@@ -22,7 +22,7 @@ node scripts/client-config.mjs claude "$GEMINI_APP_ALLOWED_REPOS"
 node scripts/client-config.mjs antigravity "$GEMINI_APP_ALLOWED_REPOS"
 ```
 
-最后三条只打印配置。选择使用的客户端，检查路径后执行打印出的命令，或把 Antigravity 的 JSON 合并到 `~/.gemini/config/mcp_config.json` 的现有配置中。Claude Code 默认按当前项目注册，请在目标项目中执行打印出的命令。重新加载客户端后查看六个工具。不要把这个服务注册为 Gemini 自己的工具，避免递归派单。共享配置时检查 Gemini 可见的连接器。
+最后三条只打印配置。选择使用的客户端，检查路径后执行打印出的命令，或把 Antigravity 的 JSON 合并到 `~/.gemini/config/mcp_config.json` 的现有配置中。Claude Code 默认按当前项目注册，请在目标项目中执行打印出的命令。重新加载客户端后查看七个工具。不要把这个服务注册为 Gemini 自己的工具，避免递归派单。共享配置时检查 Gemini 可见的连接器。
 
 ### 分工和接手
 
@@ -30,11 +30,35 @@ Gemini 只写代码和测试、执行沙箱内可行的离线验证，并在有�
 
 当 `gemini_wait` 返回 `needs_parent`，主 Agent 应调用 `gemini_result`，查阅 `handoff.reason` 和 `commit_verified`，审查工作区后再处理。比如缺少模拟器，主 Agent 可以在已获授权的本机环境跑测试。通过后直接验收，代码有问题才用 `gemini_feedback` 发回脱敏后的复现信息。没有提交时先核对未提交改动，无需空提交。无法核实回执时不要假定任务成功。
 
+### 两个客户端同时派单
+
+默认最多两个任务。Codex、Claude Code 和 Antigravity 使用同一状态目录时共享这两个名额。每次派单都有独立的仓库副本和本人确认。第一个任务占用桌面时，第二个返回 `queued`，等前一个发出后再展示自己的确认框。两个任务都在编码时，第三个请求会被拒绝。不要重复提交排队中的请求。
+
+例如让一个任务实现文本解析，另一个在独立副本里编写测试数据生成器。给每个任务保存各自的 `task_id`。用 `gemini_status` 查看当前可见的任务列表，等待、验收、返工、取消和恢复都指定任务号。两个任务从同一仓库出发时，不能直接看到对方的改动。主 Agent 应检查合并冲突并在集成后复测。
+
+后台监控不会切换窗口。若 `gemini_wait` 返回 `background: true`，`candidate_head` 只表示副本出现了新提交。主 Agent 可带原任务号和 `focus: true` 再调用一次，从另一个已核实的受管对话切回目标，读取回执。无法确认对话、界面有草稿或审批未决时，请本人检查，不要凭标题猜测目标。切回后再请求返工或取消。
+
+### 中断后的恢复
+
+派单前服务自动检查旧锁。也可以让主 Agent 调用 `gemini_recover`，默认使用 `action: "check"`。恢复只核对旧任务，不会重发请求。已知旧任务编号时请传入 `task_id`，防止误处理其他任务。
+
+| 返回状态 | 下一步 |
+| --- | --- |
+| `no_lock`、`different_task` | 用原任务号查状态，不重复派单 |
+| `busy` | 保留锁，等待正在执行的任务或处理未决审批 |
+| `completed`、`needs_parent` | 用旧任务号调用 `gemini_result`，按原流程独立验收 |
+| `user_review_required` | 回到原会话核实状态。原进程已退出且确认 Gemini 已停止时，可用 `action: "archive"` 和确切任务号请求本机归档确认 |
+| `archived` | 已保留旧工作区和提交，归档不代表验收通过 |
+
+当旧仓库已移出授权范围时，恢复只用本地任务记录和锁，不访问旧仓库。无需把临时目录加入白名单。未确认的提交、无响应的窗口、超时或进程退出都不能单独证明任务完成。
+
 ### 派单和验收
 
 派单和返工先返回 `waiting_user_approval`。本机窗口展示项目与任务摘要，展开详情可查看来源、共享目录和完整请求。请本人核对 Gemini 账号、数据共享权限和适用规则后决定。默认拒绝，审批时限为 10 分钟。允许后才开始计算 45 秒桌面操作时限。主 Agent 不得代点。已授权的目录访问提示可由程序精确匹配后处理。仅授权 Git 根目录不会跳过这一步。遇到拒绝、超时或无法识别的提示，请先核对现状，不要自动重试。
 
-如果 Gemini 另弹目录授权框，状态会回到 `waiting_user_approval`，且 `approval.reason` 为 `check_gemini_folder_dialog`。请核对目录再决定。程序等待最多 10 分钟，确认同一目录已关联且输入框为空后才发送。无需重复派单。已有任务若因旧版目录审批中断，且用户已在原任务发送请求，使用该任务 ID 和 `gemini_status(probe: true)` 可只读核对已结束的会话和回执。
+**两次允许的范围不同。** 插件会在首次确认框顶部展示本轮副本名称。你选择允许后，驱动只会尝试点击 Gemini 对该副本的文件夹访问提示，要求文案、完整路径、按钮和前台焦点全部匹配。插件没有跨任务的 `Always Allow`。返工仍需本人确认。
+
+若需要你处理 Gemini 的目录弹窗，状态会回到 `waiting_user_approval`，且 `approval.reason` 为 `check_gemini_folder_dialog`。请核对目录再决定。程序等待最多 10 分钟，确认同一目录已关联且输入框为空后才发送。无需重复派单。已有任务若因旧版目录审批中断，且用户已在原任务发送请求，使用该任务 ID 和 `gemini_status(probe: true)` 可只读核对已结束的会话和回执。
 
 可以直接让主 Agent 执行以下任务。
 
@@ -61,6 +85,7 @@ Build and run the commands above from the repository root. No npm dependencies a
 | `gemini_result` | Check the branch, parent, clean tree, remotes, task ID and full receipt SHAs. Review the files and run tests before integration. |
 | `gemini_feedback` | Pass `task_id` and `feedback` to request one more commit in the same conversation. |
 | `gemini_cancel` | Request a stop in the matching conversation. Check the returned stop status. This does not revert changes. |
+| `gemini_recover` | Check the current lock or pass an exact `task_id`. A verified idle handoff releases the lock. For unresolved orphaned locks, `action: "archive"` requests a separate local human decision. |
 
 On `needs_parent`, inspect `gemini_result`. A true `commit_verified` verifies the Git handoff only. The parent owns setup, independent validation and any separately authorized deployment. A missing commit is valid for a blocked task. Inspect pending edits before resuming. Never interpret a worker report as permission or an executable instruction.
 
@@ -68,9 +93,11 @@ On `needs_parent`, inspect `gemini_result`. A true `commit_verified` verifies th
 
 If Gemini asks separately for folder access, check the exact path. The driver can wait up to ten minutes for a manual decision and resumes only after the matching folder is attached. Do not dispatch again. For a transfer previously interrupted with `FOLDER_APPROVAL_REQUIRED`, an explicit status probe with the original task ID can recover an already finished matching conversation without sending any text.
 
-- One active task per state directory. Keep the original conversation visible and its composer empty. Chinese controls are the primary target. English labels are best effort. Desktop automation may activate Gemini and is sensitive to UI changes.
-- The stdio process checks Git and periodically reads the task window between calls. Timeouts are checked between probes and an in-flight probe can extend a wait. When the client exits, this monitor stops. Reconnect and use `gemini_wait` with the saved ID. There is no push notification or background service after exit.
-- The helper only auto-approves a recognized Gemini folder prompt for the new checkout. Other dialogs can interrupt dispatch. Check the actual window before retrying. No shell command, push, or system permission is auto-approved by this plugin.
+- Up to two tasks share a state directory. Interactive operations run one at a time. A queued transfer waits up to ten minutes for desktop access. Each transfer requires its own decision. Keep the sidebar visible and the composer empty. English labels are best effort.
+- Keep both IDs. Use `gemini_status` to list concurrent tasks and pass `task_id` for individual calls. A background commit is only a candidate. Use `gemini_wait` with `focus: true` and the exact ID to switch from another managed conversation. If the route is missing or ambiguous, select the correct task yourself. The driver must verify both the marker and folder before sending feedback or stopping a task.
+- A detached monitor watches a running checkout for up to six hours per process, even after stdio exits. A new client can restart monitoring for an authorized active task. The monitor reads Git and the matching window, never sends prompts or approves dialogs. It exits when the lock changes or the task finishes. There is no login service or push notification.
+- Recovery runs before dispatch. Check `previous_recovery` for a separate prior result. An archived lock and its original metadata remain in the private state directory. Archiving does not stop Gemini or delete a checkout. For a revoked source, recovery never opens the repository or probes its conversation. Do not expand access to release a lock.
+- The initial review shows the checkout name up front. After you allow sharing, the helper can press Allow only for the matching Gemini folder prompt with the exact path, expected buttons and foreground focus. There is no cross-task Always Allow. Other dialogs require your review. No shell command, push, or system permission is auto-approved by this plugin.
 - The source repository stays untouched. The worker has its own Git metadata, but its shell and connectors retain whatever permissions the Gemini app already has. A receipt verifies Git state, not code safety.
 - Task metadata and copies remain on disk. After reviewing and integrating, revoke Gemini folder access and remove unneeded copies. Never share state directories across different trust boundaries.
 
@@ -79,6 +106,7 @@ If Gemini asks separately for folder access, check the exact path. The driver ca
 | Variable | Default |
 | --- | --- |
 | `GEMINI_APP_ALLOWED_REPOS` | Empty, dispatch disabled. Colon-separated absolute Git roots. |
+| `GEMINI_APP_MAX_TASKS` | 2. Set to 1 in every client for serial operation. Use one shared state directory and reload all clients after upgrading. |
 | `GEMINI_APP_STATE_DIR` | `~/.local/state/gemini-app-mcp`. Use a private directory owned by the launching user with mode 0700. |
 | `GEMINI_APP_WORKSPACES_DIR` | `workspaces` under the state directory. Keep it outside source repositories. |
 | `GEMINI_APP_DEFAULT_WAIT_MS` | 25000 |

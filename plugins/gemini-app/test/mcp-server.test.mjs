@@ -102,7 +102,7 @@ function makeFramingClient(framing = "ndjson") {
   return { root, repoDir, driver, send };
 }
 
-test("stdio MCP server supports initialize, tools/list, and all 6 tools over NDJSON", async () => {
+test("stdio MCP server supports initialize, tools/list, and all 7 tools over NDJSON", async () => {
   const { root, repoDir, driver, send } = makeFramingClient("ndjson");
   try {
     const init = await send("initialize", {
@@ -118,6 +118,7 @@ test("stdio MCP server supports initialize, tools/list, and all 6 tools over NDJ
       "gemini_cancel",
       "gemini_dispatch",
       "gemini_feedback",
+      "gemini_recover",
       "gemini_result",
       "gemini_status",
       "gemini_wait",

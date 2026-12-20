@@ -1,3 +1,4 @@
+import { recover, receiptForTurn, checkDelivery, inScope } from "./recovery.mjs";
 import crypto from "node:crypto";
 import { assertRepoAllowed, clampInt } from "./config.mjs";
 import { createIsolatedWorkspace, runGit, verifyWorkspaceResult } from "./git-sandbox.mjs";
@@ -21,22 +22,103 @@ function generateTaskId() {
 }
 
 export class TaskOrchestrator {
-  constructor({ config, store, driver }) {
+  constructor({ config, store, driver, watch }) {
+    this.watch = watch;
     this.config = config;
     this.store = store;
     this.driver = driver;
   }
 
+  async recover(args) {
+    const result = await recover(this, args);
+    if (result.reason === "gemini_running") this.watch?.(result.task_id);
+    return result;
+  }
+
+  async checkBeforeDispatch() {
+    let previous;
+    const locks = this.store.locks();
+    for (const lock of locks) {
+      const active = this.store.getTask(lock.taskId);
+      const authorized = inScope(this.config,active);
+      const result = await this.recover({task_id:lock.taskId});
+      if (result.lock_released) { previous = result; continue; }
+      if (!this.store.owns(lock)) continue;
+      if (this.store.maxTasks > 1 && authorized &&
+          (result.reason === "gemini_running" ||
+           (result.reason === "transition_in_progress" && result.owner_alive &&
+            ["queued","waiting_user_approval","dispatching"].includes(active.status)))) continue;
+      const message = result.status === "busy"
+        ? "Existing task is busy. Wait for it to finish."
+        : "Completion is uncertain. Use gemini_recover and return the decision to the user.";
+      throw Object.assign(new Error(message), {
+        code: "TASK_LOCK_HELD", activeTaskId:result.task_id, recovery:result,
+      });
+    }
+    if (this.store.locks().length >= this.store.maxTasks) {
+      throw Object.assign(new Error("Task capacity reached. Check gemini_status and wait by task_id."),
+        {code:"TASK_LOCK_HELD"});
+    }
+    return previous;
+  }
+
+  // Only trusted local state can authorize leaving another managed conversation.
+  peer(taskId) {
+    const other = this.store.locks().find(item => item.taskId !== taskId);
+    const candidate = other ? this.store.getTask(other.taskId) :
+      this.store.listTasks().find(t => t.taskId !== taskId && ["completed","needs_parent"].includes(t.status) &&
+        inScope(this.config,t));
+    if (!inScope(this.config,candidate) ||
+        !["running","completed","needs_parent"].includes(candidate.status)) return;
+    return {taskId:candidate.taskId, workspacePath:candidate.workspacePath, active:!!other};
+  }
+
+  async focus(task) {
+    const release = this.store.tryUI();
+    if (!release) throw Object.assign(new Error("Another desktop operation is in progress."),{code:"UI_BUSY"});
+    try {
+      const peer = this.peer(task.taskId);
+      const result = await this.driver.focus({
+        taskId:task.taskId, workspacePath:task.workspacePath,
+        route:this.store.route(task.taskId), peer,
+      });
+      if (peer && result.peerKey) this.store.bind(peer.taskId,result.peerKey);
+    } finally { release(); }
+  }
+
+  // Hold the desktop during interactive approval and transfer only.
   // Return the task ID immediately. Only the native dialog can authorize a send.
   startReview(task, lock, operation, promptText) {
-    const pending = this.store.saveTask({...task, status:"waiting_user_approval"});
-    const record = (status, fields = {}) => {
-      if (this.store.readLock()?.token !== lock.token) return;
+    let release = this.store.tryUI();
+    let pending;
+    try {
+      pending = this.store.saveTask({...task, preparedOnly:false,
+        status:release ? "waiting_user_approval" : "queued"});
+    } catch (error) { release?.(); throw error; }
+    const record = (status, fields = {}) => this.store.transaction(() => {
+      if (!this.store.owns(lock)) return false;
       this.store.saveTask({...pending, status, ...fields});
-    };
+      return true;
+    });
     const execute = async () => {
       try {
+        const deadline = Date.now() + 600000;
+        while (!release) {
+          await sleep(250);
+          if (!this.store.owns(lock)) return;
+          if (Date.now() >= deadline) throw Object.assign(new Error("UI queue expired. Nothing sent."),{code:"UI_TIMEOUT"});
+          release = this.store.tryUI();
+        }
+        if (!this.store.owns(lock)) return;
+        if (pending.status === "queued" && !record("waiting_user_approval")) return;
+        if (!inScope(this.config,task)) throw new Error("Checkout or approved repository changed while waiting.");
+        const peer = operation === "dispatch" ? this.peer(task.taskId) : undefined;
+        if (operation === "dispatch" && !peer && this.store.locks().some(l => l.taskId !== task.taskId &&
+            this.store.getTask(l.taskId)?.status !== "queued")) {
+          throw Object.assign(new Error("Peer scope or state changed. No transfer attempted."),{code:"UI_BUSY"});
+        }
         const response = await this.driver[operation]({
+          peer,
           taskId: task.taskId, sourceRepo: task.sourceRepo, workspacePath: task.workspacePath,
           promptText, autoAllowFolder: true,
           onAllowed: phase => phase === "folder"
@@ -47,6 +129,8 @@ export class TaskOrchestrator {
           autoApprovedFolderCount: task.autoApprovedFolderCount + Number(!!response.autoApprovedFolder),
           lastApproval: response.approval || null,
         });
+        if (peer && response.peerKey) this.store.bind(peer.taskId,response.peerKey);
+        this.watch?.(task.taskId);
       } catch (err) {
         try {
           record(err.code === "USER_DECLINED" ? "cancelled" : "failed", {
@@ -55,12 +139,12 @@ export class TaskOrchestrator {
         } finally {
           this.store.releaseLock(task.taskId, lock.token);
         }
-      }
+      } finally { release?.(); }
     };
     void execute().catch(() => console.error("Could not persist transfer status. Inspect the task before retrying."));
     return {
       ...this.formatStatusSummary(pending),
-      next_step: "Let the user answer the native Deny / Allow dialog. Never approve or resend for them. Use gemini_wait for the same task after their decision.",
+      next_step: pending.status === "queued" ? "Queued for desktop access. Wait on this task ID without resending." : "Let the user answer the native Deny / Allow dialog. Never approve or resend for them. Use gemini_wait for the same task after their decision.",
     };
   }
 
@@ -75,10 +159,11 @@ export class TaskOrchestrator {
     }
 
     const sourceRepo = assertRepoAllowed(repo_path, this.config.allowedRepos);
+    const previousRecovery = await this.checkBeforeDispatch();
     const taskId = generateTaskId();
 
-    // Acquire global single-task lock BEFORE creating workspace or touching UI
-    const lock = this.store.acquireLock(taskId);
+    // Reserve an independent slot before creating the checkout.
+    const lock = this.store.acquireLock(taskId, "dispatch");
 
     let task = null;
     try {
@@ -103,6 +188,7 @@ export class TaskOrchestrator {
         taskId,
         marker,
         status: "dispatching",
+        preparedOnly: !!this.driver.requiresUserReview,
         sourceRepo: workspace.sourceRepo,
         workspacePath: workspace.workspacePath,
         branch: workspace.branch,
@@ -117,7 +203,9 @@ export class TaskOrchestrator {
         lastError: null,
       });
 
-      if (this.driver.requiresUserReview) return this.startReview(task, lock, "dispatch", fullPrompt);
+      if (this.driver.requiresUserReview) {
+        return {...this.startReview(task, lock, "dispatch", fullPrompt), previous_recovery:previousRecovery};
+      }
       const dispatchRes = await this.driver.dispatch({
         taskId,
         sourceRepo,
@@ -137,6 +225,7 @@ export class TaskOrchestrator {
       });
 
       return {
+        previous_recovery:previousRecovery,
         task_id: task.taskId,
         status: task.status,
         marker: task.marker,
@@ -167,10 +256,16 @@ export class TaskOrchestrator {
    * Read task status from local store (with optional single non-blocking probe).
    */
   async status({ task_id, probe = false } = {}) {
+    const active = this.store.locks();
+    if (task_id === undefined && active.length > 1) {
+      const tasks = active.map(l=>this.store.getTask(l.taskId))
+        .filter(t=>inScope(this.config,t)).map(t=>this.formatStatusSummary(t));
+      return {tasks, message:"Use an explicit task_id per conversation."};
+    }
     const task = this.resolveTask(task_id);
     if (!task) {
       return {
-        active_lock: this.store.readLock(),
+        active_lock: active.length === 1 ? active[0]?.taskId : null,
         task: null,
         message: "No matching task found.",
       };
@@ -181,14 +276,14 @@ export class TaskOrchestrator {
     // in Gemini. Recover a finished round only from its own matching receipt.
     // This path never types, approves a dialog or launches another task.
     if (task_id && probe === true && task.status === "failed" &&
-        task.lastError?.code === "FOLDER_APPROVAL_REQUIRED" && !this.store.readLock()) {
+        task.lastError?.code === "FOLDER_APPROVAL_REQUIRED" && !this.store.locks().length) {
       const view = await this.driver.poll({
         taskId: task.taskId, workspacePath: task.workspacePath, autoAllowFolder: false,
       });
       const receipt = parseReceipt(view.transcriptText);
       if (view.state === "idle" && view.conversationMatched && view.folderMatched &&
           receipt?.taskId === task.taskId && receipt.baseSha === task.expectedParentSha &&
-          !this.store.readLock() && this.store.getTask(task_id)?.updatedAt === task.updatedAt) {
+          !this.store.locks().length && this.store.getTask(task_id)?.updatedAt === task.updatedAt) {
         current = this.store.saveTask({
           ...task, status: parentHandoff(task, receipt) ? "needs_parent" : "completed",
           lastReceipt: receipt, lastError: null, recoveredAfterFolderApproval: true,
@@ -206,7 +301,7 @@ export class TaskOrchestrator {
    * Locally wait & monitor task progress with short timeout return to save client tokens.
    * Auto-approves ONLY exact-match folder access dialogs; pauses on all other approvals.
    */
-  async wait({ task_id, timeout_ms, poll_interval_ms } = {}) {
+  async wait({ task_id, timeout_ms, poll_interval_ms, focus = false } = {}) {
     const task = this.resolveTask(task_id);
     if (!task) {
       const err = new Error(
@@ -216,6 +311,10 @@ export class TaskOrchestrator {
       throw err;
     }
 
+    if (focus === true) {
+      if (!task_id) throw new Error("Explicit task_id required to focus a conversation.");
+      if (["running","needs_parent","completed"].includes(task.status)) await this.focus(task);
+    }
     if (TERMINAL_STATES.has(task.status) || task.status === "cancelling") {
       return {
         ...this.formatStatusSummary(task),
@@ -252,7 +351,7 @@ export class TaskOrchestrator {
       current = await this.pollOnce(freshBefore);
 
       if (
-        TERMINAL_STATES.has(current.status) ||
+        (current.background && current.candidateHead) || TERMINAL_STATES.has(current.status) ||
         current.status === "cancelling" ||
         current.status === "awaiting_approval"
       ) {
@@ -267,7 +366,9 @@ export class TaskOrchestrator {
         return {
           ...this.formatStatusSummary(current),
           timed_out: true,
-          next_step: "Task is still running. Call gemini_wait again to continue monitoring.",
+          next_step: current.background
+            ? "Background task: wait again or use focus=true with the same task_id to inspect pending work."
+            : "Wait again on this task_id. Do not resubmit.",
         };
       }
 
@@ -337,7 +438,7 @@ export class TaskOrchestrator {
 
   /**
    * Send rework instructions to the EXISTING Gemini conversation.
-   * Atomically acquires global lock (preventing concurrent duplicate feedback dispatches),
+   * Atomically acquires task lock (preventing concurrent duplicate feedback dispatches),
    * updates expectedParentSha to current HEAD, and verifies task marker + workspace folder.
    */
   async feedback({ task_id, feedback }) {
@@ -356,6 +457,7 @@ export class TaskOrchestrator {
       throw err;
     }
 
+    if (initialTask.status === "archived") throw new Error("Archived tasks cannot be resumed automatically.");
     if (ACTIVE_STATES.has(initialTask.status)) {
       const err = new Error(
         `Task ${initialTask.taskId} is currently ${initialTask.status}. Wait for it to finish or cancel before sending feedback.`
@@ -364,13 +466,13 @@ export class TaskOrchestrator {
       throw err;
     }
 
-    // Unconditionally acquire the global lock atomically so concurrent feedback calls cannot race
-    const lock = this.store.acquireLock(initialTask.taskId);
+    // Unconditionally acquire the task lock atomically so concurrent feedback calls cannot race
+    const lock = this.store.acquireLock(initialTask.taskId, "feedback");
 
     try {
       // Re-read task after acquiring lock to ensure no concurrent state change occurred
       const task = this.store.getTask(initialTask.taskId);
-      if (!task || ACTIVE_STATES.has(task.status)) {
+      if (!task || task.revision !== initialTask.revision || ACTIVE_STATES.has(task.status)) {
         const err = new Error(
           `Task ${initialTask.taskId} is currently ${task?.status || "missing"}.`
         );
@@ -429,7 +531,7 @@ export class TaskOrchestrator {
   /**
    * Cancel/stop the active task.
    * Marks task as `cancelling` while stopping (blocking concurrent wait resurrection).
-   * Only marks `cancelled` and releases the global lock when stopping is explicitly confirmed.
+   * Only marks `cancelled` and releases the task lock when stopping is explicitly confirmed.
    */
   async cancel({ task_id } = {}) {
     const task = this.resolveTask(task_id);
@@ -456,20 +558,38 @@ export class TaskOrchestrator {
     if (["waiting_user_approval", "dispatching"].includes(task.status)) {
       throw Object.assign(new Error("Use Deny in the local dialog if still open. Check status before cancelling a running turn."), {code:"TRANSFER_IN_PROGRESS"});
     }
+    if (task.status === "queued") {
+      return this.store.transaction(() => {
+        const lock = this.store.readLock(task.taskId);
+        const latest = this.store.getTask(task.taskId);
+        if (!lock || latest?.revision !== task.revision) throw new Error("Queue changed. Check task status.");
+        this.store.saveTask({...task,status:"cancelled"});
+        return {task_id, status:"cancelled", stopped_in_app:false,
+          lock_released:this.store.releaseLock(task.taskId,lock.token)};
+      });
+    }
     const previousStatus = task.status;
-    this.store.saveTask({
-      ...task,
-      status: "cancelling",
+    const lock = this.store.transaction(() => {
+      const current = this.store.readLock(task.taskId);
+      const latest = this.store.getTask(task.taskId);
+      if (current?.taskId !== task.taskId || latest.status !== task.status || latest.turnCount !== task.turnCount ||
+          task.status === "cancelling") throw new Error("Task changed. Check status before cancelling.");
+      this.store.saveTask({...latest, status:"cancelling"});
+      return current;
     });
 
     let cancelRes;
     try {
-      cancelRes = await this.driver.cancel({
-        taskId: task.taskId,
-        workspacePath: task.workspacePath,
-      });
+      const release = this.store.tryUI();
+      if (!release) throw new Error("Another desktop operation is in progress.");
+      try {
+        cancelRes = await this.driver.cancel({
+          taskId: task.taskId,
+          workspacePath: task.workspacePath,
+        });
+      } finally { release(); }
     } catch (err) {
-      // Stopping failed: restore non-terminal status and KEEP the global lock held
+      // Stopping failed: restore non-terminal status and KEEP the task lock held
       this.store.saveTask({
         ...task,
         status: previousStatus,
@@ -493,7 +613,7 @@ export class TaskOrchestrator {
         },
       });
       const err = new Error(
-        `Cancel did not confirm task stopped (${reason}). Task remains ${previousStatus} and global lock is still held.`
+        `Cancel did not confirm task stopped (${reason}). Task remains ${previousStatus} and task lock is still held.`
       );
       err.code = "CANCEL_NOT_CONFIRMED";
       throw err;
@@ -505,7 +625,7 @@ export class TaskOrchestrator {
       lastApproval: null,
       lastError: null,
     });
-    const lockReleased = this.store.releaseLock(task.taskId);
+    const lockReleased = this.store.releaseLock(task.taskId,lock.token);
 
     return {
       task_id: updated.taskId,
@@ -532,16 +652,37 @@ export class TaskOrchestrator {
       return before;
     }
 
-    const pollRes = await this.driver.poll({
-      taskId: before.taskId,
-      workspacePath: before.workspacePath,
-      autoAllowFolder: true,
-    });
+    const lock = this.store.readLock(before.taskId);
+    if (lock?.taskId !== before.taskId || !inScope(this.config,before)) throw new Error("No matching authorized task lock.");
+    let pollRes;
+    try {
+      pollRes = await this.driver.poll({
+        taskId: before.taskId, workspacePath: before.workspacePath,
+        autoAllowFolder: !this.driver.requiresUserReview,
+      });
+    } catch (error) {
+      if (error.code !== "CONVERSATION_MISMATCH") throw error;
+      if (!this.store.owns(lock)) return this.store.getTask(task.taskId) ?? before;
+      const head = runGit(["rev-parse","HEAD"],before.workspacePath);
+      return {...before, background:true, candidateHead:head === before.expectedParentSha ? null : head};
+    }
 
-    // Re-read persisted state AFTER async poll to prevent resurrecting cancelled/cancelling state
+    if (!this.store.owns(lock)) return this.store.getTask(before.taskId) ?? before;
+    const observed = parseReceipt(pollRes.transcriptText);
+    const candidate = receiptForTurn(before,observed) ? observed : before.lastReceipt;
+    const idle = pollRes.state === "idle" && pollRes.conversationMatched === true &&
+      pollRes.folderMatched === true && !pollRes.stopButtonVisible;
+    // Never turn an orphaned or incomplete native response into success.
+    if (idle && this.driver.requiresUserReview && !checkDelivery(before,candidate)) {
+      throw Object.assign(new Error("Unverified idle task. Keep the lock and inspect gemini_recover."), {code:"RECOVERY_REQUIRED"});
+    }
+    return this.store.transaction(() => this.applyProbe(before,lock,pollRes));
+  }
+
+  applyProbe(before,lock,pollRes) {
     const after = this.store.getTask(before.taskId);
     if (
-      !after ||
+      !after || !this.store.owns(lock) ||
       TERMINAL_STATES.has(after.status) ||
       after.status === "cancelling" ||
       after.turnCount !== before.turnCount
@@ -550,8 +691,8 @@ export class TaskOrchestrator {
     }
 
     const autoApprovedInc = pollRes.autoApprovedFolder ? 1 : 0;
-    const conversationMatched = pollRes.conversationMatched !== false;
-    const folderMatched = pollRes.folderMatched !== false;
+    const conversationMatched = pollRes.conversationMatched === true;
+    const folderMatched = pollRes.folderMatched === true;
     const contextMatched = conversationMatched && folderMatched;
 
     // Persist ONLY the parsed receipt (never store full window conversation transcript)
@@ -560,10 +701,7 @@ export class TaskOrchestrator {
         ? parseReceipt(pollRes.transcriptText)
         : null;
     // The window still shows the previous reply while a new turn runs.
-    const belongsToTurn = receipt => receipt?.taskId === after.taskId &&
-      receipt.baseSha === after.expectedParentSha &&
-      (!receipt.handoff || receipt.turn === after.turnCount);
-    const nextReceipt = [parsedReceipt, after.lastReceipt].find(belongsToTurn) ?? null;
+    const nextReceipt = [parsedReceipt, after.lastReceipt].find(r => receiptForTurn(after, r)) ?? null;
 
     if (pollRes.state === "awaiting_approval") {
       return this.store.saveTask({
@@ -594,7 +732,7 @@ export class TaskOrchestrator {
       });
     }
 
-    if (pollRes.state === "idle" && contextMatched) {
+    if (pollRes.state === "idle" && contextMatched && !pollRes.stopButtonVisible) {
       const updated = this.store.saveTask({
         ...after,
         status: parentHandoff(after, nextReceipt) ? "needs_parent" : "completed",
@@ -603,7 +741,7 @@ export class TaskOrchestrator {
         lastReceipt: nextReceipt,
         lastMismatch: null,
       });
-      this.store.releaseLock(after.taskId);
+      this.store.releaseLock(after.taskId,lock.token);
       return updated;
     }
 
@@ -621,7 +759,9 @@ export class TaskOrchestrator {
 
   resolveTask(taskId) {
     const task = this.lookupTask(taskId);
-    if (task) assertRepoAllowed(task.sourceRepo, this.config.allowedRepos);
+    if (task && !inScope(this.config,task)) {
+      throw Object.assign(new Error("Task outside authorized scope. Use gemini_recover for lock-only review."), {code:"REPO_NOT_ALLOWED"});
+    }
     return task;
   }
 
@@ -635,11 +775,13 @@ export class TaskOrchestrator {
       if (lockedTask) return lockedTask;
     }
     const all = this.store.listTasks();
-    return all[0] || null;
+    return all.find(task => task.status !== "archived" && this.config.allowedRepos.includes(task.sourceRepo)) || null;
   }
 
   formatStatusSummary(task) {
     return {
+      ...(task.background ? {background:true, candidate_head:task.candidateHead,
+        next_step:"Use gemini_wait with this task_id and focus=true to read its receipt. If unavailable, select the matching Gemini conversation manually."} : {}),
       handoff: task.status === "needs_parent" ? parentHandoff(task, task.lastReceipt) : null,
       task_id: task.taskId,
       status: task.status,

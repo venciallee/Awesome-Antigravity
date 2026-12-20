@@ -37,7 +37,7 @@ test('real stdio transport starts outside the plugin and fails closed with no au
     assert.deepEqual(await call('ping', {}, 1), {})
     const {tools} = await call('tools/list', {}, 2)
     const names = tools.map(tool => tool.name)
-    for (const verb of ['dispatch','status','wait','result','feedback','cancel']) {
+    for (const verb of ['dispatch','status','wait','result','feedback','cancel','recover']) {
       assert.ok(names.includes('gemini_' + verb))
     }
     const result = await call('tools/call', {
@@ -51,5 +51,9 @@ test('real stdio transport starts outside the plugin and fails closed with no au
     assert.equal(override.isError,true)
     assert.match(override.content[0].text,/overrides/)
     assert.equal(override.structuredContent.retry,false)
+    const recovered = await call("tools/call",{name:"gemini_recover",arguments:{}},5)
+    assert.equal(recovered.structuredContent.status,"no_lock")
+    const bad = await call("tools/call",{name:"gemini_recover",arguments:{action:"archive",approved:true}},6)
+    assert.equal(bad.isError,true)
     child.stdin.end()
   })

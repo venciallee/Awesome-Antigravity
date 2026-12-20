@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
-const ALLOWED_SUBCOMMANDS = new Set(["preflight", "dispatch", "poll", "feedback", "cancel"]);
+const ALLOWED_SUBCOMMANDS = new Set(["preflight", "dispatch", "poll", "feedback", "cancel", "review-archive", "focus"]);
 
 export class SwiftAXDriver {
   constructor({ helperPath, commandTimeoutMs = 45000, reviewTimeoutMs = 600000 } = {}) {
@@ -37,7 +37,8 @@ export class SwiftAXDriver {
     try {
       const review = subcommand === "dispatch" || subcommand === "feedback";
       const execution = execFileAsync(this.helperPath, [subcommand, ...args], {
-        timeout: review ? 2 * (this.reviewTimeoutMs + this.commandTimeoutMs) : this.commandTimeoutMs,
+        timeout: subcommand === "review-archive" ? this.reviewTimeoutMs :
+          review ? 2 * (this.reviewTimeoutMs + this.commandTimeoutMs) : this.commandTimeoutMs,
         maxBuffer: 4 * 1024 * 1024,
         env: { ...process.env, LC_ALL: "en_US.UTF-8" },
       });
@@ -153,9 +154,23 @@ export class SwiftAXDriver {
     return this.runHelper("preflight");
   }
 
-  async dispatch({ taskId, sourceRepo, workspacePath, promptText, autoAllowFolder = true, onAllowed }) {
+  async reviewArchive({taskId, reason}) {
+    return this.runHelper("review-archive", ["--task-id",taskId,"--reason",reason]);
+  }
+
+  async focus({taskId,workspacePath,route,peer}) {
+    return this.runHelper("focus", [
+      "--task-id",taskId,"--workspace",workspacePath,
+      ...(route ? ["--route",route] : []),
+      ...(peer ? ["--peer-id",peer.taskId,"--peer-workspace",peer.workspacePath] : []),
+    ]);
+  }
+
+  async dispatch({ taskId, sourceRepo, workspacePath, promptText, autoAllowFolder = true, onAllowed, peer }) {
     return this.withPromptFile(promptText, (promptFile) =>
       this.runHelper("dispatch", [
+        ...(peer?.active ? ["--managed-peer", "true"] : []),
+        ...(peer ? ["--peer-id",peer.taskId,"--peer-workspace",peer.workspacePath] : []),
         "--source-repo", sourceRepo,
         "--task-id",
         taskId,

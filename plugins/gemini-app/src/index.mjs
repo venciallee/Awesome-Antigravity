@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { startMonitor } from "./core/monitor.mjs";
+import { launchWatcher } from "./core/monitor.mjs";
 import { loadConfig } from "./core/config.mjs";
 import { TaskOrchestrator } from "./core/orchestrator.mjs";
 import { TaskStore } from "./core/store.mjs";
@@ -9,13 +9,14 @@ import { StdioMcpServer } from "./mcp/server.mjs";
 
 function main() {
   const config = loadConfig(process.env);
-  const store = new TaskStore(config.stateDir);
+  const store = new TaskStore(config.stateDir,config);
   const driver =
     config.driverMode === "mock"
       ? new MockGeminiDriver()
       : new SwiftAXDriver({ helperPath: config.helperPath });
 
-  const orchestrator = new TaskOrchestrator({ config, store, driver });
+  const watch = config.driverMode === "ax" ? id => launchWatcher(store, config, id) : undefined;
+  const orchestrator = new TaskOrchestrator({ config, store, driver, watch });
   const server = new StdioMcpServer({
     orchestrator,
     input: process.stdin,
@@ -23,7 +24,7 @@ function main() {
   });
 
   server.start();
-  process.stdin.once("end", startMonitor(orchestrator));
+  watch?.();
 }
 
 main();
