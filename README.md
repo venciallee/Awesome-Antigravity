@@ -4,13 +4,16 @@
 
 ## English
 
-This repository has eight skills for Antigravity on macOS. Three of them connect Antigravity to Apple's developer tools and to OpenAI's Codex Computer Use. The other five write technical articles with figures, in one of four house styles.
+**[Gemini App MCP Server](plugins/gemini-app/README.md)** lets Codex, Claude Code and Antigravity delegate a coding task to the signed-in Gemini Mac app. It uses a separate checkout of committed files. The local server watches Git and the task window while the parent agent reviews the result. Only connect repositories you can share with the selected Gemini account.
+
+This repository has nine skills for Antigravity on macOS. Three of them connect Antigravity to Apple's developer tools and to OpenAI's Codex Computer Use. One delegates coding to Gemini Mac. The remaining five write technical articles with figures, in one of four house styles.
 
 | Skill | What it does | Section |
 |---|---|---|
 | [`setup-xcode-mcp`](skills/setup-xcode-mcp/SKILL.md) | Lets Antigravity build, test, and profile iOS apps with Xcode and Instruments | [Xcode and Instruments](#set-up-xcode-and-instruments-in-antigravity) |
 | [`setup-codex-computer-use`](skills/setup-codex-computer-use/SKILL.md) | Connects Antigravity or Gemini Mac to the Computer Use runtime in the ChatGPT desktop app | [Codex Computer Use](#set-up-codex-computer-use) |
 | [`codex-computer-use`](skills/codex-computer-use/SKILL.md) | Lets the agent read and operate a Mac app through that runtime | [Codex Computer Use](#set-up-codex-computer-use) |
+| [`gemini-mac-worker`](skills/gemini-mac-worker/SKILL.md) | Delegates coding to a Gemini Mac Task and reviews local commits | [Setup and handoff](skills/gemini-mac-worker/SKILL.md) |
 | [`write-and-draw`](skills/write-and-draw/SKILL.md) | Writes an article with figures, picks the article type and style for you, then checks its own facts | [Writing and figures](#write-articles-with-figures) |
 | `write-like-claude` · `write-like-codex` · `write-like-cursor` · `write-like-devin` | Same as `write-and-draw`, in the style you name | [Writing and figures](#write-articles-with-figures) |
 
@@ -130,13 +133,16 @@ This repository is public, so it must not contain anyone's personal or work info
 
 ## 中文
 
-这个仓库有 8 个在 Mac 上给 Antigravity 用的 Skill。3 个把 Antigravity 接到苹果的开发工具和 OpenAI 的 Codex Computer Use 上；另外 5 个写带配图的技术文章，可以选四家公司之一的写作风格。
+**[Gemini App MCP Server](plugins/gemini-app/README.md)** 让 Codex、Claude Code 和 Antigravity 把编码任务交给已登录的 Gemini Mac App。插件用独立副本交付代码，本地程序监控 Git 和任务窗口，主 Agent 负责验收。副本包含已提交的文件，请只授权能与当前 Gemini 账号共享的仓库。
+
+这个仓库有 9 个在 Mac 上给 Antigravity 用的 Skill。3 个把 Antigravity 接到苹果的开发工具和 OpenAI 的 Codex Computer Use 上，1 个让 Gemini Mac 在独立目录里写代码，另外 5 个写带配图的技术文章，可以选四家公司之一的写作风格。
 
 | Skill | 做什么 | 章节 |
 |---|---|---|
 | [`setup-xcode-mcp`](skills/setup-xcode-mcp/SKILL.md) | 让 Antigravity 用 Xcode 和 Instruments 构建、测试 iOS App，并排查性能问题 | [Xcode 和 Instruments](#在-antigravity-接入-xcode-和-instruments) |
 | [`setup-codex-computer-use`](skills/setup-codex-computer-use/SKILL.md) | 把 Antigravity 或 Gemini Mac 接到 ChatGPT 桌面 App 自带的 Computer Use 运行时 | [Codex Computer Use](#安装-codex-computer-use) |
 | [`codex-computer-use`](skills/codex-computer-use/SKILL.md) | 让代理通过这个运行时读取和操作 Mac 上的 App | [Codex Computer Use](#安装-codex-computer-use) |
+| [`gemini-mac-worker`](skills/gemini-mac-worker/SKILL.md) | 主代理通过桌面操作给 Gemini Mac 派单，检查本地提交，失败时回到原任务返工 | [派单与验收](skills/gemini-mac-worker/SKILL.md) |
 | [`write-and-draw`](skills/write-and-draw/SKILL.md) | 写带配图的文章，自动选文章类型和风格，交付前自查事实 | [写作和画图](#写带配图的文章) |
 | `write-like-claude` · `write-like-codex` · `write-like-cursor` · `write-like-devin` | 和 `write-and-draw` 一样，但用你点名的风格 | [写作和画图](#写带配图的文章) |
 

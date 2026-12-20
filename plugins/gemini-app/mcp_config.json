@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "gemini-app": {
+      "command": "node",
+      "args": ["/path/to/Awesome-Antigravity/plugins/gemini-app/src/index.mjs"],
+      "env": { "GEMINI_APP_ALLOWED_REPOS": "" }
+    }
+  }
+}

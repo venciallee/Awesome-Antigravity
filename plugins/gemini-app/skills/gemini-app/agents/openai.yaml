@@ -1,0 +1,4 @@
+interface:
+  display_name: "Gemini App"
+  short_description: "委派 Gemini Mac App 编码和本地提交，由 Codex 审查、验证并跟进返工"
+  default_prompt: "使用 $gemini-app 让 Gemini Mac App 编码、自测并本地提交，由你负责审查、独立验证和返工。"
