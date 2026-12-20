@@ -22,7 +22,7 @@ import { buildRuntimeEnv, defaultCommandRunner,                    } from '../ut
 
 // One request at a time per device. Only a failure before writing permits fallback.
 class Connection {
-           ready                  ;
+           greeting                 ;
           child        ;
           pending                         ;
           closed = false;
@@ -32,7 +32,7 @@ class Connection {
       env: buildRuntimeEnv(), stdio: ['pipe', 'pipe', 'ignore'],
     });
     this.child = child;
-    this.ready = this.reply(5000).then(line => line === 'ready');
+    this.greeting = this.reply(5000);
     const finish = () => {
       if (this.closed) return;
       this.closed = true;
@@ -93,6 +93,7 @@ export class DtuHid {
                    retryAfter = new Map                ();
           directory         ;
           disposed = false;
+          unsupported = false;
   reason                = null;
 
   constructor(run                = defaultCommandRunner) {
@@ -113,12 +114,6 @@ export class DtuHid {
   }
 
           async prepare()                          {
-    const version = await this.run('xcodebuild', ['-version'], { timeoutMs: 4000 });
-    const major = Number(/^Xcode\s+(\d+)/m.exec(version.stdout)?.[1]);
-    if (version.exitCode || !(major >= 27)) {
-      this.reason = major < 27 ? 'Xcode below 27' : 'Xcode version unavailable';
-      return null;
-    }
     const selected = await this.run('xcode-select', ['-p'], { timeoutMs: 2000 });
     const developer = selected.stdout.trim();
     if (selected.exitCode || !developer || this.disposed) return null;
@@ -136,7 +131,7 @@ export class DtuHid {
   }
 
           connect(id        )                             {
-    if (this.disposed || Date.now() < (this.retryAfter.get(id) ?? 0)) return Promise.resolve(null);
+    if (this.disposed || this.unsupported || Date.now() < (this.retryAfter.get(id) ?? 0)) return Promise.resolve(null);
     const active = this.devices.get(id);
     if (active) return active;
     let wasReady = false;
@@ -148,11 +143,20 @@ export class DtuHid {
         if (this.devices.get(id) !== opening || this.disposed) return;
         this.devices.delete(id);
         this.retryAfter.set(id, Date.now() + 5000);
-        this.reason = 'Digitizer disconnected';
-        // Try once in the background. A failed handshake must not create a retry loop.
-        if (wasReady) setTimeout(() => void this.connect(id), 5100).unref();
+        if (wasReady) {
+          this.reason = 'Digitizer disconnected';
+          // Retry once in the background, never loop on a failed handshake.
+          setTimeout(() => void this.connect(id), 5100).unref();
+        }
       });
-      if (!await connection.ready || this.disposed) {
+      const greeting = await connection.greeting;
+      if (greeting !== 'ready' || this.disposed) {
+        if (greeting === 'unsupported' || greeting === 'unknown') {
+          this.unsupported = true;
+          this.reason = greeting === 'unsupported' ? 'CoreSimulator below 1155.4' : 'CoreSimulator version unavailable';
+        } else {
+          this.reason = 'Digitizer handshake failed';
+        }
         connection.stop();
         return null;
       }

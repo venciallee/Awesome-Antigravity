@@ -18,9 +18,26 @@
 
 static const char *service = "com.apple.coredevice.feature.remote.hid.digitizer";
 
+// Match idb's SimulatorHIDTransportSelection. The selected Xcode and the
+// installed CoreSimulator can change independently.
+static id loadedCoreSimulatorVersion(void) {
+    if (!dlopen("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator",
+                RTLD_NOW | RTLD_GLOBAL)) return nil;
+    Class device = NSClassFromString(@"SimDevice");
+    if (!device) return nil;
+    return [NSBundle bundleForClass:device].infoDictionary[@"CFBundleVersion"];
+}
+
+static const char *versionError(id value) {
+    if (![value isKindOfClass:NSString.class]) return "unknown";
+    NSString *version = value;
+    NSRange match = [version rangeOfString:@"^[0-9]+([.][0-9]+)*$" options:NSRegularExpressionSearch];
+    if (!version.length || match.length != version.length) return "unknown";
+    return [version compare:@"1155.4" options:NSNumericSearch] == NSOrderedAscending ? "unsupported" : NULL;
+}
+
 static xpc_connection_t connectDevice(NSString *developer, NSUUID *udid) {
-    if (!udid || !dlopen("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator",
-                         RTLD_NOW | RTLD_GLOBAL)) return nil;
+    if (!udid) return nil;
     xpc_endpoint_t (*endpoint)(mach_port_t, int, int) =
         dlsym(RTLD_DEFAULT, "xpc_endpoint_create_mach_port_4sim");
     void (*enable)(xpc_connection_t) = dlsym(RTLD_DEFAULT, "xpc_connection_enable_sim2host_4sim");
@@ -149,6 +166,11 @@ static int serve(xpc_connection_t c) {
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc != 3) return 1;
+        const char *error = versionError(loadedCoreSimulatorVersion());
+        if (error) {
+            puts(error);
+            return 1;
+        }
         xpc_connection_t c = connectDevice(@(argv[1]), [[NSUUID alloc] initWithUUIDString:@(argv[2])]);
         return c && probe(c, 3000) ? serve(c) : 1;
     }

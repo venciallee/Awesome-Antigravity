@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { DtuHid } from '../src/drivers/dtuhid.ts';
 import { IosDriver } from '../src/drivers/ios.ts';
@@ -8,11 +12,10 @@ import type { CommandRunner } from '../src/utils/exec.ts';
 const ok = (stdout = '') => ({ exitCode: 0, stdout, stderr: '' });
 const id = 'SIM-1';
 
-function fixture(version: string, script?: string) {
+function fixture(script?: string) {
   const calls: string[] = [];
   const runner: CommandRunner = async (cmd, args) => {
     calls.push(cmd);
-    if (cmd === 'xcodebuild') return ok(version);
     if (cmd === 'xcode-select') return ok('/Developer');
     if (cmd !== 'xcrun' || !script) return { ...ok(), exitCode: 1 };
     writeFileSync(args.at(-1)!, '#!/bin/sh\n' + script + '\n', { mode: 0o700 });
@@ -28,34 +31,66 @@ function fixture(version: string, script?: string) {
   return { native, calls, ios, legacy };
 }
 
-for (const version of ['Xcode 26.4', 'unknown', 'Xcode 27.3']) {
-  test('Legacy input when probing ' + version + ' without a compiler', async t => {
-    const { ios, calls, legacy } = fixture(version);
+test('Native CoreSimulator gate compares dotted versions numerically', { skip: process.platform !== 'darwin' }, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'digitizer-check-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const binary = join(dir, 'check');
+  const drivers = fileURLToPath(new URL('../src/drivers/', import.meta.url));
+  // Compile the real gate in isolation without connecting to a simulator or changing its bundle.
+  execFileSync('xcrun', ['--sdk', 'macosx', 'clang', '-fobjc-arc', '-framework', 'Foundation',
+    '-I', drivers, '-x', 'objective-c', '-', '-o', binary], { input: `
+    #define main helperMain
+    #include "dtuhid.m"
+    #undef main
+    int main(int argc, char **argv) {
+      @autoreleasepool {
+        puts(versionError(nil) ?: "supported");
+        for (int i = 1; i < argc; i++) puts(versionError(@(argv[i])) ?: "supported");
+      }
+    }` });
+  const versions = ['', 'unknown', '1155.x', '1155.4beta', '1154.99', '1155', '1155.3.9',
+    '1155.4', '1155.4.1', '1155.10', '1215.3'];
+  const result = execFileSync(binary, versions, { encoding: 'utf8' });
+  assert.deepEqual(result.trim().split('\n'), [
+    'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+    'unsupported', 'unsupported', 'unsupported', 'supported', 'supported', 'supported', 'supported',
+  ]);
+});
+
+for (const [script, reason] of [
+  [undefined, 'Native helper build failed'],
+  ['echo unsupported', 'CoreSimulator below 1155.4'],
+  ['echo unknown', 'CoreSimulator version unavailable'],
+] as const) {
+  test('Legacy input on ' + reason, { skip: !!script && process.platform === 'win32' }, async t => {
+    const { ios, calls, legacy } = fixture(script);
     t.after(() => ios.dispose());
     await ios.tapPoint(id, { x: .5, y: .2 });
     await ios.swipe(id, { from: { x: .5, y: .7 }, to: { x: .5, y: .3 }, durationMs: 120 });
     await ios.pressKey(id, 'home');
-    assert.deepEqual(calls, version.startsWith('Xcode 27') ? ['xcodebuild', 'xcode-select', 'xcrun'] : ['xcodebuild']);
+    assert.equal(ios.getDiagnostics().nativeFallback, reason);
+    assert.deepEqual(calls, ['xcode-select', 'xcrun']);
     assert.deepEqual(legacy, ['tap', 'swipe', 'button']);
   });
 }
 
 test('No readiness reply permits fallback', { skip: process.platform === 'win32' }, async t => {
-  const { ios, legacy } = fixture('Xcode 27.1', 'exit 1');
+  const { ios, legacy } = fixture('exit 1');
   t.after(() => ios.dispose());
   await ios.pressKey(id, 'home');
+  assert.equal(ios.getDiagnostics().nativeFallback, 'Digitizer handshake failed');
   assert.deepEqual(legacy, ['button']);
 });
 
 test('Explicit preflight rejection permits one fallback', { skip: process.platform === 'win32' }, async t => {
-  const { ios, legacy } = fixture('Xcode 27.1', 'echo ready; read -r line; echo unsent');
+  const { ios, legacy } = fixture('echo ready; read -r line; echo unsent');
   t.after(() => ios.dispose());
   await ios.pressKey(id, 'home');
   assert.deepEqual(legacy, ['button']);
 });
 
 test('Dispatch failure never replays the submitted operation', { skip: process.platform === 'win32' }, async t => {
-  const { ios, legacy } = fixture('Xcode 27.1', 'echo ready; read -r line; exit 1');
+  const { ios, legacy } = fixture('echo ready; read -r line; exit 1');
   t.after(() => ios.dispose());
   await assert.rejects(ios.pressKey(id, 'home'), /not repeated/);
   assert.deepEqual(legacy, []);
@@ -64,7 +99,7 @@ test('Dispatch failure never replays the submitted operation', { skip: process.p
 });
 
 test('One connection orders controls and keeps a live gesture on its original device', { skip: process.platform === 'win32' }, async t => {
-  const { ios, calls, legacy } = fixture('Xcode 28.0', [
+  const { ios, calls, legacy } = fixture([
     'echo ready', 'for expected in tap double swipe down move up home; do',
     'read -r op args || exit 1', 'test "$expected" = "$op" || exit 2', 'echo ok', 'done', 'read -r line',
   ].join('\n'));
@@ -79,5 +114,5 @@ test('One connection orders controls and keeps a live gesture on its original de
   await ios.pressKey(id, 'home');
   assert.equal(ios.getDiagnostics().lastControl?.mode, 'dtuhid');
   assert.deepEqual(legacy, []);
-  assert.deepEqual(calls, ['xcodebuild', 'xcode-select', 'xcrun']);
+  assert.deepEqual(calls, ['xcode-select', 'xcrun']);
 });
