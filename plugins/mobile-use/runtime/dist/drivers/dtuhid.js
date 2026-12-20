@@ -1,0 +1,200 @@
+import { spawn,                          } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+
+import { fileURLToPath } from 'node:url';
+import { buildRuntimeEnv, defaultCommandRunner,                    } from '../utils/exec.js';
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// One request at a time per device. Only a failure before writing permits fallback.
+class Connection {
+           ready                  ;
+          child        ;
+          pending                         ;
+          closed = false;
+
+  constructor(program         , deviceId        , onClose            ) {
+    const child = spawn(program.executable, [program.developer, deviceId], {
+      env: buildRuntimeEnv(), stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    this.child = child;
+    this.ready = this.reply(5000).then(line => line === 'ready');
+    const finish = () => {
+      if (this.closed) return;
+      this.closed = true;
+      this.pending?.('closed');
+      child.kill();
+      onClose();
+    };
+    child.unref();
+    child.once('error', finish);
+    child.once('close', finish);
+    child.stdin.on('error', finish);
+    const output = createInterface({ input: child.stdout });
+    output.on('line', line => this.pending?.(line));
+    output.once('close', finish);
+    output.on('error', finish);
+  }
+
+          reply(timeout        )                  {
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        this.pending?.('timeout');
+        this.stop();
+      }, timeout);
+      this.pending = line => {
+        clearTimeout(timer);
+        this.pending = undefined;
+        resolve(line);
+      };
+    });
+  }
+
+  stop()       { this.child.kill(); }
+
+  async send(command                  )                   {
+    if (this.closed || this.child.killed || !this.child.stdin.writable) return false;
+    const { op, x = 0, y = 0, ex = 0, ey = 0, ms = 0 } = command;
+    const response = this.reply(ms + 2500);
+    this.child.stdin.write([op, x, y, ex, ey, ms].join(' ') + '\n');
+    const line = await response;
+    if (line === 'unsent') {
+      this.stop();
+      return false;
+    }
+    if (line !== 'ok') {
+      this.stop();
+      throw new Error('DTUHID input was interrupted. Delivery uncertain, action not repeated.');
+    }
+    return true;
+  }
+}
+
+export class DtuHid {
+                   run               ;
+          program                          ;
+                   devices = new Map                                    ();
+                   queues = new Map                       ();
+                   drags = new Map                    ();
+                   retryAfter = new Map                ();
+          directory         ;
+          disposed = false;
+  reason                = null;
+
+  constructor(run                = defaultCommandRunner) {
+    this.run = run;
+  }
+
+          cleanup = () => {
+    if (this.directory) rmSync(this.directory, { recursive: true, force: true });
+    this.directory = undefined;
+  };
+
+  dispose()       {
+    this.disposed = true;
+    for (const device of this.devices.values()) void device.then(c => c?.stop());
+    this.drags.clear();
+    process.off('exit', this.cleanup);
+    this.cleanup();
+  }
+
+          async prepare()                          {
+    const version = await this.run('xcodebuild', ['-version'], { timeoutMs: 4000 });
+    const major = Number(/^Xcode\s+(\d+)/m.exec(version.stdout)?.[1]);
+    if (version.exitCode || !(major >= 27)) {
+      this.reason = major < 27 ? 'Xcode below 27' : 'Xcode version unavailable';
+      return null;
+    }
+    const selected = await this.run('xcode-select', ['-p'], { timeoutMs: 2000 });
+    const developer = selected.stdout.trim();
+    if (selected.exitCode || !developer || this.disposed) return null;
+    this.directory = mkdtempSync(join(tmpdir(), 'mobile-digitizer-'));
+    process.once('exit', this.cleanup);
+    const executable = join(this.directory, 'input');
+    const source = fileURLToPath(new URL('./dtuhid.m', import.meta.url));
+    const result = await this.run('xcrun', ['--sdk', 'macosx', 'clang', '-fobjc-arc',
+      '-framework', 'Foundation', source, '-o', executable], { timeoutMs: 15000 });
+    if (result.exitCode) {
+      this.reason = 'Native helper build failed';
+      return null;
+    }
+    return { executable, developer };
+  }
+
+          connect(id        )                             {
+    if (this.disposed || Date.now() < (this.retryAfter.get(id) ?? 0)) return Promise.resolve(null);
+    const active = this.devices.get(id);
+    if (active) return active;
+    let wasReady = false;
+    const opening                             = (async () => {
+      this.program ??= this.prepare().catch(() => null);
+      const program = await this.program;
+      if (!program || this.disposed) return null;
+      const connection = new Connection(program, id, () => {
+        if (this.devices.get(id) !== opening || this.disposed) return;
+        this.devices.delete(id);
+        this.retryAfter.set(id, Date.now() + 5000);
+        this.reason = 'Digitizer disconnected';
+        // Try once in the background. A failed handshake must not create a retry loop.
+        if (wasReady) setTimeout(() => void this.connect(id), 5100).unref();
+      });
+      if (!await connection.ready || this.disposed) {
+        connection.stop();
+        return null;
+      }
+      wasReady = true;
+      this.retryAfter.delete(id);
+      this.reason = null;
+      return connection;
+    })().catch(() => null);
+    this.devices.set(id, opening);
+    void opening.then(connection => {
+      if (!connection && this.devices.get(id) === opening) {
+        this.devices.delete(id);
+        this.retryAfter.set(id, Date.now() + 10000);
+        this.reason ??= 'Digitizer unavailable';
+      }
+    });
+    return opening;
+  }
+
+  async available(id        )                   { return !!await this.connect(id); }
+
+  async send(id        , command                  )                   {
+    const previous = this.queues.get(id) ?? Promise.resolve();
+    const next = previous.then(async () => {
+      const { op, ms = 0 } = command;
+      const continuing = op === 'move' || op === 'cancel' || op === 'up';
+      if (!continuing && this.retryAfter.has(id)) {
+        // Even after cooldown, use legacy input until the replacement actually replies.
+        void this.connect(id);
+        return false;
+      }
+      const connection = continuing ? this.drags.get(id) : await this.connect(id);
+      if (op !== 'move') this.drags.delete(id);
+      if (!connection || !Number.isInteger(ms) || ms < 0 || ms > 60000) return false;
+      const sent = await connection.send(command);
+      if (sent && op === 'down') this.drags.set(id, connection);
+      if (!sent && continuing) throw new Error('DTUHID drag interrupted.');
+      return sent;
+    });
+    const tail = next.then(() => {}, () => {});
+    this.queues.set(id, tail);
+    try { return await next; }
+    finally { if (this.queues.get(id) === tail) this.queues.delete(id); }
+  }
+}

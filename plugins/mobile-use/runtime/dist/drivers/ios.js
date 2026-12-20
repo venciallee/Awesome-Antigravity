@@ -1,3 +1,4 @@
+import { DtuHid,                       } from './dtuhid.js';
 import { spawn,                   } from 'node:child_process';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
@@ -269,13 +270,14 @@ export class IosDriver                         {
   };
 
                    runner               ;
+                   native         ;
                    useCustomRunner         ;
           serveSimUrl         ;
                    companions = new Map                                                                       ();
                    bridges = new Map                        ();
           lastBridgeError                = null;
           lastStreamError                = null;
-          lastControl                                                                               = null;
+          lastControl                                                                                          = null;
                    previewSizes = new Map                                         ();
                    touchSizes = new Map                    ();
           screenSizeCache = new Map                                                 ();
@@ -285,9 +287,21 @@ export class IosDriver                         {
     this.runner = options.runner ?? defaultCommandRunner;
     this.useCustomRunner = Boolean(options.runner);
     this.serveSimUrl = options.serveSimUrl;
+    if (this.platform === 'ios' && process.platform === 'darwin' && !this.useCustomRunner &&
+        process.env.MOBILE_USE_DTUHID !== '0') this.native = new DtuHid();
+  }
+
+          async digitizer(deviceId        , command                  )                   {
+    const start = Date.now();
+    if (!await this.native?.send(deviceId, command)) return false;
+    this.lastControl = {
+      op: command.op, mode: 'dtuhid', latencyMs: Date.now() - start, at: new Date().toISOString(),
+    };
+    return true;
   }
 
   dispose()       {
+    this.native?.dispose();
     for (const entry of [...this.bridges.values(), ...this.companions.values()]) {
       entry.proc.kill('SIGTERM');
     }
@@ -299,8 +313,10 @@ export class IosDriver                         {
                                    
                                    
                                                                                               
+
     {
     return {
+      nativeFallback: this.native ? this.native.reason : 'Disabled or unsupported',
       activeCompanions: this.companions.size,
       activeBridges: this.bridges.size,
       lastBridgeError: this.lastBridgeError,
@@ -538,6 +554,8 @@ export class IosDriver                         {
 
   async ensureServeSim(deviceId        )                                                              {
     if (this.useCustomRunner) return null;
+    // The external iframe handles input itself. Prefer Hub controls when native input and idb video are available.
+    if (IosDriver.findIdbPython() && await this.native?.available(deviceId)) return null;
     const loopbackHost = '127.0.0.1';
     const makeEndpoint = (port        ) => ({
       host: loopbackHost,
@@ -608,6 +626,8 @@ export class IosDriver                         {
     point                 ,
   )                   {
     assertNormalizedPoint(point);
+    if (await this.digitizer(deviceId, { op: phase, x: point.x, y: point.y })) return true;
+    if (phase !== 'down' && !this.touchSizes.has(deviceId)) return false;
     // Keep a single coordinate space throughout a gesture, even across cache expiry.
     const screen = (phase !== 'down' && this.touchSizes.get(deviceId)) || await this.getScreenSize(deviceId);
     if (phase === 'down') this.touchSizes.set(deviceId, screen);
@@ -650,6 +670,7 @@ export class IosDriver                         {
       return null;
     }
     this.lastStreamError = null;
+    void this.native?.available(deviceId);
     void this.ensureBridge(deviceId);
     try {
       const child = spawn(py, ['-u', '-c', IDB_MJPEG_STREAM_PY, '127.0.0.1', String(port), String(fps)], {
@@ -975,6 +996,10 @@ export class IosDriver                         {
     options                                                = {},
   )                {
     assertNormalizedPoint(point);
+    if (await this.digitizer(deviceId, {
+      op: options.doubleTap && !options.longPressMs ? 'double' : 'tap',
+      x: point.x, y: point.y, ms: Math.round(options.longPressMs || 60),
+    })) return;
     if (this.serveSimUrl) {
       const payload = options.longPressMs
         ? { type: 'long_press', x: point.x, y: point.y, durationMs: options.longPressMs }
@@ -1020,6 +1045,10 @@ export class IosDriver                         {
     assertNormalizedPoint(segment.from);
     assertNormalizedPoint(segment.to);
     const durationMs = Math.max(50, segment.durationMs || 300);
+    if (await this.digitizer(deviceId, {
+      op: 'swipe', x: segment.from.x, y: segment.from.y,
+      ex: segment.to.x, ey: segment.to.y, ms: Math.round(durationMs),
+    })) return;
 
     if (this.serveSimUrl) {
       const steps = Math.max(4, segment.steps ?? Math.ceil(durationMs / 16));
@@ -1088,6 +1117,10 @@ export class IosDriver                         {
       actions.push(`appearance=${appearance}`);
     }
     if (key) {
+      if (key === 'home' && await this.digitizer(deviceId, { op: 'home' })) {
+        actions.push('key=home');
+        return actions.join(', ');
+      }
       if (this.serveSimUrl) {
         const res = await fetch(`${this.serveSimUrl}/key`, {
           method: 'POST',

@@ -1,3 +1,4 @@
+import { DtuHid, type DigitizerCommand } from './dtuhid.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
@@ -269,13 +270,14 @@ export class IosDriver implements MobileDriver {
   };
 
   private readonly runner: CommandRunner;
+  private readonly native?: DtuHid;
   private readonly useCustomRunner: boolean;
   private serveSimUrl?: string;
   private readonly companions = new Map<string, { proc: ChildProcess; port: number; ready: Promise<boolean> }>();
   private readonly bridges = new Map<string, IdbBridgeEntry>();
   private lastBridgeError: string | null = null;
   private lastStreamError: string | null = null;
-  private lastControl: { op: string; mode: 'bridge' | 'cli'; latencyMs: number; at: string } | null = null;
+  private lastControl: { op: string; mode: 'bridge' | 'cli' | 'dtuhid'; latencyMs: number; at: string } | null = null;
   private readonly previewSizes = new Map<string, { shape: number; seen: number }>();
   private readonly touchSizes = new Map<string, ScreenSize>();
   private screenSizeCache = new Map<string, { size: ScreenSize; fetchedAt: number }>();
@@ -285,22 +287,36 @@ export class IosDriver implements MobileDriver {
     this.runner = options.runner ?? defaultCommandRunner;
     this.useCustomRunner = Boolean(options.runner);
     this.serveSimUrl = options.serveSimUrl;
+    if (this.platform === 'ios' && process.platform === 'darwin' && !this.useCustomRunner &&
+        process.env.MOBILE_USE_DTUHID !== '0') this.native = new DtuHid();
+  }
+
+  private async digitizer(deviceId: string, command: DigitizerCommand): Promise<boolean> {
+    const start = Date.now();
+    if (!await this.native?.send(deviceId, command)) return false;
+    this.lastControl = {
+      op: command.op, mode: 'dtuhid', latencyMs: Date.now() - start, at: new Date().toISOString(),
+    };
+    return true;
   }
 
   dispose(): void {
+    this.native?.dispose();
     for (const entry of [...this.bridges.values(), ...this.companions.values()]) {
       entry.proc.kill('SIGTERM');
     }
   }
 
   getDiagnostics(): {
+    nativeFallback: string | null;
     activeCompanions: number;
     activeBridges: number;
     lastBridgeError: string | null;
     lastStreamError: string | null;
-    lastControl: { op: string; mode: 'bridge' | 'cli'; latencyMs: number; at: string } | null;
+    lastControl: { op: string; mode: 'bridge' | 'cli' | 'dtuhid'; latencyMs: number; at: string } | null;
   } {
     return {
+      nativeFallback: this.native ? this.native.reason : 'Disabled or unsupported',
       activeCompanions: this.companions.size,
       activeBridges: this.bridges.size,
       lastBridgeError: this.lastBridgeError,
@@ -538,6 +554,8 @@ export class IosDriver implements MobileDriver {
 
   async ensureServeSim(deviceId: string): Promise<{ host: string; port: number; url: string } | null> {
     if (this.useCustomRunner) return null;
+    // The external iframe handles input itself. Prefer Hub controls when native input and idb video are available.
+    if (IosDriver.findIdbPython() && await this.native?.available(deviceId)) return null;
     const loopbackHost = '127.0.0.1';
     const makeEndpoint = (port: number) => ({
       host: loopbackHost,
@@ -608,6 +626,8 @@ export class IosDriver implements MobileDriver {
     point: NormalizedPoint,
   ): Promise<boolean> {
     assertNormalizedPoint(point);
+    if (await this.digitizer(deviceId, { op: phase, x: point.x, y: point.y })) return true;
+    if (phase !== 'down' && !this.touchSizes.has(deviceId)) return false;
     // Keep a single coordinate space throughout a gesture, even across cache expiry.
     const screen = (phase !== 'down' && this.touchSizes.get(deviceId)) || await this.getScreenSize(deviceId);
     if (phase === 'down') this.touchSizes.set(deviceId, screen);
@@ -650,6 +670,7 @@ export class IosDriver implements MobileDriver {
       return null;
     }
     this.lastStreamError = null;
+    void this.native?.available(deviceId);
     void this.ensureBridge(deviceId);
     try {
       const child = spawn(py, ['-u', '-c', IDB_MJPEG_STREAM_PY, '127.0.0.1', String(port), String(fps)], {
@@ -975,6 +996,10 @@ export class IosDriver implements MobileDriver {
     options: { longPressMs?: number; doubleTap?: boolean } = {},
   ): Promise<void> {
     assertNormalizedPoint(point);
+    if (await this.digitizer(deviceId, {
+      op: options.doubleTap && !options.longPressMs ? 'double' : 'tap',
+      x: point.x, y: point.y, ms: Math.round(options.longPressMs || 60),
+    })) return;
     if (this.serveSimUrl) {
       const payload = options.longPressMs
         ? { type: 'long_press', x: point.x, y: point.y, durationMs: options.longPressMs }
@@ -1020,6 +1045,10 @@ export class IosDriver implements MobileDriver {
     assertNormalizedPoint(segment.from);
     assertNormalizedPoint(segment.to);
     const durationMs = Math.max(50, segment.durationMs || 300);
+    if (await this.digitizer(deviceId, {
+      op: 'swipe', x: segment.from.x, y: segment.from.y,
+      ex: segment.to.x, ey: segment.to.y, ms: Math.round(durationMs),
+    })) return;
 
     if (this.serveSimUrl) {
       const steps = Math.max(4, segment.steps ?? Math.ceil(durationMs / 16));
@@ -1088,6 +1117,10 @@ export class IosDriver implements MobileDriver {
       actions.push(`appearance=${appearance}`);
     }
     if (key) {
+      if (key === 'home' && await this.digitizer(deviceId, { op: 'home' })) {
+        actions.push('key=home');
+        return actions.join(', ');
+      }
       if (this.serveSimUrl) {
         const res = await fetch(`${this.serveSimUrl}/key`, {
           method: 'POST',

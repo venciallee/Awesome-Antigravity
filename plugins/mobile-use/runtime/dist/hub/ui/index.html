@@ -2695,8 +2695,10 @@
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ platform, deviceId: dev, phase, x: event.x, y: event.y }),
             });
-            if (!r.ok) current.ok = false;
-            else if (phase === 'down') current.started = true;
+            if (!r.ok) {
+              current.ok = false;
+              if (phase === 'down') current.canFallback = r.status === 503;
+            }
             if (androidEmulator && phase === 'move' && !usingMjpeg) tick();
           } catch {
             current.ok = false;
@@ -2789,7 +2791,7 @@
         if (wasLiveTouch) {
           const current = gesture;
           await sendLiveTouch('up', endX, endY);
-          if (androidEmulator && current.started && !current.ok) {
+          if (!current.ok && !current.canFallback) {
             showToast(t().swipeFailed);
             return;
           }
