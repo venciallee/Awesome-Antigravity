@@ -4,15 +4,64 @@
 
 ## English
 
-**[Gemini App MCP Server](plugins/gemini-app/README.md)** lets Codex, Claude Code and Antigravity delegate a coding task to the signed-in Gemini Mac app. It uses a separate checkout of committed files. The local server watches Git and the task window while the parent agent reviews the result. Only connect repositories you can share with the selected Gemini account.
+### Use Gemini Mac App as a coding subagent
 
-This repository has nine skills for Antigravity on macOS. Three of them connect Antigravity to Apple's developer tools and to OpenAI's Codex Computer Use. One delegates coding to Gemini Mac. The remaining five write technical articles with figures, in one of four house styles.
+With [Gemini App MCP Server](plugins/gemini-app/README.md), **Codex, Claude Code or Antigravity can ask Gemini to write code, run sandbox checks and commit locally.** A Swift driver uses macOS Accessibility to operate the signed-in Gemini Mac app. No Gemini API key is required.
+
+```mermaid
+flowchart LR
+    A[Parent agent] -->|Task| B[Local MCP server]
+    B -->|After user approval| C[Gemini Mac App]
+    C -->|Local commit| D[Separate Git checkout]
+    D -->|Review and test| A
+    A -.->|Failed cases via MCP| C
+```
+
+The server watches Git and the task window locally. If Gemini cannot run a check, it can return `needs_parent`. The parent agent reviews the diff, runs the missing checks and sends failures back to the same conversation. The plugin never merges or pushes automatically.
+
+> **[Rule One](plugins/gemini-app/SECURITY.md)** — Even a one-file task shares the entire committed snapshot and Git metadata. Uncommitted edits stay behind. Check the Gemini account and review each request yourself. Deny it if unsure.
+
+**Quick start with `/setup-gemini-app-mcp`**
+
+1. Sign in to Gemini on macOS. Install Git, Node.js 20+ and Xcode Command Line Tools. Review Accessibility permissions for the host running MCP.
+2. Copy the [setup skill folder](skills/setup-gemini-app-mcp) once to `~/.codex/skills/`, `~/.claude/skills/` or `~/.gemini/config/skills/` for Codex, Claude Code or Antigravity respectively. Reload the client.
+3. Select `/setup-gemini-app-mcp` (or `$setup-gemini-app-mcp` in Codex) and specify the Git roots you approve. The skill builds the helper, registers the server, installs the coding skill and checks all six tools. Reload the client to start coding. Running setup again checks the existing installation without widening access.
+
+<details>
+<summary>Manual installation without the setup skill</summary>
+
+From this repository root, replace the example path with an approved Git root.
+
+```sh
+cd plugins/gemini-app
+export GEMINI_APP_ALLOWED_REPOS="/path/to/sample-repo"
+npm run build:helper
+npm run doctor
+node scripts/client-config.mjs codex "$GEMINI_APP_ALLOWED_REPOS"
+```
+
+The last command **prints** the registration command. Review and run it, then reload Codex. For Claude Code, replace `codex` with `claude` and run the printed command in the target project. For Antigravity, use `antigravity` and add the generated `gemini-app` entry to `mcpServers` in `~/.gemini/config/mcp_config.json`.
+
+For the Codex shortcut, copy the [gemini-app skill folder](plugins/gemini-app/skills/gemini-app) into `~/.codex/skills/` and reload Codex.
+
+</details>
+
+**Try it** in the approved repository. Select **Gemini App** from the `/` menu or type `$gemini-app`. You can also ask directly without the skill.
+
+> Use the gemini-app MCP server to have Gemini write a script that counts nonblank lines, test it and commit locally. Review the diff and test mixed line endings yourself. Send any failures back to Gemini. Do not merge or push.
+
+[How it works, with a real rework example (Chinese)](docs/gemini-app/README.md) · [Setup and tools](plugins/gemini-app/README.md#english)
+
+### Antigravity skills
+
+The `skills/` directory contains ten skills for Antigravity on macOS. Five cover developer tools and desktop automation. Five write technical articles with figures.
 
 | Skill | What it does | Section |
 |---|---|---|
 | [`setup-xcode-mcp`](skills/setup-xcode-mcp/SKILL.md) | Lets Antigravity build, test, and profile iOS apps with Xcode and Instruments | [Xcode and Instruments](#set-up-xcode-and-instruments-in-antigravity) |
 | [`setup-codex-computer-use`](skills/setup-codex-computer-use/SKILL.md) | Connects Antigravity or Gemini Mac to the Computer Use runtime in the ChatGPT desktop app | [Codex Computer Use](#set-up-codex-computer-use) |
 | [`codex-computer-use`](skills/codex-computer-use/SKILL.md) | Lets the agent read and operate a Mac app through that runtime | [Codex Computer Use](#set-up-codex-computer-use) |
+| [`setup-gemini-app-mcp`](skills/setup-gemini-app-mcp/SKILL.md) | Install Gemini App MCP and the coding skill, then check readiness | [Quick start](#use-gemini-mac-app-as-a-coding-subagent) |
 | [`gemini-mac-worker`](skills/gemini-mac-worker/SKILL.md) | Delegates coding to a Gemini Mac Task and reviews local commits | [Setup and handoff](skills/gemini-mac-worker/SKILL.md) |
 | [`write-and-draw`](skills/write-and-draw/SKILL.md) | Writes an article with figures, picks the article type and style for you, then checks its own facts | [Writing and figures](#write-articles-with-figures) |
 | `write-like-claude` · `write-like-codex` · `write-like-cursor` · `write-like-devin` | Same as `write-and-draw`, in the style you name | [Writing and figures](#write-articles-with-figures) |
@@ -133,15 +182,57 @@ This repository is public, so it must not contain anyone's personal or work info
 
 ## 中文
 
-**[Gemini App MCP Server](plugins/gemini-app/README.md)** 让 Codex、Claude Code 和 Antigravity 把编码任务交给已登录的 Gemini Mac App。插件用独立副本交付代码，本地程序监控 Git 和任务窗口，主 Agent 负责验收。副本包含已提交的文件，请只授权能与当前 Gemini 账号共享的仓库。
+### 把 Gemini Mac App 变成编程子代理（Coding Subagent）
 
-这个仓库有 9 个在 Mac 上给 Antigravity 用的 Skill。3 个把 Antigravity 接到苹果的开发工具和 OpenAI 的 Codex Computer Use 上，1 个让 Gemini Mac 在独立目录里写代码，另外 5 个写带配图的技术文章，可以选四家公司之一的写作风格。
+通过 [Gemini App MCP Server](plugins/gemini-app/README.md)，**Codex、Claude Code 或 Antigravity 可以把写代码、沙箱内自测和本地提交交给 Gemini。** 插件用 Swift 调用 macOS 辅助功能，操作已登录的 Gemini Mac App，无需配置 Gemini API Key。
+
+![Gemini 在独立副本里提交，Codex 用 7 个外部用例验收，把失败用例发回原对话。](docs/gemini-app/figures/handoff.png)
+
+等待期间，本地服务监控 Git 和任务窗口。遇到沙箱里跑不了的测试，Gemini 可以返回 `needs_parent`，请主 Agent 接手。主 Agent 审查代码、补跑测试，发现问题就把失败用例发回原对话。插件不会自动合入或推送。
+
+> **[Rule One](plugins/gemini-app/SECURITY.md)** — 即使只改一个文件，Gemini 也能访问整个提交快照和 Git 元数据。未提交的修改不会随副本共享。每次派单或返工前，请本人核对当前账号和共享内容，拿不准就拒绝。
+
+**用 `/setup-gemini-app-mcp` 一键安装**
+
+1. 打开并登录 Gemini Mac App，准备好 Git、Node.js 20+ 和 Xcode Command Line Tools，确认启动 MCP 的宿主有 macOS 辅助功能权限。
+2. 首次使用时，把 [setup-gemini-app-mcp 整个目录](skills/setup-gemini-app-mcp) 复制到当前客户端的技能目录，再重新加载客户端。Codex 用 `~/.codex/skills/`，Claude Code 用 `~/.claude/skills/`，Antigravity 用 `~/.gemini/config/skills/`。
+3. 输入 `/` 选择 `setup-gemini-app-mcp`，也可以在 Codex 输入 `$setup-gemini-app-mcp`。确认允许共享的仓库后，Skill 会编译驱动、注册当前客户端、安装编码 Skill 并检查 6 个工具。重新加载客户端即可派单。再次运行 setup 可以自检，不会自动扩大授权。
+
+<details>
+<summary>不使用安装 Skill 时的手动步骤</summary>
+
+从本仓库根目录运行以下命令，把示例路径换成允许共享的 Git 仓库根目录。
+
+```sh
+cd plugins/gemini-app
+export GEMINI_APP_ALLOWED_REPOS="/path/to/sample-repo"
+npm run build:helper
+npm run doctor
+node scripts/client-config.mjs codex "$GEMINI_APP_ALLOWED_REPOS"
+```
+
+最后一条命令**只打印配置**。核对后执行打印出的注册命令，再重新加载 Codex。使用 Claude Code 时，把 `codex` 换成 `claude`，在目标项目执行打印出的命令。使用 Antigravity 时，换成 `antigravity`，将输出的 JSON 合并到[已有 MCP 配置](plugins/gemini-app/README.md#安装和连接)。
+
+要在 Codex 使用快捷入口，将 [gemini-app 技能目录](plugins/gemini-app/skills/gemini-app) 复制到 `~/.codex/skills/`，重新加载 Codex。
+
+</details>
+
+**试一次派单**　在已授权的仓库里输入 `/` 选择 **Gemini App**，或输入 `$gemini-app`。只装了 MCP 也可以直接用下面这段话派单。
+
+> 用 gemini-app MCP 让 Gemini 写一个统计非空行数的脚本，自测并本地提交。你负责审查代码，独立验证混合换行的输入，把失败用例发回原对话返工。先不要合入或推送。
+
+[工作原理与真实返工案例](docs/gemini-app/README.md) · [安装与工具说明](plugins/gemini-app/README.md)
+
+### Antigravity 技能
+
+`skills/` 目录下有 10 个适用于 macOS 版 Antigravity 的 Skill，其中 5 个用于开发工具和桌面自动化，另 5 个用于撰写带配图的技术文章。
 
 | Skill | 做什么 | 章节 |
 |---|---|---|
 | [`setup-xcode-mcp`](skills/setup-xcode-mcp/SKILL.md) | 让 Antigravity 用 Xcode 和 Instruments 构建、测试 iOS App，并排查性能问题 | [Xcode 和 Instruments](#在-antigravity-接入-xcode-和-instruments) |
 | [`setup-codex-computer-use`](skills/setup-codex-computer-use/SKILL.md) | 把 Antigravity 或 Gemini Mac 接到 ChatGPT 桌面 App 自带的 Computer Use 运行时 | [Codex Computer Use](#安装-codex-computer-use) |
 | [`codex-computer-use`](skills/codex-computer-use/SKILL.md) | 让代理通过这个运行时读取和操作 Mac 上的 App | [Codex Computer Use](#安装-codex-computer-use) |
+| [`setup-gemini-app-mcp`](skills/setup-gemini-app-mcp/SKILL.md) | 安装 Gemini App MCP 和编码 Skill，检查连接与权限 | [安装说明](skills/setup-gemini-app-mcp/SKILL.md) |
 | [`gemini-mac-worker`](skills/gemini-mac-worker/SKILL.md) | 主代理通过桌面操作给 Gemini Mac 派单，检查本地提交，失败时回到原任务返工 | [派单与验收](skills/gemini-mac-worker/SKILL.md) |
 | [`write-and-draw`](skills/write-and-draw/SKILL.md) | 写带配图的文章，自动选文章类型和风格，交付前自查事实 | [写作和画图](#写带配图的文章) |
 | `write-like-claude` · `write-like-codex` · `write-like-cursor` · `write-like-devin` | 和 `write-and-draw` 一样，但用你点名的风格 | [写作和画图](#写带配图的文章) |

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Setup Gemini App MCP"
+  short_description: "安装 Gemini App MCP 和编码 Skill，检查客户端连接及 Mac 辅助功能权限"
+  default_prompt: "使用 $setup-gemini-app-mcp 为当前客户端安装并验证 Gemini App MCP 和编码 Skill，保留原有授权，不要派单。"
