@@ -91,6 +91,7 @@ export class DtuHid {
                    queues = new Map                       ();
                    drags = new Map                    ();
                    retryAfter = new Map                ();
+                   retries = new Map                        ();
           directory         ;
           disposed = false;
           unsupported = false;
@@ -109,6 +110,8 @@ export class DtuHid {
     this.disposed = true;
     for (const device of this.devices.values()) void device.then(c => c?.stop());
     this.drags.clear();
+    for (const timer of this.retries.values()) clearTimeout(timer);
+    this.retries.clear();
     process.off('exit', this.cleanup);
     this.cleanup();
   }
@@ -130,6 +133,17 @@ export class DtuHid {
     return { executable, developer };
   }
 
+  // A new handshake can stall an idb contact. Defer it until input has been idle.
+          retryWhenIdle(id        )       {
+    const deadline = this.retryAfter.get(id);
+    if (!deadline || this.disposed || this.unsupported || this.devices.has(id)) return;
+    clearTimeout(this.retries.get(id));
+    this.retries.set(id, setTimeout(() => {
+      this.retries.delete(id);
+      void this.connect(id);
+    }, Math.max(3000, deadline - Date.now() + 100)).unref());
+  }
+
           connect(id        )                             {
     if (this.disposed || this.unsupported || Date.now() < (this.retryAfter.get(id) ?? 0)) return Promise.resolve(null);
     const active = this.devices.get(id);
@@ -142,11 +156,11 @@ export class DtuHid {
       const connection = new Connection(program, id, () => {
         if (this.devices.get(id) !== opening || this.disposed) return;
         this.devices.delete(id);
-        this.retryAfter.set(id, Date.now() + 5000);
+        this.retryAfter.set(id, Date.now() + (wasReady ? 5000 : 30000));
         if (wasReady) {
           this.reason = 'Digitizer disconnected';
           // Retry once in the background, never loop on a failed handshake.
-          setTimeout(() => void this.connect(id), 5100).unref();
+          this.retryWhenIdle(id);
         }
       });
       const greeting = await connection.greeting;
@@ -169,7 +183,7 @@ export class DtuHid {
     void opening.then(connection => {
       if (!connection && this.devices.get(id) === opening) {
         this.devices.delete(id);
-        this.retryAfter.set(id, Date.now() + 10000);
+        this.retryAfter.set(id, Date.now() + 30000);
         this.reason ??= 'Digitizer unavailable';
       }
     });
@@ -183,9 +197,9 @@ export class DtuHid {
     const next = previous.then(async () => {
       const { op, ms = 0 } = command;
       const continuing = op === 'move' || op === 'cancel' || op === 'up';
-      if (!continuing && this.retryAfter.has(id)) {
+      if (this.retryAfter.has(id) && !this.drags.has(id)) {
         // Even after cooldown, use legacy input until the replacement actually replies.
-        void this.connect(id);
+        this.retryWhenIdle(id);
         return false;
       }
       const connection = continuing ? this.drags.get(id) : await this.connect(id);

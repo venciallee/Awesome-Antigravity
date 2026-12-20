@@ -116,3 +116,26 @@ test('One connection orders controls and keeps a live gesture on its original de
   assert.deepEqual(legacy, []);
   assert.deepEqual(calls, ['xcode-select', 'xcrun']);
 });
+
+test('Failed handshake backs off while idb handles input', { skip: process.platform === 'win32' }, async t => {
+  const { native, ios, legacy } = fixture([
+    'if [ ! -f "$0.first" ]; then touch "$0.first"; exit 1; fi',
+    'echo ready; while read -r line; do echo ok; done',
+  ].join('\n'));
+  t.after(() => ios.dispose());
+  assert.equal(await native.available(id), false);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  t.mock.timers.tick(6000);
+  assert.equal(await native.available(id), false);
+  await ios.pressKey(id, 'home');
+  assert.deepEqual(legacy, ['button']);
+  t.mock.timers.tick(23000);
+  assert.equal(await native.send(id, { op: 'down' }), false);
+  t.mock.timers.tick(1500);
+  assert.equal(await native.send(id, { op: 'up' }), false);
+  t.mock.timers.tick(3100);
+  assert.equal(await native.available(id), true);
+  await ios.pressKey(id, 'home');
+  assert.equal(ios.getDiagnostics().lastControl?.mode, 'dtuhid');
+  assert.deepEqual(legacy, ['button']);
+});
