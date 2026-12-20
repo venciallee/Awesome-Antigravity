@@ -538,6 +538,7 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
 
         if (!hub) {
           const iosDriver = options.drivers.get(platform) as unknown as {
+            observePreviewFrame?: (id: string, frame: Buffer) => void;
             startMjpegStream?: (id: string, fps?: number) => Promise<ReturnType<typeof spawn> | null>;
           };
           const proc = iosDriver.startMjpegStream ? await iosDriver.startMjpegStream(deviceId, 45) : null;
@@ -675,6 +676,7 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
               streamDiag.droppedFrames += 1;
               return;
             }
+            iosDriver.observePreviewFrame?.(deviceId, latestFrame);
             createdHub.lastFrame = latestFrame;
             lastSentAt = now;
             streamDiag.mode = 'mjpeg';
@@ -721,6 +723,14 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
           return;
         }
         const driver = options.drivers.get(platform);
+        if (useJpeg && url.searchParams.get('preview') === '1' && driver.previewJpeg) {
+          const frame = await driver.previewJpeg(deviceId);
+          if (frame) {
+            res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store' });
+            res.end(frame);
+            return;
+          }
+        }
         const ext = useJpeg ? 'jpg' : 'png';
         const shotPath = join(getArtifactsDir(), `hub-live-${platform}-${deviceId.replace(/[^a-zA-Z0-9_-]/g, '_')}.${ext}`);
         await driver.takeScreenshot(deviceId, shotPath);

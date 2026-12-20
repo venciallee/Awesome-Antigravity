@@ -163,6 +163,8 @@ export interface MobileDriver {
   appAction(deviceId: string, request: AppActionRequest): Promise<AppActionResult>;
   isAppRunning(deviceId: string, packageOrBundleId: string): Promise<boolean>;
 
+  observePreviewFrame?(deviceId: string, frame: Buffer): void;
+  previewJpeg?(deviceId: string): Promise<Buffer | null>;
   takeScreenshot(deviceId: string, outputPath: string): Promise<void>;
   getRawUiTree(deviceId: string): Promise<RawUiNode[]>;
 

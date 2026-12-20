@@ -138,3 +138,28 @@ test('Apple process checks exclude sibling bundles and stopped services', async 
   assert.equal(await driver.isAppRunning('sim', 'com.example.app'), false);
   assert.equal(await driver.isAppRunning('sim', 'com.example.app.watch'), true);
 });
+
+test('embedded iOS bridge compiles after JavaScript escape processing', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { execFileSync } = await import('node:child_process');
+  const source = readFileSync(new URL('../src/drivers/ios.ts', import.meta.url), 'utf8');
+  const literal = /const IDB_BRIDGE_PY = (`[\s\S]*?`);/.exec(source);
+  assert.ok(literal);
+  const input = new Function('return ' + literal[1])();
+  execFileSync('python3', ['-c', 'import sys; compile(sys.stdin.read(), "bridge", "exec")'], { input });
+});
+
+test('live JPEG dimensions invalidate cached points only on resize', async () => {
+  const driver = new IosDriver();
+  let calls = 0;
+  const query = async () => ({ ok: true, data: { width: ++calls * 100, height: 400 } });
+  Object.assign(driver, { sendBridgeQuery: query });
+  const image = Buffer.from('ffd8ffc0000b080320019001011100ffd9', 'hex');
+  driver.observePreviewFrame('sim', image);
+  assert.equal((await driver.getScreenSize('sim')).width, 100);
+  driver.observePreviewFrame('sim', image);
+  assert.equal((await driver.getScreenSize('sim')).width, 100);
+  image.writeUInt16BE(800, 9);
+  driver.observePreviewFrame('sim', image);
+  assert.equal((await driver.getScreenSize('sim')).width, 200);
+});

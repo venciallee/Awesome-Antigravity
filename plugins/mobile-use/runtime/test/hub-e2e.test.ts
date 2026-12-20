@@ -217,6 +217,25 @@ test('Preview Hub UI HTML has valid inline script syntax, Auto layout, and runti
   if (typeof img.onload === 'function') (img.onload as () => void)();
   assert.equal((img.classList as { contains: (c: string) => boolean }).contains('loaded'), true, 'img should mark loaded on onload');
 
+  const phases: Array<{ phase: string; y: number }> = [];
+  sandbox.fetch = async (_url: string, opts: { body: string }) => {
+    phases.push(JSON.parse(opts.body));
+    return { ok: true };
+  };
+  let now = 100;
+  sandbox.Date = { now: () => now += 20 };
+  const pointer = (type: string, clientY: number) =>
+    (img.dispatchEvent as Function)({ type, clientY, clientX: 100, button: 0, preventDefault() {} });
+  pointer('pointerdown', 600);
+  pointer('pointermove', 550);
+  pointer('pointermove', 400);
+  pointer('pointermove', 250);
+  pointer('pointerup', 200);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(phases.map((p) => p.phase), ['down', 'move', 'up']);
+  assert.equal(phases[1].y, 250 / 844);
+  for (const id of timers) clearTimeout(id);
+
   // Switching to Mobile Use and SkyDive modes must not throw
   (elements.get('mode-mobile')!.click as () => void)();
   assert.equal((bodyEl.dataset as Record<string, string>).mode, 'mobile-use');
@@ -334,6 +353,12 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
     const snapRes = await fetch(`${hub.baseUrl}/api/snapshot?platform=ios&device=SIM-1`);
     assert.equal(snapRes.status, 200);
     assert.equal(snapRes.headers.get('content-type'), 'image/png');
+
+    const previewUrl = hub.baseUrl + '/api/snapshot?platform=ios&device=SIM-1&format=jpeg&preview=1';
+    drivers.get('ios').previewJpeg = async () => Buffer.from([255, 216, 255, 217]);
+    assert.deepEqual([...new Uint8Array(await (await fetch(previewUrl)).arrayBuffer())], [255, 216, 255, 217]);
+    drivers.get('ios').previewJpeg = async () => null;
+    assert.equal((await fetch(previewUrl)).status, 200);
 
     const tapRes = await fetch(`${hub.baseUrl}/api/tap`, {
       method: 'POST',

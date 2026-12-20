@@ -2670,22 +2670,33 @@
       });
       let dragStart = null;
       let liveTouchActive = false;
-      let liveTouchOk = true;
+      let gesture = { ok: true };
+      let pendingMove = null;
       let lastMoveSentAt = 0;
       let touchChain = Promise.resolve();
       const sendLiveTouch = (phase, x, y) => {
         const dev = activeDevice;
         const platform = devicePlatform();
+        const current = gesture;
+        if (phase === 'move' && pendingMove && pendingMove.gesture === current) {
+          pendingMove.x = x;
+          pendingMove.y = y;
+          return touchChain;
+        }
+        const event = { gesture: current, x, y };
+        pendingMove = phase === 'move' ? event : null;
         touchChain = touchChain.then(async () => {
+          if (pendingMove === event) pendingMove = null;
+          if (!current.ok && phase === 'move') return;
           try {
             const r = await fetch('/api/touch', {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ platform, deviceId: dev, phase, x, y }),
+              body: JSON.stringify({ platform, deviceId: dev, phase, x: event.x, y: event.y }),
             });
-            if (!r.ok) liveTouchOk = false;
+            if (!r.ok) current.ok = false;
           } catch {
-            liveTouchOk = false;
+            current.ok = false;
           }
         });
         return touchChain;
@@ -2726,11 +2737,11 @@
         const { x, y } = pt;
         dragStart = { clientX: ev.clientX, clientY: ev.clientY, x, y, ts: Date.now() };
         liveTouchActive = false;
-        liveTouchOk = true;
+        gesture = { ok: true };
         try { img.setPointerCapture(ev.pointerId); } catch {}
       });
       img.addEventListener('pointermove', (ev) => {
-        if (!dragStart || !liveTouchOk) return;
+        if (!dragStart || !gesture.ok) return;
         const pt = getImageContentPoint(ev.clientX, ev.clientY);
         if (!liveTouchActive) {
           if (activePlatform !== 'ios' || dragStart.y >= 0.94) return;
@@ -2773,8 +2784,9 @@
         setTimeout(() => ripple.remove(), 450);
 
         if (wasLiveTouch) {
+          const current = gesture;
           await sendLiveTouch('up', endX, endY);
-          if (liveTouchOk) {
+          if (current.ok) {
             setTimeout(tick, 90);
             return;
           }
@@ -2858,25 +2870,28 @@
       phoneScreen.replaceChildren(img, loader);
       let tickSeq = 0;
       let inFlight = false;
+      let refreshPending = false;
       let usingMjpeg = false;
       const scheduleNext = (delayMs) => {
         if (snapshotTimer) clearTimeout(snapshotTimer);
         snapshotTimer = setTimeout(() => { if (!document.hidden) tick(); else scheduleNext(600); }, delayMs);
       };
       const tick = () => {
-        if (!activeDevice || inFlight || usingMjpeg) return;
+        if (!activeDevice || !img.isConnected || usingMjpeg) return;
+        if (inFlight) { refreshPending = true; return; }
         inFlight = true;
         const mySeq = ++tickSeq;
-        const fmt = activePlatform === 'ios' ? '&format=jpeg' : '';
+        const fmt = activePlatform === 'ios' ? '&format=jpeg&preview=1' : '';
         const finish = (delayMs) => {
-          if (mySeq !== tickSeq) return;
+          if (mySeq !== tickSeq || !img.isConnected) return;
           inFlight = false;
-          scheduleNext(delayMs);
+          scheduleNext(refreshPending ? 0 : delayMs);
+          refreshPending = false;
         };
         img.onload = () => {
           img.classList.add('loaded');
           loader.classList.add('hidden');
-          finish(260);
+          finish(activePlatform === 'ios' ? 80 : 260);
         };
         img.onerror = () => finish(800);
         img.src = `/api/snapshot?platform=${encodeURIComponent(devicePlatform())}&device=${encodeURIComponent(activeDevice)}${fmt}&t=${Date.now()}`;
@@ -2884,7 +2899,6 @@
       triggerScreenTick = () => {
         if (usingMjpeg) return;
         if (snapshotTimer) clearTimeout(snapshotTimer);
-        inFlight = false;
         tick();
       };
       if (activePlatform === 'ios') {
@@ -2895,7 +2909,7 @@
         let lastSeenFrameAt = (latestStatus && latestStatus.diagnostics && latestStatus.diagnostics.stream && latestStatus.diagnostics.stream.lastFrameAt) || '';
 
         const fallbackToSnapshots = (reason) => {
-          if (fallbackDone) return;
+          if (fallbackDone || !img.isConnected) return;
           fallbackDone = true;
           usingMjpeg = false;
           if (streamWatchdog) {
@@ -2907,7 +2921,7 @@
         };
 
         const connectMjpeg = () => {
-          if (!activeDevice || !usingMjpeg) return;
+          if (!activeDevice || !usingMjpeg || img.isConnected === false) return;
           lastHealthyAt = Date.now();
           img.src = `/api/stream?platform=${devicePlatform()}&device=${encodeURIComponent(activeDevice)}&t=${Date.now()}`;
         };

@@ -75,6 +75,12 @@ async def main():
     async with Client.build(address=TCPAddress(host=host, port=port), logger=logger) as client:
         sys.stdout.write(json.dumps({"ready": True, "hidTouch": HAS_HID_TOUCH}) + "\\n")
         sys.stdout.flush()
+        # Prime the simulator HID connection without pressing any key or touching the screen.
+        try:
+            from idb.common.types import HIDDelay
+            await asyncio.wait_for(client.send_events([HIDDelay(duration=0.001)]), timeout=1.0)
+        except Exception:
+            pass
         loop = asyncio.get_running_loop()
         touch_queue = None
         touch_task = None
@@ -118,6 +124,17 @@ async def main():
             touch_queue = None
             touch_task = None
 
+        async def preview(rid):
+            try:
+                import base64
+                from idb.common.types import ScreenshotFormat, ScreenshotOptions
+                image = await client.screenshot(ScreenshotOptions(
+                    format=ScreenshotFormat.JPEG, scale_factor=0.5, compression_quality=0.45))
+                print(json.dumps({"id": rid, "ok": True, "data": base64.b64encode(image).decode("ascii")}), flush=True)
+            except Exception as exc:
+                print(json.dumps({"id": rid, "ok": False, "error": str(exc)}), flush=True)
+
+        preview_task = None
         while True:
             line = await loop.run_in_executor(None, sys.stdin.readline)
             if not line:
@@ -161,6 +178,11 @@ async def main():
                 elif op == "key":
                     await finish_touch(send_up=True)
                     await client.key(int(req["code"]))
+                elif op == "preview":
+                    if preview_task and not preview_task.done():
+                        raise ValueError("Preview already in progress")
+                    preview_task = asyncio.create_task(preview(rid))
+                    continue
                 elif op == "describe":
                     desc = await client.describe()
                     sd = getattr(desc, "screen_dimensions", None)
@@ -171,7 +193,7 @@ async def main():
                         w = int(round((getattr(sd, "width", 0) or 0) / density))
                         h = int(round((getattr(sd, "height", 0) or 0) / density))
                     if rid is not None:
-                        sys.stdout.write(json.dumps({"id": rid, "ok": True, "data": {"width": w, "height": h}}) + "\n")
+                        sys.stdout.write(json.dumps({"id": rid, "ok": True, "data": {"width": w, "height": h}}) + "\\n")
                         sys.stdout.flush()
                     continue
                 else:
@@ -254,6 +276,8 @@ export class IosDriver                         {
           lastBridgeError                = null;
           lastStreamError                = null;
           lastControl                                                                               = null;
+                   previewSizes = new Map                                         ();
+                   touchSizes = new Map                    ();
           screenSizeCache = new Map                                                 ();
 
   constructor(options                   = {}) {
@@ -440,6 +464,7 @@ export class IosDriver                         {
       finishReady(false);
       if (this.bridges.get(deviceId)?.proc === proc) {
         this.bridges.delete(deviceId);
+        this.invalidateScreenSize(deviceId);
       }
       for (const p of pending.values()) p.reject(new Error('idb bridge closed'));
       pending.clear();
@@ -480,7 +505,7 @@ export class IosDriver                         {
       bridge.pending.set(id, {
         resolve: (data) => {
           clearTimeout(timer);
-          if (payload.op !== 'describe') {
+          if (payload.op !== 'describe' && payload.op !== 'preview') {
             this.lastControl = {
               op: String(payload.op ?? 'unknown'),
               mode: 'bridge',
@@ -583,7 +608,10 @@ export class IosDriver                         {
     point                 ,
   )                   {
     assertNormalizedPoint(point);
-    const screen = await this.getScreenSize(deviceId);
+    // Keep a single coordinate space throughout a gesture, even across cache expiry.
+    const screen = (phase !== 'down' && this.touchSizes.get(deviceId)) || await this.getScreenSize(deviceId);
+    if (phase === 'down') this.touchSizes.set(deviceId, screen);
+    if (phase === 'up' || phase === 'cancel') this.touchSizes.delete(deviceId);
     const x = Math.round(point.x * screen.width);
     const y = Math.round(point.y * screen.height);
     const t0 = Date.now();
@@ -699,7 +727,33 @@ export class IosDriver                         {
       timeoutMs: waitReadySec * 1000,
     });
 
+    this.invalidateScreenSize(target.id);
     return { ...target, state: 'booted' };
+  }
+
+  // Track the encoded dimensions without decoding the JPEG or treating pixels as points.
+  observePreviewFrame(deviceId        , frame        )       {
+    for (let i = 2; i + 8 < frame.length && frame[i] === 0xff;) {
+      const marker = frame[i + 1];
+      const length = frame.readUInt16BE(i + 2);
+      if (length < 2 || marker === 0xda) break;
+      if (marker === 0xc0 || marker === 0xc2) {
+        const shape = frame.readUInt32BE(i + 5);
+        const previous = this.previewSizes.get(deviceId);
+        if (previous?.shape !== shape) {
+          this.invalidateScreenSize(deviceId);
+          if (this.bridges.has(deviceId)) void this.getScreenSize(deviceId).catch(() => {});
+        }
+        this.previewSizes.set(deviceId, { shape, seen: Date.now() });
+        return;
+      }
+      i += length + 2;
+    }
+  }
+
+          invalidateScreenSize(deviceId        )       {
+    this.screenSizeCache.delete(deviceId);
+    this.touchSizes.delete(deviceId);
   }
 
   async getScreenSize(deviceId        )                      {
@@ -718,7 +772,10 @@ export class IosDriver                         {
     }
 
     const cached = this.screenSizeCache.get(deviceId);
-    if (cached && Date.now() - cached.fetchedAt < 2500) {
+    const now = Date.now();
+    const preview = this.previewSizes.get(deviceId);
+    const live = preview && now - preview.seen < 1000;
+    if (cached && now - cached.fetchedAt < (live ? 30_000 : 2500)) {
       return cached.size;
     }
 
@@ -802,7 +859,7 @@ export class IosDriver                         {
     const res = await this.runner('osascript', ['-e', script], { timeoutMs: 5000 });
     const clicked = res.stdout.trim();
     if (res.exitCode === 0 && clicked) {
-      this.screenSizeCache.delete(deviceId);
+      this.invalidateScreenSize(deviceId);
       return { ok: true, toggled: true, detail: clicked };
     }
 
@@ -865,6 +922,15 @@ export class IosDriver                         {
         label?.startsWith('UIKitApplication:' + packageOrBundleId + '[') ||
         label?.startsWith('application.' + packageOrBundleId + '.'));
     });
+  }
+
+  async previewJpeg(deviceId        )                         {
+    const result = await this.sendBridgeQuery(deviceId, { op: 'preview' });
+    if (!result.ok || typeof result.data !== 'string') return null;
+    const bytes = Buffer.from(result.data, 'base64');
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+    this.observePreviewFrame(deviceId, bytes);
+    return bytes;
   }
 
   async takeScreenshot(deviceId        , outputPath        )                {
