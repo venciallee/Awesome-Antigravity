@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile, spawn,                   } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import {
+  buildRuntimeEnv,
   defaultCommandRunner,
   runChecked,
   sleep,
@@ -169,6 +170,91 @@ export class AndroidDriver                         {
     return { width: Number(match[1]), height: Number(match[2]) };
   }
 
+                   motionDevices = new Map                 ();
+                   touches = new Map                                                      ();
+
+          async cancelTouch(deviceId        )                {
+    const touch = this.touches.get(deviceId);
+    if (!touch) return;
+    clearTimeout(touch.timer);
+    this.touches.delete(deviceId);
+    await this.runner('adb', ['-s', deviceId, 'shell', 'cmd', 'input', 'motionevent', 'CANCEL', '0', '0'], { timeoutMs: 1500 });
+  }
+
+          async supportsMotion(deviceId        )                   {
+    const cached = this.motionDevices.get(deviceId);
+    if (cached !== undefined) return cached;
+    const help = await this.runner('adb', ['-s', deviceId, 'shell', 'cmd', 'input', 'help']);
+    const supported = (help.stdout + help.stderr).includes('motionevent');
+    if (help.exitCode === 0) this.motionDevices.set(deviceId, supported);
+    return supported;
+  }
+
+  async sendTouch(
+    deviceId        ,
+    phase                                   ,
+    point                 ,
+  )                   {
+    assertNormalizedPoint(point);
+    if (!/^emulator-\d+$/.test(deviceId)) return false;
+    if (phase === 'down') {
+      if (!await this.supportsMotion(deviceId)) return false;
+      await this.cancelTouch(deviceId);
+      this.touches.set(deviceId, { size: await this.getScreenSize(deviceId) });
+    }
+    const touch = this.touches.get(deviceId);
+    if (!touch) return false;
+    clearTimeout(touch.timer);
+    const { size } = touch;
+    const x = Math.min(size.width - 1, Math.round(point.x * size.width));
+    const y = Math.min(size.height - 1, Math.round(point.y * size.height));
+    const result = await this.runner('adb', [
+      '-s', deviceId, 'shell', 'cmd', 'input', 'motionevent', phase.toUpperCase(), String(x), String(y),
+    ], { timeoutMs: 1500 });
+    if (result.exitCode !== 0) {
+      await this.cancelTouch(deviceId);
+      return false;
+    }
+    if (phase === 'up' || phase === 'cancel') {
+      this.touches.delete(deviceId);
+    } else {
+      // Release an interrupted drag even if the browser closes before pointerup.
+      touch.timer = setTimeout(() => void this.cancelTouch(deviceId), 3000);
+      touch.timer.unref();
+    }
+    return true;
+  }
+
+  async startMjpegStream(deviceId        )                               {
+    if (this.runner !== defaultCommandRunner || !/^emulator-\d+$/.test(deviceId)) return null;
+    void this.supportsMotion(deviceId).catch(() => {});
+    const env = buildRuntimeEnv();
+    const { width, height } = await this.getScreenSize(deviceId);
+    const scale = Math.min(1, 1200 / Math.max(width, height));
+    const even = (n        ) => Math.max(2, 2 * Math.round(n * scale / 2));
+    // ADB emits raw AVC. Keep the existing Hub transport and use snapshots without FFmpeg.
+    const encoder = spawn('ffmpeg', [
+      '-nostdin', '-loglevel', 'error', '-probesize', '32', '-analyzeduration', '0',
+      '-flags', 'low_delay', '-threads', '1', '-f', 'h264', '-i', 'pipe:0',
+      '-fps_mode', 'passthrough', '-c:v', 'mjpeg', '-q:v', '5', '-f', 'mjpeg', 'pipe:1',
+    ], { env, stdio: ['pipe', 'pipe', 'ignore'] });
+    if (!encoder.pid) {
+      // spawn emits an asynchronous error when the optional executable is absent.
+      encoder.once('error', () => {});
+      return null;
+    }
+    const source = spawn('adb', [
+      '-s', deviceId, 'exec-out', 'screenrecord', '--output-format=h264',
+      '--size', `${even(width)}x${even(height)}`, '--bit-rate', '4000000', '-',
+    ], { env, stdio: ['ignore', 'pipe', 'ignore'] });
+    source.on('error', () => encoder.kill());
+    encoder.once('error', () => source.kill());
+    encoder.stdin.on('error', () => source.kill());
+    encoder.once('exit', () => source.kill());
+    source.stdout.pipe(encoder.stdin);
+    return encoder;
+  }
+
   async appAction(deviceId        , request                  )                           {
     switch (request.action) {
       case 'install':
@@ -220,12 +306,18 @@ export class AndroidDriver                         {
       await runChecked(this.runner, 'adb', ['-s', deviceId, 'exec-out', 'screencap', '-p', outputPath]);
       return;
     }
+    writeFileSync(outputPath, await this.previewPng(deviceId));
+  }
+
+  async previewPng(deviceId        )                  {
     const { stdout } = await execFileBuffer('adb', ['-s', deviceId, 'exec-out', 'screencap', '-p'], {
+      env: buildRuntimeEnv(),
       encoding: 'buffer',
       maxBuffer: 32 * 1024 * 1024,
       timeout: 20_000,
     });
-    writeFileSync(outputPath, stdout);
+    if (stdout.length < 24 || stdout.toString('ascii', 1, 4) !== 'PNG') throw new Error('Invalid Android screenshot');
+    return stdout;
   }
 
   async getRawUiTree(deviceId        )                       {

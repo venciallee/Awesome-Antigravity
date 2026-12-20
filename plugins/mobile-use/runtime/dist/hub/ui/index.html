@@ -2668,6 +2668,7 @@
         img.classList.add('loaded');
         loader.classList.add('hidden');
       });
+      const androidEmulator = activePlatform === 'android' && /^emulator-\d+$/.test(activeDevice);
       let dragStart = null;
       let liveTouchActive = false;
       let gesture = { ok: true };
@@ -2695,6 +2696,8 @@
               body: JSON.stringify({ platform, deviceId: dev, phase, x: event.x, y: event.y }),
             });
             if (!r.ok) current.ok = false;
+            else if (phase === 'down') current.started = true;
+            if (androidEmulator && phase === 'move' && !usingMjpeg) tick();
           } catch {
             current.ok = false;
           }
@@ -2744,7 +2747,7 @@
         if (!dragStart || !gesture.ok) return;
         const pt = getImageContentPoint(ev.clientX, ev.clientY);
         if (!liveTouchActive) {
-          if (activePlatform !== 'ios' || dragStart.y >= 0.94) return;
+          if (!androidEmulator && (activePlatform !== 'ios' || dragStart.y >= 0.94)) return;
           if (Math.hypot(ev.clientX - dragStart.clientX, ev.clientY - dragStart.clientY) < 6) return;
           liveTouchActive = true;
           lastMoveSentAt = Date.now();
@@ -2786,8 +2789,12 @@
         if (wasLiveTouch) {
           const current = gesture;
           await sendLiveTouch('up', endX, endY);
+          if (androidEmulator && current.started && !current.ok) {
+            showToast(t().swipeFailed);
+            return;
+          }
           if (current.ok) {
-            setTimeout(tick, 90);
+            setTimeout(tick, androidEmulator ? 0 : 90);
             return;
           }
         }
@@ -2809,7 +2816,7 @@
             const err = await res.json().catch(() => ({}));
             showToast(err.error || t().swipeFailed);
           } else {
-            setTimeout(tick, 120);
+            setTimeout(tick, androidEmulator ? 0 : 120);
           }
           return;
         }
@@ -2823,7 +2830,7 @@
           const err = await res.json().catch(() => ({}));
           showToast(err.error || t().tapFailed);
         } else {
-          setTimeout(tick, 90);
+          setTimeout(tick, androidEmulator ? 0 : 90);
         }
       });
 
@@ -2891,7 +2898,7 @@
         img.onload = () => {
           img.classList.add('loaded');
           loader.classList.add('hidden');
-          finish(activePlatform === 'ios' ? 80 : 260);
+          finish(activePlatform === 'ios' || androidEmulator ? 80 : 260);
         };
         img.onerror = () => finish(800);
         img.src = `/api/snapshot?platform=${encodeURIComponent(devicePlatform())}&device=${encodeURIComponent(activeDevice)}${fmt}&t=${Date.now()}`;
@@ -2901,7 +2908,7 @@
         if (snapshotTimer) clearTimeout(snapshotTimer);
         tick();
       };
-      if (activePlatform === 'ios') {
+      if (activePlatform === 'ios' || androidEmulator) {
         usingMjpeg = true;
         let fallbackDone = false;
         let mjpegReconnects = 0;
@@ -2920,9 +2927,11 @@
           tick();
         };
 
+        let statusAtConnect;
         const connectMjpeg = () => {
           if (!activeDevice || !usingMjpeg || img.isConnected === false) return;
           lastHealthyAt = Date.now();
+          statusAtConnect = latestStatus;
           img.src = `/api/stream?platform=${devicePlatform()}&device=${encodeURIComponent(activeDevice)}&t=${Date.now()}`;
         };
 
@@ -2945,6 +2954,7 @@
         };
         img.onerror = () => {
           clearTimeout(streamTimeout);
+          if (androidEmulator && !img.classList.contains('loaded')) return fallbackToSnapshots('encoder unavailable');
           if (mjpegReconnects < 2 && usingMjpeg && activeDevice) {
             mjpegReconnects += 1;
             setTimeout(connectMjpeg, 450);
@@ -2962,9 +2972,9 @@
             lastHealthyAt = Date.now();
             return;
           }
-          const serverDropped = Boolean(diag && diag.activeStreams === 0 && img.classList.contains('loaded'));
+          const serverDropped = Boolean(diag && latestStatus !== statusAtConnect && diag.activeStreams === 0 && img.classList.contains('loaded'));
           const stalledMs = Date.now() - lastHealthyAt;
-          if (serverDropped || stalledMs >= 7500) {
+          if (serverDropped || (!androidEmulator && stalledMs >= 7500)) {
             if (mjpegReconnects < 2) {
               mjpegReconnects += 1;
               console.warn('[mobile-use] MJPEG watchdog reconnecting (' + (serverDropped ? 'server closed' : `stalled ${stalledMs}ms`) + ')');
@@ -3360,7 +3370,7 @@
         showToast(err.error || t().keyFailedToast(label));
       } else {
         showToast(label);
-        if (triggerScreenTick) setTimeout(() => triggerScreenTick(), 90);
+        if (triggerScreenTick) setTimeout(triggerScreenTick, activePlatform === 'android' ? 0 : 90);
       }
     }
 

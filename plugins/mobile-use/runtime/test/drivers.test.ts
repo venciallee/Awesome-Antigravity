@@ -163,3 +163,34 @@ test('live JPEG dimensions invalidate cached points only on resize', async () =>
   driver.observePreviewFrame('sim', image);
   assert.equal((await driver.getScreenSize('sim')).width, 200);
 });
+
+test('Android live drag uses one size lookup and releases on failure', async () => {
+  const calls: string[][] = [];
+  const driver = new AndroidDriver({ runner: async (_, args) => {
+    calls.push(args);
+    const stdout = args.includes('help') ? 'motionevent' : 'Physical size: 400x800';
+    return { stdout, stderr: '', exitCode: args.includes('MOVE') ? 1 : 0 };
+  } });
+  const point = { x: 1, y: 0.5 };
+  const id = 'emulator-5554';
+  assert.equal(await driver.sendTouch(id, 'down', point), true);
+  assert.equal(await driver.sendTouch(id, 'move', point), false);
+  assert.equal(await driver.sendTouch(id, 'up', point), false);
+  assert.equal(calls.filter(c => c.includes('size')).length, 1);
+  assert.deepEqual(calls.filter(c => c.includes('motionevent')).map(c => c.slice(-3)), [
+    ['DOWN', '399', '400'], ['MOVE', '399', '400'], ['CANCEL', '0', '0'],
+  ]);
+});
+
+test('Android live input falls back on older emulators and leaves physical devices alone', async () => {
+  const calls: string[][] = [];
+  const driver = new AndroidDriver({ runner: async (_, args) => {
+    calls.push(args);
+    return { stdout: 'swipe', stderr: '', exitCode: 0 };
+  } });
+  const point = { x: 0, y: 0 };
+  assert.equal(await driver.sendTouch('physical', 'down', point), false);
+  assert.equal(await driver.sendTouch('emulator-5554', 'down', point), false);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0]?.includes('help'));
+});

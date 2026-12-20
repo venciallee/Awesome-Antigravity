@@ -367,6 +367,45 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
     });
     assert.equal(tapRes.status, 200);
 
+    const phases: string[] = [];
+    Object.assign(drivers.get('android'), {
+      async sendTouch(_id: string, phase: string) { phases.push(phase); return true; },
+    });
+    for (const phase of ['down', 'move', 'up', 'invalid']) {
+      const touch = await fetch(hub.baseUrl + '/api/touch', {
+        method: 'POST',
+        body: JSON.stringify({ platform: 'android', deviceId: 'emulator-5554', phase, x: 0.5, y: 0.6 }),
+      });
+      assert.equal(touch.status, phase === 'invalid' ? 400 : 200);
+    }
+    assert.deepEqual(phases, ['down', 'move', 'up']);
+
+    // Idle emulators can withhold AVC frames until the first interaction.
+    const { PassThrough } = await import('node:stream');
+    const stdout = new PassThrough();
+    const still = encodePng({ width: 2, height: 2, data: new Uint8Array(16).fill(200) });
+    Object.assign(drivers.get('android'), {
+      async startMjpegStream() { return Object.assign(stdout, { stdout, kill: () => stdout.destroy() }); },
+      async previewPng() { return still; },
+    });
+    const stream = await fetch(hub.baseUrl + '/api/stream?platform=android&device=emulator-5554', {
+      signal: AbortSignal.timeout(3000),
+    });
+    const reader = stream.body!.getReader();
+    let buffered = '';
+    const readUntil = async (marker: string) => {
+      while (!buffered.includes(marker)) {
+        const chunk = await reader.read();
+        assert.ok(!chunk.done);
+        buffered += Buffer.from(chunk.value!).toString('latin1');
+      }
+    };
+    await readUntil('Content-Type: image/png');
+    await readUntil(still.toString('latin1') + '\r\n--frame');
+    stdout.write(Buffer.from([255, 216, 255, 217]));
+    await readUntil('Content-Type: image/jpeg');
+    await reader.cancel();
+
     const keyRes = await fetch(`${hub.baseUrl}/api/key`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

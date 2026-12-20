@@ -529,24 +529,31 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
       if (pathname === '/api/stream' && options.drivers) {
         const platform = url.searchParams.get('platform') as Platform | null;
         const deviceId = url.searchParams.get('device');
-        if ((platform !== 'ios' && platform !== 'watchos') || !deviceId) {
-          sendJson(res, 400, { ok: false, error: 'Live MJPEG stream requires an Apple simulator and device.' });
+        if ((platform !== 'ios' && platform !== 'watchos' && platform !== 'android') || !deviceId) {
+          sendJson(res, 400, { ok: false, error: 'Live MJPEG stream requires a simulator and device.' });
           return;
         }
         const streamKey = `${platform}:${deviceId}`;
         let hub = activeStreams.get(streamKey);
 
         if (!hub) {
-          const iosDriver = options.drivers.get(platform) as unknown as {
+          const driver = options.drivers.get(platform) as unknown as {
+            previewPng?: (id: string) => Promise<Buffer>;
             observePreviewFrame?: (id: string, frame: Buffer) => void;
             startMjpegStream?: (id: string, fps?: number) => Promise<ReturnType<typeof spawn> | null>;
           };
-          const proc = iosDriver.startMjpegStream ? await iosDriver.startMjpegStream(deviceId, 45) : null;
+          const proc = driver.startMjpegStream ? await driver.startMjpegStream(deviceId, 45) : null;
           if (!proc || !proc.stdout) {
-            sendJson(res, 503, { ok: false, error: 'idb live MJPEG stream unavailable.' });
+            sendJson(res, 503, { ok: false, error: 'Live MJPEG stream unavailable.' });
             return;
           }
 
+          // A tab can disappear while ADB negotiates the capture size.
+          if (res.destroyed || activeStreams.has(streamKey)) {
+            proc.kill('SIGTERM');
+            if (!res.destroyed) activeStreams.get(streamKey)?.attach(req, res);
+            return;
+          }
           let closed = false;
           let lastSentAt = 0;
           let buf: Buffer = Buffer.alloc(0);
@@ -559,7 +566,8 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
             frame: Buffer,
           ) => {
             if (sub.res.writableEnded || sub.res.destroyed) return;
-            if (!sub.headersSent) {
+            const firstFrame = !sub.headersSent;
+            if (firstFrame) {
               if (sub.startupTimer) {
                 clearTimeout(sub.startupTimer);
                 sub.startupTimer = undefined;
@@ -575,10 +583,18 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
               return;
             }
             const header = Buffer.from(
-              `--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${frame.length}\r\n\r\n`,
+              `--frame\r\nContent-Type: image/${frame[0] === 0x89 ? 'png' : 'jpeg'}\r\nContent-Length: ${frame.length}\r\n\r\n`,
             );
             try {
               sub.res.write(Buffer.concat([header, frame, CRLF]));
+              // Multipart image decoders may wait for the next header to display a still.
+              if (platform === 'android' && firstFrame) {
+                setTimeout(() => {
+                  if (!closed && !sub.res.destroyed && !sub.res.writableEnded && createdHub.lastFrame === frame) {
+                    sub.res.write(Buffer.concat([header, frame, CRLF]));
+                  }
+                }, 80);
+              }
             } catch {
               // Subscriber disconnected mid-write
             }
@@ -654,6 +670,20 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
           activeStreams.set(streamKey, createdHub);
           hub = createdHub;
 
+          // A static Android screen may not produce a second AVC frame for the decoder.
+          // Seed the preview without waiting for input, and never overwrite newer video.
+          const seed = driver.previewPng;
+          if (seed) {
+            setTimeout(() => {
+              if (closed || createdHub.lastFrame || !createdHub.subscribers.size) return;
+              void seed.call(driver, deviceId).then((frame) => {
+                if (closed || createdHub.lastFrame) return;
+                createdHub.lastFrame = frame;
+                for (const sub of createdHub.subscribers) writeFrameToSub(sub, frame);
+              }).catch(() => {}); // Existing first-frame timeout handles capture failure.
+            }, 300);
+          }
+
           proc.stdout.on('data', (chunk: Buffer) => {
             if (closed) return;
             buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
@@ -676,7 +706,7 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
               streamDiag.droppedFrames += 1;
               return;
             }
-            iosDriver.observePreviewFrame?.(deviceId, latestFrame);
+            driver.observePreviewFrame?.(deviceId, latestFrame);
             createdHub.lastFrame = latestFrame;
             lastSentAt = now;
             streamDiag.mode = 'mjpeg';
@@ -771,20 +801,20 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
           y?: number;
         }>(req);
         if (
-          (body.platform !== 'ios' && body.platform !== 'watchos') ||
+          (body.platform !== 'ios' && body.platform !== 'watchos' && body.platform !== 'android') ||
           !body.deviceId ||
-          !body.phase ||
+          !body.phase || !['down', 'move', 'up', 'cancel'].includes(body.phase) ||
           typeof body.x !== 'number' ||
           typeof body.y !== 'number'
         ) {
-          sendJson(res, 400, { ok: false, error: 'platform=ios, deviceId, phase, x, and y are required.' });
+          sendJson(res, 400, { ok: false, error: 'platform, deviceId, phase, x, and y are required.' });
           return;
         }
-        const iosDriver = options.drivers.get(body.platform) as unknown as {
+        const driver = options.drivers.get(body.platform) as unknown as {
           sendTouch?: (id: string, phase: 'down' | 'move' | 'up' | 'cancel', pt: { x: number; y: number }) => Promise<boolean>;
         };
-        const ok = iosDriver.sendTouch ? await iosDriver.sendTouch(body.deviceId, body.phase, { x: body.x, y: body.y }) : false;
-        sendJson(res, ok ? 200 : 503, ok ? { ok: true } : { ok: false, error: 'iOS live touch unavailable.' });
+        const ok = driver.sendTouch ? await driver.sendTouch(body.deviceId, body.phase, { x: body.x, y: body.y }) : false;
+        sendJson(res, ok ? 200 : 503, ok ? { ok: true } : { ok: false, error: 'Live touch unavailable.' });
         return;
       }
 
