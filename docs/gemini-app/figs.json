@@ -1,0 +1,22 @@
+{
+  "name": "handoff",
+  "kind": "flow",
+  "style": "claude",
+  "dir": "LR",
+  "note": "示例任务 · count.sh 的 7 个外部用例",
+  "alt": "Gemini 在副本里提交，Codex 用 7 个外部用例验收，把失败用例发回原对话。",
+  "nodes": [
+    {"id":"parent","label":"Codex","sub":"确定任务和基线"},
+    {"id":"server","label":"本地 MCP 服务","sub":"等待授权，操作窗口"},
+    {"id":"worker","label":"Gemini Mac App","sub":"在副本里写代码"},
+    {"id":"git","label":"Git 提交","sub":"副本里的新版本"},
+    {"id":"review","label":"Codex 验收","sub":"审查并跑外部测试","highlight":true}
+  ],
+  "edges": [
+    {"from":"parent","to":"server"},
+    {"from":"server","to":"worker"},
+    {"from":"worker","to":"git"},
+    {"from":"git","to":"review"},
+    {"from":"review","to":"worker","back":true,"label":"把失败用例发回原对话"}
+  ]
+}
