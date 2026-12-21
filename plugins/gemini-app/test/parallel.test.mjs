@@ -9,7 +9,7 @@ import {runGit} from '../src/core/git-sandbox.mjs'
 import {TaskStore} from '../src/core/store.mjs'
 import {TaskOrchestrator} from '../src/core/orchestrator.mjs'
 
-function setup(t) {
+function setup(t, { maxTasks } = {}) {
   const root = fs.mkdtempSync(join(tmpdir(),'pair-'))
   const clients = []
   t.after(async ()=>{
@@ -29,7 +29,11 @@ function setup(t) {
       'commit','--allow-empty','-qm',label],dir)
     return dir
   })
-  const config = loadConfig({GEMINI_APP_STATE_DIR:join(root,'state'),GEMINI_APP_ALLOWED_REPOS:repos.join(':')})
+  const config = loadConfig({
+    GEMINI_APP_STATE_DIR:join(root,'state'),
+    GEMINI_APP_ALLOWED_REPOS:repos.join(':'),
+    ...(maxTasks !== undefined ? { GEMINI_APP_MAX_TASKS: String(maxTasks) } : {}),
+  })
   let visible, active=0, peak=0
   const approvals=[], sent=[], replies=new Map()
   const driver = {
@@ -79,7 +83,7 @@ async function until(check, timeout=5000) {
 }
 
 test('two clients queue desktop access, bind distinct receipts and release only their own slot',async t=>{
-  const {a,b,send,commit,approvals,sent,peak}=setup(t)
+  const {a,b,send,commit,approvals,sent,peak}=setup(t, { maxTasks: 2 })
   const [first,second]=await Promise.all([send(a,0),send(b,1)])
   assert.equal(first.status,'waiting_user_approval')
   assert.equal(second.status,'queued')
@@ -88,7 +92,15 @@ test('two clients queue desktop access, bind distinct receipts and release only 
   assert.equal((await a.status()).tasks.length,2)
   await assert.rejects(a.wait({}),{code:'TASK_ID_REQUIRED'})
   await assert.rejects(b.recover(),{code:'TASK_ID_REQUIRED'})
-  await assert.rejects(send(a,1),{code:'TASK_LOCK_HELD'})
+  await assert.rejects(send(a,1),err=>{
+    assert.equal(err.code,'TASK_LOCK_HELD')
+    assert.equal(err.remediation?.reason,'task_capacity_reached')
+    assert.equal(err.remediation?.active_tasks,2)
+    assert.equal(err.remediation?.max_tasks,2)
+    assert.equal(err.remediation?.env_var,'GEMINI_APP_MAX_TASKS')
+    assert.ok(err.remediation?.how_to_increase?.antigravity?.includes('GEMINI_APP_MAX_TASKS'))
+    return true
+  })
   approvals[0]()
   await until(()=>approvals.length===2)
   approvals[1]()
@@ -97,14 +109,14 @@ test('two clients queue desktop access, bind distinct receipts and release only 
   assert.equal(peak(),1)
   const sha1=commit(first,'one')
   const sha2=commit(second,'two')
-  const background=await a.wait({task_id:first.task_id,timeout_ms:500})
+  const background=await a.wait({task_id:first.task_id,focus:false,timeout_ms:500})
   assert.equal(background.background,true)
   assert.equal(background.candidate_head,sha1)
   assert.equal(a.store.locks().length,2)
   assert.equal((await b.recover({task_id:second.task_id})).status,'completed')
   assert.equal(b.store.readLock().taskId,first.task_id)
   assert.equal((await b.result({task_id:second.task_id})).headSha,sha2)
-  const result=await a.wait({task_id:first.task_id,focus:true})
+  const result=await a.wait({task_id:first.task_id})
   assert.equal(result.status,'completed')
   assert.equal((await a.result({task_id:first.task_id})).commit_verified,true)
   assert.equal(a.store.locks().length,0)
@@ -219,4 +231,87 @@ esac
     assert.equal(result.verified,true)
     if(task===second) assert.equal(a.store.readLock().taskId,first.task_id)
   }
+})
+
+test('default concurrency allows 10 parallel tasks with offscreen peers and reports actionable capacity remediation on the 11th', async t => {
+  const { a, config } = setup(t)
+  assert.equal(config.maxTasks, 10)
+  const observedPeers = []
+  let visible = null
+  const driver = {
+    requiresUserReview: true,
+    async dispatch({ taskId, peers, onAllowed }) {
+      observedPeers.push({ taskId, peerIds: (peers || []).map(p => p.taskId) })
+      onAllowed()
+      const previousVisible = visible
+      visible = taskId
+      return {
+        state: 'running',
+        peerKey: previousVisible ? `sidebar.conversation.c_route_${previousVisible.slice(-6)}` : '',
+        peerTaskId: previousVisible || '',
+      }
+    },
+    async poll({ taskId }) {
+      if (visible !== taskId) throw Object.assign(new Error('background'), { code: 'CONVERSATION_MISMATCH' })
+      return { state: 'running', conversationMatched: true, folderMatched: true, transcriptText: '' }
+    },
+  }
+  const orch = new TaskOrchestrator({ store: new TaskStore(config.stateDir, config), config, driver })
+  const started = []
+  for (let i = 0; i < 10; i++) {
+    const task = await orch.dispatch({ repo_path: config.allowedRepos[i % 2], prompt: `task ${i + 1}` })
+    started.push(task)
+    await until(() => orch.store.getTask(task.task_id).status === 'running')
+  }
+  assert.equal(orch.store.locks().length, 10)
+  // Task 3+ saw all earlier active tasks as peers and bound the previously visible task's route
+  assert.equal(observedPeers[2].peerIds.length, 2)
+  assert.equal(observedPeers[9].peerIds.length, 9)
+  assert.equal(orch.store.route(started[1].task_id), `sidebar.conversation.c_route_${started[1].task_id.slice(-6)}`)
+
+  const summary = await orch.status()
+  assert.equal(summary.tasks.length, 10)
+  assert.equal(summary.active_count, 10)
+  assert.equal(summary.max_tasks, 10)
+
+  // A client with a smaller maxTasks still discovers all 10 slot lock files
+  const lowerStore = new TaskStore(config.stateDir, { maxTasks: 2 })
+  assert.equal(lowerStore.locks().length, 10)
+
+  // 11th dispatch fails with structured capacity remediation explaining how to raise GEMINI_APP_MAX_TASKS
+  await assert.rejects(
+    () => orch.dispatch({ repo_path: config.allowedRepos[0], prompt: 'task 11' }),
+    (err) => {
+      assert.equal(err.code, 'TASK_LOCK_HELD')
+      assert.match(err.message, /10\/10/)
+      assert.match(err.message, /GEMINI_APP_MAX_TASKS/)
+      assert.equal(err.remediation?.reason, 'task_capacity_reached')
+      assert.equal(err.remediation?.active_tasks, 10)
+      assert.equal(err.remediation?.max_tasks, 10)
+      assert.equal(err.remediation?.suggested_next_limit, 20)
+      assert.equal(err.remediation?.active_task_ids?.length, 10)
+      assert.ok(err.remediation?.ask_user?.includes('GEMINI_APP_MAX_TASKS'))
+      assert.ok(err.remediation?.how_to_increase?.antigravity?.includes('mcp_config.json'))
+      assert.ok(err.remediation?.how_to_increase?.codex?.includes('config.toml'))
+      assert.ok(err.remediation?.how_to_increase?.claude?.includes('.claude.json'))
+      return true
+    }
+  )
+
+  // Raising GEMINI_APP_MAX_TASKS permits the 11th task seamlessly in the same stateDir
+  const expandedConfig = loadConfig({
+    GEMINI_APP_STATE_DIR: config.stateDir,
+    GEMINI_APP_ALLOWED_REPOS: config.allowedRepos.join(':'),
+    GEMINI_APP_MAX_TASKS: '12',
+  })
+  assert.equal(expandedConfig.maxTasks, 12)
+  const expanded = new TaskOrchestrator({
+    store: new TaskStore(expandedConfig.stateDir, expandedConfig),
+    config: expandedConfig,
+    driver,
+  })
+  const eleventh = await expanded.dispatch({ repo_path: config.allowedRepos[0], prompt: 'task 11' })
+  await until(() => expanded.store.getTask(eleventh.task_id).status === 'running')
+  assert.equal(expanded.store.locks().length, 11)
+  assert.equal(a.store.locks().length, 11)
 })

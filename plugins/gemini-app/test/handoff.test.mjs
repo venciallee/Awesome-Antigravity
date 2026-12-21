@@ -49,3 +49,30 @@ test('AX file badge following a JSON receipt is not part of the JSON', async () 
   assert.equal(parseReceipt(line+' demo.sh 10:42').commitSha,receipt.commit_sha)
   assert.equal(parseReceipt(line+' {}'),null)
 })
+
+test('parseReceipt accepts single-key nested handoff object while rejecting competing objects and unknown categories', async () => {
+  const {parseReceipt} = await import('../src/core/prompt-builder.mjs')
+  const base = {task_id:'task-456',turn:1,base_sha:'a'.repeat(40),commit_sha:'b'.repeat(40)}
+  const nested = parseReceipt('GEMINI_TASK_RECEIPT: ' + JSON.stringify({
+    ...base,
+    handoff:{verification:'offline checkout skipped {braces} test'}
+  }) + ' badge.txt')
+  assert.deepEqual(nested, {
+    taskId:'task-456', baseSha:'a'.repeat(40), commitSha:'b'.repeat(40),
+    handoff:'verification', turn:1,
+  })
+  const unknownObj = parseReceipt('GEMINI_TASK_RECEIPT: ' + JSON.stringify({
+    ...base,
+    handoff:{custom_reason:'untrusted text'}
+  }))
+  assert.equal(unknownObj.handoff, 'uncertain')
+  const multiKey = parseReceipt('GEMINI_TASK_RECEIPT: ' + JSON.stringify({
+    ...base,
+    handoff:{verification:'ok', permission:'extra'}
+  }))
+  assert.equal(multiKey.handoff, 'uncertain')
+  assert.equal(parseReceipt('GEMINI_TASK_RECEIPT: ' + JSON.stringify({
+    ...base,
+    handoff:{verification:'ok'}
+  }) + ' {}'), null)
+})

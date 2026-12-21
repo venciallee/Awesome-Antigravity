@@ -100,6 +100,7 @@ export async function recover(orchestrator, {task_id, action = "check"} = {}, wa
     return finish("archived","interrupted_before_transfer");
   }
   const authorized = inScope(config,task);
+  let offscreen = false;
   let reason = !task ? "missing_record" : "outside_authorized_scope";
   if (authorized) {
     try {
@@ -120,8 +121,14 @@ export async function recover(orchestrator, {task_id, action = "check"} = {}, wa
           }
           reason = "unverified_delivery";
         } else reason = "unknown_window_state";
-      } else reason = "unmatched_window";
-    } catch { reason = "probe_unavailable"; }
+      } else {
+        offscreen = view.conversationMatched === false;
+        reason = "unmatched_window";
+      }
+    } catch (err) {
+      offscreen = err.code === "CONVERSATION_MISMATCH";
+      reason = "probe_unavailable";
+    }
     try {
       if (runGit(["rev-parse","HEAD"],task.workspacePath) !== task.expectedParentSha) {
         reason = "unverified_commit";
@@ -129,7 +136,13 @@ export async function recover(orchestrator, {task_id, action = "check"} = {}, wa
     } catch { reason = "workspace_unavailable"; }
   }
   if (action !== "archive" || !orphan) {
-    return report("user_review_required", reason);
+    if (offscreen && reason === "unverified_commit") return {
+      ...report("pending_receipt",reason), offscreen:true,
+      next_step:"Inspect gemini_result locally. Keep the lock and do not resend or accept an unverified commit."
+    };
+    return offscreen
+      ? { ...report("user_review_required", reason), offscreen: true }
+      : report("user_review_required", reason);
   }
 
   // A client flag can request the native prompt, never grant consent.

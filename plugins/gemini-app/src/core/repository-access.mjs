@@ -103,7 +103,9 @@ export class RepositoryAccess {
     if (grant.mode === "always") {
       atomicWriteJson(grantFile(this.config,grant.client,grant.root),grant);
     } else if (grant.mode === "once") {
-      this.#once.set(grant.root,{grant,sha,expires:Date.now()+600000});
+      const now = Date.now();
+      for (const [k, entry] of this.#once) if (entry.expires <= now) this.#once.delete(k);
+      this.#once.set(grant.root,{grant,sha,expires:now+600000});
     }
   }
 

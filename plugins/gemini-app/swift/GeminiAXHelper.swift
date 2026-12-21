@@ -438,7 +438,7 @@ final class GeminiAXController {
     guard AXIsProcessTrusted() else {
       throw HelperError(
         "AX_PERMISSION_DENIED",
-        "Accessibility permission is not granted for this process. Enable it in System Settings > Privacy & Security > Accessibility."
+        "macOS Accessibility permission is not granted for the launching host app. Open System Settings > Privacy & Security > Accessibility (macOS 26/27 Chinese: 系统设置 > 隐私与安全 > 设备控制和数据访问; earlier: 辅助功能), enable the host app, and restart it."
       )
     }
 
@@ -482,16 +482,29 @@ final class GeminiAXController {
     throw HelperError("GEMINI_WINDOW_NOT_FOUND", "No accessible window found for Gemini Mac app.")
   }
 
-  func activateWindow() throws -> AXUIElement {
+  func activateApplication() {
+    _ = AXUIElementSetAttributeValue(appElement, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
     if #available(macOS 14.0, *) {
       _ = app.activate()
     } else {
       _ = app.activate(options: [.activateIgnoringOtherApps])
     }
-    RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+  }
+
+  func activateWindow() throws -> AXUIElement {
+    activateApplication()
     let win = try mainWindow()
-    _ = AXUIElementPerformAction(win, kAXRaiseAction as CFString)
-    return win
+    if AX.boolAttr(win, kAXMinimizedAttribute) == true {
+      _ = AXUIElementSetAttributeValue(win, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+    }
+    _ = AX.waitUntil(timeoutSeconds: 0.6, intervalSeconds: 0.05, probe: { () -> Bool? in
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      return (self.app.isActive
+        || NSWorkspace.shared.frontmostApplication?.processIdentifier == self.pid) ? true : nil
+    })
+    let activeWin = (try? mainWindow()) ?? win
+    _ = AXUIElementPerformAction(activeWin, kAXRaiseAction as CFString)
+    return activeWin
   }
 
   func findByIdentifier(_ id: String, in root: AXUIElement? = nil) -> AXUIElement? {
@@ -549,14 +562,69 @@ final class GeminiAXController {
       throw HelperError("OPEN_PANEL_NOT_FOUND", "Timed out waiting for NSOpenPanel after clicking Add new folder.")
     }
 
-    // Opening a system sheet can transfer activation to the panel service.
-    // Raise only this picker's owner and verify its identity before navigation.
-    let activePanel = try activateWindow()
-    guard CFEqual(openPanel, activePanel) ||
-          findByIdentifier("OKButton", in: activePanel).map({ button in
-            findByIdentifier("OKButton", in: openPanel).map { CFEqual($0, button) } ?? false
-          }) == true else {
-      throw HelperError("PANEL_CHANGED", "File picker changed while activating Gemini.")
+    var panelCommitted = false
+    defer {
+      if !panelCommitted {
+        cancelOpenPanel(openPanel)
+      }
+    }
+
+    guard let initialOkButton = findByIdentifier(GeminiAXConstants.okButtonIdentifier, in: openPanel) else {
+      throw HelperError("PANEL_CHANGED", "File picker closed before activation.")
+    }
+
+    // Opening a system sheet/panel can transfer activation to the panel service.
+    // Activate Gemini and raise this exact picker window (not the main chat window),
+    // then wait for focus to settle and verify its identity before navigation.
+    func matchesOpenPanel(_ window: AXUIElement) -> Bool {
+      guard let button = findByIdentifier(GeminiAXConstants.okButtonIdentifier, in: window) else {
+        return false
+      }
+      return CFEqual(button, initialOkButton) || CFEqual(openPanel, window)
+    }
+
+    activateApplication()
+    _ = AXUIElementPerformAction(openPanel, kAXRaiseAction as CFString)
+
+    let activePanel = AX.waitUntil(timeoutSeconds: 2.5, intervalSeconds: 0.1, probe: { () -> AXUIElement? in
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      let isFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == self.pid
+      if !isFrontmost {
+        self.activateApplication()
+      }
+      if let focusedRef = AX.copyAttribute(self.appElement, kAXFocusedWindowAttribute) {
+        let focused = focusedRef as! AXUIElement
+        if matchesOpenPanel(focused) {
+          return isFrontmost ? focused : nil
+        }
+      }
+      _ = AXUIElementPerformAction(openPanel, kAXRaiseAction as CFString)
+      if isFrontmost,
+         let win = try? self.mainWindow(),
+         matchesOpenPanel(win) {
+        return win
+      }
+      return nil
+    })
+
+    guard activePanel != nil else {
+      let focusedWindow = AX.copyAttribute(appElement, kAXFocusedWindowAttribute).map { $0 as! AXUIElement }
+      let sameWindow = focusedWindow.map { CFEqual(openPanel, $0) } ?? false
+      let pickerPresent = findByIdentifier(GeminiAXConstants.okButtonIdentifier, in: openPanel).map {
+        CFEqual($0, initialOkButton)
+      } ?? false
+      throw HelperError(
+        "PANEL_CHANGED",
+        "File picker changed while activating Gemini.",
+        extra: [
+          "active": app.isActive,
+          "frontmost": NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          "axFrontmost": AX.boolAttr(appElement, kAXFrontmostAttribute) == true,
+          "sameWindow": sameWindow,
+          "pickerPresent": pickerPresent,
+          "windowCount": windows().count,
+        ]
+      )
     }
 
     // 2. Open Go-to-Folder sheet via Cmd+Shift+G with the Gemini picker in front if PathTextField isn't open
@@ -597,26 +665,29 @@ final class GeminiAXController {
 
     // 3. Set absolute path directly via AXValue (no global typing)
     guard AX.setStringValue(field, canonicalTarget) else {
-      cancelOpenPanel(openPanel)
       throw HelperError("PATH_SET_FAILED", "Failed to set PathTextField AXValue.")
     }
-    Thread.sleep(forTimeInterval: 0.5)
 
-    // Never send Return to a different field or an unverified suggestion.
-    guard AX.valueString(field) == canonicalTarget,
-          AX.identifier(field) == GeminiAXConstants.pathTextFieldIdentifier,
-          AX.boolAttr(field, kAXFocusedAttribute) == true else {
-      throw HelperError("PATH_MISMATCH", "Path field changed before confirmation.")
+    func findGoToWindow() -> AXUIElement? {
+      if let focused = AX.copyAttribute(self.appElement, kAXFocusedWindowAttribute) {
+        let w = focused as! AXUIElement
+        if AX.identifier(w) == "GoToWindow" { return w }
+      }
+      return self.windows().first { AX.identifier($0) == "GoToWindow" }
     }
+
     func sheetClosed() -> Bool? {
       self.findByIdentifier(GeminiAXConstants.pathTextFieldIdentifier) == nil ? true : nil
     }
-    do {
-      // Some picker versions expose AXConfirm but leave the suggestion selected.
-      // Only open the selected suggestion whose absolute path matches this task.
-      let sheet = try mainWindow()
-      guard AX.identifier(sheet) == "GoToWindow",
-            AX.valueString(field) == canonicalTarget,
+
+    // Some picker versions expose AXConfirm but leave the suggestion selected.
+    // Wait for Go-to-Folder autocomplete and only open the selected suggestion
+    // whose absolute path matches this task.
+    let suggestionReady = AX.waitUntil(timeoutSeconds: 2.5, intervalSeconds: 0.1, probe: { () -> Bool? in
+      guard AX.valueString(field) == canonicalTarget,
+            AX.identifier(field) == GeminiAXConstants.pathTextFieldIdentifier,
+            AX.boolAttr(field, kAXFocusedAttribute) == true,
+            let sheet = findGoToWindow(),
             let row = AX.findFirst(in: sheet, predicate: {
               AX.role($0) == "AXRow" && AX.boolAttr($0, kAXSelectedAttribute) == true
             }),
@@ -624,23 +695,43 @@ final class GeminiAXController {
               AX.identifier($0).hasPrefix("/") &&
                 PathMatcher.pathsEquivalent(AX.identifier($0), canonicalTarget)
             }), AX.role(list) == "AXList" else {
-        throw HelperError("PANEL_CHANGED", "The selected suggestion does not match the reviewed directory.")
+        return nil
       }
-      try AX.panelKey(pid: pid, keyCode: 36, control: field)
-      guard AX.waitUntil(timeoutSeconds: 3, probe: sheetClosed) == true else {
-        throw HelperError("PANEL_CHANGED", "Could not open the exact folder suggestion. Nothing shared.")
-      }
+      return true
+    })
+
+    // Never send Return to a different field or an unverified suggestion.
+    guard AX.valueString(field) == canonicalTarget,
+          AX.identifier(field) == GeminiAXConstants.pathTextFieldIdentifier,
+          AX.boolAttr(field, kAXFocusedAttribute) == true else {
+      throw HelperError("PATH_MISMATCH", "Path field changed before confirmation.")
     }
-    Thread.sleep(forTimeInterval: 0.25)
+    guard suggestionReady == true else {
+      throw HelperError("PANEL_CHANGED", "The selected suggestion does not match the reviewed directory.")
+    }
+    try AX.panelKey(pid: pid, keyCode: 36, control: field)
+    guard AX.waitUntil(timeoutSeconds: 3, probe: sheetClosed) == true else {
+      throw HelperError("PANEL_CHANGED", "Could not open the exact folder suggestion. Nothing shared.")
+    }
 
     // 5. Verify `where` popup AND selected URL in NSOpenPanel before clicking OKButton
-    let verified = verifyOpenPanelSelection(
+    var verified = verifyOpenPanelSelection(
       openPanel: openPanel,
       canonicalTarget: canonicalTarget,
       targetName: targetName
     )
+    if !verified.ok {
+      _ = AX.waitUntil(timeoutSeconds: 2.5, intervalSeconds: 0.1, probe: { () -> Bool? in
+        let check = self.verifyOpenPanelSelection(
+          openPanel: openPanel,
+          canonicalTarget: canonicalTarget,
+          targetName: targetName
+        )
+        verified = check
+        return check.ok ? true : nil
+      })
+    }
     guard verified.ok else {
-      cancelOpenPanel(openPanel)
       throw HelperError(
         "FOLDER_SELECTION_MISMATCH",
         "Refusing to click OKButton: open panel selection did not match target workspace (\(verified.reason)).",
@@ -656,14 +747,13 @@ final class GeminiAXController {
     guard let okBtn = AX.findFirst(in: openPanel, predicate: {
       AX.identifier($0) == GeminiAXConstants.okButtonIdentifier
     }) else {
-      cancelOpenPanel(openPanel)
       throw HelperError("OK_BUTTON_NOT_FOUND", "Could not locate OKButton in NSOpenPanel.")
     }
 
     guard AX.press(okBtn) else {
-      cancelOpenPanel(openPanel)
       throw HelperError("OK_BUTTON_PRESS_FAILED", "Failed to press OKButton in NSOpenPanel.")
     }
+    panelCommitted = true
 
     // Wait for open panel to dismiss
     _ = AX.waitUntil(timeoutSeconds: 4.0, probe: { () -> Bool? in
@@ -675,10 +765,25 @@ final class GeminiAXController {
   }
 
   private func cancelOpenPanel(_ openPanel: AXUIElement) {
+    // If a Go-to-Folder sheet is open on top of the picker, dismiss it via AX first.
+    for w in windows() where AX.identifier(w) == "GoToWindow" {
+      if let cancel = AX.copyAttribute(w, kAXCancelButtonAttribute) {
+        _ = AX.press(cancel as! AXUIElement)
+      } else {
+        _ = AXUIElementPerformAction(w, kAXCancelAction as CFString)
+      }
+      Thread.sleep(forTimeInterval: 0.1)
+    }
     if let cancelBtn = AX.findFirst(in: openPanel, predicate: {
       AX.identifier($0) == GeminiAXConstants.cancelButtonIdentifier
     }) {
       _ = AX.press(cancelBtn)
+      _ = AX.waitUntil(timeoutSeconds: 2.0, probe: { () -> Bool? in
+        let stillPresent = self.windows().contains { w in
+          AX.findFirst(in: w, predicate: { AX.identifier($0) == GeminiAXConstants.okButtonIdentifier }) != nil
+        }
+        return stillPresent ? nil : true
+      })
     }
   }
 
@@ -869,7 +974,7 @@ final class GeminiAXController {
       throw HelperError("USER_DECLINED", "Transfer not approved. Do not retry without a new user request.")
     }
     FileHandle.standardError.write(Data("REVIEW_ALLOWED\n".utf8))
-    alarm(45)
+    alarm(90)
   }
 
   struct TransferReview: Codable {
@@ -1047,6 +1152,12 @@ final class GeminiAXController {
     guard withExtendedLifetime(disclosure, { alert.runModal() }) == .alertSecondButtonReturn else {
       throw HelperError("USER_DECLINED", "Transfer declined.")
     }
+    if #available(macOS 14.0, *),
+       let target = NSRunningApplication.runningApplications(
+         withBundleIdentifier: GeminiAXConstants.bundleIdentifier
+       ).first {
+      application.yieldActivation(to: target)
+    }
     FileHandle.standardOutput.write(Data("allowed".utf8))
   }
 
@@ -1058,9 +1169,21 @@ final class GeminiAXController {
   // Never select a chat by its generated title. Resolve the visible verified
   // chat once, then remember only its opaque sidebar button identifier.
   func sidebarButtons(_ window: AXUIElement) -> [AXUIElement] {
+    var sidebarRoot: AXUIElement?
+    var findStack = [window]
+    var findBudget = 800
+    while let node = findStack.popLast(), findBudget > 0 {
+      findBudget -= 1
+      if AX.role(node) == "AXList" && ["边栏", "Sidebar"].contains(AX.desc(node)) {
+        sidebarRoot = node
+        break
+      }
+      findStack.append(contentsOf: AX.children(node).reversed())
+    }
+
     var buttons: [AXUIElement] = []
-    var stack = [window]
-    var budget = 2400
+    var stack = [sidebarRoot ?? window]
+    var budget = sidebarRoot != nil ? 2400 : 3000
     while let node = stack.popLast(), budget > 0 {
       budget -= 1
       if AX.role(node) == "AXButton" && AX.identifier(node).hasPrefix("sidebar.conversation.c_") {
@@ -1098,10 +1221,64 @@ final class GeminiAXController {
   }
 
   func taskRoute(_ window: AXUIElement, id: String, path: String) -> String {
-    guard matchesTask(window, id: id, path: path),
-          let key = visibleRoute(window), let current = try? mainWindow(),
-          CFEqual(current,window), matchesTask(current,id:id,path:path) else { return "" }
+    guard let key = visibleRoute(window),
+          let current = try? mainWindow(),
+          CFEqual(current, window),
+          matchesTask(current, id: id, path: path) else { return "" }
     return key
+  }
+
+  struct PeerCandidate {
+    let taskId: String
+    let workspacePath: String
+    let active: Bool
+  }
+
+  func parsePeers(_ options: [String:String], excluding taskId: String) -> [PeerCandidate] {
+    if let raw = options["peers-json"],
+       let data = raw.data(using: .utf8),
+       let items = try? JSONSerialization.jsonObject(with: data) as? [[String:Any]] {
+      return items.compactMap { item in
+        guard let id = item["taskId"] as? String, !id.isEmpty, id != taskId,
+              let ws = item["workspacePath"] as? String, !ws.isEmpty else { return nil }
+        return PeerCandidate(taskId: id, workspacePath: ws, active: item["active"] as? Bool ?? false)
+      }
+    }
+    if let peer = options["peer-id"], !peer.isEmpty, peer != taskId,
+       let other = options["peer-workspace"], !other.isEmpty {
+      return [PeerCandidate(taskId: peer, workspacePath: other, active: options["managed-peer"] == "true")]
+    }
+    return []
+  }
+
+  func matchingPeer(_ window: AXUIElement, excluding taskId: String, options: [String:String]) -> PeerCandidate? {
+    let candidates = parsePeers(options, excluding: taskId)
+    guard !candidates.isEmpty else { return nil }
+    let buttons = AX.findAll(in: window, predicate: { AX.role($0) == kAXButtonRole as String })
+    let buttonLabels = buttons.map { [AX.title($0), AX.desc($0)] }
+    let removeCount = buttonLabels.filter { labels in
+      labels.contains { ["移除", "Remove"].contains($0) }
+    }.count
+    guard removeCount <= 1 else { return nil }
+    var cachedTranscript: String?
+    for candidate in candidates {
+      let canonical = PathMatcher.canonicalizePath(
+        URL(fileURLWithPath: candidate.workspacePath).resolvingSymlinksInPath().path
+      )
+      let targetName = (canonical as NSString).lastPathComponent
+      let variants = PathMatcher.displayVariants(for: canonical)
+      let matches = buttonLabels.filter { labels in
+        labels.contains { $0 == targetName || variants.contains($0) }
+      }
+      guard matches.count == 1 else { continue }
+      if cachedTranscript == nil {
+        cachedTranscript = AX.collectText(in: window, maxChars: 128000)
+      }
+      if cachedTranscript!.contains("[GEMINI-TASK:\(candidate.taskId)]") {
+        return candidate
+      }
+    }
+    return nil
   }
 
   func focus(taskId: String, workspace: String, options: [String:String], reviewed: Bool = false) throws -> [String:Any] {
@@ -1111,25 +1288,37 @@ final class GeminiAXController {
     guard let key = options["route"], key.hasPrefix("sidebar.conversation.c_") else {
       throw HelperError("FOCUS_REQUIRED","No verified route for the original conversation.")
     }
-    func managed() -> Bool {
-      guard let peer = options["peer-id"], let other = options["peer-workspace"],
-            peer != taskId else { return false }
-      return matchesTask(window,id:peer,path:other)
-    }
-    let leavingPeer = managed()
+    let matchedPeer = matchingPeer(window, excluding: taskId, options: options)
+    let leavingPeer = matchedPeer != nil
     let peerKey = leavingPeer ? (visibleRoute(window) ?? "") : ""
+    let peerTaskId = matchedPeer?.taskId ?? ""
+    func managed() -> Bool {
+      guard let matched = matchedPeer else { return false }
+      return matchesTask(window, id: matched.taskId, path: matched.workspacePath)
+    }
     // Only the separately reviewed feedback action may navigate away from
     // an idle, unrelated window. Never switch away from a draft or busy chat.
     let labels = GeminiAXConstants.feedbackInputLabels + GeminiAXConstants.assignInputLabels + ["问问 Gemini","Ask Gemini"]
-    let canLeaveIdle = reviewed && findByIdentifier("stop_button",in:window) == nil &&
-      findInputBox(labels:labels,in:window).map { AX.valueString($0).isEmpty } == true
-    guard leavingPeer || canLeaveIdle else {
+    func safeIdle() -> Bool {
+      guard findByIdentifier("stop_button",in:window) == nil else { return false }
+      if reviewed {
+        return findInputBox(labels:labels,in:window).map { AX.valueString($0).isEmpty } == true
+      }
+      // A fresh Task composer must have no conversation, draft or attachment.
+      let freshTitles: Set<String> = ["Gemini", "Gemini - 新对话", "Gemini - New chat", "Gemini - New conversation"]
+      guard freshTitles.contains(AX.title(window)), visibleRoute(window) == nil,
+            let input = findByLabels(GeminiAXConstants.assignInputLabels,
+              roles:[kAXTextAreaRole as String,kAXTextFieldRole as String],in:window),
+            AX.valueString(input).isEmpty else { return false }
+      return findByLabels(["移除","Remove"],roles:[kAXButtonRole as String],in:window) == nil
+    }
+    guard leavingPeer || safeIdle() else {
       throw HelperError("FOCUS_REQUIRED","Leave unrelated work undisturbed.")
     }
     let targets = sidebarButtons(window).filter { AX.identifier($0) == key }
     guard targets.count == 1, key != peerKey,
           CFEqual(try mainWindow(),window),
-          (leavingPeer ? managed() : findByIdentifier("stop_button",in:window) == nil) else {
+          (leavingPeer ? managed() : safeIdle()) else {
       throw HelperError("FOCUS_REQUIRED", "Cannot uniquely identify the requested conversation.")
     }
     try ensureClear(window)
@@ -1143,7 +1332,7 @@ final class GeminiAXController {
     }) == true else {
       throw HelperError("CONVERSATION_MISMATCH","Verify the original task marker and checkout. No text sent.")
     }
-    return ["ok":true, "peerKey":peerKey]
+    return ["ok":true, "peerKey":peerKey, "peerTaskId":peerTaskId]
   }
 
   func dispatch(
@@ -1155,13 +1344,11 @@ final class GeminiAXController {
   ) throws -> [String: Any] {
     let win = try activateWindow()
     try ensureClear(win)
-    var peerKey = ""
-    if let peer = options["peer-id"], let folder = options["peer-workspace"],
-       matchesTask(win, id: peer, path: folder) {
-      peerKey = visibleRoute(win) ?? ""
-    }
+    let matchedPeer = matchingPeer(win, excluding: taskId, options: options)
+    let peerKey = matchedPeer != nil ? (visibleRoute(win) ?? "") : ""
+    let peerTaskId = matchedPeer?.taskId ?? ""
     guard findByIdentifier(GeminiAXConstants.stopButtonIdentifier, in: win) == nil ||
-          (options["managed-peer"] == "true" && !peerKey.isEmpty) else {
+          (matchedPeer?.active == true && !peerKey.isEmpty) else {
       throw HelperError("GEMINI_BUSY", "The visible conversation is running. Leave it undisturbed.")
     }
     // 1. Click "发起新对话" (New conversation)
@@ -1190,17 +1377,52 @@ final class GeminiAXController {
         "Could not find Assign mode control (chat-input-mode-assign)."
       )
     }
-    _ = AX.press(assignModeBtn)
-    Thread.sleep(forTimeInterval: 0.25)
+    if AX.boolAttr(assignModeBtn, kAXSelectedAttribute) != true
+      || findInputBox(labels: GeminiAXConstants.assignInputLabels, in: win) == nil
+    {
+      _ = AX.press(assignModeBtn)
+      Thread.sleep(forTimeInterval: 0.25)
+    }
 
-    // 3. Click "文件夹" (Folder) button
-    guard let folderBtn = AX.waitUntil(timeoutSeconds: 4.0, probe: {
+    // 3. Click "文件夹" (Folder) button.
+    // Gemini Mac App may pre-attach the last used folder in a fresh Task composer,
+    // replacing the Folder button with the folder pill and a "移除"/"Remove" button.
+    // Clear any stale attachment only in a verified empty new Task composer.
+    func findFolderButton() -> AXUIElement? {
       self.findByLabels(
         GeminiAXConstants.folderButtonLabels,
         roles: [kAXButtonRole as String, kAXMenuButtonRole as String, kAXPopUpButtonRole as String],
         in: win
       )
-    }) else {
+    }
+    func findComposerRemoveButton() -> AXUIElement? {
+      AX.findFirst(in: win, predicate: { node in
+        AX.role(node) == kAXButtonRole as String
+          && [AX.title(node), AX.desc(node)].contains { ["移除", "Remove"].contains($0) }
+      })
+    }
+
+    var locatedFolderBtn = AX.waitUntil(timeoutSeconds: 1.5, probe: { findFolderButton() })
+    if locatedFolderBtn == nil {
+      for _ in 0..<2 {
+        guard findByIdentifier(GeminiAXConstants.stopButtonIdentifier, in: win) == nil,
+              findByIdentifier(GeminiAXConstants.sendButtonIdentifier, in: win) == nil,
+              visibleRoute(win) == nil,
+              let input = findInputBox(labels: GeminiAXConstants.assignInputLabels, in: win),
+              AX.valueString(input).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let removeBtn = findComposerRemoveButton() else {
+          break
+        }
+        guard AX.press(removeBtn) else { break }
+        Thread.sleep(forTimeInterval: 0.25)
+        locatedFolderBtn = AX.waitUntil(timeoutSeconds: 2.0, probe: { findFolderButton() })
+        if locatedFolderBtn != nil { break }
+      }
+    }
+    if locatedFolderBtn == nil {
+      locatedFolderBtn = AX.waitUntil(timeoutSeconds: 2.5, probe: { findFolderButton() })
+    }
+    guard let folderBtn = locatedFolderBtn else {
       throw HelperError("FOLDER_BUTTON_NOT_FOUND", "Could not find Folder button (文件夹).")
     }
     // The folder menu disappears if focus moves to another app. Reopen
@@ -1258,7 +1480,7 @@ final class GeminiAXController {
         }) == true else {
           throw HelperError("FOLDER_APPROVAL_REQUIRED", "Folder review expired. Nothing sent.")
         }
-        alarm(45)
+        alarm(90)
         FileHandle.standardError.write(Data("REVIEW_CLOSED\n".utf8))
         guard AX.waitUntil(timeoutSeconds: 4, probe: {
           self.verifyAttachedWorkspace(in: win, workspacePath: workspacePath, requireUnique: true).ok ? true : nil
@@ -1305,19 +1527,25 @@ final class GeminiAXController {
     }) else {
       throw HelperError("SEND_BUTTON_NOT_FOUND", "Could not locate send_button.")
     }
-    guard AX.valueString(inputBox) == promptText,
+    guard AX.stringAttr(inputBox, kAXValueAttribute) == promptText,
           verifyAttachedWorkspace(in: win, workspacePath: workspacePath, requireUnique: true).ok,
           AX.press(sendBtn) else {
       throw HelperError("SEND_BUTTON_PRESS_FAILED", "Failed to press send_button.")
     }
+    // Message is already sent; never let post-send best-effort checks trigger SIGALRM.
+    alarm(0)
 
     // Brief wait to observe stop_button
-    let stopObserved = AX.waitUntil(timeoutSeconds: 3.0, probe: {
+    let stopObserved = AX.waitUntil(timeoutSeconds: 2.0, probe: {
       self.findByIdentifier(GeminiAXConstants.stopButtonIdentifier, in: win) != nil ? true : nil
     }) ?? false
 
     // Best effort only. A delayed title must not invalidate a sent task.
-    let route = (try? mainWindow()).map { taskRoute($0,id:taskId,path:workspacePath) } ?? ""
+    let route = AX.waitUntil(timeoutSeconds: 1.5, intervalSeconds: 0.25, probe: { () -> String? in
+      guard let current = try? self.mainWindow(), CFEqual(current,win) else { return nil }
+      let key = self.taskRoute(current,id:taskId,path:workspacePath)
+      return key.isEmpty ? nil : key
+    }) ?? ""
 
     return [
       "ok": true,
@@ -1327,6 +1555,7 @@ final class GeminiAXController {
       "stopButtonVisible": stopObserved,
       "route": route,
       "peerKey": peerKey,
+      "peerTaskId": peerTaskId,
       "folderMatched": true,
     ]
   }
@@ -1455,12 +1684,14 @@ final class GeminiAXController {
           AX.press(sendBtn) else {
       throw HelperError("SEND_BUTTON_PRESS_FAILED", "Failed to press send_button for feedback.")
     }
+    alarm(0)
 
     return [
       "ok": true,
       "state": "running",
       "taskId": taskId,
       "peerKey": navigation["peerKey"] as? String ?? "",
+      "peerTaskId": navigation["peerTaskId"] as? String ?? "",
       "conversationMatched": true,
       "folderMatched": true,
     ]

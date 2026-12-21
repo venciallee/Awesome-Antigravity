@@ -608,3 +608,136 @@ test("malformed, stale, linked or unverified files never release a task or autho
   assert.equal((await orch.recover({task_id})).lock_released,false);
   assert.equal(store.getTask(task_id).status,"running");
 });
+
+test("dispatch and feedback fail fast with actionable remediation when AX permission is missing", async t => {
+  const { root, repoDir, config, store, baseSha } = setupEnv();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  let allowPreflight = false;
+  let dispatchCalls = 0;
+  let feedbackCalls = 0;
+  const driver = {
+    requiresUserReview: true,
+    async checkDesktopReady() {
+      if (!allowPreflight) {
+        throw Object.assign(new Error("Accessibility permission is not granted."), {
+          code: "AX_PERMISSION_DENIED",
+        });
+      }
+      return { ok: true };
+    },
+    async dispatch() {
+      dispatchCalls += 1;
+      return { state: "running" };
+    },
+    async feedback() {
+      feedbackCalls += 1;
+      return { state: "running" };
+    },
+  };
+  const orch = new TaskOrchestrator({ config, store, driver });
+
+  await assert.rejects(
+    () => orch.dispatch({ repo_path: repoDir, prompt: "Implement feature" }),
+    (err) => {
+      assert.equal(err.code, "AX_PERMISSION_DENIED");
+      assert.ok(err.message.includes("设备控制和数据访问"));
+      assert.ok(err.message.includes("Accessibility"));
+      assert.ok(err.remediation?.open_settings_command?.includes("Privacy_Accessibility"));
+      assert.ok(Array.isArray(err.remediation?.steps) && err.remediation.steps.length >= 3);
+      return true;
+    },
+  );
+  assert.equal(dispatchCalls, 0);
+  assert.equal(store.listTasks().length, 0, "no orphan task should be created when AX permission is missing");
+  assert.equal(store.locks().length, 0, "no lock should remain held");
+
+  // Once AX is granted, dispatch succeeds; if AX is later missing on feedback, feedback fails fast cleanly.
+  allowPreflight = true;
+  const started = await orch.dispatch({ repo_path: repoDir, prompt: "Implement feature" });
+  await new Promise((resolve) => setImmediate(resolve));
+  const saved = store.getTask(started.task_id);
+  store.saveTask({ ...saved, status: "needs_parent", expectedParentSha: baseSha });
+  const held = store.locks().find((l) => l.taskId === started.task_id);
+  if (held) store.releaseLock(started.task_id, held.token);
+
+  allowPreflight = false;
+  await assert.rejects(
+    () => orch.feedback({ task_id: started.task_id, feedback: "Follow-up fix" }),
+    (err) => {
+      assert.equal(err.code, "AX_PERMISSION_DENIED");
+      assert.ok(err.remediation?.settings_pane_zh?.includes("设备控制和数据访问"));
+      return true;
+    },
+  );
+  assert.equal(feedbackCalls, 0);
+  assert.equal(store.locks().length, 0, "feedback preflight failure must release task lock");
+  assert.equal(store.getTask(started.task_id).status, "needs_parent");
+});
+
+test("wait applies exponential backoff on quiet polls and reports idle_detected after 5 minutes of inactivity", async (t) => {
+  const { repoDir, stateDir, workspacesDir } = setupEnv(t);
+  const config = loadConfig({
+    GEMINI_APP_ALLOWED_REPOS: repoDir,
+    GEMINI_APP_STATE_DIR: stateDir,
+    GEMINI_APP_WORKSPACES_DIR: workspacesDir,
+    GEMINI_APP_DRIVER: "mock",
+    GEMINI_APP_POLL_INTERVAL_MS: "20",
+  });
+  const store = new TaskStore(stateDir);
+  let pollCalls = 0;
+  const driver = {
+    async dispatch() {
+      return { ok: true, state: "running", autoApprovedFolder: true };
+    },
+    async poll() {
+      pollCalls += 1;
+      return {
+        ok: true,
+        state: "running",
+        stopButtonVisible: true,
+        feedbackBoxVisible: false,
+        conversationMatched: true,
+        folderMatched: true,
+        transcriptText: "",
+      };
+    },
+  };
+  const orch = new TaskOrchestrator({ config, store, driver });
+  const dispatched = await orch.dispatch({ repo_path: repoDir, prompt: "Long task" });
+
+  // 450ms wait with 20ms base interval would do ~22 polls linearly; 1.5x backoff (capped at 160ms) does ~6-8.
+  const firstWait = await orch.wait({
+    task_id: dispatched.task_id,
+    timeout_ms: 450,
+    poll_interval_ms: 20,
+  });
+  assert.equal(firstWait.timed_out, true);
+  assert.equal(typeof firstWait.idle_ms, "number");
+  assert.equal(firstWait.idle_detected, undefined);
+  assert.ok(pollCalls <= 11, `expected backoff to reduce poll count, observed ${pollCalls}`);
+
+  // Backdate task updatedAt and workspace mtimes > 5 minutes to trigger idle detection.
+  const staleTime = new Date(Date.now() - 360000);
+  const taskFile = path.join(stateDir, "tasks", `${dispatched.task_id}.json`);
+  const raw = JSON.parse(fs.readFileSync(taskFile, "utf8"));
+  raw.updatedAt = staleTime.toISOString();
+  fs.writeFileSync(taskFile, JSON.stringify(raw, null, 2));
+  for (const target of [
+    dispatched.workspace_path,
+    path.join(dispatched.workspace_path, ".git", "HEAD"),
+    path.join(dispatched.workspace_path, ".git", "index"),
+  ]) {
+    if (fs.existsSync(target)) fs.utimesSync(target, staleTime, staleTime);
+  }
+
+  const idleWait = await orch.wait({
+    task_id: dispatched.task_id,
+    timeout_ms: 100,
+    poll_interval_ms: 20,
+  });
+  assert.equal(idleWait.timed_out, true);
+  assert.equal(idleWait.idle_detected, true);
+  assert.ok(idleWait.idle_ms >= 300000);
+  assert.match(idleWait.next_step, /5 minutes/i);
+});

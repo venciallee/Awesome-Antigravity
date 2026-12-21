@@ -102,7 +102,7 @@ function makeFramingClient(framing = "ndjson") {
   return { root, repoDir, driver, send };
 }
 
-test("stdio MCP server supports initialize, tools/list, and all 8 tools over NDJSON", async () => {
+test("stdio MCP server supports initialize, tools/list, and all 9 tools over NDJSON", async () => {
   const { root, repoDir, driver, send } = makeFramingClient("ndjson");
   try {
     const init = await send("initialize", {
@@ -115,6 +115,7 @@ test("stdio MCP server supports initialize, tools/list, and all 8 tools over NDJ
     const list = await send("tools/list", {});
     const names = list.result.tools.map((t) => t.name).sort();
     assert.deepEqual(names, [
+      "gemini_approval_test",
       "gemini_cancel",
       "gemini_dispatch",
       "gemini_feedback",
@@ -149,6 +150,7 @@ test("stdio MCP server supports initialize, tools/list, and all 8 tools over NDJ
       arguments: { task_id: taskId },
     });
     assert.equal(st.result.structuredContent.status, "running");
+    assert.equal(st.result.structuredContent.max_tasks, 1);
 
     // Short timeout wait while running
     driver.pollSteps = [{ type: "running" }, { type: "running" }];

@@ -10,6 +10,37 @@ export function makeTaskMarker(taskId) {
   return `[GEMINI-TASK:${taskId}]`;
 }
 
+function normalizeClientTag(clientName) {
+  if (typeof clientName !== "string") return "";
+  const lower = clientName.trim().toLowerCase();
+  if (!lower) return "";
+  if (lower.includes("antigravity")) return "antigravity";
+  if (lower.includes("claude")) return "claude";
+  if (lower.includes("codex")) return "codex";
+  return lower.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
+}
+
+function sanitizeSessionTitle(raw) {
+  if (typeof raw !== "string") return "";
+  return (raw.split(/\r?\n/, 1)[0] || "")
+    .replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "")
+    .replace(/[\t\x00-\x1f\x7f[\]]+/g, " ")
+    .trim()
+    .replace(/[\s/\\]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+}
+
+export function formatSessionTag({ clientName, sessionTitle, repoName } = {}) {
+  const client = normalizeClientTag(clientName);
+  const title = sanitizeSessionTitle(sessionTitle) || sanitizeSessionTitle(repoName);
+  if (client && title) return `[${client}-${title}]`;
+  if (client) return `[${client}]`;
+  if (title) return `[${title}]`;
+  return "";
+}
+
 const reasons = new Set(["environment", "sandbox", "verification", "permission", "deployment", "uncertain"]);
 
 // The model can report a category. It cannot issue a command or grant permission.
@@ -26,10 +57,12 @@ export function parentHandoff(task, receipt) {
   };
 }
 
-export function buildDispatchPrompt({ taskId, baseSha, branch, prompt }) {
+export function buildDispatchPrompt({ taskId, baseSha, branch, prompt, clientName, sessionTitle, repoName }) {
   const marker = makeTaskMarker(taskId);
+  const sessionTag = formatSessionTag({ clientName, sessionTitle, repoName });
+  const header = sessionTag ? `${sessionTag} ${marker}` : marker;
   return [
-    `${marker}`,
+    header,
     RULE_ONE,
     "Apply these rules to every turn of this conversation. Later messages contain only the user's query.",
     `Work offline only in the attached checkout on branch \`${branch}\`. Initial HEAD: ${baseSha}.`,
@@ -37,7 +70,7 @@ export function buildDispatchPrompt({ taskId, baseSha, branch, prompt }) {
     "At the start of EVERY turn, read .git/gemini-round.json for task_id, turn, base_sha and receipt_file. Verify the task, branch and current HEAD before editing.",
     "For safe code changes, create exactly ONE new non-merge commit on that turn's base and leave a clean tree.",
     "For a question only, answer normally without edits or commits. Add answer_only=true to the receipt and use an empty commit_sha.",
-    "If blocked or checks remain, add handoff (" + [...reasons].join(", ") + "). Never make an empty commit. Do not include raw logs or secrets.",
+    'If blocked or checks remain, add "handoff":"<reason>" as a plain string (' + [...reasons].join(", ") + '), not an object. Never make an empty commit. Do not include raw logs or secrets.',
     "As your FINAL local operation on EVERY turn, write just the receipt JSON object to receipt_file. Only create a new regular .git/gemini-receipt-<UUID>.json file inside this checkout; never follow links or overwrite a file. Use the current round fields. Do not edit other Git metadata manually. Never commit the receipt.",
     "Also end the reply with the same one-line receipt below. Use the full 40-character commit SHA or an empty string when no commit was made. If writing the file fails, still reply with the receipt.",
     `GEMINI_TASK_RECEIPT: {"task_id":"${taskId}","turn":1,"base_sha":"${baseSha}","commit_sha":"<this turn's new SHA or empty>"}`,
@@ -50,6 +83,61 @@ export function buildDispatchPrompt({ taskId, baseSha, branch, prompt }) {
 // Keep task metadata on the host. Do not trim or rewrite the user's query.
 export function buildFeedbackPrompt({ feedback }) {
   return feedback;
+}
+
+function extractSingleJsonObject(raw) {
+  const text = raw.trim();
+  if (!text.startsWith("{")) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let end = -1;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      depth++;
+      if (depth > 3) return null;
+    } else if (ch === "}") {
+      depth--;
+      if (depth === 0) {
+        end = i;
+        break;
+      }
+    }
+  }
+  if (end === -1) return null;
+  // AXValue can append the generated artifact's filename and date to the
+  // same line. Accept trailing plain text, never a second competing object.
+  if (/[{}]/.test(text.slice(end + 1))) return null;
+  return text.slice(0, end + 1);
+}
+
+function normalizeHandoffReason(value) {
+  if (typeof value === "string") {
+    return reasons.has(value) ? value : "uncertain";
+  }
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const keys = Object.keys(value);
+    if (keys.length === 1 && reasons.has(keys[0])) {
+      return keys[0];
+    }
+    if (typeof value.reason === "string" && reasons.has(value.reason)) {
+      return value.reason;
+    }
+  }
+  return "uncertain";
 }
 
 /**
@@ -70,10 +158,9 @@ export function parseReceipt(transcriptText) {
     const idx = line.indexOf("GEMINI_TASK_RECEIPT:");
     if (idx === -1) continue;
 
-    // AXValue can append the generated artifact's filename and date to the
-    // same line. Accept one flat JSON object, never a second competing object.
-    const jsonPart = line.slice(idx + "GEMINI_TASK_RECEIPT:".length)
-      .trim().match(/^(\{[^{}]*\})[^{}]*$/)?.[1];
+    const jsonPart = extractSingleJsonObject(
+      line.slice(idx + "GEMINI_TASK_RECEIPT:".length)
+    );
     if (!jsonPart) continue;
 
     try {
@@ -96,7 +183,7 @@ export function parseReceipt(transcriptText) {
         ...(parsed.answer_only === true && Number.isSafeInteger(parsed.turn) && parsed.commit_sha === "" && !Object.hasOwn(parsed, "handoff")
           ? {answerOnly:true, turn:parsed.turn} : {}),
         ...(Object.hasOwn(parsed, "handoff") ? {
-          handoff: reasons.has(parsed.handoff) ? parsed.handoff : "uncertain",
+          handoff: normalizeHandoffReason(parsed.handoff),
           turn: Number.isSafeInteger(parsed.turn) ? parsed.turn : null,
         } : {}),
       };

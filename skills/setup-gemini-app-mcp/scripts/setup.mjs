@@ -14,8 +14,8 @@ const codexApp = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCL
 const codex = fs.existsSync(codexApp) ? codexApp : 'codex'
 const claudePath = join(home,'.local/bin/claude')
 const claude = fs.existsSync(claudePath) ? claudePath : 'claude'
-const buildDigest = '6702389f7fcff863baa8be0a4859b7d83ea255dc55287aa899a21dbad360f4cb'
-const installedDigest = 'b1ae9a185d8c9942deb101fa2cb6325ee4b2cf4657c12763c312fc547819d95b'
+const buildDigest = '401c7dedd7919f615f772391666cc783ada674aa7d1d682252940c1789154ec4'
+const installedDigest = '5fa795993f0aaffad877bb289597c205db846c37d57f239d7cb89083c13ccfc7'
 const clients = {
   codex: process.env.CODEX_HOME || join(home, '.codex'),
   claude: process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'),
@@ -207,8 +207,8 @@ function main() {
     const input = requests.map(r=>JSON.stringify({jsonrpc:'2.0',...r})).join('\n')+'\n'
     const output = run(process.execPath,[entry],{input,env,timeout:12000})
     const names = output.split('\n').map(line=>JSON.parse(line)).find(r=>r.id===2)?.result?.tools?.map(t=>t.name)
-    ensure(['dispatch','status','wait','result','feedback','cancel','recover','preflight'].every(t=>names?.includes('gemini_'+t)),'MCP discovery failed.')
-    console.log('OK all eight MCP tools')
+    ensure(['dispatch','status','wait','result','feedback','cancel','recover','preflight','approval_test'].every(t=>names?.includes('gemini_'+t)),'MCP discovery failed.')
+    console.log('OK all nine MCP tools')
     const check = spawnSync(process.execPath,[join(runtime,'scripts/doctor.mjs')],{env,stdio:'inherit',timeout:30000})
     if (check.status !== 0) throw new Error('Installed. Resolve the failed readiness check and run setup again.')
   } finally { fs.rmSync(temp,{recursive:true,force:true}) }

@@ -1,7 +1,9 @@
+import fs from "node:fs";
+import path from "node:path";
 import { recover, receiptForTurn, checkDelivery, inScope, finishFromFile } from "./recovery.mjs";
 import { prepareRound } from "./delivery.mjs";
 import crypto from "node:crypto";
-import { clampInt } from "./config.mjs";
+import { clampInt, createCapacityError } from "./config.mjs";
 import { RepositoryAccess, taskAuthorized } from "./repository-access.mjs";
 import { createIsolatedWorkspace, runGit, scanSnapshot, verifyWorkspaceResult } from "./git-sandbox.mjs";
 import {
@@ -21,6 +23,60 @@ function generateTaskId() {
   const ts = new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 14);
   const rand = crypto.randomBytes(3).toString("hex");
   return `gt_${ts}_${rand}`;
+}
+
+function formatDesktopReadinessError(err) {
+  const code = err?.code || "HELPER_ERROR";
+  if (code === "AX_PERMISSION_DENIED") {
+    const remediation = {
+      reason: "macOS Accessibility permission is required for the launching host app to inspect the Gemini Mac window and show the native transfer approval dialog.",
+      settings_pane_en: "System Settings > Privacy & Security > Accessibility",
+      settings_pane_zh: "系统设置 > 隐私与安全 > 设备控制和数据访问（旧版 macOS 为「辅助功能」）",
+      open_settings_command: 'open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"',
+      steps: [
+        "Open Privacy & Security > Accessibility (macOS 26/27 Chinese: 隐私与安全 > 设备控制和数据访问).",
+        "Enable the launching host app (for example, Antigravity, Codex, Claude Code, or your terminal).",
+        "Restart the host app or reconnect the gemini-app MCP server so the new permission takes effect, then retry.",
+      ],
+    };
+    const wrapped = new Error(
+      "macOS Accessibility permission is missing for the launching host app. No approval dialog was shown and nothing was sent. " +
+      "Enable the host app in System Settings > Privacy & Security > Accessibility " +
+      "(macOS 26/27 Chinese: 系统设置 > 隐私与安全 > 设备控制和数据访问), restart the host app, then retry."
+    );
+    wrapped.code = "AX_PERMISSION_DENIED";
+    wrapped.remediation = remediation;
+    return wrapped;
+  }
+  if (code === "GEMINI_APP_NOT_RUNNING") {
+    const wrapped = new Error(
+      "Gemini Mac app is not running. Open and sign in to Gemini.app locally, then retry."
+    );
+    wrapped.code = "GEMINI_APP_NOT_RUNNING";
+    wrapped.remediation = {
+      reason: "Gemini Mac app must be running and signed in before a task or follow-up can be delivered.",
+      steps: [
+        "Open Gemini.app from Applications and confirm you are signed in.",
+        "Retry the request after Gemini.app finishes loading.",
+      ],
+    };
+    return wrapped;
+  }
+  if (code === "GEMINI_WINDOW_NOT_FOUND") {
+    const wrapped = new Error(
+      "No accessible Gemini Mac window was found. Open a Gemini.app window and retry."
+    );
+    wrapped.code = "GEMINI_WINDOW_NOT_FOUND";
+    wrapped.remediation = {
+      reason: "Gemini.app is running, but no visible window is available to receive the task.",
+      steps: [
+        "Bring Gemini.app to the foreground or open a window in Gemini.app.",
+        "Retry the request.",
+      ],
+    };
+    return wrapped;
+  }
+  return err;
 }
 
 export class TaskOrchestrator {
@@ -63,14 +119,48 @@ export class TaskOrchestrator {
       const decision = await this.driver.reviewSnapshot({sourceRepo,...report});
       if (decision?.approved !== true) return {...report, decision:"declined",retry:false};
       this.access.finish(grant,report.base_sha);
-      this.#reviewed.set(key, Date.now() + 600000);
+      const now = Date.now();
+      for (const [k, until] of this.#reviewed) if (until <= now) this.#reviewed.delete(k);
+      this.#reviewed.set(key, now + 600000);
       return {...report, decision:"allow_request",
         next_step:"Request dispatch once for this exact SHA. No code sent. Host policy and human transfer approval still apply."};
     } finally { release(); }
   }
 
-  async recover(args) {
-    const result = await recover(this, args);
+  #reviews = 0;
+  #attempts = new Map();
+
+  // Only an explicit parent request may navigate. Reserve one attempt per
+  // lock generation and candidate for a minute, even if the UI refuses it.
+  async restoreRoute(task,lock) {
+    if (!task || task.status !== "running" || !lock || !this.store.owns(lock) ||
+        !inScope(this.config,task) || !this.store.route(task.taskId)) return false;
+    try {
+      const head = runGit(["rev-parse","HEAD"],task.workspacePath);
+      if (head === task.expectedParentSha) return false;
+      const key = lock.token + ":" + head;
+      const now = Date.now();
+      for (const [k,until] of this.#attempts) if (until <= now) this.#attempts.delete(k);
+      if (this.#attempts.has(key)) return false;
+      this.#attempts.set(key,now + 60000);
+      const {checks} = verifyWorkspaceResult({...task,expectedBranch:task.branch,receipt:null});
+      if (!checks.remoteFree || !checks.branchMatches || !checks.workingTreeClean ||
+          !checks.directParentMatches || !checks.singleCommitRound || !checks.ancestorMatches ||
+          !this.store.owns(lock) || this.store.getTask(task.taskId)?.revision !== task.revision) return false;
+      await this.focus(task);
+      return this.store.owns(lock);
+    } catch { return false; }
+  }
+
+  async recover(args, navigate = true) {
+    const lock = navigate && args?.task_id && (!args.action || args.action === "check")
+      ? this.store.readLock(args.task_id) : null;
+    const task = lock && this.store.getTask(lock.taskId);
+    let result = await recover(this, args);
+    if (result.reason === "unverified_commit" && result.offscreen &&
+        await this.restoreRoute(task,lock)) {
+      result = await recover(this,args,lock.token);
+    }
     if (result.reason === "gemini_running") this.watch?.(result.task_id);
     return result;
   }
@@ -81,11 +171,15 @@ export class TaskOrchestrator {
     for (const lock of locks) {
       const active = this.store.getTask(lock.taskId);
       const authorized = inScope(this.config,active);
-      const result = await this.recover({task_id:lock.taskId});
+      const result = await this.recover({task_id:lock.taskId},false);
       if (result.lock_released) { previous = result; continue; }
       if (!this.store.owns(lock)) continue;
+      const backgroundRunning = result.offscreen === true && active?.status === "running" &&
+        ["probe_unavailable", "unmatched_window", "unverified_commit"].includes(result.reason) &&
+        (result.owner_alive || locks.length > 1);
       if (this.store.maxTasks > 1 && authorized &&
           (result.reason === "gemini_running" ||
+           backgroundRunning ||
            (result.reason === "transition_in_progress" && result.owner_alive &&
             ["queued","waiting_user_approval","dispatching"].includes(active.status)))) continue;
       const message = result.status === "busy"
@@ -95,34 +189,57 @@ export class TaskOrchestrator {
         code: "TASK_LOCK_HELD", activeTaskId:result.task_id, recovery:result,
       });
     }
-    if (this.store.locks().length >= this.store.maxTasks) {
-      throw Object.assign(new Error("Task capacity reached. Check gemini_status and wait by task_id."),
-        {code:"TASK_LOCK_HELD"});
+    const remaining = this.store.locks();
+    if (remaining.length >= this.store.maxTasks) {
+      throw createCapacityError({
+        activeCount: remaining.length,
+        maxTasks: this.store.maxTasks,
+        activeTaskIds: remaining.map((item) => item.taskId),
+      });
     }
     return previous;
   }
 
   // Only trusted local state can authorize leaving another managed conversation.
+  peers(taskId) {
+    const activeLocks = this.store.locks().filter((item) => item.taskId !== taskId);
+    const seen = new Set();
+    const list = [];
+    for (const item of activeLocks) {
+      const candidate = this.store.getTask(item.taskId);
+      if (inScope(this.config, candidate) &&
+          ["running", "completed", "needs_parent"].includes(candidate.status)) {
+        seen.add(candidate.taskId);
+        list.push({ taskId: candidate.taskId, workspacePath: candidate.workspacePath, active: true });
+      }
+    }
+    for (const candidate of this.store.listTasks()) {
+      if (list.length >= 20) break;
+      if (candidate.taskId === taskId || seen.has(candidate.taskId)) continue;
+      if (["completed", "needs_parent"].includes(candidate.status) && inScope(this.config, candidate)) {
+        seen.add(candidate.taskId);
+        list.push({ taskId: candidate.taskId, workspacePath: candidate.workspacePath, active: false });
+      }
+    }
+    return list;
+  }
+
   peer(taskId) {
-    const other = this.store.locks().find(item => item.taskId !== taskId);
-    const candidate = other ? this.store.getTask(other.taskId) :
-      this.store.listTasks().find(t => t.taskId !== taskId && ["completed","needs_parent"].includes(t.status) &&
-        inScope(this.config,t));
-    if (!inScope(this.config,candidate) ||
-        !["running","completed","needs_parent"].includes(candidate.status)) return;
-    return {taskId:candidate.taskId, workspacePath:candidate.workspacePath, active:!!other};
+    return this.peers(taskId)[0];
   }
 
   async focus(task) {
     const release = this.store.tryUI();
     if (!release) throw Object.assign(new Error("Another desktop operation is in progress."),{code:"UI_BUSY"});
     try {
-      const peer = this.peer(task.taskId);
+      const peers = this.peers(task.taskId);
+      const peer = peers[0];
       const result = await this.driver.focus({
         taskId:task.taskId, workspacePath:task.workspacePath,
-        route:this.store.route(task.taskId), peer,
+        route:this.store.route(task.taskId), peer, peers,
       });
-      if (peer && result.peerKey) this.store.bind(peer.taskId,result.peerKey);
+      const peerId = result.peerTaskId || peer?.taskId;
+      if (peerId && result.peerKey) this.store.bind(peerId, result.peerKey);
     } finally { release(); }
   }
 
@@ -154,13 +271,15 @@ export class TaskOrchestrator {
         if (!this.store.owns(lock)) return;
         if (pending.status === "queued" && !record("waiting_user_approval")) return;
         if (!inScope(this.config,task)) throw new Error("Checkout or approved repository changed while waiting.");
-        const peer = this.peer(task.taskId);
-        if (operation === "dispatch" && !peer && this.store.locks().some(l => l.taskId !== task.taskId &&
+        const peers = this.peers(task.taskId);
+        const peer = peers[0];
+        if (operation === "dispatch" && !peers.length && this.store.locks().some(l => l.taskId !== task.taskId &&
             this.store.getTask(l.taskId)?.status !== "queued")) {
           throw Object.assign(new Error("Peer scope or state changed. No transfer attempted."),{code:"UI_BUSY"});
         }
         const response = await this.driver[operation]({
           peer,
+          peers,
           route: this.store.route(task.taskId),
           taskId: task.taskId, sourceRepo: task.sourceRepo, workspacePath: task.workspacePath,
           promptText, autoAllowFolder: true,
@@ -173,34 +292,57 @@ export class TaskOrchestrator {
           autoApprovedFolderCount: task.autoApprovedFolderCount + Number(!!response.autoApprovedFolder),
           lastApproval: response.approval || null,
         });
-        if (peer && response.peerKey) this.store.bind(peer.taskId,response.peerKey);
+        const peerId = response.peerTaskId || peer?.taskId;
+        if (peerId && response.peerKey) this.store.bind(peerId, response.peerKey);
         this.watch?.(task.taskId);
       } catch (err) {
+        const formatted = formatDesktopReadinessError(err);
         try {
-          record(err.code === "USER_DECLINED" ? "cancelled" : "failed", {
-            lastError: {code: err.code || "TRANSFER_FAILED", message: err.message, retry: false},
+          record(["USER_DECLINED","HELPER_REVIEW_EXPIRED"].includes(formatted.code) ? "cancelled" : "failed", {
+            lastError: {
+              code: formatted.code || "TRANSFER_FAILED",
+              message: formatted.message,
+              retry: false,
+              ...(formatted.remediation ? { remediation: formatted.remediation } : {}),
+            },
           });
         } finally {
           this.store.releaseLock(task.taskId, lock.token);
         }
       } finally { release?.(); }
     };
-    void execute().catch(() => console.error("Could not persist transfer status. Inspect the task before retrying."));
+    this.#reviews++;
+    this.onReview?.(true);
+    void execute().finally(() => {
+      this.#reviews--;
+      this.onReview?.(this.#reviews > 0);
+    }).catch(() => console.error("Could not persist transfer status. Inspect the task before retrying."));
     return {
       ...this.formatStatusSummary(pending),
-      next_step: pending.status === "queued" ? "Queued for desktop access. Wait on this task ID without resending." : "Let the user answer the native Deny / Allow dialog. Never approve or resend for them. Use gemini_wait for the same task after their decision.",
+      next_step: pending.status === "queued" ? "Queued for desktop access. Wait on this task ID without resending." : "Tell the user which request needs their Deny / Allow decision in the native dialog, then immediately call gemini_wait on this task ID instead of pausing for a chat reply. Never approve or resend for them.",
     };
+  }
+
+  async ensureDesktopReady() {
+    if (!this.driver?.requiresUserReview || typeof this.driver.checkDesktopReady !== "function") return;
+    try {
+      await this.driver.checkDesktopReady();
+    } catch (err) {
+      throw formatDesktopReadinessError(err);
+    }
   }
 
   /**
    * Dispatch a new coding task into an isolated depth=1 git snapshot workspace.
    */
-  async dispatch({ repo_path, prompt, base_ref = "HEAD" }) {
+  async dispatch({ repo_path, prompt, base_ref = "HEAD", session_title }) {
     if (!prompt || typeof prompt !== "string" || !prompt.trim()) {
       const err = new Error("prompt is required and must be a non-empty string.");
       err.code = "INVALID_PROMPT";
       throw err;
     }
+
+    await this.ensureDesktopReady();
 
     const grant = this.access.consume(repo_path, base_ref);
     const sourceRepo = grant.root;
@@ -237,6 +379,9 @@ export class TaskOrchestrator {
         baseSha: workspace.baseSha,
         branch: workspace.branch,
         prompt,
+        clientName: this.config.clientName,
+        sessionTitle: session_title,
+        repoName: path.basename(sourceRepo),
       });
 
       task = this.store.saveTask({
@@ -316,7 +461,12 @@ export class TaskOrchestrator {
     if (task_id === undefined && active.length > 1) {
       const tasks = active.map(l=>this.store.getTask(l.taskId))
         .filter(t=>inScope(this.config,t)).map(t=>this.formatStatusSummary(t));
-      return {tasks, message:"Use an explicit task_id per conversation."};
+      return {
+        tasks,
+        active_count: active.length,
+        max_tasks: this.store.maxTasks,
+        message: "Use an explicit task_id per conversation.",
+      };
     }
     const task = this.resolveTask(task_id);
     if (!task) {
@@ -360,7 +510,7 @@ export class TaskOrchestrator {
    * Locally wait & monitor task progress with short timeout return to save client tokens.
    * Auto-approves ONLY exact-match folder access dialogs; pauses on all other approvals.
    */
-  async wait({ task_id, timeout_ms, poll_interval_ms, focus = false } = {}) {
+  async wait({ task_id, timeout_ms, poll_interval_ms, focus } = {}) {
     const task = this.resolveTask(task_id);
     if (!task) {
       const err = new Error(
@@ -398,15 +548,45 @@ export class TaskOrchestrator {
       100,
       this.config.maxWaitMs
     );
-    const pollIntervalMs = clampInt(
+    const baseIntervalMs = clampInt(
       poll_interval_ms,
       this.config.pollIntervalMs,
       20,
       30000
     );
 
+    const IDLE_NOTICE_MS = 300000;
+    const workspaceActivityAt = (workspacePath) => {
+      let latest = 0;
+      for (const target of [
+        workspacePath,
+        path.join(workspacePath, ".git", "HEAD"),
+        path.join(workspacePath, ".git", "index"),
+      ]) {
+        try {
+          const stat = fs.lstatSync(target);
+          if (stat.mtimeMs > latest) latest = stat.mtimeMs;
+        } catch {
+          // Ignore unreadable optional metadata
+        }
+      }
+      return latest;
+    };
+    const fingerprint = (t) =>
+      `${t.status}|${t.revision || ""}|${t.candidateHead || ""}|${t.updatedAt || ""}`;
+
     const deadline = Date.now() + timeoutMs;
     let current = task;
+    let currentIntervalMs = baseIntervalMs;
+    let prevFingerprint = fingerprint(task);
+    const initialUpdatedAt = Date.parse(task.updatedAt);
+    let lastActivityAt = Math.max(
+      Number.isFinite(initialUpdatedAt) ? initialUpdatedAt : 0,
+      workspaceActivityAt(task.workspacePath)
+    );
+    if (!lastActivityAt || lastActivityAt > Date.now()) {
+      lastActivityAt = Date.now();
+    }
 
     while (true) {
       // Re-read persisted state before polling to respect concurrent cancel
@@ -419,9 +599,13 @@ export class TaskOrchestrator {
       }
 
       current = await this.pollOnce(freshBefore);
+      if (task_id && focus === undefined && current.background && current.candidateHead &&
+          await this.restoreRoute(current,this.store.readLock(task_id))) {
+        current = await this.pollOnce(this.resolveTask(task_id));
+      }
 
       if (
-        (current.background && current.candidateHead && !current.receiptFile) || TERMINAL_STATES.has(current.status) ||
+        current.pendingReceipt || (current.background && current.candidateHead && !current.receiptFile) || TERMINAL_STATES.has(current.status) ||
         current.status === "cancelling" ||
         current.status === "awaiting_approval"
       ) {
@@ -431,18 +615,45 @@ export class TaskOrchestrator {
         };
       }
 
+      const nextFingerprint = fingerprint(current);
+      const wsMtime = workspaceActivityAt(current.workspacePath);
+      const now = Date.now();
+      if (nextFingerprint !== prevFingerprint || wsMtime > lastActivityAt) {
+        prevFingerprint = nextFingerprint;
+        lastActivityAt = Math.max(now, wsMtime);
+        currentIntervalMs = baseIntervalMs;
+      } else {
+        const idleMs = Math.max(0, now - lastActivityAt);
+        const isApprovalWait = ["waiting_user_approval", "queued", "dispatching"].includes(current.status);
+        const maxIntervalMs = idleMs >= IDLE_NOTICE_MS
+          ? Math.max(baseIntervalMs, Math.min(30000, baseIntervalMs * 15))
+          : isApprovalWait
+            ? Math.max(baseIntervalMs, Math.min(5000, baseIntervalMs * 4))
+            : Math.max(baseIntervalMs, Math.min(15000, baseIntervalMs * 8));
+        currentIntervalMs = Math.min(
+          maxIntervalMs,
+          Math.max(baseIntervalMs, Math.round(currentIntervalMs * 1.5))
+        );
+      }
+
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
+        const idleMs = Math.max(0, Date.now() - lastActivityAt);
+        const idleDetected = idleMs >= IDLE_NOTICE_MS;
         return {
           ...this.formatStatusSummary(current),
           timed_out: true,
-          next_step: current.background
-            ? "Background task. Review any candidate locally and continue waiting by ID. Do not switch or resend."
-            : "Wait again on this task_id. Do not resubmit.",
+          idle_ms: idleMs,
+          ...(idleDetected ? { idle_detected: true } : {}),
+          next_step: idleDetected
+            ? "No task or workspace activity detected for over 5 minutes. Check Gemini Mac App or use gemini_status/gemini_recover before waiting further. Do not resubmit."
+            : current.background
+              ? "Background task. Review any candidate locally and continue waiting by ID. Do not switch or resend."
+              : "Wait again on this task_id. Do not resubmit.",
         };
       }
 
-      await sleep(Math.min(pollIntervalMs, remaining));
+      await sleep(Math.min(currentIntervalMs, remaining));
     }
   }
 
@@ -528,7 +739,7 @@ export class TaskOrchestrator {
       throw err;
     }
 
-    const initialTask = this.resolveTask(task_id);
+    let initialTask = this.resolveTask(task_id);
     if (!initialTask) {
       const err = new Error(
         task_id ? `Task not found: ${task_id}` : "No task found to send feedback to."
@@ -537,6 +748,24 @@ export class TaskOrchestrator {
       throw err;
     }
 
+    if (task_id && initialTask.status === "running") {
+      const previous = initialTask;
+      const recovery = await this.recover({task_id});
+      initialTask = this.resolveTask(task_id);
+      if (initialTask.turnCount !== previous.turnCount ||
+          initialTask.expectedParentSha !== previous.expectedParentSha ||
+          !["completed","needs_parent","running"].includes(initialTask.status)) {
+        throw Object.assign(new Error("Task changed during recovery. Inspect the result."),{code:"TASK_CHANGED"});
+      }
+      if (initialTask.status === "running" && recovery.reason === "unverified_commit") {
+        return {...recovery,feedback_sent:false,pending_receipt:true,
+          next_step:"Review the candidate locally. No feedback sent. Keep the task lock until a verified delivery."};
+      }
+      if (initialTask.status !== "running") {
+        return {...this.formatStatusSummary(initialTask),feedback_sent:false,
+          next_step:"Recovered the previous delivery. Review gemini_result before requesting new work."};
+      }
+    }
     if (initialTask.status === "archived") throw new Error("Archived tasks cannot be resumed automatically.");
     if (ACTIVE_STATES.has(initialTask.status)) {
       const err = new Error(
@@ -564,6 +793,7 @@ export class TaskOrchestrator {
       const promptText = buildFeedbackPrompt({ feedback });
 
       if (this.driver.requiresUserReview) {
+        await this.ensureDesktopReady();
         return this.startReview({
           ...task, expectedParentSha: currentHead, turnCount: task.turnCount + 1,
           lastApproval: null, lastReceipt: null, lastMismatch: null, lastError: null,
@@ -750,7 +980,8 @@ export class TaskOrchestrator {
       pollRes.folderMatched === true && !pollRes.stopButtonVisible;
     // Never turn an orphaned or incomplete native response into success.
     if (idle && this.driver.requiresUserReview && !checkDelivery(before,candidate)) {
-      throw Object.assign(new Error("Unverified idle task. Keep the lock and inspect gemini_recover."), {code:"RECOVERY_REQUIRED"});
+      const head = runGit(["rev-parse","HEAD"],before.workspacePath);
+      return {...before,pendingReceipt:true,candidateHead:head === before.expectedParentSha ? null : head};
     }
     return this.store.transaction(() => this.applyProbe(before,lock,pollRes));
   }
@@ -823,15 +1054,27 @@ export class TaskOrchestrator {
       return updated;
     }
 
+    const nextAutoApproved = (after.autoApprovedFolderCount || 0) + autoApprovedInc;
+    const nextMismatch = contextMatched
+      ? null
+      : { conversationMatched, folderMatched };
+    if (
+      after.status === "running" &&
+      (after.autoApprovedFolderCount || 0) === nextAutoApproved &&
+      after.lastApproval === null &&
+      JSON.stringify(after.lastReceipt ?? null) === JSON.stringify(nextReceipt) &&
+      JSON.stringify(after.lastMismatch ?? null) === JSON.stringify(nextMismatch)
+    ) {
+      return after;
+    }
+
     return this.store.saveTask({
       ...after,
       status: "running",
-      autoApprovedFolderCount: (after.autoApprovedFolderCount || 0) + autoApprovedInc,
+      autoApprovedFolderCount: nextAutoApproved,
       lastApproval: null,
       lastReceipt: nextReceipt,
-      lastMismatch: contextMatched
-        ? null
-        : { conversationMatched, folderMatched },
+      lastMismatch: nextMismatch,
     });
   }
 
@@ -858,7 +1101,7 @@ export class TaskOrchestrator {
 
   formatStatusSummary(task) {
     return {
-      ...(task.background ? {background:true, candidate_head:task.candidateHead,
+      ...(task.background || task.pendingReceipt ? {background:!!task.background, pending_receipt:!!task.pendingReceipt || !!task.candidateHead, candidate_head:task.candidateHead,
         next_step:"Review the candidate diff locally. Continue waiting by ID for the receipt. Do not switch windows or resubmit."} : {}),
       receipt_source: task.receiptSource ?? null,
       handoff: task.status === "needs_parent" ? parentHandoff(task, task.lastReceipt) : null,

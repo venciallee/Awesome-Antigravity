@@ -36,6 +36,46 @@ export function parseAllowedRepos(rawValue) {
   return [...new Set(resolved)];
 }
 
+export const DEFAULT_MAX_TASKS = 10;
+export const MIN_MAX_TASKS = 1;
+export const MAX_MAX_TASKS = 100;
+
+export function createCapacityError({ activeCount, maxTasks, activeTaskIds = [] }) {
+  const suggested = Math.min(MAX_MAX_TASKS, Math.max(maxTasks + 10, maxTasks * 2));
+  const atMax = maxTasks >= MAX_MAX_TASKS;
+  const askUser = atMax
+    ? `Already at the maximum supported concurrency (${MAX_MAX_TASKS}). Ask the user whether to wait for an active task to finish or check/archive an inactive lock with gemini_recover.`
+    : `Ask the user whether they want to wait/recover existing tasks, or increase GEMINI_APP_MAX_TASKS from ${maxTasks} (for example to ${suggested}, up to ${MAX_MAX_TASKS}).`;
+  const message = atMax
+    ? `Concurrent task capacity reached (${activeCount}/${maxTasks} active slots, maximum supported limit). Check gemini_status or gemini_recover before retrying.`
+    : `Concurrent task capacity reached (${activeCount}/${maxTasks} active slots in use). Ask the user whether to wait/recover existing tasks or increase GEMINI_APP_MAX_TASKS (default ${DEFAULT_MAX_TASKS}, max ${MAX_MAX_TASKS}, e.g. ${suggested}) in their MCP client env config and reload the client.`;
+  const err = new Error(message);
+  err.code = "TASK_LOCK_HELD";
+  if (activeTaskIds[0]) err.activeTaskId = activeTaskIds[0];
+  err.remediation = {
+    reason: "task_capacity_reached",
+    active_tasks: activeCount,
+    max_tasks: maxTasks,
+    default_max_tasks: DEFAULT_MAX_TASKS,
+    max_supported_tasks: MAX_MAX_TASKS,
+    env_var: "GEMINI_APP_MAX_TASKS",
+    ...(atMax ? {} : { suggested_next_limit: suggested }),
+    active_task_ids: activeTaskIds,
+    ask_user: askUser,
+    how_to_increase: {
+      antigravity: `Add "GEMINI_APP_MAX_TASKS": "${suggested}" under mcpServers["gemini-app"].env in ~/.gemini/antigravity/mcp_config.json (or ~/.gemini/config/mcp_config.json), then reload Antigravity or reconnect the gemini-app MCP server.`,
+      codex: `Add GEMINI_APP_MAX_TASKS = "${suggested}" under [mcp_servers.gemini-app.env] in ~/.codex/config.toml (or re-register with --env GEMINI_APP_MAX_TASKS=${suggested}), then reload Codex.`,
+      claude: `Add "GEMINI_APP_MAX_TASKS": "${suggested}" under mcpServers["gemini-app"].env in ~/.claude.json, then reload Claude Code.`,
+    },
+    steps: [
+      'Call gemini_status (without task_id) to inspect active tasks, or gemini_recover(action: "check", task_id: "...") to check whether any finished task can release its slot.',
+      askUser,
+      `To raise the limit, set GEMINI_APP_MAX_TASKS="${suggested}" in the gemini-app MCP server env config for every client sharing this state directory, then reload or reconnect the client.`,
+    ],
+  };
+  return err;
+}
+
 export function loadConfig(env = process.env) {
   const stateDir = env.GEMINI_APP_STATE_DIR
     ? path.resolve(env.GEMINI_APP_STATE_DIR)
@@ -53,8 +93,15 @@ export function loadConfig(env = process.env) {
   const maxWaitMs = clampInt(env.GEMINI_APP_MAX_WAIT_MS, 120000, 1000, 300000);
   const pollIntervalMs = clampInt(env.GEMINI_APP_POLL_INTERVAL_MS, 2000, 100, 30000);
 
+  const maxTasks = clampInt(
+    env.GEMINI_APP_MAX_TASKS,
+    DEFAULT_MAX_TASKS,
+    MIN_MAX_TASKS,
+    MAX_MAX_TASKS
+  );
+
   return {
-    maxTasks: env.GEMINI_APP_MAX_TASKS === "1" ? 1 : 2,
+    maxTasks,
     allowedRepos: parseAllowedRepos(env.GEMINI_APP_ALLOWED_REPOS || ""),
     stateDir,
     workspacesDir,

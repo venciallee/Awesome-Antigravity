@@ -39,3 +39,9 @@ Security, privacy and compliance take priority over automation. If a decision is
 - Report findings with impact, mitigation, evidence and residual risk. Never treat successful tests as compliance approval. Escalate unresolved decisions before proceeding.
 
 Consult the [Mac Task documentation](https://support.google.com/gemini/answer/17208717), [Gemini Apps Privacy Hub](https://support.google.com/gemini/answer/13594961) and [applicable Google terms](https://policies.google.com/terms). Product availability does not establish permission for a particular use.
+
+## 表单与重连
+
+`gemini_approval_test` 只发送固定测试文案，响应只对当次请求有效。取消、断线、超时、错误、迟到或不匹配的响应均不授权。客户端声明的能力和回复不能证明由特定设备或真人操作。此测试不替代本机授权。
+
+服务仅从当前安装目录重新加载本地代码。保护安装目录与客户端配置，避免不可信写入。升级时等待请求和交互式发送结束，不迁移一次授权，不重放工具调用。意外中断后按原任务号核对。自动定位仅用于读取回执，须验证当前上下文、唯一目标、任务标记与工作区，无法确认时保留锁。

@@ -1,6 +1,15 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { clampInt, createCapacityError, MAX_MAX_TASKS, MIN_MAX_TASKS } from "./config.mjs";
+
+const SLOT_FILE_RE = /^(active|second|slot-[1-9]\d*)\.lock$/;
+
+function slotRank(name) {
+  if (name === "active.lock") return 0;
+  if (name === "second.lock") return 1;
+  return Number.parseInt(name.slice(5, -5), 10) - 1;
+}
 
 export const TERMINAL_STATES = new Set(["completed", "needs_parent", "failed", "cancelled", "archived"]);
 export const ACTIVE_STATES = new Set([
@@ -60,8 +69,7 @@ export class TaskStore {
     this.stateDir = path.resolve(stateDir);
     this.tasksDir = path.join(this.stateDir, "tasks");
     this.lockPath = path.join(this.stateDir, "active.lock");
-    this.maxTasks = maxTasks === 2 ? 2 : 1;
-    this.slots = [this.lockPath, path.join(this.stateDir, "second.lock")];
+    this.maxTasks = clampInt(maxTasks, 1, MIN_MAX_TASKS, MAX_MAX_TASKS);
     this.staleLockGraceMs = staleLockGraceMs;
     for (const dir of [this.stateDir, this.tasksDir]) {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -119,10 +127,23 @@ export class TaskStore {
     return tasks.sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
   }
 
-  // The first slot keeps compatibility with pre-parallel state. Never
-  // select a task implicitly when two independent rounds are active.
+  // Keep active.lock and second.lock compatible with earlier releases and
+  // discover all slot files so clients with different limits see every lock.
+  slotPath(index) {
+    if (index === 0) return this.lockPath;
+    if (index === 1) return path.join(this.stateDir, "second.lock");
+    return path.join(this.stateDir, `slot-${index + 1}.lock`);
+  }
+
+  slotFiles() {
+    return fs.readdirSync(this.stateDir)
+      .filter((name) => SLOT_FILE_RE.test(name))
+      .sort((a, b) => slotRank(a) - slotRank(b))
+      .map((name) => path.join(this.stateDir, name));
+  }
+
   locks() {
-    return this.transaction(() => this.slots.map(file => this.readSlot(file)).filter(Boolean));
+    return this.transaction(() => this.slotFiles().map((file) => this.readSlot(file)).filter(Boolean));
   }
 
   readLock(taskId) {
@@ -182,17 +203,38 @@ export class TaskStore {
   acquireLock(taskId, operation = "unknown") {
     return this.transaction(() => {
       const active = this.locks();
-      const current = active.find(item => item.taskId === taskId) ??
-        (active.length >= this.maxTasks ? active[0] : null);
-      if (current) throw Object.assign(new Error("Task or capacity locked. Check status by task_id before retrying."), {
-        code:"TASK_LOCK_HELD", activeTaskId:current.taskId,
-      });
-      const lock = {taskId, operation, pid:process.pid, token:crypto.randomBytes(8).toString("hex"),
-        acquiredAt:new Date().toISOString()};
+      const duplicate = active.find((item) => item.taskId === taskId);
+      if (duplicate) {
+        throw Object.assign(new Error("Task or capacity locked. Check status by task_id before retrying."), {
+          code: "TASK_LOCK_HELD",
+          activeTaskId: duplicate.taskId,
+        });
+      }
+      if (active.length >= this.maxTasks) {
+        throw createCapacityError({
+          activeCount: active.length,
+          maxTasks: this.maxTasks,
+          activeTaskIds: active.map((item) => item.taskId),
+        });
+      }
+      const lock = {
+        taskId,
+        operation,
+        pid: process.pid,
+        token: crypto.randomBytes(8).toString("hex"),
+        acquiredAt: new Date().toISOString(),
+      };
       // Publish a fully written file without replacing another client's lock.
-      const file = this.slots.find(slot => !fs.existsSync(slot));
+      let file = null;
+      for (let i = 0; i < Math.max(this.maxTasks, active.length + 1); i++) {
+        const candidate = this.slotPath(i);
+        if (!fs.existsSync(candidate)) {
+          file = candidate;
+          break;
+        }
+      }
       const temp = file + "." + lock.token;
-      fs.writeFileSync(temp, JSON.stringify(lock), {flag:"wx", mode:0o600});
+      fs.writeFileSync(temp, JSON.stringify(lock), { flag: "wx", mode: 0o600 });
       try { fs.linkSync(temp, file); }
       finally { fs.unlinkSync(temp); }
       return lock;
@@ -201,8 +243,9 @@ export class TaskStore {
 
   releaseLock(taskId, token) {
     return this.transaction(() => {
-      if (!this.owns({taskId,token})) return false;
-      const file = this.slots.find(slot => this.readSlot(slot)?.token === token);
+      if (!this.owns({ taskId, token })) return false;
+      const file = this.slotFiles().find((slot) => this.readSlot(slot)?.token === token);
+      if (!file) return false;
       fs.unlinkSync(file);
       return true;
     });

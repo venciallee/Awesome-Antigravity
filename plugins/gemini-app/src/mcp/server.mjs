@@ -1,13 +1,19 @@
 import { Buffer } from "node:buffer";
+import { Elicitation } from "./elicitation.mjs";
 
 export const SERVER_INFO = {
   name: "gemini-app-mcp",
-  version: "0.6.0",
+  version: "0.7.0",
 };
 
 export const PROTOCOL_VERSION = "2024-11-05";
 
 export const TOOL_DEFINITIONS = [
+  {
+    name:"gemini_approval_test",
+    description:"Test MCP form delivery only. No repository access, no Gemini action, no permission granted. Let the human choose Deny or Allow, then report the returned decision.",
+    inputSchema:{type:"object",properties:{},additionalProperties:false},
+  },
   {
     name: "gemini_preflight",
     description: "Run before dispatch. New Git roots prompt the user locally for Deny, Allow Once or Always Allow. Only the user may decide. Checks committed text locally, returns counts and SHA. No transfer or host policy override.",
@@ -52,6 +58,10 @@ export const TOOL_DEFINITIONS = [
           description: "Committed git ref/SHA to snapshot (defaults to HEAD).",
           default: "HEAD",
         },
+        session_title: {
+          type: "string",
+          description: "Optional short non-sensitive label for the originating session/topic (first turn only, prefixed as [client-session_title]).",
+        },
       },
       required: ["repo_path", "prompt"],
       additionalProperties: false,
@@ -60,7 +70,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: "gemini_status",
     description:
-      "Get status by task_id. With two active tasks and no ID, list authorized active summaries. A probe never switches the window.",
+      "Get status by task_id. With multiple active tasks and no ID, list authorized active summaries. A probe never switches the window.",
     inputSchema: {
       type: "object",
       properties: {
@@ -80,7 +90,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: "gemini_wait",
     description:
-      "Wait by task_id without changing focus. File receipts and Git are checked locally. Review a candidate diff while waiting for the final receipt. Never switch merely because a task is in the background. On needs_parent inspect gemini_result.",
+      "Wait by task_id. A missing receipt after a clean commit can trigger a guarded return to a bound task. File receipts and Git are checked locally. Review a candidate diff while waiting for the final receipt. Never switch merely because a task is in the background. On needs_parent inspect gemini_result.",
     inputSchema: {
       type: "object",
       properties: {
@@ -90,8 +100,7 @@ export const TOOL_DEFINITIONS = [
         },
         focus: {
           type: "boolean",
-          description: "Switch once from another verified managed task to this task. Requires task_id. Never sends text.",
-          default: false,
+          description: "Omit for guarded recovery, false for passive observation, true for a single explicit switch by task_id. Never sends text.",
         },
         timeout_ms: {
           type: "integer",
@@ -170,11 +179,15 @@ export class StdioMcpServer {
     this.buffer = Buffer.alloc(0);
     this.framing = null; // "lsp" (Content-Length) or "ndjson" (newline-delimited)
     this.started = false;
+    this.initialized = false;
+    this.forms = new Elicitation(msg => this.sendMessage(msg));
   }
 
   start() {
     if (this.started) return;
     this.started = true;
+    this.input.once("end",()=>this.forms.close());
+    this.input.once("close",()=>this.forms.close());
     this.input.on("data", (chunk) => this.onData(chunk));
   }
 
@@ -242,6 +255,10 @@ export class StdioMcpServer {
       return;
     }
 
+    if (req?.jsonrpc === "2.0" && !("method" in req) && req.id != null) {
+      this.forms.respond(req);
+      return;
+    }
     if (!req || typeof req.method !== "string" || req.jsonrpc !== "2.0") {
       this.sendMessage({jsonrpc:"2.0", id:null, error:{code:-32600,message:"Invalid Request"}});
       return;
@@ -250,7 +267,7 @@ export class StdioMcpServer {
     const isNotification = id === undefined;
 
     try {
-      const result = await this.dispatchMethod(method, params || {});
+      const result = await this.dispatchMethod(method, params || {}, id);
       if (!isNotification) {
         this.sendMessage({ jsonrpc: "2.0", id, result });
       }
@@ -269,9 +286,12 @@ export class StdioMcpServer {
     }
   }
 
-  async dispatchMethod(method, params) {
+  async dispatchMethod(method, params, callId) {
     switch (method) {
       case "initialize": {
+        if (this.initialized) throw new Error("Connection already initialized.");
+        this.initialized = true;
+        this.forms.initialize(params.capabilities);
         this.orchestrator.initializeClient?.(params?.clientInfo?.name);
         const clientVersion = params?.protocolVersion;
         return {
@@ -280,7 +300,7 @@ export class StdioMcpServer {
               ? clientVersion
               : PROTOCOL_VERSION,
           capabilities: {
-            tools: {},
+            tools: {listChanged:true},
           },
           serverInfo: SERVER_INFO,
         };
@@ -292,8 +312,11 @@ export class StdioMcpServer {
         return {};
       case "tools/list":
         return { tools: TOOL_DEFINITIONS };
+      case "notifications/cancelled":
+        this.forms.cancel(params.requestId);
+        return {};
       case "tools/call":
-        return this.handleToolCall(params);
+        return this.handleToolCall(params,callId);
       default: {
         const err = new Error(`Method not found: ${method}`);
         err.rpcCode = -32601;
@@ -302,12 +325,21 @@ export class StdioMcpServer {
     }
   }
 
-  async handleToolCall({ name, arguments: args = {} }) {
+  async handleToolCall({ name, arguments: args = {} },callId) {
     const handlers = {
+      gemini_approval_test: async () => ({
+        version:SERVER_INFO.version, test_only:true,
+        decision:await this.forms.ask(callId,"Gemini App MCP · 手机审批测试。仅测试按钮，不读取仓库、不发送代码、不授予权限。请本人选择 Deny 或 Allow。"),
+      }),
       gemini_preflight: (a) => this.orchestrator.preflight(a),
       gemini_recover: (a) => this.orchestrator.recover(a),
       gemini_dispatch: (a) => this.orchestrator.dispatch(a),
-      gemini_status: (a) => this.orchestrator.status(a),
+      gemini_status: async (a) => ({
+        ...await this.orchestrator.status(a),
+        max_tasks: this.orchestrator.store.maxTasks,
+        server_version: SERVER_INFO.version,
+        form_available: this.forms.available,
+      }),
       gemini_wait: (a) => this.orchestrator.wait(a),
       gemini_result: (a) => this.orchestrator.result(a),
       gemini_feedback: (a) => this.orchestrator.feedback(a),
@@ -351,6 +383,7 @@ export class StdioMcpServer {
           : { decision: "user_review_required", retry: false }),
         ...(err.activeTaskId ? { active_task_id: err.activeTaskId } : {}),
         ...(err.recovery ? { recovery: err.recovery } : {}),
+        ...(err.remediation ? { remediation: err.remediation } : {}),
       };
       return {
         content: [
