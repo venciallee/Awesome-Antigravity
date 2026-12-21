@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
-const ALLOWED_SUBCOMMANDS = new Set(["preflight", "dispatch", "poll", "feedback", "cancel"]);
+const ALLOWED_SUBCOMMANDS = new Set(["preflight", "dispatch", "poll", "feedback", "cancel", "review-archive", "review-snapshot", "review-repository", "focus"]);
 
 export class SwiftAXDriver {
   constructor({ helperPath, commandTimeoutMs = 45000, reviewTimeoutMs = 600000 } = {}) {
@@ -37,7 +37,8 @@ export class SwiftAXDriver {
     try {
       const review = subcommand === "dispatch" || subcommand === "feedback";
       const execution = execFileAsync(this.helperPath, [subcommand, ...args], {
-        timeout: review ? 2 * (this.reviewTimeoutMs + this.commandTimeoutMs) : this.commandTimeoutMs,
+        timeout: subcommand.startsWith("review-") ? this.reviewTimeoutMs :
+          review ? 2 * (this.reviewTimeoutMs + this.commandTimeoutMs) : this.commandTimeoutMs,
         maxBuffer: 4 * 1024 * 1024,
         env: { ...process.env, LC_ALL: "en_US.UTF-8" },
       });
@@ -153,9 +154,32 @@ export class SwiftAXDriver {
     return this.runHelper("preflight");
   }
 
-  async dispatch({ taskId, sourceRepo, workspacePath, promptText, autoAllowFolder = true, onAllowed }) {
+  async reviewArchive({taskId, reason}) {
+    return this.runHelper("review-archive", ["--task-id",taskId,"--reason",reason]);
+  }
+
+  async reviewSnapshot({sourceRepo, base_sha, counts}) {
+    return this.runHelper("review-snapshot", ["--source-repo",sourceRepo,"--sha",base_sha,
+      "--jwt",String(counts.jwt_like),"--credentials",String(counts.credential_like)]);
+  }
+
+  async reviewRepository({root,client}) {
+    return this.runHelper("review-repository", ["--source-repo",root,"--client",client]);
+  }
+
+  async focus({taskId,workspacePath,route,peer}) {
+    return this.runHelper("focus", [
+      "--task-id",taskId,"--workspace",workspacePath,
+      ...(route ? ["--route",route] : []),
+      ...(peer ? ["--peer-id",peer.taskId,"--peer-workspace",peer.workspacePath] : []),
+    ]);
+  }
+
+  async dispatch({ taskId, sourceRepo, workspacePath, promptText, autoAllowFolder = true, onAllowed, peer }) {
     return this.withPromptFile(promptText, (promptFile) =>
       this.runHelper("dispatch", [
+        ...(peer?.active ? ["--managed-peer", "true"] : []),
+        ...(peer ? ["--peer-id",peer.taskId,"--peer-workspace",peer.workspacePath] : []),
         "--source-repo", sourceRepo,
         "--task-id",
         taskId,
@@ -169,7 +193,7 @@ export class SwiftAXDriver {
     );
   }
 
-  async poll({ taskId, workspacePath, autoAllowFolder = true }) {
+  async poll({ taskId, workspacePath, autoAllowFolder = true, captureRoute = false }) {
     return this.runHelper("poll", [
       "--task-id",
       taskId,
@@ -177,12 +201,15 @@ export class SwiftAXDriver {
       workspacePath,
       "--auto-allow-folder",
       autoAllowFolder ? "true" : "false",
+      "--capture-route", captureRoute ? "true" : "false",
     ]);
   }
 
-  async feedback({ taskId, sourceRepo, workspacePath, promptText, onAllowed }) {
+  async feedback({ taskId, sourceRepo, workspacePath, promptText, onAllowed, route, peer }) {
     return this.withPromptFile(promptText, (promptFile) =>
       this.runHelper("feedback", [
+        ...(route ? ["--route",route] : []),
+        ...(peer ? ["--peer-id",peer.taskId,"--peer-workspace",peer.workspacePath] : []),
         "--source-repo", sourceRepo,
         "--task-id",
         taskId,

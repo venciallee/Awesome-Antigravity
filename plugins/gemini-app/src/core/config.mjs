@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { realpathSync } from "node:fs";
 import { stripBidiMarks } from "./path-utils.mjs";
 
-function exactRoot(entry) {
+export function exactRoot(entry) {
   if (!path.isAbsolute(entry) || entry !== entry.trim() || entry !== stripBidiMarks(entry) ||
       /[\x00-\x1f\x7f:]/.test(entry)) {
     throw new Error("Provide an unambiguous absolute repository path.");
@@ -25,7 +25,13 @@ export function parseAllowedRepos(rawValue) {
     .filter(Boolean);
   const resolved = [];
   for (const entry of entries) {
-    resolved.push(exactRoot(entry));
+    try {
+      resolved.push(exactRoot(entry));
+    } catch (error) {
+      // Deleted temporary roots cannot authorize access. Keep lock-only
+      // diagnosis available for the remaining clients.
+      if (error.code !== "ENOENT") throw error;
+    }
   }
   return [...new Set(resolved)];
 }
@@ -48,6 +54,7 @@ export function loadConfig(env = process.env) {
   const pollIntervalMs = clampInt(env.GEMINI_APP_POLL_INTERVAL_MS, 2000, 100, 30000);
 
   return {
+    maxTasks: env.GEMINI_APP_MAX_TASKS === "1" ? 1 : 2,
     allowedRepos: parseAllowedRepos(env.GEMINI_APP_ALLOWED_REPOS || ""),
     stateDir,
     workspacesDir,

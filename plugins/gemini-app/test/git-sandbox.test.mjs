@@ -86,7 +86,7 @@ test("createIsolatedWorkspace fetches depth=1 snapshot, embeds taskId in leaf di
   }
 });
 
-test("prompts explicitly require exactly one non-merge commit per round", () => {
+test("only dispatch includes persistent rules and follow-ups preserve the exact query", () => {
   const dispatchPrompt = buildDispatchPrompt({
     taskId: "gt_p1",
     baseSha: "a".repeat(40),
@@ -102,8 +102,12 @@ test("prompts explicitly require exactly one non-merge commit per round", () => 
     branch: "gemini-task/gt_p1",
     feedback: "Fix edge case",
   });
-  assert.match(feedbackPrompt, /exactly ONE new non-merge commit/i);
-  assert.match(feedbackPrompt, /full 40-character commit SHA/i);
+  assert.match(dispatchPrompt,/Rule One:/);
+  assert.match(dispatchPrompt,/every turn/);
+  assert.ok(dispatchPrompt.endsWith("\nTask:\nImplement feature"));
+  assert.equal(feedbackPrompt,"Fix edge case");
+  const query = "  追问：为什么？\nFeedback:\n  keep formatting\n";
+  assert.equal(buildFeedbackPrompt({feedback:query}),query);
 });
 
 test("verifyWorkspaceResult strictly validates task_id, base_sha, full 40-char commit_sha, branch, and single direct parent", () => {

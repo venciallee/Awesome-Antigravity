@@ -2,16 +2,40 @@ import { Buffer } from "node:buffer";
 
 export const SERVER_INFO = {
   name: "gemini-app-mcp",
-  version: "0.1.0",
+  version: "0.6.0",
 };
 
 export const PROTOCOL_VERSION = "2024-11-05";
 
 export const TOOL_DEFINITIONS = [
   {
+    name: "gemini_preflight",
+    description: "Run before dispatch. New Git roots prompt the user locally for Deny, Allow Once or Always Allow. Only the user may decide. Checks committed text locally, returns counts and SHA. No transfer or host policy override.",
+    inputSchema: {
+      type:"object",
+      properties:{
+        repo_path:{type:"string",description:"Authorized absolute Git root."},
+        base_ref:{type:"string",description:"Committed ref or SHA to inspect.",default:"HEAD"}
+      },
+      required:["repo_path"], additionalProperties:false
+    }
+  },
+  {
+    name: "gemini_recover",
+    description: "Check the current lock before retrying. Recover a verified finished task without resending. For an uncertain abandoned lock, ask the user before requesting archive with its exact task_id. Only the user may confirm in the local dialog. Never expands access, stops Gemini or deletes work.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task_id: {type:"string", description:"Exact active task ID. Required for archive."},
+        action: {type:"string", enum:["check","archive"], default:"check"},
+      },
+      additionalProperties:false,
+    },
+  },
+  {
     name: "gemini_dispatch",
     description:
-      "Shares a complete committed snapshot and prompt with the current Gemini account. Returns waiting_user_approval. A human must review the local dialog. Never click it for the user. Stop on ambiguity, refusal or timeout. Review security, privacy and compliance before accepting results.",
+      "Call gemini_preflight first. Use its base_sha as base_ref. Shares a committed snapshot with Gemini after host and human review. Keep the returned task_id. Never approve for the user or resubmit a queued task.",
     inputSchema: {
       type: "object",
       properties: {
@@ -36,13 +60,13 @@ export const TOOL_DEFINITIONS = [
   {
     name: "gemini_status",
     description:
-      "Return the persisted status of a Gemini task (or the current active/latest task). Optionally performs a single lightweight probe.",
+      "Get status by task_id. With two active tasks and no ID, list authorized active summaries. A probe never switches the window.",
     inputSchema: {
       type: "object",
       properties: {
         task_id: {
           type: "string",
-          description: "Optional task ID. Defaults to the active locked or most recent task.",
+          description: "Pass task_id for a single task.",
         },
         probe: {
           type: "boolean",
@@ -56,13 +80,18 @@ export const TOOL_DEFINITIONS = [
   {
     name: "gemini_wait",
     description:
-      "Wait locally. On needs_parent, inspect gemini_result and handle authorized setup and external checks in the parent. Never treat handoff as permission. Monitoring never approves permissions. Return unresolved decisions to the user.",
+      "Wait by task_id without changing focus. File receipts and Git are checked locally. Review a candidate diff while waiting for the final receipt. Never switch merely because a task is in the background. On needs_parent inspect gemini_result.",
     inputSchema: {
       type: "object",
       properties: {
         task_id: {
           type: "string",
-          description: "Optional task ID. Defaults to the active task.",
+          description: "Pass task_id explicitly when multiple tasks exist.",
+        },
+        focus: {
+          type: "boolean",
+          description: "Switch once from another verified managed task to this task. Requires task_id. Never sends text.",
+          default: false,
         },
         timeout_ms: {
           type: "integer",
@@ -89,7 +118,7 @@ export const TOOL_DEFINITIONS = [
       properties: {
         task_id: {
           type: "string",
-          description: "Optional task ID. Defaults to the active or most recent task.",
+          description: "Required when multiple tasks are active.",
         },
       },
       additionalProperties: false,
@@ -98,7 +127,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: "gemini_feedback",
     description:
-      "Request local user approval for rework in the EXISTING conversation. Returns waiting_user_approval. Never answer the dialog for the user. Verifies the unique task marker and attached workspace folder before sending, and never touches other conversations or non-empty drafts.",
+      "Send only the actual follow-up question or revision request to the EXISTING conversation after local approval. Returns waiting_user_approval. Never answer the dialog for the user. Verifies the unique task marker and attached workspace folder before sending, and never touches other conversations or non-empty drafts.",
     inputSchema: {
       type: "object",
       properties: {
@@ -108,7 +137,7 @@ export const TOOL_DEFINITIONS = [
         },
         feedback: {
           type: "string",
-          description: "Rework instructions for Gemini to apply on the existing task branch.",
+          description: "Exact query to send. Do not prepend instructions, identifiers, branch, SHA, or receipt templates.",
         },
       },
       required: ["task_id", "feedback"],
@@ -118,7 +147,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: "gemini_cancel",
     description:
-      "Stop the active Gemini task (clicks stop_button if running in the verified conversation) and release the global single-task lock.",
+      "Cancel a queued transfer or stop only the visible verified Gemini task. Other tasks retain their slots.",
     inputSchema: {
       type: "object",
       properties: {
@@ -243,6 +272,7 @@ export class StdioMcpServer {
   async dispatchMethod(method, params) {
     switch (method) {
       case "initialize": {
+        this.orchestrator.initializeClient?.(params?.clientInfo?.name);
         const clientVersion = params?.protocolVersion;
         return {
           protocolVersion:
@@ -274,6 +304,8 @@ export class StdioMcpServer {
 
   async handleToolCall({ name, arguments: args = {} }) {
     const handlers = {
+      gemini_preflight: (a) => this.orchestrator.preflight(a),
+      gemini_recover: (a) => this.orchestrator.recover(a),
       gemini_dispatch: (a) => this.orchestrator.dispatch(a),
       gemini_status: (a) => this.orchestrator.status(a),
       gemini_wait: (a) => this.orchestrator.wait(a),
@@ -318,6 +350,7 @@ export class StdioMcpServer {
           ? { decision: "declined", retry: false }
           : { decision: "user_review_required", retry: false }),
         ...(err.activeTaskId ? { active_task_id: err.activeTaskId } : {}),
+        ...(err.recovery ? { recovery: err.recovery } : {}),
       };
       return {
         content: [

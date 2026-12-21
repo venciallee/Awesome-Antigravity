@@ -2,8 +2,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-export const TERMINAL_STATES = new Set(["completed", "needs_parent", "failed", "cancelled"]);
+export const TERMINAL_STATES = new Set(["completed", "needs_parent", "failed", "cancelled", "archived"]);
 export const ACTIVE_STATES = new Set([
+  "queued",
   "waiting_user_approval",
   "dispatching",
   "running",
@@ -11,7 +12,7 @@ export const ACTIVE_STATES = new Set([
   "cancelling",
 ]);
 
-function atomicWriteJson(filePath, data) {
+export function atomicWriteJson(filePath, data) {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmpFile = path.join(
@@ -22,22 +23,45 @@ function atomicWriteJson(filePath, data) {
   fs.renameSync(tmpFile, filePath);
 }
 
-function isPidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
+export function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return true;
   try {
     process.kill(pid, 0);
     return true;
   } catch (err) {
     // EPERM means the process exists but belongs to another user
-    return err.code === "EPERM";
+    return err.code !== "ESRCH";
   }
 }
 
+// macOS fcntl.h O_EXLOCK. The kernel drops this advisory lock on process exit.
+// Only protect short synchronous state transitions, never Git, UI or a user wait.
+export function exclusiveFile(file, nonblocking = false) {
+  if (process.platform !== "darwin") throw new Error("Gemini App locking requires macOS.");
+  const { O_CREAT, O_RDWR, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  return fs.openSync(file, O_CREAT | O_RDWR | O_NOFOLLOW | 0x20 | (nonblocking ? O_NONBLOCK : 0), 0o600);
+}
+
 export class TaskStore {
-  constructor(stateDir, { staleLockGraceMs = 5000 } = {}) {
+  #inTransaction = false;
+
+  transaction(fn) {
+    if (this.#inTransaction) return fn();
+    const fd = exclusiveFile(path.join(this.stateDir, "state.guard"));
+    this.#inTransaction = true;
+    try { return fn(); }
+    finally {
+      this.#inTransaction = false;
+      fs.closeSync(fd);
+    }
+  }
+
+  constructor(stateDir, { staleLockGraceMs = 5000, maxTasks = 1 } = {}) {
     this.stateDir = path.resolve(stateDir);
     this.tasksDir = path.join(this.stateDir, "tasks");
     this.lockPath = path.join(this.stateDir, "active.lock");
+    this.maxTasks = maxTasks === 2 ? 2 : 1;
+    this.slots = [this.lockPath, path.join(this.stateDir, "second.lock")];
     this.staleLockGraceMs = staleLockGraceMs;
     for (const dir of [this.stateDir, this.tasksDir]) {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -61,6 +85,7 @@ export class TaskStore {
     const now = new Date().toISOString();
     const record = {
       ...task,
+      revision: crypto.randomBytes(8).toString("hex"),
       updatedAt: now,
       createdAt: task.createdAt || now,
     };
@@ -94,123 +119,106 @@ export class TaskStore {
     return tasks.sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
   }
 
-  readLock() {
-    if (!fs.existsSync(this.lockPath)) return null;
+  // The first slot keeps compatibility with pre-parallel state. Never
+  // select a task implicitly when two independent rounds are active.
+  locks() {
+    return this.transaction(() => this.slots.map(file => this.readSlot(file)).filter(Boolean));
+  }
+
+  readLock(taskId) {
+    const locks = this.locks();
+    if (taskId !== undefined) return locks.find(lock => lock.taskId === taskId) ?? null;
+    if (locks.length > 1) throw Object.assign(new Error("Multiple tasks active. Specify task_id."), {code:"TASK_ID_REQUIRED"});
+    return locks[0] ?? null;
+  }
+
+  tryUI() {
     try {
-      return JSON.parse(fs.readFileSync(this.lockPath, "utf8"));
-    } catch {
-      return null;
+      const fd = exclusiveFile(path.join(this.stateDir,"desktop.guard"),true);
+      return () => fs.closeSync(fd);
+    } catch (e) {
+      if (e.code === "EAGAIN") return null;
+      throw e;
     }
   }
 
-  /**
-   * Determine if an existing lock is provably orphaned and safe to reclaim.
-   * NEVER reclaims a lock owned by a live PID, or a recently created lock whose
-   * owner task file hasn't been written/updated yet (prevents dispatch & feedback races).
-   */
-  isLockSafelyReclaimable(existing) {
-    if (!existing || !existing.taskId) return false;
-
-    // Never steal a lock whose owning process is still alive
-    if (isPidAlive(existing.pid)) {
-      return false;
+  // Store only an opaque sidebar button ID, never titles or transcript text.
+  bind(taskId, key) {
+    if (!/^sidebar\.conversation\.c_[a-zA-Z0-9_-]{6,128}$/.test(key)) return;
+    const file = this.taskPath(taskId) + ".route";
+    try { fs.writeFileSync(file, key, {flag:"wx",mode:0o600}); }
+    catch (error) {
+      // A binding failure must never undo or resend a completed dispatch.
+      if (error.code !== "EEXIST") console.error("Route unavailable. Select the task manually.");
     }
-
-    const acquiredMs = Date.parse(existing.acquiredAt || "");
-    if (!Number.isFinite(acquiredMs)) {
-      return false;
-    }
-
-    // Require grace window even after PID exit so in-flight disk flushes settle
-    if (Date.now() - acquiredMs < this.staleLockGraceMs) {
-      return false;
-    }
-
-    const ownerTask = this.getTask(existing.taskId);
-    if (!ownerTask) {
-      // Dead PID + past grace period + never wrote a task file -> orphaned lock
-      return true;
-    }
-
-    // Only reclaim if the task transitioned to a terminal state AFTER this lock was acquired
-    if (TERMINAL_STATES.has(ownerTask.status)) {
-      const updatedMs = Date.parse(ownerTask.updatedAt || "");
-      return Number.isFinite(updatedMs) && updatedMs >= acquiredMs;
-    }
-
-    // Task is still active (e.g. Gemini Mac is still running across MCP client restart)
-    return false;
   }
 
-  /**
-   * Acquire the global single-task lock atomically (O_CREAT | O_EXCL).
-   * Returns { taskId, pid, token, acquiredAt }.
-   */
-  acquireLock(taskId) {
-    fs.mkdirSync(this.stateDir, { recursive: true, mode: 0o700 });
-    const payload = {
-      taskId,
-      pid: process.pid,
-      token: crypto.randomBytes(8).toString("hex"),
-      acquiredAt: new Date().toISOString(),
-    };
-
+  route(taskId) {
+    const file = this.taskPath(taskId) + ".route";
     try {
-      fs.writeFileSync(this.lockPath, `${JSON.stringify(payload, null, 2)}\n`, {
-        flag: "wx",
-        mode: 0o600,
+      const key = fs.readFileSync(file,"utf8");
+      if (/^sidebar\.conversation\.c_[a-zA-Z0-9_-]{6,128}$/.test(key)) return key;
+    } catch (error) { if (error.code !== "ENOENT") throw error; }
+  }
+
+  readSlot(file) {
+    try {
+      const lock = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (!/^[a-zA-Z0-9_-]{4,64}$/.test(lock?.taskId ?? "") ||
+          !/^[a-f0-9]{16}$/.test(lock?.token ?? "") || !Number.isSafeInteger(lock.pid) ||
+          lock.pid < 1 || !Number.isFinite(Date.parse(lock.acquiredAt))) throw new Error();
+      return lock;
+    } catch (err) {
+      if (err.code === "ENOENT") return null;
+      throw Object.assign(new Error("Unreadable active lock. Preserve it for local review."), {code:"CORRUPT_LOCK"});
+    }
+  }
+
+  owns(lock) {
+    const current = this.readLock(lock.taskId);
+    return !!lock && current?.token === lock.token && current?.taskId === lock.taskId;
+  }
+
+  acquireLock(taskId, operation = "unknown") {
+    return this.transaction(() => {
+      const active = this.locks();
+      const current = active.find(item => item.taskId === taskId) ??
+        (active.length >= this.maxTasks ? active[0] : null);
+      if (current) throw Object.assign(new Error("Task or capacity locked. Check status by task_id before retrying."), {
+        code:"TASK_LOCK_HELD", activeTaskId:current.taskId,
       });
-      return payload;
-    } catch (err) {
-      if (err.code !== "EEXIST") throw err;
-    }
-
-    const existing = this.readLock();
-    if (this.isLockSafelyReclaimable(existing)) {
-      // Re-verify token hasn't changed before unlinking to avoid deleting a concurrent winner
-      const recheck = this.readLock();
-      if (recheck && recheck.token === existing.token && recheck.taskId === existing.taskId) {
-        try {
-          fs.unlinkSync(this.lockPath);
-        } catch {
-          // Another process may have already unlinked it
-        }
-        try {
-          fs.writeFileSync(this.lockPath, `${JSON.stringify(payload, null, 2)}\n`, {
-            flag: "wx",
-            mode: 0o600,
-          });
-          return payload;
-        } catch (retryErr) {
-          if (retryErr.code !== "EEXIST") throw retryErr;
-        }
-      }
-    }
-
-    const activeLock = this.readLock();
-    const lockErr = new Error(
-      `Global single-task lock is held by active task "${activeLock?.taskId || "unknown"}". Wait for it to finish or cancel it before dispatching another task.`
-    );
-    lockErr.code = "TASK_LOCK_HELD";
-    lockErr.activeTaskId = activeLock?.taskId || null;
-    throw lockErr;
+      const lock = {taskId, operation, pid:process.pid, token:crypto.randomBytes(8).toString("hex"),
+        acquiredAt:new Date().toISOString()};
+      // Publish a fully written file without replacing another client's lock.
+      const file = this.slots.find(slot => !fs.existsSync(slot));
+      const temp = file + "." + lock.token;
+      fs.writeFileSync(temp, JSON.stringify(lock), {flag:"wx", mode:0o600});
+      try { fs.linkSync(temp, file); }
+      finally { fs.unlinkSync(temp); }
+      return lock;
+    });
   }
 
-  releaseLock(taskId, lockToken = null) {
-    const existing = this.readLock();
-    if (!existing) return false;
-    if (taskId && existing.taskId !== taskId) {
-      return false;
-    }
-    if (lockToken && existing.token && existing.token !== lockToken) {
-      return false;
-    }
-    try {
-      fs.unlinkSync(this.lockPath);
+  releaseLock(taskId, token) {
+    return this.transaction(() => {
+      if (!this.owns({taskId,token})) return false;
+      const file = this.slots.find(slot => this.readSlot(slot)?.token === token);
+      fs.unlinkSync(file);
       return true;
-    } catch (err) {
-      if (err.code === "ENOENT") return false;
-      throw err;
-    }
+    });
+  }
+
+  // Keep the original lock and task metadata outside the shared checkout.
+  archive(lock, task, reason, changes = {}) {
+    return this.transaction(() => {
+      if (!this.owns(lock)) return false;
+      const latest = this.getTask(lock.taskId);
+      if (latest?.revision !== task?.revision || latest?.updatedAt !== task?.updatedAt || latest?.turnCount !== task?.turnCount ||
+          latest?.status !== task?.status) return false;
+      const file = path.join(this.stateDir, "archive", lock.taskId + "-" + lock.token + ".json");
+      atomicWriteJson(file, {lock, task, reason, archivedAt:new Date().toISOString()});
+      if (task) this.saveTask({...task, ...changes, recoveryReason:reason});
+      return this.releaseLock(lock.taskId,lock.token);
+    });
   }
 }

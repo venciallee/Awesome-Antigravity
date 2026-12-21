@@ -455,7 +455,8 @@ test("native review returns immediately, holds the lock, then handles a separate
   assert.equal(store.getTask(task_id).status,"dispatching");
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(store.getTask(task_id).status,"running");
-  driver.poll = async () => ({state:"idle",conversationMatched:true,folderMatched:true});
+  driver.poll = async () => ({state:"idle",conversationMatched:true,folderMatched:true,
+    transcriptText:"GEMINI_TASK_RECEIPT: "+JSON.stringify({task_id,base_sha:pending.base_sha,commit_sha:"",handoff:"sandbox",turn:1})});
   await orch.wait({task_id});
   const rework = await orch.feedback({task_id,feedback:"Example revision"});
   assert.equal(rework.status,"waiting_user_approval");
@@ -475,7 +476,7 @@ test("explicit read-only probe recovers only a manually completed matching folde
   const {task_id} = await orch.dispatch({repo_path:repoDir,prompt:"test"});
   const initial = store.getTask(task_id);
   store.saveTask({...initial,status:"failed",lastError:{code:"FOLDER_APPROVAL_REQUIRED"}});
-  store.releaseLock(task_id);
+  store.releaseLock(task_id,store.readLock().token);
   const responses = [false,true];
   driver.poll = async ({autoAllowFolder}) => {
     assert.equal(autoAllowFolder,false);
@@ -489,4 +490,121 @@ test("explicit read-only probe recovers only a manually completed matching folde
   assert.equal((await orch.status({task_id,probe:true})).status,"needs_parent");
   assert.equal((await orch.result({task_id})).verified,false);
   assert.equal(driver.callLog.length,1);
+});
+
+test("question and rework send only original queries and reject stale or dirty answer-only receipts",async t=>{
+  const {root,repoDir,config,store,baseSha}=setupEnv();
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const sent=[];
+  const driver=new MockGeminiDriver({onFeedback:(_c,args)=>sent.push(args.promptText)});
+  const orch=new TaskOrchestrator({config,store,driver});
+  const {task_id,workspace_path}=await orch.dispatch({repo_path:repoDir,prompt:"Implement example"});
+  const git=(...args)=>runGit(args,workspace_path);
+  const commit=message=>{
+    fs.writeFileSync(path.join(workspace_path,"index.txt"),message);
+    git("commit","-qam",message);
+    return git("rev-parse","HEAD");
+  };
+  const reply=async fields=>{
+    driver.pollSteps=[{type:"complete",replyText:"GEMINI_TASK_RECEIPT: "+JSON.stringify({task_id,...fields})}];
+    return orch.wait({task_id});
+  };
+  const sha=commit("first");
+  await reply({base_sha:baseSha,commit_sha:sha,turn:1});
+  const question="为什么？\n只解释，不改文件。";
+  await orch.feedback({task_id,feedback:question});
+  await reply({turn:2,answer_only:true,commit_sha:"",base_sha:sha});
+  const answer=await orch.result({task_id});
+  assert.equal(answer.answer_only,true);
+  assert.equal(answer.commit_verified,false);
+  assert.equal(answer.verified,false);
+  assert.equal(git("rev-parse","HEAD"),sha);
+  const {checkDelivery}=await import("../src/core/recovery.mjs");
+  const task=store.getTask(task_id);
+  assert.equal(checkDelivery(task,task.lastReceipt),true);
+  assert.equal(checkDelivery(task,{...task.lastReceipt,turn:1}),false);
+  fs.writeFileSync(path.join(workspace_path,"index.txt"),"pending");
+  assert.equal(checkDelivery(task,task.lastReceipt),false);
+  fs.writeFileSync(path.join(workspace_path,"index.txt"),"first");
+  const revision="  修改边界条件，保留格式。\n";
+  await orch.feedback({task_id,feedback:revision});
+  assert.deepEqual(sent,[question,revision]);
+  const updated=commit("second");
+  await reply({turn:3,base_sha:sha,commit_sha:updated});
+  const result=await orch.result({task_id});
+  assert.equal(result.verified,true);
+  assert.equal(result.expectedParentSha,sha);
+  assert.equal(result.answer_only,false);
+});
+
+test("file receipt completes an off-screen round without focus or polling, and the route survives restart",async t=>{
+  const {root,repoDir,config,store,baseSha}=setupEnv();
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const id="sidebar.conversation.c_example";
+  const calls=[];
+  const driver={
+    requiresUserReview:true,
+    dispatch: async ()=>({state:"running",route:id}),
+    feedback: async args=>{ calls.push([args.promptText,args.route]); return {state:"running"}; },
+    poll: async ()=>{ calls.push("poll");throw Error("no window"); },
+    focus: async ()=>{ calls.push("focus");throw Error("no focus"); },
+  };
+  const orch=new TaskOrchestrator({config,store,driver});
+  const {task_id,workspace_path}=await orch.dispatch({repo_path:repoDir,prompt:"example"});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(store.route(task_id),id);
+  const round=()=>JSON.parse(fs.readFileSync(path.join(workspace_path,".git","gemini-round.json")));
+  const first=round();
+  assert.equal(first.base_sha,baseSha);
+  fs.writeFileSync(path.join(workspace_path,"index.txt"),"changed");
+  runGit(["commit","-qam","test"],workspace_path);
+  const sha=runGit(["rev-parse","HEAD"],workspace_path);
+  const record={task_id,base_sha:baseSha,turn:1,commit_sha:sha};
+  fs.writeFileSync(path.join(workspace_path,first.receipt_file),JSON.stringify(record));
+  const restarted=new TaskOrchestrator({config,store:new TaskStore(config.stateDir),driver});
+  const wait=await restarted.wait({task_id});
+  assert.equal(wait.receipt_source,"file");
+  const r=await restarted.result({task_id});
+  assert.equal(r.verified,true);
+  assert.equal(r.headSha,sha);
+  assert.equal(store.readLock(),null);
+  await restarted.feedback({task_id,feedback:"Explain this."});
+  await new Promise(resolve=>setImmediate(resolve));
+  const next=round();
+  assert.notEqual(next.receipt_file,first.receipt_file);
+  assert.equal(next.turn,2);
+  assert.equal(next.base_sha,sha);
+  fs.writeFileSync(path.join(workspace_path,next.receipt_file),JSON.stringify({
+    task_id,base_sha:sha,turn:2,answer_only:true,commit_sha:""
+  }));
+  assert.equal((await restarted.recover({task_id})).status,"completed");
+  assert.equal((await restarted.result({task_id})).answer_only,true);
+  assert.deepEqual(calls,[["Explain this.",id]]);
+});
+
+test("malformed, stale, linked or unverified files never release a task or authorize a switch", async t=>{
+  const {root,repoDir,config,store,baseSha}=setupEnv();
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const driver={requiresUserReview:true,dispatch:async()=>({state:"running"}),
+    poll:async()=>{throw Object.assign(new Error("background"),{code:"CONVERSATION_MISMATCH"})}};
+  const orch=new TaskOrchestrator({config,store,driver});
+  const {task_id,workspace_path}=await orch.dispatch({repo_path:repoDir,prompt:"example"});
+  await new Promise(resolve=>setImmediate(resolve));
+  const task=store.getTask(task_id);
+  const file=path.join(workspace_path,".git",task.receiptFile);
+  const receipt={task_id,base_sha:baseSha,turn:1,commit_sha:"",answer_only:true};
+  for (const bad of ["{","x".repeat(4097),{...receipt,turn:2},{...receipt,task_id:"other"},
+    {...receipt,base_sha:"a".repeat(40)},{...receipt,commit_sha:"b".repeat(40),answer_only:false}]) {
+    fs.writeFileSync(file,typeof bad === "string"?bad:JSON.stringify(bad));
+    assert.equal((await orch.recover({task_id})).lock_released,false);
+  }
+  const external=path.join(root,"external");
+  fs.writeFileSync(external,JSON.stringify(receipt));
+  fs.unlinkSync(file);
+  fs.symlinkSync(external,file);
+  assert.equal((await orch.recover({task_id})).lock_released,false);
+  fs.unlinkSync(file);
+  fs.linkSync(external,file);
+  assert.equal((await orch.recover({task_id})).lock_released,false);
+  assert.equal(store.getTask(task_id).status,"running");
 });

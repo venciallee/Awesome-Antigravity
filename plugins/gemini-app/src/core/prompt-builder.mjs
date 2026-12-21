@@ -12,16 +12,6 @@ export function makeTaskMarker(taskId) {
 
 const reasons = new Set(["environment", "sandbox", "verification", "permission", "deployment", "uncertain"]);
 
-function workerScope(turn) {
-  return [
-    "Only edit code/tests, run feasible offline checks inside this sandbox, and commit locally.",
-    "The parent handles dependencies, setup, external checks, permissions and deployment. Do not install, deploy, use secrets, request access or bypass restrictions.",
-    "If a check is unavailable, commit safe reviewable changes and report the gap. If blocked before a safe commit, leave commit_sha empty. Never make a placeholder commit.",
-    "When blocked or checks remain, add two fields to the same JSON receipt: turn=" + turn +
-      " (number) and handoff (one of " + [...reasons].join(", ") + "). No raw logs, commands or secrets.",
-  ].join("\n");
-}
-
 // The model can report a category. It cannot issue a command or grant permission.
 export function parentHandoff(task, receipt) {
   if (!receipt?.handoff || receipt.taskId !== task.taskId ||
@@ -41,36 +31,25 @@ export function buildDispatchPrompt({ taskId, baseSha, branch, prompt }) {
   return [
     `${marker}`,
     RULE_ONE,
-    `You are executing an isolated coding task inside the attached workspace folder.`,
-    ``,
-    `Workspace rules:`,
-    `- Work strictly inside the attached git repository on branch \`${branch}\` (base commit \`${baseSha}\`).`,
-    `- Do not add git remotes and do not run \`git push\`.`,
-    `- When safe changes are ready, create exactly ONE new non-merge commit on top of \`${baseSha}\` for this round (do not create multiple commits or merge commits), leaving a clean working tree.`,
-    workerScope(1),
-    `- End your final reply with a single-line JSON receipt using the full 40-character commit SHA if available:`,
-    `GEMINI_TASK_RECEIPT: {"task_id":"${taskId}","base_sha":"${baseSha}","commit_sha":"<full 40-char git rev-parse HEAD>"}`,
-    ``,
-    `Task:`,
+    "Apply these rules to every turn of this conversation. Later messages contain only the user's query.",
+    `Work offline only in the attached checkout on branch \`${branch}\`. Initial HEAD: ${baseSha}.`,
+    "Do not install, deploy, add remotes, push, amend or merge. Run feasible sandbox checks. The parent handles external work.",
+    "At the start of EVERY turn, read .git/gemini-round.json for task_id, turn, base_sha and receipt_file. Verify the task, branch and current HEAD before editing.",
+    "For safe code changes, create exactly ONE new non-merge commit on that turn's base and leave a clean tree.",
+    "For a question only, answer normally without edits or commits. Add answer_only=true to the receipt and use an empty commit_sha.",
+    "If blocked or checks remain, add handoff (" + [...reasons].join(", ") + "). Never make an empty commit. Do not include raw logs or secrets.",
+    "As your FINAL local operation on EVERY turn, write just the receipt JSON object to receipt_file. Only create a new regular .git/gemini-receipt-<UUID>.json file inside this checkout; never follow links or overwrite a file. Use the current round fields. Do not edit other Git metadata manually. Never commit the receipt.",
+    "Also end the reply with the same one-line receipt below. Use the full 40-character commit SHA or an empty string when no commit was made. If writing the file fails, still reply with the receipt.",
+    `GEMINI_TASK_RECEIPT: {"task_id":"${taskId}","turn":1,"base_sha":"${baseSha}","commit_sha":"<this turn's new SHA or empty>"}`,
+    "",
+    "Task:",
     prompt.trim(),
   ].join("\n");
 }
 
-export function buildFeedbackPrompt({ taskId, expectedParentSha, branch, feedback, turn = 2 }) {
-  const marker = makeTaskMarker(taskId);
-  return [
-    `${marker} [REWORK]`,
-    RULE_ONE,
-    `Continue working in the same attached workspace on branch \`${branch}\` (current HEAD \`${expectedParentSha}\`).`,
-    `- Do not add git remotes and do not run \`git push\`.`,
-    `- When safe changes are ready, create exactly ONE new non-merge commit on top of \`${expectedParentSha}\` for this rework round (do not amend previous commits, do not create multiple commits, and do not create merge commits), leaving a clean working tree.`,
-    workerScope(turn),
-    `- End your final reply with an updated receipt line using the full 40-character commit SHA if available:`,
-    `GEMINI_TASK_RECEIPT: {"task_id":"${taskId}","base_sha":"${expectedParentSha}","commit_sha":"<full 40-char git rev-parse HEAD>"}`,
-    ``,
-    `Feedback:`,
-    feedback.trim(),
-  ].join("\n");
+// Keep task metadata on the host. Do not trim or rewrite the user's query.
+export function buildFeedbackPrompt({ feedback }) {
+  return feedback;
 }
 
 /**
@@ -114,6 +93,8 @@ export function parseReceipt(transcriptText) {
         taskId,
         baseSha,
         commitSha,
+        ...(parsed.answer_only === true && Number.isSafeInteger(parsed.turn) && parsed.commit_sha === "" && !Object.hasOwn(parsed, "handoff")
+          ? {answerOnly:true, turn:parsed.turn} : {}),
         ...(Object.hasOwn(parsed, "handoff") ? {
           handoff: reasons.has(parsed.handoff) ? parsed.handoff : "uncertain",
           turn: Number.isSafeInteger(parsed.turn) ? parsed.turn : null,

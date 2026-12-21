@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 
 const name = 'gemini-app'
-const release = '9ee31b1befedf50c74f14ad5ce2e45f4c11eda77'
 const upstream = 'https://github.com/venciallee/Awesome-Antigravity.git'
 const home = homedir()
 const runtime = join(home, '.local/share/gemini-app-mcp')
@@ -15,7 +14,8 @@ const codexApp = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCL
 const codex = fs.existsSync(codexApp) ? codexApp : 'codex'
 const claudePath = join(home,'.local/bin/claude')
 const claude = fs.existsSync(claudePath) ? claudePath : 'claude'
-const installedDigest = '2c62c79831bdc058f0147bb9303db414e34d3bb36e2218baebe4d4c24b7c5024'
+const buildDigest = '6702389f7fcff863baa8be0a4859b7d83ea255dc55287aa899a21dbad360f4cb'
+const installedDigest = 'b1ae9a185d8c9942deb101fa2cb6325ee4b2cf4657c12763c312fc547819d95b'
 const clients = {
   codex: process.env.CODEX_HOME || join(home, '.codex'),
   claude: process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'),
@@ -89,27 +89,32 @@ function register(client, file, config, roots) {
   }
 }
 
-// Read only the pinned Git tree, even in a checkout with uncommitted edits.
+// Pin the exact executable inputs, including the native helper and build script.
+// Prefer a verified local copy. Never run code from an unverified main branch.
 function materialize(temp) {
-  const gitEnv = {...process.env, GIT_NO_REPLACE_OBJECTS:'1', GIT_TERMINAL_PROMPT:'0'}
-  const local = [fileURLToPath(new URL('../../../', import.meta.url)), process.cwd()]
-  let repo = local.find(dir => spawnSync('git',['-C',dir,'cat-file','-e',release+'^{commit}'],
-    {env:gitEnv,stdio:'ignore'}).status === 0)
-  if (!repo) {
-    console.log('Fetching the pinned Awesome-Antigravity release from GitHub.')
-    repo = join(temp,'source')
-    run('git',['init','--bare','-q',repo])
-    run('git',['-C',repo,'fetch','--no-tags','--depth=1',upstream,release],{env:gitEnv})
-  }
-  const archive = join(temp,'plugin.tar')
-  run('git',['-C',repo,'archive','--format=tar','-o',archive,release+':plugins/gemini-app'],{env:gitEnv})
   const plugin = join(temp,'plugin')
+  const candidates = [fileURLToPath(new URL('../../../',import.meta.url)), process.cwd()]
+  const parts = ['src','scripts','swift','skills','README.md','SECURITY.md']
+  for (const dir of candidates) {
+    const local = join(dir,'plugins',name)
+    if (!fs.existsSync(join(local,'src/index.mjs'))) continue
+    if (fingerprint(local,join(local,'skills',name),true) !== buildDigest) continue
+    fs.mkdirSync(plugin)
+    for (const file of parts) fs.cpSync(join(local,file), join(plugin,file), {recursive:true})
+    return plugin
+  }
+  const gitEnv = {...process.env, GIT_NO_REPLACE_OBJECTS:'1', GIT_TERMINAL_PROMPT:'0'}
+  const repo = join(temp,'source')
+  run('git',['init','--bare','-q',repo])
+  run('git',['-C',repo,'fetch','--no-tags','--depth=1',upstream,'main'],{env:gitEnv})
+  const archive = join(temp,'plugin.tar')
+  run('git',['-C',repo,'archive','--format=tar','-o',archive,'FETCH_HEAD:plugins/gemini-app',...parts],{env:gitEnv})
   fs.mkdirSync(plugin)
   run('tar',['-xf',archive,'-C',plugin])
   return plugin
 }
 
-function fingerprint(root, skill) {
+function fingerprint(root, skill, build = false) {
   const sum = createHash('sha256')
   function visit(file, label) {
     const info = fs.lstatSync(file)
@@ -123,6 +128,9 @@ function fingerprint(root, skill) {
   visit(join(root,'src'),'src')
   visit(join(root,'scripts/doctor.mjs'),'doctor')
   visit(skill,'skill')
+  if (build) {
+    for (const file of ['scripts','swift','skills','README.md','SECURITY.md']) visit(join(root,file),file)
+  }
   return sum.digest('hex')
 }
 
@@ -136,7 +144,7 @@ function install(temp, skill) {
   }
   const plugin = materialize(temp)
   const source = join(plugin,'skills',name)
-  ensure(fingerprint(plugin,source) === installedDigest, 'Unexpected release contents.')
+  ensure(fingerprint(plugin,source,true) === buildDigest && fingerprint(plugin,source) === installedDigest, 'Unexpected release contents.')
   if (fs.existsSync(skill)) {
     ensure(fs.lstatSync(skill).isDirectory(), 'Existing skill path is not a directory.')
     ensure(fingerprint(plugin,skill) === installedDigest, 'Existing skill differs. Local files preserved.')
@@ -199,8 +207,8 @@ function main() {
     const input = requests.map(r=>JSON.stringify({jsonrpc:'2.0',...r})).join('\n')+'\n'
     const output = run(process.execPath,[entry],{input,env,timeout:12000})
     const names = output.split('\n').map(line=>JSON.parse(line)).find(r=>r.id===2)?.result?.tools?.map(t=>t.name)
-    ensure(['dispatch','status','wait','result','feedback','cancel'].every(t=>names?.includes('gemini_'+t)),'MCP discovery failed.')
-    console.log('OK all six MCP tools')
+    ensure(['dispatch','status','wait','result','feedback','cancel','recover','preflight'].every(t=>names?.includes('gemini_'+t)),'MCP discovery failed.')
+    console.log('OK all eight MCP tools')
     const check = spawnSync(process.execPath,[join(runtime,'scripts/doctor.mjs')],{env,stdio:'inherit',timeout:30000})
     if (check.status !== 0) throw new Error('Installed. Resolve the failed readiness check and run setup again.')
   } finally { fs.rmSync(temp,{recursive:true,force:true}) }
