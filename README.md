@@ -8,14 +8,7 @@
 
 With [Gemini App MCP Server](plugins/gemini-app/README.md), **Codex, Claude Code or Antigravity can ask Gemini to write code, run sandbox checks and commit locally.** A Swift driver uses macOS Accessibility to operate the signed-in Gemini Mac app. No Gemini API key is required.
 
-```mermaid
-flowchart LR
-    A[Parent agent] -->|Task| B[Local MCP server]
-    B -->|After user approval| C[Gemini Mac App]
-    C -->|Local commit| D[Separate Git checkout]
-    D -->|Review and test| A
-    A -.->|Failed cases via MCP| C
-```
+![The parent agent dispatches a task through the local MCP server to Gemini Mac App, reviews the local commit in a separate checkout, and sends failed cases back to the same conversation.](docs/gemini-app/figures/handoff-en.png)
 
 The server watches Git and the task window locally. If Gemini cannot run a check, it can return `needs_parent`. The parent agent reviews the diff, runs the missing checks and sends failures back to the same conversation. The plugin never merges or pushes automatically.
 

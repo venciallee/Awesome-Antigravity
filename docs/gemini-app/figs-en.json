@@ -1,0 +1,22 @@
+{
+  "name": "handoff-en",
+  "kind": "flow",
+  "style": "claude",
+  "dir": "LR",
+  "note": "Separate checkout · No auto-merge or push",
+  "alt": "The parent agent dispatches a task through the local MCP server to Gemini Mac App, reviews the local commit in a separate checkout, and sends failed cases back to the same conversation.",
+  "nodes": [
+    {"id":"parent","label":"Parent agent","sub":"Task and baseline"},
+    {"id":"server","label":"Local MCP server","sub":"Waits for approval"},
+    {"id":"worker","label":"Gemini Mac App","sub":"Codes in checkout"},
+    {"id":"git","label":"Git commit","sub":"Local copy commit"},
+    {"id":"review","label":"Review & test","sub":"Diff & external tests","highlight":true}
+  ],
+  "edges": [
+    {"from":"parent","to":"server"},
+    {"from":"server","to":"worker"},
+    {"from":"worker","to":"git"},
+    {"from":"git","to":"review"},
+    {"from":"review","to":"worker","back":true,"label":"Send failed cases back"}
+  ]
+}
