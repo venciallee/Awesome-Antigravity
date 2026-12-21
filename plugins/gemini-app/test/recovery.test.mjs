@@ -168,3 +168,40 @@ test('an expired lock left after terminal state persistence is safely archived',
   assert.equal(store.readLock(),null)
   assert.equal(store.getTask(task_id).status,'completed')
 })
+
+test('bound route restores a legacy delivery before feedback, without sending or skipping review',async t=>{
+  const {driver,store,orch,task_id,commit,view} = await fixture(t)
+  const commit_sha = commit()
+  const route = 'sidebar.conversation.c_example'
+  store.bind(task_id,route)
+  let visible=false, sent=false
+  driver.feedback=async()=>{sent=true}
+  driver.focus=async args=>{
+    assert.equal(args.route,route)
+    visible=true
+    return {}
+  }
+  driver.poll=async()=>{
+    if (!visible) throw Object.assign(Error(),{code:'CONVERSATION_MISMATCH'})
+    return view({commit_sha})
+  }
+  const result=await orch.feedback({task_id,feedback:'example'})
+  assert.equal(result.feedback_sent,false)
+  assert.equal(result.status,'completed')
+  assert.equal(sent,false)
+  assert.equal((await orch.result({task_id})).commit_verified,true)
+})
+
+test('missing route, draft and repeated recovery never unlock an unverified commit',async t=>{
+  const {driver,store,orch,task_id,lock,commit} = await fixture(t)
+  commit()
+  let attempts=0
+  driver.poll=async()=>{throw Object.assign(Error(),{code:'CONVERSATION_MISMATCH'})}
+  driver.focus=async()=>{attempts++;throw Object.assign(Error(),{code:'INPUT_NOT_EMPTY'})}
+  assert.equal((await orch.recover({task_id})).status,'pending_receipt')
+  assert.equal(attempts,0)
+  store.bind(task_id,'sidebar.conversation.c_example')
+  for(let i=0;i<2;i++) assert.equal((await orch.recover({task_id})).lock_released,false)
+  assert.equal(attempts,1)
+  assert.ok(store.owns(lock))
+})

@@ -65,6 +65,7 @@ esac
   const commit_sha = commit()
   writeView('idle','GEMINI_TASK_RECEIPT: '+JSON.stringify({task_id,base_sha,commit_sha}))
   await until(()=>!store.readLock())
+  await until(()=>fs.readdirSync(state).filter(f=>f.startsWith('active.lock.watch-')).length === 0)
   assert.equal(store.getTask(task_id).status,'completed')
   assert.equal(store.getTask(task_id).lastReceipt.commitSha,commit_sha)
   assert.equal(runGit(['rev-parse','HEAD'],repo),base_sha)

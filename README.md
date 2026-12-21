@@ -8,14 +8,7 @@
 
 With [Gemini App MCP Server](plugins/gemini-app/README.md), **Codex, Claude Code or Antigravity can ask Gemini to write code, run sandbox checks and commit locally.** A Swift driver uses macOS Accessibility to operate the signed-in Gemini Mac app. No Gemini API key is required.
 
-```mermaid
-flowchart LR
-    A[Parent agent] -->|Task| B[Local MCP server]
-    B -->|After user approval| C[Gemini Mac App]
-    C -->|Local commit| D[Separate Git checkout]
-    D -->|Review and test| A
-    A -.->|Failed cases via MCP| C
-```
+![The parent agent dispatches a task through the local MCP server to Gemini Mac App, reviews the local commit in a separate checkout, and sends failed cases back to the same conversation.](docs/gemini-app/figures/handoff-en.png)
 
 The server watches Git and the task window locally. If Gemini cannot run a check, it can return `needs_parent`. The parent agent reviews the diff, runs the missing checks and sends failures back to the same conversation. The plugin never merges or pushes automatically.
 
@@ -25,7 +18,7 @@ The server watches Git and the task window locally. If Gemini cannot run a check
 
 1. Sign in to Gemini on macOS. Install Git, Node.js 20+ and Xcode Command Line Tools. Review Accessibility permissions for the host running MCP.
 2. Copy the [setup skill folder](skills/setup-gemini-app-mcp) once to `~/.codex/skills/`, `~/.claude/skills/` or `~/.gemini/config/skills/` for Codex, Claude Code or Antigravity respectively. Reload the client.
-3. Select `/setup-gemini-app-mcp` (or `$setup-gemini-app-mcp` in Codex) and specify the Git roots you approve. The skill builds the helper, registers the server, installs the coding skill and checks all eight tools. Reload the client to start coding. Running setup again checks the existing installation without widening access.
+3. Select `/setup-gemini-app-mcp` (or `$setup-gemini-app-mcp` in Codex) and specify the Git roots you approve. The skill builds the helper, registers the server, installs the coding skill and checks all nine tools. Reload the client to start coding. Running setup again checks the existing installation without widening access.
 
 <details>
 <summary>Manual installation without the setup skill</summary>
@@ -196,7 +189,7 @@ This repository is public, so it must not contain anyone's personal or work info
 
 1. 打开并登录 Gemini Mac App，准备好 Git、Node.js 20+ 和 Xcode Command Line Tools，确认启动 MCP 的宿主有 macOS 辅助功能权限。
 2. 首次使用时，把 [setup-gemini-app-mcp 整个目录](skills/setup-gemini-app-mcp) 复制到当前客户端的技能目录，再重新加载客户端。Codex 用 `~/.codex/skills/`，Claude Code 用 `~/.claude/skills/`，Antigravity 用 `~/.gemini/config/skills/`。
-3. 输入 `/` 选择 `setup-gemini-app-mcp`，也可以在 Codex 输入 `$setup-gemini-app-mcp`。确认允许共享的仓库后，Skill 会编译驱动、注册当前客户端、安装编码 Skill 并检查 8 个工具。重新加载客户端即可派单。再次运行 setup 可以自检，不会自动扩大授权。
+3. 输入 `/` 选择 `setup-gemini-app-mcp`，也可以在 Codex 输入 `$setup-gemini-app-mcp`。确认允许共享的仓库后，Skill 会编译驱动、注册当前客户端、安装编码 Skill 并检查 9 个工具。重新加载客户端即可派单。再次运行 setup 可以自检，不会自动扩大授权。
 
 <details>
 <summary>不使用安装 Skill 时的手动步骤</summary>

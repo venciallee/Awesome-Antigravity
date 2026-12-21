@@ -108,6 +108,37 @@ test("only dispatch includes persistent rules and follow-ups preserve the exact 
   assert.equal(feedbackPrompt,"Fix edge case");
   const query = "  追问：为什么？\nFeedback:\n  keep formatting\n";
   assert.equal(buildFeedbackPrompt({feedback:query}),query);
+
+  const taggedAntigravity = buildDispatchPrompt({
+    taskId: "gt_p2",
+    baseSha: "a".repeat(40),
+    branch: "gemini-task/gt_p2",
+    prompt: "Implement feature",
+    clientName: "antigravity-client",
+    sessionTitle: "PR T / UI Polish [v2]\nignored",
+    repoName: "demo-repo",
+  });
+  assert.ok(taggedAntigravity.startsWith("[antigravity-PR-T-UI-Polish-v2] [GEMINI-TASK:gt_p2]\n"));
+
+  const taggedCodexFallback = buildDispatchPrompt({
+    taskId: "gt_p3",
+    baseSha: "a".repeat(40),
+    branch: "gemini-task/gt_p3",
+    prompt: "Implement feature",
+    clientName: "codex-mcp-client",
+    repoName: "demo-repo",
+  });
+  assert.ok(taggedCodexFallback.startsWith("[codex-demo-repo] [GEMINI-TASK:gt_p3]\n"));
+
+  const taggedClaude = buildDispatchPrompt({
+    taskId: "gt_p4",
+    baseSha: "a".repeat(40),
+    branch: "gemini-task/gt_p4",
+    prompt: "Implement feature",
+    clientName: "claude-code",
+    sessionTitle: "fix-auth",
+  });
+  assert.ok(taggedClaude.startsWith("[claude-fix-auth] [GEMINI-TASK:gt_p4]\n"));
 });
 
 test("verifyWorkspaceResult strictly validates task_id, base_sha, full 40-char commit_sha, branch, and single direct parent", () => {

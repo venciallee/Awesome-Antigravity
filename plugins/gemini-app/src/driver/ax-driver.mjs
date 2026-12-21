@@ -8,6 +8,22 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 const ALLOWED_SUBCOMMANDS = new Set(["preflight", "dispatch", "poll", "feedback", "cancel", "review-archive", "review-snapshot", "review-repository", "focus"]);
 
+function peerArgs(peer, peers, includeManagedFlag = false) {
+  const list = Array.isArray(peers) && peers.length > 0 ? peers : (peer ? [peer] : []);
+  if (!list.length) return [];
+  const primary = list[0];
+  return [
+    ...(includeManagedFlag && primary.active ? ["--managed-peer", "true"] : []),
+    "--peer-id", primary.taskId,
+    "--peer-workspace", primary.workspacePath,
+    "--peers-json", JSON.stringify(list.map(({ taskId, workspacePath, active }) => ({
+      taskId,
+      workspacePath,
+      active: Boolean(active),
+    }))),
+  ];
+}
+
 export class SwiftAXDriver {
   constructor({ helperPath, commandTimeoutMs = 45000, reviewTimeoutMs = 600000 } = {}) {
     this.requiresUserReview = true;
@@ -154,6 +170,22 @@ export class SwiftAXDriver {
     return this.runHelper("preflight");
   }
 
+  async checkDesktopReady() {
+    try {
+      return await this.runHelper("preflight");
+    } catch (err) {
+      if (
+        err?.code === "AX_PERMISSION_DENIED" ||
+        err?.code === "GEMINI_APP_NOT_RUNNING" ||
+        err?.code === "GEMINI_WINDOW_NOT_FOUND" ||
+        err?.code === "HELPER_NOT_BUILT"
+      ) {
+        throw err;
+      }
+      return { ok: true, skipped: true };
+    }
+  }
+
   async reviewArchive({taskId, reason}) {
     return this.runHelper("review-archive", ["--task-id",taskId,"--reason",reason]);
   }
@@ -167,19 +199,18 @@ export class SwiftAXDriver {
     return this.runHelper("review-repository", ["--source-repo",root,"--client",client]);
   }
 
-  async focus({taskId,workspacePath,route,peer}) {
+  async focus({taskId,workspacePath,route,peer,peers}) {
     return this.runHelper("focus", [
       "--task-id",taskId,"--workspace",workspacePath,
       ...(route ? ["--route",route] : []),
-      ...(peer ? ["--peer-id",peer.taskId,"--peer-workspace",peer.workspacePath] : []),
+      ...peerArgs(peer, peers, false),
     ]);
   }
 
-  async dispatch({ taskId, sourceRepo, workspacePath, promptText, autoAllowFolder = true, onAllowed, peer }) {
+  async dispatch({ taskId, sourceRepo, workspacePath, promptText, autoAllowFolder = true, onAllowed, peer, peers }) {
     return this.withPromptFile(promptText, (promptFile) =>
       this.runHelper("dispatch", [
-        ...(peer?.active ? ["--managed-peer", "true"] : []),
-        ...(peer ? ["--peer-id",peer.taskId,"--peer-workspace",peer.workspacePath] : []),
+        ...peerArgs(peer, peers, true),
         "--source-repo", sourceRepo,
         "--task-id",
         taskId,
@@ -205,11 +236,11 @@ export class SwiftAXDriver {
     ]);
   }
 
-  async feedback({ taskId, sourceRepo, workspacePath, promptText, onAllowed, route, peer }) {
+  async feedback({ taskId, sourceRepo, workspacePath, promptText, onAllowed, route, peer, peers }) {
     return this.withPromptFile(promptText, (promptFile) =>
       this.runHelper("feedback", [
         ...(route ? ["--route",route] : []),
-        ...(peer ? ["--peer-id",peer.taskId,"--peer-workspace",peer.workspacePath] : []),
+        ...peerArgs(peer, peers, false),
         "--source-repo", sourceRepo,
         "--task-id",
         taskId,
