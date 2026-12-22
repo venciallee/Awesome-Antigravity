@@ -15,7 +15,41 @@ export interface IdbBridgeEntry {
   proc: ChildProcess;
   ready: Promise<boolean>;
   nextId: number;
-  pending: Map<number, { resolve: (data?: unknown) => void; reject: (err: Error) => void }>;
+  pending: Map<number, PendingQuery>;
+  /** Settles when all input sent so far has finished. The bridge runs input one at a time. */
+  inputTail: Promise<unknown>;
+}
+
+interface PendingQuery {
+  resolve: (data?: unknown) => void;
+  reject: (err: Error, uncertain: boolean) => void;
+}
+
+export interface IdbBridgeResult {
+  ok: boolean;
+  data?: unknown;
+  /** The input may have reached the device, so sending it again could run it twice. */
+  uncertain?: true;
+}
+
+/** Time for a reply on top of the gesture's own duration. */
+export const INPUT_TIMEOUT_MS = 4000;
+
+/** These only read state, so repeating one is always safe. */
+const READ_ONLY_OPS = new Set<unknown>(['describe', 'preview', 'ui_tree']);
+
+function isRunning(proc: ChildProcess): boolean {
+  return !proc.killed && proc.exitCode === null && proc.signalCode === null;
+}
+
+function killOnExit(proc: ChildProcess): void {
+  const kill = () => {
+    try { proc.kill('SIGTERM'); } catch {}
+  };
+  process.once('exit', kill);
+  const forget = () => process.off('exit', kill);
+  proc.once('exit', forget);
+  proc.once('error', forget);
 }
 
 export interface IdbControlRecord {
@@ -34,6 +68,8 @@ export class IosIdbBridge {
   readonly companions = new Map<string, IdbCompanionEntry>();
   readonly bridges = new Map<string, IdbBridgeEntry>();
   readonly lastUsedAt = new Map<string, number>();
+  private readonly startingCompanions = new Map<string, Promise<number | null>>();
+  private readonly startingBridges = new Map<string, Promise<IdbBridgeEntry | null>>();
 
   lastBridgeError: string | null = null;
   lastStreamError: string | null = null;
@@ -93,9 +129,18 @@ export class IosIdbBridge {
     if (this.disabled) return null;
     this.touchActivity(deviceId);
     const existing = this.companions.get(deviceId);
-    if (existing && !existing.proc.killed && existing.proc.exitCode === null) {
+    if (existing && isRunning(existing.proc)) {
       return (await existing.ready) ? existing.port : null;
     }
+    // Callers that arrive while the port is being picked must share one companion.
+    const starting = this.startingCompanions.get(deviceId);
+    if (starting) return starting;
+    const start = this.startCompanion(deviceId).finally(() => this.startingCompanions.delete(deviceId));
+    this.startingCompanions.set(deviceId, start);
+    return start;
+  }
+
+  private async startCompanion(deviceId: string): Promise<number | null> {
     let port: number;
     try {
       port = await IosIdbBridge.pickFreePort();
@@ -119,9 +164,7 @@ export class IosIdbBridge {
     };
     proc.on('exit', cleanup);
     proc.on('error', cleanup);
-    process.once('exit', () => {
-      try { proc.kill('SIGTERM'); } catch {}
-    });
+    killOnExit(proc);
 
     const ready = new Promise<boolean>((resolveReady) => {
       let settled = false;
@@ -152,9 +195,17 @@ export class IosIdbBridge {
     if (this.disabled) return null;
     this.touchActivity(deviceId);
     const existing = this.bridges.get(deviceId);
-    if (existing && !existing.proc.killed && existing.proc.exitCode === null) {
+    if (existing && isRunning(existing.proc)) {
       return (await existing.ready) ? existing : null;
     }
+    const starting = this.startingBridges.get(deviceId);
+    if (starting) return starting;
+    const start = this.startBridge(deviceId).finally(() => this.startingBridges.delete(deviceId));
+    this.startingBridges.set(deviceId, start);
+    return start;
+  }
+
+  private async startBridge(deviceId: string): Promise<IdbBridgeEntry | null> {
     const py = IosIdbBridge.findIdbPython();
     if (!py) return null;
     const port = await this.ensureCompanionPort(deviceId);
@@ -170,7 +221,7 @@ export class IosIdbBridge {
       return null;
     }
     proc.unref();
-    const pending = new Map<number, { resolve: (data?: unknown) => void; reject: (err: Error) => void }>();
+    const pending = new Map<number, PendingQuery>();
     let buf = '';
     let resolveReady!: (ok: boolean) => void;
     let readySettled = false;
@@ -190,7 +241,7 @@ export class IosIdbBridge {
         buf = buf.slice(idx + 1);
         if (line) {
           try {
-            const msg = JSON.parse(line) as { ready?: boolean; id?: number; ok?: boolean; data?: unknown; error?: string };
+            const msg = JSON.parse(line) as { ready?: boolean; id?: number; ok?: boolean; data?: unknown; error?: string; uncertain?: boolean };
             if (msg.ready) {
               finishReady(true);
             } else if (typeof msg.id === 'number') {
@@ -198,7 +249,7 @@ export class IosIdbBridge {
               if (p) {
                 pending.delete(msg.id);
                 if (msg.ok) p.resolve(msg.data);
-                else p.reject(new Error(msg.error || 'idb bridge error'));
+                else p.reject(new Error(msg.error || 'idb bridge error'), msg.uncertain === true);
               }
             }
           } catch {
@@ -214,9 +265,11 @@ export class IosIdbBridge {
         this.bridges.delete(deviceId);
         this.onBridgeClosed?.(deviceId);
       }
-      for (const p of pending.values()) p.reject(new Error('idb bridge closed'));
+      for (const p of pending.values()) p.reject(new Error('idb bridge closed'), true);
       pending.clear();
     };
+    // Writing to a bridge that just died raises EPIPE here. The exit handler reports the failure.
+    proc.stdin?.on('error', () => {});
     proc.stderr?.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf8').trim();
       if (text) this.lastBridgeError = text.slice(-240);
@@ -226,35 +279,56 @@ export class IosIdbBridge {
       this.lastBridgeError = err.message;
       cleanup();
     });
-    process.once('exit', () => {
-      try { proc.kill('SIGTERM'); } catch {}
-    });
+    killOnExit(proc);
     setTimeout(() => finishReady(false), 4000);
 
-    const entry: IdbBridgeEntry = { proc, ready, nextId: 1, pending };
+    const entry: IdbBridgeEntry = { proc, ready, nextId: 1, pending, inputTail: Promise.resolve() };
     this.bridges.set(deviceId, entry);
     return (await ready) ? entry : null;
   }
 
+  /**
+   * Input whose outcome is unknown (timeout, lost connection, closed bridge) returns `uncertain`.
+   * A plain `ok: false` means that it did not run, so the caller may use another channel.
+   */
   async sendQuery(
     deviceId: string,
     payload: Record<string, unknown>,
-    timeoutMs = 4000,
-  ): Promise<{ ok: boolean; data?: unknown }> {
-    const t0 = Date.now();
+    timeoutMs = INPUT_TIMEOUT_MS,
+  ): Promise<IdbBridgeResult> {
     const bridge = await this.ensureBridge(deviceId);
-    if (!bridge || !bridge.proc.stdin?.writable) return { ok: false };
+    if (!bridge) return { ok: false };
+    if (READ_ONLY_OPS.has(payload.op)) return this.request(bridge, payload, timeoutMs);
+    // Start the timeout when this input's turn comes, not while an earlier gesture is still running.
+    const result = bridge.inputTail.then(() => this.request(bridge, payload, timeoutMs));
+    bridge.inputTail = result;
+    return result;
+  }
+
+  private request(
+    bridge: IdbBridgeEntry,
+    payload: Record<string, unknown>,
+    timeoutMs: number,
+  ): Promise<IdbBridgeResult> {
+    if (!isRunning(bridge.proc) || !bridge.proc.stdin?.writable) return Promise.resolve({ ok: false });
+    const isInput = !READ_ONLY_OPS.has(payload.op);
+    const failed = (uncertain: boolean): IdbBridgeResult => (
+      uncertain && isInput ? { ok: false, uncertain: true } : { ok: false }
+    );
+    const t0 = Date.now();
     const id = bridge.nextId++;
-    return await new Promise<{ ok: boolean; data?: unknown }>((resolve) => {
+    return new Promise((resolve) => {
       const timer = setTimeout(() => {
         bridge.pending.delete(id);
         this.lastBridgeError = `bridge timeout on ${String(payload.op)}`;
-        resolve({ ok: false });
+        // Later input would wait behind the stuck one. The next call starts a new bridge.
+        if (isInput) bridge.proc.kill('SIGTERM');
+        resolve(failed(true));
       }, timeoutMs);
       bridge.pending.set(id, {
         resolve: (data) => {
           clearTimeout(timer);
-          if (payload.op !== 'describe' && payload.op !== 'preview' && payload.op !== 'ui_tree') {
+          if (isInput) {
             this.lastControl = {
               op: String(payload.op ?? 'unknown'),
               mode: 'bridge',
@@ -264,10 +338,10 @@ export class IosIdbBridge {
           }
           resolve({ ok: true, data });
         },
-        reject: (err) => {
+        reject: (err, uncertain) => {
           clearTimeout(timer);
           this.lastBridgeError = err.message;
-          resolve({ ok: false });
+          resolve(failed(uncertain));
         },
       });
       try {
@@ -275,14 +349,9 @@ export class IosIdbBridge {
       } catch {
         clearTimeout(timer);
         bridge.pending.delete(id);
-        resolve({ ok: false });
+        resolve(failed(false));
       }
     });
-  }
-
-  async send(deviceId: string, payload: Record<string, unknown>): Promise<boolean> {
-    const res = await this.sendQuery(deviceId, payload);
-    return res.ok;
   }
 
   async sendTouchMove(deviceId: string, x: number, y: number): Promise<boolean> {
