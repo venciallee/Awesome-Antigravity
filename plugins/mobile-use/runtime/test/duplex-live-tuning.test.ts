@@ -305,26 +305,19 @@ async function runScriptedCalls(options: {
   }
 }
 
-test('GPT-Live tap results describe the destination screen, even after the app changed on its own', async () => {
-  let screen = 'spinner';
-  const driver = makeDriver(
-    () => [button(`btn-${screen}`, 0.4)],
-    () => setTimeout(() => { screen = 'detail'; }, 420),
-  );
-  const [tapResult] = await runScriptedCalls({
+test('GPT-Live gets controls after typing and no extra tree wait on a smooth tap', async () => {
+  const driver = makeDriver(() => [button('btn-list', 0.4)]);
+  const results = await runScriptedCalls({
     model: 'gpt-live-1.2',
     driver,
     calls: [
-      async () => {
-        screen = 'list';
-        await sleep(700);
-        return { type: 'tap', target: 'btn-list' };
-      },
+      () => ({ type: 'tap', target: 'btn-list' }),
+      () => ({ type: 'type', text: 'query' }),
       () => ({ type: 'done', reason: 'ok' }),
     ],
   });
-  assert.match(String(tapResult?.axDiff), /btn-detail/);
-  assert.doesNotMatch(String(tapResult?.axDiff), /btn-list|btn-spinner/);
+  assert.equal(results[0]?.axDiff, undefined);
+  assert.match(String(results[1]?.axDiff), /btn-list/);
 });
 
 function firstRef(result: Record<string, unknown> | null, line: RegExp): string {
@@ -398,35 +391,35 @@ test('AxDiffTracker maxChars never marks an unsent control as known', () => {
 /** Drivers that shell out per read (e.g. Android uiautomator) are slow and fail on overlapping reads. */
 function makeSlowDriver(readMs: number) {
   const reads = { active: 0, peak: 0 };
-  let screen = 'list';
-  const driver = makeDriver(
-    async () => {
+  let screen = 'before';
+  const driver: MobileDriver = {
+    ...makeDriver(async () => {
       reads.active += 1;
       reads.peak = Math.max(reads.peak, reads.active);
       const seen = screen;
       await sleep(readMs);
       reads.active -= 1;
       return [button(`btn-${seen}`, 0.4)];
-    },
-    () => { screen = 'detail'; },
-  );
+    }),
+    async typeText() { screen = 'after'; },
+  };
   return { driver, reads };
 }
 
-test('a 600 ms driver still reports the new screen without overlapping tree reads', async () => {
+test('a 600 ms driver reports the screen after typing without overlapping tree reads', async () => {
   const { driver, reads } = makeSlowDriver(600);
-  const [tapResult] = await runScriptedCalls({
-    model: 'gpt-live-1.2',
+  const [typeResult] = await runScriptedCalls({
+    model: 'gemini-live-1',
     driver,
     calls: [
       async () => {
         await sleep(800);
-        return { type: 'tap', target: 'btn-list' };
+        return { type: 'type', text: 'query' };
       },
       () => ({ type: 'done', reason: 'ok' }),
     ],
   });
-  assert.match(String(tapResult?.axDiff), /btn-detail/);
+  assert.match(String(typeResult?.axDiff), /btn-after/);
   assert.equal(reads.peak, 1, 'tree reads must not overlap');
 });
 
@@ -442,6 +435,20 @@ test('a driver slower than the read limit returns the result without axDiff', as
       },
       () => ({ type: 'done', reason: 'ok' }),
     ],
+  });
+  assert.equal(typeResult?.ok, true);
+  assert.equal(typeResult?.axDiff, undefined);
+});
+
+test('a screen without controls is not reported as an empty control list', async () => {
+  const bareRoot: RawUiNode = {
+    role: 'AXApplication', label: 'Demo', visible: true, enabled: true, interactive: false,
+    bounds: { x: 0, y: 0, width: 1, height: 1 },
+  };
+  const [typeResult] = await runScriptedCalls({
+    model: 'gemini-live-1',
+    driver: makeDriver(() => [bareRoot]),
+    calls: [() => ({ type: 'type', text: 'query' }), () => ({ type: 'done', reason: 'ok' })],
   });
   assert.equal(typeResult?.ok, true);
   assert.equal(typeResult?.axDiff, undefined);

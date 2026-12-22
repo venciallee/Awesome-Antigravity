@@ -5,13 +5,11 @@ import type { ActionBatchMeta, ActionExecutionResult } from './action-executor.t
 import { AxDiffTracker, resolveNodeTapPoint } from './ax-diff.ts';
 import { parseSkyDiveCommands } from './command-parser.ts';
 import {
-  DUPLEX_AX_CHANGE_TIMEOUT_MS,
   DUPLEX_AX_FETCH_TIMEOUT_MS,
   DUPLEX_AX_MAX_CHARS,
   DUPLEX_AX_MAX_NODES,
   DUPLEX_AX_SLOW_DRIVER_MS,
-  NAVIGATING_ACTIONS,
-  readTreeAfterChange,
+  hasVisibleControls,
   resolveWithin,
   shouldPiggybackAxAfterDuplexBatch,
 } from './duplex-ax.ts';
@@ -424,21 +422,6 @@ export class DuplexSessionRunner {
   }
 
   /**
-   * Reads the screen an action is about to leave. Apps also change on their own between turns, so an
-   * older tree is not enough. Semantic taps look up the same cache right after, so this read is shared.
-   */
-  private async readTreeBeforeAction(driver: MobileDriver, deviceId: string): Promise<RawUiNode[] | null> {
-    const uiTreeCache = this.host.getUiTreeCache?.();
-    if (!uiTreeCache || typeof driver.getRawUiTree !== 'function') return null;
-    const platform = this.host.getPlatform?.() ?? null;
-    return await resolveWithin(
-      uiTreeCache.getCachedOrFetch(driver, platform, deviceId),
-      DUPLEX_AX_FETCH_TIMEOUT_MS,
-      () => null,
-    );
-  }
-
-  /**
    * Swaps `@ref` tap targets for the id or label they were listed with, so the executor finds the
    * control where it is now. The listed position is used only if that name is not unique on screen.
    */
@@ -462,7 +445,6 @@ export class DuplexSessionRunner {
     driver: MobileDriver,
     deviceId: string,
     signal: AbortSignal,
-    before: readonly RawUiNode[] | null = null,
   ): Promise<string | null> {
     const platform = this.host.getPlatform?.() ?? null;
     const uiTreeCache = this.host.getUiTreeCache?.();
@@ -473,24 +455,17 @@ export class DuplexSessionRunner {
     const fetchFloorMs = uiTreeCache.getLastFetchMs() ?? 0;
     if (fetchFloorMs > DUPLEX_AX_FETCH_TIMEOUT_MS) return null;
 
-    const isActive = () => !signal.aborted && this.host.getStatus() === 'running';
     await sleep(Math.min(Math.max(this.postActionSettleMs, 160), 300));
-    if (!isActive()) return null;
+    if (signal.aborted || this.host.getStatus() !== 'running') return null;
 
-    let latest: RawUiNode[] | null = null;
-    const readTree = async () => {
-      const joinsPendingRead =
-        fetchFloorMs >= DUPLEX_AX_SLOW_DRIVER_MS && uiTreeCache.hasInFlight(platform, deviceId);
-      if (!joinsPendingRead) uiTreeCache.clearKey(platform, deviceId);
-      latest = await uiTreeCache.getCachedOrFetch(driver, platform, deviceId);
-      return latest;
-    };
+    const joinsPendingRead =
+      fetchFloorMs >= DUPLEX_AX_SLOW_DRIVER_MS && uiTreeCache.hasInFlight(platform, deviceId);
+    if (!joinsPendingRead) uiTreeCache.clearKey(platform, deviceId);
     const nodes = await resolveWithin(
-      before ? readTreeAfterChange(readTree, before, isActive) : readTree(),
-      DUPLEX_AX_FETCH_TIMEOUT_MS + (before ? DUPLEX_AX_CHANGE_TIMEOUT_MS : 0),
-      () => latest,
+      uiTreeCache.getCachedOrFetch(driver, platform, deviceId),
+      DUPLEX_AX_FETCH_TIMEOUT_MS,
     );
-    if (!nodes || nodes.length === 0 || signal.aborted) return null;
+    if (!nodes || !hasVisibleControls(nodes) || signal.aborted) return null;
     return this.formatAxUpdate(nodes, platform, deviceId, 'duplex_piggyback');
   }
 
@@ -633,12 +608,6 @@ export class DuplexSessionRunner {
           supportsLiveInteractionsTextTurns(config.model),
         );
 
-        const treeBefore =
-          this.isAxPiggybackEnabled(config) &&
-          isOpenAiLiveModel(config.model) &&
-          parsed.commands.some((c) => NAVIGATING_ACTIONS.has(c.type))
-            ? await this.readTreeBeforeAction(driver, deviceId)
-            : null;
         const commands = this.resolveRefTargets(parsed.commands);
         const execResults = await this.host.executeBatch(driver, deviceId, commands, {
           callId,
@@ -658,9 +627,9 @@ export class DuplexSessionRunner {
         let axDiff: string | null = null;
         if (
           this.isAxPiggybackEnabled(config) &&
-          shouldPiggybackAxAfterDuplexBatch(parsed.commands, execResults, config.model)
+          shouldPiggybackAxAfterDuplexBatch(parsed.commands, execResults)
         ) {
-          axDiff = await this.fetchPostBatchAxDiff(driver, deviceId, signal, treeBefore);
+          axDiff = await this.fetchPostBatchAxDiff(driver, deviceId, signal);
         }
         this.host.recordEvidence({
           kind: 'tool_result',

@@ -7,10 +7,7 @@ import { DriverRegistry } from '../src/drivers/registry.ts';
 import type { DeviceInfo, MobileDriver, Platform, RawUiNode } from '../src/drivers/types.ts';
 import { SharedStreamHub } from '../src/hub/stream-hub.ts';
 import type { ActionExecutionResult } from '../src/skydive/action-executor.ts';
-import {
-  readTreeAfterChange,
-  shouldPiggybackAxAfterDuplexBatch,
-} from '../src/skydive/duplex-ax.ts';
+import { shouldPiggybackAxAfterDuplexBatch } from '../src/skydive/duplex-ax.ts';
 import { SkyDiveEngine } from '../src/skydive/engine.ts';
 import type { SkyDiveCommand } from '../src/skydive/types.ts';
 
@@ -97,58 +94,6 @@ test('shouldPiggybackAxAfterDuplexBatch skips smooth nav steps and triggers on t
     ),
     false,
   );
-});
-
-test('GPT-Live receives fresh controls after every step except done', () => {
-  const tap: [SkyDiveCommand[], ActionExecutionResult[]] = [
-    [{ type: 'tap', target: 'Open menu' }],
-    [{ type: 'tap', ok: true, detail: 'tapped' }],
-  ];
-  assert.equal(shouldPiggybackAxAfterDuplexBatch(...tap, 'gpt-live-1.2'), true);
-  assert.equal(shouldPiggybackAxAfterDuplexBatch(...tap, 'gemini-live-1'), false);
-  assert.equal(
-    shouldPiggybackAxAfterDuplexBatch(
-      [{ type: 'done', reason: 'finished' }],
-      [{ type: 'done', ok: true, detail: 'finished' }],
-      'gpt-live-1.2',
-    ),
-    false,
-  );
-});
-
-test('readTreeAfterChange skips the outgoing and mid-transition screens and gives up on static ones', async () => {
-  const screen = (label: string, x = 0.1): RawUiNode => ({
-    role: 'Button',
-    label,
-    visible: true,
-    enabled: true,
-    interactive: true,
-    bounds: { x, y: 0.2, width: 0.8, height: 0.06 },
-  });
-  const home = [screen('Home')];
-  const detail = [screen('Detail')];
-  const frames = [home, home, [screen('Home', 0), screen('Detail', 0.6)], detail, detail];
-  let reads = 0;
-  const readTree = async () => frames[Math.min(reads++, frames.length - 1)]!;
-
-  assert.deepEqual(await readTreeAfterChange(readTree, home, () => true, 2000), detail);
-  assert.equal(reads, 5, 'needs two matching reads of the new screen');
-
-  const startedAt = Date.now();
-  assert.deepEqual(await readTreeAfterChange(async () => home, home, () => true, 200), home);
-  assert.ok(Date.now() - startedAt < 1000, 'an unchanged screen must not block past the limit');
-
-  let attempts = 0;
-  const flaky = async () => {
-    attempts += 1;
-    if (attempts === 2) throw new Error('transient read failure');
-    return attempts === 1 ? home : detail;
-  };
-  assert.deepEqual(await readTreeAfterChange(flaky, home, () => true, 2000), detail);
-
-  let inactiveReads = 0;
-  await readTreeAfterChange(async () => { inactiveReads += 1; return home; }, home, () => false, 2000);
-  assert.equal(inactiveReads, 1, 'a stopped session must not keep polling the device');
 });
 
 test('Live WebRTC piggybacks warm initial AX and post-type axDiff while keeping smooth taps zero-overhead', async () => {
