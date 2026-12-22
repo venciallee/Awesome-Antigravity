@@ -394,3 +394,55 @@ test('AxDiffTracker maxChars never marks an unsent control as known', () => {
   assert.match(second.text, new RegExp(`${firstUnsent}\\b`), 'a control that did not fit is added once it does');
   assert.ok(second.text.length <= 600);
 });
+
+/** Drivers that shell out per read (e.g. Android uiautomator) are slow and fail on overlapping reads. */
+function makeSlowDriver(readMs: number) {
+  const reads = { active: 0, peak: 0 };
+  let screen = 'list';
+  const driver = makeDriver(
+    async () => {
+      reads.active += 1;
+      reads.peak = Math.max(reads.peak, reads.active);
+      const seen = screen;
+      await sleep(readMs);
+      reads.active -= 1;
+      return [button(`btn-${seen}`, 0.4)];
+    },
+    () => { screen = 'detail'; },
+  );
+  return { driver, reads };
+}
+
+test('a 600 ms driver still reports the new screen without overlapping tree reads', async () => {
+  const { driver, reads } = makeSlowDriver(600);
+  const [tapResult] = await runScriptedCalls({
+    model: 'gpt-live-1.2',
+    driver,
+    calls: [
+      async () => {
+        await sleep(800);
+        return { type: 'tap', target: 'btn-list' };
+      },
+      () => ({ type: 'done', reason: 'ok' }),
+    ],
+  });
+  assert.match(String(tapResult?.axDiff), /btn-detail/);
+  assert.equal(reads.peak, 1, 'tree reads must not overlap');
+});
+
+test('a driver slower than the read limit returns the result without axDiff', async () => {
+  const { driver } = makeSlowDriver(1400);
+  const [typeResult] = await runScriptedCalls({
+    model: 'gemini-live-1',
+    driver,
+    calls: [
+      async () => {
+        await sleep(1600);
+        return { type: 'type', text: 'query' };
+      },
+      () => ({ type: 'done', reason: 'ok' }),
+    ],
+  });
+  assert.equal(typeResult?.ok, true);
+  assert.equal(typeResult?.axDiff, undefined);
+});
