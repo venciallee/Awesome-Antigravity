@@ -1,0 +1,416 @@
+import { prepareFastStreamImage, type PrepareFastStreamImageOptions } from './image-prep.ts';
+import { buildSkyDiveFastLinePrompt, StreamLineCommandParser } from './command-parser.ts';
+import {
+  GOOGLE_OPENAI_BASE_URL,
+  isOpenRouterChatModel,
+  OPENROUTER_BASE_URL,
+  resolveSkyDiveTransportMode,
+  type CapturedFrame,
+  type SkyDiveCommand,
+  type SkyDiveConfig,
+} from './types.ts';
+
+export interface FastStreamHistoryMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface ModelTurnInput {
+  goal: string;
+  frame: CapturedFrame;
+  frameAgeMs: number;
+  lastRttMs: number | null;
+  recentExecSummary: string[];
+  steeringNotes: string[];
+  maxActionsPerBatch: number;
+  /** Compact visible UI tree lines from warm cache for fast semantic grounding */
+  uiTreeLines?: string[];
+  /** Preformatted [AX_KEYFRAME] or [AX_DIFF] block for append-only KV-cached turns */
+  axBlock?: string;
+  /** Total visible controls in the authoritative AX map (prevents false image fallback on small diffs) */
+  axNodeCount?: number;
+  /** Keep messages strictly append-only with goal + grammar in static system prompt */
+  appendOnly?: boolean;
+  /** Optional previous turn error note appended to the new user turn */
+  lastErrorNote?: string;
+  /** Rolling text-only history from previous turns in this session (prevents state loops) */
+  turnHistory?: FastStreamHistoryMessage[];
+  /** Force sending the pixel frame even when a rich UI tree is available */
+  forceImage?: boolean;
+  /** Optional image downscale compression options for Fast-Stream pixel fallback */
+  imagePrepOptions?: PrepareFastStreamImageOptions;
+}
+
+export interface FastStreamUsage {
+  promptTokens?: number;
+  cachedTokens?: number;
+}
+
+export interface ModelTurnOutput {
+  thought: string;
+  commands: SkyDiveCommand[];
+  rttMs: number;
+}
+
+export interface FastStreamTurnCallbacks {
+  onFirstToken?: (ttftMs: number) => void;
+  onThought?: (thought: string) => void;
+  onCommand?: (command: SkyDiveCommand, index: number, elapsedMs: number) => void;
+}
+
+export interface FastStreamTurnOutput extends ModelTurnOutput {
+  ttftMs: number | null;
+  firstActionMs: number | null;
+  streamEndMs: number;
+  usedJsonFallback: boolean;
+  usage?: FastStreamUsage;
+  /** Exact text content sent in the user message for append-only history persistence */
+  userMessageText?: string;
+}
+
+export function resolveOpenAiCompatibleEndpoint(config: SkyDiveConfig): string {
+  if (config.provider === 'openrouter') {
+    return `${OPENROUTER_BASE_URL}/chat/completions`;
+  }
+  if (config.provider === 'gemini-live' && resolveSkyDiveTransportMode(config) === 'fast-stream') {
+    return `${GOOGLE_OPENAI_BASE_URL}/chat/completions`;
+  }
+  const base = (config.baseUrl || ['https:', '', 'api.deepseek.com', 'v1'].join('/')).replace(/\/+$/, '');
+  return base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+}
+
+const PIXEL_VISION_CUE_RE =
+  /\b(color|colour|red|blue|green|yellow|purple|orange|icon|image|photo|picture|chart|graph|map|canvas|game|pixel|avatar|logo|dark mode|light mode)\b/i;
+
+export function shouldAttachFastStreamImage(input: ModelTurnInput): boolean {
+  if (input.forceImage) return true;
+  const effectiveNodeCount = input.axNodeCount ?? (input.uiTreeLines ?? []).length;
+  if (effectiveNodeCount < 3) return true;
+  if (PIXEL_VISION_CUE_RE.test(input.goal)) return true;
+  return false;
+}
+
+function buildAppendOnlyUserTurn(input: ModelTurnInput): string {
+  const parts: string[] = [];
+  if (input.axBlock?.trim()) {
+    parts.push(input.axBlock.trim());
+  } else if (input.uiTreeLines && input.uiTreeLines.length > 0) {
+    parts.push(`Visible UI elements:\n${input.uiTreeLines.slice(0, 40).join('\n')}`);
+  } else {
+    parts.push(`Frame #${input.frame.seq}`);
+  }
+  if (input.lastErrorNote?.trim()) {
+    parts.push(`Previous action error: ${input.lastErrorNote.trim()}`);
+  }
+  if (input.steeringNotes.length > 0) {
+    parts.push(`Live user steering:\n${input.steeringNotes.join('\n')}`);
+  }
+  return parts.join('\n');
+}
+
+function buildTelemetryPrompt(input: ModelTurnInput, compact = false): string {
+  const telemetryLines = compact
+    ? [
+        `Goal: ${input.goal}`,
+        `Frame #${input.frame.seq} | maxActions=${input.maxActionsPerBatch}`,
+      ]
+    : [
+        `Goal: ${input.goal}`,
+        `Frame #${input.frame.seq} | diff=${Math.round(input.frame.diffRatio * 100)}% | frameAgeMs=${input.frameAgeMs} | lastModelRttMs=${input.lastRttMs ?? 'n/a'}`,
+        `Max actions this turn: ${input.maxActionsPerBatch}`,
+      ];
+  if (input.uiTreeLines && input.uiTreeLines.length > 0) {
+    telemetryLines.push(`Visible UI elements:\n${input.uiTreeLines.slice(0, 40).join('\n')}`);
+  }
+  if (input.recentExecSummary.length > 0) {
+    telemetryLines.push(`Completed actions so far (${input.recentExecSummary.length}):\n${input.recentExecSummary.slice(-6).map((s, i) => `${i + 1}. ${s}`).join('\n')}`);
+  }
+  if (input.steeringNotes.length > 0) {
+    telemetryLines.push(`Live user steering:\n${input.steeringNotes.join('\n')}`);
+  }
+  return telemetryLines.join('\n');
+}
+
+export function extractFastStreamUsage(payload: unknown): FastStreamUsage | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const usage = (payload as { usage?: Record<string, unknown> }).usage;
+  if (!usage || typeof usage !== 'object') return null;
+  const promptTokens = typeof usage.prompt_tokens === 'number' && Number.isFinite(usage.prompt_tokens)
+    ? usage.prompt_tokens
+    : undefined;
+  const details = usage.prompt_tokens_details as Record<string, unknown> | undefined;
+  const rawCached =
+    details?.cached_tokens ??
+    usage.cached_tokens ??
+    usage.prompt_cache_hit_tokens;
+  const cachedTokens = typeof rawCached === 'number' && Number.isFinite(rawCached)
+    ? rawCached
+    : undefined;
+  if (promptTokens === undefined && cachedTokens === undefined) return null;
+  return {
+    ...(promptTokens !== undefined ? { promptTokens } : {}),
+    ...(cachedTokens !== undefined ? { cachedTokens } : {}),
+  };
+}
+
+function extractDeltaText(payload: unknown): string {
+  if (!payload || typeof payload !== 'object') return '';
+  const rec = payload as {
+    choices?: Array<{
+      delta?: { content?: string | Array<{ type?: string; text?: string }> };
+      message?: { content?: string | Array<{ type?: string; text?: string }> };
+    }>;
+  };
+  const choice = rec.choices?.[0];
+  const content = choice?.delta?.content ?? choice?.message?.content;
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) return content.map((p) => p.text ?? '').join('');
+  return '';
+}
+
+/**
+ * Fast-Stream HTTP SSE client: sends stream: true to any OpenAI-compatible vision endpoint
+ * (including Google's OpenAI-compatible endpoint for gemini-*-flash* models), parses line-by-line
+ * commands incrementally via StreamLineCommandParser, and invokes onCommand immediately on each
+ * completed line. Gracefully falls back to non-streaming JSON or JSON-object payloads.
+ */
+export async function runFastStreamTurn(
+  config: SkyDiveConfig,
+  input: ModelTurnInput,
+  callbacks?: FastStreamTurnCallbacks,
+  signal?: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
+): Promise<FastStreamTurnOutput> {
+  if (!config.apiKey) {
+    throw new Error('Missing API key for SkyDive Fast-Stream provider.');
+  }
+  const router = config.provider === 'openrouter';
+  if (router && !isOpenRouterChatModel(config.model)) {
+    throw new Error('Choose a vision chat model (provider/model). Realtime and batch models cannot use chat completions.');
+  }
+  const endpoint = resolveOpenAiCompatibleEndpoint(config);
+  const endpointHost = new URL(endpoint).hostname;
+  const attachImage = shouldAttachFastStreamImage(input);
+  const useAppendOnly = Boolean(input.appendOnly || input.axBlock);
+  const userText = useAppendOnly ? buildAppendOnlyUserTurn(input) : buildTelemetryPrompt(input, true);
+  let userContent: unknown = userText;
+  if (attachImage) {
+    const prepared = await prepareFastStreamImage(input.frame, input.imagePrepOptions);
+    userContent = [
+      { type: 'text', text: userText },
+      {
+        type: 'image_url',
+        image_url: {
+          url: `data:${prepared.mimeType};base64,${prepared.bytes.toString('base64')}`,
+          detail: 'low',
+        },
+      },
+    ];
+  }
+
+  const historyMessages = (useAppendOnly ? (input.turnHistory ?? []) : (input.turnHistory ?? []).slice(-12)).map((m) => ({
+    role: m.role,
+    content: m.content,
+  }));
+
+  const systemPrompt = useAppendOnly
+    ? buildSkyDiveFastLinePrompt(config.systemPrompt, {
+        goal: input.goal,
+        maxActionsPerBatch: input.maxActionsPerBatch,
+      })
+    : buildSkyDiveFastLinePrompt(config.systemPrompt);
+
+  const isGoogleFlash =
+    endpointHost === 'generativelanguage.googleapis.com' &&
+    /flash/i.test(config.model);
+  const isOpenAiDirectReasoning =
+    endpointHost === 'api.openai.com' &&
+    /^(?:gpt-(?:5|6)|o[134](?:$|-))/i.test(config.model);
+
+  const buildRequestBody = (includeReasoningEffort: boolean, includeStreamOptions: boolean) =>
+    JSON.stringify({
+      model: config.model,
+      stream: true,
+      ...(includeStreamOptions ? { stream_options: { include_usage: true } } : {}),
+      ...(endpointHost === 'api.deepseek.com' && config.model === 'deepseek-flash'
+        ? { thinking: { type: 'disabled' } }
+        : {}),
+      ...(isGoogleFlash && includeReasoningEffort ? { reasoning_effort: 'minimal' } : {}),
+      ...(router && config.model === 'openai/gpt-6.1-terra'
+        ? { reasoning: { effort: 'low' }, max_tokens: 1024 }
+        : isOpenAiDirectReasoning
+          ? includeReasoningEffort
+            ? { reasoning_effort: 'none', temperature: 0.1, max_completion_tokens: 128 }
+            : { max_completion_tokens: 512 }
+          : { temperature: 0.1, max_tokens: 128 }),
+      messages: [
+        { role: 'system', content: systemPrompt },
+        ...historyMessages,
+        { role: 'user', content: userContent },
+      ],
+    });
+
+  const t0 = Date.now();
+  const sendFastReq = (includeReasoningEffort: boolean, includeStreamOptions: boolean) =>
+    fetchImpl(endpoint, {
+      method: 'POST',
+      redirect: 'error',
+      signal,
+      headers: {
+        'content-type': 'application/json',
+        accept: 'text/event-stream, application/json',
+        authorization: `Bearer ${config.apiKey}`,
+      },
+      body: buildRequestBody(includeReasoningEffort, includeStreamOptions),
+    });
+
+  let res = await sendFastReq(true, true);
+  if (res.status === 400) {
+    // Fallback cleanly if an endpoint rejects stream_options, minimal/none reasoning_effort, or temperature
+    try { await res.text(); } catch { /* ignore */ }
+    res = await sendFastReq(false, false);
+  }
+
+  if (!res.ok) {
+    if (router) {
+      const hint: Record<number, string> = {
+        401: 'Check the OpenRouter API key.', 402: 'Insufficient OpenRouter credits.',
+        404: 'Check the model ID and image support.', 429: 'Rate limit reached. Try again later.',
+      };
+      throw new Error('OpenRouter HTTP ' + res.status + ' ' + (hint[res.status] ?? 'Check model access and image support.'));
+    }
+    throw new Error('SkyDive model HTTP ' + res.status);
+  }
+
+  const parser = new StreamLineCommandParser({ maxActions: input.maxActionsPerBatch });
+  let ttftMs: number | null = null;
+  let firstActionMs: number | null = null;
+  let emittedCount = 0;
+  let parsedUsage: FastStreamUsage | undefined;
+
+  const emitCommands = (cmds: SkyDiveCommand[]) => {
+    for (const cmd of cmds) {
+      const elapsedMs = Math.max(0, Date.now() - t0);
+      if (firstActionMs === null) {
+        firstActionMs = elapsedMs;
+      }
+      callbacks?.onCommand?.(cmd, emittedCount, elapsedMs);
+      emittedCount += 1;
+    }
+  };
+
+  const contentType = (res.headers?.get?.('content-type') ?? '').toLowerCase();
+  const isSse = contentType.includes('text/event-stream') && Boolean(res.body);
+
+  if (!isSse) {
+    const payload = (await res.json()) as {
+      error?: unknown;
+      usage?: Record<string, unknown>;
+      choices?: Array<{ error?: unknown; message?: { content?: string | Array<{ type?: string; text?: string }> } }>;
+    };
+    if (router && (payload.error || payload.choices?.[0]?.error || !payload.choices?.[0]?.message?.content)) {
+      throw new Error('OpenRouter returned no usable response. Check model access and image support.');
+    }
+    const usage = extractFastStreamUsage(payload);
+    if (usage) parsedUsage = usage;
+    const rawText = extractDeltaText(payload);
+    if (rawText) {
+      ttftMs = Math.max(0, Date.now() - t0);
+      callbacks?.onFirstToken?.(ttftMs);
+      const fed = parser.feed(rawText);
+      if (fed.thought) callbacks?.onThought?.(fed.thought);
+      emitCommands(fed.commands);
+    }
+    const flushed = parser.flush();
+    if (flushed.thought) callbacks?.onThought?.(flushed.thought);
+    emitCommands(flushed.commands);
+    const streamEndMs = Math.max(0, Date.now() - t0);
+    return {
+      thought: flushed.thought,
+      commands: flushed.allCommands,
+      rttMs: streamEndMs,
+      ttftMs,
+      firstActionMs,
+      streamEndMs,
+      usedJsonFallback: flushed.usedJsonFallback,
+      ...(parsedUsage ? { usage: parsedUsage } : {}),
+      userMessageText: userText,
+    };
+  }
+
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let sseBuf = '';
+  let sawDone = false;
+
+  const processSseLine = (rawLine: string) => {
+    const line = rawLine.replace(/\r$/, '');
+    if (!line || line.startsWith(':')) return;
+    if (!line.startsWith('data:')) return;
+    const dataStr = line.slice(5).trim();
+    if (!dataStr) return;
+    if (dataStr === '[DONE]') {
+      sawDone = true;
+      return;
+    }
+    let chunkObj: Record<string, unknown>;
+    try {
+      chunkObj = JSON.parse(dataStr) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    const usage = extractFastStreamUsage(chunkObj);
+    if (usage) parsedUsage = usage;
+    const deltaText = extractDeltaText(chunkObj);
+    if (!deltaText) return;
+    if (ttftMs === null) {
+      ttftMs = Math.max(0, Date.now() - t0);
+      callbacks?.onFirstToken?.(ttftMs);
+    }
+    const fed = parser.feed(deltaText);
+    if (fed.thought) callbacks?.onThought?.(fed.thought);
+    emitCommands(fed.commands);
+  };
+
+  try {
+    while (!sawDone) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      sseBuf += decoder.decode(value, { stream: true });
+      let nl = sseBuf.indexOf('\n');
+      while (nl !== -1) {
+        const line = sseBuf.slice(0, nl);
+        sseBuf = sseBuf.slice(nl + 1);
+        processSseLine(line);
+        if (sawDone) break;
+        nl = sseBuf.indexOf('\n');
+      }
+    }
+    sseBuf += decoder.decode();
+    if (!sawDone && sseBuf.trim()) {
+      for (const line of sseBuf.split('\n')) {
+        processSseLine(line);
+        if (sawDone) break;
+      }
+    }
+  } finally {
+    try { reader.releaseLock(); } catch { /* ignore */ }
+  }
+
+  const flushed = parser.flush();
+  if (flushed.thought) callbacks?.onThought?.(flushed.thought);
+  emitCommands(flushed.commands);
+  const streamEndMs = Math.max(0, Date.now() - t0);
+
+  return {
+    thought: flushed.thought,
+    commands: flushed.allCommands,
+    rttMs: streamEndMs,
+    ttftMs,
+    firstActionMs,
+    streamEndMs,
+    usedJsonFallback: flushed.usedJsonFallback,
+    ...(parsedUsage ? { usage: parsedUsage } : {}),
+    userMessageText: userText,
+  };
+}

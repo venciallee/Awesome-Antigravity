@@ -252,10 +252,27 @@ export class AxDiffTracker {
   }
 }
 
+const HUGE_CONTAINER_AREA = 0.25;
+
 /**
- * Snaps a bare normalized `(x, y)` tap coordinate to the nearest visible, enabled control's
+ * Returns a priority tier for AX coordinate snapping (lower is better):
+ * 0 = explicitly interactive control (`interactive === true`)
+ * 1 = unspecified interactivity, compact leaf element (`area <= 0.25`)
+ * 2 = unspecified interactivity, large container (`area > 0.25`)
+ * 3 = explicitly non-interactive compact element (`interactive === false && area <= 0.25`)
+ * 4 = explicitly non-interactive large container (`interactive === false && area > 0.25`)
+ */
+function snapCandidateTier(node: RawUiNode, area: number): number {
+  if (node.interactive === true) return 0;
+  if (node.interactive === false) return area <= HUGE_CONTAINER_AREA ? 3 : 4;
+  return area <= HUGE_CONTAINER_AREA ? 1 : 2;
+}
+
+/**
+ * Snaps a normalized `(x, y)` tap coordinate to the nearest visible, enabled control's
  * center if within normalized Euclidean distance `< maxDistance` (default 0.045).
- * Leaves distant coordinates untouched.
+ * Prefers interactive controls (or smaller leaf elements when interactivity is unspecified)
+ * over huge non-interactive containers within `maxDistance`. Leaves distant coordinates untouched.
  */
 export function snapTapCoordinateToAxTree(
   nodes: readonly RawUiNode[],
@@ -265,7 +282,9 @@ export function snapTapCoordinateToAxTree(
   let bestNode: RawUiNode | undefined;
   let bestX = point.x;
   let bestY = point.y;
+  let bestTier = Infinity;
   let bestDist = Infinity;
+  let bestArea = Infinity;
 
   for (const node of nodes) {
     if (
@@ -282,8 +301,19 @@ export function snapTapCoordinateToAxTree(
     const cx = Math.max(0, Math.min(1, node.bounds.x + node.bounds.width / 2));
     const cy = Math.max(0, Math.min(1, node.bounds.y + node.bounds.height / 2));
     const dist = Math.hypot(cx - point.x, cy - point.y);
-    if (dist < maxDistance && dist < bestDist) {
+    if (dist >= maxDistance) continue;
+
+    const area = node.bounds.width * node.bounds.height;
+    const tier = snapCandidateTier(node, area);
+    const isBetter =
+      tier < bestTier ||
+      (tier === bestTier && dist < bestDist - 1e-6) ||
+      (tier === bestTier && Math.abs(dist - bestDist) <= 1e-6 && area < bestArea);
+
+    if (isBetter) {
+      bestTier = tier;
       bestDist = dist;
+      bestArea = area;
       bestX = cx;
       bestY = cy;
       bestNode = node;

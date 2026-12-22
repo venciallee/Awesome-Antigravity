@@ -1,0 +1,499 @@
+                                                                             
+import { sleep } from '../utils/exec.js';
+import { snapTapCoordinateToAxTree,                    } from './ax-diff.js';
+                                                            
+             
+                 
+               
+                       
+                       
+                       
+                    
+                                                      
+
+const DUPLICATE_TAP_RADIUS = 0.04;
+const DUPLICATE_TAP_WINDOW_MS = 3000;
+const STALE_ACTION_FRAME_LAG = 2;
+
+                                        
+            
+            
+                                                      
+ 
+
+                                        
+               
+              
+                    
+                 
+                    
+                    
+                          
+                         
+                          
+ 
+
+                                  
+                  
+                            
+                               
+                                
+                           
+                                                         
+ 
+
+                                     
+                            
+                                        
+                                     
+                                               
+                                      
+                              
+                                   
+                                                  
+                                        
+                                    
+                                
+                                                                                    
+                                      
+                                                 
+                                                                                       
+                                                                  
+                                                    
+ 
+
+/**
+ * Resolves a semantic tap target (accessibility ID, label, or text) to a unique visible, enabled
+ * RawUiNode center point in normalized [0, 1] coordinates. Returns null if zero or ambiguous matches.
+ */
+export function matchSemanticUiTarget(
+  nodes                      ,
+  rawTarget        ,
+)                               {
+  const query = rawTarget.trim();
+  if (!query) return null;
+  const queryLower = query.toLowerCase();
+
+  const actionable = nodes.filter(
+    (n) =>
+      n.visible !== false &&
+      n.enabled !== false &&
+      n.bounds &&
+      Number.isFinite(n.bounds.x) &&
+      Number.isFinite(n.bounds.y) &&
+      n.bounds.width > 0 &&
+      n.bounds.height > 0,
+  );
+
+  const toPoint = (
+    node           ,
+    matchedBy                                    ,
+  )                        => ({
+    x: Math.max(0, Math.min(1, node.bounds.x + node.bounds.width / 2)),
+    y: Math.max(0, Math.min(1, node.bounds.y + node.bounds.height / 2)),
+    matchedBy,
+  });
+
+  const exactId = actionable.filter((n) => n.testId === query || n.resourceId === query);
+  if (exactId.length === 1) return toPoint(exactId[0] , 'id');
+  if (exactId.length > 1) return null;
+
+  const ciId = actionable.filter(
+    (n) =>
+      (n.testId && n.testId.toLowerCase() === queryLower) ||
+      (n.resourceId && n.resourceId.toLowerCase() === queryLower),
+  );
+  if (ciId.length === 1) return toPoint(ciId[0] , 'id');
+  if (ciId.length > 1) return null;
+
+  const exactLabel = actionable.filter(
+    (n) =>
+      (n.label && n.label.trim().toLowerCase() === queryLower) ||
+      (n.text && n.text.trim().toLowerCase() === queryLower),
+  );
+  if (exactLabel.length === 1) return toPoint(exactLabel[0] , 'exact_label');
+  if (exactLabel.length > 1) return null;
+
+  if (queryLower.length >= 2) {
+    const partial = actionable.filter(
+      (n) =>
+        (n.label && n.label.toLowerCase().includes(queryLower)) ||
+        (n.text && n.text.toLowerCase().includes(queryLower)),
+    );
+    if (partial.length === 1) return toPoint(partial[0] , 'substring_label');
+  }
+  return null;
+}
+
+/**
+ * Serialized device action executor handling tap deduplication, semantic UI target matching,
+ * stable `@<ref>` lookup via AxDiffTracker, `live-webrtc` AX coordinate snapping, and optional
+ * post-action screen-change verification.
+ */
+export class SkyDiveActionExecutor {
+                   host                    ;
+                   postActionVerifyMs        ;
+          actionQueue                = Promise.resolve();
+          lastTapGuard                                                                  = null;
+          recentExecSummary           = [];
+
+  constructor(host                    , options                                  = {}) {
+    this.host = host;
+    this.postActionVerifyMs = Math.max(0, options.postActionVerifyMs ?? 250);
+  }
+
+  reset()       {
+    this.lastTapGuard = null;
+    this.recentExecSummary = [];
+  }
+
+  getRecentSummary()           {
+    return this.recentExecSummary;
+  }
+
+  executeBatch(
+    driver              ,
+    deviceId        ,
+    commands                  ,
+    meta                  ,
+  )                                   {
+    const revision = this.host.getRevision();
+    const result = this.actionQueue.then(() =>
+      this.executeSerial(revision, driver, deviceId, commands, meta),
+    );
+    this.actionQueue = result.then(() => {}, () => {});
+    return result;
+  }
+
+          async waitForUpdatedFrame(
+    beforeSeq        ,
+    revision        ,
+  )                                                             {
+    const deadline = Date.now() + this.postActionVerifyMs;
+    while (
+      Date.now() < deadline &&
+      revision === this.host.getRevision() &&
+      this.host.getStatus() === 'running'
+    ) {
+      const latest = this.host.getFrameBuffer()?.getLatest();
+      if (latest && latest.seq > beforeSeq) {
+        return {
+          afterFrameSeq: latest.seq,
+          screenChanged: latest.diffRatio >= 0.005,
+        };
+      }
+      await sleep(20);
+    }
+    const latest = this.host.getFrameBuffer()?.getLatest();
+    const afterSeq = latest?.seq ?? beforeSeq;
+    return {
+      afterFrameSeq: afterSeq,
+      screenChanged: Boolean(latest && latest.seq > beforeSeq && latest.diffRatio >= 0.005),
+    };
+  }
+
+          async executeSerial(
+    revision        ,
+    driver              ,
+    deviceId        ,
+    commands                  ,
+    meta                  ,
+  )                                   {
+    const batchTapPoints = meta?.batchTapPoints ?? new Map                                  ();
+    const results                          = [];
+    const uiTreeCache = this.host.getUiTreeCache();
+    const axDiffTracker = this.host.getAxDiffTracker();
+
+    for (const cmd of commands) {
+      if (revision !== this.host.getRevision() || this.host.getStatus() !== 'running') {
+        this.host.recordEvidence({
+          kind: 'action_end',
+          callId: meta?.callId,
+          actionType: cmd.type,
+          ok: false,
+          droppedReason: 'interrupted_by_revision',
+        });
+        results.push({ type: cmd.type, ok: false, latencyMs: 0, dropped: true, error: 'interrupted' });
+        break;
+      }
+
+      const currentFrame = this.host.getFrameBuffer()?.getLatest();
+      const beforeFrameSeq = currentFrame?.seq ?? 0;
+
+      // Drop stale actions queued against a superseded screen state
+      if (
+        meta?.enqueuedFrameSeq !== undefined &&
+        meta.enqueuedFrameSeq > 0 &&
+        cmd.type !== 'done' &&
+        beforeFrameSeq - meta.enqueuedFrameSeq >= STALE_ACTION_FRAME_LAG
+      ) {
+        this.host.recordEvidence({
+          kind: 'action_end',
+          callId: meta.callId,
+          actionType: cmd.type,
+          ok: false,
+          beforeFrameSeq,
+          droppedReason: 'stale_frame',
+        });
+        results.push({
+          type: cmd.type,
+          ok: false,
+          latencyMs: 0,
+          dropped: true,
+          beforeFrameSeq,
+          error: 'stale_frame',
+        });
+        continue;
+      }
+
+      // Prevent duplicate tap on the same unchanged frame (when explicit coords are provided)
+      if (
+        cmd.type === 'tap' &&
+        typeof cmd.x === 'number' &&
+        typeof cmd.y === 'number' &&
+        !cmd.target &&
+        this.lastTapGuard &&
+        this.lastTapGuard.frameSeq === beforeFrameSeq &&
+        Date.now() - this.lastTapGuard.atMs < DUPLICATE_TAP_WINDOW_MS &&
+        Math.hypot(cmd.x - this.lastTapGuard.x, cmd.y - this.lastTapGuard.y) <= DUPLICATE_TAP_RADIUS
+      ) {
+        this.host.recordEvidence({
+          kind: 'action_end',
+          callId: meta?.callId,
+          actionType: cmd.type,
+          ok: true,
+          beforeFrameSeq,
+          skippedReason: 'duplicate_tap_same_frame',
+        });
+        results.push({
+          type: cmd.type,
+          ok: true,
+          latencyMs: 0,
+          skipped: true,
+          beforeFrameSeq,
+        });
+        continue;
+      }
+
+      const t0 = Date.now();
+      let ok = true;
+      let error                    ;
+      let resolvedTapPoint                                      ;
+
+      this.host.recordEvidence({
+        kind: 'action_start',
+        callId: meta?.callId,
+        actionType: cmd.type,
+        beforeFrameSeq,
+      });
+
+      try {
+        if (cmd.type === 'done') {
+          const doneReason = cmd.reason || this.host.getLastThought() || 'Goal completed';
+          this.host.onDoneCommand(doneReason, meta);
+          const monotonicUs = this.host.nextMonotonicUs();
+          this.host.recordEvidence({
+            kind: 'action_end',
+            callId: meta?.callId,
+            actionType: 'done',
+            ok: true,
+            latencyMs: 0,
+            beforeFrameSeq,
+          });
+          this.host.emit({
+            kind: 'exec',
+            at: new Date().toISOString(),
+            command: cmd,
+            ok: true,
+            latencyMs: 0,
+            monotonicUs,
+          });
+          results.push({ type: 'done', ok: true, latencyMs: 0, beforeFrameSeq });
+          break;
+        } else if (cmd.type === 'tap') {
+          let tapPt                                  = null;
+          const platform = this.host.getPlatform();
+          if (cmd.target) {
+            const normTarget = cmd.target.trim().toLowerCase();
+            const reusedPoint = normTarget ? batchTapPoints.get(normTarget) : undefined;
+            if (reusedPoint) {
+              tapPt = reusedPoint;
+            } else {
+              // Resolve stable @<ref> directly against the latest authoritative AX map (~0ms).
+              if (normTarget.startsWith('@')) {
+                const axNode = axDiffTracker.resolveRef(normTarget);
+                if (axNode) {
+                  tapPt = { x: axNode.center[0], y: axNode.center[1] };
+                  batchTapPoints.set(normTarget, tapPt);
+                }
+              }
+              if (!tapPt) {
+                try {
+                  const uiNodes = await uiTreeCache.getCachedOrFetch(driver, platform, deviceId);
+                  const matched = matchSemanticUiTarget(uiNodes, cmd.target);
+                  if (matched) {
+                    tapPt = { x: matched.x, y: matched.y };
+                    if (normTarget) {
+                      batchTapPoints.set(normTarget, tapPt);
+                    }
+                  }
+                } catch {
+                  // Fall back to explicit coordinates if provided
+                }
+              }
+            }
+          }
+          if (!tapPt && typeof cmd.x === 'number' && typeof cmd.y === 'number') {
+            tapPt = { x: cmd.x, y: cmd.y };
+            // In live-webrtc, snap to nearest visible AX control (< 0.045) whenever falling back
+            // to model-supplied (x, y) — including when semantic target lookup did not match.
+            if (this.host.getTransportMode() === 'live-webrtc') {
+              const cachedNodes = uiTreeCache.getCachedIfFresh(platform, deviceId);
+              if (cachedNodes && cachedNodes.length > 0) {
+                const snapped = snapTapCoordinateToAxTree(cachedNodes, tapPt);
+                if (snapped.snapped) {
+                  tapPt = { x: snapped.x, y: snapped.y };
+                }
+              }
+            }
+          }
+          if (!tapPt) {
+            throw new Error(
+              cmd.target
+                ? `Could not uniquely resolve tap target "${cmd.target}" in UI tree and no fallback coordinates were provided.`
+                : 'Tap action missing valid coordinates or semantic target.',
+            );
+          }
+          if (
+            this.lastTapGuard &&
+            this.lastTapGuard.frameSeq === beforeFrameSeq &&
+            Date.now() - this.lastTapGuard.atMs < DUPLICATE_TAP_WINDOW_MS &&
+            Math.hypot(tapPt.x - this.lastTapGuard.x, tapPt.y - this.lastTapGuard.y) <= DUPLICATE_TAP_RADIUS
+          ) {
+            this.host.recordEvidence({
+              kind: 'action_end',
+              callId: meta?.callId,
+              actionType: cmd.type,
+              ok: true,
+              beforeFrameSeq,
+              skippedReason: 'duplicate_tap_same_frame',
+            });
+            results.push({
+              type: cmd.type,
+              ok: true,
+              latencyMs: 0,
+              skipped: true,
+              beforeFrameSeq,
+            });
+            continue;
+          }
+          resolvedTapPoint = tapPt;
+          await driver.tapPoint(deviceId, tapPt);
+          this.lastTapGuard = { x: tapPt.x, y: tapPt.y, frameSeq: beforeFrameSeq, atMs: Date.now() };
+        } else if (cmd.type === 'swipe') {
+          await driver.swipe(deviceId, {
+            from: cmd.from,
+            to: cmd.to,
+            durationMs: cmd.durationMs ?? 180,
+          });
+        } else if (cmd.type === 'type') {
+          await driver.typeText(deviceId, cmd.text, { submit: Boolean(cmd.submit) });
+        } else if (cmd.type === 'key') {
+          await driver.pressKey(deviceId, cmd.key);
+        } else if (cmd.type === 'wait') {
+          await sleep(cmd.ms ?? 250);
+          // Explicit wait between actions allows an intentional follow-up tap on the same target.
+          this.lastTapGuard = null;
+        }
+      } catch (err) {
+        ok = false;
+        error = err instanceof Error ? err.message : String(err);
+      }
+
+      if (revision !== this.host.getRevision()) {
+        this.host.recordEvidence({
+          kind: 'action_end',
+          callId: meta?.callId,
+          actionType: cmd.type,
+          ok: false,
+          latencyMs: Date.now() - t0,
+          beforeFrameSeq,
+          droppedReason: 'interrupted_by_revision',
+        });
+        results.push({ type: cmd.type, ok: false, latencyMs: Date.now() - t0, dropped: true, beforeFrameSeq });
+        break;
+      }
+
+      const isMutatingAction =
+        ok && (cmd.type === 'tap' || cmd.type === 'swipe' || cmd.type === 'type' || cmd.type === 'key');
+      if (isMutatingAction) {
+        this.host.onMutatingAction(driver, deviceId, revision);
+      }
+
+      let afterFrameSeq                    ;
+      let screenChanged                     ;
+      if (ok && meta?.verifyScreenChange && cmd.type !== 'wait' && this.postActionVerifyMs > 0) {
+        const verified = await this.waitForUpdatedFrame(beforeFrameSeq, revision);
+        afterFrameSeq = verified.afterFrameSeq;
+        screenChanged = verified.screenChanged;
+      }
+
+      const latencyMs = Date.now() - t0;
+      const monotonicUs = this.host.nextMonotonicUs();
+      if (cmd.type !== 'wait') {
+        this.host.recordActionStats(latencyMs);
+      }
+
+      const tapDesc =
+        cmd.type === 'tap'
+          ? resolvedTapPoint
+            ? `(${resolvedTapPoint.x.toFixed(2)},${resolvedTapPoint.y.toFixed(2)}${cmd.target ? ` target="${cmd.target}"` : ''})`
+            : cmd.target
+              ? `(target="${cmd.target}")`
+              : ''
+          : '';
+      const summary = `${cmd.type}${tapDesc} -> ${ok ? `ok ${latencyMs}ms` : `err: ${error}`}`;
+      this.recentExecSummary.push(summary);
+
+      this.host.recordEvidence({
+        kind: 'action_end',
+        callId: meta?.callId,
+        actionType: cmd.type,
+        ok,
+        latencyMs,
+        beforeFrameSeq,
+        afterFrameSeq,
+        screenChanged,
+        detail: error,
+      });
+
+      if (this.host.getActionsExecuted() >= this.host.getMaxActions() && this.host.getStatus() === 'running') {
+        this.host.onMaxActionsReached(this.host.getMaxActions());
+        break;
+      }
+      if (this.recentExecSummary.length > 10) this.recentExecSummary.shift();
+
+      this.host.emit({
+        kind: 'exec',
+        at: new Date().toISOString(),
+        command: cmd.type === 'tap' && resolvedTapPoint ? { ...cmd, x: resolvedTapPoint.x, y: resolvedTapPoint.y } : cmd,
+        ok,
+        latencyMs,
+        monotonicUs,
+        error,
+      });
+      results.push({
+        type: cmd.type,
+        ok,
+        latencyMs,
+        error,
+        beforeFrameSeq,
+        afterFrameSeq,
+        screenChanged,
+      });
+      if (!ok) break;
+    }
+
+    return results;
+  }
+}

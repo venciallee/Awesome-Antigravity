@@ -663,3 +663,193 @@ test('f) live-webrtc snaps bare (x, y) taps to nearest visible AX control within
     pool.dispose();
   }
 });
+
+test('g) live-webrtc snaps fallback (x, y) when semantic target is unmatched, and prefers interactive/leaf controls over huge containers', async () => {
+  // Pure helper checks: interactive control beats huge non-interactive container even if container center is closer
+  const containerAndButton: RawUiNode[] = [
+    {
+      role: 'Group',
+      visible: true,
+      enabled: true,
+      interactive: false,
+      bounds: { x: 0.0, y: 0.0, width: 1.0, height: 1.0 }, // center (0.5, 0.5), area = 1.0
+    },
+    {
+      role: 'Button',
+      testId: 'btn-center',
+      label: 'Confirm',
+      visible: true,
+      enabled: true,
+      interactive: true,
+      bounds: { x: 0.43, y: 0.47, width: 0.16, height: 0.08 }, // center (0.51, 0.51), area = 0.0128
+    },
+  ];
+  const preferInteractive = snapTapCoordinateToAxTree(containerAndButton, { x: 0.5, y: 0.5 });
+  assert.equal(preferInteractive.snapped, true);
+  assert.equal(preferInteractive.matchedNode?.testId, 'btn-center');
+  assert.ok(Math.abs(preferInteractive.x - 0.51) < 1e-6);
+  assert.ok(Math.abs(preferInteractive.y - 0.51) < 1e-6);
+
+  // When interactivity is unspecified, smaller leaf element beats huge container
+  const unspecifiedNodes: RawUiNode[] = [
+    {
+      role: 'View',
+      visible: true,
+      enabled: true,
+      bounds: { x: 0.0, y: 0.0, width: 1.0, height: 1.0 }, // center (0.5, 0.5), area = 1.0
+    },
+    {
+      role: 'StaticText',
+      testId: 'leaf-badge',
+      label: 'Back',
+      visible: true,
+      enabled: true,
+      bounds: { x: 0.46, y: 0.49, width: 0.1, height: 0.04 }, // center (0.51, 0.51), area = 0.004
+    },
+  ];
+  const preferLeaf = snapTapCoordinateToAxTree(unspecifiedNodes, { x: 0.5, y: 0.5 });
+  assert.equal(preferLeaf.snapped, true);
+  assert.equal(preferLeaf.matchedNode?.testId, 'leaf-badge');
+
+  // End-to-end live-webrtc: localized Back button label does not match target="Back",
+  // so execution falls back to model-supplied (x, y) and snaps to the Back button center (<0.045)
+  const screenNodes: RawUiNode[] = [
+    {
+      role: 'Group',
+      visible: true,
+      enabled: true,
+      interactive: false,
+      bounds: { x: 0.0, y: 0.0, width: 1.0, height: 0.16 }, // header container center (0.5, 0.08)
+    },
+    makeNode({
+      role: 'Button',
+      testId: 'nav-back',
+      label: 'Settings', // localized / previous-page title, does not match "Back"
+      interactive: true,
+      bounds: { x: 0.02, y: 0.05, width: 0.12, height: 0.06 }, // center (0.08, 0.08)
+    }),
+  ];
+
+  const tapped: Array<{ x: number; y: number }> = [];
+  const driver = makeMockDriver({
+    async getRawUiTree() { return screenNodes; },
+    async tapPoint(_dev, pt) { tapped.push(pt); },
+  });
+
+  const createFakeHelper = () => {
+    const emitter = new EventEmitter();
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    let buf = '';
+    const proc = Object.assign(emitter, {
+      stdin,
+      stdout,
+      stderr,
+      pid: 42425,
+      killed: false,
+      exitCode: null as number | null,
+      unref: () => proc,
+      kill: () => {
+        proc.killed = true;
+        proc.exitCode = 0;
+        queueMicrotask(() => emitter.emit('exit', 0, 'SIGTERM'));
+        return true;
+      },
+    }) as unknown as ChildProcess;
+
+    queueMicrotask(() => stdout.write(`${JSON.stringify({ event: 'ready' })}\n`));
+    stdin.on('data', (chunk: Buffer) => {
+      buf += chunk.toString('utf8');
+      let nl = buf.indexOf('\n');
+      while (nl !== -1) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (line) {
+          const msg = JSON.parse(line) as Record<string, unknown>;
+          if (msg.cmd === 'init') {
+            stdout.write(`${JSON.stringify({ event: 'offer', sdp: 'v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n', type: 'offer' })}\n`);
+          } else if (msg.cmd === 'answer') {
+            stdout.write(`${JSON.stringify({ event: 'answer_applied' })}\n`);
+            stdout.write(`${JSON.stringify({ event: 'dc_open', label: 'events', origin: 'local' })}\n`);
+          } else if (msg.cmd === 'input_text') {
+            setTimeout(() => {
+              stdout.write(
+                `${JSON.stringify({
+                  event: 'function_call',
+                  callId: 'snap-fallback-1',
+                  name: 'mobile_act',
+                  args: {
+                    thought: 'Tap Back button with fallback coordinates',
+                    actions: [
+                      // target="Back" will NOT match label="Settings", falling back to (0.095, 0.095) -> dist 0.0212 < 0.045
+                      { type: 'tap', target: 'Back', x: 0.095, y: 0.095 },
+                      { type: 'done', reason: 'navigated back' },
+                    ],
+                  },
+                })}\n`,
+              );
+            }, 30);
+          } else if (msg.cmd === 'complete') {
+            stdout.write(`${JSON.stringify({ event: 'complete_flushed' })}\n`);
+            proc.kill('SIGTERM');
+          }
+        }
+        nl = buf.indexOf('\n');
+      }
+    });
+    return proc;
+  };
+
+  const mockFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith('/v1beta/interactions')) {
+      return new Response(JSON.stringify({ id: 'int-snap-fallback-1' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(
+      JSON.stringify({
+        answer_sdp: 'v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=candidate:1 1 udp 2122260223 127.0.0.1 50000 typ host\r\n',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+
+  const pool = new DuplexWorkerPool({ spawnHelper: createFakeHelper });
+  await pool.prewarm();
+  const engine = new SkyDiveEngine({
+    drivers: new DriverRegistry([driver]),
+    workerPool: pool,
+    uiTreeCacheTtlMs: 5000,
+    duplexOptions: { fetchImpl: mockFetch, workerPool: pool },
+  });
+
+  try {
+    await engine.warmUiTree('ios', 'sim-snap-fallback');
+    await engine.start({
+      platform: 'ios',
+      deviceId: 'sim-snap-fallback',
+      goal: 'Go back',
+      config: {
+        provider: 'gemini-live',
+        model: 'gemini-live-1',
+        apiKey: 'test-key',
+        maxActionsPerBatch: 2,
+      },
+    });
+    const deadline = Date.now() + 2500;
+    while (Date.now() < deadline && engine.getSnapshot().status !== 'completed' && engine.getSnapshot().status !== 'error') {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    const snap = engine.getSnapshot();
+    assert.equal(snap.status, 'completed', `Expected completed, got ${snap.status}: ${snap.lastError}`);
+    assert.equal(tapped.length, 1);
+    assert.ok(Math.abs(tapped[0]!.x - 0.08) < 1e-6, `Expected snapped x=0.08, got ${tapped[0]!.x}`);
+    assert.ok(Math.abs(tapped[0]!.y - 0.08) < 1e-6, `Expected snapped y=0.08, got ${tapped[0]!.y}`);
+  } finally {
+    engine.dispose();
+    pool.dispose();
+  }
+});
