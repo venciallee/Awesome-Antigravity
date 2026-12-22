@@ -6,8 +6,11 @@ import test from 'node:test';
 import { DriverRegistry } from '../src/drivers/registry.ts';
 import type { MobileDriver, RawUiNode } from '../src/drivers/types.ts';
 import { pruneUiTree } from '../src/drivers/ui-tree.ts';
+import { IDB_BRIDGE_PY } from '../src/drivers/ios-idb-scripts.ts';
 import {
   AxDiffTracker,
+  formatAxNodeLine,
+  resolveNodeTapPoint,
   snapTapCoordinateToAxTree,
 } from '../src/skydive/ax-diff.ts';
 import { DuplexWorkerPool } from '../src/skydive/duplex-webrtc.ts';
@@ -1188,4 +1191,134 @@ test('l) Streamed done immediately trips batch guard, drops trailing buffered co
   } finally {
     engine.dispose();
   }
+});
+
+test('m) Wide iOS AXCheckBox/Switch exposes val=on/off, emits AX_DIFF on flip, and taps right-side knob instead of center label', () => {
+  const tracker = new AxDiffTracker();
+  const wideSwitchOn: RawUiNode = makeNode({
+    role: 'AXCheckBox',
+    label: 'Character Preview',
+    text: '1',
+    testId: 'KeyboardAllowPaddle',
+    bounds: { x: 0.04, y: 0.35, width: 0.92, height: 0.055 },
+  });
+  const compactCheckbox: RawUiNode = makeNode({
+    role: 'AXCheckBox',
+    label: 'Remember me',
+    text: '0',
+    bounds: { x: 0.1, y: 0.5, width: 0.2, height: 0.05 },
+  });
+
+  const unchanged1 = makeNode({ role: 'Button', label: 'Back', bounds: { x: 0.02, y: 0.05, width: 0.15, height: 0.04 } });
+  const unchanged2 = makeNode({ role: 'StaticText', label: 'Keyboards', bounds: { x: 0.04, y: 0.15, width: 0.4, height: 0.04 } });
+  const unchanged3 = makeNode({ role: 'StaticText', label: 'Dictation', bounds: { x: 0.04, y: 0.75, width: 0.4, height: 0.04 } });
+
+  const kf = tracker.update([wideSwitchOn, compactCheckbox, unchanged1, unchanged2, unchanged3], { platform: 'ios', deviceId: 'sim-sw' });
+  assert.equal(kf.kind, 'keyframe');
+  const switchNode = kf.nodes.find((n) => n.testId === 'KeyboardAllowPaddle')!;
+  assert.ok(switchNode, 'Switch node must exist');
+  const formattedOn = formatAxNodeLine(switchNode);
+  assert.match(formattedOn, /\bval=on\b/, `Expected val=on in "${formattedOn}"`);
+
+  // Wide switch row (>= 0.55) biases tap x toward right knob (~0.85), NOT center label (0.50)
+  const widePt = resolveNodeTapPoint(switchNode);
+  assert.ok(widePt.x >= 0.82 && widePt.x <= 0.93, `Expected right-knob tap x in [0.82, 0.93], got ${widePt.x}`);
+  assert.ok(Math.abs(widePt.y - switchNode.center[1]) < 1e-6);
+
+  // Compact checkbox (< 0.55) keeps geometric center
+  const compactNode = kf.nodes.find((n) => n.label === 'Remember me')!;
+  const compactPt = resolveNodeTapPoint(compactNode);
+  assert.ok(Math.abs(compactPt.x - compactNode.center[0]) < 1e-6);
+  assert.match(formatAxNodeLine(compactNode), /\bval=off\b/);
+
+  // Flipping wide switch '1' -> '0' triggers AX_DIFF with modifiedCount=1 and val=off
+  const wideSwitchOff: RawUiNode = { ...wideSwitchOn, text: '0' };
+  const diff = tracker.update([wideSwitchOff, compactCheckbox, unchanged1, unchanged2, unchanged3], { platform: 'ios', deviceId: 'sim-sw' });
+  assert.equal(diff.kind, 'diff');
+  assert.equal(diff.modifiedCount, 1);
+  assert.match(diff.text, /~ .*val=off/, `Expected ~ ... val=off in AX_DIFF:\n${diff.text}`);
+});
+
+test('n) Streamed tap -> type automatically waits for keyboard focus settle window before calling driver.typeText', async () => {
+  const nodes: RawUiNode[] = [
+    makeNode({
+      role: 'AXTextField',
+      label: 'Search',
+      bounds: { x: 0.05, y: 0.88, width: 0.9, height: 0.05 },
+    }),
+  ];
+
+  let tapCompletedAt = 0;
+  let typeStartedAt = 0;
+  const typedValues: string[] = [];
+
+  const driver = makeMockDriver({
+    async getRawUiTree() {
+      return nodes;
+    },
+    async tapPoint() {
+      tapCompletedAt = Date.now();
+    },
+    async typeText(_id, text) {
+      typeStartedAt = Date.now();
+      typedValues.push(text);
+    },
+  });
+
+  let turn = 0;
+  const sseFetch: typeof fetch = async () => {
+    turn += 1;
+    if (turn === 1) {
+      return makeSseResponse([
+        `data: ${JSON.stringify({ choices: [{ delta: { content: 'tap "Search"\ntype "Safari"\ndone "typed"\n' } }] })}\n\n`,
+        'data: [DONE]\n\n',
+      ]);
+    }
+    return makeSseResponse([
+      `data: ${JSON.stringify({ choices: [{ delta: { content: 'done "ok"\n' } }] })}\n\n`,
+      'data: [DONE]\n\n',
+    ]);
+  };
+
+  const engine = new SkyDiveEngine({
+    drivers: new DriverRegistry([driver]),
+    fetchImpl: sseFetch,
+    uiTreeCacheTtlMs: 5000,
+    postActionSettleMs: 10,
+    httpBurstSettleMs: 10,
+  });
+
+  try {
+    await engine.start({
+      platform: 'ios',
+      deviceId: 'sim-tap-type',
+      goal: 'Tap Search and type Safari',
+      config: {
+        provider: 'openai-compatible',
+        baseUrl: 'https://example.com/v1',
+        model: 'test-model',
+        apiKey: 'sk-test',
+        maxActionsPerBatch: 3,
+      },
+    });
+    const deadline = Date.now() + 2500;
+    while (Date.now() < deadline && engine.getSnapshot().status === 'running') {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    assert.equal(engine.getSnapshot().status, 'completed');
+    assert.deepEqual(typedValues, ['Safari']);
+    assert.ok(tapCompletedAt > 0 && typeStartedAt > 0);
+    const gapMs = typeStartedAt - tapCompletedAt;
+    assert.ok(
+      gapMs >= 210,
+      `Expected streamed tap -> type focus settle delay (>=210ms), got ${gapMs}ms`,
+    );
+  } finally {
+    engine.dispose();
+  }
+});
+
+test('o) Persistent IosIdbBridge Python script supports op="text" via native client.text gRPC', () => {
+  assert.match(IDB_BRIDGE_PY, /elif op == "text":/);
+  assert.match(IDB_BRIDGE_PY, /await client\.text\(str\(req\["text"\]\)\)/);
 });

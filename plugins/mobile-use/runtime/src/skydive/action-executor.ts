@@ -1,6 +1,6 @@
 import type { MobileDriver, Platform, RawUiNode } from '../drivers/types.ts';
 import { sleep } from '../utils/exec.ts';
-import { snapTapCoordinateToAxTree, type AxDiffTracker } from './ax-diff.ts';
+import { resolveNodeTapPoint, snapTapCoordinateToAxTree, type AxDiffTracker } from './ax-diff.ts';
 import type { SkyDiveFrameBuffer } from './frame-buffer.ts';
 import type {
   SkyDiveCommand,
@@ -14,6 +14,7 @@ import type { UiTreeCache } from './ui-tree-cache.ts';
 const DUPLICATE_TAP_RADIUS = 0.04;
 const DUPLICATE_TAP_WINDOW_MS = 3000;
 const STALE_ACTION_FRAME_LAG = 2;
+const TYPE_AFTER_TAP_SETTLE_MS = 240;
 
 export interface SemanticTapResolution {
   x: number;
@@ -96,11 +97,14 @@ export function matchSemanticUiTarget(
   const toPoint = (
     node: RawUiNode,
     matchedBy: SemanticTapResolution['matchedBy'],
-  ): SemanticTapResolution => ({
-    x: Math.max(0, Math.min(1, node.bounds.x + node.bounds.width / 2)),
-    y: Math.max(0, Math.min(1, node.bounds.y + node.bounds.height / 2)),
-    matchedBy,
-  });
+  ): SemanticTapResolution => {
+    const pt = resolveNodeTapPoint(node);
+    return {
+      x: pt.x,
+      y: pt.y,
+      matchedBy,
+    };
+  };
 
   const exactId = actionable.filter((n) => n.testId === query || n.resourceId === query);
   if (exactId.length === 1) return toPoint(exactId[0]!, 'id');
@@ -143,6 +147,7 @@ export class SkyDiveActionExecutor {
   private readonly postActionVerifyMs: number;
   private actionQueue: Promise<void> = Promise.resolve();
   private lastTapGuard: { x: number; y: number; frameSeq: number; atMs: number } | null = null;
+  private lastTapCompletedAtMs = 0;
   private recentExecSummary: string[] = [];
 
   constructor(host: ActionExecutorHost, options: { postActionVerifyMs?: number } = {}) {
@@ -152,6 +157,7 @@ export class SkyDiveActionExecutor {
 
   reset(): void {
     this.lastTapGuard = null;
+    this.lastTapCompletedAtMs = 0;
     this.recentExecSummary = [];
   }
 
@@ -354,7 +360,7 @@ export class SkyDiveActionExecutor {
               if (normTarget.startsWith('@')) {
                 const axNode = axDiffTracker.resolveRef(normTarget);
                 if (axNode) {
-                  tapPt = { x: axNode.center[0], y: axNode.center[1] };
+                  tapPt = resolveNodeTapPoint(axNode);
                   batchTapPoints.set(normTarget, tapPt);
                 }
               }
@@ -420,7 +426,9 @@ export class SkyDiveActionExecutor {
           }
           resolvedTapPoint = tapPt;
           await driver.tapPoint(deviceId, tapPt);
-          this.lastTapGuard = { x: tapPt.x, y: tapPt.y, frameSeq: beforeFrameSeq, atMs: Date.now() };
+          const tapDoneAt = Date.now();
+          this.lastTapCompletedAtMs = tapDoneAt;
+          this.lastTapGuard = { x: tapPt.x, y: tapPt.y, frameSeq: beforeFrameSeq, atMs: tapDoneAt };
         } else if (cmd.type === 'swipe') {
           await driver.swipe(deviceId, {
             from: cmd.from,
@@ -428,6 +436,12 @@ export class SkyDiveActionExecutor {
             durationMs: cmd.durationMs ?? 180,
           });
         } else if (cmd.type === 'type') {
+          if (this.lastTapCompletedAtMs > 0) {
+            const elapsedSinceTap = Date.now() - this.lastTapCompletedAtMs;
+            if (elapsedSinceTap < TYPE_AFTER_TAP_SETTLE_MS) {
+              await sleep(TYPE_AFTER_TAP_SETTLE_MS - elapsedSinceTap);
+            }
+          }
           await driver.typeText(deviceId, cmd.text, { submit: Boolean(cmd.submit) });
         } else if (cmd.type === 'key') {
           await driver.pressKey(deviceId, cmd.key);
