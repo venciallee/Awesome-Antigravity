@@ -19,7 +19,7 @@ import {
                     
                                                       
 
-const MAX_APPEND_ONLY_HISTORY = 24;
+const MAX_APPEND_ONLY_HISTORY = 64;
 
                                      
                                  

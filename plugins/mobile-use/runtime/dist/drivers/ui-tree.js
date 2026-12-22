@@ -187,8 +187,8 @@ export function parseAndroidUiAutomatorXml(xml        , screen            )     
                  
                    
                  
-                 
-                   
+                          
+                            
                       
                       
                   
@@ -236,10 +236,10 @@ export function parseIosAccessibilityTree(
       out.push({
         role,
         label: item.label ?? item.AXLabel ?? item.title ?? undefined,
-        text: typeof item.value === 'string'
-          ? item.value
-          : typeof item.AXValue === 'string'
-            ? item.AXValue
+        text: typeof item.value === 'string' || typeof item.value === 'number'
+          ? String(item.value)
+          : typeof item.AXValue === 'string' || typeof item.AXValue === 'number'
+            ? String(item.AXValue)
             : undefined,
         testId: item.testId ?? item.identifier ?? item.AXUniqueId ?? undefined,
         visible: item.visible !== false && bounds.width > 0 && bounds.height > 0,
