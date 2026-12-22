@@ -84,12 +84,64 @@ export function assignStableRefs(nodes                         )                
   });
 }
 
+const WIDE_SWITCH_MIN_WIDTH = 0.55;
+const WIDE_SWITCH_RIGHT_OFFSET = 0.88;
+const SWITCH_ROLE_RE = /switch|checkbox/i;
+
+/**
+ * Resolves the optimal tap point for a UI node.
+ * On iOS Settings/list views, `AXCheckBox` / `Switch` rows span almost the full screen width
+ * (`bounds.width >= 0.55`) with the text label on the left/center and the interactive toggle
+ * knob on the right edge. Tapping the geometric center hits the inert label text; biasing
+ * toward the right knob reliably flips the switch.
+ */
+export function resolveNodeTapPoint(
+  node                                                                    ,
+)                           {
+  const cx = node.center
+    ? node.center[0]
+    : Math.max(0, Math.min(1, node.bounds.x + node.bounds.width / 2));
+  const cy = node.center
+    ? node.center[1]
+    : Math.max(0, Math.min(1, node.bounds.y + node.bounds.height / 2));
+
+  if (
+    SWITCH_ROLE_RE.test(node.role) &&
+    node.bounds &&
+    Number.isFinite(node.bounds.x) &&
+    Number.isFinite(node.bounds.width) &&
+    node.bounds.width >= WIDE_SWITCH_MIN_WIDTH
+  ) {
+    const rightKnobX = Math.max(
+      node.bounds.x + node.bounds.width * WIDE_SWITCH_RIGHT_OFFSET,
+      node.bounds.x + node.bounds.width - 0.12,
+    );
+    const maxInsideX = node.bounds.x + node.bounds.width - 0.03;
+    const clampedX = Math.max(0.01, Math.min(0.99, Math.min(maxInsideX, rightKnobX)));
+    return {
+      x: Math.round(clampedX * 1000) / 1000,
+      y: Math.round(cy * 1000) / 1000,
+    };
+  }
+  return { x: cx, y: cy };
+}
+
 export function formatAxNodeLine(node              )         {
   const parts           = [node.ref, `[${node.role}]`];
   const display = node.label || node.text;
   if (display) {
     const clean = display.replace(/\s+/g, ' ').trim().slice(0, 60);
     parts.push(`"${clean}"`);
+  }
+  if (node.label && node.text) {
+    const cleanVal = node.text.replace(/\s+/g, ' ').trim();
+    if (cleanVal && cleanVal !== node.label.replace(/\s+/g, ' ').trim()) {
+      if (SWITCH_ROLE_RE.test(node.role) && (cleanVal === '1' || cleanVal === '0')) {
+        parts.push(`val=${cleanVal === '1' ? 'on' : 'off'}`);
+      } else {
+        parts.push(`val="${cleanVal.slice(0, 40)}"`);
+      }
+    }
   }
   if (node.testId) {
     parts.push(`id=${node.testId}`);

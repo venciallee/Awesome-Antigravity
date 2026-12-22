@@ -139,6 +139,9 @@ async def main():
                 elif op == "key":
                     await finish_touch(send_up=True)
                     await client.key(int(req["code"]))
+                elif op == "text":
+                    await finish_touch(send_up=True)
+                    await client.text(str(req["text"]))
                 elif op == "preview":
                     if preview_task and not preview_task.done():
                         raise ValueError("Preview already in progress")

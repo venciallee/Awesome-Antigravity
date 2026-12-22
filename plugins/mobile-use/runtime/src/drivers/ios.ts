@@ -727,8 +727,13 @@ export class IosDriver implements MobileDriver {
     }
 
     if (options.clearFirst) throw new Error('Clearing text requires the preview paste driver.');
-    // idb key-sequence accepts numeric HID codes only. Text uses the text command.
-    await this.runIdb(['ui', 'text', '--udid', deviceId, '--', text]);
+    // Prefer the persistent idb gRPC bridge to avoid cold-spawning the `idb` CLI subprocess per type call.
+    const bridgeTimeoutMs = Math.max(4000, text.length * 120 + 2000);
+    const bridgeRes = await this.idbBridge.sendQuery(deviceId, { op: 'text', text }, bridgeTimeoutMs);
+    if (!bridgeRes.ok) {
+      // idb key-sequence accepts numeric HID codes only. Text uses the text command.
+      await this.runIdb(['ui', 'text', '--udid', deviceId, '--', text]);
+    }
     if (options.submit) {
       await this.pressKey(deviceId, 'enter');
     }
