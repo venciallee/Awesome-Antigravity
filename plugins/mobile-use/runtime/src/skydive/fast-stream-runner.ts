@@ -129,7 +129,7 @@ export interface FastStreamLoopHost {
   onError: (message: string) => void;
 }
 
-function formatHistoryCommandLine(c: SkyDiveCommand): string {
+function formatHistoryCommandLine(c: SkyDiveCommand): number {
   if (c.type === 'tap') {
     if (c.target) {
       return c.target.startsWith('@') ? `tap ${c.target}` : `tap @"${c.target}"`;
