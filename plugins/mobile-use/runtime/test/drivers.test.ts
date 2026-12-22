@@ -197,3 +197,48 @@ test('Android live input falls back on older emulators and leaves physical devic
   assert.equal(calls.length, 1);
   assert.ok(calls[0]?.includes('help'));
 });
+
+test('IosDriver auto-enables Simulator Accessibility once when a third-party app returns an empty 0x0 AXApplication tree', async () => {
+  const calls: Array<{ cmd: string; args: string[] }> = [];
+  let describeCount = 0;
+  const runner: CommandRunner = async (cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === 'idb' && args[0] === 'ui' && args[1] === 'describe-all') {
+      describeCount += 1;
+      if (describeCount === 1) {
+        return {
+          exitCode: 0,
+          stderr: '',
+          stdout: JSON.stringify([
+            { role: 'AXApplication', frame: { x: 0, y: 0, width: 0, height: 0 }, enabled: true },
+          ]),
+        };
+      }
+      return {
+        exitCode: 0,
+        stderr: '',
+        stdout: JSON.stringify([
+          { role: 'AXApplication', AXLabel: 'DemoApp', frame: { x: 0, y: 0, width: 393, height: 852 }, enabled: true },
+          { role: 'AXButton', AXUniqueId: 'btn-open', AXLabel: 'Open', frame: { x: 20, y: 80, width: 80, height: 44 }, enabled: true },
+        ]),
+      };
+    }
+    return { exitCode: 0, stdout: '', stderr: '' };
+  };
+
+  const ios = new IosDriver({ runner });
+  const nodes1 = await ios.getRawUiTree('SIM-3P');
+  assert.equal(describeCount, 2, 'Expected immediate re-fetch after enabling Simulator accessibility');
+  assert.equal(nodes1.length, 2);
+  assert.equal(nodes1[1]!.testId, 'btn-open');
+  assert.ok(calls.some((c) => c.args.includes('AutomationEnabled')));
+  assert.ok(calls.some((c) => c.args.includes('ApplicationAccessibilityEnabled')));
+  assert.ok(calls.some((c) => c.args.includes('AccessibilityEnabled')));
+  assert.ok(calls.some((c) => c.args.includes('com.apple.accessibility.status')));
+
+  // Subsequent getRawUiTree calls must not re-run simctl spawn defaults write
+  const spawnCountBefore = calls.filter((c) => c.args.includes('AutomationEnabled')).length;
+  const nodes2 = await ios.getRawUiTree('SIM-3P');
+  assert.equal(nodes2.length, 2);
+  assert.equal(calls.filter((c) => c.args.includes('AutomationEnabled')).length, spawnCountBefore);
+});

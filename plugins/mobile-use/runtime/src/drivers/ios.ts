@@ -76,6 +76,7 @@ export class IosDriver implements MobileDriver {
   private readonly previewSizes = new Map<string, { shape: number; seen: number }>();
   private readonly touchSizes = new Map<string, ScreenSize>();
   private screenSizeCache = new Map<string, { size: ScreenSize; fetchedAt: number }>();
+  private readonly accessibilityEnabledDevices = new Set<string>();
 
   constructor(options: IosDriverOptions = {}) {
     this.platform = options.platform ?? 'ios';
@@ -528,6 +529,9 @@ export class IosDriver implements MobileDriver {
         };
       }
       case 'launch': {
+        // Proactively enable Simulator accessibility once per device so third-party SwiftUI/UIKit
+        // apps populate their accessibility tree on first launch instead of exposing an empty 0x0 root.
+        await this.ensureSimulatorAccessibility(deviceId);
         const env: NodeJS.ProcessEnv = { ...process.env };
         if (request.env) {
           for (const [k, v] of Object.entries(request.env)) {
@@ -569,8 +573,51 @@ export class IosDriver implements MobileDriver {
     await runChecked(this.runner, 'xcrun', ['simctl', 'io', deviceId, 'screenshot', `--type=${type}`, outputPath]);
   }
 
-  async getRawUiTree(deviceId: string): Promise<RawUiNode[]> {
-    const screen = await this.getScreenSize(deviceId);
+  private isEmptyApplicationTree(nodes: readonly RawUiNode[]): boolean {
+    if (nodes.length !== 1) return false;
+    const only = nodes[0]!;
+    return only.role === 'AXApplication' && only.bounds.width === 0 && only.bounds.height === 0;
+  }
+
+  /**
+   * Enables UI Automation & Application Accessibility inside an iOS Simulator once per device.
+   * Third-party SwiftUI/UIKit apps leave their AX hierarchy dormant (returning a single 0x0
+   * AXApplication node) until these simulator defaults and status notification are set.
+   */
+  private async ensureSimulatorAccessibility(deviceId: string): Promise<boolean> {
+    if (this.accessibilityEnabledDevices.has(deviceId)) return false;
+    try {
+      const r1 = await this.runner(
+        'xcrun',
+        ['simctl', 'spawn', deviceId, 'defaults', 'write', 'com.apple.Accessibility', 'AutomationEnabled', '-int', '1'],
+        { timeoutMs: 10_000 },
+      );
+      const r2 = await this.runner(
+        'xcrun',
+        ['simctl', 'spawn', deviceId, 'defaults', 'write', 'com.apple.Accessibility', 'ApplicationAccessibilityEnabled', '-int', '1'],
+        { timeoutMs: 10_000 },
+      );
+      const r3 = await this.runner(
+        'xcrun',
+        ['simctl', 'spawn', deviceId, 'defaults', 'write', 'com.apple.Accessibility', 'AccessibilityEnabled', '-int', '1'],
+        { timeoutMs: 10_000 },
+      );
+      await this.runner(
+        'xcrun',
+        ['simctl', 'spawn', deviceId, 'notifyutil', '-p', 'com.apple.accessibility.status'],
+        { timeoutMs: 10_000 },
+      );
+      const ok = r1.exitCode === 0 && r2.exitCode === 0 && r3.exitCode === 0;
+      if (ok) {
+        this.accessibilityEnabledDevices.add(deviceId);
+      }
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  private async fetchRawUiTreeOnce(deviceId: string, screen: ScreenSize): Promise<RawUiNode[]> {
     if (this.serveSimUrl) {
       const res = await fetch(`${this.serveSimUrl}/ui-tree`);
       if (res.ok) {
@@ -590,6 +637,19 @@ export class IosDriver implements MobileDriver {
     throw new Error(
       'Unable to read iOS UI tree: neither serve-sim (/ui-tree) nor idb is available. Run mobile_doctor or mobile_ensure_preview.',
     );
+  }
+
+  async getRawUiTree(deviceId: string): Promise<RawUiNode[]> {
+    const screen = await this.getScreenSize(deviceId);
+    const nodes = await this.fetchRawUiTreeOnce(deviceId, screen);
+    if (this.isEmptyApplicationTree(nodes) && !this.accessibilityEnabledDevices.has(deviceId)) {
+      const enabled = await this.ensureSimulatorAccessibility(deviceId);
+      if (enabled) {
+        await sleep(250);
+        return this.fetchRawUiTreeOnce(deviceId, screen);
+      }
+    }
+    return nodes;
   }
 
   private async runIdb(args: string[]): Promise<string> {

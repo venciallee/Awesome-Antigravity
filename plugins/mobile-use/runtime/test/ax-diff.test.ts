@@ -1365,8 +1365,10 @@ test('p) Append-only history compaction preserves full progress ledger via [PROG
 test('q) Fast-Stream retries transient HTTP 503 before any device action is dispatched, and never retries HTTP 401', async () => {
   assert.equal(isRetryableFastStreamError(new Error('SkyDive model HTTP 503')), true);
   assert.equal(isRetryableFastStreamError(new Error('SkyDive model HTTP 429')), true);
+  assert.equal(isRetryableFastStreamError(new Error('HTTPS request timed out')), true);
   assert.equal(isRetryableFastStreamError(new Error('SkyDive model HTTP 401')), false);
   assert.equal(isRetryableFastStreamError(new Error('SkyDive model HTTP 400')), false);
+  assert.equal(isRetryableFastStreamError(new Error('The operation was aborted')), false);
 
   const nodes: RawUiNode[] = [
     makeNode({ role: 'Button', label: 'RetryOK', bounds: { x: 0.2, y: 0.2, width: 0.3, height: 0.08 } }),
