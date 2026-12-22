@@ -169,6 +169,14 @@ The scripts need different tools for different jobs:
 
 **Changing the rules.** Edit only `tools/writing-skills/src/`. Then run `python3 build.py --repo-skills ../../skills` from `tools/writing-skills/`. It rebuilds every platform and updates the five skills in `skills/`. CI fails when `skills/` differs from a fresh build.
 
+### Control Antigravity from your phone
+
+[PocketIon](https://github.com/venciallee/PocketIon) is a native iOS, Apple Watch and Android client for Antigravity Remote Control. Scan the Remote Control QR code in Antigravity Desktop to pair. You can then follow agent sessions, review plans and changed files, and approve or skip terminal commands from your phone or wrist. It helps most with long tasks that stop to wait for your approval while you are away from the desk.
+
+[![Download on the App Store](https://img.shields.io/badge/Download%20on%20the-App%20Store-0D96F6?style=flat-square&logo=apple&logoColor=white)](https://apps.apple.com/us/app/pocketion/id6844347255) · [Source on GitHub](https://github.com/venciallee/PocketIon) (MIT)
+
+The iOS app is on the App Store, though not yet in mainland China. PocketIon is the maintainer's own project. It is an unofficial client and is not affiliated with or endorsed by Google.
+
 ### Contributing
 
 This repository is public, so it must not contain anyone's personal or work information. The rules and the checks are in [`AGENTS.md`](AGENTS.md). Before your first commit, run `git config core.hooksPath .githooks` to turn on the post-commit and pre-push checks.
@@ -339,6 +347,14 @@ LCU 会在连续 60 秒没有运行中的工具调用后，清理当前这一轮
 **其他平台。** 同一套 Skill 还能构建出 Claude Code、claude.ai、Codex 和 Gemini App 的版本，安装方法见 [`tools/writing-skills/INSTALL.zh.md`](tools/writing-skills/INSTALL.zh.md)。
 
 **改规则。** 只改 `tools/writing-skills/src/`，然后在 `tools/writing-skills/` 里运行 `python3 build.py --repo-skills ../../skills`。它会重新生成所有平台的版本，并更新 `skills/` 里的 5 个写作 Skill。`skills/` 和重新构建的结果不一致时，CI 会失败。
+
+### 在手机上控制 Antigravity
+
+[PocketIon](https://github.com/venciallee/PocketIon) 是 Antigravity Remote Control 的原生 iOS、Apple Watch 和 Android 客户端。在 Antigravity 桌面端扫一下 Remote Control 二维码就能配对。之后可以在手机或手表上查看 Agent 会话、审阅计划和改动的文件，一键批准或跳过终端命令。离开电脑时，长任务中途停下来等你批准，这时最用得上。
+
+[![Download on the App Store](https://img.shields.io/badge/Download%20on%20the-App%20Store-0D96F6?style=flat-square&logo=apple&logoColor=white)](https://apps.apple.com/us/app/pocketion/id6844347255) · [GitHub 源码](https://github.com/venciallee/PocketIon)（MIT）
+
+iOS 版已上架 App Store，中国大陆区暂未上架。PocketIon 是本仓库维护者自己的项目，属于非官方客户端，与 Google 没有关联，也没有得到 Google 认可。
 
 ### 参与修改
 
