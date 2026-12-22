@@ -63,6 +63,12 @@ test('parseIosAccessibilityTree handles normalized and point frames and caps at 
   });
   assert.equal(filtered.returnedNodes, 1);
   assert.equal(filtered.nodes[0]!.label, 'Row 42');
+
+  const withSwitch = parseIosAccessibilityTree(
+    [{ AXType: 'AXCheckBox', AXLabel: 'Auto-Correction', AXValue: 1, frame: { x: 10, y: 100, width: 300, height: 44 } }],
+    { width: 400, height: 800 },
+  );
+  assert.equal(withSwitch[0]!.text, '1');
 });
 
 test('UiTreeCache resolves refs and throws StaleRefError when expired or missing', () => {

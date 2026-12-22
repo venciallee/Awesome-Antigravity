@@ -19,7 +19,7 @@ import type {
 } from './types.ts';
 import type { UiTreeCache } from './ui-tree-cache.ts';
 
-const MAX_APPEND_ONLY_HISTORY = 24;
+const MAX_APPEND_ONLY_HISTORY = 64;
 
 export interface FastStreamLoopHost {
   getConfig: () => SkyDiveConfig;
