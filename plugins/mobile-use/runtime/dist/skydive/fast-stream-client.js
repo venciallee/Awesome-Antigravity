@@ -1,5 +1,6 @@
 import { prepareFastStreamImage,                                    } from './image-prep.js';
 import { buildSkyDiveFastLinePrompt, StreamLineCommandParser } from './command-parser.js';
+import { defaultFastStreamFetch } from './http-transport.js';
 import {
   GOOGLE_OPENAI_BASE_URL,
   isOpenRouterChatModel,
@@ -179,7 +180,7 @@ export async function runFastStreamTurn(
   input                ,
   callbacks                          ,
   signal              ,
-  fetchImpl               = fetch,
+  fetchImpl               = defaultFastStreamFetch,
 )                                {
   if (!config.apiKey) {
     throw new Error('Missing API key for SkyDive Fast-Stream provider.');

@@ -578,6 +578,10 @@ export class IosDriver                         {
         return parseIosAccessibilityTree(payload, screen);
       }
     }
+    const bridgeRes = await this.idbBridge.sendQuery(deviceId, { op: 'ui_tree' }, 6000);
+    if (bridgeRes.ok && bridgeRes.data != null) {
+      return parseIosAccessibilityTree(bridgeRes.data, screen);
+    }
     const stdout = await this.runIdb(['ui', 'describe-all', '--udid', deviceId, '--json']);
     if (stdout.trim()) {
       const parsed = JSON.parse(stdout);

@@ -104,19 +104,20 @@ export async function runFastStreamLoop(
         continue;
       }
 
-      // Event-driven post-action burst wakeup: start background UI tree refresh immediately
-      // so it overlaps with the httpBurstSettleMs animation settle window.
+      // Event-driven post-action burst wakeup: adaptively schedule background UI tree refresh
+      // so slow drivers overlap 100% with httpBurstSettleMs while fast gRPC drivers land right after settle.
       let burstWake = false;
       if (host.isPostActionBurstDue()) {
         const rev = host.getRevision();
+        const elapsedSinceAction = Date.now() - host.getPostActionCompletedAtMs();
+        const remainingSettle = Math.max(0, host.getHttpBurstSettleMs() - elapsedSinceAction);
         uiTreeCache.triggerImmediateRefresh(
           driver,
           host.getPlatform(),
           deviceId,
           () => rev === host.getRevision() && host.getStatus() === 'running',
+          remainingSettle,
         );
-        const elapsedSinceAction = Date.now() - host.getPostActionCompletedAtMs();
-        const remainingSettle = host.getHttpBurstSettleMs() - elapsedSinceAction;
         if (remainingSettle > 0) {
           await sleep(remainingSettle);
         }
@@ -187,6 +188,21 @@ export async function runFastStreamLoop(
               maxNodes: 40,
               forceKeyframe: forceImageNextTurn || shouldResetHistory,
             });
+            // If a fast persistent gRPC background refresh raced ahead of an OS page
+            // transition and returned the pre-tap tree (0 changed nodes), re-fetch once now
+            // that httpBurstSettleMs has elapsed so we do not waste a cloud turn on stale UI.
+            if (burstWake && axUpdate.kind === 'diff' && axUpdate.changedCount === 0) {
+              uiTreeCache.clearKey(platform, deviceId);
+              const freshNodes = await uiTreeCache.getCachedOrFetch(driver, platform, deviceId);
+              if (freshNodes.length > 0) {
+                axUpdate = axDiffTracker.update(freshNodes, {
+                  platform,
+                  deviceId,
+                  maxNodes: 40,
+                  forceKeyframe: forceImageNextTurn || shouldResetHistory,
+                });
+              }
+            }
             if (axUpdate.kind === 'keyframe' && shouldResetHistory) {
               turnHistory.length = 0;
             }
@@ -280,15 +296,18 @@ export async function runFastStreamLoop(
           role: 'assistant',
           content: cmdLines.join('\n'),
         });
-        // Immediately kick off background UI tree refresh while animation settles
+        // Schedule adaptive background UI tree refresh while animation settles
         // (only when session is still running after the batch).
         if (host.getStatus() === 'running' && host.isPostActionBurstDue()) {
           const rev = host.getRevision();
+          const elapsedSinceAction = Date.now() - host.getPostActionCompletedAtMs();
+          const remainingSettle = Math.max(0, host.getHttpBurstSettleMs() - elapsedSinceAction);
           uiTreeCache.triggerImmediateRefresh(
             driver,
             host.getPlatform(),
             deviceId,
             () => rev === host.getRevision() && host.getStatus() === 'running',
+            remainingSettle,
           );
         }
       } else if (turn.commands.length === 0) {

@@ -425,7 +425,7 @@ export class SkyDiveActionExecutor {
       }
 
       const isMutatingAction =
-        ok && (cmd.type === 'tap' || cmd.type === 'swipe' || cmd.type === 'type' || cmd.type === 'key');
+        ok && (cmd.type === 'tap' || cmd.type === 'swipe' || cmd.type === 'type' || cmd.type === 'key' || cmd.type === 'wait');
       if (isMutatingAction) {
         this.host.onMutatingAction(driver, deviceId, revision);
       }
