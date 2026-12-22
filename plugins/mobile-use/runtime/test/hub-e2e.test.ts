@@ -117,6 +117,7 @@ test('Preview Hub UI HTML has valid inline script syntax, Auto layout, and runti
       classList: makeClassList(),
       setAttribute: () => {},
       getAttribute: () => '',
+      removeAttribute: (key: string) => { delete el[key]; },
       addEventListener: (ev: string, fn: (...a: unknown[]) => void) => {
         if (!listeners.has(ev)) listeners.set(ev, []);
         listeners.get(ev)!.push(fn);
@@ -132,7 +133,7 @@ test('Preview Hub UI HTML has valid inline script syntax, Auto layout, and runti
       replaceChildren: (...cs: Array<Record<string, unknown>>) => { children.length = 0; children.push(...cs); },
       querySelector: (sel: string) =>
         children.find((c) => String(c.tagName || '').toLowerCase() === sel.toLowerCase()) ||
-        (String(el.innerHTML || '').toLowerCase().includes(`<${sel.toLowerCase()}`) ? makeEl(sel) : null),
+        ((sel.startsWith('.') ? String(el.innerHTML).includes('class="' + sel.slice(1) + '"') : String(el.innerHTML || '').toLowerCase().includes(`<${sel.toLowerCase()}`)) ? makeEl(sel) : null),
       querySelectorAll: () => [],
       contains: () => false,
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 844 }),
@@ -144,6 +145,11 @@ test('Preview Hub UI HTML has valid inline script syntax, Auto layout, and runti
   };
 
   const docListeners = new Map<string, Array<(...a: unknown[]) => void>>();
+  const presetButtons = [...html.matchAll(/data-preset="([^"]+)"/g)].map(([, preset]) => {
+    const button = makeEl('button');
+    button.dataset = { preset };
+    return button;
+  });
   const bodyEl = makeEl('body', 'body');
   const docEl = {
     documentElement: makeEl('html', 'html'),
@@ -152,7 +158,7 @@ test('Preview Hub UI HTML has valid inline script syntax, Auto layout, and runti
     getElementById: (id: string) => elements.get(id) || makeEl('div', id),
     createElement: (tag: string) => makeEl(tag),
     querySelector: () => makeEl('div'),
-    querySelectorAll: () => [],
+    querySelectorAll: (selector: string) => selector === '.sd-preset-btn' ? presetButtons : [],
     addEventListener: (ev: string, fn: (...a: unknown[]) => void) => {
       if (!docListeners.has(ev)) docListeners.set(ev, []);
       docListeners.get(ev)!.push(fn);
@@ -178,13 +184,17 @@ test('Preview Hub UI HTML has valid inline script syntax, Auto layout, and runti
   const timers: Array<ReturnType<typeof setTimeout>> = [];
   const runtimeErrors: unknown[] = [];
   const mockHref = ['http:', '', '127.0.0.1:3847', '?platform=ios&device=SIM-1'].join('/');
+  const location = { search: '?platform=ios&device=SIM-1&app=com.example.reader', href: mockHref + '&app=com.example.reader', reload: () => {} };
+  let focusPreview = () => {};
   const sandbox: Record<string, unknown> = {
     window: {
-      location: { search: '?platform=ios&device=SIM-1', href: mockHref, reload: () => {} },
-      history: { replaceState: () => {} },
+      location,
+      addEventListener: (event: string, fn: () => void) => { if (event === 'focus') focusPreview = fn; },
+      history: { replaceState: (_state: unknown, _title: string, url: URL) => { location.href = String(url); } },
       matchMedia: () => ({ matches: false, addEventListener: () => {} }),
     },
     document: docEl,
+    crypto,
     navigator: { language: 'zh-CN', clipboard: { writeText: () => {} } },
     localStorage: { getItem: () => null, setItem: () => {} },
     URL,
@@ -206,6 +216,15 @@ test('Preview Hub UI HTML has valid inline script syntax, Auto layout, and runti
   await new Promise((r) => setTimeout(r, 40));
   for (const id of timers) clearTimeout(id);
 
+  const initial = new URL(location.href).searchParams;
+  assert.equal(initial.get('app'), 'com.example.reader');
+  assert.ok(Number(initial.get('used')) > 0);
+  docEl.hidden = true;
+  focusPreview();
+  assert.equal(new URL(location.href).searchParams.get('used'), initial.get('used'));
+  docEl.hidden = false;
+  focusPreview();
+  assert.ok(Number(new URL(location.href).searchParams.get('used')) > Number(initial.get('used')));
   assert.equal(runtimeErrors.length, 0, `Unexpected runtime errors: ${JSON.stringify(runtimeErrors)}`);
   const phoneFrame = elements.get('phone-frame')!;
   const phoneScreen = elements.get('phone-screen')!;
@@ -216,6 +235,37 @@ test('Preview Hub UI HTML has valid inline script syntax, Auto layout, and runti
   assert.ok(String(img.src).startsWith('/api/stream?platform=ios&device=SIM-1'), `Expected MJPEG stream src, got: ${String(img.src)}`);
   if (typeof img.onload === 'function') (img.onload as () => void)();
   assert.equal((img.classList as { contains: (c: string) => boolean }).contains('loaded'), true, 'img should mark loaded on onload');
+
+  const choose = (name: string) => {
+    const button = presetButtons.find(b => (b.dataset as { preset: string }).preset === name);
+    assert.ok(button);
+    (button.click as () => void)();
+  };
+  const keyField = elements.get('sd-apikey')!;
+  keyField.value = 'previous-fixture';
+  choose('openrouter');
+  assert.equal(keyField.value, '');
+  assert.equal(elements.get('sd-provider')!.value, 'openrouter');
+  const picker = elements.get('sd-router-models')!;
+  picker.options = [{ value: 'openai/gpt-6.1-terra' }, { value: 'google/gemini-3.8-flash' }];
+  choose('openrouter');
+  assert.equal(keyField.value, '');
+  assert.equal(picker.hidden, false);
+  assert.equal(picker.value, 'openai/gpt-6.1-terra');
+  assert.equal(elements.get('sd-model')!.hidden, true);
+  picker.value = 'google/gemini-3.8-flash';
+  (picker.dispatchEvent as Function)({ type: 'change' });
+  assert.equal(elements.get('sd-model')!.value, 'google/gemini-3.8-flash');
+  assert.equal(elements.get('sd-baseurl')!.value, 'https://openrouter.ai/api/v1');
+  assert.equal((elements.get('sd-baseurl-wrap')!.style as { display: string }).display, 'none');
+  assert.equal(elements.get('sd-advanced')!.open, true);
+  assert.equal(elements.get('sd-router-info')!.hidden, false);
+  keyField.value = 'router-fixture';
+  choose('deepseek');
+  assert.equal(picker.hidden, true);
+  assert.equal(elements.get('sd-model')!.hidden, false);
+  assert.equal(keyField.value, '');
+  assert.equal(elements.get('sd-router-info')!.hidden, true);
 
   const phases: Array<{ phase: string; y: number }> = [];
   sandbox.fetch = async (_url: string, opts: { body: string }) => {
@@ -236,6 +286,18 @@ test('Preview Hub UI HTML has valid inline script syntax, Auto layout, and runti
   assert.equal(phases[1].y, 250 / 844);
   for (const id of timers) clearTimeout(id);
 
+  const visibility = (hidden: boolean) => {
+    docEl.hidden = hidden;
+    for (const listener of docListeners.get('visibilitychange') ?? []) listener();
+  };
+  visibility(true);
+  assert.equal(img.src, undefined);
+  assert.equal(screenChildren.length, 0);
+  visibility(false);
+  const resumed = screenChildren.find((child) => child.tagName === 'IMG');
+  assert.ok(resumed && resumed !== img && String(resumed.src).startsWith('/api/stream?'));
+  for (const id of timers) clearTimeout(id);
+
   // Switching to Mobile Use and SkyDive modes must not throw
   (elements.get('mode-mobile')!.click as () => void)();
   assert.equal((bodyEl.dataset as Record<string, string>).mode, 'mobile-use');
@@ -243,6 +305,64 @@ test('Preview Hub UI HTML has valid inline script syntax, Auto layout, and runti
   assert.equal((bodyEl.dataset as Record<string, string>).mode, 'skydive');
   (elements.get('mode-auto')!.click as () => void)();
   assert.equal((bodyEl.dataset as Record<string, string>).mode, 'auto');
+
+  const group = initial.get('scope');
+  assert.ok(group);
+  const held = [group + ':ios:SIM-1', group + ':ios:SIM-1', group + ':watchos:SIM-2',
+    'other:watchos:SIM-2', 'other:ios:SIM-3', group + ':android:SIM-4'];
+  sandbox.navigator = { locks: { query: async () => ({ held: held.map(name => ({ name: 'mobile:' + name })) }) } };
+  const requests: string[] = [];
+  sandbox.fetch = async (url: string, opts: { body: string }) => {
+    if (url.endsWith('/shutdown')) {
+      const { id } = JSON.parse(opts.body);
+      requests.push(id);
+      return { ok: id !== 'SIM-4', json: async () => ({ ok: true }) };
+    }
+    return { json: async () => ({ unavailable: [], devices: ['ios','watchos','ios','android'].map((platform,i) =>
+      ({ platform, id: 'SIM-' + (i + 1), name: 'Device ' + (i + 1), usage: null })) }) };
+  };
+  const pickerRows = () => (elements.get('picker-menu')!.children as any[]).filter(row => row.className === 'picker-running');
+  const pickerBrowser = sandbox.window as { confirm: (text: string) => boolean };
+  pickerBrowser.confirm = () => true;
+  vm.runInNewContext(`
+    latestDevices.push({ id: 'WATCH', name: 'Watch', platform: 'ios', runtime: 'watchos', state: 'booted', isSimulator: true },
+      { id: 'PHONE', name: 'Phone', platform: 'ios', state: 'booted', isSimulator: false });
+    renderDevicePicker();
+  `, sandbox);
+  assert.equal(pickerRows()[2].children.length, 1);
+  const watchButton = pickerRows()[1].children[1];
+  assert.equal(watchButton.className, 'shutdown-one');
+  await watchButton.onclick();
+  assert.deepEqual(requests, ['WATCH']);
+  assert.equal(vm.runInNewContext('activeDevice', sandbox), 'SIM-1');
+  assert.equal(vm.runInNewContext("latestDevices.find(d => d.id === 'WATCH').state", sandbox), 'shutdown');
+  requests.length = 0;
+  elements.get('monitor')!.open = true;
+  await vm.runInNewContext('sample()', sandbox);
+  const shutdown = elements.get('shutdown')!;
+  assert.match(String(shutdown.textContent), /\(2\)/);
+  const shutOne = async (index: number) => {
+    const rows = (elements.get('usage')!.children as any[]).filter(row => row.className === 'resource-row');
+    assert.equal(rows.length, 4);
+    const button = rows[index].children[1];
+    assert.equal(button.className, 'shutdown-one');
+    await button.onclick();
+  };
+  const browser = sandbox.window as { confirm: (text: string) => boolean };
+  browser.confirm = () => false;
+  await shutOne(1);
+  assert.deepEqual(requests, []);
+  browser.confirm = text => text.includes('Device 3');
+  await shutOne(2);
+  assert.deepEqual(requests, ['SIM-3']);
+  browser.confirm = () => false;
+  await shutOne(0);
+  assert.deepEqual(requests, ['SIM-3', 'SIM-1']);
+  requests.length = 0;
+  await (shutdown.onclick as Function)();
+  assert.deepEqual(requests, ['SIM-1', 'SIM-4']);
+  assert.match(String(elements.get('resource-message')!.textContent), /Device 4/);
+  for (const id of timers) clearTimeout(id);
 });
 
 test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, setup, tap, key, snapshot)', async (t) => {
@@ -260,7 +380,12 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
 
   let hub;
   try {
-    hub = await startPreviewHub({ port: 0, drivers });
+    const keys = new Map<string, string>();
+    hub = await startPreviewHub({ port: 0, drivers, keyStore: {
+      has: async id => keys.has(id), get: async id => keys.get(id),
+      set: async (id, key) => { keys.set(id, key); },
+      remove: async id => { keys.delete(id); },
+    } });
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'EPERM' || code === 'EACCES') {
@@ -299,6 +424,29 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
     const publicConfig = (await saved.json()).config;
     assert.equal(publicConfig.hasApiKey, true);
     assert.equal('apiKey' in publicConfig, false);
+    // A temporary OpenRouter key must not reuse or overwrite the saved provider.
+    const previous = readFileSync(join(tmpDir, 'config.json'), 'utf8');
+    const router = { provider: 'openrouter', model: 'example/vision' };
+    assert.equal((await post('skydive/probe', router)).status, 400);
+    const active = await post('skydive/config', { ...router, apiKey: 'router-fixture', persistence: 'session' });
+    const selected = (await active.json()).config;
+    assert.equal(selected.provider, 'openrouter');
+    assert.equal(selected.hasApiKey, true);
+    assert.equal(selected.baseUrl, 'https://openrouter.ai/api/v1');
+    for (const route of ['config', 'skydive/status', 'status']) {
+      const data = await (await fetch(hub.baseUrl + '/api/' + route)).json();
+      const cfg = data.localConfig?.skydive ?? data.config?.skydive ?? data.config;
+      assert.equal(cfg.model, router.model);
+      assert.ok(!('apiKey' in cfg) && !('apiKeyMasked' in cfg));
+      assert.ok(!JSON.stringify(data).includes('router-fixture'));
+    }
+    assert.equal((await post('skydive/probe', { provider: 'openai-compatible', baseUrl: other })).status, 400);
+    assert.equal((await post('config', { skydive: { ...router, apiKey: 'router-fixture' } })).status, 400);
+    const restored = await post('skydive/config', { provider: 'openrouter', clearApiKey: true });
+    assert.equal((await restored.json()).config.hasApiKey, false);
+    await post('skydive/config', { provider: 'openai-compatible', baseUrl: endpoint });
+    assert.equal(readFileSync(join(tmpDir, 'config.json'), 'utf8'), previous);
+    assert.equal((await post('skydive/probe', router)).status, 400);
     const mismatch = await post('skydive/start', {
       platform: 'ios', deviceId: 'SIM-1', goal: 'test', config: { baseUrl: other },
     });
@@ -348,6 +496,15 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
 
     const devRes2 = await (await fetch(`${hub.baseUrl}/api/devices`)).json() as { devices: DeviceInfo[] };
     assert.equal(devRes2.devices[0]?.state, 'booted');
+
+    const events = await fetch(hub.baseUrl + '/api/skydive/events');
+    try {
+      assert.equal(events.status, 200);
+      assert.equal((await fetch(hub.baseUrl + '/api/skydive/events')).status, 204);
+      assert.equal((await fetch(hub.baseUrl + '/api/skydive/status')).status, 200);
+    } finally {
+      await events.body?.cancel();
+    }
 
     // 5. Snapshot, tap, key
     const snapRes = await fetch(`${hub.baseUrl}/api/snapshot?platform=ios&device=SIM-1`);
@@ -412,6 +569,21 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
       body: JSON.stringify({ platform: 'ios', deviceId: 'SIM-1', appearance: 'dark' }),
     });
     assert.equal(keyRes.status, 200);
+    const stopped: string[] = [];
+    drivers.get('ios').shutdownDevice = async id => {
+      stopped.push(id);
+      iosDevices[0]!.state = 'shutdown';
+    };
+    iosDevices[0]!.state = 'booted';
+    iosDevices.push({ ...iosDevices[0]!, id: 'phone', isSimulator: false });
+    const shutdown = (id: string, origin = hub.baseUrl) => fetch(hub.baseUrl + '/api/simulators/shutdown', {
+      method: 'POST', headers: { origin, 'x-mobile-use': 'shutdown' }, body: JSON.stringify({ platform: 'ios', id }),
+    });
+    assert.equal((await shutdown('SIM-1', 'https://example.com')).status, 403);
+    assert.equal((await shutdown('phone')).status, 409);
+    assert.equal((await shutdown('SIM-1')).status, 200);
+    assert.equal((await shutdown('SIM-1')).status, 409);
+    assert.deepEqual(stopped, ['SIM-1']);
   } finally {
     await hub.close();
     if (prevStateDir === undefined) delete process.env.MOBILE_USE_STATE_DIR;

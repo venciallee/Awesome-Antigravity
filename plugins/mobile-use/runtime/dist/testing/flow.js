@@ -2,16 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { getArtifactsDir } from '../config/state.js';
 import { assertNormalizedPoint,                                         } from '../drivers/types.js';
-
+                                                         
 import { runAssertion, validateAssertion,                    } from './assert.js';
 
-
-
-
-
-
-
-
+           
+                                                         
+                                             
+                                     
+                                                                                        
+                                    
+                                                                       
 
 const point = {
   type: 'object', required: ['x', 'y'],

@@ -1,3 +1,4 @@
+import { appIdInput, planPreview, previewAddress } from './preview-tabs.js';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -35,7 +36,8 @@ import {
 } from '../hub/server.js';
 import { analyzeDecodedFrame } from '../perf/frame-diff.js';
 import { runScrollBenchmark } from '../perf/scroll-bench.js';
-import { sanitizeSkyDiveConfig,                             } from '../skydive/types.js';
+import { HubCredentials } from '../skydive/credentials.js';
+                                                                                       
 import { runAssertion,                    } from '../testing/assert.js';
 import { flowSchema, runTestFlow } from '../testing/flow.js';
 import { classifyLogs } from '../testing/logs.js';
@@ -72,10 +74,22 @@ const assertionSchema = {
   },
 };
 
-function getExecutionModeRouting() {
+async function currentModelConfig(context                  )                               {
+  const address = context.hub?.baseUrl ?? 'http://' + DEFAULT_HUB_HOST + ':' + (process.env.MOBILE_USE_HUB_PORT ?? DEFAULT_HUB_PORT);
+  try {
+    const response = await fetch(address + '/api/skydive/status', { redirect: 'error', signal: AbortSignal.timeout(1200) });
+    if (response.ok) {
+      const { config } = await response.json()                                    ;
+      if (config) return config;
+    }
+  } catch { /* No running Hub yet. */ }
+  return new HubCredentials().status();
+}
+
+async function getExecutionModeRouting(context                  ) {
   const cfg = readLocalConfig();
   const executionMode = cfg.executionMode ?? 'auto';
-  const skydiveConfigured = Boolean(sanitizeSkyDiveConfig(cfg.skydive).apiKey);
+  const skydiveConfigured = (await currentModelConfig(context)).hasApiKey;
   const recommendedExecutionPolicy =
     executionMode === 'skydive'
       ? skydiveConfigured
@@ -143,7 +157,7 @@ export function createMobileUseServer(ctx                            )
     async (args) => {
       const platform = (args.platform                              ) ?? 'all';
       const report = await runDoctor(platform);
-      return jsonToolResult({ ok: true, ...report, ...getExecutionModeRouting() });
+      return jsonToolResult({ ok: true, ...report, ...(await getExecutionModeRouting(context)) });
     },
   );
 
@@ -304,13 +318,22 @@ export function createMobileUseServer(ctx                            )
   server.registerTool(
     {
       name: 'mobile_ensure_preview',
-      description: 'Start or reuse the loopback-only Local Preview Hub (127.0.0.1:3847) and return the live browser preview URL for the target device.',
+      description: 'Start or reuse the loopback-only Local Preview Hub (127.0.0.1:3847) and plan a visible preview in the current window. Supply currentWindowTabs and appId. Apply tabPlan, then follow revealPreview even on focus.',
       inputSchema: {
         type: 'object',
         required: ['platform', 'deviceId'],
         properties: {
           platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
+          appId: appIdInput,
+          currentWindowTabs: {
+            type: 'array',
+            description: 'Only Mobile Use preview tabs verified in this IDE window, across tasks. Send [] if none. Never send unrelated URLs.',
+            items: { type: 'object', required: ['id', 'url'], properties: {
+              id: { type: 'string' }, url: { type: 'string' },
+              providerTabId: { type: 'string', description: 'Copy from the same current-window browser tab if available.' },
+            } },
+          },
           projectRoot: { type: 'string' },
         },
       },
@@ -346,19 +369,24 @@ export function createMobileUseServer(ctx                            )
             drivers: context.drivers,
             setup: context.setup,
             projectRoot,
+            reapOrphans: true,
           });
           baseUrl = context.hub.baseUrl;
         }
       }
 
-      const previewUrl = `${baseUrl}/?platform=${encodeURIComponent(platform)}&device=${encodeURIComponent(deviceId)}&window=${encodeURIComponent(context.windowId)}`;
-      const routing = getExecutionModeRouting();
+      const target = previewAddress(baseUrl, platform, deviceId, context.windowId, projectRoot, args.appId);
+      const tabPlan = planPreview(target, args.currentWindowTabs);
+      const previewUrl = target.href;
+      const routing = await getExecutionModeRouting(context);
       return jsonToolResult({
         ok: true,
         platform,
         deviceId,
         windowId: context.windowId,
         previewUrl,
+        tabPlan,
+        revealPreview: 'After open, focus or navigate, reveal the resulting tab in the calling window. In Codex, re-list tabs and call open_in_codex with placement right and target {type: "browser", tabId: providerTabId} from the matching live tab. Omit threadId. A queued result is pending. Verify panel visibility, selected tab and device frame before reporting success.',
         host: DEFAULT_HUB_HOST,
         port,
         ...routing,
@@ -859,6 +887,7 @@ export function createMobileUseServer(ctx                            )
           drivers: context.drivers,
           setup: context.setup,
           projectRoot,
+          reapOrphans: true,
         });
         baseUrl = context.hub.baseUrl;
       }
@@ -907,6 +936,7 @@ export function createMobileUseServer(ctx                            )
             type: 'number',
             description: 'Optional observation FPS override (1..4).',
           },
+          appId: appIdInput,
           projectRoot: { type: 'string' },
         },
       },
@@ -955,20 +985,22 @@ export function createMobileUseServer(ctx                            )
       if (args.testSteps !== undefined || (args.mode !== undefined && args.mode !== 'model')) {
         throw new Error('Use mode=agent with testSteps.');
       }
-      const skydiveCfg = sanitizeSkyDiveConfig(readLocalConfig().skydive);
-      if (!skydiveCfg.apiKey) {
+      const skydiveCfg = await currentModelConfig(context);
+      if (!skydiveCfg.hasApiKey) {
         return jsonToolResult({
           ok: false,
           fallbackToTraditionalMcp: true,
           platform,
           deviceId,
           error:
-            'SkyDive API key is not configured. Configure a Gemini Live or DeepSeek/OpenAI-compatible API key in Preview Hub -> SkyDive tab, or fall back to traditional single-step MCP tools (mobile_ui_tree, mobile_tap, mobile_swipe, mobile_screenshot).',
+            'SkyDive API key is not configured. Configure a Gemini Live, OpenRouter or OpenAI-compatible API key in Preview Hub -> SkyDive tab, or fall back to traditional single-step MCP tools (mobile_ui_tree, mobile_tap, mobile_swipe, mobile_screenshot).',
         });
       }
 
       const { baseUrl } = await ensureLiveHubBaseUrl(projectRoot);
-      const previewUrl = `${baseUrl}/?platform=${encodeURIComponent(platform)}&device=${encodeURIComponent(deviceId)}&window=${encodeURIComponent(context.windowId)}&mode=skydive`;
+      const target = previewAddress(baseUrl, platform, deviceId, context.windowId, projectRoot, args.appId);
+      target.searchParams.set('mode', 'skydive');
+      const previewUrl = target.href;
 
       const startedAt = Date.now();
       const startRes = await fetch(`${baseUrl}/api/skydive/start`, {
@@ -983,7 +1015,9 @@ export function createMobileUseServer(ctx                            )
           guardrails,
           maxActions,
           timeoutSec,
-          config: fps ? { fps } : undefined,
+          config: skydiveCfg.provider === 'openrouter'
+            ? { provider: 'openrouter', model: skydiveCfg.model, ...(fps ? { fps } : {}) }
+            : fps ? { fps } : undefined,
         }),
       });
       const startJson = (await startRes.json())     

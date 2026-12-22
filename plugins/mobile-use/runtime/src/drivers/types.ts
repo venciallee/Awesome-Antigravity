@@ -1,3 +1,5 @@
+import type { ChildProcess } from 'node:child_process';
+
 export type Platform = 'ios' | 'android' | 'watchos';
 
 export interface NormalizedPoint {
@@ -153,9 +155,15 @@ export interface DriverCapabilities {
 
 export interface MobileDriver {
   dispose?(): void;
+  reapIdleHelpers?(
+    idleMs: number,
+    activeDeviceIds?: ReadonlySet<string>,
+    bootedDeviceIds?: ReadonlySet<string>,
+  ): { reapedDevices: string[] };
   readonly platform: Platform;
   readonly capabilities: DriverCapabilities;
 
+  shutdownDevice?(id: string): Promise<void>;
   listDevices(): Promise<DeviceInfo[]>;
   bootDevice(deviceId?: string, waitReadySec?: number): Promise<DeviceInfo>;
   getScreenSize(deviceId: string): Promise<ScreenSize>;
@@ -165,6 +173,8 @@ export interface MobileDriver {
 
   observePreviewFrame?(deviceId: string, frame: Buffer): void;
   previewJpeg?(deviceId: string): Promise<Buffer | null>;
+  previewPng?(deviceId: string): Promise<Buffer>;
+  startMjpegStream?(deviceId: string, fps?: number): Promise<ChildProcess | null>;
   takeScreenshot(deviceId: string, outputPath: string): Promise<void>;
   getRawUiTree(deviceId: string): Promise<RawUiNode[]>;
 

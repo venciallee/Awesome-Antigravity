@@ -275,6 +275,7 @@ export class IosDriver implements MobileDriver {
   private serveSimUrl?: string;
   private readonly companions = new Map<string, { proc: ChildProcess; port: number; ready: Promise<boolean> }>();
   private readonly bridges = new Map<string, IdbBridgeEntry>();
+  private readonly lastUsedAt = new Map<string, number>();
   private lastBridgeError: string | null = null;
   private lastStreamError: string | null = null;
   private lastControl: { op: string; mode: 'bridge' | 'cli' | 'dtuhid'; latencyMs: number; at: string } | null = null;
@@ -291,7 +292,12 @@ export class IosDriver implements MobileDriver {
         process.env.MOBILE_USE_DTUHID !== '0') this.native = new DtuHid();
   }
 
+  private touchActivity(deviceId: string): void {
+    this.lastUsedAt.set(deviceId, Date.now());
+  }
+
   private async digitizer(deviceId: string, command: DigitizerCommand): Promise<boolean> {
+    this.touchActivity(deviceId);
     const start = Date.now();
     if (!await this.native?.send(deviceId, command)) return false;
     this.lastControl = {
@@ -300,11 +306,55 @@ export class IosDriver implements MobileDriver {
     return true;
   }
 
+  reapIdleHelpers(
+    idleMs = 5 * 60_000,
+    activeDeviceIds: ReadonlySet<string> = new Set(),
+    bootedDeviceIds?: ReadonlySet<string>,
+  ): { reapedDevices: string[] } {
+    const now = Date.now();
+    const candidates = new Set<string>([
+      ...this.companions.keys(),
+      ...this.bridges.keys(),
+      ...(this.native?.connectedIds() ?? []),
+    ]);
+    const reapedDevices: string[] = [];
+    for (const deviceId of candidates) {
+      if (activeDeviceIds.has(deviceId)) {
+        this.touchActivity(deviceId);
+        continue;
+      }
+      const isDead = bootedDeviceIds !== undefined && !bootedDeviceIds.has(deviceId);
+      const lastUsed = this.lastUsedAt.get(deviceId) ?? 0;
+      const isIdle = idleMs <= 0 || now - lastUsed >= idleMs;
+      if (!isDead && !isIdle) continue;
+
+      this.native?.disconnect(deviceId);
+      const bridge = this.bridges.get(deviceId);
+      if (bridge) {
+        try { bridge.proc.kill('SIGTERM'); } catch {}
+        this.bridges.delete(deviceId);
+      }
+      const companion = this.companions.get(deviceId);
+      if (companion) {
+        try { companion.proc.kill('SIGTERM'); } catch {}
+        this.companions.delete(deviceId);
+      }
+      this.lastUsedAt.delete(deviceId);
+      this.screenSizeCache.delete(deviceId);
+      this.touchSizes.delete(deviceId);
+      reapedDevices.push(deviceId);
+    }
+    return { reapedDevices };
+  }
+
   dispose(): void {
     this.native?.dispose();
     for (const entry of [...this.bridges.values(), ...this.companions.values()]) {
-      entry.proc.kill('SIGTERM');
+      try { entry.proc.kill('SIGTERM'); } catch {}
     }
+    this.bridges.clear();
+    this.companions.clear();
+    this.lastUsedAt.clear();
   }
 
   getDiagnostics(): {
@@ -361,6 +411,7 @@ export class IosDriver implements MobileDriver {
 
   private async ensureCompanionPort(deviceId: string): Promise<number | null> {
     if (this.useCustomRunner) return null;
+    this.touchActivity(deviceId);
     const existing = this.companions.get(deviceId);
     if (existing && !existing.proc.killed && existing.proc.exitCode === null) {
       return (await existing.ready) ? existing.port : null;
@@ -419,6 +470,7 @@ export class IosDriver implements MobileDriver {
 
   private async ensureBridge(deviceId: string): Promise<IdbBridgeEntry | null> {
     if (this.useCustomRunner) return null;
+    this.touchActivity(deviceId);
     const existing = this.bridges.get(deviceId);
     if (existing && !existing.proc.killed && existing.proc.exitCode === null) {
       return (await existing.ready) ? existing : null;
@@ -690,6 +742,16 @@ export class IosDriver implements MobileDriver {
 
   setServeSimUrl(url: string | undefined): void {
     this.serveSimUrl = url;
+  }
+
+  async shutdownDevice(id: string): Promise<void> {
+    if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) throw new Error('Invalid UDID');
+    await runChecked(this.runner, 'xcrun', ['simctl', 'shutdown', id]);
+    this.native?.disconnect(id);
+    this.bridges.get(id)?.proc.kill('SIGTERM');
+    this.companions.get(id)?.proc.kill('SIGTERM');
+    this.screenSizeCache.delete(id);
+    this.touchSizes.delete(id);
   }
 
   async listDevices(): Promise<DeviceInfo[]> {

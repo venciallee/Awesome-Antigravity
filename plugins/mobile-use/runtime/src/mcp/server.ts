@@ -1,6 +1,13 @@
 import { createMobileUseServer } from './tools.ts';
 
 const { server, context } = createMobileUseServer();
-server.listen(process.stdin, process.stdout, () => {
-  for (const platform of context.drivers.listPlatforms()) context.drivers.get(platform).dispose?.();
-});
+let disposed = false;
+const cleanup = () => {
+  if (disposed) return;
+  disposed = true;
+  void context.hub?.close().catch(() => {});
+  context.drivers.disposeAll();
+};
+process.on('SIGINT', () => { cleanup(); process.exit(0); });
+process.on('SIGTERM', () => { cleanup(); process.exit(0); });
+server.listen(process.stdin, process.stdout, cleanup);

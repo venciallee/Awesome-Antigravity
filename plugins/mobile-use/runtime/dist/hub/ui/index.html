@@ -65,19 +65,31 @@
 
     /* Ultra-clean Linear top bar */
     header {
-      height: 44px;
+      min-height: 44px;
       flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 0 10px;
+      padding: 4px 10px;
       border-bottom: 1px solid var(--border);
       background: var(--bg);
       position: relative;
       z-index: 25;
     }
-    .top-left, .top-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .top-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .top-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
 
     .seg {
       display: inline-flex;
@@ -96,6 +108,8 @@
       padding: 3px 9px;
       border-radius: 6px;
       cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
       transition: all 140ms ease;
     }
     .seg-btn:hover { color: var(--text); }
@@ -106,13 +120,18 @@
     }
 
     /* Custom Linear device picker */
-    .picker-wrap { position: relative; min-width: 0; }
+    .picker-wrap {
+      position: relative;
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: 210px;
+    }
     .picker-trigger {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       height: 28px;
-      max-width: 210px;
+      max-width: 100%;
       padding: 0 8px;
       border-radius: 8px;
       border: 1px solid transparent;
@@ -128,7 +147,7 @@
       background: var(--dock-hover);
       border-color: var(--border);
     }
-    .picker-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .picker-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .picker-chevron {
       width: 12px;
       height: 12px;
@@ -200,6 +219,10 @@
       cursor: pointer;
       transition: background 100ms ease;
     }
+    .picker-running { display:flex; align-items:center; gap:4px; padding-right:6px }
+    .picker-running .picker-item { min-width:0; flex:1 }
+    .picker-description { display:grid; min-width:0; gap:2px }
+    .picker-running .shutdown-one { border-radius:999px; height:23px; padding:0 7px; font-size:10.5px }
     .picker-item:hover { background: var(--dock-hover); }
     .picker-item.selected { background: var(--accent-soft); }
     .picker-item-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -242,6 +265,7 @@
       font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
+      flex-shrink: 0;
     }
     .perf-chip.visible { display: inline-flex; }
     .perf-chip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
@@ -265,6 +289,7 @@
       align-items: center;
       justify-content: center;
       white-space: nowrap;
+      flex-shrink: 0;
       transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
     }
     .lang-btn:hover { background: var(--dock-hover); color: var(--text); border-color: var(--border-strong); }
@@ -279,6 +304,7 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      flex-shrink: 0;
       cursor: pointer;
       transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
     }
@@ -543,7 +569,7 @@
       50% { transform: rotateY(-4deg) scale(1.008); }
       100% { transform: rotateY(0deg) scale(1); }
     }
-    
+
     /* Apple Watch Series & Ultra Hardware Chassis */
     .phone-frame[data-form-factor="watch"],
     .phone-frame[data-form-factor="watch-ultra"] {
@@ -692,7 +718,8 @@
       height: auto;
     }
     .phone-screen iframe { width: 100%; height: 100%; border: 0; background: #000; }
-    .phone-screen img {
+    .phone-screen img,
+    .phone-screen video {
       width: 100%;
       height: 100%;
       object-fit: contain;
@@ -705,7 +732,25 @@
       opacity: 0;
       transition: opacity 220ms ease;
     }
-    .phone-screen img.loaded { opacity: 1; }
+    .phone-screen img.loaded,
+    .phone-screen video.loaded { opacity: 1; }
+    .webrtc-status-pill {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--code-bg);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .webrtc-status-pill.visible { display: inline-flex; }
+    .webrtc-status-pill.live { color: var(--ok); border-color: rgba(34, 197, 94, 0.35); }
+    .webrtc-status-pill.connecting { color: var(--accent); border-color: rgba(59, 130, 246, 0.35); }
+    .webrtc-status-pill.fallback { color: var(--warn, #f59e0b); border-color: rgba(245, 158, 11, 0.35); }
 
     .screen-loader {
       position: absolute;
@@ -1005,11 +1050,22 @@
     .dock-pill-btn.active { background: var(--accent-soft); border-color: rgba(94, 106, 210, 0.45); }
     .dock-pill-btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
     .dock-sep { width: 1px; height: 16px; background: var(--border); margin: 0 3px; }
-    .sd-adv { border-top: 1px solid var(--border); padding-top: 6px; margin-top: 2px; }
-    .sd-adv summary { font-size: 11px; color: var(--muted); cursor: pointer; user-select: none; list-style: none; display: flex; align-items: center; gap: 4px; }
+    .sd-adv { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 2px; }
+    .sd-adv summary { font-size: 11.5px; font-weight: 500; color: var(--muted); cursor: pointer; user-select: none; list-style: none; display: flex; align-items: center; gap: 5px; }
     .sd-adv summary::-webkit-details-marker { display: none; }
+    .sd-adv summary::before {
+      content: "";
+      width: 12px;
+      height: 12px;
+      flex-shrink: 0;
+      background: currentColor;
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 2.5 8 6l-3.5 3.5'/%3E%3C/svg%3E") center / contain no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 2.5 8 6l-3.5 3.5'/%3E%3C/svg%3E") center / contain no-repeat;
+      transition: transform 140ms ease;
+    }
+    .sd-adv[open] summary::before { transform: rotate(90deg); }
     .sd-adv summary:hover { color: var(--text); }
-    .sd-adv-body { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
+    .sd-adv-body { display: flex; flex-direction: column; gap: 8px; padding-top: 9px; }
 
     /* Slide-up inspector sheet */
     .sheet-backdrop {
@@ -1081,6 +1137,38 @@
       gap: 10px;
       font-size: 12.5px;
     }
+    .sheet-transport-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      padding: 10px 14px;
+      border-top: 1px solid var(--border);
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+    .sheet-transport-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .sheet-transport-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .sheet-transport-hint {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .sheet-transport-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
 
     .metric-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .metric-tile { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; }
@@ -1112,18 +1200,42 @@
 
     .field { display: flex; flex-direction: column; gap: 4px; }
     .field label { font-size: 11px; color: var(--muted); font-weight: 500; }
-    .field input, .field select {
+    .field input:not([type="checkbox"]), .field select {
       width: 100%;
+      height: 32px;
       border-radius: 8px;
       border: 1px solid var(--border-strong);
-      background: var(--bg);
+      background: var(--surface);
       color: var(--text);
-      padding: 7px 9px;
+      padding: 0 10px;
       font-size: 12px;
+      line-height: 16px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
     }
-    .field select { font-family: inherit; }
-    .field input:focus, .field select:focus { outline: none; border-color: var(--accent); }
+    .field select {
+      font-family: inherit;
+      appearance: none;
+      -webkit-appearance: none;
+      -moz-appearance: none;
+      padding: 7px 28px 7px 10px;
+      cursor: pointer;
+      text-overflow: ellipsis;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%238a8f98' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 9px center;
+      background-size: 12px 12px;
+    }
+    .field select::picker-icon { display: none; }
+    :root[data-theme="light"] .field select {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23646a73' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
+    }
+    .field input:not([type="checkbox"]):hover, .field select:hover { border-color: var(--muted); }
+    .field input:not([type="checkbox"]):focus, .field select:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
 
     .toast {
       position: fixed;
@@ -1244,6 +1356,9 @@
     .sd-status-pill.paused { color: #f59e0b; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.10); }
     .sd-status-pill.error { color: var(--fail); border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.10); }
     .sd-status-pill.completed { color: var(--ok); border-color: rgba(34, 197, 94, 0.35); }
+    .sd-transport-pill.fast-stream { color: #0ea5e9; border-color: rgba(14, 165, 233, 0.35); background: rgba(14, 165, 233, 0.10); }
+    .sd-transport-pill.live-webrtc { color: #a855f7; border-color: rgba(168, 85, 247, 0.35); background: rgba(168, 85, 247, 0.10); }
+    .sd-transport-pill.live-ws { color: #f59e0b; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.10); }
 
     .sd-body {
       flex: 1;
@@ -1280,7 +1395,73 @@
       border-color: var(--accent);
       background: var(--accent-soft);
     }
-    .sd-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .sd-card [hidden] { display: none !important; }
+    .sd-card .field { min-width: 0; }
+    .sd-storage-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      padding: 2px 0;
+    }
+    .sd-check-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.5px;
+      line-height: 1.35;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+    .sd-check-label:hover { color: var(--text); }
+    .sd-check-label input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      margin: 0;
+      padding: 0;
+      flex-shrink: 0;
+      border-radius: 4px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface);
+      cursor: pointer;
+      transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+    }
+    .sd-check-label input[type="checkbox"]:hover { border-color: var(--accent); }
+    .sd-check-label input[type="checkbox"]:checked {
+      border-color: var(--accent);
+      background-color: var(--accent);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6.2 5 8.7 9.5 3.5'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: center;
+      background-size: 10px 10px;
+    }
+    .sd-check-label input[type="checkbox"]:focus-visible {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+    .sd-storage-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+    }
+    .sd-danger-pill {
+      color: var(--muted);
+      font-size: 11px;
+      padding: 3px 8px;
+    }
+    .sd-danger-pill:hover {
+      color: var(--fail);
+      border-color: rgba(239, 68, 68, 0.45);
+      background: rgba(239, 68, 68, 0.08);
+    }
+    #sd-router-info { line-height: 1.5; font-size: 11px; }
+    .sd-row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .sd-textarea {
       width: 100%;
       min-height: 62px;
@@ -1298,19 +1479,28 @@
     .sd-textarea:focus { outline: none; border-color: var(--accent); }
     .sd-btn-row { display: flex; gap: 7px; }
     .sd-btn-row .btn-primary, .sd-btn-row .btn-secondary { padding: 8px 10px; font-size: 12px; }
-    .sd-steer-row { display: flex; gap: 6px; }
+    .sd-steer-row { display: flex; align-items: center; gap: 6px; }
     .sd-steer-row input {
       flex: 1;
       min-width: 0;
+      height: 32px;
       border-radius: 8px;
       border: 1px solid var(--border-strong);
       background: var(--surface);
       color: var(--text);
-      padding: 6px 9px;
+      padding: 0 10px;
       font-size: 12px;
+      line-height: 1;
     }
-    .sd-steer-row input:focus { outline: none; border-color: var(--accent); }
-    .sd-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .sd-steer-row input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+    .sd-steer-row .copy-pill {
+      height: 32px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 10px;
+    }
+    .sd-kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
     .sd-kpi {
       background: var(--bg);
       border: 1px solid var(--border);
@@ -1423,6 +1613,26 @@
     @keyframes fadeUp { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
     @keyframes ripple { 0% { transform: scale(0.4); opacity: 0.95; } 100% { transform: scale(1.65); opacity: 0; } }
     @keyframes indeterminate { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+    @media (max-width: 780px) {
+      header { flex-wrap: wrap; height: auto; padding: 6px 10px; row-gap: 6px; }
+      .top-left { flex: 1 1 100%; flex-wrap: wrap; }
+      .top-right { margin-left: auto; flex-wrap: wrap; }
+    }
+    #monitor { background:var(--bg); color:var(--text); border:1px solid var(--border-strong); border-radius:16px; width:min(560px,94vw); max-height:85vh; padding:18px; font-size:13px; font-variant-numeric:tabular-nums }
+    #monitor::backdrop { background:#0007 }
+    #monitor-btn.warn { color: #d97706; border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.10); }
+    #monitor-btn.alert { color: var(--fail); border-color: rgba(239, 68, 68, 0.48); background: rgba(239, 68, 68, 0.10); }
+    .resource-row { display:flex; align-items:flex-start; gap:12px; border-top:1px solid var(--border); padding:9px 0 }
+    .resource-row details { flex:1; min-width:0; line-height:26px }
+    .shutdown-one { background:transparent; border:1px solid var(--border-strong); border-radius:6px; color:var(--text); font-size:12px; height:26px; padding:0 9px; cursor:pointer; white-space:nowrap }
+    .shutdown-one:hover, .shutdown-one:focus-visible { border-color:var(--fail); color:var(--fail) }
+    .shutdown-one:disabled { opacity:.45; cursor:default }
+    #monitor summary { cursor:pointer; overflow:auto }
+    #monitor strong { float:right; white-space:nowrap }
+    #monitor pre { max-height:220px; overflow:auto; line-height:1.65 }
+    #monitor small { display:block; margin:12px 0; opacity:.75 }
+    #shutdown { color:white; background:#bd3434; border:0; padding:10px; border-radius:8px; cursor:pointer }
+    #shutdown:disabled { opacity:.45; cursor:default }
   </style>
 </head>
 <body data-mode="auto">
@@ -1441,15 +1651,16 @@
         <button id="plat-android" class="seg-btn" type="button">Android</button>
       </div>
       <div class="picker-wrap">
-        <button id="picker-trigger" class="picker-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+        <button id="picker-trigger" class="picker-trigger" type="button" aria-controls="picker-menu" aria-expanded="false">
           <span id="status-dot" class="status-dot booting"></span>
           <span id="picker-label" class="picker-label">正在连接...</span>
           <svg class="picker-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
         </button>
-        <div id="picker-menu" class="picker-menu" role="listbox"></div>
+        <div id="picker-menu" class="picker-menu" role="group" aria-labelledby="picker-trigger"></div>
       </div>
     </div>
     <div class="top-right">
+      <button id="monitor-btn" class="lang-btn" type="button" title="模拟器资源 / Simulator resources">CPU</button>
       <button id="perf-chip" class="perf-chip" type="button" title="滚动性能压测结果">
         <span class="dot"></span>
         <span id="perf-chip-text">Perf</span>
@@ -1515,17 +1726,20 @@
           <div class="sd-head-left">
             <span class="sd-title">Mobile SkyDive</span>
             <span id="sd-status-pill" class="sd-status-pill">Idle</span>
+            <span id="sd-transport-pill" class="sd-status-pill sd-transport-pill fast-stream">Fast Stream</span>
           </div>
           <button id="sd-cfg-toggle" class="copy-pill" type="button">模型配置</button>
         </div>
-        <div id="sd-mode-hint" style="padding:6px 13px;font-size:11px;color:var(--text-muted);border-bottom:1px solid var(--border);background:var(--surface-2);"></div>
+        <div id="sd-mode-hint" style="padding:7px 13px;font-size:11px;line-height:1.45;color:var(--muted);border-bottom:1px solid var(--border);background:var(--bg);"></div>
         <div class="sd-body">
           <div id="sd-cfg-card" class="sd-card">
             <div class="sd-presets">
+              <button class="sd-preset-btn" data-preset="gemini-fast" type="button">Gemini Fast</button>
               <button class="sd-preset-btn" data-preset="gemini-live" type="button">Gemini Live</button>
               <button class="sd-preset-btn" data-preset="deepseek" type="button">DeepSeek</button>
               <button class="sd-preset-btn" data-preset="gemini-http" type="button">Gemini HTTP</button>
               <button class="sd-preset-btn" data-preset="openai" type="button">OpenAI</button>
+              <button class="sd-preset-btn" data-preset="openrouter" type="button">OpenRouter</button>
               <button class="sd-preset-btn" data-preset="custom" type="button">Custom</button>
             </div>
             <div class="field">
@@ -1536,19 +1750,47 @@
                 <button id="sd-save-cfg" class="copy-pill" type="button">保存</button>
               </div>
             </div>
+            <div id="sd-router-info" class="muted" hidden>
+              <span id="sd-router-note"></span>
+
+            </div>
+            <div class="sd-storage-row">
+              <label id="sd-storage-label" class="sd-check-label" for="sd-session-only">
+                <input type="checkbox" id="sd-session-only">
+                <span id="sd-storage-note"></span>
+              </label>
+              <div class="sd-storage-actions">
+                <button type="button" id="sd-clear-session" class="copy-pill sd-danger-pill" hidden>清除本次密钥</button>
+                <button type="button" id="sd-clear-saved" class="copy-pill sd-danger-pill" hidden>删除钥匙串密钥</button>
+              </div>
+            </div>
             <details id="sd-advanced" class="sd-adv">
-              <summary id="sd-adv-summary">▸ 高级设置（模型 / Base URL / 帧率）</summary>
+              <summary id="sd-adv-summary">高级设置（模型 / Base URL / 帧率）</summary>
               <div class="sd-adv-body">
                 <div class="sd-row-2">
                   <div class="field">
                     <label for="sd-provider" id="sd-lbl-provider">协议 / Provider</label>
                     <select id="sd-provider">
                       <option value="gemini-live">Gemini Live (WS)</option>
+                      <option value="openrouter">OpenRouter (HTTP)</option>
                       <option value="openai-compatible">OpenAI-Compatible</option>
                     </select>
                   </div>
                   <div class="field">
                     <label for="sd-model" id="sd-lbl-model">模型名称</label>
+                    <select id="sd-router-models" hidden>
+                      <optgroup id="sd-chat-group" label="Vision · HTTP">
+                        <option value="openai/gpt-6.1-terra">GPT-6.1 Terra</option>
+                        <option value="openai/gpt-6.3-astra">GPT-6.3 Astra</option>
+                        <option value="google/gemini-3.8-flash">Gemini 3.8 Flash</option>
+                        <option value="deepseek/deepseek-v4.1-flash">DeepSeek V4.1 Flash</option>
+                        <option id="sd-router-other" value="">其他模型 ID…</option>
+                      </optgroup>
+                      <optgroup id="sd-live-group" label="Full duplex · no tools" disabled>
+                        <option disabled>Gemini Live Duplex 1</option>
+                        <option disabled>GPT-Live 1.2</option>
+                      </optgroup>
+                    </select>
                     <input id="sd-model" type="text" placeholder="gemini-live-1">
                   </div>
                 </div>
@@ -1594,6 +1836,8 @@
 
           <div class="sd-kpi-grid">
             <div class="sd-kpi"><div class="sd-kpi-label">FPS</div><div id="sd-kpi-fps" class="sd-kpi-val">0</div></div>
+            <div class="sd-kpi"><div class="sd-kpi-label">TTFT</div><div id="sd-kpi-ttft" class="sd-kpi-val">—</div></div>
+            <div class="sd-kpi"><div class="sd-kpi-label">1st Act</div><div id="sd-kpi-first-act" class="sd-kpi-val">—</div></div>
             <div class="sd-kpi"><div class="sd-kpi-label">RTT</div><div id="sd-kpi-rtt" class="sd-kpi-val">—</div></div>
             <div class="sd-kpi"><div class="sd-kpi-label">Exec</div><div id="sd-kpi-exec" class="sd-kpi-val">—</div></div>
             <div class="sd-kpi"><div class="sd-kpi-label">Actions</div><div id="sd-kpi-actions" class="sd-kpi-val">0</div></div>
@@ -1620,8 +1864,27 @@
       </button>
     </div>
     <div id="sheet-body" class="sheet-body"></div>
+    <div id="sheet-transport-bar" class="sheet-transport-bar">
+      <div class="sheet-transport-meta">
+        <span id="transport-title" class="sheet-transport-title">预览传输协议</span>
+        <span id="transport-hint" class="sheet-transport-hint">默认 MJPEG 零依赖；WebRTC 不可用时自动回退</span>
+      </div>
+      <div class="sheet-transport-controls">
+        <span id="webrtc-status-pill" class="webrtc-status-pill" aria-live="polite"></span>
+        <div class="seg" role="group" aria-label="Preview Transport" title="实时预览传输协议（WebRTC 不可用时自动回退 MJPEG）">
+          <button id="transport-mjpeg" class="seg-btn active" type="button">MJPEG</button>
+          <button id="transport-webrtc" class="seg-btn" type="button">WebRTC</button>
+        </div>
+      </div>
+    </div>
   </section>
 
+  <dialog id="monitor">
+    <form method="dialog" style="float:right"><button class="icon-btn" aria-label="Close">×</button></form>
+    <div id="usage">…</div>
+    <button type="button" id="shutdown" disabled>…</button>
+    <p id="resource-message" role="status"></p>
+  </dialog>
   <div id="toast" class="toast"></div>
 
   <script>
@@ -1634,7 +1897,6 @@
     let deviceAppearance = 'light';
     let snapshotTimer = null;
     let streamWatchdog = null;
-    let lastHiddenAt = 0;
     let triggerScreenTick = null;
     let jobPollTimer = null;
     let activeTab = 'setup';
@@ -1670,6 +1932,8 @@
         dockDrawer: '环境检测与路径配置',
         sheetAria: '设置与环境',
         sheetClose: '关闭',
+        transportTitle: '预览传输协议',
+        transportHint: '默认 MJPEG 零依赖；WebRTC 不可用时自动回退',
         tabSetup: '环境检测',
         tabPaths: '路径配置',
         tabPerf: '性能报告',
@@ -1795,6 +2059,8 @@
         dockDrawer: 'Environment & Paths',
         sheetAria: 'Settings & Environment',
         sheetClose: 'Close',
+        transportTitle: 'Preview Transport',
+        transportHint: 'MJPEG by default (zero deps); WebRTC falls back automatically',
         tabSetup: 'Environment',
         tabPaths: 'Paths',
         tabPerf: 'Performance',
@@ -1914,9 +2180,112 @@
     const pickerLabel = document.getElementById('picker-label');
     const pickerMenu = document.getElementById('picker-menu');
     const statusDot = document.getElementById('status-dot');
+    const transportMjpegBtn = document.getElementById('transport-mjpeg');
+    const transportWebrtcBtn = document.getElementById('transport-webrtc');
+    const webrtcStatusPill = document.getElementById('webrtc-status-pill');
     const perfChip = document.getElementById('perf-chip');
     const perfChipText = document.getElementById('perf-chip-text');
     const phoneFrame = document.getElementById('phone-frame');
+
+    const explicitUrlTransport = params.get('transport');
+    let savedTransport = null;
+    try { savedTransport = localStorage.getItem('mobile-use-transport'); } catch {}
+    let activeTransport = (explicitUrlTransport === 'webrtc' || explicitUrlTransport === 'mjpeg')
+      ? explicitUrlTransport
+      : (savedTransport === 'webrtc' ? 'webrtc' : 'mjpeg');
+    const webrtcClientId = 'hub-' + Math.random().toString(36).slice(2, 10);
+    let webrtcPeer = null;
+    let webrtcSessionId = null;
+    let webrtcConnectToken = 0;
+    let webrtcNegotiationTimer = null;
+    let webrtcNegotiationAbort = null;
+    let webrtcFirstFrameTimer = null;
+
+    function updateWebRtcStatusUi(state, detail) {
+      if (transportMjpegBtn) transportMjpegBtn.classList.toggle('active', activeTransport === 'mjpeg');
+      if (transportWebrtcBtn) transportWebrtcBtn.classList.toggle('active', activeTransport === 'webrtc');
+      if (!webrtcStatusPill) return;
+      if (activeTransport !== 'webrtc' && state === 'idle') {
+        webrtcStatusPill.className = 'webrtc-status-pill';
+        webrtcStatusPill.textContent = '';
+        webrtcStatusPill.title = '';
+        return;
+      }
+      const labelMap = {
+        connecting: activeLang === 'en' ? 'WebRTC · Connecting' : 'WebRTC · 连接中',
+        live: activeLang === 'en' ? 'WebRTC · Live' : 'WebRTC · 实时',
+        fallback: activeLang === 'en' ? 'MJPEG · Fallback' : 'MJPEG · 自动回退',
+        idle: 'MJPEG',
+      };
+      const cls = state === 'live' ? 'live' : state === 'connecting' ? 'connecting' : state === 'fallback' ? 'fallback' : '';
+      webrtcStatusPill.className = `webrtc-status-pill visible ${cls}`.trim();
+      webrtcStatusPill.textContent = labelMap[state] || state;
+      webrtcStatusPill.title = detail || '';
+    }
+
+    function notifyWebRtcClose(sessionId, useBeacon) {
+      if (!sessionId) return;
+      const payload = JSON.stringify({ sessionId });
+      if (useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        try {
+          navigator.sendBeacon('/api/webrtc/close', new Blob([payload], { type: 'application/json' }));
+          return;
+        } catch {}
+      }
+      fetch('/api/webrtc/close', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: payload,
+        keepalive: Boolean(useBeacon),
+      }).catch(() => {});
+    }
+
+    function cleanupWebRtc(reason, useBeacon) {
+      webrtcConnectToken += 1;
+      if (webrtcNegotiationTimer) {
+        clearTimeout(webrtcNegotiationTimer);
+        webrtcNegotiationTimer = null;
+      }
+      if (webrtcNegotiationAbort) {
+        try { webrtcNegotiationAbort.abort(); } catch {}
+        webrtcNegotiationAbort = null;
+      }
+      if (webrtcFirstFrameTimer) {
+        clearTimeout(webrtcFirstFrameTimer);
+        webrtcFirstFrameTimer = null;
+      }
+      const sid = webrtcSessionId;
+      webrtcSessionId = null;
+      const pc = webrtcPeer;
+      webrtcPeer = null;
+      if (pc) {
+        try { pc.ontrack = null; pc.onconnectionstatechange = null; pc.oniceconnectionstatechange = null; } catch {}
+        try { pc.close(); } catch {}
+      }
+      const prevVideo = phoneScreen ? phoneScreen.querySelector('video') : null;
+      if (prevVideo) {
+        try { prevVideo.srcObject = null; } catch {}
+      }
+      if (sid) notifyWebRtcClose(sid, useBeacon);
+      if (reason === 'switch' || reason === 'mjpeg' || reason === 'restart' || reason === 'disconnect') {
+        updateWebRtcStatusUi('idle', '');
+      }
+    }
+
+    function setPreviewTransport(mode) {
+      const next = mode === 'webrtc' ? 'webrtc' : 'mjpeg';
+      if (next === activeTransport) return;
+      activeTransport = next;
+      try { localStorage.setItem('mobile-use-transport', next); } catch {}
+      updateWebRtcStatusUi(next === 'webrtc' ? 'connecting' : 'idle', '');
+      renderScreen();
+    }
+    if (transportMjpegBtn) transportMjpegBtn.addEventListener('click', () => setPreviewTransport('mjpeg'));
+    if (transportWebrtcBtn) transportWebrtcBtn.addEventListener('click', () => setPreviewTransport('webrtc'));
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('beforeunload', () => cleanupWebRtc('unload', true));
+    }
+    updateWebRtcStatusUi('idle', '');
     const phoneScreen = document.getElementById('phone-screen');
     const sheet = document.getElementById('sheet');
     const sheetBackdrop = document.getElementById('sheet-backdrop');
@@ -1948,6 +2317,10 @@
       btnDrawer.title = tr.dockDrawer;
       sheet.setAttribute('aria-label', tr.sheetAria);
       document.getElementById('sheet-close').title = tr.sheetClose;
+      const transportTitleEl = document.getElementById('transport-title');
+      const transportHintEl = document.getElementById('transport-hint');
+      if (transportTitleEl && tr.transportTitle) transportTitleEl.textContent = tr.transportTitle;
+      if (transportHintEl && tr.transportHint) transportHintEl.textContent = tr.transportHint;
 
       const tabMap = { setup: tr.tabSetup, paths: tr.tabPaths, perf: tr.tabPerf, scenarios: tr.tabScenarios };
       document.querySelectorAll('.tab').forEach((el) => {
@@ -2014,9 +2387,28 @@
       toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
     }
 
+    function markPreviewUsed() {
+      if (document.hidden) return;
+      const next = new URL(window.location.href);
+      next.searchParams.set('used', String(Date.now()));
+      window.history.replaceState({}, '', next);
+    }
+    window.addEventListener('focus', markPreviewUsed);
+    document.addEventListener('visibilitychange', markPreviewUsed);
+    markPreviewUsed();
+
     function updateUrl() {
       const next = new URL(window.location.href);
-      next.searchParams.set('platform', activePlatform);
+      const query = next.searchParams;
+      query.delete('joinScope');
+      query.set('scope', scope);
+      trackDevice();
+      const platform = activePlatform === 'ios' && explicitUrlPlatform === 'watchos'
+        && activeDevice === params.get('device') ? 'watchos' : activePlatform;
+      if (query.get('platform') !== platform || query.get('device') !== activeDevice) query.delete('app');
+      const label = query.get('app')?.split('.').pop() || activeDevice;
+      document.title = label ? label + ' · Mobile Use' : 'Mobile Use — Live Preview Hub';
+      query.set('platform', platform);
       if (activeDevice) next.searchParams.set('device', activeDevice);
       else next.searchParams.delete('device');
       window.history.replaceState({}, '', next.toString());
@@ -2150,6 +2542,7 @@
       } catch {
         // Expected while server closes
       }
+      cleanupWebRtc('restart', false);
       if (snapshotTimer) { clearTimeout(snapshotTimer); snapshotTimer = null; }
       if (streamWatchdog) { clearInterval(streamWatchdog); streamWatchdog = null; }
       const prevImg = phoneScreen.querySelector('img');
@@ -2206,7 +2599,7 @@
         pickerLabel.textContent = tr.notInstalledPlat(activePlatform);
       }
 
-      pickerMenu.innerHTML = '';
+      pickerMenu.replaceChildren();
       if (booted.length > 0) {
         const sec = document.createElement('div');
         sec.className = 'picker-section';
@@ -2216,13 +2609,21 @@
           const item = document.createElement('button');
           item.type = 'button';
           item.className = `picker-item${dev.id === activeDevice ? ' selected' : ''}`;
+          const row = document.createElement('div');
+          row.className = 'picker-running';
+          item.title = dev.name + ' · ' + dev.id.slice(-6);
           item.innerHTML = `
             <span class="picker-item-left">
               <span class="status-dot"></span>
-              <span class="picker-item-name">${dev.name}</span>
+              <span class="picker-description">
+                <span class="picker-item-name"></span>
+                <span class="picker-item-meta"></span>
+              </span>
             </span>
-            <span class="picker-item-meta">${dev.id === activeDevice ? CHECK_SVG : dev.osVersion}</span>
+            ${dev.id === activeDevice ? CHECK_SVG : ''}
           `;
+          item.querySelector('.picker-item-name').textContent = dev.name;
+          item.querySelector('.picker-item-meta').textContent = dev.osVersion;
           item.onclick = () => {
             activeDevice = dev.id;
             closePicker();
@@ -2230,7 +2631,19 @@
             updateUrl();
             renderScreen();
           };
-          pickerMenu.appendChild(item);
+          row.appendChild(item);
+          if (dev.isSimulator) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'shutdown-one';
+            button.textContent = sdText('关闭', 'Shut down');
+            button.title = button.textContent + ' ' + item.title;
+            button.setAttribute('aria-label', button.title);
+            button.disabled = busy;
+            button.onclick = () => shutdownDevices({ ...dev, platform: dev.runtime || dev.platform });
+            row.appendChild(button);
+          }
+          pickerMenu.appendChild(row);
         }
       }
 
@@ -2595,8 +3008,10 @@
     }
 
     function renderScreen() {
+      if (document.hidden) return;
       renderSetupBanner();
       if (!activeDevice) {
+        cleanupWebRtc('disconnect', false);
         const prevImg = phoneScreen.querySelector('img');
         if (prevImg) prevImg.src = '';
         if (snapshotTimer) { clearTimeout(snapshotTimer); snapshotTimer = null; }
@@ -2628,6 +3043,7 @@
       lastStateViewKey = '';
       lastAdaptedFrameKey = '';
       adaptFrameToDevice(0, 0);
+      cleanupWebRtc('switch', false);
       const prevImg = phoneScreen.querySelector('img');
       if (prevImg) prevImg.src = '';
       if (snapshotTimer) {
@@ -2655,263 +3071,291 @@
 
       // State 4: Connected Live Preview
       phoneFrame.classList.add('has-live');
-      const loader = document.createElement('div');
-      loader.className = 'screen-loader';
-      loader.innerHTML = `<div class="spinner"></div><span>${t().loadingStream}</span>`;
-
-      const img = document.createElement('img');
-      img.alt = 'Live device preview';
-      img.addEventListener('load', () => {
-        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-          adaptFrameToDevice(img.naturalWidth, img.naturalHeight);
-        }
-        img.classList.add('loaded');
-        loader.classList.add('hidden');
-      });
       const androidEmulator = activePlatform === 'android' && /^emulator-\d+$/.test(activeDevice);
-      let dragStart = null;
-      let liveTouchActive = false;
-      let gesture = { ok: true };
-      let pendingMove = null;
-      let lastMoveSentAt = 0;
-      let touchChain = Promise.resolve();
-      const sendLiveTouch = (phase, x, y) => {
-        const dev = activeDevice;
-        const platform = devicePlatform();
-        const current = gesture;
-        if (phase === 'move' && pendingMove && pendingMove.gesture === current) {
-          pendingMove.x = x;
-          pendingMove.y = y;
+      const canStreamLive = activePlatform === 'ios' || androidEmulator;
+
+      const bindPreviewInteractions = (mediaEl, getDims, afterAction) => {
+        let dragStart = null;
+        let liveTouchActive = false;
+        let gesture = { ok: true };
+        let pendingMove = null;
+        let lastMoveSentAt = 0;
+        let touchChain = Promise.resolve();
+        const sendLiveTouch = (phase, x, y) => {
+          const dev = activeDevice;
+          const platform = devicePlatform();
+          const current = gesture;
+          if (phase === 'move' && pendingMove && pendingMove.gesture === current) {
+            pendingMove.x = x;
+            pendingMove.y = y;
+            return touchChain;
+          }
+          const event = { gesture: current, x, y };
+          pendingMove = phase === 'move' ? event : null;
+          touchChain = touchChain.then(async () => {
+            if (pendingMove === event) pendingMove = null;
+            if (!current.ok && phase === 'move') return;
+            try {
+              const r = await fetch('/api/touch', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ platform, deviceId: dev, phase, x: event.x, y: event.y }),
+              });
+              if (!r.ok) {
+                current.ok = false;
+                if (phase === 'down') current.canFallback = r.status === 503;
+              }
+              if (androidEmulator && phase === 'move' && afterAction) afterAction(0);
+            } catch {
+              current.ok = false;
+            }
+          });
           return touchChain;
-        }
-        const event = { gesture: current, x, y };
-        pendingMove = phase === 'move' ? event : null;
-        touchChain = touchChain.then(async () => {
-          if (pendingMove === event) pendingMove = null;
-          if (!current.ok && phase === 'move') return;
-          try {
-            const r = await fetch('/api/touch', {
+        };
+
+        const getContentPoint = (clientX, clientY) => {
+          const rect = mediaEl.getBoundingClientRect();
+          let contentLeft = rect.left;
+          let contentTop = rect.top;
+          let contentW = rect.width;
+          let contentH = rect.height;
+          const dims = getDims();
+          if (dims.width > 0 && dims.height > 0 && rect.width > 0 && rect.height > 0) {
+            const mediaAspect = dims.width / dims.height;
+            const boxAspect = rect.width / rect.height;
+            if (boxAspect > mediaAspect) {
+              contentW = rect.height * mediaAspect;
+              contentLeft = rect.left + (rect.width - contentW) / 2;
+            } else if (boxAspect < mediaAspect) {
+              contentH = rect.width / mediaAspect;
+              contentTop = rect.top + (rect.height - contentH) / 2;
+            }
+          }
+          return {
+            x: Math.max(0, Math.min(1, (clientX - contentLeft) / Math.max(1, contentW))),
+            y: Math.max(0, Math.min(1, (clientY - contentTop) / Math.max(1, contentH))),
+            rippleLeftPct: ((clientX - rect.left) / Math.max(1, rect.width)) * 100,
+            rippleTopPct: ((clientY - rect.top) / Math.max(1, rect.height)) * 100,
+            contentW: Math.max(1, contentW),
+            contentH: Math.max(1, contentH),
+          };
+        };
+
+        mediaEl.addEventListener('pointerdown', (ev) => {
+          if (ev.button !== 0) return;
+          ev.preventDefault();
+          if (typeof pauseSkyDiveOnTakeover === 'function') pauseSkyDiveOnTakeover();
+          const pt = getContentPoint(ev.clientX, ev.clientY);
+          const { x, y } = pt;
+          dragStart = { clientX: ev.clientX, clientY: ev.clientY, x, y, ts: Date.now() };
+          liveTouchActive = false;
+          gesture = { ok: true };
+          try { mediaEl.setPointerCapture(ev.pointerId); } catch {}
+        });
+        mediaEl.addEventListener('pointermove', (ev) => {
+          if (!dragStart || !gesture.ok) return;
+          const pt = getContentPoint(ev.clientX, ev.clientY);
+          if (!liveTouchActive) {
+            if (!androidEmulator && (activePlatform !== 'ios' || dragStart.y >= 0.94)) return;
+            if (Math.hypot(ev.clientX - dragStart.clientX, ev.clientY - dragStart.clientY) < 6) return;
+            liveTouchActive = true;
+            lastMoveSentAt = Date.now();
+            sendLiveTouch('down', dragStart.x, dragStart.y);
+            sendLiveTouch('move', pt.x, pt.y);
+            return;
+          }
+          const now = Date.now();
+          if (now - lastMoveSentAt < 16) return;
+          lastMoveSentAt = now;
+          sendLiveTouch('move', pt.x, pt.y);
+        });
+        mediaEl.addEventListener('pointercancel', () => {
+          if (dragStart && liveTouchActive) {
+            sendLiveTouch('cancel', dragStart.x, dragStart.y);
+          }
+          dragStart = null;
+          liveTouchActive = false;
+        });
+        mediaEl.addEventListener('pointerup', async (ev) => {
+          if (!dragStart) return;
+          const start = dragStart;
+          const wasLiveTouch = liveTouchActive;
+          dragStart = null;
+          liveTouchActive = false;
+          try { mediaEl.releasePointerCapture(ev.pointerId); } catch {}
+          const pt = getContentPoint(ev.clientX, ev.clientY);
+          const endX = pt.x;
+          const endY = pt.y;
+          const distPx = Math.hypot(ev.clientX - start.clientX, ev.clientY - start.clientY);
+
+          const ripple = document.createElement('span');
+          ripple.className = 'tap-ripple';
+          ripple.style.left = `${pt.rippleLeftPct}%`;
+          ripple.style.top = `${pt.rippleTopPct}%`;
+          phoneScreen.appendChild(ripple);
+          setTimeout(() => ripple.remove(), 450);
+
+          if (wasLiveTouch) {
+            const current = gesture;
+            await sendLiveTouch('up', endX, endY);
+            if (!current.ok && !current.canFallback) {
+              showToast(t().swipeFailed);
+              return;
+            }
+            if (current.ok) {
+              if (afterAction) afterAction(androidEmulator ? 0 : 90);
+              return;
+            }
+          }
+
+          if (distPx >= 12) {
+            const durationMs = Math.max(80, Math.min(240, Math.round((Date.now() - start.ts) * 0.5)));
+            const res = await fetch('/api/swipe', {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ platform, deviceId: dev, phase, x: event.x, y: event.y }),
+              body: JSON.stringify({
+                platform: devicePlatform(),
+                deviceId: activeDevice,
+                from: { x: start.x, y: start.y },
+                to: { x: endX, y: endY },
+                durationMs,
+              }),
             });
-            if (!r.ok) {
-              current.ok = false;
-              if (phase === 'down') current.canFallback = r.status === 503;
+            if (!res.ok) {
+              const err = await res.json().catch(() => ({}));
+              showToast(err.error || t().swipeFailed);
+            } else if (afterAction) {
+              afterAction(androidEmulator ? 0 : 120);
             }
-            if (androidEmulator && phase === 'move' && !usingMjpeg) tick();
-          } catch {
-            current.ok = false;
-          }
-        });
-        return touchChain;
-      };
-
-      const getImageContentPoint = (clientX, clientY) => {
-        const rect = img.getBoundingClientRect();
-        let contentLeft = rect.left;
-        let contentTop = rect.top;
-        let contentW = rect.width;
-        let contentH = rect.height;
-        if (img.naturalWidth > 0 && img.naturalHeight > 0 && rect.width > 0 && rect.height > 0) {
-          const imgAspect = img.naturalWidth / img.naturalHeight;
-          const boxAspect = rect.width / rect.height;
-          if (boxAspect > imgAspect) {
-            contentW = rect.height * imgAspect;
-            contentLeft = rect.left + (rect.width - contentW) / 2;
-          } else if (boxAspect < imgAspect) {
-            contentH = rect.width / imgAspect;
-            contentTop = rect.top + (rect.height - contentH) / 2;
-          }
-        }
-        return {
-          x: Math.max(0, Math.min(1, (clientX - contentLeft) / Math.max(1, contentW))),
-          y: Math.max(0, Math.min(1, (clientY - contentTop) / Math.max(1, contentH))),
-          rippleLeftPct: ((clientX - rect.left) / Math.max(1, rect.width)) * 100,
-          rippleTopPct: ((clientY - rect.top) / Math.max(1, rect.height)) * 100,
-          contentW: Math.max(1, contentW),
-          contentH: Math.max(1, contentH),
-        };
-      };
-
-      img.addEventListener('pointerdown', (ev) => {
-        if (ev.button !== 0) return;
-        ev.preventDefault();
-        if (typeof pauseSkyDiveOnTakeover === 'function') pauseSkyDiveOnTakeover();
-        const pt = getImageContentPoint(ev.clientX, ev.clientY);
-        const { x, y } = pt;
-        dragStart = { clientX: ev.clientX, clientY: ev.clientY, x, y, ts: Date.now() };
-        liveTouchActive = false;
-        gesture = { ok: true };
-        try { img.setPointerCapture(ev.pointerId); } catch {}
-      });
-      img.addEventListener('pointermove', (ev) => {
-        if (!dragStart || !gesture.ok) return;
-        const pt = getImageContentPoint(ev.clientX, ev.clientY);
-        if (!liveTouchActive) {
-          if (!androidEmulator && (activePlatform !== 'ios' || dragStart.y >= 0.94)) return;
-          if (Math.hypot(ev.clientX - dragStart.clientX, ev.clientY - dragStart.clientY) < 6) return;
-          liveTouchActive = true;
-          lastMoveSentAt = Date.now();
-          sendLiveTouch('down', dragStart.x, dragStart.y);
-          sendLiveTouch('move', pt.x, pt.y);
-          return;
-        }
-        const now = Date.now();
-        if (now - lastMoveSentAt < 16) return;
-        lastMoveSentAt = now;
-        sendLiveTouch('move', pt.x, pt.y);
-      });
-      img.addEventListener('pointercancel', () => {
-        if (dragStart && liveTouchActive) {
-          sendLiveTouch('cancel', dragStart.x, dragStart.y);
-        }
-        dragStart = null;
-        liveTouchActive = false;
-      });
-      img.addEventListener('pointerup', async (ev) => {
-        if (!dragStart) return;
-        const start = dragStart;
-        const wasLiveTouch = liveTouchActive;
-        dragStart = null;
-        liveTouchActive = false;
-        try { img.releasePointerCapture(ev.pointerId); } catch {}
-        const pt = getImageContentPoint(ev.clientX, ev.clientY);
-        const endX = pt.x;
-        const endY = pt.y;
-        const distPx = Math.hypot(ev.clientX - start.clientX, ev.clientY - start.clientY);
-
-        const ripple = document.createElement('span');
-        ripple.className = 'tap-ripple';
-        ripple.style.left = `${pt.rippleLeftPct}%`;
-        ripple.style.top = `${pt.rippleTopPct}%`;
-        phoneScreen.appendChild(ripple);
-        setTimeout(() => ripple.remove(), 450);
-
-        if (wasLiveTouch) {
-          const current = gesture;
-          await sendLiveTouch('up', endX, endY);
-          if (!current.ok && !current.canFallback) {
-            showToast(t().swipeFailed);
             return;
           }
-          if (current.ok) {
-            setTimeout(tick, androidEmulator ? 0 : 90);
-            return;
-          }
-        }
 
-        if (distPx >= 12) {
-          const durationMs = Math.max(80, Math.min(240, Math.round((Date.now() - start.ts) * 0.5)));
-          const res = await fetch('/api/swipe', {
+          const res = await fetch('/api/tap', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              platform: devicePlatform(),
-              deviceId: activeDevice,
-              from: { x: start.x, y: start.y },
-              to: { x: endX, y: endY },
-              durationMs,
-            }),
+            body: JSON.stringify({ platform: devicePlatform(), deviceId: activeDevice, x: endX, y: endY }),
           });
           if (!res.ok) {
             const err = await res.json().catch(() => ({}));
-            showToast(err.error || t().swipeFailed);
-          } else {
-            setTimeout(tick, androidEmulator ? 0 : 120);
+            showToast(err.error || t().tapFailed);
+          } else if (afterAction) {
+            afterAction(androidEmulator ? 0 : 90);
           }
-          return;
-        }
-
-        const res = await fetch('/api/tap', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ platform: devicePlatform(), deviceId: activeDevice, x: endX, y: endY }),
         });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          showToast(err.error || t().tapFailed);
-        } else {
-          setTimeout(tick, androidEmulator ? 0 : 90);
-        }
-      });
 
-      // Mac trackpad / mouse wheel two-finger scroll support
-      let wheelAccY = 0;
-      let wheelAccX = 0;
-      let wheelPt = { x: 0.5, y: 0.5 };
-      let wheelTimer = null;
-      img.addEventListener('wheel', (ev) => {
-        if (!activeDevice) return;
-        ev.preventDefault();
-        const pt = getImageContentPoint(ev.clientX, ev.clientY);
-        wheelPt = {
-          x: Math.max(0.1, Math.min(0.9, pt.x)),
-          y: Math.max(0.15, Math.min(0.85, pt.y)),
-        };
-        wheelAccY += ev.deltaY;
-        wheelAccX += ev.deltaX;
-        if (wheelTimer) return;
-        wheelTimer = setTimeout(() => {
-          const dy = Math.max(-0.42, Math.min(0.42, -(wheelAccY / pt.contentH) * 1.4));
-          const dx = Math.max(-0.35, Math.min(0.35, -(wheelAccX / pt.contentW) * 1.4));
+        // Mac trackpad / mouse wheel two-finger scroll support (coalesced while a swipe is in flight)
+        let wheelAccY = 0;
+        let wheelAccX = 0;
+        let wheelPt = { x: 0.5, y: 0.5, contentW: 1, contentH: 1 };
+        let wheelTimer = null;
+        let wheelInFlight = false;
+        const flushWheel = () => {
+          wheelTimer = null;
+          if (wheelInFlight || !activeDevice) return;
+          const dy = Math.max(-0.42, Math.min(0.42, -(wheelAccY / Math.max(1, wheelPt.contentH)) * 1.4));
+          const dx = Math.max(-0.35, Math.min(0.35, -(wheelAccX / Math.max(1, wheelPt.contentW)) * 1.4));
           wheelAccY = 0;
           wheelAccX = 0;
-          wheelTimer = null;
           if (Math.hypot(dx, dy) < 0.02) return;
+          wheelInFlight = true;
           fetch('/api/swipe', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
               platform: devicePlatform(),
               deviceId: activeDevice,
-              from: wheelPt,
+              from: { x: wheelPt.x, y: wheelPt.y },
               to: {
                 x: Math.max(0.05, Math.min(0.95, wheelPt.x + dx)),
                 y: Math.max(0.08, Math.min(0.92, wheelPt.y + dy)),
               },
               durationMs: 120,
             }),
-          }).catch(() => {});
-        }, 45);
-      }, { passive: false });
-
-      phoneScreen.replaceChildren(img, loader);
-      let tickSeq = 0;
-      let inFlight = false;
-      let refreshPending = false;
-      let usingMjpeg = false;
-      const scheduleNext = (delayMs) => {
-        if (snapshotTimer) clearTimeout(snapshotTimer);
-        snapshotTimer = setTimeout(() => { if (!document.hidden) tick(); else scheduleNext(600); }, delayMs);
-      };
-      const tick = () => {
-        if (!activeDevice || !img.isConnected || usingMjpeg) return;
-        if (inFlight) { refreshPending = true; return; }
-        inFlight = true;
-        const mySeq = ++tickSeq;
-        const fmt = activePlatform === 'ios' ? '&format=jpeg&preview=1' : '';
-        const finish = (delayMs) => {
-          if (mySeq !== tickSeq || !img.isConnected) return;
-          inFlight = false;
-          scheduleNext(refreshPending ? 0 : delayMs);
-          refreshPending = false;
+          })
+            .catch(() => {})
+            .finally(() => {
+              wheelInFlight = false;
+              if ((wheelAccX || wheelAccY) && !wheelTimer) {
+                wheelTimer = setTimeout(flushWheel, 16);
+              }
+            });
         };
-        img.onload = () => {
+        mediaEl.addEventListener('wheel', (ev) => {
+          if (!activeDevice) return;
+          ev.preventDefault();
+          const pt = getContentPoint(ev.clientX, ev.clientY);
+          wheelPt = {
+            x: Math.max(0.1, Math.min(0.9, pt.x)),
+            y: Math.max(0.15, Math.min(0.85, pt.y)),
+            contentW: pt.contentW,
+            contentH: pt.contentH,
+          };
+          wheelAccY += ev.deltaY;
+          wheelAccX += ev.deltaX;
+          if (!wheelInFlight && !wheelTimer) {
+            wheelTimer = setTimeout(flushWheel, 45);
+          }
+        }, { passive: false });
+      };
+
+      const mountMjpegOrSnapshot = (fallbackReason) => {
+        const loader = document.createElement('div');
+        loader.className = 'screen-loader';
+        loader.innerHTML = `<div class="spinner"></div><span>${t().loadingStream}</span>`;
+
+        const img = document.createElement('img');
+        img.alt = 'Live device preview';
+        img.addEventListener('load', () => {
+          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+            adaptFrameToDevice(img.naturalWidth, img.naturalHeight);
+          }
           img.classList.add('loaded');
           loader.classList.add('hidden');
-          finish(activePlatform === 'ios' || androidEmulator ? 80 : 260);
+        });
+        let tickSeq = 0;
+        let inFlight = false;
+        let refreshPending = false;
+        let usingMjpeg = false;
+        const scheduleNext = (delayMs) => {
+          if (snapshotTimer) clearTimeout(snapshotTimer);
+          snapshotTimer = setTimeout(() => { if (!document.hidden) tick(); else scheduleNext(600); }, delayMs);
         };
-        img.onerror = () => finish(800);
-        img.src = `/api/snapshot?platform=${encodeURIComponent(devicePlatform())}&device=${encodeURIComponent(activeDevice)}${fmt}&t=${Date.now()}`;
-      };
-      triggerScreenTick = () => {
-        if (usingMjpeg) return;
-        if (snapshotTimer) clearTimeout(snapshotTimer);
-        tick();
-      };
-      if (activePlatform === 'ios' || androidEmulator) {
-        usingMjpeg = true;
+        const tick = () => {
+          if (!activeDevice || !img.isConnected || usingMjpeg) return;
+          if (inFlight) { refreshPending = true; return; }
+          inFlight = true;
+          const mySeq = ++tickSeq;
+          const fmt = activePlatform === 'ios' ? '&format=jpeg&preview=1' : '';
+          const finish = (delayMs) => {
+            if (mySeq !== tickSeq || !img.isConnected) return;
+            inFlight = false;
+            scheduleNext(refreshPending ? 0 : delayMs);
+            refreshPending = false;
+          };
+          img.onload = () => {
+            img.classList.add('loaded');
+            loader.classList.add('hidden');
+            finish(activePlatform === 'ios' || androidEmulator ? 80 : 260);
+          };
+          img.onerror = () => finish(800);
+          img.src = `/api/snapshot?platform=${encodeURIComponent(devicePlatform())}&device=${encodeURIComponent(activeDevice)}${fmt}&t=${Date.now()}`;
+        };
+        bindPreviewInteractions(img, () => ({ width: img.naturalWidth, height: img.naturalHeight }), (delayMs) => {
+          if (!usingMjpeg) setTimeout(tick, delayMs);
+        });
+        phoneScreen.replaceChildren(img, loader);
+        triggerScreenTick = () => {
+          if (usingMjpeg) return;
+          if (snapshotTimer) clearTimeout(snapshotTimer);
+          tick();
+        };
+        if (fallbackReason) {
+          updateWebRtcStatusUi('fallback', fallbackReason);
+        } else {
+          updateWebRtcStatusUi('idle', '');
+        }
+        if (canStreamLive) {
+          usingMjpeg = true;
         let fallbackDone = false;
         let mjpegReconnects = 0;
         let lastHealthyAt = Date.now();
@@ -2987,9 +3431,149 @@
           }
         }, 2000);
 
-        connectMjpeg();
+          connectMjpeg();
+        } else {
+          tick();
+        }
+      };
+
+      const startWebRtcPreview = () => {
+        const token = ++webrtcConnectToken;
+        const dev = activeDevice;
+        const plat = devicePlatform();
+        const loader = document.createElement('div');
+        loader.className = 'screen-loader';
+        loader.innerHTML = `<div class="spinner"></div><span>${t().loadingStream}</span>`;
+        const video = document.createElement('video');
+        video.autoplay = true;
+        video.playsInline = true;
+        video.muted = true;
+        video.setAttribute('aria-label', 'Live WebRTC device preview');
+        bindPreviewInteractions(video, () => ({ width: video.videoWidth, height: video.videoHeight }), null);
+        phoneScreen.replaceChildren(video, loader);
+        updateWebRtcStatusUi('connecting', 'Establishing loopback WebRTC preview...');
+
+        const fallbackToMjpeg = (reason, toastMessage) => {
+          if (token !== webrtcConnectToken) return;
+          cleanupWebRtc('fallback', false);
+          if (toastMessage) showToast(toastMessage);
+          mountMjpegOrSnapshot(reason);
+        };
+
+        if (typeof RTCPeerConnection !== 'function') {
+          fallbackToMjpeg('Browser does not support RTCPeerConnection');
+          return;
+        }
+
+        const pc = new RTCPeerConnection({ iceServers: [] });
+        webrtcPeer = pc;
+        const clearNegotiationState = () => {
+          if (webrtcNegotiationTimer) {
+            clearTimeout(webrtcNegotiationTimer);
+            webrtcNegotiationTimer = null;
+          }
+          webrtcNegotiationAbort = null;
+        };
+        const markLive = () => {
+          if (token !== webrtcConnectToken) return;
+          clearNegotiationState();
+          if (webrtcFirstFrameTimer) {
+            clearTimeout(webrtcFirstFrameTimer);
+            webrtcFirstFrameTimer = null;
+          }
+          if (video.videoWidth > 0 && video.videoHeight > 0) {
+            adaptFrameToDevice(video.videoWidth, video.videoHeight);
+          }
+          video.classList.add('loaded');
+          loader.classList.add('hidden');
+          updateWebRtcStatusUi('live', 'Loopback WebRTC video track active');
+        };
+        video.addEventListener('loadedmetadata', markLive);
+        video.addEventListener('playing', markLive);
+        pc.ontrack = (ev) => {
+          if (token !== webrtcConnectToken) return;
+          const stream = (ev.streams && ev.streams[0]) || (typeof MediaStream === 'function' ? new MediaStream([ev.track]) : null);
+          if (stream) {
+            video.srcObject = stream;
+            try { const p = video.play(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch {}
+          }
+        };
+        const onStateDrop = () => {
+          if (token !== webrtcConnectToken) return;
+          const state = pc.connectionState || pc.iceConnectionState || '';
+          if (state === 'failed' || state === 'disconnected' || state === 'closed') {
+            fallbackToMjpeg(`WebRTC ${state}`);
+          }
+        };
+        pc.onconnectionstatechange = onStateDrop;
+        pc.oniceconnectionstatechange = onStateDrop;
+
+        const negotiationCtrl = typeof AbortController === 'function' ? new AbortController() : null;
+        webrtcNegotiationAbort = negotiationCtrl;
+        webrtcNegotiationTimer = setTimeout(() => {
+          if (token !== webrtcConnectToken) return;
+          if (negotiationCtrl) {
+            try { negotiationCtrl.abort(); } catch {}
+          }
+          fallbackToMjpeg('WebRTC negotiation timeout (30000ms)');
+        }, 30000);
+
+        (async () => {
+          try {
+            pc.addTransceiver('video', { direction: 'recvonly' });
+            const offer = await pc.createOffer();
+            const rawOfferSdp = offer && offer.sdp;
+            await pc.setLocalDescription(offer);
+            if (token !== webrtcConnectToken) return;
+            if (!rawOfferSdp) throw new Error('Missing local WebRTC SDP');
+            const offerFetchOpts = {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                platform: plat,
+                deviceId: dev,
+                sdp: rawOfferSdp,
+                type: 'offer',
+                clientId: webrtcClientId,
+              }),
+            };
+            if (negotiationCtrl) offerFetchOpts.signal = negotiationCtrl.signal;
+            const res = await fetch('/api/webrtc/offer', offerFetchOpts);
+            const data = await res.json().catch(() => ({}));
+            if (token !== webrtcConnectToken) {
+              if (data && data.sessionId) notifyWebRtcClose(data.sessionId, false);
+              return;
+            }
+            if (!res.ok || !data.sdp) {
+              const hint = data && data.installCommand
+                ? `WebRTC unavailable (${data.installCommand}) — using MJPEG`
+                : (data && data.error) || 'WebRTC unavailable — using MJPEG';
+              fallbackToMjpeg(data.error || 'WebRTC unavailable', hint);
+              return;
+            }
+            webrtcSessionId = data.sessionId || null;
+            await pc.setRemoteDescription({ type: data.type || 'answer', sdp: data.sdp });
+            clearNegotiationState();
+            if (token !== webrtcConnectToken) return;
+            if (!video.classList.contains('loaded')) {
+              webrtcFirstFrameTimer = setTimeout(() => {
+                if (token !== webrtcConnectToken) return;
+                if (!video.classList.contains('loaded')) {
+                  fallbackToMjpeg('WebRTC first-frame timeout (15000ms)');
+                }
+              }, 15000);
+            }
+          } catch (err) {
+            clearNegotiationState();
+            fallbackToMjpeg((err && err.message) || 'WebRTC negotiation failed');
+          }
+        })();
+      };
+
+      if (activeTransport === 'webrtc' && canStreamLive) {
+        startWebRtcPreview();
       } else {
-        tick();
+        mountMjpegOrSnapshot('');
       }
     }
 
@@ -3229,15 +3813,18 @@
       } catch {}
     }
 
+    let receivedDeviceList = false;
     async function loadDevices() {
       try {
         const res = await fetchWithTimeout('/api/devices', {}, 6000);
         if (!res.ok) return;
         const data = await res.json();
         if (Array.isArray(data.devices)) {
+          receivedDeviceList = true;
           // The Apple picker groups simulators, while requests use their actual driver.
           latestDevices = data.devices.map(d => d.platform === 'watchos'
             ? { ...d, runtime: 'watchos', platform: 'ios' } : d);
+          if (typeof updateMonitorBadge === 'function') updateMonitorBadge();
         }
       } catch {
         // Keep existing device list on transient fetch errors
@@ -3245,6 +3832,7 @@
     }
 
     function resolveDeviceForActivePlatform() {
+      if (!receivedDeviceList) return;
       const booted = latestDevices.filter((d) => d.state === 'booted' && d.platform === activePlatform);
       if (booted.length === 0) activeDevice = '';
       else if (!activeDevice || !booted.some((d) => d.id === activeDevice)) activeDevice = booted[0].id;
@@ -3447,16 +4035,26 @@
     if (watchCrownBtn) {
       watchCrownBtn.addEventListener('click', () => sendKey({ key: 'home' }, t().dockHome));
     }
+    // Hidden tabs must release long-lived HTTP connections so another preview can load.
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
-        lastHiddenAt = Date.now();
-      } else if (activeDevice && activePlatform === 'ios' && lastHiddenAt > 0 && Date.now() - lastHiddenAt > 8000) {
-        loadStatus().then(() => {
-          const diag = latestStatus && latestStatus.diagnostics && latestStatus.diagnostics.stream;
-          const stale = !diag || diag.activeStreams === 0 || (diag.lastFrameAt && Date.now() - Date.parse(diag.lastFrameAt) > 5000);
-          if (stale) renderScreen();
-        });
+        disconnectSkyDiveEvents();
+        clearTimeout(snapshotTimer);
+        clearInterval(streamWatchdog);
+        snapshotTimer = streamWatchdog = triggerScreenTick = null;
+        const image = phoneScreen.querySelector('img');
+        if (image) {
+          image.onload = image.onerror = null;
+          image.removeAttribute('src');
+        }
+        phoneScreen.replaceChildren();
+        return;
       }
+      if (activeMode !== 'mobile-use') {
+        connectSkyDiveEvents();
+        loadSkyDiveStatus();
+      }
+      if (!isConnecting) renderScreen();
     });
     document.getElementById('btn-refresh').addEventListener('click', () => {
       bootstrapAll();
@@ -3471,9 +4069,11 @@
     const modeSkyDiveBtn = document.getElementById('mode-skydive');
     const sdTabDot = document.getElementById('sd-tab-dot');
     const sdStatusPill = document.getElementById('sd-status-pill');
+    const sdTransportPill = document.getElementById('sd-transport-pill');
     const sdCfgToggle = document.getElementById('sd-cfg-toggle');
     const sdCfgCard = document.getElementById('sd-cfg-card');
     const sdProviderEl = document.getElementById('sd-provider');
+    const routerModels = document.getElementById('sd-router-models');
     const sdModelEl = document.getElementById('sd-model');
     const sdBaseUrlWrap = document.getElementById('sd-baseurl-wrap');
     const sdBaseUrlEl = document.getElementById('sd-baseurl');
@@ -3490,6 +4090,8 @@
     const sdSteerInput = document.getElementById('sd-steer-input');
     const sdSteerSend = document.getElementById('sd-steer-send');
     const sdKpiFps = document.getElementById('sd-kpi-fps');
+    const sdKpiTtft = document.getElementById('sd-kpi-ttft');
+    const sdKpiFirstAct = document.getElementById('sd-kpi-first-act');
     const sdKpiRtt = document.getElementById('sd-kpi-rtt');
     const sdKpiExec = document.getElementById('sd-kpi-exec');
     const sdKpiActions = document.getElementById('sd-kpi-actions');
@@ -3499,6 +4101,11 @@
     const sdOverlayEl = document.getElementById('skydive-overlay');
 
     const SD_PRESETS = {
+      'gemini-fast': {
+        provider: 'gemini-live',
+        model: 'gemini-3.1-flash-lite',
+        baseUrl: '',
+      },
       'gemini-live': {
         provider: 'gemini-live',
         model: 'gemini-live-1',
@@ -3513,6 +4120,11 @@
         provider: 'openai-compatible',
         model: 'gemini-3.8-flash',
         baseUrl: ['https:', '', 'generativelanguage.googleapis.com', 'v1beta', 'openai'].join('/'),
+      },
+      openrouter: {
+        provider: 'openrouter',
+        model: 'openai/gpt-6.1-terra',
+        baseUrl: 'https://openrouter.ai/api/v1',
       },
       custom: { provider: 'openai-compatible', model: '', baseUrl: '' },
       openai: {
@@ -3534,13 +4146,41 @@
       : (savedMode ? normalizeHubMode(savedMode) : 'auto');
     let sdEventSource = null;
     let sdConfigLoaded = false;
+    let editingModel = false;
+    let lastRouterModel = SD_PRESETS.openrouter.model;
+    const sessionOnly = document.getElementById('sd-session-only');
+    const clearSession = document.getElementById('sd-clear-session');
+    const clearSaved = document.getElementById('sd-clear-saved');
+    let credentialVersion = 0;
+    let currentScope = '';
     let sdState = {
       status: 'idle',
+      transportMode: 'fast-stream',
       lastThought: null,
       lastError: null,
-      stats: { effectiveFps: 0, lastRttMs: null, lastExecMs: null, actionsExecuted: 0 },
+      stats: { effectiveFps: 0, ttftMs: null, firstActionMs: null, lastRttMs: null, lastExecMs: null, actionsExecuted: 0 },
       recentEvents: [],
     };
+
+    function resolveTransportModeForUi(provider, model) {
+      const m = String(model || '').trim().replace(/^models\//i, '');
+      if (/^gemini-live-(?:duplex|1)(?:$|-)/i.test(m)) return 'live-webrtc';
+      if (!/(?:^|-)live(?:$|-)|native-audio|realtime/i.test(m) && /^gemini-[\w.-]*flash[\w.-]*$/i.test(m)) return 'fast-stream';
+      if (provider === 'gemini-live') return 'live-ws';
+      return 'fast-stream';
+    }
+
+    function renderTransportBadge(modeOverride) {
+      if (!sdTransportPill) return;
+      const mode = modeOverride || resolveTransportModeForUi(sdProviderEl?.value, sdModelEl?.value);
+      const labels = {
+        'fast-stream': 'Fast Stream',
+        'live-webrtc': 'Live WebRTC',
+        'live-ws': 'Live WS',
+      };
+      sdTransportPill.className = `sd-status-pill sd-transport-pill ${mode}`;
+      sdTransportPill.textContent = labels[mode] || mode;
+    }
 
     function sdText(zh, en) {
       return activeLang === 'en' ? en : zh;
@@ -3560,7 +4200,7 @@
       document.getElementById('sd-lbl-fps').textContent = sdText('观察帧率 (FPS)', 'Observe FPS');
       document.getElementById('sd-lbl-batch').textContent = sdText('单轮批量动作', 'Batch Size');
       const advSum = document.getElementById('sd-adv-summary');
-      if (advSum) advSum.textContent = sdText('▸ 高级设置（模型 / Base URL / 帧率）', '▸ Advanced (Model / Base URL / FPS)');
+      if (advSum) advSum.textContent = sdText('高级设置（模型 / Base URL / 帧率）', 'Advanced (Model / Base URL / FPS)');
       sdProbeBtn.textContent = sdText('测试连接', 'Test connection');
       sdProbeBtn.title = sdText('只用合成图片或 Live 握手，可能消耗模型额度', 'Uses a synthetic image or Live handshake. May use model credits.');
       sdSaveCfgBtn.textContent = sdText('保存', 'Save');
@@ -3573,10 +4213,7 @@
         'Live steer while running (e.g. Tap Skip at top-right first)',
       );
       sdSteerSend.textContent = sdText('插话', 'Steer');
-      sdApiKeyEl.placeholder = sdText(
-        '粘贴 API Key（仅存本机 config.json）',
-        'Paste API Key (stored locally in config.json)',
-      );
+      syncSkyDiveProviderVisibility();
       updateModeHint();
       renderSkyDiveUi();
     }
@@ -3624,29 +4261,67 @@
       if (activeMode === 'skydive' || activeMode === 'auto') {
         loadSkyDiveStatus();
         connectSkyDiveEvents();
+      } else {
+        disconnectSkyDiveEvents();
       }
     }
 
     function syncSkyDiveProviderVisibility() {
       const isLive = sdProviderEl.value === 'gemini-live';
-      sdBaseUrlWrap.style.display = isLive ? 'none' : '';
+      const router = sdProviderEl.value === 'openrouter';
+      sdBaseUrlWrap.style.display = isLive || router ? 'none' : '';
+      document.getElementById('sd-router-info').hidden = !router;
+      document.getElementById('sd-router-note').textContent = sdText(
+        '逐轮看图 · HTTP。截图经 OpenRouter 发送给模型服务商。全双工选项暂不支持工具调用，无法操作手机。',
+        'Vision over HTTP, one turn at a time. OpenRouter forwards screenshots to the provider. Duplex options lack tool calls for phone control.');
+      sdApiKeyEl.placeholder = sdText('粘贴当前厂商的 API Key', 'Enter a key for this provider');
+      document.getElementById('sd-storage-note').textContent = sdText(
+        '仅本次使用（不存入钥匙串）',
+        "Session only (don't save to Keychain)");
+      const storageLabel = document.getElementById('sd-storage-label');
+      if (storageLabel) {
+        storageLabel.title = sdText(
+          '默认保存到 macOS 钥匙串；勾选后仅暂存于当前 Hub 进程，重启后失效。',
+          'Keys are saved in macOS Keychain by default. Check to keep in memory only until Hub restarts.');
+      }
+      clearSession.textContent = sdText('清除本次密钥', 'Clear session key');
+      clearSaved.textContent = sdText('删除钥匙串密钥', 'Delete saved key');
+      sdSaveCfgBtn.textContent = sessionOnly.checked ? sdText('本次使用', 'Use for session') : sdText('保存', 'Save');
+      routerModels.hidden = !router;
+      if (router) {
+        const known = Array.from(routerModels.options || []).some(o => !o.disabled && o.value === sdModelEl.value);
+        routerModels.value = known ? sdModelEl.value : '';
+      }
+      sdModelEl.hidden = router && Boolean(routerModels.value);
+      document.getElementById('sd-lbl-model').setAttribute('for', router ? 'sd-router-models' : 'sd-model');
+      document.getElementById('sd-router-other').textContent = sdText('其他模型 ID…', 'Other model ID…');
+      document.getElementById('sd-chat-group').label = sdText('视觉操作 · HTTP', 'Vision · HTTP');
+      document.getElementById('sd-live-group').label = sdText('全双工 · 无工具调用', 'Full duplex · no tools');
+      if (router) {
+        sdModelEl.placeholder = 'provider/model';
+        renderTransportBadge();
+        return;
+      }
       sdModelEl.placeholder = isLive ? 'gemini-live-1' : 'deepseek-flash';
+      renderTransportBadge();
     }
 
     function hydrateSkyDiveConfig(cfg) {
       if (!cfg) return;
-      sdProviderEl.value = cfg.provider === 'openai-compatible' ? 'openai-compatible' : 'gemini-live';
-      sdModelEl.value = cfg.model || (sdProviderEl.value === 'gemini-live' ? 'gemini-live-1' : 'deepseek-flash');
+      credentialVersion++;
+      editingModel = false;
+      sdApiKeyEl.value = '';
+      sdProviderEl.value = cfg.provider;
+      if (cfg.provider === 'openrouter') lastRouterModel = cfg.model || SD_PRESETS.openrouter.model;
+      sdModelEl.value = cfg.model || (cfg.provider === 'openrouter' ? lastRouterModel : cfg.provider === 'gemini-live' ? 'gemini-live-1' : 'deepseek-flash');
       sdBaseUrlEl.value = cfg.baseUrl || '';
       document.querySelectorAll('.sd-preset-btn').forEach((b) => {
         const p = SD_PRESETS[b.dataset.preset];
-        b.classList.toggle('active', Boolean(p && p.model === cfg.model && p.provider === cfg.provider && (!p.baseUrl || p.baseUrl === cfg.baseUrl)));
+        b.classList.toggle('active', Boolean(p && (p.provider === 'openrouter' || p.model === cfg.model) && p.provider === cfg.provider && (!p.baseUrl || p.baseUrl === cfg.baseUrl)));
       });
       sdFpsEl.value = String(cfg.fps || 2);
       sdBatchEl.value = String(cfg.maxActionsPerBatch || 2);
-      sdKeyBadgeEl.textContent = cfg.hasApiKey
-        ? sdText(`（已保存 ${cfg.apiKeyMasked}）`, `(saved ${cfg.apiKeyMasked})`)
-        : sdText('（未配置）', '(not set)');
+      showCredential(cfg);
       syncSkyDiveProviderVisibility();
       if (!sdConfigLoaded) {
         sdConfigLoaded = true;
@@ -3657,7 +4332,7 @@
 
     function renderSkyDiveActionOverlay(cmd) {
       if (!sdOverlayEl || !cmd) return;
-      if (cmd.type === 'tap') {
+      if (cmd.type === 'tap' && Number.isFinite(cmd.x) && Number.isFinite(cmd.y)) {
         const dot = document.createElement('div');
         dot.className = 'sd-reticle';
         dot.style.left = `${cmd.x * 100}%`;
@@ -3755,6 +4430,7 @@
         error: sdText('异常', 'Error'),
       };
       sdStatusPill.textContent = statusLabels[st] || st;
+      renderTransportBadge(isActive ? sdState.transportMode : undefined);
 
       sdStartBtn.style.display = isActive ? 'none' : '';
       sdStartBtn.textContent = sdText('启动 Mobile SkyDive', 'Start Mobile SkyDive');
@@ -3767,6 +4443,8 @@
 
       const stats = sdState.stats || {};
       sdKpiFps.textContent = String(stats.effectiveFps ?? 0);
+      if (sdKpiTtft) sdKpiTtft.textContent = stats.ttftMs != null ? `${stats.ttftMs}ms` : '—';
+      if (sdKpiFirstAct) sdKpiFirstAct.textContent = stats.firstActionMs != null ? `${stats.firstActionMs}ms` : '—';
       sdKpiRtt.textContent = stats.lastRttMs != null ? `${stats.lastRttMs}ms` : '—';
       sdKpiExec.textContent = stats.lastExecMs != null ? `${stats.lastExecMs}ms` : '—';
       sdKpiActions.textContent = String(stats.actionsExecuted ?? 0);
@@ -3818,7 +4496,7 @@
           actionsExecuted: (sdState.stats?.actionsExecuted || 0) + (payload.command?.type === 'wait' ? 0 : 1),
         };
         renderSkyDiveActionOverlay(payload.command);
-        if (triggerScreenTick) setTimeout(() => triggerScreenTick(), 80);
+        if (triggerScreenTick) setTimeout(() => triggerScreenTick?.(), 80);
       } else if (kind === 'frame') {
         sdState.stats = {
           ...(sdState.stats || {}),
@@ -3834,8 +4512,16 @@
       renderSkyDiveUi();
     }
 
+    function disconnectSkyDiveEvents() {
+      if (sdEventSource) {
+        sdEventSource.onerror = null;
+        sdEventSource.close();
+        sdEventSource = null;
+      }
+    }
+
     function connectSkyDiveEvents() {
-      if (sdEventSource) return;
+      if (document.hidden || sdEventSource) return;
       try {
         sdEventSource = new EventSource('/api/skydive/events');
         for (const kind of ['snapshot', 'session', 'frame', 'model', 'exec', 'steer', 'log']) {
@@ -3843,19 +4529,18 @@
             try { applySkyDiveEvent(kind, JSON.parse(e.data)); } catch {}
           });
         }
-        sdEventSource.onerror = () => {
-          if (sdEventSource) { sdEventSource.close(); sdEventSource = null; }
-        };
+        sdEventSource.onerror = disconnectSkyDiveEvents;
       } catch {}
     }
 
-    async function loadSkyDiveStatus() {
+    async function loadSkyDiveStatus(sessionOnly = false) {
+      const version = credentialVersion;
       try {
         const res = await fetch('/api/skydive/status');
         if (!res.ok) throw new Error('SkyDive HTTP ' + res.status);
         const data = await res.json();
         if (data.session) sdState = data.session;
-        if (data.config) hydrateSkyDiveConfig(data.config);
+        if (!sessionOnly && data.config && !editingModel && version === credentialVersion) hydrateSkyDiveConfig(data.config);
         renderSkyDiveUi();
       } catch (err) {
         sdStatusPill.textContent = sdText('无法获取状态', 'Unavailable');
@@ -3873,10 +4558,17 @@
       };
       const rawKey = sdApiKeyEl.value.trim();
       if (!payload.model) throw new Error(sdText('请填写模型名称', 'Enter a model name.'));
+      if (payload.provider === 'openrouter') {
+        payload.baseUrl = SD_PRESETS.openrouter.baseUrl;
+        if (!payload.model.includes('/')) throw new Error(sdText('请输入完整的模型 ID', 'Use a provider/model ID'));
+      }
       if (!payload.baseUrl && payload.provider === 'openai-compatible') {
         throw new Error(sdText('请填写模型服务地址', 'Enter a Base URL for this model.'));
       }
-      if (rawKey) payload.apiKey = rawKey;
+      if (rawKey) {
+        payload.apiKey = rawKey;
+        payload.persistence = sessionOnly.checked ? 'session' : 'keychain';
+      }
       return payload;
     }
 
@@ -3904,15 +4596,60 @@
         if (!sdApiKeyEl.value) sdApiKeyEl.focus({ preventScroll: true });
       }
     });
-    function resetEndpointKey() {
-      sdApiKeyEl.value = '';
-      sdKeyBadgeEl.textContent = sdText('（切换地址请重新输入）', '(enter key for new endpoint)');
+    function showCredential(cfg) {
+      currentScope = cfg.scope || '';
+      clearSession.hidden = !cfg.inSession;
+      clearSaved.hidden = !cfg.persisted;
+      sdKeyBadgeEl.textContent = cfg.inSession
+        ? sdText('（本次会话有效）', '(session key active)')
+        : cfg.persisted ? sdText('（已存入钥匙串）', '(in Keychain)') : sdText('（未配置）', '(not set)');
     }
+    function selectedEndpoint() {
+      return { provider: sdProviderEl.value, baseUrl: sdBaseUrlEl.value.trim() };
+    }
+    function resetEndpointKey() {
+      credentialVersion++;
+      sdApiKeyEl.value = '';
+      showCredential({});
+    }
+    async function refreshCredential() {
+      const version = credentialVersion;
+      const endpoint = selectedEndpoint();
+      if (endpoint.provider === 'openai-compatible' && !endpoint.baseUrl) return;
+      try {
+        const res = await fetch('/api/skydive/credential-status', {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(endpoint),
+        });
+        const data = await res.json();
+        if (version !== credentialVersion) return;
+        if (res.ok && data.config) showCredential(data.config);
+        else sdKeyBadgeEl.textContent = sdText('（请检查地址或钥匙串）', '(check endpoint or Keychain)');
+      } catch {
+        if (version === credentialVersion) sdKeyBadgeEl.textContent = sdText('（读取失败）', '(unavailable)');
+      }
+    }
+    // Ignore background hydration while a provider or key is being edited.
+    sdCfgCard.addEventListener('input', () => { editingModel = true; renderTransportBadge(); });
+    routerModels.addEventListener('change', () => {
+      editingModel = true;
+      sdModelEl.value = routerModels.value;
+      sdModelEl.hidden = Boolean(routerModels.value);
+      if (routerModels.value) lastRouterModel = routerModels.value;
+      else sdModelEl.focus();
+      renderTransportBadge();
+    });
+    sessionOnly.addEventListener('change', syncSkyDiveProviderVisibility);
     sdBaseUrlEl.addEventListener('input', resetEndpointKey);
+    sdBaseUrlEl.addEventListener('change', refreshCredential);
     sdProviderEl.addEventListener('change', () => {
+      editingModel = true;
+      document.querySelectorAll('.sd-preset-btn').forEach(b => b.classList.toggle('active', b.dataset.preset === sdProviderEl.value));
       resetEndpointKey();
-      sdBaseUrlEl.value = '';
+      const preset = sdProviderEl.value === 'openrouter' ? SD_PRESETS.openrouter : null;
+      sdBaseUrlEl.value = preset?.baseUrl || '';
+      sdModelEl.value = preset ? lastRouterModel : (sdProviderEl.value === 'gemini-live' ? SD_PRESETS['gemini-live'].model : '');
       syncSkyDiveProviderVisibility();
+      refreshCredential();
     });
     document.querySelectorAll('.sd-preset-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -3920,14 +4657,37 @@
         if (!preset) return;
         resetEndpointKey();
         sdProviderEl.value = preset.provider;
-        sdModelEl.value = preset.model;
+        editingModel = true;
+        sdModelEl.value = preset.provider === 'openrouter' ? lastRouterModel : preset.model;
         sdBaseUrlEl.value = preset.baseUrl;
+        refreshCredential();
         syncSkyDiveProviderVisibility();
         const adv = document.getElementById('sd-advanced');
-        if (adv) adv.open = btn.dataset.preset === 'custom';
+        if (adv) adv.open = ['custom', 'openrouter'].includes(btn.dataset.preset);
         document.querySelectorAll('.sd-preset-btn').forEach((b) => b.classList.toggle('active', b === btn));
       });
     });
+
+    async function removeKey(storage) {
+      if (!currentScope) return;
+      const endpoint = selectedEndpoint();
+      const target = currentScope.startsWith('vendor:') ? currentScope.slice(7) : endpoint.baseUrl;
+      const button = storage === 'session' ? clearSession : clearSaved;
+      if (!window.confirm(button.textContent + ' · ' + target + '?')) return;
+      const version = credentialVersion;
+      const res = await fetch('/api/skydive/config', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...endpoint, expectedScope: currentScope, storage, clearApiKey: true }),
+      });
+      const result = await res.json();
+      if (!res.ok) return showToast(result.error);
+      if (version === credentialVersion) {
+        resetEndpointKey();
+        showCredential(result.config);
+      }
+    }
+    clearSession.addEventListener('click', () => removeKey('session'));
+    clearSaved.addEventListener('click', () => removeKey('keychain'));
 
     sdProbeBtn.addEventListener('click', async () => {
       sdProbeBtn.disabled = true;
@@ -3938,9 +4698,11 @@
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || 'Connection failed');
-        const label = data.check === 'live_setup'
-          ? sdText('Live 握手成功，未测试操作', 'Live handshake only')
-          : sdText('合成图片定位通过', 'Synthetic image tap passed');
+        const label = data.check === 'duplex_webrtc_ready'
+          ? sdText('Live WebRTC 就绪', 'Live WebRTC ready')
+          : data.check === 'live_setup'
+            ? sdText('Live 握手成功，未测试操作', 'Live handshake only')
+            : sdText('合成图片定位通过', 'Synthetic image tap passed');
         showToast(label + ' · ' + data.elapsedMs + ' ms');
       } catch (err) {
         showToast(err.message);
@@ -4048,12 +4810,189 @@
       }).catch(() => {});
     }
 
+    // Each live tab holds a shared lock until it changes devices or unloads.
+    // The URL's window parameter identifies an MCP process, never a tab group.
+    // A link copied from a live page must not grant membership in its window.
+    const navigation = window.performance?.getEntriesByType('navigation')[0]?.type;
+    const invited = params.get('joinScope') || (navigation === 'reload' ? params.get('scope') : null);
+    const scope = /^[a-f0-9-]{36}$/.test(invited) ? invited : crypto.randomUUID();
+    const monitor = document.getElementById('monitor');
+    const monitorBtn = document.getElementById('monitor-btn');
+    const closeDevices = document.getElementById('shutdown');
+    const report = document.getElementById('usage');
+    const message = document.getElementById('resource-message');
+    const changes = typeof BroadcastChannel === 'function' ? new BroadcastChannel('mobile-use-shutdown') : null;
+    let releaseDevice, heldDevice = '', targets = [], busy = false, sampling = false;
+    function trackDevice() {
+      const key = activeDevice ? devicePlatform() + ':' + activeDevice : '';
+      if (heldDevice === key) return;
+      releaseDevice?.();
+      heldDevice = key;
+      if (!key || !navigator.locks) return;
+      const lifetime = new Promise(resolve => { releaseDevice = resolve; });
+      navigator.locks.request('mobile:' + scope + ':' + key, { mode: 'shared' }, () => lifetime).catch(() => {});
+    }
+    async function windowDevices() {
+      const own = new Set(), other = new Set();
+      if (!navigator.locks) {
+        if (heldDevice) own.add(heldDevice);
+        return { own, other };
+      }
+      for (const lock of (await navigator.locks.query()).held) {
+        if (!lock.name.startsWith('mobile:')) continue;
+        const [, group, ...parts] = lock.name.split(':');
+        (group === scope ? own : other).add(parts.join(':'));
+      }
+      return { own, other };
+    }
+    const resourceKey = d => d.platform + ':' + d.id;
+    function stopped(key) {
+      latestDevices = latestDevices.flatMap(d => {
+        if ((d.runtime || d.platform) + ':' + d.id !== key) return [d];
+        // Android serials disappear on shutdown. Apple UDIDs remain bootable.
+        return d.platform === 'android' ? [] : [{ ...d, state: 'shutdown' }];
+      });
+      if (heldDevice === key) {
+        activeDevice = '';
+        updateUrl();
+        renderScreen();
+      }
+      renderDevicePicker();
+    }
+    if (changes) changes.onmessage = e => stopped(e.data);
+
+    async function sample() {
+      if (sampling || busy || !monitor.open) return;
+      sampling = true;
+      try {
+        const response = await fetchWithTimeout('/api/simulators', {}, 12000);
+        const { devices, unavailable } = await response.json();
+        const { own, other } = await windowDevices();
+        if (busy || !monitor.open) return;
+        targets = devices.filter(d => own.has(resourceKey(d)) && !other.has(resourceKey(d)));
+        const expanded = new Set([...report.querySelectorAll('details[open]')].map(el => el.dataset.key));
+        report.replaceChildren();
+        const add = (parent, tag, text) => {
+          const el = document.createElement(tag);
+          el.textContent = text;
+          parent.append(el);
+          return el;
+        };
+        const metrics = u => u ? u.cpu.toFixed(1) + '% · ' + (u.rssKiB / 1048576).toFixed(2) + ' GiB · ' + u.processes.length : '—';
+        const known = devices.filter(d => d.usage);
+        const totals = known.reduce((sum, d) => ({
+          cpu: sum.cpu + d.usage.cpu, rssKiB: sum.rssKiB + d.usage.rssKiB,
+          processes: { length: sum.processes.length + d.usage.processes.length }
+        }), { cpu: 0, rssKiB: 0, processes: { length: 0 } });
+        add(report, 'h3', sdText('本机运行中 ', 'Running locally · ') + devices.length + sdText(' 台 · 当前窗口 ', ' · This window · ') + devices.filter(d => own.has(resourceKey(d))).length);
+        add(report, 'p', sdText('CPU · 内存 RSS · 进程数', 'CPU · Memory RSS · Processes') + '   /   ' + metrics(known.length ? totals : null));
+        if (unavailable.length) add(report, 'p', sdText('未能枚举 ', 'Unavailable · ') + unavailable.join(', '));
+        if (known.length < devices.length) add(report, 'p', sdText('合计仅含成功采样的设备。', 'Totals include sampled devices only.'));
+        for (const d of devices.sort((a,b) => (b.usage?.rssKiB || 0) - (a.usage?.rssKiB || 0))) {
+          const key = resourceKey(d);
+          const row = add(report, 'div', '');
+          row.className = 'resource-row';
+          const item = add(row, 'details', '');
+          const button = add(row, 'button', sdText('关闭', 'Shut down'));
+          button.type = 'button';
+          button.className = 'shutdown-one';
+          button.setAttribute('aria-label', button.textContent + ' ' + d.name + ' · ' + d.id.slice(-6));
+          button.onclick = () => shutdownDevices(d);
+          item.dataset.key = key;
+          item.open = expanded.has(key);
+          const label = own.has(key) ? other.has(key) ? sdText('共享', 'Shared') : sdText('本窗口', 'This window') : other.has(key) ? sdText('其他窗口', 'Other window') : '';
+          const summary = add(item, 'summary', d.name + ' · ' + d.id.slice(-6) + ' ' + label);
+          add(summary, 'strong', metrics(d.usage));
+          if (d.usage) add(item, 'pre', 'PID     CPU       RSS       ' + sdText('进程', 'Process') + '\n' +
+            d.usage.processes.map(p => String(p.pid).padEnd(8) + (p.cpu.toFixed(1) + '%').padEnd(10) +
+              ((p.rssKiB / 1024).toFixed(1) + ' MiB').padEnd(12) + p.name).join('\n'));
+          else add(item, 'p', sdText('进程数据不可用', 'Process data unavailable'));
+        }
+        add(report, 'small', sdText('按宿主机进程树统计，RSS 可能重复计算共享内存。', 'Host process trees. RSS may count shared pages more than once.'));
+        closeDevices.textContent = (navigator.locks ? sdText('关闭本窗口模拟器', 'Shut down window simulators') : sdText('关闭当前设备', 'Shut down this device')) + ' (' + targets.length + ')';
+        closeDevices.disabled = !targets.length;
+      } catch {
+        closeDevices.disabled = true;
+        report.textContent = sdText('采样失败，正在重试…', 'Sampling failed. Retrying…');
+      } finally { sampling = false; }
+    }
+    function updateMonitorBadge() {
+      if (!monitorBtn) return;
+      const booted = latestDevices.filter(d => d.isSimulator && d.state === 'booted').length;
+      monitorBtn.textContent = booted >= 2 ? `CPU · ${booted}` : 'CPU';
+      monitorBtn.classList.toggle('warn', booted >= 2 && booted < 4);
+      monitorBtn.classList.toggle('alert', booted >= 4);
+      monitorBtn.title = booted >= 2
+        ? sdText(`当前同时运行 ${booted} 台模拟器，点击查看 CPU/内存占用并关闭闲置设备`, `${booted} simulators currently booted — click to inspect CPU/RAM and shut down idle devices`)
+        : sdText('模拟器资源 / Simulator resources', 'Simulator resources');
+    }
+    monitorBtn.onclick = () => {
+      monitor.showModal();
+      message.textContent = '';
+      closeDevices.disabled = true;
+      sample();
+    };
+    setInterval(() => { if (!document.hidden && monitor.open) sample(); }, 5000);
+    closeDevices.onclick = () => shutdownDevices();
+    async function shutdownDevices(single) {
+      const selected = single ? [single] : targets;
+      if (busy || !selected.length) return;
+      busy = true;
+      for (const button of pickerMenu.querySelectorAll('.shutdown-one')) button.disabled = true;
+      if (!monitor.open) showToast(sdText('正在关闭 ', 'Shutting down ') + single.name);
+      for (const button of report.querySelectorAll('.shutdown-one')) button.disabled = true;
+      closeDevices.disabled = true;
+      message.textContent = sdText('正在关闭并检查设备状态…', 'Shutting down and checking devices…');
+      const unverified = [];
+      const results = await Promise.allSettled(selected.map(async ({ platform, id, name }) => {
+        const key = platform + ':' + id;
+        const { own, other } = await windowDevices();
+        if (!own.has(key) || other.has(key)) {
+          if (!single) throw new Error('Scope changed');
+          const device = name + ' · ' + id.slice(-6);
+          const warning = other.has(key)
+            ? sdText('其他窗口正在使用这台模拟器。', 'Another window is using this simulator. ')
+            : sdText('这台模拟器不在当前窗口中。', 'This simulator is outside this window. ');
+          if (!window.confirm(warning + sdText('确认关闭 ', 'Shut down ') + device + '?')) return false;
+        }
+        const response = await fetchWithTimeout('/api/simulators/shutdown', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Mobile-Use': 'shutdown' },
+          body: JSON.stringify({ platform, id })
+        }, 45000);
+        const result = await response.json();
+        if (!response.ok || !result.ok) throw new Error('Shutdown failed');
+        if (!result.processesVerified) unverified.push(id.slice(-6));
+        stopped(key);
+        changes?.postMessage(key);
+        return true;
+      }));
+      const failed = selected.filter((_, i) => results[i].status === 'rejected');
+      if (failed.length) message.textContent = sdText('未确认关闭 ', 'Shutdown unconfirmed · ') + failed.map(d => d.name).join(', ');
+      else if (single && !results[0].value) message.textContent = sdText('已取消关闭', 'Shutdown cancelled');
+      else message.textContent = sdText('已关闭 ', 'Shut down · ') + (single ? single.name : results.length);
+      if (unverified.length) message.textContent += sdText(' · 未能核对进程 ', ' · Processes unverified ') + unverified.join(', ');
+      busy = false;
+      for (const button of pickerMenu.querySelectorAll('.shutdown-one')) button.disabled = false;
+      if (!monitor.open) showToast(message.textContent);
+      await loadDevices();
+      await sample();
+    }
+
     bootstrapAll();
-    setInterval(() => loadStatus(), 3000);
+    setInterval(() => {
+      if (document.hidden) return;
+      loadStatus();
+      if (activeMode !== 'mobile-use' && !sdEventSource) loadSkyDiveStatus(true);
+    }, 3000);
     setInterval(() => {
       const liveImg = phoneScreen.querySelector('img');
       if (liveImg && liveImg.naturalWidth > 0 && liveImg.naturalHeight > 0) {
         adaptFrameToDevice(liveImg.naturalWidth, liveImg.naturalHeight);
+        return;
+      }
+      const liveVideo = phoneScreen.querySelector('video');
+      if (liveVideo && liveVideo.videoWidth > 0 && liveVideo.videoHeight > 0) {
+        adaptFrameToDevice(liveVideo.videoWidth, liveVideo.videoHeight);
       }
     }, 600);
   </script>

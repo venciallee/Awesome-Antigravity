@@ -32,7 +32,7 @@ export const DEFAULT_SCROLL_SWIPES                 = [
  
 
                                     
-
+                                     
                    
                             
                         

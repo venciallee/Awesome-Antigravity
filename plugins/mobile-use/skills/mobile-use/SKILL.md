@@ -1,11 +1,11 @@
 ---
 name: mobile-use
-description: Operate iOS Simulators and Android Emulators via the mobile-use MCP server with live built-in browser preview, functional UI testing, scroll smoothness benchmarking, and fault/exception verification.
+description: Operate iOS and watchOS simulators and Android emulators via the mobile-use MCP server with live built-in browser preview, functional UI testing, scroll smoothness benchmarking, and fault/exception verification.
 ---
 
 # Mobile Use Verification Workflow
 
-Use this skill whenever the user asks to inspect, operate, functionally test, benchmark scrolling/rendering performance, or run fault/exception checks on an iOS Simulator or Android Emulator.
+Use this skill whenever the user asks to inspect, operate, functionally test, benchmark scrolling/rendering performance, or run fault/exception checks on an iOS or watchOS simulator or Android emulator.
 
 ## Guardrails
 
@@ -15,17 +15,17 @@ Use this skill whenever the user asks to inspect, operate, functionally test, be
 
 ## 1. Environment, Platform Detection & Project Bootstrap
 
-When the user does not specify `ios` or `android`, resolve the target platform in this strict priority order:
-1. **Explicit user intent**: keywords such as `iOS`, `iPhone`, `Simulator`, `Xcode`, `SwiftUI` → `ios`; `Android`, `Pixel`, `Emulator`, `ADB`, `APK`, `Compose` → `android`; "both / 双端" → run both.
+When the user does not specify `ios`, `watchos` or `android`, resolve the target platform in this strict priority order:
+1. **Explicit user intent**: Apple Watch or watchOS → `watchos`; otherwise keywords such as `iOS`, `iPhone`, `Simulator`, `Xcode`, `SwiftUI` → `ios`; `Android`, `Pixel`, `Emulator`, `ADB`, `APK`, `Compose` → `android`; "both / 双端" → run both.
 2. **Active booted device (`mobile_list_devices`)**: if only one platform has a booted simulator/emulator or connected device, reuse it directly.
-3. **Workspace & project context**: check `.agents/mobile-use.json` (`defaultPlatform`, or only `apps.ios` / `apps.android` configured), then workspace files (`*.xcodeproj` / `.swift` vs `build.gradle*` / `AndroidManifest.xml` / `.kt`) and recently edited paths.
+3. **Workspace & project context**: check `.agents/mobile-use.json` (`defaultPlatform`, or only `apps.ios` / `apps.watchos` / `apps.android` configured), then workspace files (`*.xcodeproj` / `.swift` vs `build.gradle*` / `AndroidManifest.xml` / `.kt`) and recently edited paths.
 4. **Installed local VM (`mobile_doctor`)**: if `report.recommendedPlatform` is non-null (only iOS Simulator or only Android Emulator/device is installed), automatically select that platform.
 5. **Ambiguous dual-platform tie-breaker**: only ask the user to choose (`iOS`, `Android`, or both) when both platforms are configured and ready with no clear context signal.
 
 Bootstrap & Pre-flight Environment Check:
 1. Check `.agents/mobile-use.json` in the current workspace (if present) for:
-   - `defaultPlatform` (`"ios" | "android"`)
-   - `apps.ios` / `apps.android` (`bundleId` / `packageName`, `deepLinkScheme`, `launchArgs`, `env`)
+   - `defaultPlatform` (`"ios" | "watchos" | "android"`)
+   - `apps.ios` / `apps.watchos` / `apps.android` (`bundleId` / `packageName`, `deepLinkScheme`, `launchArgs`, `env`)
    - `scenarios[]` (named functional, performance, and fault verification flows)
    - `thresholds` (override defaults for `jankyPercent`, `p95Ms`, `hitchTimeRatioMsPerSec`, `blankFrameMaxRatio`)
 2. **Once-per-session Pre-flight Check**: Before invoking device-control tools (`mobile_boot`, `mobile_ensure_preview`, `mobile_tap`, `mobile_ui_tree`, `mobile_screenshot`, etc.) for the first time on a target platform in this session, run `mobile_doctor({ platform })`:
@@ -41,21 +41,20 @@ Bootstrap & Pre-flight Environment Check:
 
 Before performing UI interactions or benchmarks:
 
-1. Call `mobile_ensure_preview` with `{ platform, deviceId, projectRoot }`.
-2. Open the returned `http://127.0.0.1:3847/?platform=...&device=...` URL in Antigravity's built-in browser. Pass `&window=<windowId>` verbatim.
-   - **Same-window reuse**: If an existing preview tab already carries the exact same `window=<windowId>` parameter from this session, reuse and update that tab instead of opening duplicate tabs.
-   - **Cross-window isolation**: NEVER reuse a preview tab belonging to another window/session (missing `window=` or a different `window=<otherId>`); always open a fresh tab/window for the current session's `windowId`.
-3. Keep the preview hub running across turns so the stream stays live; only call `mobile_stop_preview` when the user asks to shut it down or clean up background processes.
+1. The foreground agent owns browser actions. List only Mobile Use preview tabs in the **current IDE window** across its tasks. If the host exposes only the current conversation, use that narrower scope and disclose it. Call `mobile_ensure_preview({ platform, deviceId, projectRoot, appId, currentWindowTabs })`. Use the target bundle ID or package for `appId` when known. Supply fresh `{ id, url, providerTabId }` entries with full URLs (omit providerTabId when unavailable), or `[]` for an empty window. Exclude browser error pages even when their displayed URL matches the Hub. Never include unrelated URLs or tabs from other windows. The URL's `window` token identifies an MCP instance, not an IDE window.
+2. Apply `tabPlan` in this window. For `focus`, select the returned `tabId` without reloading. For `navigate`, navigate that tab to `previewUrl`. For `open`, create a visible tab with that URL. For `inspect`, gather the inventory and retry. Recheck the target before navigating, and replan if the inventory changed. Bring the preview to the foreground and verify the device is visible before interaction. Reuse that tab for SkyDive and delegated work. If the host cannot scope or control tabs, report the limitation and provide the preview link without claiming visibility or opening repeated tabs.
+3. Reveal the preview **on every path, including reuse**. Selecting a tab alone can leave the panel collapsed.
+   - In Codex, request a visible in-app browser. After applying the plan, list tabs again. Match the browser ID and live preview URL to the intended device and app. Copy the matching `providerTabId` into `open_in_codex({ placement: "right", target: { type: "browser", tabId: providerTabId } })`. Omit `threadId` to target the calling conversation and window. Never guess a provider ID or substitute the short browser tab ID. If the host has no panel tool, use its native show-panel operation.
+   - A `queued` response means presentation is pending until the conversation is shown. Do not switch conversations or create duplicates. Recheck visibility after presentation, including when returning to the task. Verify the selected tab and a rendered device frame. A screenshot alone cannot establish panel visibility. If still pending, provide the preview link and describe the pending state. Respect direct user confirmation that the preview is visible.
+4. Keep the preview hub running across turns so the stream stays live; only call `mobile_stop_preview` when the user asks to shut it down or clean up background processes.
 
 ## 2.5 Execution Mode Routing (`Auto` | `Mobile Use` | `Mobile SkyDive`)
 
-Always respect the `executionMode` returned by `mobile_ensure_preview` or `mobile_doctor` (synced directly from the Preview Hub top-bar tab):
+Respect the execution mode returned by the doctor or preview. For Mobile Use mode, keep using single-step tools. For Auto and SkyDive, prefer keyless tests when the host can plan the steps.
 
-- **`executionMode: "skydive"` (Mobile SkyDive Tab selected)**: Default to `mobile_skydive_run` for UI interaction flows (always specifying `goal`, ordered `steps`, `stopCondition`, and `guardrails`). Still use `mobile_assert`, `mobile_logs`, `mobile_perf_scroll`, and `mobile_fault_inject` for deterministic checks. Fall back to traditional single-step MCP only if `mobile_skydive_run` returns `fallbackToTraditionalMcp: true`.
-- **`executionMode: "mobile-use"` (Mobile Use Tab selected)**: Strictly use traditional single-step MCP tools (`mobile_ui_tree`, `mobile_tap`, `mobile_swipe`, `mobile_type`, `mobile_screenshot`). Do NOT call `mobile_skydive_run` unless the user explicitly asks for Mobile SkyDive in their prompt.
-- **`executionMode: "auto"` (Auto Tab selected, default)**: Decide automatically based on step count and determinism needs:
-  - `<= 2` steps or deterministic checks → traditional single-step MCP.
-  - `>= 3` consecutive UI steps (navigation, onboarding, forms, visual flows) → call `mobile_skydive_run` (or dispatch `mobile-verifier`) with explicit `goal`, `steps`, `stopCondition`, and `guardrails`, falling back smoothly to traditional MCP if `fallbackToTraditionalMcp: true`.
+- Use `mobile_skydive_run` with `mode: "agent"`, platform, deviceId, goal and ordered `testSteps`. End with a specific assertion. See the plugin README for an example. The goal describes the test and does not generate steps.
+- For model-driven flows, check the selected endpoint and whether sending screenshots is authorized. Supply goal, ordered steps, stop condition and guardrails. Verify the result independently. If the model is unavailable, use a keyless plan or individual tools.
+- Use the exact device ID for each platform. For Watch, use `watchos` even though the picker groups Apple simulators together. On macOS, use `screen_text` with expected text if the accessibility tree is incomplete.
 
 ## 3. Functional Testing Loop
 

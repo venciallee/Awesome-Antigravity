@@ -139,3 +139,27 @@ test('Failed handshake backs off while idb handles input', { skip: process.platf
   assert.equal(ios.getDiagnostics().lastControl?.mode, 'dtuhid');
   assert.deepEqual(legacy, ['button']);
 });
+
+test('Cached native helper skips recompilation across DtuHid instances', { skip: process.platform === 'win32' }, async t => {
+  const cacheDir = mkdtempSync(join(tmpdir(), 'digitizer-cache-'));
+  t.after(() => rmSync(cacheDir, { recursive: true, force: true }));
+  const calls: string[] = [];
+  const runner: CommandRunner = async (cmd, args) => {
+    calls.push(cmd);
+    if (cmd === 'xcode-select') return ok('/Developer');
+    if (cmd === 'xcrun') {
+      writeFileSync(args.at(-1)!, '#!/bin/sh\necho ready\nwhile read -r line; do echo ok; done\n', { mode: 0o700 });
+      return ok();
+    }
+    return { ...ok(), exitCode: 1 };
+  };
+  const first = new DtuHid(runner, { cacheDir });
+  t.after(() => first.dispose());
+  assert.equal(await first.available(id), true);
+  assert.deepEqual(calls, ['xcode-select', 'xcrun']);
+
+  const second = new DtuHid(runner, { cacheDir });
+  t.after(() => second.dispose());
+  assert.equal(await second.available(id), true);
+  assert.deepEqual(calls, ['xcode-select', 'xcrun', 'xcode-select']);
+});

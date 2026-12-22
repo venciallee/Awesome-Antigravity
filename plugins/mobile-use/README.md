@@ -1,10 +1,10 @@
 # Mobile Use Plugin for Antigravity
 
-Cross-platform **iOS Simulator** and **Android Emulator** automation plugin for Antigravity. It bundles:
+Cross-platform **iOS Simulator**, **watchOS Simulator** and **Android Emulator** automation plugin for Antigravity. It bundles:
 
 - **20-tool stdio MCP Server** covering environment diagnostics & one-click setup, lifecycle, live browser preview, functional UI testing & polling assertions, scroll smoothness & rendering benchmarks, and fault/exception injection.
 - **Local Preview Hub (`127.0.0.1:3847`)** with same-origin `/ios` and `/android` reverse proxying (HTTP + WebSocket), live snapshot fallback, project scenario quick-jump buttons, and a live performance badge.
-- **Zero-dependency TypeScript runtime** (Node 20+ built-ins only, pure-JS PNG decoder/downscaler/frame-diff).
+- **TypeScript runtime** with built-in PNG support. Gemini Live uses the `ws` package for header authentication.
 - **Project-decoupled configuration** via `.agents/mobile-use.json` in each target mobile repository.
 
 ## Quick Start
@@ -13,6 +13,7 @@ Cross-platform **iOS Simulator** and **Android Emulator** automation plugin for 
 
 ```bash
 cd plugins/mobile-use/runtime
+npm install
 npm run build
 npm test
 ```
@@ -34,6 +35,48 @@ node plugins/mobile-use/runtime/dist/doctor.js
 ```
 
 Or invoke `mobile_doctor` from inside an Antigravity conversation to inspect `xcodebuild`, `simctl`, `xctrace`, `serve-sim`, `idb`, `adb`, `emulator`, `scrcpy`, and `ws-scrcpy`.
+
+## Preview tabs
+
+**Simulator resources** — Open **CPU** in the preview toolbar for running device counts, CPU, summed host RSS and expandable process lists. The panel refreshes every five seconds. Shared pages can inflate RSS. Shutdown applies only to listed simulators marked **This window** and skips devices shared with other preview groups. Open previews through the host so it can group tabs. Opening a copied live page URL starts a separate group.
+
+**Where does the preview appear?** The foreground agent opens the browser panel in the requesting window. Some hosts expose only the current conversation's tabs. In that case each conversation manages its own previews, even when other tasks are using the same local Hub. If the panel is collapsed, open the browser panel in the current conversation and select the Mobile Use tab. Check the device picker and wait for the device screen to replace the loading message.
+
+| Request | What the foreground agent does |
+| --- | --- |
+| Same platform and app, same device | Focus the existing tab without reloading. |
+| Same platform and app, different device | Navigate that tab to the new device. |
+| New target below the limit | Open a visible tab in this window. |
+| New target at the limit | Navigate the least recently viewed preview (LRU). Other windows keep their tabs. |
+
+The default is **5 managed previews per available tab list**. Set `MOBILE_USE_MAX_TABS` to a positive integer in the MCP server environment. For example, set it to `2` to keep two previews. In Antigravity, open **Plugins → Installed → Mobile Use → MCP**, open the menu beside **mobile-use** and choose **Restart**. Reload old preview pages after upgrading. Lowering the limit leaves existing tabs open. Concurrent requests and manual opens can exceed it.
+
+Pass `appId` or configure `apps.ios.bundleId`, `apps.watchos.bundleId` or `apps.android.packageName`. Unnamed previews match by platform and device. App IDs identify tabs. Each tab shows the device's foreground screen, so use separate devices to watch different apps simultaneously.
+
+The host supplies only its own preview tabs to `mobile_ensure_preview` as `currentWindowTabs`. The MCP server returns a `tabPlan`. The host must apply it, expand the browser panel and confirm that the intended tab is selected and showing a device frame. The URL's `window` value identifies an MCP instance. It can change after a restart. A healthy Hub, a selected tab or a screenshot alone cannot confirm that the user sees the panel.
+
+In Codex, the foreground agent requests browser visibility and uses `open_in_codex` to show the existing tab in the right panel after opening, navigating or focusing it. The panel accepts the live tab's `providerTabId`, while the browser uses its shorter `id`. A `queued` response means the host will present the tab when the conversation is shown in the calling window. Check again on return. Opening more tabs cannot speed up presentation.
+
+Hidden pages release their streams when the host reports them hidden. To keep navigation responsive, the Hub permits four simultaneous MJPEG connections and one SkyDive event stream across all windows. Additional previews fall back to snapshots and periodic status requests. This can slow updates. If a restart leaves an error page, wait for the Hub to recover and reopen the preview link in the same panel.
+
+## 多窗口与多任务预览
+
+**模拟器资源**　点击预览工具栏的 **CPU**，查看本机和当前窗口的模拟器数量、CPU、内存与进程数。展开设备可查看 PID 和各进程占用，面板每 5 秒刷新。内存为宿主机进程 RSS 之和，共享页可能重复计算。批量关闭仅处理标有「本窗口」的模拟器，跳过其他预览组也在使用的设备。请通过宿主打开预览，复制已加载页面的地址另开预览会创建独立分组。
+
+**先看发起任务的窗口。** 如果看不到 Mobile Use，展开当前对话的浏览器面板，选中预览页，核对设备名，等加载提示变成设备画面。其他窗口已经出图，当前窗口仍可能没有预览页。即使能截到设备画面，面板也可能处于收起状态。
+
+- **自动展开**由当前任务的前台 Agent 执行。即使复用已有页，也要请求显示浏览器，再用该页的 `providerTabId` 调用 `open_in_codex` 展开当前对话的右侧面板。浏览器短编号只用于选页。若宿主返回 `queued`，展示请求已排队，切回原窗口的对话后再核对。此时立即读到“隐藏”不能判定展开失败，无需重复开页。
+- **复用范围**由宿主提供的标签列表决定。能列出整个窗口时，窗口内的任务共享名额。只能列出当前对话时，各对话分别管理。地址里的 `window` 标识 MCP 实例，重启后可能改变。
+- **默认上限为 5 个**。同平台、同 App 优先复用，换设备时更新原页。没有 App 标识时，按平台和设备匹配未命名页。满额后，新目标占用最久没查看的预览页。手动打开或并发请求可能超过上限。
+- **调整上限**时，在 MCP 服务环境变量中设置正整数，例如 `MOBILE_USE_MAX_TABS=2`。进入 **Plugins → Installed → Mobile Use → MCP**，在 **mobile-use** 旁的菜单中选择 **Restart**。调低上限会保留已开的页。升级后请刷新旧页。
+- **标签和设备相互独立**。App 标识用于选页。同一台设备上的多个页都会显示该设备当前的前台应用。要同时观察不同应用，请使用多台设备。
+- **预览变慢或空白时**，先检查当前面板和设备。宿主通知页面隐藏时，页面释放连接，回到前台再连接。所有窗口共用 4 路 MJPEG 画面流和 1 路 SkyDive 事件流，超出时使用快照和定时状态查询。重启期间出现连接错误时，等服务恢复后在当前面板重新打开预览链接。
+
+### 验证多任务预览
+
+1. 在窗口 A 的两个任务中请求同一 App，确认宿主提供的标签范围。若两者共享列表，第二次应选中原页。再从窗口 B 请求预览，确认 A 的设备和页面保持不变。
+2. 在同一列表打开五个不同目标，重新查看最早打开的页，再请求第六个目标。确认第二个页被复用，总数仍为五个。
+3. 切回发起任务的窗口，分别检查面板已展开、目标页已选中、设备画面已显示并更新。宿主无法确认面板展开时，应提供可点击的预览链接，并明确说明可见性尚未确认。
 
 ## Preview performance and compatibility
 
@@ -126,10 +169,53 @@ All coordinates use normalized `[0.0, 1.0]` ratios. `mobile_ui_tree` prunes invi
 | --- | --- |
 | Environment & Lifecycle | `mobile_doctor`, `mobile_setup`, `mobile_list_devices`, `mobile_boot`, `mobile_app_action` |
 | Live Preview | `mobile_ensure_preview`, `mobile_stop_preview` |
-| Full-Duplex Mobile SkyDive | `mobile_skydive_run`, `mobile_skydive_steer`, `mobile_skydive_stop` |
+| Mobile SkyDive | `mobile_skydive_run`, `mobile_skydive_steer`, `mobile_skydive_stop` |
 | Functional Testing | `mobile_screenshot`, `mobile_ui_tree`, `mobile_tap`, `mobile_swipe`, `mobile_type`, `mobile_press_key`, `mobile_assert` |
 | Performance & Rendering | `mobile_perf_scroll_bench` |
 | Faults & Logs | `mobile_get_logs`, `mobile_fault_inject` |
+
+## Keyless device tests
+
+Use `mobile_list_devices` to select a booted device by its exact ID and platform (`ios`, `watchos`, or `android`). The preview groups Watch devices with iPhone simulators. Apple input requires idb and its companion. Run `mobile_doctor` for the target platform first.
+
+The host agent can call `mobile_skydive_run` with the following example arguments. Replace the device and app identifiers with values from the target project.
+
+```json
+{
+  "platform": "ios",
+  "deviceId": "example-simulator",
+  "goal": "Open the settings page",
+  "mode": "agent",
+  "testSteps": [
+    { "action": "launch", "target": "com.example.demoapp" },
+    { "action": "assert", "assertion": { "type": "element_visible", "testId": "settings-button" } },
+    { "action": "tap", "testId": "settings-button" },
+    { "action": "assert", "assertion": { "type": "text_present", "text": "Preferences" } }
+  ]
+}
+```
+
+Agent mode runs only the supplied steps and makes no model requests. The host chooses each plan. Keep plans short and inspect a fresh screen before deciding the next branch. Use `launch`, `tap` (unique exact ID or normalized point), `swipe`, `type`, and `assert`. The final step must be an assertion. A failed step stops the plan and reports its one-based index, timings and local screenshot path when available. Call `mobile_skydive_stop` on the same MCP server to cancel pending steps. An operation already sent to the device may finish.
+
+Prefer exact element IDs. If accessibility data is incomplete on a Mac, use `screen_text` with `text` for local Swift/Vision OCR. Verify a specific result after navigation. Screen changes and running processes alone prove only liveness. Inspect local screenshots for sensitive content before sharing.
+
+### Model mode
+
+The Preview Hub Start button and `mode: "model"` use the configured provider and send screen images to its endpoint. HTTP models receive one image per request. Gemini Live uses a bidirectional session. The connection test sends a synthetic image for HTTP or checks only the Live handshake. It can use provider credits and never controls a device. A completed model session still needs independent assertions. Switching protocol or endpoint requires entering the corresponding key again.
+
+### OpenRouter vision models
+
+Open **Mobile SkyDive → Model Config → OpenRouter**. Select a vision model in **Advanced → Model**. The initial default is [GPT-6.1 Terra](https://openrouter.ai/openai/gpt-6.1-terra) (`openai/gpt-6.1-terra`). Pick **Other model ID** for another compatible image-to-text chat model from the [OpenRouter catalog](https://openrouter.ai/models?modalities=image). Realtime-only models are disabled because they require a different protocol. Use **Test connection** to check a synthetic image before sending device frames. The probe and live calls can consume credits.
+
+The HTTP adapter sends the goal and screen images to OpenRouter and its upstream model provider for turn-by-turn decisions. It does not provide native duplex vision.
+
+### Independent API keys
+
+In **Mobile SkyDive → Model Config**, choose a provider and click **Save** to store its key in macOS Keychain. Gemini Live and Gemini HTTP share the official Google entry. DeepSeek, OpenAI, OpenRouter and each custom base URL use separate entries. Selecting another provider checks its own entry. Save to make the selection active for the Hub.
+
+Check **Session only** before saving for a temporary override. Restarting the Hub or clearing the session key restores any saved key. Stop active tasks before deleting a key. Use the separate deletion controls for the selected provider. The Hub never returns key fragments. A connection probe does not save its input.
+
+The Keychain helper requires Xcode Command Line Tools. Legacy keys are removed from the local configuration after verified migration. If migration fails, resolve the Keychain error before switching providers. Gemini Live uses the official WebSocket endpoint with the API key in a request header.
 
 ## Security Guarantees
 

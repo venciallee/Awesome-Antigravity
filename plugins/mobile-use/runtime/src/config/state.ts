@@ -55,6 +55,16 @@ export function getArtifactsDir(): string {
   return dir;
 }
 
+export function readLegacyKey(): (SkyDiveConfig & { apiKey: string }) | undefined {
+  const path = getLocalConfigFilePath();
+  if (!existsSync(path)) return;
+  const raw = JSON.parse(readFileSync(path, 'utf8')).skydive;
+  if (!raw?.apiKey) return;
+  if (!['gemini-live', 'openai-compatible', 'openrouter'].includes(raw.provider) ||
+      (raw.provider === 'openai-compatible' && !raw.baseUrl)) throw new Error('Legacy key has no verified provider.');
+  return { ...sanitizeSkyDiveConfig(raw), apiKey: raw.apiKey };
+}
+
 export function readLocalConfig(): MobileUseLocalConfig {
   const filePath = getLocalConfigFilePath();
   if (!existsSync(filePath)) {
@@ -80,17 +90,19 @@ export function readLocalConfig(): MobileUseLocalConfig {
       xcodeDeveloperDir: typeof parsed.xcodeDeveloperDir === 'string' && parsed.xcodeDeveloperDir.trim()
         ? parsed.xcodeDeveloperDir.trim()
         : undefined,
-      skydive: parsed.skydive ? sanitizeSkyDiveConfig(parsed.skydive) : undefined,
+      skydive: parsed.skydive ? sanitizeSkyDiveConfig({ ...parsed.skydive, apiKey: undefined }) : undefined,
     };
   } catch {
     return { executionMode: 'auto', preferredPlatform: 'auto' };
   }
 }
 
-export function writeLocalConfig(config: MobileUseLocalConfig): MobileUseLocalConfig {
+export function writeLocalConfig(config: MobileUseLocalConfig, verifiedLegacyKey?: string): MobileUseLocalConfig {
+  const legacy = readLegacyKey();
+  if (legacy?.apiKey !== verifiedLegacyKey) throw new Error('Keychain migration required. Configuration unchanged.');
   const existing = readLocalConfig();
   const nextSkydive = config.skydive !== undefined
-    ? mergeSkyDiveConfig(existing.skydive, config.skydive)
+    ? mergeSkyDiveConfig(existing.skydive, { ...config.skydive, apiKey: undefined })
     : existing.skydive;
   const sanitized: MobileUseLocalConfig = {
     executionMode:
