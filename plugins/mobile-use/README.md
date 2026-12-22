@@ -27,6 +27,8 @@ The build always uses Node's type stripping, even when `tsc` is installed, becau
 
 CI (`.github/workflows/mobile-use.yml`) runs the same commands on Ubuntu. It fails on a type error, a failing test, or a `dist/` that differs from a fresh build.
 
+CI skips the test that compiles the native macOS helper, and the tests that need the Python packages `aiortc` or Pillow. After changing `src/drivers/dtuhid.m`, run `npm test` on a Mac.
+
 ### 2. Enable the plugin in Antigravity
 
 Symlink the plugin directory into Antigravity's plugins folder:
