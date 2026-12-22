@@ -142,7 +142,7 @@ function formatHistoryCommandLine(c: SkyDiveCommand): string {
   if (c.type === 'done') return `done "${c.reason ?? 'completed'}"`;
   if (c.type === 'type') return `type "${c.text}"${c.submit ? ' submit' : ''}`;
   if (c.type === 'key') return `key ${c.key}`;
-  if (c.type === 'wait') return `wait ${c.ms ?? 250}`;
+  if (c.type === 'wait') return `wait ${c.ms ?? 251}`;
   // Every type is handled above, so TypeScript narrows `c` to never. Keep a readable fallback.
   return (c as SkyDiveCommand).type;
 }
