@@ -7,6 +7,7 @@ import { DriverRegistry } from '../src/drivers/registry.ts';
 import type { MobileDriver, Platform, RawUiNode } from '../src/drivers/types.ts';
 import { SharedStreamHub } from '../src/hub/stream-hub.ts';
 import {
+  buildDuplexInteractionPayload,
   buildOpenAiLiveSessionPayload,
   GeminiDuplexWebRtcSession,
   type GeminiDuplexCallbacks,
@@ -250,6 +251,15 @@ test('OpenAI Live delegation forwards the configured backend model and reasoning
   assert.deepEqual(invalid.reasoning, readBackend(base).reasoning, 'invalid effort falls back to the default');
 });
 
+test('only Gemini Live is told about control lists; GPT-Live rarely gets one and plans from text', () => {
+  const gemini = buildDuplexInteractionPayload(sanitizeSkyDiveConfig({ provider: 'gemini-live', model: 'gemini-live-1' }), 'Tap Pin');
+  assert.match(String(gemini.system_instruction), /axDiff/);
+  const gpt = buildOpenAiLiveSessionPayload(
+    sanitizeSkyDiveConfig({ provider: 'openai-compatible', model: 'gpt-live-1.2' }), 'Tap Pin', 'v=0\r\n',
+  );
+  assert.doesNotMatch(JSON.stringify(gpt), /axDiff/);
+});
+
 /** Plays scripted `mobile_act` calls through the engine and returns each `function_result` payload. */
 async function runScriptedCalls(options: {
   model: string;
@@ -452,4 +462,34 @@ test('a screen without controls is not reported as an empty control list', async
   });
   assert.equal(typeResult?.ok, true);
   assert.equal(typeResult?.axDiff, undefined);
+});
+
+test('typing does not wait out a blocked tree read, and the next tap still uses the new position', async () => {
+  let typed = false;
+  const taps: Array<{ x: number; y: number }> = [];
+  const driver: MobileDriver = {
+    ...makeDriver(
+      async () => {
+        // iOS blocks tree reads for seconds while it presents the keyboard.
+        await sleep(typed && taps.length === 0 ? 1800 : 10);
+        return [button('row-target', typed ? 0.6 : 0.3)];
+      },
+      (point) => taps.push(point),
+    ),
+    async typeText() { typed = true; },
+  };
+  let typeSentAt = 0;
+  let typeMs = 0;
+  const [typeResult] = await runScriptedCalls({
+    model: 'gpt-live-1.2',
+    driver,
+    calls: [
+      () => { typeSentAt = Date.now(); return { type: 'type', text: 'query' }; },
+      () => { typeMs = Date.now() - typeSentAt; return { type: 'tap', target: 'row-target' }; },
+      () => ({ type: 'done', reason: 'ok' }),
+    ],
+  });
+  assert.equal(typeResult?.axDiff, undefined);
+  assert.ok(typeMs < 1750, `the result must not wait for the blocked read, took ${typeMs} ms`);
+  assert.ok(Math.abs(taps[0]!.y - 0.63) < 0.01, `expected the moved row (y=0.63), got y=${taps[0]!.y}`);
 });
