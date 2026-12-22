@@ -88,8 +88,11 @@ function lines(pattern: RegExp): string[] {
 }
 
 async function connected(deviceId: string, bridge = new IosIdbBridge({ disabled: false })): Promise<IosIdbBridge> {
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 5; i++) {
     if ((await bridge.sendQuery(deviceId, { op: 'describe' })).ok) return bridge;
+    // On a busy machine a bridge can miss its start-up time, and then stays unusable. Its process would also
+    // keep this test file open for good.
+    bridge.dispose();
   }
   throw new Error(`Fake bridge did not start: ${bridge.lastBridgeError}`);
 }
@@ -107,7 +110,7 @@ after(() => {
 test('a gesture longer than the bridge timeout reaches the device once', async () => {
   const driver = new IosDriver();
   try {
-    // On a busy machine the bridge may miss its start-up time, and the driver would use the CLI.
+    // Without a running bridge, the driver would use the CLI.
     await connected('LONG', (driver as unknown as { idbBridge: IosIdbBridge }).idbBridge);
     await driver.getScreenSize('LONG');
     await driver.swipe('LONG', { from: { x: 0.5, y: 0.8 }, to: { x: 0.5, y: 0.2 }, durationMs: 4600 });
