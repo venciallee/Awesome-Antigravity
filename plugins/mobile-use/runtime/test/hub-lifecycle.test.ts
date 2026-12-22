@@ -6,8 +6,10 @@ import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { DriverRegistry } from '../src/drivers/registry.ts';
 import type { MobileDriver } from '../src/drivers/types.ts';
+import { findHub } from '../src/hub/discovery.ts';
 import { startPreviewHub, type PreviewHubHandle } from '../src/hub/server.ts';
 import { createMobileUseServer } from '../src/mcp/tools.ts';
+import { freePort, waitFor } from './support/mcp-window.ts';
 
 const stateDir = mkdtempSync(join(tmpdir(), 'mobile-use-hub-'));
 process.env.MOBILE_USE_STATE_DIR = stateDir;
@@ -105,16 +107,21 @@ function ensurePreview(window: ReturnType<typeof createMobileUseServer>) {
 }
 
 test('two windows that open the first preview together share one Hub', async () => {
-  const probe = createServer();
-  process.env.MOBILE_USE_HUB_PORT = String(await listen(probe));
-  await new Promise((resolve) => probe.close(resolve));
+  const port = await freePort();
+  process.env.MOBILE_USE_HUB_PORT = String(port);
   const windows = [0, 1].map(() => createMobileUseServer({ drivers: new DriverRegistry([driver]) }));
   try {
     const replies = await Promise.all(windows.map(ensurePreview));
     for (const { result } of replies) assert.equal(result.structuredContent.ok, true, result.structuredContent.error);
-    assert.equal(windows.filter((window) => window.context.hub).length, 1);
+    const { shared } = await findHub(port);
+    assert.ok(shared?.pid && shared.pid !== process.pid, 'the Hub runs in its own process');
+    assert.deepEqual(new Set(windows.map(({ context }) => context.hub.baseUrl)), new Set([shared.baseUrl]));
+    const [first, second] = windows.map(({ context }) => context.hub);
+    assert.deepEqual(await first!.release(), { hubStopped: false, otherWindows: 1, stoppedStreams: [] });
+    assert.deepEqual(await second!.release(), { hubStopped: true, otherWindows: 0, stoppedStreams: [] });
+    await waitFor('the Hub to exit', async () => !(await findHub(port)).shared);
   } finally {
-    await Promise.all(windows.map((window) => window.context.hub?.close()));
+    for (const { context } of windows) context.hub.dispose();
     delete process.env.MOBILE_USE_HUB_PORT;
   }
 });

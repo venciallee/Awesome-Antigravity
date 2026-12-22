@@ -469,7 +469,9 @@ function resolveAutoPlatform() {
 
 async function loadStatus() {
   try {
-    const res = await fetchWithTimeout('/api/status', {}, 4000);
+    // Each window has its own project settings.
+    const windowId = params.get('window');
+    const res = await fetchWithTimeout('/api/status' + (windowId ? `?window=${encodeURIComponent(windowId)}` : ''), {}, 4000);
     latestStatus = await res.json();
     updatePerfChip(latestStatus);
     if (latestStatus && latestStatus.diagnostics) {

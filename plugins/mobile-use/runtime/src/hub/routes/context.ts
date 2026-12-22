@@ -7,7 +7,12 @@ import type { Platform } from '../../drivers/types.ts';
 import { CredentialError, type HubCredentials } from '../../skydive/credentials.ts';
 import type { SkyDiveEngine } from '../../skydive/engine.ts';
 import type { SkyDivePublicConfig } from '../../skydive/types.ts';
+import type { InputQueue } from '../input-queue.ts';
+import type { InputStep } from '../input-steps.ts';
+import type { WindowLeases } from '../leases.ts';
+import type { HubStopReason } from '../server.ts';
 import type { SharedStreamHub } from '../stream-hub.ts';
+import type { TouchGestures } from '../touch-gestures.ts';
 import type { LocalWebRtcManager } from '../webrtc.ts';
 
 export interface MaintenanceDiagnostics {
@@ -28,12 +33,17 @@ export interface MaskedLocalConfig {
 export interface HubRouteContext {
   host: string;
   port: number;
+  basePort: number;
   apiVersion: number;
   hubDir: string;
   uiDir: string;
   uiHtmlPath: string;
   server: Server;
+  /** Input through these drivers waits its turn in `inputQueue`. */
   drivers?: DriverRegistry;
+  inputQueue: InputQueue;
+  leases: WindowLeases;
+  touches: TouchGestures;
   setupRunner: SetupRunner;
   streamHub: SharedStreamHub;
   webrtcManager: LocalWebRtcManager;
@@ -43,14 +53,19 @@ export interface HubRouteContext {
   maintenanceDiag: MaintenanceDiagnostics;
   getActualPort(): number;
   getBaseUrl(): string;
-  getProjectRoot(): string | undefined;
-  resolveProject(): { path: string | null; config: MobileUseProjectConfig };
+  resolveProject(windowId: string | null): { path: string | null; config: MobileUseProjectConfig };
   publicSettings(cfg: MobileUseLocalConfig): Promise<MaskedLocalConfig>;
-  stopManagedPreviewProcesses(options: {
-    platform?: Platform;
-    deviceId?: string;
-    all?: boolean;
-  }): { stoppedPids: number[]; remainingStreams: number; hubStopped: boolean };
+  /** Runs all steps in one turn, so nothing can come between them. */
+  runInput(platform: Platform, deviceId: string, steps: readonly InputStep[], signal: AbortSignal): Promise<unknown[]>;
+  hasActiveSetup(): boolean;
+  /** A SkyDive session or a setup job. A new Hub could not continue either of them. */
+  hasActiveWork(): boolean;
+  canStop: boolean;
+  /** Windows cannot join yet. */
+  isStarting(): boolean;
+  isStopping(): boolean;
+  /** Turns new requests away now, and stops the Hub once this response has been sent. */
+  stopAfter(res: ServerResponse, reason: HubStopReason): void;
   getVideoClients(): number;
   incrementVideoClients(): void;
   decrementVideoClients(): void;
@@ -87,6 +102,15 @@ export function sendJson(res: ServerResponse, status: number, body: unknown): vo
     'cache-control': 'no-store',
   });
   res.end(payload);
+}
+
+/** Aborts when the caller goes away, so that its waiting input is dropped. */
+export function closedSignal(res: ServerResponse): AbortSignal {
+  const controller = new AbortController();
+  const abort = () => controller.abort(new Error('The caller closed the connection.'));
+  if (res.destroyed) abort();
+  else res.once('close', abort);
+  return controller.signal;
 }
 
 export async function readJsonBody<T>(req: IncomingMessage): Promise<T> {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test, { type TestContext } from 'node:test';
+import { suite, test, type TestContext } from 'node:test';
 import { EMULATOR, IsolatedMachine, waitFor, type McpWindow } from './support/mcp-window.ts';
 
 const device = { platform: 'android', deviceId: EMULATOR };
@@ -22,33 +22,36 @@ async function assertWorks(host: IsolatedMachine, window: McpWindow): Promise<vo
   assert.ok(await waitFor('the preview to answer', () => host.hubPid()));
 }
 
-test('stopping the preview in one window leaves the other window working', async (t) => {
-  const host = await machine(t);
-  const [first, second] = [host.openWindow(), host.openWindow()];
-  await preview(first);
-  await preview(second);
-  await second.call('mobile_stop_preview');
-  await assertWorks(host, first);
-});
-
-for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
-  test(`closing the window that opened the preview (${signal}) leaves the other window working`, async (t) => {
+// Each test has its own HOME, port and processes, so they can run side by side.
+suite('two windows', { concurrency: 3 }, () => {
+  test('stopping the preview in one window leaves the other window working', async (t) => {
     const host = await machine(t);
     const [first, second] = [host.openWindow(), host.openWindow()];
     await preview(first);
     await preview(second);
-    first.proc.kill(signal);
-    await first.exited;
-    await assertWorks(host, second);
+    await second.call('mobile_stop_preview');
+    await assertWorks(host, first);
   });
-}
 
-test('input from two windows for one device never overlaps', async (t) => {
-  const host = await machine(t);
-  const windows = [host.openWindow(), host.openWindow()];
-  const swipe = { ...device, from: { x: 0.5, y: 0.8 }, to: { x: 0.5, y: 0.2 } };
-  const replies = await Promise.all(windows.flatMap((window) => [1, 2, 3].map(() => window.call('mobile_swipe', swipe))));
-  for (const { structuredContent } of replies) assert.equal(structuredContent.ok, true, structuredContent.error);
-  const phases = host.inputs().map(({ phase }) => phase);
-  assert.deepEqual(phases, Array.from({ length: 6 }, () => ['start', 'end']).flat());
+  for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
+    test(`closing the window that opened the preview (${signal}) leaves the other window working`, async (t) => {
+      const host = await machine(t);
+      const [first, second] = [host.openWindow(), host.openWindow()];
+      await preview(first);
+      await preview(second);
+      first.proc.kill(signal);
+      await first.exited;
+      await assertWorks(host, second);
+    });
+  }
+
+  test('input from two windows for one device never overlaps', async (t) => {
+    const host = await machine(t);
+    const windows = [host.openWindow(), host.openWindow()];
+    const swipe = { ...device, from: { x: 0.5, y: 0.8 }, to: { x: 0.5, y: 0.2 } };
+    const replies = await Promise.all(windows.flatMap((window) => [1, 2, 3].map(() => window.call('mobile_swipe', swipe))));
+    for (const { structuredContent } of replies) assert.equal(structuredContent.ok, true, structuredContent.error);
+    const phases = host.inputs().map(({ phase }) => phase);
+    assert.deepEqual(phases, Array.from({ length: 6 }, () => ['start', 'end']).flat());
+  });
 });

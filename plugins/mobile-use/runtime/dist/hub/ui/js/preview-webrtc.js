@@ -245,7 +245,7 @@ function renderScreen() {
   const bindPreviewInteractions = (mediaEl, getDims, afterAction) => {
     let dragStart = null;
     let liveTouchActive = false;
-    let gesture = { ok: true };
+    let gesture = { ok: true, id: '' };
     let pendingMove = null;
     let lastMoveSentAt = 0;
     let touchChain = Promise.resolve();
@@ -267,7 +267,7 @@ function renderScreen() {
           const r = await fetch('/api/touch', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ platform, deviceId: dev, phase, x: event.x, y: event.y }),
+            body: JSON.stringify({ platform, deviceId: dev, gestureId: current.id, phase, x: event.x, y: event.y }),
           });
           if (!r.ok) {
             current.ok = false;
@@ -317,7 +317,7 @@ function renderScreen() {
       const { x, y } = pt;
       dragStart = { clientX: ev.clientX, clientY: ev.clientY, x, y, ts: Date.now() };
       liveTouchActive = false;
-      gesture = { ok: true };
+      gesture = { ok: true, id: `${Date.now()}-${Math.random()}` };
       try { mediaEl.setPointerCapture(ev.pointerId); } catch {}
     });
     mediaEl.addEventListener('pointermove', (ev) => {

@@ -7,7 +7,12 @@
 import { CredentialError,                     } from '../../skydive/credentials.js';
                                                              
                                                                   
+                                                    
+                                                   
+                                                 
+                                                  
                                                         
+                                                          
                                                        
 
                                          
@@ -28,12 +33,17 @@ import { CredentialError,                     } from '../../skydive/credentials.
                                   
                
                
+                   
                      
                  
                 
                      
                  
+                                                                    
                            
+                         
+                       
+                         
                            
                              
                                     
@@ -43,14 +53,19 @@ import { CredentialError,                     } from '../../skydive/credentials.
                                           
                           
                        
-                                       
-                                                                            
+                                                                                                   
                                                                         
-                                        
+                                                                      
+                                                                                                                       
+                            
+                                                                                       
+                           
+                   
+                                 
                         
-                      
-                  
-                                                                               
+                        
+                                                                                         
+                                                              
                             
                                 
                                 
@@ -87,6 +102,15 @@ export function sendJson(res                , status        , body         )    
     'cache-control': 'no-store',
   });
   res.end(payload);
+}
+
+/** Aborts when the caller goes away, so that its waiting input is dropped. */
+export function closedSignal(res                )              {
+  const controller = new AbortController();
+  const abort = () => controller.abort(new Error('The caller closed the connection.'));
+  if (res.destroyed) abort();
+  else res.once('close', abort);
+  return controller.signal;
 }
 
 export async function readJsonBody   (req                 )             {

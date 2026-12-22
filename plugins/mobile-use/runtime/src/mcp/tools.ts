@@ -1,7 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { SetupRunner } from '../cli/setup.ts';
+import { mapDrivers } from '../drivers/override.ts';
 import { DriverRegistry } from '../drivers/registry.ts';
 import { UiTreeCache } from '../drivers/ui-tree.ts';
+import { HubClient } from '../hub/client.ts';
+import { forwardInput } from './forward-input.ts';
 import { McpStdioServer } from './protocol.ts';
 import { registerDeviceTools } from './tools/device-tools.ts';
 import { registerInteractionTools } from './tools/interaction-tools.ts';
@@ -11,17 +14,25 @@ import { registerTestingTools } from './tools/testing-tools.ts';
 
 export type { MobileUseContext } from './tools/shared.ts';
 
-export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
+export interface MobileUseServerOptions extends Partial<Pick<MobileUseContext, 'uiCache' | 'setup' | 'hub' | 'windowId'>> {
+  /** Drivers that act on the device directly. The tools send input through the Hub instead. */
+  drivers?: DriverRegistry;
+}
+
+export function createMobileUseServer(options: MobileUseServerOptions = {}): {
   server: McpStdioServer;
   context: MobileUseContext;
 } {
-  const drivers = ctx?.drivers ?? new DriverRegistry();
+  const localDrivers = options.drivers ?? new DriverRegistry();
+  const windowId = options.windowId ?? randomBytes(4).toString('hex');
+  const hub = options.hub ?? new HubClient(windowId);
   const context: MobileUseContext = {
-    drivers,
-    uiCache: ctx?.uiCache ?? new UiTreeCache(),
-    setup: ctx?.setup ?? new SetupRunner(drivers),
-    hub: ctx?.hub,
-    windowId: ctx?.windowId ?? randomBytes(4).toString('hex'),
+    localDrivers,
+    drivers: mapDrivers(localDrivers, (driver) => forwardInput(driver, hub)),
+    uiCache: options.uiCache ?? new UiTreeCache(),
+    setup: options.setup ?? new SetupRunner(localDrivers),
+    hub,
+    windowId,
   };
 
   const server = new McpStdioServer({
