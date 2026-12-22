@@ -14,8 +14,8 @@ const codexApp = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCL
 const codex = fs.existsSync(codexApp) ? codexApp : 'codex'
 const claudePath = join(home,'.local/bin/claude')
 const claude = fs.existsSync(claudePath) ? claudePath : 'claude'
-const buildDigest = '401c7dedd7919f615f772391666cc783ada674aa7d1d682252940c1789154ec4'
-const installedDigest = '5fa795993f0aaffad877bb289597c205db846c37d57f239d7cb89083c13ccfc7'
+const buildDigest = 'fa5e1526340337117148fca0a22874aa98624db38ba4a42e9b39ebdc50fe8606'
+const installedDigest = 'e953e95ea20739205b12ee0f6aef893d14d1972e109cf752636997f6e128358d'
 const clients = {
   codex: process.env.CODEX_HOME || join(home, '.codex'),
   claude: process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'),

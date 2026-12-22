@@ -2,16 +2,35 @@
 set -euo pipefail
 
 usage() {
-  printf 'Usage: bash %s [both|antigravity|gemini]\n' "$0"
+  printf 'Usage: bash %s [both|antigravity|gemini] [--stop-hook-only]\n' "$0"
 }
 
-if [[ $# -gt 1 ]]; then usage >&2; exit 2; fi
-target="${1:-both}"
-case "$target" in
-  both|antigravity|gemini) ;;
-  -h|--help) usage; exit 0 ;;
-  *) usage >&2; exit 2 ;;
-esac
+target=''
+stop_hook_only=0
+for arg in "$@"; do
+  case "$arg" in
+    both|antigravity|gemini)
+      if [[ -n "$target" ]]; then usage >&2; exit 2; fi
+      target="$arg"
+      ;;
+    --stop-hook-only)
+      stop_hook_only=1
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+target="${target:-both}"
+if [[ "$stop_hook_only" -eq 1 && "$target" == gemini ]]; then
+  echo '--stop-hook-only applies only to Antigravity.' >&2
+  exit 2
+fi
 
 if [[ "$(uname -s)-$(uname -m)" != Darwin-arm64 ]]; then
   echo 'Apple Silicon macOS is required.' >&2
@@ -94,8 +113,40 @@ printf '\nmacOS app approval: When authorizing a new app, lcu-owner-auth may ask
 printf 'Check the app name and approve in the macOS dialog with Touch ID or your Mac login password.\n'
 printf 'An “always allow” approval lasts until it is revoked.\n\n'
 
+prune_antigravity_hooks() {
+  local hooks_file="$HOME/.gemini/config/hooks.json"
+  local lcu_node="$lcu_prefix/current/agent-tools/node/bin/node"
+  if [[ ! -f "$hooks_file" ]]; then return; fi
+  "$lcu_node" -e '
+    const fs = require("node:fs");
+    const path = process.argv[1];
+    const data = JSON.parse(fs.readFileSync(path, "utf8"));
+    const lcuHooks = data && typeof data === "object" ? data.lcu : null;
+    if (!lcuHooks || typeof lcuHooks !== "object") process.exit(0);
+    for (const event of ["SessionStart", "PreInvocation"]) {
+      if (!Array.isArray(lcuHooks[event])) continue;
+      const kept = lcuHooks[event].filter(
+        (entry) => !(entry && typeof entry.command === "string" && entry.command.endsWith("adapters/antigravity.mjs --hook"))
+      );
+      if (kept.length > 0) lcuHooks[event] = kept;
+      else delete lcuHooks[event];
+    }
+    const tmp = `${path}.tmp.${process.pid}`;
+    const mode = fs.statSync(path).mode & 0o777;
+    fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode });
+    fs.renameSync(tmp, path);
+  ' "$hooks_file"
+}
+
 if [[ "$target" != gemini ]]; then
   "$lcu" setup --agent antigravity --scope user --approval ask --yes
+  if [[ "$stop_hook_only" -eq 1 ]]; then
+    prune_antigravity_hooks
+    printf 'Antigravity hooks: kept Stop only in %s (removed SessionStart and PreInvocation).\n' "$HOME/.gemini/config/hooks.json"
+  else
+    printf 'Antigravity hooks registered in %s: Stop (required for turn/cursor cleanup), plus SessionStart and PreInvocation (run on every conversation to inject LCU instructions and guard missed Stop events).\n' "$HOME/.gemini/config/hooks.json"
+    printf 'If you do not want SessionStart/PreInvocation running in normal chats, rerun with --stop-hook-only to keep Stop only.\n'
+  fi
   if [[ -e "$antigravity_skill" || -L "$antigravity_skill" ]] &&
     ! /usr/bin/cmp -s "$skill_source" "$antigravity_skill"; then
     printf 'Kept the existing Antigravity skill at %s.\n' "$antigravity_skill"

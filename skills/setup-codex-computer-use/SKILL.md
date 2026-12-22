@@ -21,7 +21,16 @@ When acting on a setup request, run the command and complete the selected client
 
 ## Antigravity
 
-The setup script uses LCU's documented Antigravity adapter with `--approval ask` and installs the invocation skill at `~/.gemini/config/skills/codex-computer-use/SKILL.md`. It reuses identical files and preserves existing local edits. Reopen Antigravity to load the MCP server and turn lifecycle hooks. In **Customizations → Installed → MCP Servers**, verify that `lcu` exposes `js` and `js_reset`. In a new **This Computer** conversation, enter `/Codex-Computer-Use` and check for `codex-computer-use` in the picker.
+The setup script uses LCU's documented Antigravity adapter with `--approval ask` and installs the invocation skill at `~/.gemini/config/skills/codex-computer-use/SKILL.md`. It reuses identical files and preserves existing local edits.
+
+Before registering Antigravity hooks, explain the hook trade-off in `~/.gemini/config/hooks.json` in the user's language and let them decide:
+
+- **`Stop` (required):** ends the LCU turn and releases the Computer Use cursor when a reply finishes.
+- **`SessionStart` and `PreInvocation` (optional):** run on every Antigravity conversation (including normal chats that do not use Computer Use) to inject LCU's `cua_repl` instruction once per conversation and close a stale turn if a prior turn crashed without firing `Stop`.
+
+If the user does not want `SessionStart` and `PreInvocation` running in normal chats, pass `--stop-hook-only` (for example, `bash skills/setup-codex-computer-use/scripts/setup.sh antigravity --stop-hook-only`) so only `Stop` is kept. LCU still delivers its instructions on the first `js` call, and `Stop` still cleans up turns normally.
+
+Reopen Antigravity to load the MCP server and turn lifecycle hooks. In **Customizations → Installed → MCP Servers**, verify that `lcu` exposes `js` and `js_reset`. In a new **This Computer** conversation, enter `/Codex-Computer-Use` and check for `codex-computer-use` in the picker.
 
 ## Gemini Mac
 
