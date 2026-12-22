@@ -18,7 +18,7 @@ import {
 } from '../cli/setup.js';
 import { loadProjectConfig,                             } from '../config/project.js';
 import {
-  getArtifactsDir,
+  isProcessAlive,
   getLocalConfigFilePath,
   pruneDeadProcesses,
   readLocalConfig,
@@ -32,35 +32,53 @@ import {
                                                                                
 import { probeSkyDiveModel } from '../skydive/providers.js';
 import { SkyDiveEngine } from '../skydive/engine.js';
-import {
-  mergeSkyDiveConfig,
-  toPublicSkyDiveConfig,
-                     
-} from '../skydive/types.js';
+                                                               
+import { CredentialError, HubCredentials,                              } from '../skydive/credentials.js';
+import { reapOrphanIdbCompanions, sampleResources } from './resources.js';
+import { sleep } from '../utils/exec.js';
 import { buildRuntimeEnv } from '../utils/exec.js';
+import {
+  attachMjpegHttpStream,
+  serveSnapshotHttp,
+  SharedStreamHub,
+} from './stream-hub.js';
+import {
+  LocalWebRtcManager,
+  validateLocalSignalingRequest,
+} from './webrtc.js';
 
 export const DEFAULT_HUB_HOST = '127.0.0.1';
 export const DEFAULT_HUB_PORT = 3847;
-export const HUB_API_VERSION = 17;
+export const HUB_API_VERSION = 20;
 
-function maskLocalConfigForClient(cfg                      ) {
+function maskLocalConfigForClient(cfg                      , skydive                     ) {
   return {
     executionMode: cfg.executionMode ?? 'auto',
     preferredPlatform: cfg.preferredPlatform,
     androidSdkRoot: cfg.androidSdkRoot,
     androidAvdHome: cfg.androidAvdHome,
     xcodeDeveloperDir: cfg.xcodeDeveloperDir,
-    skydive: toPublicSkyDiveConfig(cfg.skydive),
+    skydive,
   };
 }
 
                                     
+                      
                 
                 
                            
                       
                        
                                                                         
+                                                                                               
+                                 
+                                                                                        
+                        
+                                                                                                 
+                        
+                                                                                                         
+                          
+                              
  
 
                                    
@@ -70,6 +88,7 @@ function maskLocalConfigForClient(cfg                      ) {
                  
                                                                                             
                                              
+                                                            
                          
  
 
@@ -166,32 +185,110 @@ export async function startPreviewHub(options                    = {})          
   // Enforce loopback-only binding for security
   const host = DEFAULT_HUB_HOST;
   const port = options.port ?? Number(process.env.MOBILE_USE_HUB_PORT ?? DEFAULT_HUB_PORT);
+  let listeningPort = port;
   const upstreams                                                            = {
     ...(options.upstreams ?? {}),
   };
   let projectRoot = options.projectRoot;
   const setupRunner = options.setup ?? new SetupRunner(options.drivers);
-  const skydiveEngine = new SkyDiveEngine({ drivers: options.drivers });
-                             
-                     
-                                                                                                                  
-                             
-                                                     
-                     
-                                                                
-   
-  const activeStreams = new Map                         ();
-  const streamDiag = {
-    mode: 'idle'                                 ,
-    activeStreams: 0,
-    fps: 0,
-    framesTotal: 0,
-    droppedFrames: 0,
-    lastFrameBytes: 0,
-    lastFrameAt: null                 ,
-    lastError: null                 ,
-    _windowFrames: 0,
-    _windowStart: Date.now(),
+  const streamHub = new SharedStreamHub(options.drivers);
+  const webrtcManager = new LocalWebRtcManager(streamHub);
+  const skydiveEngine = new SkyDiveEngine({ drivers: options.drivers, streamHub });
+  const credentials = new HubCredentials(options.keyStore);
+  const publicSettings = async (cfg                      ) =>
+    maskLocalConfigForClient(cfg, await credentials.status());
+  const maintenanceDiag = {
+    lastSweepAt: null                 ,
+    reapedIdleHelpers: 0,
+    reapedOrphanCompanions: 0,
+  };
+  let lastActivityAt = Date.now();
+  let sweeping = false;
+
+  const runMaintenanceSweep = async ()                => {
+    if (sweeping || !options.drivers) return;
+    sweeping = true;
+    try {
+      const activeByPlatform = new Map                       ();
+      const activeKeys = streamHub.getActiveStreamKeys();
+      for (const key of activeKeys) {
+        const sep = key.indexOf(':');
+        if (sep <= 0) continue;
+        const p = key.slice(0, sep)            ;
+        const id = key.slice(sep + 1);
+        if (!activeByPlatform.has(p)) activeByPlatform.set(p, new Set());
+        activeByPlatform.get(p) .add(id);
+      }
+      const sd = skydiveEngine.getSnapshot();
+      if (sd.status === 'running' || sd.status === 'connecting' || sd.status === 'paused') {
+        if (sd.platform && sd.deviceId) {
+          if (!activeByPlatform.has(sd.platform)) activeByPlatform.set(sd.platform, new Set());
+          activeByPlatform.get(sd.platform) .add(sd.deviceId);
+        }
+        lastActivityAt = Date.now();
+      }
+      if (activeKeys.length > 0 || eventClients > 0) {
+        lastActivityAt = Date.now();
+      }
+
+      const bootedAppleIds = new Set        ();
+      const bootedByPlatform = new Map                       ();
+      const platforms = options.drivers.listPlatforms();
+      const shouldQueryDevices =
+        Boolean(options.reapOrphans) ||
+        platforms.some((p) => typeof options.drivers .get(p).reapIdleHelpers === 'function');
+      if (shouldQueryDevices) {
+        await Promise.all(
+          platforms.map(async (p) => {
+            try {
+              const list = await options.drivers .get(p).listDevices();
+              const booted = new Set(list.filter((d) => d.state === 'booted').map((d) => d.id));
+              bootedByPlatform.set(p, booted);
+              if (p === 'ios' || p === 'watchos') {
+                for (const id of booted) bootedAppleIds.add(id);
+              }
+            } catch {
+              // Ignore transient device enumeration failures
+            }
+          }),
+        );
+      }
+
+      const helperIdleMs = options.helperIdleMs ?? 5 * 60_000;
+      for (const p of platforms) {
+        const driver = options.drivers.get(p);
+        if (typeof driver.reapIdleHelpers === 'function') {
+          const res = driver.reapIdleHelpers(
+            helperIdleMs,
+            activeByPlatform.get(p) ?? new Set(),
+            bootedByPlatform.get(p),
+          );
+          maintenanceDiag.reapedIdleHelpers += res.reapedDevices.length;
+        }
+      }
+
+      if (options.reapOrphans) {
+        const reaped = await reapOrphanIdbCompanions(bootedAppleIds);
+        maintenanceDiag.reapedOrphanCompanions += reaped.length;
+      }
+
+      maintenanceDiag.lastSweepAt = new Date().toISOString();
+
+      if (
+        options.idleShutdownMs &&
+        options.idleShutdownMs > 0 &&
+        streamHub.getActiveStreamCount() === 0 &&
+        eventClients === 0 &&
+        sd.status !== 'running' &&
+        sd.status !== 'connecting' &&
+        sd.status !== 'paused' &&
+        Date.now() - lastActivityAt >= options.idleShutdownMs
+      ) {
+        options.onIdleShutdown?.();
+      }
+    } finally {
+      sweeping = false;
+    }
   };
 
   const uiHtmlPath = join(dirname(fileURLToPath(import.meta.url)), 'ui', 'index.html');
@@ -204,10 +301,23 @@ export async function startPreviewHub(options                    = {})          
     }
   };
 
+  // Leave a connection available for navigation, snapshots and controls even
+  // when embedded browsers keep every background view marked visible.
+  let videoClients = 0;
+  let eventClients = 0;
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', `http://${host}:${port}`);
       const pathname = url.pathname;
+      if (pathname !== '/api/health') lastActivityAt = Date.now();
+      const authority = req.headers.host;
+      if (pathname.startsWith('/api/') &&
+          (authority !== host + ':' + actualPort && authority !== 'localhost:' + actualPort ||
+           req.headers.origin && req.headers.origin !== 'http://' + authority ||
+           req.headers['sec-fetch-site'] === 'cross-site')) {
+        sendJson(res, 403, { ok: false, error: 'Local requests only.' });
+        return;
+      }
 
       // Same-origin reverse proxy for /ios/* and /android/*
       if (pathname === '/ios' || pathname.startsWith('/ios/')) {
@@ -260,12 +370,11 @@ export async function startPreviewHub(options                    = {})          
         const standaloneScript = existsSync(jsEntry) ? jsEntry : tsEntry;
         sendJson(res, 200, { ok: true, restarting: true, fullReinit: true, pid: process.pid });
         setTimeout(() => {
-          // Force-stop active MJPEG streams & managed processes so server.close() completes immediately
-          skydiveEngine.stop();
-          for (const hub of Array.from(activeStreams.values())) {
-            try { hub.stop(); } catch {}
-          }
-          activeStreams.clear();
+          // Force-stop active MJPEG/WebRTC streams & managed processes so server.close() completes immediately
+          skydiveEngine.dispose();
+          webrtcManager.close();
+          streamHub.close();
+          options.drivers?.disposeAll();
           stopManagedPreviewProcesses({ all: true });
           let launched = false;
           const launchFresh = () => {
@@ -302,7 +411,7 @@ export async function startPreviewHub(options                    = {})          
         sendJson(res, 200, {
           ok: true,
           configPath: getLocalConfigFilePath(),
-          config: maskLocalConfigForClient(readLocalConfig()),
+          config: await publicSettings(readLocalConfig()),
           effectiveEnv: {
             ANDROID_HOME: env.ANDROID_HOME ?? null,
             ANDROID_AVD_HOME: env.ANDROID_AVD_HOME ?? null,
@@ -314,8 +423,14 @@ export async function startPreviewHub(options                    = {})          
 
       if (pathname === '/api/config' && req.method === 'POST') {
         const body = await readJsonBody                      (req);
-        const saved = writeLocalConfig(body);
-        sendJson(res, 200, { ok: true, config: maskLocalConfigForClient(saved) });
+        if (body.skydive?.apiKey !== undefined) {
+          sendJson(res, 400, { ok: false, error: 'Use the dedicated credential endpoint.' });
+          return;
+        }
+        const { skydive, ...settings } = body;
+        if (skydive) await credentials.save(skydive);
+        const saved = writeLocalConfig(settings);
+        sendJson(res, 200, { ok: true, config: await publicSettings(saved) });
         return;
       }
 
@@ -323,12 +438,19 @@ export async function startPreviewHub(options                    = {})          
         sendJson(res, 200, {
           ok: true,
           session: skydiveEngine.getSnapshot(),
-          config: toPublicSkyDiveConfig(readLocalConfig().skydive),
+          config: await credentials.status(),
         });
         return;
       }
 
       if (pathname === '/api/skydive/events' && req.method === 'GET') {
+        if (eventClients >= 1) {
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+        eventClients++;
+        res.once('close', () => { eventClients--; });
         res.writeHead(200, {
           'content-type': 'text/event-stream; charset=utf-8',
           'cache-control': 'no-cache, no-transform',
@@ -350,9 +472,15 @@ export async function startPreviewHub(options                    = {})          
         return;
       }
 
+      if (pathname === '/api/skydive/credential-status' && req.method === 'POST') {
+        const patch = await readJsonBody          (req);
+        sendJson(res, 200, { ok: true, config: await credentials.status(patch) });
+        return;
+      }
+
       if (pathname === '/api/skydive/probe' && req.method === 'POST') {
-        const patch = await readJsonBody                        (req);
-        const config = mergeSkyDiveConfig(readLocalConfig().skydive, patch);
+        const patch = await readJsonBody          (req);
+        const config = await credentials.resolve(patch);
         if (!config.apiKey) {
           sendJson(res, 400, { ok: false, error: 'Enter a key for this endpoint first.' });
           return;
@@ -367,11 +495,12 @@ export async function startPreviewHub(options                    = {})          
       }
 
       if (pathname === '/api/skydive/config' && req.method === 'POST') {
-        const body = await readJsonBody                                                    (req);
-        const existing = readLocalConfig().skydive;
-        const merged = mergeSkyDiveConfig(existing, body.clearApiKey ? { ...body, apiKey: '' } : body);
-        const saved = writeLocalConfig({ skydive: { ...merged, apiKey: merged.apiKey ?? '' } });
-        sendJson(res, 200, { ok: true, config: toPublicSkyDiveConfig(saved.skydive) });
+        const body = await readJsonBody          (req);
+        if (body.clearApiKey && ['connecting', 'running', 'paused'].includes(skydiveEngine.getSnapshot().status)) {
+          sendJson(res, 409, { ok: false, error: 'Stop the active task before deleting a credential.' });
+          return;
+        }
+        sendJson(res, 200, { ok: true, config: await credentials.save(body) });
         return;
       }
 
@@ -385,14 +514,13 @@ export async function startPreviewHub(options                    = {})          
                                 
                               
                               
-                                          
+                            
           (req);
         if (!body.platform || !body.deviceId || !body.goal?.trim()) {
           sendJson(res, 400, { ok: false, error: 'platform, deviceId, and goal are required.' });
           return;
         }
-        const existing = readLocalConfig().skydive;
-        const merged = mergeSkyDiveConfig(existing, body.config ?? {});
+        const merged = await credentials.resolve(body.config);
         if (!merged.apiKey) {
           sendJson(res, 400, { ok: false, error: 'This endpoint needs its own API key. For keyless tests use MCP agent mode.' });
           return;
@@ -401,9 +529,7 @@ export async function startPreviewHub(options                    = {})          
           sendJson(res, 409, { ok: false, error: 'Stop the active SkyDive session first.' });
           return;
         }
-        if (body.config) {
-          writeLocalConfig({ skydive: merged });
-        }
+
         const session = await skydiveEngine.start({
           platform: body.platform,
           deviceId: body.deviceId,
@@ -415,7 +541,7 @@ export async function startPreviewHub(options                    = {})          
           timeoutSec: body.timeoutSec,
           config: merged,
         });
-        sendJson(res, 200, { ok: true, session, config: toPublicSkyDiveConfig(merged) });
+        sendJson(res, 200, { ok: true, session, config: await credentials.status(body.config) });
         return;
       }
 
@@ -486,7 +612,7 @@ export async function startPreviewHub(options                    = {})          
           projectConfigPath: proj.path,
           projectName: proj.config.projectName ?? null,
           defaultPlatform: proj.config.defaultPlatform ?? null,
-          localConfig: maskLocalConfigForClient(readLocalConfig()),
+          localConfig: await publicSettings(readLocalConfig()),
           scenarios: proj.config.scenarios ?? [],
           upstreams: {
             ios: Boolean(upstreams.ios),
@@ -495,27 +621,56 @@ export async function startPreviewHub(options                    = {})          
           },
           lastPerf: state.lastPerf ?? {},
           diagnostics: {
-            stream: {
-              mode: streamDiag.mode,
-              activeStreams: Array.from(activeStreams.values()).reduce((sum, h) => sum + h.subscribers.size, 0),
-              fps: streamDiag.fps,
-              framesTotal: streamDiag.framesTotal,
-              droppedFrames: streamDiag.droppedFrames,
-              lastFrameBytes: streamDiag.lastFrameBytes,
-              lastFrameAt: streamDiag.lastFrameAt,
-              lastError: streamDiag.lastError,
-            },
+            stream: streamHub.getDiagnostics(),
+            webrtc: webrtcManager.getDiagnostics(),
             ios: iosDiag,
+            maintenance: maintenanceDiag,
           },
         });
         return;
       }
 
-      if (pathname === '/api/devices' && options.drivers) {
+      if (pathname === '/api/simulators/shutdown' && options.drivers) {
+        if (req.method !== 'POST' || req.headers.origin !== baseUrl || req.headers['x-mobile-use'] !== 'shutdown') {
+          sendJson(res, 403, { ok: false });
+          return;
+        }
+        const { platform, id } = await readJsonBody                                    (req);
+        const driver = options.drivers.listPlatforms().includes(platform) && options.drivers.get(platform);
+        const device = driver && (await driver.listDevices()).find(d =>
+          d.platform === platform && d.id === id && d.isSimulator && d.state === 'booted');
+        if (!driver || !driver.shutdownDevice || !device) {
+          sendJson(res, 409, { ok: false });
+          return;
+        }
+        const processes = (await sampleResources([device]))[0]?.usage?.processes;
+        const session = skydiveEngine.getSnapshot();
+        if (session.platform === platform && session.deviceId === id) skydiveEngine.stop();
+        webrtcManager.stopDevice(platform, id);
+        streamHub.stopDevice(platform, id);
+        await driver.shutdownDevice(id);
+        for (let i = 0; i < 12; i++) {
+          const current = (await driver.listDevices()).find(d => d.id === id);
+          if ((!current || current.state === 'shutdown') && !processes?.some(p => isProcessAlive(p.pid))) {
+            sendJson(res, 200, { ok: true, processesVerified: Boolean(processes) });
+            return;
+          }
+          await sleep(500);
+        }
+        sendJson(res, 504, { ok: false });
+        return;
+      }
+
+      if ((pathname === '/api/simulators' || pathname === '/api/devices') && options.drivers) {
         const results = await Promise.allSettled(
           options.drivers.listPlatforms().map((p) => options.drivers .get(p).listDevices()),
         );
         const devices = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+        if (pathname === '/api/simulators') {
+          sendJson(res, 200, { ok: true, devices: await sampleResources(devices),
+            unavailable: options.drivers.listPlatforms().filter((_, i) => results[i]?.status === 'rejected') });
+          return;
+        }
         sendJson(res, 200, { ok: true, devices });
         return;
       }
@@ -533,243 +688,90 @@ export async function startPreviewHub(options                    = {})          
           sendJson(res, 400, { ok: false, error: 'Live MJPEG stream requires a simulator and device.' });
           return;
         }
-        const streamKey = `${platform}:${deviceId}`;
-        let hub = activeStreams.get(streamKey);
-
-        if (!hub) {
-          const driver = options.drivers.get(platform)
-
-                                                                                                      
-
-           ;
-          const proc = driver.startMjpegStream ? await driver.startMjpegStream(deviceId, 45) : null;
-          if (!proc || !proc.stdout) {
-            sendJson(res, 503, { ok: false, error: 'Live MJPEG stream unavailable.' });
-            return;
-          }
-
-          // A tab can disappear while ADB negotiates the capture size.
-          if (res.destroyed || activeStreams.has(streamKey)) {
-            proc.kill('SIGTERM');
-            if (!res.destroyed) activeStreams.get(streamKey)?.attach(req, res);
-            return;
-          }
-          let closed = false;
-          let lastSentAt = 0;
-          let buf         = Buffer.alloc(0);
-          const SOI = Buffer.from([0xff, 0xd8]);
-          const EOI = Buffer.from([0xff, 0xd9]);
-          const CRLF = Buffer.from('\r\n');
-
-          const writeFrameToSub = (
-            sub                                                                                             ,
-            frame        ,
-          ) => {
-            if (sub.res.writableEnded || sub.res.destroyed) return;
-            const firstFrame = !sub.headersSent;
-            if (firstFrame) {
-              if (sub.startupTimer) {
-                clearTimeout(sub.startupTimer);
-                sub.startupTimer = undefined;
-              }
-              sub.headersSent = true;
-              sub.res.writeHead(200, {
-                'content-type': 'multipart/x-mixed-replace; boundary=frame',
-                'cache-control': 'no-store, no-cache, must-revalidate',
-                connection: 'keep-alive',
-              });
-            } else if (sub.res.writableNeedDrain) {
-              streamDiag.droppedFrames += 1;
-              return;
-            }
-            const header = Buffer.from(
-              `--frame\r\nContent-Type: image/${frame[0] === 0x89 ? 'png' : 'jpeg'}\r\nContent-Length: ${frame.length}\r\n\r\n`,
-            );
-            try {
-              sub.res.write(Buffer.concat([header, frame, CRLF]));
-              // Multipart image decoders may wait for the next header to display a still.
-              if (platform === 'android' && firstFrame) {
-                setTimeout(() => {
-                  if (!closed && !sub.res.destroyed && !sub.res.writableEnded && createdHub.lastFrame === frame) {
-                    sub.res.write(Buffer.concat([header, frame, CRLF]));
-                  }
-                }, 80);
-              }
-            } catch {
-              // Subscriber disconnected mid-write
-            }
-          };
-
-          const createdHub                  = {
-            deviceId,
-            subscribers: new Set(),
-            lastFrame: null,
-            graceTimer: null,
-            stop() {
-              if (closed) return;
-              closed = true;
-              if (createdHub.graceTimer) {
-                clearTimeout(createdHub.graceTimer);
-                createdHub.graceTimer = null;
-              }
-              if (activeStreams.get(streamKey) === createdHub) {
-                activeStreams.delete(streamKey);
-              }
-              for (const sub of Array.from(createdHub.subscribers)) {
-                if (sub.startupTimer) clearTimeout(sub.startupTimer);
-                if (!sub.headersSent && !sub.res.writableEnded) {
-                  sendJson(sub.res, 503, { ok: false, error: 'MJPEG stream stopped.' });
-                } else if (!sub.res.writableEnded) {
-                  sub.res.end();
-                }
-              }
-              createdHub.subscribers.clear();
-              try { proc.kill('SIGTERM'); } catch {}
-            },
-            attach(clientReq, clientRes) {
-              clientRes.socket?.setNoDelay(true);
-              if (createdHub.graceTimer) {
-                clearTimeout(createdHub.graceTimer);
-                createdHub.graceTimer = null;
-              }
-              const sub                                                                                              = {
-                res: clientRes,
-                headersSent: false,
-              };
-              createdHub.subscribers.add(sub);
-
-              const detach = () => {
-                if (sub.startupTimer) {
-                  clearTimeout(sub.startupTimer);
-                  sub.startupTimer = undefined;
-                }
-                createdHub.subscribers.delete(sub);
-                if (!clientRes.writableEnded) clientRes.end();
-                if (createdHub.subscribers.size === 0 && !closed) {
-                  // Keep encoder warm briefly so fast page refreshes reconnect instantaneously
-                  createdHub.graceTimer = setTimeout(() => {
-                    if (createdHub.subscribers.size === 0) createdHub.stop();
-                  }, 1500);
-                }
-              };
-              clientReq.on('close', detach);
-
-              if (createdHub.lastFrame) {
-                writeFrameToSub(sub, createdHub.lastFrame);
-              } else {
-                sub.startupTimer = setTimeout(() => {
-                  if (!sub.headersSent && !clientRes.writableEnded) {
-                    sendJson(clientRes, 504, { ok: false, error: 'MJPEG stream timed out waiting for first frame.' });
-                    detach();
-                  }
-                }, 4000);
-              }
-            },
-          };
-
-          activeStreams.set(streamKey, createdHub);
-          hub = createdHub;
-
-          // A static Android screen may not produce a second AVC frame for the decoder.
-          // Seed the preview without waiting for input, and never overwrite newer video.
-          const seed = driver.previewPng;
-          if (seed) {
-            setTimeout(() => {
-              if (closed || createdHub.lastFrame || !createdHub.subscribers.size) return;
-              void seed.call(driver, deviceId).then((frame) => {
-                if (closed || createdHub.lastFrame) return;
-                createdHub.lastFrame = frame;
-                for (const sub of createdHub.subscribers) writeFrameToSub(sub, frame);
-              }).catch(() => {}); // Existing first-frame timeout handles capture failure.
-            }, 300);
-          }
-
-          proc.stdout.on('data', (chunk        ) => {
-            if (closed) return;
-            buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
-            let latestFrame                = null;
-            let parsedInChunk = 0;
-            while (true) {
-              const start = buf.indexOf(SOI);
-              if (start < 0) { buf = Buffer.alloc(0); break; }
-              if (start > 0) buf = buf.subarray(start);
-              const end = buf.indexOf(EOI, 2);
-              if (end < 0) break;
-              latestFrame = buf.subarray(0, end + 2);
-              buf = buf.subarray(end + 2);
-              parsedInChunk += 1;
-            }
-            if (!latestFrame) return;
-            if (parsedInChunk > 1) streamDiag.droppedFrames += parsedInChunk - 1;
-            const now = Date.now();
-            if (createdHub.lastFrame && now - lastSentAt < 14) {
-              streamDiag.droppedFrames += 1;
-              return;
-            }
-            driver.observePreviewFrame?.(deviceId, latestFrame);
-            createdHub.lastFrame = latestFrame;
-            lastSentAt = now;
-            streamDiag.mode = 'mjpeg';
-            streamDiag.lastError = null;
-            streamDiag.framesTotal += 1;
-            streamDiag.lastFrameBytes = latestFrame.length;
-            streamDiag.lastFrameAt = new Date().toISOString();
-            streamDiag._windowFrames += 1;
-            const elapsedMs = now - streamDiag._windowStart;
-            if (elapsedMs >= 1000) {
-              streamDiag.fps = Math.round((streamDiag._windowFrames * 1000) / elapsedMs);
-              streamDiag._windowFrames = 0;
-              streamDiag._windowStart = now;
-            }
-            for (const sub of Array.from(createdHub.subscribers)) {
-              writeFrameToSub(sub, latestFrame);
-            }
-          });
-
-          proc.on('exit', () => {
-            if (!closed) {
-              streamDiag.lastError = 'MJPEG stream exited';
-              createdHub.stop();
-            }
-          });
-          proc.on('error', (err) => {
-            if (!closed) {
-              streamDiag.lastError = `MJPEG stream error: ${err.message}`;
-              createdHub.stop();
-            }
-          });
+        if (videoClients >= 4) {
+          sendJson(res, 429, { ok: false, error: 'Preview streams busy. Use snapshot polling.' });
+          return;
         }
+        void skydiveEngine.warmUiTree(platform, deviceId);
+        videoClients++;
+        res.once('close', () => { videoClients--; });
+        await attachMjpegHttpStream(streamHub, platform, deviceId, req, res);
+        return;
+      }
 
-        hub.attach(req, res);
+      if (pathname === '/api/webrtc/status' && req.method === 'GET') {
+        const check = validateLocalSignalingRequest(req, listeningPort, { requireOrigin: false });
+        if (!check.ok) {
+          sendJson(res, check.status, { ok: false, error: check.error });
+          return;
+        }
+        sendJson(res, 200, { ok: true, ...(await webrtcManager.getStatus()) });
+        return;
+      }
+
+      if (pathname === '/api/webrtc/offer' && req.method === 'POST' && options.drivers) {
+        const check = validateLocalSignalingRequest(req, listeningPort, { requireOrigin: true });
+        if (!check.ok) {
+          sendJson(res, check.status, { ok: false, error: check.error, fallback: 'mjpeg' });
+          return;
+        }
+        const body = await readJsonBody  
+                              
+                            
+                       
+                         
+                            
+          (req);
+        if (
+          (body.platform !== 'ios' && body.platform !== 'watchos' && body.platform !== 'android') ||
+          !body.deviceId ||
+          !body.sdp
+        ) {
+          sendJson(res, 400, {
+            ok: false,
+            error: 'platform, deviceId, and sdp are required.',
+            fallback: 'mjpeg',
+          });
+          return;
+        }
+        void skydiveEngine.warmUiTree(body.platform, body.deviceId);
+        const result = await webrtcManager.createOfferAnswer({
+          platform: body.platform,
+          deviceId: body.deviceId,
+          sdp: body.sdp,
+          type: body.type ?? 'offer',
+          clientId: body.clientId,
+        });
+        sendJson(res, result.ok ? 200 : result.status, result);
+        return;
+      }
+
+      if (pathname === '/api/webrtc/close' && req.method === 'POST') {
+        const check = validateLocalSignalingRequest(req, listeningPort, { requireOrigin: true });
+        if (!check.ok) {
+          sendJson(res, check.status, { ok: false, error: check.error });
+          return;
+        }
+        const body = await readJsonBody                                           (req);
+        let closed = false;
+        if (body.sessionId) {
+          closed = webrtcManager.closeSession(body.sessionId, 'Client closed') || closed;
+        }
+        if (body.clientId) {
+          closed = webrtcManager.closeSessionsByClient(body.clientId, 'Client closed') > 0 || closed;
+        }
+        sendJson(res, 200, { ok: true, closed });
         return;
       }
 
       if (pathname === '/api/snapshot' && options.drivers) {
         const platform = url.searchParams.get('platform')                   ;
         const deviceId = url.searchParams.get('device');
-        const useJpeg = platform === 'ios' && url.searchParams.get('format') === 'jpeg';
         if (!platform || !deviceId || (platform !== 'ios' && platform !== 'watchos' && platform !== 'android')) {
           sendJson(res, 400, { ok: false, error: 'Missing platform or device query parameter.' });
           return;
         }
-        const driver = options.drivers.get(platform);
-        if (useJpeg && url.searchParams.get('preview') === '1' && driver.previewJpeg) {
-          const frame = await driver.previewJpeg(deviceId);
-          if (frame) {
-            res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store' });
-            res.end(frame);
-            return;
-          }
-        }
-        const ext = useJpeg ? 'jpg' : 'png';
-        const shotPath = join(getArtifactsDir(), `hub-live-${platform}-${deviceId.replace(/[^a-zA-Z0-9_-]/g, '_')}.${ext}`);
-        await driver.takeScreenshot(deviceId, shotPath);
-        const buf = readFileSync(shotPath);
-        res.writeHead(200, {
-          'content-type': useJpeg ? 'image/jpeg' : 'image/png',
-          'cache-control': 'no-store',
-        });
-        res.end(buf);
+        await serveSnapshotHttp(streamHub, options.drivers, platform, deviceId, url, res);
         return;
       }
 
@@ -779,6 +781,7 @@ export async function startPreviewHub(options                    = {})          
           sendJson(res, 400, { ok: false, error: 'deviceId is required.' });
           return;
         }
+        void skydiveEngine.warmUiTree('ios', body.deviceId);
         const iosDriver = options.drivers.get('ios')                
                                                                                                        
          ;
@@ -810,7 +813,7 @@ export async function startPreviewHub(options                    = {})          
           sendJson(res, 400, { ok: false, error: 'platform, deviceId, phase, x, and y are required.' });
           return;
         }
-        const driver = options.drivers.get(body.platform)
+        const driver = options.drivers.get(body.platform)                
                                                                                                                                
          ;
         const ok = driver.sendTouch ? await driver.sendTouch(body.deviceId, body.phase, { x: body.x, y: body.y }) : false;
@@ -929,9 +932,12 @@ export async function startPreviewHub(options                    = {})          
 
       sendJson(res, 404, { ok: false, error: `Not found: ${pathname}` });
     } catch (error) {
-      sendJson(res, 500, {
+      const sensitive = req.url?.startsWith('/api/skydive') || req.url?.startsWith('/api/config');
+      sendJson(res, error instanceof CredentialError ? 400 : 500, {
         ok: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: error instanceof CredentialError ? error.message :
+          sensitive ? 'Unable to process settings. Check the model and Keychain.' :
+          error instanceof Error ? error.message : String(error),
       });
     }
   });
@@ -971,16 +977,31 @@ export async function startPreviewHub(options                    = {})          
 
   const addr = server.address();
   const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+  listeningPort = actualPort;
   const baseUrl = `http://${host}:${actualPort}`;
 
-  const state = pruneDeadProcesses(readState());
-  state.hub = {
-    pid: process.pid,
-    port: actualPort,
-    host,
-    startedAt: new Date().toISOString(),
-  };
-  writeState(state);
+  try {
+    const state = pruneDeadProcesses(readState());
+    state.hub = {
+      pid: process.pid,
+      port: actualPort,
+      host,
+      startedAt: new Date().toISOString(),
+    };
+    writeState(state);
+  } catch (err) {
+    server.close();
+    throw err;
+  }
+
+  const maintenanceIntervalMs = options.maintenanceIntervalMs ?? 60_000;
+  const maintenanceTimer =
+    maintenanceIntervalMs > 0 && options.drivers
+      ? setInterval(() => {
+          void runMaintenanceSweep();
+        }, maintenanceIntervalMs)
+      : null;
+  maintenanceTimer?.unref();
 
   return {
     host,
@@ -994,12 +1015,22 @@ export async function startPreviewHub(options                    = {})          
     setProjectRoot(nextRoot) {
       projectRoot = nextRoot;
     },
+    stopDevice(platform, deviceId) {
+      const stoppedWebRtc = webrtcManager.stopDevice(platform, deviceId) > 0;
+      const stoppedStream = streamHub.stopDevice(platform, deviceId);
+      return stoppedWebRtc || stoppedStream;
+    },
     async close() {
-      skydiveEngine.stop();
-      for (const hub of Array.from(activeStreams.values())) {
-        try { hub.stop(); } catch {}
+      if (maintenanceTimer) clearInterval(maintenanceTimer);
+      credentials.clear();
+      skydiveEngine.dispose();
+      webrtcManager.close();
+      streamHub.close();
+      if (options.drivers) {
+        for (const p of options.drivers.listPlatforms()) {
+          try { options.drivers.get(p).reapIdleHelpers?.(0); } catch {}
+        }
       }
-      activeStreams.clear();
       await new Promise      ((resolveClose) => server.close(() => resolveClose()));
       const current = pruneDeadProcesses(readState());
       if (current.hub?.pid === process.pid) {

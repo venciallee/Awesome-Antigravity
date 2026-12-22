@@ -1,24 +1,26 @@
 import { spawn,                          } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-
+                                                      
 import { fileURLToPath } from 'node:url';
+import { getStateBaseDir } from '../config/state.js';
 import { buildRuntimeEnv, defaultCommandRunner,                    } from '../utils/exec.js';
 
+                                                                                         
+                                   
+                
+             
+             
+              
+              
+              
+ 
 
-
-
-
-
-
-
-
-
-
-
-
+                                                            
+                                                         
 
 // One request at a time per device. Only a failure before writing permits fallback.
 class Connection {
@@ -86,6 +88,7 @@ class Connection {
 
 export class DtuHid {
                    run               ;
+                   cacheDir         ;
           program                          ;
                    devices = new Map                                    ();
                    queues = new Map                       ();
@@ -97,14 +100,31 @@ export class DtuHid {
           unsupported = false;
   reason                = null;
 
-  constructor(run                = defaultCommandRunner) {
+  constructor(
+    run                = defaultCommandRunner,
+    options                        = {},
+  ) {
     this.run = run;
+    this.cacheDir = options.cacheDir ?? (run === defaultCommandRunner ? join(getStateBaseDir(), 'digitizer') : undefined);
   }
 
           cleanup = () => {
     if (this.directory) rmSync(this.directory, { recursive: true, force: true });
     this.directory = undefined;
   };
+
+  connectedIds()           {
+    return [...this.devices.keys()];
+  }
+
+  disconnect(id        )       {
+    clearTimeout(this.retries.get(id));
+    this.retries.delete(id);
+    this.retryAfter.delete(id);
+    this.drags.delete(id);
+    void this.devices.get(id)?.then(c => c?.stop());
+    this.devices.delete(id);
+  }
 
   dispose()       {
     this.disposed = true;
@@ -120,10 +140,27 @@ export class DtuHid {
     const selected = await this.run('xcode-select', ['-p'], { timeoutMs: 2000 });
     const developer = selected.stdout.trim();
     if (selected.exitCode || !developer || this.disposed) return null;
+    const source = fileURLToPath(new URL('./dtuhid.m', import.meta.url));
+    if (this.cacheDir) {
+      mkdirSync(this.cacheDir, { recursive: true, mode: 0o700 });
+      const digest = createHash('sha256').update(readFileSync(source, 'utf8')).digest('hex').slice(0, 24);
+      const cached = join(this.cacheDir, `input-${digest}`);
+      if (existsSync(cached)) return { executable: cached, developer };
+      const tmp = `${cached}-${randomUUID()}`;
+      const result = await this.run('xcrun', ['--sdk', 'macosx', 'clang', '-fobjc-arc',
+        '-framework', 'Foundation', source, '-o', tmp], { timeoutMs: 15000 });
+      if (result.exitCode) {
+        rmSync(tmp, { force: true });
+        this.reason = 'Native helper build failed';
+        return null;
+      }
+      chmodSync(tmp, 0o700);
+      renameSync(tmp, cached);
+      return { executable: cached, developer };
+    }
     this.directory = mkdtempSync(join(tmpdir(), 'mobile-digitizer-'));
     process.once('exit', this.cleanup);
     const executable = join(this.directory, 'input');
-    const source = fileURLToPath(new URL('./dtuhid.m', import.meta.url));
     const result = await this.run('xcrun', ['--sdk', 'macosx', 'clang', '-fobjc-arc',
       '-framework', 'Foundation', source, '-o', executable], { timeoutMs: 15000 });
     if (result.exitCode) {

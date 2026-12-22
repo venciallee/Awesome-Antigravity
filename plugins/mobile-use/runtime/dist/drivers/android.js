@@ -75,6 +75,11 @@ export class AndroidDriver                         {
     this.runner = options.runner ?? defaultCommandRunner;
   }
 
+  async shutdownDevice(id        )                {
+    if (!/^emulator-\d+$/.test(id)) throw new Error('Invalid emulator serial');
+    await runChecked(this.runner, 'adb', ['-s', id, 'emu', 'kill']);
+  }
+
   async listDevices()                        {
     const stdout = await runChecked(this.runner, 'adb', ['devices', '-l']);
     const lines = stdout

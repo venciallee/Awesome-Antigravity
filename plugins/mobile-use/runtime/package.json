@@ -16,6 +16,9 @@
     "doctor": "node dist/doctor.js",
     "mcp": "node dist/mcp-server.js"
   },
+  "dependencies": {
+    "ws": "^8.23.4"
+  },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^5.7.0"

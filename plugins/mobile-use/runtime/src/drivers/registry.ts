@@ -32,4 +32,14 @@ export class DriverRegistry {
   listPlatforms(): Platform[] {
     return [...this.drivers.keys()];
   }
+
+  disposeAll(): void {
+    for (const driver of this.drivers.values()) {
+      try {
+        driver.dispose?.();
+      } catch {
+        // Ignore cleanup errors during shutdown
+      }
+    }
+  }
 }

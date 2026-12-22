@@ -15,7 +15,6 @@ import {
 } from '../src/skydive/providers.ts';
 import {
   formatSkyDiveGoalWithPlan,
-  maskApiKey,
   sanitizeSkyDiveConfig,
   toPublicSkyDiveConfig,
 } from '../src/skydive/types.ts';
@@ -69,9 +68,7 @@ function createMockDriver(calls: string[]): MobileDriver {
   };
 }
 
-test('maskApiKey and toPublicSkyDiveConfig never leak raw API keys', () => {
-  assert.equal(maskApiKey(''), undefined);
-  assert.equal(maskApiKey('sk-1234567890abcdef'), 'sk-1…cdef');
+test('public config never contains keys or fragments', () => {
   const pub = toPublicSkyDiveConfig(
     sanitizeSkyDiveConfig({
       provider: 'openai-compatible',
@@ -82,7 +79,7 @@ test('maskApiKey and toPublicSkyDiveConfig never leak raw API keys', () => {
     }),
   );
   assert.equal(pub.hasApiKey, true);
-  assert.equal(pub.apiKeyMasked, 'sk-s…9999');
+  assert.equal('apiKeyMasked' in pub, false);
   assert.equal('apiKey' in pub, false);
 });
 
@@ -235,7 +232,7 @@ test('SkyDiveEngine enforces maxActions guardrail and stops cleanly', async () =
   engine.stop();
 });
 
-test('executionMode persists auto / mobile-use / skydive without losing skydive API key', () => {
+test('executionMode persists without serializing runtime credentials', () => {
   const prevDir = process.env.MOBILE_USE_STATE_DIR;
   const dir = mkdtempSync(join(tmpdir(), 'mobile-use-mode-'));
   process.env.MOBILE_USE_STATE_DIR = dir;
@@ -245,7 +242,7 @@ test('executionMode persists auto / mobile-use / skydive without losing skydive 
     writeLocalConfig({ executionMode: 'skydive' });
     const c1 = readLocalConfig();
     assert.equal(c1.executionMode, 'skydive');
-    assert.equal(c1.skydive?.apiKey, 'sk-keep-me');
+    assert.equal(c1.skydive?.apiKey, undefined);
     writeLocalConfig({ executionMode: 'mobile-use' });
     assert.equal(readLocalConfig().executionMode, 'mobile-use');
     writeLocalConfig({ executionMode: 'auto' });

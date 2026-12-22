@@ -1,6 +1,11 @@
                                                                
 
-                                                                    
+                                                                                   
+
+                                                                             
+
+export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+export const GOOGLE_OPENAI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
 
                                 
                               
@@ -13,20 +18,29 @@
                               
                                                                  
                         
+                                                                                              
+                               
+                                                                                                        
+                            
+                                                                                                               
+                             
  
 
                                       
                               
                 
+                                      
                    
                      
-                        
+                 
+                      
+                      
               
                              
  
 
                             
-                                                         
+                                                                            
      
                     
                                      
@@ -56,8 +70,51 @@
                           
                             
                            
+                        
+                               
                        
                            
+ 
+
+                                       
+                      
+             
+       
+               
+                    
+                      
+                 
+                  
+            
+                    
+                 
+                    
+                  
+                   
+                             
+                    
+                     
+                 
+                     
+                       
+                     
+                      
+                         
+                  
+                    
+                      
+               
+                     
+                  
+                         
+                         
+                         
+                          
+                         
+                          
+                         
+                          
+                  
  
 
                                          
@@ -68,10 +125,12 @@
                
                               
                 
+                                      
                              
                            
                       
                                
+                                           
  
 
                           
@@ -122,6 +181,8 @@
 
                                 
               
+                                                                                                 
+                     
                 
                                        
                        
@@ -132,40 +193,92 @@
 export const SKYDIVE_DEFAULT_MODELS                                    = {
   'gemini-live': 'gemini-live-1',
   'openai-compatible': 'deepseek-flash',
+  openrouter: 'openai/gpt-6.1-terra',
 };
 
+// Realtime WebSockets and batch jobs cannot execute a synchronous vision turn.
+export function isOpenRouterChatModel(model        )          {
+  return /^[^/\s]+\/[^/\s]+$/.test(model) &&
+    !/^(?:google\/gemini-(?:live|[\d.]+-live)|openai\/gpt-(?:live|realtime)|fish-audio\/realtime)|:batch$/i.test(model);
+}
+
+/**
+ * Matches OpenAI GPT-Live full-duplex WebRTC models (e.g. gpt-live-1.2, gpt-live-1.1).
+ */
+export function isOpenAiLiveModel(model         )          {
+  if (!model) return false;
+  const trimmed = model.trim().replace(/^openai\//i, '');
+  return /^gpt-live(?:$|-)/i.test(trimmed);
+}
+
+/**
+ * Matches Google Gemini Flash HTTP models (e.g. gemini-3.1-flash-lite, gemini-3.5-flash-lite,
+ * gemini-2.5-flash) while excluding Gemini Live WebSocket/WebRTC/native-audio models.
+ */
+export function isGoogleFlashHttpModel(model         )          {
+  if (!model) return false;
+  const trimmed = model.trim().replace(/^models\//i, '');
+  if (/(?:^|-)live(?:$|-)|native-audio|realtime/i.test(trimmed)) return false;
+  return /^gemini-[\w.-]*flash[\w.-]*$/i.test(trimmed);
+}
+
+/**
+ * Automatically selects the optimal SkyDive transport mode based on provider + model name:
+ * - gemini-live-1 / gemini-live-duplex-1 -> 'live-webrtc'
+ * - gemini-*-flash* HTTP models (even under provider 'gemini-live'), deepseek-flash,
+ *   OpenAI-compatible vision models, and OpenRouter chat models -> 'fast-stream'
+ * - Legacy non-Interactions gemini-live models -> 'live-ws'
+ */
+export function resolveSkyDiveTransportMode(
+  config                                           ,
+)                       {
+  const model = (config.model ?? '').trim().replace(/^models\//i, '');
+  if (/^gemini-live-(?:duplex|1)(?:$|-)/i.test(model)) {
+    return 'live-webrtc';
+  }
+  if (config.provider !== 'openrouter' && isOpenAiLiveModel(model)) {
+    return 'live-webrtc';
+  }
+  if (isGoogleFlashHttpModel(model)) {
+    return 'fast-stream';
+  }
+  if (config.provider === 'gemini-live') {
+    return 'live-ws';
+  }
+  return 'fast-stream';
+}
+
 export function getDefaultBaseUrl(provider                   )         {
+  if (provider === 'openrouter') return OPENROUTER_BASE_URL;
   if (provider === 'gemini-live') {
     return ['wss:', '', 'generativelanguage.googleapis.com'].join('/');
   }
   return ['https:', '', 'api.deepseek.com', 'v1'].join('/');
 }
 
-export function maskApiKey(key         )                     {
-  if (!key || key.trim().length === 0) return undefined;
-  const trimmed = key.trim();
-  if (trimmed.length <= 8) return '****';
-  return `${trimmed.slice(0, 4)}…${trimmed.slice(-4)}`;
-}
-
 export function sanitizeSkyDiveConfig(raw                         )                {
   const provider                    =
-    raw?.provider === 'gemini-live' ? 'gemini-live' : 'openai-compatible';
+    raw?.provider === 'gemini-live' || raw?.provider === 'openrouter' ? raw.provider : 'openai-compatible';
   const fps = typeof raw?.fps === 'number' && Number.isFinite(raw.fps)
     ? Math.max(1, Math.min(5, Math.round(raw.fps)))
     : 2;
   const maxActionsPerBatch =
     typeof raw?.maxActionsPerBatch === 'number' && Number.isFinite(raw.maxActionsPerBatch)
-      ? Math.max(1, Math.min(4, Math.round(raw.maxActionsPerBatch)))
-      : 2;
+      ? Math.max(1, Math.min(6, Math.round(raw.maxActionsPerBatch)))
+      : 3;
   return {
     provider,
     model: raw?.model?.trim() || SKYDIVE_DEFAULT_MODELS[provider],
-    baseUrl: raw?.baseUrl?.trim() || getDefaultBaseUrl(provider),
+    baseUrl: provider === 'openrouter' ? OPENROUTER_BASE_URL : raw?.baseUrl?.trim() || getDefaultBaseUrl(provider),
     apiKey: raw?.apiKey?.trim() || undefined,
     fps,
     maxActionsPerBatch,
     systemPrompt: raw?.systemPrompt?.trim() || undefined,
+    ...(raw?.verifyScreenChange !== undefined ? { verifyScreenChange: Boolean(raw.verifyScreenChange) } : {}),
+    ...(raw?.keepWarmSession !== undefined ? { keepWarmSession: Boolean(raw.keepWarmSession) } : {}),
+    ...(typeof raw?.warmSessionIdleMs === 'number' && Number.isFinite(raw.warmSessionIdleMs)
+      ? { warmSessionIdleMs: Math.max(0, Math.min(600_000, Math.round(raw.warmSessionIdleMs))) }
+      : {}),
   };
 }
 
@@ -183,11 +296,11 @@ export function toPublicSkyDiveConfig(config                = sanitizeSkyDiveCon
   return {
     provider: config.provider,
     model: config.model,
+    transportMode: resolveSkyDiveTransportMode(config),
     baseUrl: config.baseUrl,
     hasApiKey: Boolean(config.apiKey),
-    apiKeyMasked: maskApiKey(config.apiKey),
     fps: config.fps ?? 2,
-    maxActionsPerBatch: config.maxActionsPerBatch ?? 2,
+    maxActionsPerBatch: config.maxActionsPerBatch ?? 3,
   };
 }
 

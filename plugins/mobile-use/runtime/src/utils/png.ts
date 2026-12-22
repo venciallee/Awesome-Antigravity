@@ -224,3 +224,33 @@ export function downscaleRgba(image: DecodedPng, maxWidth: number): DecodedPng {
 
   return { width: outW, height: outH, data: out };
 }
+
+/**
+ * Downscales an RGBA image proportionally so its longest edge is at most `maxEdge`.
+ */
+export function downscaleRgbaToLongestEdge(image: DecodedPng, maxEdge: number): DecodedPng {
+  const longest = Math.max(image.width, image.height);
+  if (maxEdge <= 0 || longest <= maxEdge) {
+    return image;
+  }
+  const scale = maxEdge / longest;
+  const outW = Math.max(1, Math.min(maxEdge, Math.round(image.width * scale)));
+  const outH = Math.max(1, Math.min(maxEdge, Math.round(image.height * scale)));
+  const out = new Uint8Array(outW * outH * 4);
+
+  for (let y = 0; y < outH; y++) {
+    const srcY = Math.min(image.height - 1, Math.floor((y * image.height) / outH));
+    for (let x = 0; x < outW; x++) {
+      const srcX = Math.min(image.width - 1, Math.floor((x * image.width) / outW));
+      const srcIdx = (srcY * image.width + srcX) * 4;
+      const dstIdx = (y * outW + x) * 4;
+      out[dstIdx] = image.data[srcIdx] ?? 0;
+      out[dstIdx + 1] = image.data[srcIdx + 1] ?? 0;
+      out[dstIdx + 2] = image.data[srcIdx + 2] ?? 0;
+      out[dstIdx + 3] = image.data[srcIdx + 3] ?? 255;
+    }
+  }
+
+  return { width: outW, height: outH, data: out };
+}
+

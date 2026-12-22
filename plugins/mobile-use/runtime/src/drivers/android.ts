@@ -75,6 +75,11 @@ export class AndroidDriver implements MobileDriver {
     this.runner = options.runner ?? defaultCommandRunner;
   }
 
+  async shutdownDevice(id: string): Promise<void> {
+    if (!/^emulator-\d+$/.test(id)) throw new Error('Invalid emulator serial');
+    await runChecked(this.runner, 'adb', ['-s', id, 'emu', 'kill']);
+  }
+
   async listDevices(): Promise<DeviceInfo[]> {
     const stdout = await runChecked(this.runner, 'adb', ['devices', '-l']);
     const lines = stdout
