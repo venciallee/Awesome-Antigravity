@@ -686,6 +686,7 @@ test("wait applies exponential backoff on quiet polls and reports idle_detected 
   });
   const store = new TaskStore(stateDir);
   let pollCalls = 0;
+  let stopVisible = true;
   const driver = {
     async dispatch() {
       return { ok: true, state: "running", autoApprovedFolder: true };
@@ -695,7 +696,7 @@ test("wait applies exponential backoff on quiet polls and reports idle_detected 
       return {
         ok: true,
         state: "running",
-        stopButtonVisible: true,
+        stopButtonVisible: stopVisible,
         feedbackBoxVisible: false,
         conversationMatched: true,
         folderMatched: true,
@@ -717,7 +718,7 @@ test("wait applies exponential backoff on quiet polls and reports idle_detected 
   assert.equal(firstWait.idle_detected, undefined);
   assert.ok(pollCalls <= 11, `expected backoff to reduce poll count, observed ${pollCalls}`);
 
-  // Backdate task updatedAt and workspace mtimes > 5 minutes to trigger idle detection.
+  // Backdate task updatedAt and workspace mtimes > 5 minutes.
   const staleTime = new Date(Date.now() - 360000);
   const taskFile = path.join(stateDir, "tasks", `${dispatched.task_id}.json`);
   const raw = JSON.parse(fs.readFileSync(taskFile, "utf8"));
@@ -731,6 +732,18 @@ test("wait applies exponential backoff on quiet polls and reports idle_detected 
     if (fs.existsSync(target)) fs.utimesSync(target, staleTime, staleTime);
   }
 
+  // When stop_button is still visible, do NOT falsely report idle_detected.
+  const activeWait = await orch.wait({
+    task_id: dispatched.task_id,
+    timeout_ms: 100,
+    poll_interval_ms: 20,
+  });
+  assert.equal(activeWait.timed_out, true);
+  assert.equal(activeWait.idle_detected, undefined);
+  assert.equal(activeWait.stop_button_visible, true);
+
+  // When stop_button is absent and no workspace/state activity occurred for >5m, report idle_detected.
+  stopVisible = false;
   const idleWait = await orch.wait({
     task_id: dispatched.task_id,
     timeout_ms: 100,

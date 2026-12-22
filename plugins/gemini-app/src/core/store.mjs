@@ -163,6 +163,21 @@ export class TaskStore {
     }
   }
 
+  async waitForUI({ timeoutMs = 120000, baseIntervalMs = 250, maxIntervalMs = 2000 } = {}) {
+    const immediate = this.tryUI();
+    if (immediate) return immediate;
+    const deadline = Date.now() + Math.max(0, timeoutMs);
+    let interval = Math.max(20, baseIntervalMs);
+    while (Date.now() < deadline) {
+      const remaining = deadline - Date.now();
+      await new Promise((resolve) => setTimeout(resolve, Math.min(interval, remaining)));
+      const release = this.tryUI();
+      if (release) return release;
+      interval = Math.min(maxIntervalMs, Math.round(interval * 1.5));
+    }
+    return null;
+  }
+
   // Store only an opaque sidebar button ID, never titles or transcript text.
   bind(taskId, key) {
     if (!/^sidebar\.conversation\.c_[a-zA-Z0-9_-]{6,128}$/.test(key)) return;

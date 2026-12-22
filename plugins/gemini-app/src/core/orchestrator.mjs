@@ -111,8 +111,8 @@ export class TaskOrchestrator {
       return {...report, decision:"no_pattern_match",
         next_step:"Check sharing policy and content manually. No files have been sent."};
     }
-    const release = this.store.tryUI();
-    if (!release) throw Object.assign(new Error("Desktop busy. No review performed."), {code:"UI_BUSY"});
+    const release = await this.store.waitForUI();
+    if (!release) throw Object.assign(new Error("Desktop busy (queue wait timed out). No review performed."), {code:"UI_BUSY"});
     try {
       const key = sourceRepo + "\0" + report.base_sha;
       this.#reviewed.delete(key);
@@ -342,6 +342,7 @@ export class TaskOrchestrator {
       throw err;
     }
 
+    this.access.resolve(repo_path);
     await this.ensureDesktopReady();
 
     const grant = this.access.consume(repo_path, base_ref);
@@ -639,17 +640,21 @@ export class TaskOrchestrator {
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
         const idleMs = Math.max(0, Date.now() - lastActivityAt);
-        const idleDetected = idleMs >= IDLE_NOTICE_MS;
+        const activelyRunning = current.activeStopVisible === true;
+        const idleDetected = !activelyRunning && idleMs >= IDLE_NOTICE_MS;
         return {
           ...this.formatStatusSummary(current),
           timed_out: true,
           idle_ms: idleMs,
+          ...(activelyRunning ? { stop_button_visible: true } : {}),
           ...(idleDetected ? { idle_detected: true } : {}),
-          next_step: idleDetected
-            ? "No task or workspace activity detected for over 5 minutes. Check Gemini Mac App or use gemini_status/gemini_recover before waiting further. Do not resubmit."
-            : current.background
-              ? "Background task. Review any candidate locally and continue waiting by ID. Do not switch or resend."
-              : "Wait again on this task_id. Do not resubmit.",
+          next_step: activelyRunning
+            ? "Gemini is still actively running. Continue waiting on this task_id without interrupting the user or resubmitting."
+            : idleDetected
+              ? "No active stop button or workspace activity detected for over 5 minutes. Check Gemini Mac App or use gemini_status/gemini_recover before waiting further. Do not resubmit."
+              : current.background
+                ? "Background task. Review any candidate locally and continue waiting by ID. Do not switch or resend."
+                : "Wait again on this task_id. Do not resubmit.",
         };
       }
 
@@ -1065,10 +1070,10 @@ export class TaskOrchestrator {
       JSON.stringify(after.lastReceipt ?? null) === JSON.stringify(nextReceipt) &&
       JSON.stringify(after.lastMismatch ?? null) === JSON.stringify(nextMismatch)
     ) {
-      return after;
+      return pollRes.stopButtonVisible ? { ...after, activeStopVisible: true } : after;
     }
 
-    return this.store.saveTask({
+    const saved = this.store.saveTask({
       ...after,
       status: "running",
       autoApprovedFolderCount: nextAutoApproved,
@@ -1076,6 +1081,7 @@ export class TaskOrchestrator {
       lastReceipt: nextReceipt,
       lastMismatch: nextMismatch,
     });
+    return pollRes.stopButtonVisible ? { ...saved, activeStopVisible: true } : saved;
   }
 
   resolveTask(taskId) {

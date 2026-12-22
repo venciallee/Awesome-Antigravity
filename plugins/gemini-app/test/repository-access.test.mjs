@@ -113,3 +113,17 @@ test("repository permission does not grant risk or transfer approval",async t=>{
   assert.equal(fs.existsSync(path.join(state,"repository-grants")),false);
   assert.equal(a.driver.callLog.length,0);
 });
+
+test("preflight queues on busy desktop guard instead of failing immediately with UI_BUSY",async t=>{
+  const {connect,state}=fixture(t);
+  const {TaskStore}=await import("../src/core/store.mjs");
+  const holder=new TaskStore(state);
+  const release=holder.tryUI();
+  assert.ok(release);
+  const timer=setTimeout(()=>release(),180);
+  t.after(()=>clearTimeout(timer));
+  const a=connect("client-a","once");
+  const r=await a.preview();
+  assert.equal(r.decision,"no_pattern_match");
+  assert.equal(r.repository_access,"once");
+});

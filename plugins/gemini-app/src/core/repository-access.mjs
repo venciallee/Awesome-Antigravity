@@ -82,8 +82,8 @@ export class RepositoryAccess {
     const grant = this.resolve(input);
     this.#once.delete(grant.root);
     if (grant.mode !== "unapproved") return grant;
-    const release = this.store.tryUI();
-    if (!release) fail("UI_BUSY","Another local review is active. No access granted.");
+    const release = await this.store.waitForUI();
+    if (!release) fail("UI_BUSY","Another local review remained active (queue wait timed out). No access granted.");
     try {
       const answer = await this.driver.reviewRepository({root:grant.root,client:grant.client});
       if (answer?.ok !== true || !["once","always"].includes(answer.decision)) return null;
