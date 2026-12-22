@@ -6,6 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DriverRegistry } from '../src/drivers/registry.ts';
 import type { DeviceInfo, MobileDriver } from '../src/drivers/types.ts';
+import { resolveSafeUiAssetPath } from '../src/hub/routes/admin-routes.ts';
 import { HUB_API_VERSION, startPreviewHub } from '../src/hub/server.ts';
 import { encodePng } from '../src/utils/png.ts';
 
@@ -62,27 +63,80 @@ function makeFakeDriver(platform: 'ios' | 'android', devices: DeviceInfo[]): Mob
   };
 }
 
-test('Preview Hub UI HTML has valid inline script syntax, Auto layout, and runtime DOM bootstrap', async () => {
-  const htmlPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'hub', 'ui', 'index.html');
-  const html = readFileSync(htmlPath, 'utf8');
+test('resolveSafeUiAssetPath enforces path-traversal protection and extension allowlist', async () => {
+  const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'hub', 'ui');
+  const cssAsset = resolveSafeUiAssetPath(uiDir, '/ui/styles.css');
+  assert.ok(cssAsset);
+  assert.equal(cssAsset.contentType, 'text/css; charset=utf-8');
+
+  const jsAsset = resolveSafeUiAssetPath(uiDir, '/ui/js/app.js');
+  assert.ok(jsAsset);
+  assert.equal(jsAsset.contentType, 'application/javascript; charset=utf-8');
+
+  for (const bad of [
+    '/ui/',
+    '/ui/../server.ts',
+    '/ui/%2e%2e/server.ts',
+    '/ui/js/../../server.ts',
+    '/ui/js\\app.js',
+    '/ui/js/app.js\0.css',
+    '/ui/%ZZ',
+    '/not-ui/styles.css',
+    '/ui/does-not-exist.js',
+  ]) {
+    assert.equal(resolveSafeUiAssetPath(uiDir, bad), null, `Expected rejection for ${bad}`);
+  }
+
+  const { mkdirSync, symlinkSync, writeFileSync } = await import('node:fs');
+  const tempRoot = mkdtempSync(join(tmpdir(), 'mobile-use-ui-safe-'));
+  const fakeUiDir = join(tempRoot, 'ui');
+  const outsideFile = join(tempRoot, 'secret.js');
+  try {
+    mkdirSync(fakeUiDir, { recursive: true });
+    writeFileSync(join(fakeUiDir, 'ok.js'), 'console.log(1);\n');
+    writeFileSync(join(fakeUiDir, 'blocked.ts'), 'export const x = 1;\n');
+    writeFileSync(outsideFile, 'export const leaked = true;\n');
+    symlinkSync(outsideFile, join(fakeUiDir, 'escape.js'));
+
+    assert.ok(resolveSafeUiAssetPath(fakeUiDir, '/ui/ok.js'));
+    assert.equal(resolveSafeUiAssetPath(fakeUiDir, '/ui/blocked.ts'), null);
+    assert.equal(resolveSafeUiAssetPath(fakeUiDir, '/ui/escape.js'), null);
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('Preview Hub UI HTML has valid split script syntax, Auto layout, and runtime DOM bootstrap', async () => {
+  const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'hub', 'ui');
+  const html = readFileSync(join(uiDir, 'index.html'), 'utf8');
+  const css = readFileSync(join(uiDir, 'styles.css'), 'utf8');
 
   // Ensure native <select id="device-select"> is gone and custom picker exists
+  assert.ok(html.includes('href="/ui/styles.css"'), 'External stylesheet link missing');
   assert.ok(!html.includes('id="device-select"'), 'Old native device <select> should be removed');
   assert.ok(!html.includes('pkill -f'), 'End-user UI should not expose raw pkill commands');
   assert.ok(html.includes('id="picker-trigger"'), 'Custom device picker trigger missing');
   assert.ok(html.includes('id="picker-menu"'), 'Custom device picker popover missing');
   assert.ok(html.includes('id="perf-chip-text">Perf<'), 'Perf chip should be clearly labeled Perf');
   assert.ok(
-    !html.includes('body[data-mode="auto"] .skydive-panel'),
+    !html.includes('body[data-mode="auto"] .skydive-panel') &&
+      !css.includes('body[data-mode="auto"] .skydive-panel'),
     'Auto mode must keep the clean full-size device stage and NOT show the SkyDive side panel',
   );
 
-  // Verify inline <script> parses cleanly without syntax errors
-  const match = /<script>([\s\S]*?)<\/script>/.exec(html);
-  assert.ok(match && match[1], 'Inline <script> block missing');
-  assert.doesNotThrow(() => new Function(match[1]!));
+  // Verify every referenced /ui/js/*.js script exists and parses cleanly without syntax errors
+  const scriptSrcs = [...html.matchAll(/<script\s+src="(\/ui\/js\/[^"]+\.js)"\s*><\/script>/g)].map((m) => m[1]!);
+  assert.ok(scriptSrcs.length >= 5, `Expected split UI scripts, found ${scriptSrcs.length}`);
+  const scriptContents = scriptSrcs.map((src) => {
+    const resolved = resolveSafeUiAssetPath(uiDir, src);
+    assert.ok(resolved, `Referenced UI script missing or blocked: ${src}`);
+    const code = readFileSync(resolved.filePath, 'utf8');
+    assert.ok(!code.includes('pkill -f'), `End-user UI script ${src} should not expose raw pkill commands`);
+    assert.doesNotThrow(() => new Function(code), `Syntax error in ${src}`);
+    return { src, code };
+  });
 
-  // Execute inline <script> in a mocked DOM VM to catch runtime ReferenceErrors (e.g. undefined caches)
+  // Execute split scripts in load order in a mocked DOM VM to catch runtime ReferenceErrors
   const vm = await import('node:vm');
   const elements = new Map<string, Record<string, unknown>>();
   const makeClassList = () => {
@@ -212,7 +266,10 @@ test('Preview Hub UI HTML has valid inline script syntax, Auto layout, and runti
     clearInterval: () => {},
   };
 
-  vm.runInNewContext(match[1]!, sandbox);
+  const vmContext = vm.createContext(sandbox);
+  for (const { src, code } of scriptContents) {
+    vm.runInContext(code, vmContext, { filename: src });
+  }
   await new Promise((r) => setTimeout(r, 40));
   for (const id of timers) clearTimeout(id);
 
@@ -324,21 +381,21 @@ test('Preview Hub UI HTML has valid inline script syntax, Auto layout, and runti
   const pickerRows = () => (elements.get('picker-menu')!.children as any[]).filter(row => row.className === 'picker-running');
   const pickerBrowser = sandbox.window as { confirm: (text: string) => boolean };
   pickerBrowser.confirm = () => true;
-  vm.runInNewContext(`
+  vm.runInContext(`
     latestDevices.push({ id: 'WATCH', name: 'Watch', platform: 'ios', runtime: 'watchos', state: 'booted', isSimulator: true },
       { id: 'PHONE', name: 'Phone', platform: 'ios', state: 'booted', isSimulator: false });
     renderDevicePicker();
-  `, sandbox);
+  `, vmContext);
   assert.equal(pickerRows()[2].children.length, 1);
   const watchButton = pickerRows()[1].children[1];
   assert.equal(watchButton.className, 'shutdown-one');
   await watchButton.onclick();
   assert.deepEqual(requests, ['WATCH']);
-  assert.equal(vm.runInNewContext('activeDevice', sandbox), 'SIM-1');
-  assert.equal(vm.runInNewContext("latestDevices.find(d => d.id === 'WATCH').state", sandbox), 'shutdown');
+  assert.equal(vm.runInContext('activeDevice', vmContext), 'SIM-1');
+  assert.equal(vm.runInContext("latestDevices.find(d => d.id === 'WATCH').state", vmContext), 'shutdown');
   requests.length = 0;
   elements.get('monitor')!.open = true;
-  await vm.runInNewContext('sample()', sandbox);
+  await vm.runInContext('sample()', vmContext);
   const shutdown = elements.get('shutdown')!;
   assert.match(String(shutdown.textContent), /\(2\)/);
   const shutOne = async (index: number) => {
