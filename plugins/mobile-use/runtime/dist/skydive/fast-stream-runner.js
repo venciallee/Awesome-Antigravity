@@ -19,7 +19,73 @@ import {
                     
                                                       
 
-const MAX_APPEND_ONLY_HISTORY = 64;
+export const MAX_APPEND_ONLY_HISTORY = 160;
+export const MAX_APPEND_ONLY_CHARS = 180_000;
+const FAST_STREAM_TRANSIENT_MAX_RETRIES = 2;
+const FAST_STREAM_RETRY_BACKOFF_MS = [500, 1500]         ;
+
+export function estimateHistoryChars(turnHistory                                     )         {
+  let total = 0;
+  for (const msg of turnHistory) {
+    total += msg.content.length;
+  }
+  return total;
+}
+
+/**
+ * Decides when an append-only KV-cached segment should compact into a checkpointed seed pair
+ * plus a fresh `[AX_KEYFRAME]`, guarding both turn count and character/token budget.
+ */
+export function shouldCompactAppendOnlyHistory(
+  turnHistory                                     ,
+  maxMessages = MAX_APPEND_ONLY_HISTORY,
+  maxChars = MAX_APPEND_ONLY_CHARS,
+)          {
+  return turnHistory.length >= maxMessages || estimateHistoryChars(turnHistory) >= maxChars;
+}
+
+/**
+ * Folds an authoritative completed-action ledger into a compact 2-message append-only seed pair
+ * so long-horizon runs (50-200+ turns) never lose step count or repeat finished work after compaction.
+ */
+export function compactTurnHistoryWithCheckpoint(
+  completedSteps                   ,
+)                             {
+  if (completedSteps.length === 0) return [];
+  const total = completedSteps.length;
+  let lines          ;
+  if (total <= 80) {
+    lines = completedSteps.map((step, i) => `#${i + 1} ${step}`);
+  } else {
+    const head = completedSteps.slice(0, 10).map((step, i) => `#${i + 1} ${step}`);
+    const tailStart = total - 60;
+    const tail = completedSteps.slice(tailStart).map((step, i) => `#${tailStart + i + 1} ${step}`);
+    lines = [...head, `... (${total - 70} earlier steps completed) ...`, ...tail];
+  }
+  return [
+    {
+      role: 'user',
+      content: [
+        `[PROGRESS_CHECKPOINT completed=${total}]`,
+        `Already executed actions in order (DO NOT repeat completed steps; continue strictly from step ${total + 1}):`,
+        ...lines,
+      ].join('\n'),
+    },
+    {
+      role: 'assistant',
+      content: `Acknowledged. ${total} steps completed; continuing strictly from step ${total + 1}.`,
+    },
+  ];
+}
+
+export function isRetryableFastStreamError(err         )          {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  if (/\bHTTP\s+(?:429|500|502|503|504|529)\b/i.test(msg)) return true;
+  if (/\b(ECONNRESET|ETIMEDOUT|EAI_AGAIN|EPIPE|UND_ERR_SOCKET|fetch failed|network error|socket hang up)\b/i.test(msg)) {
+    return true;
+  }
+  return false;
+}
 
                                      
                                  
@@ -91,6 +157,7 @@ export async function runFastStreamLoop(
   let lastSentSeq = 0;
   let lastModelAt = 0;
   const turnHistory                             = [];
+  const completedStepsLedger           = [];
   let forceImageNextTurn = false;
   let lastErrorNote                    ;
 
@@ -176,7 +243,7 @@ export async function runFastStreamLoop(
       // Gather compact visible UI elements from warm cache / in-flight post-action refresh
       // and emit incremental [AX_KEYFRAME] / [AX_DIFF] updates for append-only KV caching.
       let axUpdate                            = null;
-      const shouldResetHistory = turnHistory.length >= MAX_APPEND_ONLY_HISTORY;
+      const shouldResetHistory = shouldCompactAppendOnlyHistory(turnHistory);
       const platform = host.getPlatform();
       if (typeof driver.getRawUiTree === 'function' && platform) {
         try {
@@ -204,7 +271,8 @@ export async function runFastStreamLoop(
               }
             }
             if (axUpdate.kind === 'keyframe' && shouldResetHistory) {
-              turnHistory.length = 0;
+              const compacted = compactTurnHistoryWithCheckpoint(completedStepsLedger);
+              turnHistory.splice(0, turnHistory.length, ...compacted);
             }
             host.recordAxUpdate(frame.seq, axUpdate);
           }
@@ -212,10 +280,16 @@ export async function runFastStreamLoop(
           // Fall back cleanly to pixel vision
         }
       }
+      // Guarantee compaction also fires in pixel-only fallback runs when AX tree is unavailable.
+      if (!axUpdate && shouldResetHistory) {
+        const compacted = compactTurnHistoryWithCheckpoint(completedStepsLedger);
+        turnHistory.splice(0, turnHistory.length, ...compacted);
+      }
       if (signal.aborted || revision !== host.getRevision()) continue;
 
       const streamedExecPromises                                          = [];
       const dispatchedCommands                   = [];
+      const dispatchedLedgerLabels           = [];
       const batchTapPoints = new Map                                  ();
       let firstActionRecorded = false;
       const turnStartedAtMs = Date.now();
@@ -260,74 +334,104 @@ export async function runFastStreamLoop(
       };
 
       const config = host.getConfig();
-      let turn                                               ;
+      let turn                                                ;
       try {
-        turn = await runFastStreamTurn(
-          config,
-          {
-            goal,
-            frame,
-            frameAgeMs: Math.max(0, Date.now() - frame.capturedAtMs),
-            lastRttMs: host.getLastRttMs(),
-            recentExecSummary: host.getRecentExecSummary(),
-            steeringNotes: steers,
-            maxActionsPerBatch: config.maxActionsPerBatch ?? 3,
-            uiTreeLines: axUpdate?.lines ?? [],
-            axBlock: axUpdate?.text,
-            axNodeCount: axUpdate?.nodeCount,
-            appendOnly: true,
-            lastErrorNote,
-            turnHistory,
-            forceImage: forceImageNextTurn,
-          },
-          {
-            onFirstToken: (ttftMs) => {
-              if (signal.aborted || revision !== host.getRevision()) return;
-              host.recordTtft(frame.seq, ttftMs);
-            },
-            onThought: (thought) => {
-              if (signal.aborted || revision !== host.getRevision()) return;
-              if (thought) host.setLastThought(thought);
-            },
-            onCommand: (cmd, _index, elapsedMs) => {
-              if (
-                signal.aborted ||
-                batchGuard.tripped ||
-                revision !== host.getRevision() ||
-                host.getStatus() !== 'running'
-              ) {
-                return;
-              }
-              if (!firstActionRecorded) {
-                firstActionRecorded = true;
-                host.recordFirstAction(frame.seq, cmd.type, elapsedMs);
-              }
-              dispatchedCommands.push(cmd);
-              // Dispatch each streamed command immediately into the FIFO serial queue while subsequent
-              // lines are still arriving; batchGuard trips fail-fast if an earlier action fails or finishes.
-              streamedExecPromises.push(
-                host.executeBatch(driver, deviceId, [cmd], { batchTapPoints, batchGuard }),
-              );
-            },
-          },
-          turnAbort.signal,
-          host.getFetchImpl(),
-        );
-      } catch (turnErr) {
-        if (batchGuard.tripped && !signal.aborted && revision === host.getRevision()) {
-          const elapsed = Math.max(0, Date.now() - turnStartedAtMs);
-          turn = {
-            thought: host.getLastThought() ?? '',
-            commands: dispatchedCommands,
-            rttMs: elapsed,
-            ttftMs: null,
-            firstActionMs: null,
-            streamEndMs: elapsed,
-            usedJsonFallback: false,
-            userMessageText: axUpdate?.text,
-          };
-        } else {
-          throw turnErr;
+        for (let attempt = 0; attempt <= FAST_STREAM_TRANSIENT_MAX_RETRIES; attempt++) {
+          try {
+            turn = await runFastStreamTurn(
+              config,
+              {
+                goal,
+                frame,
+                frameAgeMs: Math.max(0, Date.now() - frame.capturedAtMs),
+                lastRttMs: host.getLastRttMs(),
+                recentExecSummary: host.getRecentExecSummary(),
+                steeringNotes: steers,
+                maxActionsPerBatch: config.maxActionsPerBatch ?? 3,
+                uiTreeLines: axUpdate?.lines ?? [],
+                axBlock: axUpdate?.text,
+                axNodeCount: axUpdate?.nodeCount,
+                appendOnly: true,
+                lastErrorNote,
+                turnHistory,
+                forceImage: forceImageNextTurn,
+              },
+              {
+                onFirstToken: (ttftMs) => {
+                  if (signal.aborted || revision !== host.getRevision()) return;
+                  host.recordTtft(frame.seq, ttftMs);
+                },
+                onThought: (thought) => {
+                  if (signal.aborted || revision !== host.getRevision()) return;
+                  if (thought) host.setLastThought(thought);
+                },
+                onCommand: (cmd, _index, elapsedMs) => {
+                  if (
+                    signal.aborted ||
+                    batchGuard.tripped ||
+                    revision !== host.getRevision() ||
+                    host.getStatus() !== 'running'
+                  ) {
+                    return;
+                  }
+                  if (!firstActionRecorded) {
+                    firstActionRecorded = true;
+                    host.recordFirstAction(frame.seq, cmd.type, elapsedMs);
+                  }
+                  let ledgerLabel = formatHistoryCommandLine(cmd);
+                  if (cmd.type === 'tap' && cmd.target?.startsWith('@')) {
+                    const resolved = axDiffTracker.resolveRef(cmd.target);
+                    const human = (resolved?.label || resolved?.text || resolved?.testId || '')
+                      .replace(/\s+/g, ' ')
+                      .trim()
+                      .slice(0, 32);
+                    if (human) {
+                      ledgerLabel = `tap ${cmd.target} ("${human}")`;
+                    }
+                  }
+                  dispatchedCommands.push(cmd);
+                  dispatchedLedgerLabels.push(ledgerLabel);
+                  // Dispatch each streamed command immediately into the FIFO serial queue while subsequent
+                  // lines are still arriving; batchGuard trips fail-fast if an earlier action fails or finishes.
+                  streamedExecPromises.push(
+                    host.executeBatch(driver, deviceId, [cmd], { batchTapPoints, batchGuard }),
+                  );
+                },
+              },
+              turnAbort.signal,
+              host.getFetchImpl(),
+            );
+            break;
+          } catch (turnErr) {
+            if (batchGuard.tripped && !signal.aborted && revision === host.getRevision()) {
+              const elapsed = Math.max(0, Date.now() - turnStartedAtMs);
+              turn = {
+                thought: host.getLastThought() ?? '',
+                commands: dispatchedCommands,
+                rttMs: elapsed,
+                ttftMs: null,
+                firstActionMs: null,
+                streamEndMs: elapsed,
+                usedJsonFallback: false,
+                userMessageText: axUpdate?.text,
+              };
+              break;
+            }
+            const canRetry =
+              dispatchedCommands.length === 0 &&
+              !signal.aborted &&
+              revision === host.getRevision() &&
+              attempt < FAST_STREAM_TRANSIENT_MAX_RETRIES &&
+              isRetryableFastStreamError(turnErr);
+            if (!canRetry) {
+              throw turnErr;
+            }
+            const backoffMs = FAST_STREAM_RETRY_BACKOFF_MS[attempt] ?? 1500;
+            await sleep(backoffMs);
+            if (signal.aborted || revision !== host.getRevision()) {
+              throw turnErr;
+            }
+          }
         }
       } finally {
         if (doneAbortTimer) {
@@ -366,6 +470,13 @@ export async function runFastStreamLoop(
               .join('; ')
           : undefined;
         const attemptedCommands = dispatchedCommands.filter((_, idx) => !batchResults[idx]?.dropped);
+        for (let idx = 0; idx < dispatchedCommands.length; idx++) {
+          const cmd = dispatchedCommands[idx] ;
+          const res = batchResults[idx];
+          if (cmd.type !== 'done' && res && !res.dropped && res.ok) {
+            completedStepsLedger.push(dispatchedLedgerLabels[idx] ?? formatHistoryCommandLine(cmd));
+          }
+        }
         const cmdLines = (attemptedCommands.length > 0 ? attemptedCommands : turn.commands).map(
           formatHistoryCommandLine,
         );
