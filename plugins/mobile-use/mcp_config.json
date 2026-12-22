@@ -4,7 +4,7 @@
       "command": "sh",
       "args": [
         "-c",
-        "if [ -f runtime/dist/mcp-server.js ]; then exec node runtime/dist/mcp-server.js; else exec node \"$HOME/.gemini/config/plugins/mobile-use/runtime/dist/mcp-server.js\"; fi"
+        "PATH=\"/opt/homebrew/bin:/usr/local/bin:$PATH\"; if [ -f runtime/dist/mcp-server.js ]; then exec node runtime/dist/mcp-server.js; else exec node \"$HOME/.gemini/config/plugins/mobile-use/runtime/dist/mcp-server.js\"; fi"
       ],
       "env": {
         "MOBILE_USE_HUB_HOST": "127.0.0.1",

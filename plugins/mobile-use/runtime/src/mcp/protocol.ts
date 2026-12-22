@@ -2,9 +2,28 @@ import { createInterface } from 'node:readline';
 
 export interface McpToolDefinition {
   name: string;
+  title?: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  _meta?: Record<string, unknown>;
 }
+
+export interface McpResourceDefinition {
+  uri: string;
+  name: string;
+  description?: string;
+  mimeType: string;
+  _meta?: Record<string, unknown>;
+}
+
+export interface McpResourceContent {
+  uri: string;
+  mimeType: string;
+  text: string;
+  _meta?: Record<string, unknown>;
+}
+
+export type McpResourceHandler = () => Promise<McpResourceContent> | McpResourceContent;
 
 export type McpContentBlock =
   | { type: 'text'; text: string }
@@ -28,6 +47,7 @@ interface JsonRpcRequest {
 export class McpStdioServer {
   private readonly serverInfo: { name: string; version: string };
   private readonly tools = new Map<string, { def: McpToolDefinition; handler: McpToolHandler }>();
+  private readonly resources = new Map<string, { def: McpResourceDefinition; handler: McpResourceHandler }>();
 
   constructor(serverInfo: { name: string; version: string }) {
     this.serverInfo = serverInfo;
@@ -39,6 +59,14 @@ export class McpStdioServer {
 
   listTools(): McpToolDefinition[] {
     return [...this.tools.values()].map((t) => t.def);
+  }
+
+  registerResource(def: McpResourceDefinition, handler: McpResourceHandler): void {
+    this.resources.set(def.uri, { def, handler });
+  }
+
+  listResources(): McpResourceDefinition[] {
+    return [...this.resources.values()].map((r) => r.def);
   }
 
   async handleMessage(msg: JsonRpcRequest): Promise<Record<string, unknown> | null> {
@@ -62,6 +90,7 @@ export class McpStdioServer {
           protocolVersion: requestedVersion,
           capabilities: {
             tools: {},
+            ...(this.resources.size > 0 ? { resources: {} } : {}),
           },
           serverInfo: this.serverInfo,
         },
@@ -74,6 +103,39 @@ export class McpStdioServer {
         id,
         result: {
           tools: this.listTools(),
+        },
+      };
+    }
+
+    if (method === 'resources/list') {
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          resources: this.listResources(),
+        },
+      };
+    }
+
+    if (method === 'resources/read') {
+      const uri = typeof params?.uri === 'string' ? params.uri : '';
+      const entry = this.resources.get(uri);
+      if (!entry) {
+        return {
+          jsonrpc: '2.0',
+          id,
+          error: {
+            code: -32002,
+            message: `Unknown resource: ${uri}`,
+          },
+        };
+      }
+      const content = await entry.handler();
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          contents: [content],
         },
       };
     }
