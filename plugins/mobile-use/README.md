@@ -13,12 +13,19 @@ Cross-platform **iOS Simulator**, **watchOS Simulator** and **Android Emulator**
 
 ```bash
 cd plugins/mobile-use/runtime
-npm install
-npm run build
+npm ci
+npm run typecheck
 npm test
+npm run build
 ```
 
-> The build script uses `tsc` when installed and falls back to Node's built-in TypeScript type stripping so it works offline with zero runtime dependencies.
+Use Node 22.18 or later. The tests and the build rely on its built-in TypeScript support.
+
+`dist/` is checked in, so the plugin runs without a build step. After changing `src/`, run `npm run build` and include `dist/` in the same change.
+
+The build always uses Node's type stripping, even when `tsc` is installed, because the two produce different output. Stripping needs no packages and keeps the line numbers of `src/`. It does not check types. `npm run typecheck` does that with `tsc`.
+
+CI (`.github/workflows/mobile-use.yml`) runs the same commands on Ubuntu. It fails on a type error, a failing test, or a `dist/` that differs from a fresh build.
 
 ### 2. Enable the plugin in Antigravity
 
