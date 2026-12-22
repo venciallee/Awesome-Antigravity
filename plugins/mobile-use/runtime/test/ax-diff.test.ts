@@ -13,6 +13,11 @@ import {
 import { DuplexWorkerPool } from '../src/skydive/duplex-webrtc.ts';
 import { SkyDiveEngine } from '../src/skydive/engine.ts';
 import {
+  createKeepAliveFastStreamFetch,
+  hasConfiguredHttpProxy,
+} from '../src/skydive/http-transport.ts';
+import { UiTreeCache } from '../src/skydive/ui-tree-cache.ts';
+import {
   buildSkyDiveFastLinePrompt,
   runFastStreamTurn,
   StreamLineCommandParser,
@@ -851,5 +856,129 @@ test('g) live-webrtc snaps fallback (x, y) when semantic target is unmatched, an
   } finally {
     engine.dispose();
     pool.dispose();
+  }
+});
+
+test('h) UiTreeCache adaptive refresh delays fast persistent gRPC fetches so they land after settle while slow fetches overlap immediately', async () => {
+  const sampleNode = makeNode({ role: 'Button', label: 'General', bounds: { x: 0.1, y: 0.4, width: 0.8, height: 0.08 } });
+  let fastStartedAt = 0;
+  let fastCalls = 0;
+  const fastDriver = makeMockDriver({
+    async getRawUiTree() {
+      fastCalls += 1;
+      if (fastCalls === 2) fastStartedAt = Date.now();
+      await new Promise((r) => setTimeout(r, 30));
+      return [sampleNode];
+    },
+  });
+
+  const fastCache = new UiTreeCache({ ttlMs: 5000, postActionSettleMs: 120 });
+  await fastCache.getCachedOrFetch(fastDriver, 'ios', 'sim-fast');
+  assert.ok((fastCache.getLastFetchMs() ?? 0) >= 20 && (fastCache.getLastFetchMs() ?? 999) < 90);
+  fastCache.clearKey('ios', 'sim-fast');
+  const tFastTrigger = Date.now();
+  fastCache.triggerImmediateRefresh(fastDriver, 'ios', 'sim-fast', () => true, 120);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(fastCalls, 2);
+  assert.ok(
+    fastStartedAt - tFastTrigger >= 55,
+    `Expected fast gRPC refresh to delay until near settle end, started after ${fastStartedAt - tFastTrigger}ms`,
+  );
+
+  // Slow driver (>= settleWindowMs) must still start immediately at t=0ms for full overlap.
+  let slowStartedAt = 0;
+  let slowCalls = 0;
+  const slowDriver = makeMockDriver({
+    async getRawUiTree() {
+      slowCalls += 1;
+      if (slowCalls === 2) slowStartedAt = Date.now();
+      await new Promise((r) => setTimeout(r, 140));
+      return [sampleNode];
+    },
+  });
+  const slowCache = new UiTreeCache({ ttlMs: 5000, postActionSettleMs: 120 });
+  await slowCache.getCachedOrFetch(slowDriver, 'ios', 'sim-slow');
+  slowCache.clearKey('ios', 'sim-slow');
+  const tSlowTrigger = Date.now();
+  slowCache.triggerImmediateRefresh(slowDriver, 'ios', 'sim-slow', () => true, 120);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(slowCalls, 2);
+  assert.ok(
+    slowStartedAt - tSlowTrigger < 35,
+    `Expected slow CLI refresh to start immediately, started after ${slowStartedAt - tSlowTrigger}ms`,
+  );
+  await new Promise((r) => setTimeout(r, 130));
+});
+
+test('i) hasConfiguredHttpProxy detects proxy env vars and createKeepAliveFastStreamFetch aborts cleanly on pre-aborted AbortSignal', async () => {
+  assert.equal(hasConfiguredHttpProxy({}), false);
+  assert.equal(hasConfiguredHttpProxy({ HTTPS_PROXY: 'http://127.0.0.1:7890' }), true);
+  assert.equal(hasConfiguredHttpProxy({ all_proxy: 'socks5://127.0.0.1:1080' }), true);
+
+  const keepAlive = createKeepAliveFastStreamFetch();
+  const ac = new AbortController();
+  ac.abort(new DOMException('Cancelled', 'AbortError'));
+  await assert.rejects(
+    () => keepAlive('https://example.com/v1/chat/completions', { method: 'POST', body: '{}', signal: ac.signal }),
+    /Cancelled|Abort/i,
+  );
+});
+
+test('j) Fast-Stream invalidates UI tree cache after explicit wait actions so subsequent turns read fresh UI', async () => {
+  let treeFetches = 0;
+  const driver = makeMockDriver({
+    async getRawUiTree() {
+      treeFetches += 1;
+      return [
+        makeNode({
+          role: 'StaticText',
+          testId: `screen-${treeFetches}`,
+          label: treeFetches >= 2 ? 'Loaded' : 'Loading',
+          bounds: { x: 0.1, y: 0.2, width: 0.8, height: 0.1 },
+        }),
+        makeNode({ role: 'Button', testId: 'ok-btn', label: 'OK', bounds: { x: 0.2, y: 0.5, width: 0.6, height: 0.1 } }),
+        makeNode({ role: 'StaticText', testId: 'sub', label: 'Info', bounds: { x: 0.1, y: 0.35, width: 0.6, height: 0.05 } }),
+      ];
+    },
+  });
+
+  let turn = 0;
+  const seenPrompts: string[] = [];
+  const sseFetch: typeof fetch = async (_input, init) => {
+    turn += 1;
+    const body = JSON.parse(String(init?.body ?? '{}')) as { messages?: Array<{ role: string; content: string }> };
+    const lastUser = [...(body.messages ?? [])].reverse().find((m) => m.role === 'user');
+    seenPrompts.push(String(lastUser?.content ?? ''));
+    const line = turn === 1 ? 'wait 40\n' : 'done "loaded"\n';
+    return makeSseResponse([
+      `data: ${JSON.stringify({ choices: [{ delta: { content: line } }] })}\n\n`,
+      'data: [DONE]\n\n',
+    ]);
+  };
+
+  const engine = new SkyDiveEngine({
+    drivers: new DriverRegistry([driver]),
+    fetchImpl: sseFetch,
+    uiTreeCacheTtlMs: 8000,
+    postActionSettleMs: 10,
+    httpBurstSettleMs: 10,
+  });
+
+  try {
+    await engine.start({
+      platform: 'ios',
+      deviceId: 'sim-wait-cache',
+      goal: 'Wait until Loaded appears then finish',
+      config: { provider: 'openai-compatible', baseUrl: 'https://example.com/v1', model: 'test-model', apiKey: 'sk-test' },
+    });
+    const deadline = Date.now() + 2500;
+    while (Date.now() < deadline && engine.getSnapshot().status !== 'completed' && engine.getSnapshot().status !== 'error') {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    assert.equal(engine.getSnapshot().status, 'completed');
+    assert.ok(treeFetches >= 2, `Expected wait action to invalidate 8s cache and re-fetch tree, got ${treeFetches} fetches`);
+    assert.match(seenPrompts[1] ?? '', /Loaded/);
+  } finally {
+    engine.dispose();
   }
 });

@@ -1,5 +1,5 @@
 export const IDB_BRIDGE_PY = `
-import asyncio, json, logging, sys
+import asyncio, inspect, json, logging, sys
 from idb.common.types import TCPAddress, HIDButtonType
 from idb.grpc.client import Client
 
@@ -76,6 +76,25 @@ async def main():
             except Exception as exc:
                 print(json.dumps({"id": rid, "ok": False, "error": str(exc)}), flush=True)
 
+        async def fetch_ui_tree(rid, nested=False):
+            try:
+                sig = inspect.signature(client.accessibility_info)
+                if "options" in sig.parameters:
+                    from idb.common.types import AccessibilityInfoOptions
+                    info = await client.accessibility_info(
+                        target=None,
+                        options=AccessibilityInfoOptions(nested=bool(nested)),
+                    )
+                else:
+                    info = await client.accessibility_info(point=None, nested=bool(nested))
+                raw = getattr(info, "json", "") or ""
+                data = json.loads(raw) if raw.strip() else []
+                sys.stdout.write(json.dumps({"id": rid, "ok": True, "data": data}) + "\\n")
+                sys.stdout.flush()
+            except Exception as exc:
+                sys.stdout.write(json.dumps({"id": rid, "ok": False, "error": str(exc)}) + "\\n")
+                sys.stdout.flush()
+
         preview_task = None
         while True:
             line = await loop.run_in_executor(None, sys.stdin.readline)
@@ -124,6 +143,9 @@ async def main():
                     if preview_task and not preview_task.done():
                         raise ValueError("Preview already in progress")
                     preview_task = asyncio.create_task(preview(rid))
+                    continue
+                elif op == "ui_tree":
+                    asyncio.create_task(fetch_ui_tree(rid, req.get("nested", False)))
                     continue
                 elif op == "describe":
                     desc = await client.describe()

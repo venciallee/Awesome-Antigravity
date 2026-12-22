@@ -119,8 +119,11 @@ test('Android refuses stale or incomplete UI dumps and cleans each temporary pat
   const paths: string[] = [];
   const removed: string[] = [];
   const runner: CommandRunner = async (_cmd, args) => {
-    if (args.includes('dump')) paths.push(args.at(-1)!);
-    if (args.includes('rm')) removed.push(args.at(-1)!);
+    const shellCmd = args.at(-1) ?? '';
+    const dumpMatch = /uiautomator dump ([^\s;]+)/.exec(shellCmd);
+    const rmMatch = /rm -f ([^\s;]+)/.exec(shellCmd);
+    if (dumpMatch) paths.push(dumpMatch[1]!);
+    if (rmMatch) removed.push(rmMatch[1]!);
     const stdout = args.includes('wm') ? 'Physical size: 1080x2400' : '<hierarchy>';
     return { stdout, stderr: '', exitCode: 0 };
   };

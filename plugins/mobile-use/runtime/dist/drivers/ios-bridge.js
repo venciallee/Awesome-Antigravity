@@ -239,6 +239,7 @@ export class IosIdbBridge {
   async sendQuery(
     deviceId        ,
     payload                         ,
+    timeoutMs = 4000,
   )                                           {
     const t0 = Date.now();
     const bridge = await this.ensureBridge(deviceId);
@@ -249,11 +250,11 @@ export class IosIdbBridge {
         bridge.pending.delete(id);
         this.lastBridgeError = `bridge timeout on ${String(payload.op)}`;
         resolve({ ok: false });
-      }, 4000);
+      }, timeoutMs);
       bridge.pending.set(id, {
         resolve: (data) => {
           clearTimeout(timer);
-          if (payload.op !== 'describe' && payload.op !== 'preview') {
+          if (payload.op !== 'describe' && payload.op !== 'preview' && payload.op !== 'ui_tree') {
             this.lastControl = {
               op: String(payload.op ?? 'unknown'),
               mode: 'bridge',

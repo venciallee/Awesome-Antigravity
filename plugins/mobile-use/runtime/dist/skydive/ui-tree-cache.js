@@ -17,10 +17,20 @@ export class UiTreeCache {
                    inFlight = new Map                                     ();
           generation = 0;
           refreshTimer                                       = null;
+          minFetchMs                = null;
 
   constructor(options                     = {}) {
     this.ttlMs = Math.max(0, options.ttlMs ?? 500);
     this.postActionSettleMs = Math.max(0, options.postActionSettleMs ?? 60);
+  }
+
+  getLastFetchMs()                {
+    return this.minFetchMs;
+  }
+
+          recordFetchDuration(ms        )       {
+    const clamped = Math.max(0, Math.round(ms));
+    this.minFetchMs = this.minFetchMs === null ? clamped : Math.min(this.minFetchMs, clamped);
   }
 
   key(platform                 , deviceId        )         {
@@ -74,9 +84,11 @@ export class UiTreeCache {
       return await existing;
     }
     const gen = this.generation;
+    const t0 = Date.now();
     const promise = Promise.resolve()
       .then(() => driver.getRawUiTree(deviceId))
       .then((nodes) => {
+        this.recordFetchDuration(Date.now() - t0);
         if (gen === this.generation) {
           this.cache.set(k, { nodes, fetchedAtMs: Date.now() });
         }
@@ -103,9 +115,11 @@ export class UiTreeCache {
     const k = this.key(platform, deviceId);
     if (this.inFlight.has(k)) return;
     const gen = this.generation;
+    const t0 = Date.now();
     const promise = Promise.resolve()
       .then(() => driver.getRawUiTree(deviceId))
       .then((nodes) => {
+        this.recordFetchDuration(Date.now() - t0);
         if (gen === this.generation && isActive()) {
           this.cache.set(k, { nodes, fetchedAtMs: Date.now() });
         }
@@ -145,16 +159,42 @@ export class UiTreeCache {
   }
 
   /**
-   * Triggers an immediate async background UI tree refresh (cancelling any deferred timer)
-   * so Fast-Stream overlaps UI tree perception with the httpBurstSettleMs animation window.
+   * Adaptive post-action background refresh:
+   * - Slow drivers (cold CLI / Android uiautomator, lastFetchMs >= settleWindowMs) start immediately
+   *   at t=0ms so perception overlaps 100% with the animation settle window.
+   * - Fast persistent gRPC drivers (10ms <= lastFetchMs < settleWindowMs) delay by
+   *   (settleWindowMs - lastFetchMs) so the fast fetch completes right after the OS transition settles
+   *   instead of racing ahead at ~30ms and caching a pre-transition stale tree.
    */
   triggerImmediateRefresh(
     driver              ,
     platform                 ,
     deviceId        ,
     isRunning               ,
+    settleWindowMs = 0,
   )       {
     if (!isRunning()) return;
+    // Use minFetchMs (true driver transport floor) rather than EMA so one-off slow UIKit
+    // Push transitions (~500ms) never disguise a fast persistent gRPC bridge (~30ms) as slow CLI.
+    const fastBridge =
+      settleWindowMs > 0 &&
+      this.minFetchMs !== null &&
+      this.minFetchMs >= 10 &&
+      this.minFetchMs < settleWindowMs;
+    if (fastBridge) {
+      const delayMs = Math.max(0, settleWindowMs - this.minFetchMs );
+      if (delayMs >= 15) {
+        this.clearTimer();
+        const gen = this.generation;
+        this.refreshTimer = setTimeout(() => {
+          this.refreshTimer = null;
+          if (gen !== this.generation || !isRunning()) return;
+          this.warmAsync(driver, platform, deviceId, isRunning);
+        }, delayMs);
+        this.refreshTimer.unref?.();
+        return;
+      }
+    }
     this.clearTimer();
     this.warmAsync(driver, platform, deviceId, isRunning);
   }
@@ -175,11 +215,21 @@ export class UiTreeCache {
       if (nodes) return nodes;
     }
     const gen = this.generation;
+    const t0 = Date.now();
     const nodes = await driver.getRawUiTree(deviceId);
+    this.recordFetchDuration(Date.now() - t0);
     if (this.ttlMs > 0 && gen === this.generation) {
       this.cache.set(k, { nodes, fetchedAtMs: Date.now() });
     }
     return nodes;
+  }
+
+  clearKey(platform                 , deviceId        )       {
+    const k = this.key(platform, deviceId);
+    this.generation += 1;
+    this.cache.delete(k);
+    this.inFlight.delete(k);
+    this.clearTimer();
   }
 
   clearTimer()       {

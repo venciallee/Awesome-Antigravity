@@ -10,6 +10,8 @@ import { AxDiffTracker } from './ax-diff.js';
 import { DuplexSessionRunner } from './duplex-runner.js';
                                                                                        
                                                                
+import { resolveOpenAiCompatibleEndpoint } from './fast-stream-client.js';
+import { preconnectFastStreamEndpoint } from './http-transport.js';
 import { runFastStreamLoop } from './fast-stream-runner.js';
 import { SkyDiveFrameBuffer } from './frame-buffer.js';
 import { disposeFastStreamImageResizer } from './image-prep.js';
@@ -332,6 +334,9 @@ export class SkyDiveEngine {
 
     const sessionSignal = this.abortController.signal;
     const transportMode = this.transportMode;
+    if (transportMode === 'fast-stream' && !this.fetchImpl && !this.customTurnRunner) {
+      preconnectFastStreamEndpoint(resolveOpenAiCompatibleEndpoint(this.config));
+    }
 
     this.frameBuffer = new SkyDiveFrameBuffer({
       driver,
