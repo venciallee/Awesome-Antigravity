@@ -1,8 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { DriverRegistry } from '../drivers/registry.ts';
 import type { MobileDriver, Platform, RawUiNode } from '../drivers/types.ts';
-import { pruneUiTree } from '../drivers/ui-tree.ts';
 import { SharedStreamHub } from '../hub/stream-hub.ts';
+import {
+  AxDiffTracker,
+  snapTapCoordinateToAxTree,
+  type AxDiffUpdateResult,
+} from './ax-diff.ts';
 import { sleep } from '../utils/exec.ts';
 import {
   DuplexWorkerPool,
@@ -180,6 +184,7 @@ export class SkyDiveEngine {
   private postActionPushTimer: ReturnType<typeof setTimeout> | null = null;
   private postActionBurstDue = false;
   private postActionCompletedAtMs = 0;
+  private axDiffTracker = new AxDiffTracker();
 
   private frameBuffer: SkyDiveFrameBuffer | null = null;
   private geminiLive: GeminiLiveSession | null = null;
@@ -312,6 +317,10 @@ export class SkyDiveEngine {
       firstActionMs: null,
       effectiveFps: 0,
       startedAt: null,
+      promptTokens: 0,
+      cachedTokens: 0,
+      axKeyframes: 0,
+      axDiffs: 0,
     };
   }
 
@@ -415,6 +424,19 @@ export class SkyDiveEngine {
       this.warmUiTreeAsync(driver, deviceId, revision);
     }, delayMs);
     this.uiTreeRefreshTimer.unref?.();
+  }
+
+  /**
+   * Triggers an immediate async background UI tree refresh (cancelling any deferred timer)
+   * so Fast-Stream overlaps UI tree perception with the httpBurstSettleMs animation window.
+   */
+  private triggerImmediateUiTreeRefresh(driver: MobileDriver, deviceId: string): void {
+    if (this.status !== 'running') return;
+    if (this.uiTreeRefreshTimer) {
+      clearTimeout(this.uiTreeRefreshTimer);
+      this.uiTreeRefreshTimer = null;
+    }
+    this.warmUiTreeAsync(driver, deviceId, this.revision);
   }
 
   private async getCachedOrFetchUiTree(driver: MobileDriver, deviceId: string): Promise<RawUiNode[]> {
@@ -563,6 +585,7 @@ export class SkyDiveEngine {
     this.lastTapGuard = null;
     this.postActionBurstDue = false;
     this.postActionCompletedAtMs = 0;
+    this.axDiffTracker.reset();
     this.stats = this.freshStats();
     this.stats.startedAt = new Date().toISOString();
     this.abortController = new AbortController();
@@ -759,6 +782,7 @@ export class SkyDiveEngine {
     this.geminiDuplex = null;
     this.loopPromise = null;
     this.postActionBurstDue = false;
+    this.axDiffTracker.reset();
     if (!opts?.preserveWarmSession) {
       this.invalidateWarmSession();
     }
@@ -1159,8 +1183,9 @@ export class SkyDiveEngine {
     let lastSentSeq = 0;
     let lastModelAt = 0;
     const turnHistory: FastStreamHistoryMessage[] = [];
+    const MAX_APPEND_ONLY_HISTORY = 24;
     let forceImageNextTurn = false;
-    let treeVersion = 0;
+    let lastErrorNote: string | undefined;
 
     try {
       while (!signal.aborted && (this.status === 'running' || this.status === 'paused')) {
@@ -1169,10 +1194,11 @@ export class SkyDiveEngine {
           continue;
         }
 
-        // Event-driven post-action burst wakeup: short settle window (~60ms) for the next
-        // shared-memory frame rather than waiting for the 1800ms heartbeat.
+        // Event-driven post-action burst wakeup: start background UI tree refresh immediately
+        // so it overlaps with the httpBurstSettleMs animation settle window.
         let burstWake = false;
         if (this.postActionBurstDue) {
+          this.triggerImmediateUiTreeRefresh(driver, deviceId);
           const elapsedSinceAction = Date.now() - this.postActionCompletedAtMs;
           const remainingSettle = this.httpBurstSettleMs - elapsedSinceAction;
           if (remainingSettle > 0) {
@@ -1236,21 +1262,36 @@ export class SkyDiveEngine {
           continue;
         }
 
-        // Gather compact visible UI elements from warm cache (or fresh post-action fetch)
-        // so Fast-Stream can ground semantic targets with minimal tokens and ~0ms tap lookup.
-        let uiTreeLines: string[] = [];
+        // Gather compact visible UI elements from warm cache / in-flight post-action refresh
+        // and emit incremental [AX_KEYFRAME] / [AX_DIFF] updates for append-only KV caching.
+        let axUpdate: AxDiffUpdateResult | null = null;
+        const shouldResetHistory = turnHistory.length >= MAX_APPEND_ONLY_HISTORY;
         if (typeof driver.getRawUiTree === 'function' && this.platform) {
           try {
             const rawNodes = await this.getCachedOrFetchUiTree(driver, deviceId);
             if (rawNodes.length > 0) {
-              treeVersion += 1;
-              const pruned = pruneUiTree(rawNodes, {
+              axUpdate = this.axDiffTracker.update(rawNodes, {
                 platform: this.platform,
                 deviceId,
-                treeVersion,
                 maxNodes: 40,
+                forceKeyframe: forceImageNextTurn || shouldResetHistory,
               });
-              uiTreeLines = pruned.formattedLines;
+              if (axUpdate.kind === 'keyframe') {
+                this.stats.axKeyframes += 1;
+                if (shouldResetHistory) {
+                  turnHistory.length = 0;
+                }
+              } else {
+                this.stats.axDiffs += 1;
+              }
+              this.recordEvidence({
+                kind: 'ax_update',
+                frameSeq: frame.seq,
+                axKind: axUpdate.kind,
+                axVersion: axUpdate.version,
+                axNodes: axUpdate.nodeCount,
+                axChanged: axUpdate.changedCount,
+              });
             }
           } catch {
             // Fall back cleanly to pixel vision
@@ -1271,7 +1312,11 @@ export class SkyDiveEngine {
             recentExecSummary: this.recentExecSummary,
             steeringNotes: steers,
             maxActionsPerBatch: this.config.maxActionsPerBatch ?? 3,
-            uiTreeLines,
+            uiTreeLines: axUpdate?.lines ?? [],
+            axBlock: axUpdate?.text,
+            axNodeCount: axUpdate?.nodeCount,
+            appendOnly: true,
+            lastErrorNote,
             turnHistory,
             forceImage: forceImageNextTurn,
           },
@@ -1309,6 +1354,21 @@ export class SkyDiveEngine {
           this.fetchImpl,
         );
 
+        if (turn.usage && revision === this.revision) {
+          if (turn.usage.promptTokens !== undefined) {
+            this.stats.promptTokens += turn.usage.promptTokens;
+          }
+          if (turn.usage.cachedTokens !== undefined) {
+            this.stats.cachedTokens += turn.usage.cachedTokens;
+          }
+          this.recordEvidence({
+            kind: 'usage',
+            frameSeq: frame.seq,
+            promptTokens: turn.usage.promptTokens,
+            cachedTokens: turn.usage.cachedTokens,
+          });
+        }
+
         if (signal.aborted) break;
         if (revision !== this.revision) continue;
 
@@ -1326,28 +1386,45 @@ export class SkyDiveEngine {
           const batchResults = (await Promise.all(streamedExecPromises)).flat();
           const anyFailed = batchResults.some((r) => !r.ok);
           forceImageNextTurn = anyFailed;
-          const uiBrief = uiTreeLines.slice(0, 6).join(' | ');
+          lastErrorNote = anyFailed
+            ? batchResults
+                .filter((r) => !r.ok)
+                .map((r) => `${r.type}: ${r.error ?? 'failed'}`)
+                .join('; ')
+            : undefined;
           const cmdLines = turn.commands.map((c) => {
-            if (c.type === 'tap') return c.target ? `tap @"${c.target}"` : `tap ${c.x ?? 0} ${c.y ?? 0}`;
+            if (c.type === 'tap') {
+              if (c.target) {
+                return c.target.startsWith('@') ? `tap ${c.target}` : `tap @"${c.target}"`;
+              }
+              return `tap ${c.x ?? 0} ${c.y ?? 0}`;
+            }
+            if (c.type === 'swipe') {
+              return `swipe ${c.from.x} ${c.from.y} -> ${c.to.x} ${c.to.y} ${c.durationMs ?? 180}`;
+            }
             if (c.type === 'done') return `done "${c.reason ?? 'completed'}"`;
             if (c.type === 'type') return `type "${c.text}"${c.submit ? ' submit' : ''}`;
             if (c.type === 'key') return `key ${c.key}`;
             if (c.type === 'wait') return `wait ${c.ms ?? 250}`;
             return c.type;
           });
+          // Append-only: never mutate or shift earlier messages mid-sequence.
           turnHistory.push({
             role: 'user',
-            content: `Frame #${frame.seq}${uiBrief ? ` UI: ${uiBrief}` : ''}`,
+            content: turn.userMessageText ?? axUpdate?.text ?? `Frame #${frame.seq}`,
           });
           turnHistory.push({
             role: 'assistant',
-            content: `${cmdLines.join('\n')} [result: ${batchResults.map((r) => `${r.type}:${r.ok ? 'ok' : 'err'}`).join(', ')}]`,
+            content: cmdLines.join('\n'),
           });
-          while (turnHistory.length > 12) {
-            turnHistory.splice(0, 2);
+          // Immediately kick off background UI tree refresh while animation settles
+          // (only when session is still running after the batch).
+          if (this.status === 'running' && this.postActionBurstDue) {
+            this.triggerImmediateUiTreeRefresh(driver, deviceId);
           }
         } else if (turn.commands.length === 0) {
           forceImageNextTurn = true;
+          lastErrorNote = 'No actionable command returned.';
           await sleep(220);
         }
       }
@@ -1573,22 +1650,45 @@ export class SkyDiveEngine {
             if (reusedPoint) {
               tapPt = reusedPoint;
             } else {
-              try {
-                const uiNodes = await this.getCachedOrFetchUiTree(driver, deviceId);
-                const matched = matchSemanticUiTarget(uiNodes, cmd.target);
-                if (matched) {
-                  tapPt = { x: matched.x, y: matched.y };
-                  if (normTarget) {
-                    batchTapPoints.set(normTarget, tapPt);
-                  }
+              // Resolve stable @<ref> directly against the latest authoritative AX map (~0ms).
+              if (normTarget.startsWith('@')) {
+                const axNode = this.axDiffTracker.resolveRef(normTarget);
+                if (axNode) {
+                  tapPt = { x: axNode.center[0], y: axNode.center[1] };
+                  batchTapPoints.set(normTarget, tapPt);
                 }
-              } catch {
-                // Fall back to explicit coordinates if provided
+              }
+              if (!tapPt) {
+                try {
+                  const uiNodes = await this.getCachedOrFetchUiTree(driver, deviceId);
+                  const matched = matchSemanticUiTarget(uiNodes, cmd.target);
+                  if (matched) {
+                    tapPt = { x: matched.x, y: matched.y };
+                    if (normTarget) {
+                      batchTapPoints.set(normTarget, tapPt);
+                    }
+                  }
+                } catch {
+                  // Fall back to explicit coordinates if provided
+                }
               }
             }
           }
           if (!tapPt && typeof cmd.x === 'number' && typeof cmd.y === 'number') {
             tapPt = { x: cmd.x, y: cmd.y };
+            if (!cmd.target && this.transportMode === 'live-webrtc') {
+              const cachedTree = this.uiTreeCache.get(this.uiTreeKey(this.platform, deviceId));
+              if (
+                cachedTree &&
+                cachedTree.nodes.length > 0 &&
+                (this.uiTreeCacheTtlMs <= 0 || Date.now() - cachedTree.fetchedAtMs <= this.uiTreeCacheTtlMs)
+              ) {
+                const snapped = snapTapCoordinateToAxTree(cachedTree.nodes, tapPt);
+                if (snapped.snapped) {
+                  tapPt = { x: snapped.x, y: snapped.y };
+                }
+              }
+            }
           }
           if (!tapPt) {
             throw new Error(

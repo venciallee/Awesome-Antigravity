@@ -1,0 +1,297 @@
+import { createHash } from 'node:crypto';
+                                                                             
+import { pruneUiTree } from '../drivers/ui-tree.js';
+
+export const AX_DIFF_DEFAULT_MAX_NODES = 40;
+export const AX_DIFF_CHANGE_RATIO_RESET = 0.35;
+export const AX_DIFF_MAX_CONSECUTIVE_DIFFS = 6;
+export const AX_SNAP_MAX_DISTANCE = 0.045;
+
+const CENTER_CHANGE_EPSILON = 0.005;
+
+                                       
+                    
+                            
+                               
+ 
+
+                                      
+                     
+                   
+                    
+                          
+ 
+
+                                     
+                            
+                  
+                    
+                       
+                     
+                        
+                       
+                      
+                           
+               
+                  
+                        
+ 
+
+                               
+            
+            
+                   
+                    
+                          
+ 
+
+/**
+ * Computes a deterministic short stable ref (`@<4-hex>`) for a pruned UI node.
+ * Uses `role + testId/resourceId` when available; otherwise falls back to
+ * `role + label/text + coarse spatial bucket` so inserting/removing banners or toasts
+ * does not shift IDs of unchanged controls.
+ */
+export function computeStableRefBase(
+  node                                                                     ,
+)         {
+  const role = (node.role || 'element').trim().toLowerCase();
+  const id = node.testId?.trim();
+  let seed        ;
+  if (id) {
+    seed = `id:${role}|${id}`;
+  } else {
+    const textKey = (node.label || node.text || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const bx = Math.min(3, Math.max(0, Math.floor((node.center[0] || 0) * 4)));
+    const by = Math.min(3, Math.max(0, Math.floor((node.center[1] || 0) * 4)));
+    seed = `lbl:${role}|${textKey}|${bx},${by}`;
+  }
+  const hex = createHash('sha1').update(seed).digest('hex').slice(0, 4);
+  return `@${hex}`;
+}
+
+/**
+ * Assigns deterministic stable refs (`@<4-hex>`, appending `_1`, `_2`, ... only on collision)
+ * to a list of pruned UI nodes.
+ */
+export function assignStableRefs(nodes                         )                 {
+  const seen = new Map                ();
+  return nodes.map((node) => {
+    const base = computeStableRefBase(node);
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    const ref = count === 0 ? base : `${base}_${count}`;
+    return { ...node, ref };
+  });
+}
+
+export function formatAxNodeLine(node              )         {
+  const parts           = [node.ref, `[${node.role}]`];
+  const display = node.label || node.text;
+  if (display) {
+    const clean = display.replace(/\s+/g, ' ').trim().slice(0, 60);
+    parts.push(`"${clean}"`);
+  }
+  if (node.testId) {
+    parts.push(`id=${node.testId}`);
+  }
+  parts.push(`center=[${node.center[0]},${node.center[1]}]`);
+  return parts.join(' ');
+}
+
+function nodesDiffer(prev              , next              )          {
+  if (prev.role !== next.role) return true;
+  if ((prev.label ?? '') !== (next.label ?? '')) return true;
+  if ((prev.text ?? '') !== (next.text ?? '')) return true;
+  if ((prev.testId ?? '') !== (next.testId ?? '')) return true;
+  if (
+    Math.abs(prev.center[0] - next.center[0]) >= CENTER_CHANGE_EPSILON ||
+    Math.abs(prev.center[1] - next.center[1]) >= CENTER_CHANGE_EPSILON
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Maintains the latest authoritative stable-ref AX tree map across turns and emits
+ * compact `[AX_KEYFRAME]` / `[AX_DIFF]` updates with automatic I-frame resets.
+ */
+export class AxDiffTracker {
+                   defaultMaxNodes        ;
+                   changeRatioReset        ;
+                   maxConsecutiveDiffs        ;
+          version = 0;
+          consecutiveDiffs = 0;
+          keyframes = 0;
+          diffs = 0;
+          latestMap = new Map                      ();
+
+  constructor(options                       = {}) {
+    this.defaultMaxNodes = Math.max(1, options.maxNodes ?? AX_DIFF_DEFAULT_MAX_NODES);
+    this.changeRatioReset = options.changeRatioReset ?? AX_DIFF_CHANGE_RATIO_RESET;
+    this.maxConsecutiveDiffs = Math.max(1, options.maxConsecutiveDiffs ?? AX_DIFF_MAX_CONSECUTIVE_DIFFS);
+  }
+
+  update(rawNodes             , options                     )                     {
+    const nextVersion = this.version + 1;
+    const pruned = pruneUiTree(rawNodes, {
+      platform: options.platform,
+      deviceId: options.deviceId,
+      treeVersion: nextVersion,
+      maxNodes: options.maxNodes ?? this.defaultMaxNodes,
+    });
+    const stableNodes = assignStableRefs(pruned.nodes);
+    const nextMap = new Map                      ();
+    for (const node of stableNodes) {
+      nextMap.set(node.ref, node);
+    }
+
+    const added                 = [];
+    const modified                 = [];
+    const removed           = [];
+
+    for (const node of stableNodes) {
+      const prev = this.latestMap.get(node.ref);
+      if (!prev) {
+        added.push(node);
+      } else if (nodesDiffer(prev, node)) {
+        modified.push(node);
+      }
+    }
+    for (const prevRef of this.latestMap.keys()) {
+      if (!nextMap.has(prevRef)) {
+        removed.push(prevRef);
+      }
+    }
+
+    const changedCount = added.length + modified.length + removed.length;
+    const unionSize = this.latestMap.size + added.length;
+    const changeRatio = unionSize === 0 ? 0 : changedCount / unionSize;
+
+    const shouldEmitKeyframe =
+      this.version === 0 ||
+      Boolean(options.forceKeyframe) ||
+      this.consecutiveDiffs >= this.maxConsecutiveDiffs ||
+      changeRatio >= this.changeRatioReset;
+
+    let lines          ;
+    let header        ;
+    let kind                     ;
+
+    if (shouldEmitKeyframe) {
+      kind = 'keyframe';
+      header = `[AX_KEYFRAME v=${nextVersion} nodes=${stableNodes.length}]`;
+      lines = stableNodes.map(formatAxNodeLine);
+      this.consecutiveDiffs = 0;
+      this.keyframes += 1;
+    } else {
+      kind = 'diff';
+      header = `[AX_DIFF v=${nextVersion} changed=${changedCount}/${stableNodes.length}]`;
+      lines = [
+        ...added.map((n) => `+ ${formatAxNodeLine(n)}`),
+        ...modified.map((n) => `~ ${formatAxNodeLine(n)}`),
+        ...removed.map((ref) => `- ${ref}`),
+      ];
+      this.consecutiveDiffs += 1;
+      this.diffs += 1;
+    }
+
+    this.version = nextVersion;
+    this.latestMap = nextMap;
+
+    const text = lines.length > 0 ? `${header}\n${lines.join('\n')}` : header;
+    return {
+      kind,
+      version: nextVersion,
+      nodeCount: stableNodes.length,
+      changedCount,
+      addedCount: added.length,
+      modifiedCount: modified.length,
+      removedCount: removed.length,
+      changeRatio,
+      consecutiveDiffs: this.consecutiveDiffs,
+      text,
+      lines,
+      nodes: stableNodes,
+    };
+  }
+
+  /**
+   * Resolves a stable ref (`@<4-hex>` or `@<4-hex>_N`) against the latest authoritative map.
+   */
+  resolveRef(rawRef        )                      {
+    const trimmed = rawRef.trim();
+    if (!trimmed) return null;
+    const normalized = (trimmed.startsWith('@') ? trimmed : `@${trimmed}`).toLowerCase();
+    return this.latestMap.get(normalized) ?? null;
+  }
+
+  getLatestMap()                                    {
+    return this.latestMap;
+  }
+
+  getLatestNodes()                 {
+    return [...this.latestMap.values()];
+  }
+
+  getStats()                                                                                  {
+    return {
+      version: this.version,
+      keyframes: this.keyframes,
+      diffs: this.diffs,
+      consecutiveDiffs: this.consecutiveDiffs,
+    };
+  }
+
+  reset()       {
+    this.version = 0;
+    this.consecutiveDiffs = 0;
+    this.keyframes = 0;
+    this.diffs = 0;
+    this.latestMap.clear();
+  }
+}
+
+/**
+ * Snaps a bare normalized `(x, y)` tap coordinate to the nearest visible, enabled control's
+ * center if within normalized Euclidean distance `< maxDistance` (default 0.045).
+ * Leaves distant coordinates untouched.
+ */
+export function snapTapCoordinateToAxTree(
+  nodes                      ,
+  point                          ,
+  maxDistance = AX_SNAP_MAX_DISTANCE,
+)               {
+  let bestNode                       ;
+  let bestX = point.x;
+  let bestY = point.y;
+  let bestDist = Infinity;
+
+  for (const node of nodes) {
+    if (
+      node.visible === false ||
+      node.enabled === false ||
+      !node.bounds ||
+      !Number.isFinite(node.bounds.x) ||
+      !Number.isFinite(node.bounds.y) ||
+      node.bounds.width <= 0 ||
+      node.bounds.height <= 0
+    ) {
+      continue;
+    }
+    const cx = Math.max(0, Math.min(1, node.bounds.x + node.bounds.width / 2));
+    const cy = Math.max(0, Math.min(1, node.bounds.y + node.bounds.height / 2));
+    const dist = Math.hypot(cx - point.x, cy - point.y);
+    if (dist < maxDistance && dist < bestDist) {
+      bestDist = dist;
+      bestX = cx;
+      bestY = cy;
+      bestNode = node;
+    }
+  }
+
+  if (bestNode) {
+    return { x: bestX, y: bestY, snapped: true, distance: bestDist, matchedNode: bestNode };
+  }
+  return { x: point.x, y: point.y, snapped: false };
+}
