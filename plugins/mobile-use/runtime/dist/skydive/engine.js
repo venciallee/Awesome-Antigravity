@@ -569,13 +569,13 @@ export class SkyDiveEngine {
   }
 
           setStatus(next                      , error         )       {
+    this.status = next;
+    if (error !== undefined) this.lastError = error;
     if (next === 'completed' || next === 'error' || next === 'idle') {
       this.clearTimers();
       this.abortController?.abort();
       this.config.apiKey = undefined;
     }
-    this.status = next;
-    if (error !== undefined) this.lastError = error;
     this.recordEvidence({
       kind: 'session',
       detail: error ? `${next}: ${error}` : next,

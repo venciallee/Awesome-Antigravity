@@ -982,3 +982,210 @@ test('j) Fast-Stream invalidates UI tree cache after explicit wait actions so su
     engine.dispose();
   }
 });
+
+test('k) Streamed multi-action batch trips fail-fast circuit breaker on failure, drops buffered actions, aborts SSE early, and recovers', async () => {
+  const tapped: Array<{ x: number; y: number }> = [];
+  const nodes = [
+    makeNode({ role: 'Button', testId: 'btn-a', label: 'BtnA', bounds: { x: 0.1, y: 0.3, width: 0.2, height: 0.1 } }),
+    makeNode({ role: 'Button', testId: 'btn-b', label: 'BtnB', bounds: { x: 0.5, y: 0.3, width: 0.2, height: 0.1 } }),
+    makeNode({ role: 'StaticText', testId: 'title', label: 'Form', bounds: { x: 0.1, y: 0.1, width: 0.8, height: 0.05 } }),
+  ];
+
+  const driver = makeMockDriver({
+    async getRawUiTree() {
+      return nodes;
+    },
+    async tapPoint(_id, pt) {
+      tapped.push(pt);
+    },
+  });
+
+  let turnNum = 0;
+  let turn1AbortedEarly = false;
+  let turn1DurationMs = 0;
+  const turn2Prompts: string[] = [];
+
+  const sseFetch: typeof fetch = async (_input, init) => {
+    turnNum += 1;
+    if (turnNum === 1) {
+      const tStart = Date.now();
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          // Action #1 will fail (missing target), Action #2 arrives right behind it into the FIFO buffer,
+          // and a slow trailing chunk arrives 400ms later (must be aborted early before arriving).
+          controller.enqueue(
+            encoder.encode(
+              `data: ${JSON.stringify({ choices: [{ delta: { content: 'tap "MissingBtn"\ntap "BtnB"\n' } }] })}\n\n`,
+            ),
+          );
+          const timer = setTimeout(() => {
+            try {
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ choices: [{ delta: { content: 'tap "BtnA"\n' } }] })}\n\n`,
+                ),
+              );
+              controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+              controller.close();
+            } catch {
+              // Stream already cancelled by fail-fast abort
+            }
+          }, 400);
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timer);
+              turn1AbortedEarly = true;
+              turn1DurationMs = Date.now() - tStart;
+            },
+            { once: true },
+          );
+        },
+      });
+      return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
+
+    const body = JSON.parse(String(init?.body ?? '{}')) as { messages?: Array<{ role: string; content: unknown }> };
+    const lastUser = [...(body.messages ?? [])].reverse().find((m) => m.role === 'user');
+    const txt =
+      typeof lastUser?.content === 'string'
+        ? lastUser.content
+        : Array.isArray(lastUser?.content)
+          ? (lastUser.content as Array<{ text?: string }>).map((p) => p.text ?? '').join('\n')
+          : '';
+    turn2Prompts.push(txt);
+    return makeSseResponse([
+      `data: ${JSON.stringify({ choices: [{ delta: { content: 'tap "BtnB"\ndone "recovered"\n' } }] })}\n\n`,
+      'data: [DONE]\n\n',
+    ]);
+  };
+
+  const engine = new SkyDiveEngine({
+    drivers: new DriverRegistry([driver]),
+    fetchImpl: sseFetch,
+    uiTreeCacheTtlMs: 5000,
+    postActionSettleMs: 10,
+    httpBurstSettleMs: 10,
+  });
+
+  try {
+    await engine.start({
+      platform: 'ios',
+      deviceId: 'sim-failfast',
+      goal: 'Tap button safely',
+      config: {
+        provider: 'openai-compatible',
+        baseUrl: 'https://example.com/v1',
+        model: 'test-model',
+        apiKey: 'sk-test',
+        maxActionsPerBatch: 3,
+      },
+    });
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline && engine.getSnapshot().status !== 'completed' && engine.getSnapshot().status !== 'error') {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    const snap = engine.getSnapshot();
+    assert.equal(snap.status, 'completed', `Expected completed, got ${snap.status}: ${snap.lastError}`);
+    assert.equal(turn1AbortedEarly, true, 'Expected SSE stream to abort early when action #1 failed');
+    assert.ok(turn1DurationMs < 250, `Expected early abort < 250ms, got ${turn1DurationMs}ms`);
+    assert.equal(tapped.length, 1, 'Buffered BtnB from turn 1 must be dropped; only turn 2 recovery tap should run');
+    assert.ok(Math.abs(tapped[0]!.x - 0.6) < 1e-6);
+    assert.match(turn2Prompts[0] ?? '', /MissingBtn/);
+    const droppedEv = snap.timelineEvidence.find((e) => e.kind === 'action_end' && e.droppedReason === 'batch_aborted');
+    assert.ok(droppedEv, 'Expected batch_aborted timeline evidence for dropped buffered command');
+  } finally {
+    engine.dispose();
+  }
+});
+
+test('l) Streamed done immediately trips batch guard, drops trailing buffered commands, and aborts slow trailing SSE stream', async () => {
+  const tapped: Array<{ x: number; y: number }> = [];
+  const nodes = [
+    makeNode({ role: 'Button', testId: 'btn-a', label: 'BtnA', bounds: { x: 0.1, y: 0.3, width: 0.2, height: 0.1 } }),
+    makeNode({ role: 'Button', testId: 'btn-b', label: 'BtnB', bounds: { x: 0.5, y: 0.3, width: 0.2, height: 0.1 } }),
+    makeNode({ role: 'StaticText', testId: 'title', label: 'DoneTest', bounds: { x: 0.1, y: 0.1, width: 0.8, height: 0.05 } }),
+  ];
+
+  const driver = makeMockDriver({
+    async getRawUiTree() {
+      return nodes;
+    },
+    async tapPoint(_id, pt) {
+      await new Promise((r) => setTimeout(r, 25));
+      tapped.push(pt);
+    },
+  });
+
+  let streamAborted = false;
+  const sseFetch: typeof fetch = async (_input, init) => {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: 'tap "BtnA"\ndone "all set"\ntap "BtnB"\n' } }] })}\n\n`,
+          ),
+        );
+        const timer = setTimeout(() => {
+          try {
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            controller.close();
+          } catch {
+            // Cancelled early
+          }
+        }, 600);
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            streamAborted = true;
+          },
+          { once: true },
+        );
+      },
+    });
+    return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+
+  const engine = new SkyDiveEngine({
+    drivers: new DriverRegistry([driver]),
+    fetchImpl: sseFetch,
+    uiTreeCacheTtlMs: 5000,
+    postActionSettleMs: 10,
+    httpBurstSettleMs: 10,
+  });
+
+  try {
+    const t0 = Date.now();
+    await engine.start({
+      platform: 'ios',
+      deviceId: 'sim-done-abort',
+      goal: 'Tap BtnA then done',
+      config: {
+        provider: 'openai-compatible',
+        baseUrl: 'https://example.com/v1',
+        model: 'test-model',
+        apiKey: 'sk-test',
+        maxActionsPerBatch: 3,
+      },
+    });
+    const deadline = Date.now() + 2500;
+    while (
+      Date.now() < deadline &&
+      (engine.getSnapshot().status !== 'completed' || !streamAborted) &&
+      engine.getSnapshot().status !== 'error'
+    ) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    const elapsed = Date.now() - t0;
+    assert.equal(engine.getSnapshot().status, 'completed');
+    assert.equal(streamAborted, true, 'Expected trailing SSE stream to abort after done grace window');
+    assert.ok(elapsed < 450, `Expected early abort well before 600ms tail, got ${elapsed}ms`);
+    assert.equal(tapped.length, 1, 'Trailing BtnB after done must never execute');
+    assert.ok(Math.abs(tapped[0]!.x - 0.2) < 1e-6);
+  } finally {
+    engine.dispose();
+  }
+});

@@ -33,6 +33,12 @@ const STALE_ACTION_FRAME_LAG = 2;
                           
  
 
+                                   
+                   
+                  
+                                    
+ 
+
                                   
                   
                             
@@ -40,6 +46,8 @@ const STALE_ACTION_FRAME_LAG = 2;
                                 
                            
                                                          
+                                                                                                     
+                                
  
 
                                      
@@ -205,6 +213,24 @@ export class SkyDiveActionExecutor {
     const axDiffTracker = this.host.getAxDiffTracker();
 
     for (const cmd of commands) {
+      if (meta?.batchGuard?.tripped) {
+        this.host.recordEvidence({
+          kind: 'action_end',
+          callId: meta.callId,
+          actionType: cmd.type,
+          ok: false,
+          droppedReason: 'batch_aborted',
+        });
+        results.push({
+          type: cmd.type,
+          ok: false,
+          latencyMs: 0,
+          dropped: true,
+          error: meta.batchGuard.reason ?? 'prior_action_failed',
+        });
+        break;
+      }
+
       if (revision !== this.host.getRevision() || this.host.getStatus() !== 'running') {
         this.host.recordEvidence({
           kind: 'action_end',
@@ -309,6 +335,11 @@ export class SkyDiveActionExecutor {
             monotonicUs,
           });
           results.push({ type: 'done', ok: true, latencyMs: 0, beforeFrameSeq });
+          if (meta?.batchGuard && !meta.batchGuard.tripped) {
+            meta.batchGuard.tripped = true;
+            meta.batchGuard.reason = 'done_reached';
+            meta.batchGuard.onTrip?.('done_reached');
+          }
           break;
         } else if (cmd.type === 'tap') {
           let tapPt                                  = null;
@@ -422,6 +453,12 @@ export class SkyDiveActionExecutor {
         });
         results.push({ type: cmd.type, ok: false, latencyMs: Date.now() - t0, dropped: true, beforeFrameSeq });
         break;
+      }
+
+      if (!ok && meta?.batchGuard && !meta.batchGuard.tripped) {
+        meta.batchGuard.tripped = true;
+        meta.batchGuard.reason = error ?? 'action_failed';
+        meta.batchGuard.onTrip?.(meta.batchGuard.reason);
       }
 
       const isMutatingAction =

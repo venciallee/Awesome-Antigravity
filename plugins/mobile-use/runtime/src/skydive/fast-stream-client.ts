@@ -373,9 +373,26 @@ export async function runFastStreamTurn(
     emitCommands(fed.commands);
   };
 
+  const onStreamAbort = () => {
+    void reader.cancel().catch(() => {});
+  };
+  if (signal) {
+    if (signal.aborted) {
+      onStreamAbort();
+    } else {
+      signal.addEventListener('abort', onStreamAbort, { once: true });
+    }
+  }
+
   try {
     while (!sawDone) {
+      if (signal?.aborted) {
+        throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+      }
       const { value, done } = await reader.read();
+      if (signal?.aborted) {
+        throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+      }
       if (done) break;
       sseBuf += decoder.decode(value, { stream: true });
       let nl = sseBuf.indexOf('\n');
@@ -383,18 +400,19 @@ export async function runFastStreamTurn(
         const line = sseBuf.slice(0, nl);
         sseBuf = sseBuf.slice(nl + 1);
         processSseLine(line);
-        if (sawDone) break;
+        if (sawDone || signal?.aborted) break;
         nl = sseBuf.indexOf('\n');
       }
     }
     sseBuf += decoder.decode();
-    if (!sawDone && sseBuf.trim()) {
+    if (!sawDone && !signal?.aborted && sseBuf.trim()) {
       for (const line of sseBuf.split('\n')) {
         processSseLine(line);
-        if (sawDone) break;
+        if (sawDone || signal?.aborted) break;
       }
     }
   } finally {
+    signal?.removeEventListener('abort', onStreamAbort);
     try { reader.releaseLock(); } catch { /* ignore */ }
   }
 
