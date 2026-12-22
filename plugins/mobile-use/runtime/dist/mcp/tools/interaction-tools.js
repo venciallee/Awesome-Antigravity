@@ -1,0 +1,274 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { getArtifactsDir } from '../../config/state.js';
+import {
+  assertNormalizedPoint,
+                      
+                 
+                       
+                    
+} from '../../drivers/types.js';
+import { pruneUiTree } from '../../drivers/ui-tree.js';
+import { analyzeDecodedFrame } from '../../perf/frame-diff.js';
+import { decodePng, downscaleRgba, encodePng } from '../../utils/png.js';
+import { jsonToolResult,                     } from '../protocol.js';
+import { asPlatform, asString,                       } from './shared.js';
+
+export function registerInteractionTools(server                , context                  )       {
+  // 7. mobile_screenshot
+  server.registerTool(
+    {
+      name: 'mobile_screenshot',
+      description:
+        'Capture a screenshot, save the full-resolution PNG to disk, return a 720px-max compressed image for inspection, and report blank/splash screen health.',
+      inputSchema: {
+        type: 'object',
+        required: ['platform', 'deviceId'],
+        properties: {
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
+          deviceId: { type: 'string' },
+          label: { type: 'string' },
+          maxWidth: { type: 'number' },
+        },
+      },
+    },
+    async (args) => {
+      const platform = asPlatform(args.platform);
+      const deviceId = asString(args.deviceId, 'deviceId');
+      const label =
+        typeof args.label === 'string'
+          ? args.label.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)
+          : 'screen';
+      const maxWidth = typeof args.maxWidth === 'number' ? Math.max(240, Math.min(args.maxWidth, 1440)) : 720;
+
+      const filePath = join(getArtifactsDir(), `${platform}-${label}-${Date.now()}.png`);
+      await context.drivers.get(platform).takeScreenshot(deviceId, filePath);
+
+      const originalBytes = readFileSync(filePath);
+      const decoded = decodePng(originalBytes);
+      const health = analyzeDecodedFrame(decoded);
+      const scaled = downscaleRgba(decoded, maxWidth);
+      const previewPng = scaled === decoded ? originalBytes : encodePng(scaled);
+
+      return jsonToolResult(
+        {
+          ok: true,
+          platform,
+          deviceId,
+          originalPath: filePath,
+          originalSize: { width: decoded.width, height: decoded.height },
+          previewSize: { width: scaled.width, height: scaled.height },
+          health,
+        },
+        [{ type: 'image', data: previewPng.toString('base64'), mimeType: 'image/png' }],
+      );
+    },
+  );
+
+  // 8. mobile_ui_tree
+  server.registerTool(
+    {
+      name: 'mobile_ui_tree',
+      description:
+        'Capture a semantically pruned UI hierarchy (<= 150 nodes) with @eN refs, roles, labels/text, testIds, and normalized [0..1] centers.',
+      inputSchema: {
+        type: 'object',
+        required: ['platform', 'deviceId'],
+        properties: {
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
+          deviceId: { type: 'string' },
+          filter: { type: 'string' },
+          maxNodes: { type: 'number' },
+        },
+      },
+    },
+    async (args) => {
+      const platform = asPlatform(args.platform);
+      const deviceId = asString(args.deviceId, 'deviceId');
+      const rawNodes = await context.drivers.get(platform).getRawUiTree(deviceId);
+      const snapshot = pruneUiTree(rawNodes, {
+        platform,
+        deviceId,
+        treeVersion: context.uiCache.nextVersion(),
+        filter: typeof args.filter === 'string' ? args.filter : undefined,
+        maxNodes: typeof args.maxNodes === 'number' ? args.maxNodes : undefined,
+      });
+      context.uiCache.set(snapshot);
+      return jsonToolResult({
+        ok: true,
+        treeVersion: snapshot.treeVersion,
+        totalRawNodes: snapshot.totalRawNodes,
+        returnedNodes: snapshot.returnedNodes,
+        truncated: snapshot.truncated,
+        lines: snapshot.formattedLines,
+        nodes: snapshot.nodes,
+      });
+    },
+  );
+
+  // 9. mobile_tap
+  server.registerTool(
+    {
+      name: 'mobile_tap',
+      description:
+        'Tap, double-tap, or long-press an element by @eN ref, testId, text, or normalized [0..1] point. Throws STALE_REF if ref is expired.',
+      inputSchema: {
+        type: 'object',
+        required: ['platform', 'deviceId'],
+        properties: {
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
+          deviceId: { type: 'string' },
+          ref: { type: 'string' },
+          testId: { type: 'string' },
+          text: { type: 'string' },
+          point: {
+            type: 'object',
+            properties: { x: { type: 'number' }, y: { type: 'number' } },
+          },
+          doubleTap: { type: 'boolean' },
+          longPressMs: { type: 'number' },
+        },
+      },
+    },
+    async (args) => {
+      const platform = asPlatform(args.platform);
+      const deviceId = asString(args.deviceId, 'deviceId');
+
+      let point                 ;
+      let resolvedNode          = null;
+
+      if (args.ref || args.testId || args.text) {
+        const node = context.uiCache.resolveNode(platform, deviceId, {
+          ref: typeof args.ref === 'string' ? args.ref : undefined,
+          testId: typeof args.testId === 'string' ? args.testId : undefined,
+          text: typeof args.text === 'string' ? args.text : undefined,
+        });
+        point = { x: node.center[0], y: node.center[1] };
+        resolvedNode = node;
+      } else if (args.point && typeof args.point === 'object') {
+        point = assertNormalizedPoint(args.point                   );
+      } else {
+        throw new Error('mobile_tap requires one of ref, testId, text, or point {x, y}.');
+      }
+
+      await context.drivers.get(platform).tapPoint(deviceId, point, {
+        doubleTap: Boolean(args.doubleTap),
+        longPressMs: typeof args.longPressMs === 'number' ? args.longPressMs : undefined,
+      });
+      context.uiCache.invalidate(platform, deviceId);
+
+      return jsonToolResult({
+        ok: true,
+        platform,
+        deviceId,
+        tappedPoint: point,
+        resolvedNode,
+      });
+    },
+  );
+
+  // 10. mobile_swipe
+  server.registerTool(
+    {
+      name: 'mobile_swipe',
+      description: 'Execute a smooth swipe/scroll gesture using normalized [0.0, 1.0] start and end coordinates.',
+      inputSchema: {
+        type: 'object',
+        required: ['platform', 'deviceId', 'from', 'to'],
+        properties: {
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
+          deviceId: { type: 'string' },
+          from: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } } },
+          to: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } } },
+          durationMs: { type: 'number' },
+          steps: { type: 'number' },
+        },
+      },
+    },
+    async (args) => {
+      const platform = asPlatform(args.platform);
+      const deviceId = asString(args.deviceId, 'deviceId');
+      const segment               = {
+        from: assertNormalizedPoint(args.from                   ),
+        to: assertNormalizedPoint(args.to                   ),
+        durationMs: typeof args.durationMs === 'number' ? args.durationMs : 300,
+        steps: typeof args.steps === 'number' ? args.steps : undefined,
+      };
+      await context.drivers.get(platform).swipe(deviceId, segment);
+      context.uiCache.invalidate(platform, deviceId);
+      return jsonToolResult({ ok: true, platform, deviceId, segment });
+    },
+  );
+
+  // 11. mobile_type
+  server.registerTool(
+    {
+      name: 'mobile_type',
+      description:
+        'Type Unicode/CJK-safe text into the focused input (or optionally tap a target ref first), with clearFirst and submit support.',
+      inputSchema: {
+        type: 'object',
+        required: ['platform', 'deviceId', 'text'],
+        properties: {
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
+          deviceId: { type: 'string' },
+          text: { type: 'string' },
+          ref: { type: 'string' },
+          clearFirst: { type: 'boolean' },
+          submit: { type: 'boolean' },
+        },
+      },
+    },
+    async (args) => {
+      const platform = asPlatform(args.platform);
+      const deviceId = asString(args.deviceId, 'deviceId');
+      const text = typeof args.text === 'string' ? args.text : '';
+      const driver = context.drivers.get(platform);
+
+      if (typeof args.ref === 'string' && args.ref.trim()) {
+        const node = context.uiCache.resolveNode(platform, deviceId, { ref: args.ref });
+        await driver.tapPoint(deviceId, { x: node.center[0], y: node.center[1] });
+      }
+
+      await driver.typeText(deviceId, text, {
+        clearFirst: Boolean(args.clearFirst),
+        submit: Boolean(args.submit),
+      });
+      context.uiCache.invalidate(platform, deviceId);
+      return jsonToolResult({ ok: true, platform, deviceId, typedLength: text.length });
+    },
+  );
+
+  // 12. mobile_press_key
+  server.registerTool(
+    {
+      name: 'mobile_press_key',
+      description:
+        'Press a system key (home, back, lock, escape, enter, volume_up, volume_down) and/or switch dark/light appearance.',
+      inputSchema: {
+        type: 'object',
+        required: ['platform', 'deviceId'],
+        properties: {
+          platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
+          deviceId: { type: 'string' },
+          key: {
+            type: 'string',
+            enum: ['home', 'back', 'lock', 'escape', 'enter', 'volume_up', 'volume_down'],
+          },
+          appearance: { type: 'string', enum: ['dark', 'light'] },
+        },
+      },
+    },
+    async (args) => {
+      const platform = asPlatform(args.platform);
+      const deviceId = asString(args.deviceId, 'deviceId');
+      const detail = await context.drivers.get(platform).pressKey(
+        deviceId,
+        args.key                         ,
+        args.appearance                              ,
+      );
+      context.uiCache.invalidate(platform, deviceId);
+      return jsonToolResult({ ok: true, platform, deviceId, detail });
+    },
+  );
+}

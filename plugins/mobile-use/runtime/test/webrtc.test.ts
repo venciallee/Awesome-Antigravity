@@ -515,7 +515,11 @@ test('LocalWebRtcManager shares SharedStreamHub stream, caps concurrency & backl
 });
 
 test('Preview Hub UI sends raw candidate-less createOffer SDP, exposes WebRTC selector, loopback iceServers, independent negotiation timeout, post-answer first-frame countdown, and MJPEG fallback', () => {
-  const html = readFileSync(join(import.meta.dirname, '..', 'src', 'hub', 'ui', 'index.html'), 'utf8');
+  const uiDir = join(import.meta.dirname, '..', 'src', 'hub', 'ui');
+  const html = readFileSync(join(uiDir, 'index.html'), 'utf8');
+  const css = readFileSync(join(uiDir, 'styles.css'), 'utf8');
+  const previewJs = readFileSync(join(uiDir, 'js', 'preview-webrtc.js'), 'utf8');
+
   assert.ok(html.includes('id="transport-mjpeg"'));
   assert.ok(html.includes('id="transport-webrtc"'));
   assert.ok(html.includes('id="webrtc-status-pill"'));
@@ -527,19 +531,19 @@ test('Preview Hub UI sends raw candidate-less createOffer SDP, exposes WebRTC se
   const webrtcBtnIdx = html.indexOf('id="transport-webrtc"');
   assert.ok(sheetTransportIdx !== -1 && webrtcBtnIdx > sheetTransportIdx, 'WebRTC toggle must live in the settings sheet transport bar');
   // Device picker trigger must stay bounded inside .picker-wrap so it never overlaps .top-right controls
-  const pickerCssMatch = html.match(/\.picker-trigger\s*\{[\s\S]*?\}/);
+  const pickerCssMatch = css.match(/\.picker-trigger\s*\{[\s\S]*?\}/);
   assert.ok(pickerCssMatch && pickerCssMatch[0].includes('max-width: 100%'), '.picker-trigger must cap width to 100% of .picker-wrap');
-  assert.ok(html.includes('new RTCPeerConnection({ iceServers: [] })'));
-  assert.ok(html.includes('const rawOfferSdp = offer && offer.sdp;'));
-  assert.ok(html.includes('sdp: rawOfferSdp'));
-  assert.ok(html.includes("'/api/webrtc/offer'"));
-  assert.ok(html.includes("'/api/webrtc/close'"));
-  assert.ok(html.includes('fallbackToMjpeg'));
+  assert.ok(previewJs.includes('new RTCPeerConnection({ iceServers: [] })'));
+  assert.ok(previewJs.includes('const rawOfferSdp = offer && offer.sdp;'));
+  assert.ok(previewJs.includes('sdp: rawOfferSdp'));
+  assert.ok(previewJs.includes("'/api/webrtc/offer'"));
+  assert.ok(previewJs.includes("'/api/webrtc/close'"));
+  assert.ok(previewJs.includes('fallbackToMjpeg'));
 
   // Negotiation must have its own finite timeout, and first-frame countdown must start AFTER setRemoteDescription
-  const negTimerIdx = html.indexOf('webrtcNegotiationTimer = setTimeout');
-  const setRemoteIdx = html.indexOf("await pc.setRemoteDescription({ type: data.type || 'answer', sdp: data.sdp })");
-  const firstFrameIdx = html.indexOf('webrtcFirstFrameTimer = setTimeout');
+  const negTimerIdx = previewJs.indexOf('webrtcNegotiationTimer = setTimeout');
+  const setRemoteIdx = previewJs.indexOf("await pc.setRemoteDescription({ type: data.type || 'answer', sdp: data.sdp })");
+  const firstFrameIdx = previewJs.indexOf('webrtcFirstFrameTimer = setTimeout');
   assert.ok(negTimerIdx !== -1, 'local WebRTC negotiation must have an independent finite timeout');
   assert.ok(setRemoteIdx !== -1, 'local WebRTC preview must apply remote answer SDP');
   assert.ok(firstFrameIdx !== -1, 'local WebRTC preview must arm a first-frame timeout');

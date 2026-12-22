@@ -1,12 +1,32 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import type { IncomingMessage } from 'node:http';
 import type { Platform } from '../drivers/types.ts';
 import type {
   SharedStreamFrame,
   SharedStreamHub,
   SharedStreamLease,
 } from './stream-hub.ts';
+import { AIORTC_HELPER_SCRIPT } from './webrtc-helper-py.ts';
+import {
+  buildSanitizedHelperEnv,
+  filterLoopbackAnswerSdp,
+  isLoopbackAddress,
+  validateLocalSignalingRequest,
+  validateLoopbackSdp,
+  type SdpValidationResult,
+  type SignalingValidationResult,
+} from './webrtc-sdp.ts';
+
+export {
+  AIORTC_HELPER_SCRIPT,
+  buildSanitizedHelperEnv,
+  filterLoopbackAnswerSdp,
+  isLoopbackAddress,
+  validateLocalSignalingRequest,
+  validateLoopbackSdp,
+  type SdpValidationResult,
+  type SignalingValidationResult,
+};
 
 export const WEBRTC_INSTALL_COMMAND = 'python3 -m pip install aiortc av pillow';
 export const WEBRTC_INSTALL_STEPS = [
@@ -14,394 +34,6 @@ export const WEBRTC_INSTALL_STEPS = [
   `  ${WEBRTC_INSTALL_COMMAND}`,
   'Restart Preview Hub or switch preview transport to WebRTC.',
 ] as const;
-
-const HELPER_ENV_ALLOWLIST = [
-  'PATH',
-  'HOME',
-  'TMPDIR',
-  'TEMP',
-  'TMP',
-  'LANG',
-  'LC_ALL',
-  'LC_CTYPE',
-  'VIRTUAL_ENV',
-  'CONDA_PREFIX',
-  'PYTHONPATH',
-  'PYTHONHOME',
-] as const;
-
-/**
- * Builds a minimal, sanitized environment for the optional local aiortc helper.
- * Uses an explicit allowlist so API keys, tokens, and other secrets are never leaked.
- */
-export function buildSanitizedHelperEnv(
-  sourceEnv: NodeJS.ProcessEnv = process.env,
-): NodeJS.ProcessEnv {
-  const clean: NodeJS.ProcessEnv = {
-    PYTHONUNBUFFERED: '1',
-    PYTHONDONTWRITEBYTECODE: '1',
-  };
-  for (const key of HELPER_ENV_ALLOWLIST) {
-    const val = sourceEnv[key];
-    if (typeof val === 'string' && val.length > 0) {
-      clean[key] = val;
-    }
-  }
-  return clean;
-}
-
-export function isLoopbackAddress(raw: string | undefined | null): boolean {
-  if (!raw) return false;
-  const addr = raw.trim().toLowerCase().replace(/^\[|\]$/g, '');
-  return (
-    addr === '127.0.0.1' ||
-    addr === '::1' ||
-    addr === '::ffff:127.0.0.1' ||
-    addr === 'localhost'
-  );
-}
-
-export interface SignalingValidationResult {
-  ok: boolean;
-  status: number;
-  error?: string;
-}
-
-/**
- * Enforces loopback-only, same-origin HTTP signaling for WebRTC endpoints.
- */
-export function validateLocalSignalingRequest(
-  req: Pick<IncomingMessage, 'headers' | 'socket'>,
-  expectedPort: number,
-  options: { requireOrigin?: boolean } = {},
-): SignalingValidationResult {
-  const remote = req.socket?.remoteAddress;
-  if (remote && !isLoopbackAddress(remote)) {
-    return {
-      ok: false,
-      status: 403,
-      error: 'WebRTC signaling is restricted to loopback clients.',
-    };
-  }
-
-  const secFetchSite = req.headers['sec-fetch-site'];
-  if (typeof secFetchSite === 'string' && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
-    return {
-      ok: false,
-      status: 403,
-      error: 'Cross-site WebRTC signaling is not allowed.',
-    };
-  }
-
-  const hostHeader = req.headers.host;
-  if (!hostHeader || typeof hostHeader !== 'string') {
-    return {
-      ok: false,
-      status: 403,
-      error: 'Missing Host header on WebRTC signaling request.',
-    };
-  }
-
-  let parsedHost: URL;
-  try {
-    parsedHost = new URL(`http://${hostHeader}`);
-  } catch {
-    return {
-      ok: false,
-      status: 403,
-      error: 'Invalid Host header on WebRTC signaling request.',
-    };
-  }
-
-  const hostPort = Number(parsedHost.port || 80);
-  if (!isLoopbackAddress(parsedHost.hostname) || hostPort !== expectedPort) {
-    return {
-      ok: false,
-      status: 403,
-      error: 'WebRTC signaling requires a matching loopback Host header.',
-    };
-  }
-
-  const originHeader = req.headers.origin;
-  if (options.requireOrigin && (!originHeader || typeof originHeader !== 'string')) {
-    return {
-      ok: false,
-      status: 403,
-      error: 'Same-origin loopback Origin header is required for WebRTC signaling.',
-    };
-  }
-
-  if (typeof originHeader === 'string' && originHeader.length > 0) {
-    let parsedOrigin: URL;
-    try {
-      parsedOrigin = new URL(originHeader);
-    } catch {
-      return {
-        ok: false,
-        status: 403,
-        error: 'Invalid Origin header on WebRTC signaling request.',
-      };
-    }
-    const originPort = Number(parsedOrigin.port || (parsedOrigin.protocol === 'https:' ? 443 : 80));
-    if (
-      parsedOrigin.protocol !== 'http:' ||
-      !isLoopbackAddress(parsedOrigin.hostname) ||
-      originPort !== expectedPort
-    ) {
-      return {
-        ok: false,
-        status: 403,
-        error: 'WebRTC signaling rejected non-loopback or cross-origin Origin.',
-      };
-    }
-  }
-
-  return { ok: true, status: 200 };
-}
-
-export interface SdpValidationResult {
-  ok: boolean;
-  error?: string;
-  rejectedCandidates?: string[];
-  loopbackCandidateCount: number;
-}
-
-/**
- * Validates that an SDP offer/answer contains only loopback host ICE candidates
- * and no external/LAN addresses or STUN/TURN (`srflx`, `relay`, `prflx`) candidates.
- */
-export function validateLoopbackSdp(sdp: string): SdpValidationResult {
-  if (!sdp || typeof sdp !== 'string' || !sdp.includes('v=0')) {
-    return {
-      ok: false,
-      error: 'Invalid SDP payload.',
-      loopbackCandidateCount: 0,
-    };
-  }
-
-  const rejectedCandidates: string[] = [];
-  let loopbackCandidateCount = 0;
-  const lines = sdp.split(/\r?\n/);
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) continue;
-
-    if (line.startsWith('c=IN ')) {
-      const parts = line.split(/\s+/);
-      const addr = (parts[2] ?? '').split('/')[0] ?? '';
-      if (addr !== '0.0.0.0' && addr !== '::' && !isLoopbackAddress(addr)) {
-        rejectedCandidates.push(`c=${addr}`);
-      }
-      continue;
-    }
-
-    if (line.startsWith('a=candidate:')) {
-      const tokens = line.slice('a=candidate:'.length).trim().split(/\s+/);
-      const addr = tokens[4] ?? '';
-      const typIdx = tokens.indexOf('typ');
-      const candType = typIdx >= 0 ? (tokens[typIdx + 1] ?? '') : '';
-      if (candType !== 'host' || !isLoopbackAddress(addr)) {
-        rejectedCandidates.push(`${addr || 'unknown'} (${candType || 'unknown'})`);
-      } else {
-        loopbackCandidateCount += 1;
-      }
-    }
-  }
-
-  if (rejectedCandidates.length > 0) {
-    return {
-      ok: false,
-      error: `Non-loopback ICE candidate rejected: ${rejectedCandidates.join(', ')}`,
-      rejectedCandidates,
-      loopbackCandidateCount,
-    };
-  }
-
-  return {
-    ok: true,
-    loopbackCandidateCount,
-  };
-}
-
-/**
- * Strips any non-loopback ICE candidate lines from an answer SDP produced by the local helper.
- */
-export function filterLoopbackAnswerSdp(sdp: string): string {
-  const lines = sdp.split(/\r?\n/);
-  const kept: string[] = [];
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    if (trimmed.startsWith('a=candidate:')) {
-      const tokens = trimmed.slice('a=candidate:'.length).trim().split(/\s+/);
-      const addr = tokens[4] ?? '';
-      const typIdx = tokens.indexOf('typ');
-      const candType = typIdx >= 0 ? (tokens[typIdx + 1] ?? '') : '';
-      if (candType !== 'host' || !isLoopbackAddress(addr)) {
-        continue;
-      }
-    }
-    kept.push(trimmed);
-  }
-  return `${kept.join('\r\n')}\r\n`;
-}
-
-/**
- * Optional local Python aiortc helper script.
- * Receives latest complete JPEG/PNG frames over stdin from SharedStreamHub and serves
- * a decodable WebRTC video track over IPv4 loopback-only ICE (iceServers=[]).
- * Patches aioice.ice.get_host_addresses to bind 127.0.0.1 directly and learn
- * peer-reflexive candidates from browser ICE checks.
- */
-export const AIORTC_HELPER_SCRIPT = [
-  'import asyncio, base64, io, json, sys, time',
-  'from fractions import Fraction',
-  'from PIL import Image',
-  'from av import VideoFrame',
-  'import aioice',
-  'import aioice.ice',
-  'def _loopback_only_addresses(use_ipv4=True, use_ipv6=True):',
-  '    return ["127.0.0.1"] if use_ipv4 else []',
-  'aioice.ice.get_host_addresses = _loopback_only_addresses',
-  'if hasattr(aioice, "get_host_addresses"):',
-  '    aioice.get_host_addresses = _loopback_only_addresses',
-  'from aiortc import MediaStreamTrack, RTCConfiguration, RTCPeerConnection, RTCSessionDescription',
-  '',
-  'def emit(obj):',
-  '    sys.stdout.write(json.dumps(obj, separators=(",", ":")) + "\\n")',
-  '    sys.stdout.flush()',
-  '',
-  'def is_loopback_sdp_line(line):',
-  '    s = line.strip()',
-  '    if not s.startswith("a=candidate:"):',
-  '        return True',
-  '    toks = s[len("a=candidate:"):].strip().split()',
-  '    if len(toks) < 8:',
-  '        return False',
-  '    addr = toks[4].lower().strip("[]")',
-  '    try:',
-  '        typ = toks[toks.index("typ") + 1]',
-  '    except Exception:',
-  '        typ = ""',
-  '    return typ == "host" and addr in ("127.0.0.1", "::1", "localhost")',
-  '',
-  'class SharedFrameVideoTrack(MediaStreamTrack):',
-  '    kind = "video"',
-  '    def __init__(self):',
-  '        super().__init__()',
-  '        self._latest_bytes = None',
-  '        self._last_frame = None',
-  '        self._event = asyncio.Event()',
-  '        self._closed = False',
-  '        self._start = time.monotonic()',
-  '    def push_frame(self, raw_bytes):',
-  '        self._latest_bytes = raw_bytes',
-  '        self._event.set()',
-  '    def stop(self):',
-  '        self._closed = True',
-  '        self._event.set()',
-  '        super().stop()',
-  '    async def recv(self):',
-  '        if self._closed:',
-  '            raise asyncio.CancelledError()',
-  '        if self._latest_bytes is None:',
-  '            try:',
-  '                await asyncio.wait_for(self._event.wait(), timeout=0.5)',
-  '            except asyncio.TimeoutError:',
-  '                pass',
-  '        self._event.clear()',
-  '        raw = self._latest_bytes',
-  '        if raw is not None:',
-  '            self._latest_bytes = None',
-  '            img = Image.open(io.BytesIO(raw)).convert("RGB")',
-  '            frame = VideoFrame.from_image(img)',
-  '            self._last_frame = frame',
-  '        elif self._last_frame is not None:',
-  '            frame = self._last_frame',
-  '            await asyncio.sleep(0.05)',
-  '        else:',
-  '            img = Image.new("RGB", (360, 640), (14, 16, 22))',
-  '            frame = VideoFrame.from_image(img)',
-  '            await asyncio.sleep(0.05)',
-  '        pts = int((time.monotonic() - self._start) * 90000)',
-  '        frame.pts = pts',
-  '        frame.time_base = Fraction(1, 90000)',
-  '        return frame',
-  '',
-  'async def main():',
-  '    sessions = {}',
-  '    emit({"event": "ready", "version": 1})',
-  '    loop = asyncio.get_running_loop()',
-  '    async def close_session(sid):',
-  '        entry = sessions.pop(sid, None)',
-  '        if not entry:',
-  '            return',
-  '        pc, track = entry',
-  '        try:',
-  '            track.stop()',
-  '        except Exception:',
-  '            pass',
-  '        try:',
-  '            await pc.close()',
-  '        except Exception:',
-  '            pass',
-  '    async def handle_line(raw_line):',
-  '        if not raw_line:',
-  '            return True',
-  '        msg = json.loads(raw_line)',
-  '        cmd = msg.get("cmd")',
-  '        sid = msg.get("sessionId")',
-  '        if cmd == "shutdown":',
-  '            for k in list(sessions.keys()):',
-  '                await close_session(k)',
-  '            return False',
-  '        if cmd == "close" and sid:',
-  '            await close_session(sid)',
-  '            return True',
-  '        if cmd == "frame" and sid:',
-  '            entry = sessions.get(sid)',
-  '            if entry:',
-  '                entry[1].push_frame(base64.b64decode(msg["bytesB64"]))',
-  '            return True',
-  '        if cmd == "offer" and sid:',
-  '            await close_session(sid)',
-  '            pc = RTCPeerConnection(configuration=RTCConfiguration(iceServers=[]))',
-  '            track = SharedFrameVideoTrack()',
-  '            sessions[sid] = (pc, track)',
-  '            @pc.on("connectionstatechange")',
-  '            async def on_state():',
-  '                st = pc.connectionState',
-  '                emit({"event": "peer_state", "sessionId": sid, "state": st})',
-  '                if st in ("failed", "closed"):',
-  '                    await close_session(sid)',
-  '            pc.addTrack(track)',
-  '            await pc.setRemoteDescription(RTCSessionDescription(sdp=msg["sdp"], type=msg.get("type", "offer")))',
-  '            answer = await pc.createAnswer()',
-  '            await pc.setLocalDescription(answer)',
-  '            while pc.iceGatheringState != "complete":',
-  '                await asyncio.sleep(0.02)',
-  '            kept_lines = [l.strip() for l in pc.localDescription.sdp.splitlines() if l.strip() and is_loopback_sdp_line(l)]',
-  '            filtered = "\\r\\n".join(kept_lines) + "\\r\\n"',
-  '            emit({"event": "answer", "sessionId": sid, "sdp": filtered, "type": pc.localDescription.type})',
-  '            return True',
-  '        return True',
-  '    while True:',
-  '        line = await loop.run_in_executor(None, sys.stdin.readline)',
-  '        if not line:',
-  '            break',
-  '        try:',
-  '            keep = await handle_line(line.strip())',
-  '            if not keep:',
-  '                break',
-  '        except Exception as exc:',
-  '            emit({"event": "error", "error": str(exc)})',
-  '    for k in list(sessions.keys()):',
-  '        await close_session(k)',
-  '',
-  'if __name__ == "__main__":',
-  '    asyncio.run(main())',
-].join('\n');
 
 export interface WebRtcAvailability {
   available: boolean;
@@ -450,7 +82,7 @@ export interface WebRtcOfferError {
 export interface LocalWebRtcOptions {
   /** Max concurrent WebRTC preview peer sessions (default 2) */
   maxSessions?: number;
-  /** Max time waiting for helper SDP answer (default 8000ms) */
+  /** Max time waiting for helper SDP answer (default 15000ms) */
   handshakeTimeoutMs?: number;
   /** Reclaim session if peer stays disconnected or idle beyond this duration (default 30000ms) */
   idleTimeoutMs?: number;
@@ -484,12 +116,6 @@ interface PendingOfferWaiter {
   timer: ReturnType<typeof setTimeout>;
 }
 
-/**
- * Optional local WebRTC preview bridge backed exclusively by `SharedStreamHub`.
- * Keeps SkyDive memory frame reads untouched, enforces loopback-only signaling & ICE,
- * caps concurrency and frame backlog (latest-frame-only), and cleans up on disconnect,
- * device switch, timeout, and shutdown.
- */
 /**
  * Asynchronously probes whether Python aiortc + av + pillow are importable.
  * Never blocks the Node event loop and tolerates slow cold imports (~7s+).
@@ -558,6 +184,12 @@ export async function probeAiortcAvailability(
   });
 }
 
+/**
+ * Optional local WebRTC preview bridge backed exclusively by `SharedStreamHub`.
+ * Keeps SkyDive memory frame reads untouched, enforces loopback-only signaling & ICE,
+ * caps concurrency and frame backlog (latest-frame-only), and cleans up on disconnect,
+ * device switch, timeout, and shutdown.
+ */
 export class LocalWebRtcManager {
   private readonly streamHub: SharedStreamHub;
   private readonly maxSessions: number;

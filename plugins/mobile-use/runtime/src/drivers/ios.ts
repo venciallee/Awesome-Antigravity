@@ -1,16 +1,15 @@
 import { DtuHid, type DigitizerCommand } from './dtuhid.ts';
-import { spawn, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
-import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import {
-  buildRuntimeEnv,
   defaultCommandRunner,
   runChecked,
   sleep,
   type CommandRunner,
 } from '../utils/exec.ts';
+import { IosIdbBridge, type IdbControlRecord } from './ios-bridge.ts';
 import {
   assertNormalizedPoint,
   type AppActionRequest,
@@ -57,206 +56,6 @@ const IOS_PERMISSION_MAP: Record<string, string> = {
   contacts: 'contacts',
 };
 
-const IDB_BRIDGE_PY = `
-import asyncio, json, logging, sys
-from idb.common.types import TCPAddress, HIDButtonType
-from idb.grpc.client import Client
-
-try:
-    from idb.common.types import HIDPress, HIDTouch, HIDDirection, Point
-    HAS_HID_TOUCH = True
-except Exception:
-    HAS_HID_TOUCH = False
-
-logging.disable(logging.CRITICAL)
-
-async def main():
-    host, port = sys.argv[1], int(sys.argv[2])
-    logger = logging.getLogger("idb-bridge")
-    async with Client.build(address=TCPAddress(host=host, port=port), logger=logger) as client:
-        sys.stdout.write(json.dumps({"ready": True, "hidTouch": HAS_HID_TOUCH}) + "\\n")
-        sys.stdout.flush()
-        # Prime the simulator HID connection without pressing any key or touching the screen.
-        try:
-            from idb.common.types import HIDDelay
-            await asyncio.wait_for(client.send_events([HIDDelay(duration=0.001)]), timeout=1.0)
-        except Exception:
-            pass
-        loop = asyncio.get_running_loop()
-        touch_queue = None
-        touch_task = None
-        last_xy = (0, 0)
-
-        async def run_touch_stream(q):
-            async def gen():
-                while True:
-                    try:
-                        ev = await asyncio.wait_for(q.get(), timeout=3.0)
-                    except asyncio.TimeoutError:
-                        yield HIDPress(
-                            action=HIDTouch(point=Point(x=last_xy[0], y=last_xy[1])),
-                            direction=HIDDirection.UP,
-                        )
-                        break
-                    if ev is None:
-                        break
-                    yield ev
-            try:
-                await client.hid(gen())
-            except Exception:
-                pass
-
-        async def finish_touch(send_up=False):
-            nonlocal touch_queue, touch_task
-            if touch_queue is not None:
-                if send_up and HAS_HID_TOUCH:
-                    touch_queue.put_nowait(
-                        HIDPress(
-                            action=HIDTouch(point=Point(x=last_xy[0], y=last_xy[1])),
-                            direction=HIDDirection.UP,
-                        )
-                    )
-                touch_queue.put_nowait(None)
-            if touch_task is not None:
-                try:
-                    await touch_task
-                except Exception:
-                    pass
-            touch_queue = None
-            touch_task = None
-
-        async def preview(rid):
-            try:
-                import base64
-                from idb.common.types import ScreenshotFormat, ScreenshotOptions
-                image = await client.screenshot(ScreenshotOptions(
-                    format=ScreenshotFormat.JPEG, scale_factor=0.5, compression_quality=0.45))
-                print(json.dumps({"id": rid, "ok": True, "data": base64.b64encode(image).decode("ascii")}), flush=True)
-            except Exception as exc:
-                print(json.dumps({"id": rid, "ok": False, "error": str(exc)}), flush=True)
-
-        preview_task = None
-        while True:
-            line = await loop.run_in_executor(None, sys.stdin.readline)
-            if not line:
-                await finish_touch(send_up=True)
-                break
-            req = json.loads(line)
-            rid = req.get("id")
-            try:
-                op = req.get("op")
-                if op == "touch" and HAS_HID_TOUCH:
-                    phase = req.get("phase")
-                    x, y = int(req["x"]), int(req["y"])
-                    last_xy = (x, y)
-                    if phase == "down":
-                        await finish_touch(send_up=True)
-                        touch_queue = asyncio.Queue()
-                        touch_queue.put_nowait(
-                            HIDPress(action=HIDTouch(point=Point(x=x, y=y)), direction=HIDDirection.DOWN)
-                        )
-                        touch_task = asyncio.create_task(run_touch_stream(touch_queue))
-                    elif phase == "move":
-                        if touch_queue is not None:
-                            touch_queue.put_nowait(
-                                HIDPress(action=HIDTouch(point=Point(x=x, y=y)), direction=HIDDirection.DOWN)
-                            )
-                    elif phase in ("up", "cancel"):
-                        await finish_touch(send_up=True)
-                elif op == "tap":
-                    await finish_touch(send_up=True)
-                    await client.tap(int(req["x"]), int(req["y"]), duration=req.get("duration"))
-                elif op == "swipe":
-                    await finish_touch(send_up=True)
-                    await client.swipe(
-                        p_start=(int(req["x1"]), int(req["y1"])),
-                        p_end=(int(req["x2"]), int(req["y2"])),
-                        duration=req.get("duration"),
-                    )
-                elif op == "button":
-                    await finish_touch(send_up=True)
-                    await client.button(HIDButtonType[req["button"]])
-                elif op == "key":
-                    await finish_touch(send_up=True)
-                    await client.key(int(req["code"]))
-                elif op == "preview":
-                    if preview_task and not preview_task.done():
-                        raise ValueError("Preview already in progress")
-                    preview_task = asyncio.create_task(preview(rid))
-                    continue
-                elif op == "describe":
-                    desc = await client.describe()
-                    sd = getattr(desc, "screen_dimensions", None)
-                    w = int(getattr(sd, "width_points", 0) or 0)
-                    h = int(getattr(sd, "height_points", 0) or 0)
-                    if (w <= 0 or h <= 0) and sd is not None:
-                        density = float(getattr(sd, "density", 1) or 1)
-                        w = int(round((getattr(sd, "width", 0) or 0) / density))
-                        h = int(round((getattr(sd, "height", 0) or 0) / density))
-                    if rid is not None:
-                        sys.stdout.write(json.dumps({"id": rid, "ok": True, "data": {"width": w, "height": h}}) + "\\n")
-                        sys.stdout.flush()
-                    continue
-                else:
-                    raise ValueError(f"Unsupported op: {op}")
-                if rid is not None:
-                    sys.stdout.write(json.dumps({"id": rid, "ok": True}) + "\\n")
-                    sys.stdout.flush()
-            except Exception as exc:
-                if rid is not None:
-                    sys.stdout.write(json.dumps({"id": rid, "ok": False, "error": str(exc)}) + "\\n")
-                    sys.stdout.flush()
-
-asyncio.run(main())
-`;
-
-const IDB_MJPEG_STREAM_PY = `
-import asyncio, inspect, logging, sys
-from idb.common.types import TCPAddress
-from idb.grpc.client import Client
-
-logging.disable(logging.CRITICAL)
-
-async def main():
-    host, port, fps = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-    logger = logging.getLogger("idb-stream")
-    fmt = "mjpeg"
-    for mod in ("idb.common.types", "idb.common.video"):
-        try:
-            m = __import__(mod, fromlist=["VideoFormat"])
-            if hasattr(m, "VideoFormat"):
-                fmt = m.VideoFormat.MJPEG
-                break
-        except Exception:
-            pass
-    async with Client.build(address=TCPAddress(host=host, port=port), logger=logger) as client:
-        sig = inspect.signature(client.stream_video)
-        kwargs = {}
-        if "output_file" in sig.parameters:
-            kwargs["output_file"] = None
-        if "fps" in sig.parameters:
-            kwargs["fps"] = fps
-        if "format" in sig.parameters:
-            kwargs["format"] = fmt
-        if "compression_quality" in sig.parameters:
-            kwargs["compression_quality"] = 0.38
-        if "scale_factor" in sig.parameters:
-            kwargs["scale_factor"] = 0.5
-        async for chunk in client.stream_video(**kwargs):
-            if chunk:
-                sys.stdout.buffer.write(chunk)
-                sys.stdout.buffer.flush()
-
-asyncio.run(main())
-`;
-
-interface IdbBridgeEntry {
-  proc: ChildProcess;
-  ready: Promise<boolean>;
-  nextId: number;
-  pending: Map<number, { resolve: (data?: unknown) => void; reject: (err: Error) => void }>;
-}
-
 export class IosDriver implements MobileDriver {
   readonly platform: 'ios' | 'watchos';
   readonly capabilities: DriverCapabilities = {
@@ -272,13 +71,8 @@ export class IosDriver implements MobileDriver {
   private readonly runner: CommandRunner;
   private readonly native?: DtuHid;
   private readonly useCustomRunner: boolean;
+  private readonly idbBridge: IosIdbBridge;
   private serveSimUrl?: string;
-  private readonly companions = new Map<string, { proc: ChildProcess; port: number; ready: Promise<boolean> }>();
-  private readonly bridges = new Map<string, IdbBridgeEntry>();
-  private readonly lastUsedAt = new Map<string, number>();
-  private lastBridgeError: string | null = null;
-  private lastStreamError: string | null = null;
-  private lastControl: { op: string; mode: 'bridge' | 'cli' | 'dtuhid'; latencyMs: number; at: string } | null = null;
   private readonly previewSizes = new Map<string, { shape: number; seen: number }>();
   private readonly touchSizes = new Map<string, ScreenSize>();
   private screenSizeCache = new Map<string, { size: ScreenSize; fetchedAt: number }>();
@@ -288,22 +82,55 @@ export class IosDriver implements MobileDriver {
     this.runner = options.runner ?? defaultCommandRunner;
     this.useCustomRunner = Boolean(options.runner);
     this.serveSimUrl = options.serveSimUrl;
-    if (this.platform === 'ios' && process.platform === 'darwin' && !this.useCustomRunner &&
-        process.env.MOBILE_USE_DTUHID !== '0') this.native = new DtuHid();
+    this.idbBridge = new IosIdbBridge({
+      disabled: this.useCustomRunner,
+      onBridgeClosed: (deviceId) => this.invalidateScreenSize(deviceId),
+    });
+    if (
+      this.platform === 'ios' &&
+      process.platform === 'darwin' &&
+      !this.useCustomRunner &&
+      process.env.MOBILE_USE_DTUHID !== '0'
+    ) {
+      this.native = new DtuHid();
+    }
   }
 
-  private touchActivity(deviceId: string): void {
-    this.lastUsedAt.set(deviceId, Date.now());
+  private get companions() {
+    return this.idbBridge.companions;
+  }
+
+  private get bridges() {
+    return this.idbBridge.bridges;
+  }
+
+  private get lastUsedAt() {
+    return this.idbBridge.lastUsedAt;
   }
 
   private async digitizer(deviceId: string, command: DigitizerCommand): Promise<boolean> {
-    this.touchActivity(deviceId);
+    this.idbBridge.touchActivity(deviceId);
     const start = Date.now();
-    if (!await this.native?.send(deviceId, command)) return false;
-    this.lastControl = {
-      op: command.op, mode: 'dtuhid', latencyMs: Date.now() - start, at: new Date().toISOString(),
+    if (!(await this.native?.send(deviceId, command))) return false;
+    this.idbBridge.lastControl = {
+      op: command.op,
+      mode: 'dtuhid',
+      latencyMs: Date.now() - start,
+      at: new Date().toISOString(),
     };
     return true;
+  }
+
+  private async sendBridgeQuery(
+    deviceId: string,
+    payload: Record<string, unknown>,
+  ): Promise<{ ok: boolean; data?: unknown }> {
+    return this.idbBridge.sendQuery(deviceId, payload);
+  }
+
+  private async sendBridge(deviceId: string, payload: Record<string, unknown>): Promise<boolean> {
+    const res = await this.sendBridgeQuery(deviceId, payload);
+    return res.ok;
   }
 
   reapIdleHelpers(
@@ -311,50 +138,21 @@ export class IosDriver implements MobileDriver {
     activeDeviceIds: ReadonlySet<string> = new Set(),
     bootedDeviceIds?: ReadonlySet<string>,
   ): { reapedDevices: string[] } {
-    const now = Date.now();
-    const candidates = new Set<string>([
-      ...this.companions.keys(),
-      ...this.bridges.keys(),
-      ...(this.native?.connectedIds() ?? []),
-    ]);
-    const reapedDevices: string[] = [];
-    for (const deviceId of candidates) {
-      if (activeDeviceIds.has(deviceId)) {
-        this.touchActivity(deviceId);
-        continue;
-      }
-      const isDead = bootedDeviceIds !== undefined && !bootedDeviceIds.has(deviceId);
-      const lastUsed = this.lastUsedAt.get(deviceId) ?? 0;
-      const isIdle = idleMs <= 0 || now - lastUsed >= idleMs;
-      if (!isDead && !isIdle) continue;
-
-      this.native?.disconnect(deviceId);
-      const bridge = this.bridges.get(deviceId);
-      if (bridge) {
-        try { bridge.proc.kill('SIGTERM'); } catch {}
-        this.bridges.delete(deviceId);
-      }
-      const companion = this.companions.get(deviceId);
-      if (companion) {
-        try { companion.proc.kill('SIGTERM'); } catch {}
-        this.companions.delete(deviceId);
-      }
-      this.lastUsedAt.delete(deviceId);
-      this.screenSizeCache.delete(deviceId);
-      this.touchSizes.delete(deviceId);
-      reapedDevices.push(deviceId);
-    }
-    return { reapedDevices };
+    return this.idbBridge.reapIdle(
+      idleMs,
+      activeDeviceIds,
+      bootedDeviceIds,
+      this.native?.connectedIds() ?? [],
+      (deviceId) => {
+        this.native?.disconnect(deviceId);
+        this.invalidateScreenSize(deviceId);
+      },
+    );
   }
 
   dispose(): void {
     this.native?.dispose();
-    for (const entry of [...this.bridges.values(), ...this.companions.values()]) {
-      try { entry.proc.kill('SIGTERM'); } catch {}
-    }
-    this.bridges.clear();
-    this.companions.clear();
-    this.lastUsedAt.clear();
+    this.idbBridge.dispose();
   }
 
   getDiagnostics(): {
@@ -363,251 +161,22 @@ export class IosDriver implements MobileDriver {
     activeBridges: number;
     lastBridgeError: string | null;
     lastStreamError: string | null;
-    lastControl: { op: string; mode: 'bridge' | 'cli' | 'dtuhid'; latencyMs: number; at: string } | null;
+    lastControl: IdbControlRecord | null;
   } {
     return {
       nativeFallback: this.native ? this.native.reason : 'Disabled or unsupported',
       activeCompanions: this.companions.size,
       activeBridges: this.bridges.size,
-      lastBridgeError: this.lastBridgeError,
-      lastStreamError: this.lastStreamError,
-      lastControl: this.lastControl,
+      lastBridgeError: this.idbBridge.lastBridgeError,
+      lastStreamError: this.idbBridge.lastStreamError,
+      lastControl: this.idbBridge.lastControl,
     };
-  }
-
-  private static pickFreePort(): Promise<number> {
-    return new Promise((resolve, reject) => {
-      const srv = createNetServer();
-      srv.unref();
-      srv.on('error', reject);
-      srv.listen(0, '127.0.0.1', () => {
-        const addr = srv.address();
-        const port = typeof addr === 'object' && addr ? addr.port : 0;
-        srv.close(() => resolve(port));
-      });
-    });
-  }
-
-  private static findIdbPython(): string | null {
-    const env = buildRuntimeEnv();
-    const dirs = (env.PATH ?? '').split(delimiter).filter(Boolean);
-    for (const dir of dirs) {
-      const idbBin = join(dir, 'idb');
-      if (!existsSync(idbBin)) continue;
-      try {
-        const head = readFileSync(idbBin, 'utf8').split(/\r?\n/, 1)[0] ?? '';
-        if (head.startsWith('#!')) {
-          const raw = head.slice(2).trim();
-          const parts = raw.split(/\s+/);
-          const py = parts[0] === '/usr/bin/env' ? parts[1] : parts[0];
-          if (py && existsSync(py)) return py;
-        }
-      } catch {
-        // Try next PATH entry
-      }
-    }
-    return null;
-  }
-
-  private async ensureCompanionPort(deviceId: string): Promise<number | null> {
-    if (this.useCustomRunner) return null;
-    this.touchActivity(deviceId);
-    const existing = this.companions.get(deviceId);
-    if (existing && !existing.proc.killed && existing.proc.exitCode === null) {
-      return (await existing.ready) ? existing.port : null;
-    }
-    let port: number;
-    try {
-      port = await IosDriver.pickFreePort();
-    } catch {
-      return null;
-    }
-    let proc: ChildProcess;
-    try {
-      proc = spawn('idb_companion', ['--udid', deviceId, '--grpc-port', String(port)], {
-        env: buildRuntimeEnv(),
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-    } catch {
-      return null;
-    }
-    proc.unref();
-    const cleanup = () => {
-      if (this.companions.get(deviceId)?.proc === proc) {
-        this.companions.delete(deviceId);
-      }
-    };
-    proc.on('exit', cleanup);
-    proc.on('error', cleanup);
-    process.once('exit', () => {
-      try { proc.kill('SIGTERM'); } catch {}
-    });
-
-    const ready = new Promise<boolean>((resolveReady) => {
-      let settled = false;
-      const finish = (ok: boolean) => {
-        if (!settled) {
-          settled = true;
-          resolveReady(ok);
-        }
-      };
-      const onOutput = (buf: Buffer) => {
-        const text = buf.toString('utf8');
-        if (/grpc_port|Companion.*started|listening/i.test(text)) {
-          finish(true);
-        }
-      };
-      proc.stdout?.on('data', onOutput);
-      proc.stderr?.on('data', onOutput);
-      proc.once('error', () => finish(false));
-      proc.once('exit', () => finish(false));
-      setTimeout(() => finish(!proc.killed && proc.exitCode === null), 1000);
-    });
-
-    this.companions.set(deviceId, { proc, port, ready });
-    return (await ready) ? port : null;
-  }
-
-  private async ensureBridge(deviceId: string): Promise<IdbBridgeEntry | null> {
-    if (this.useCustomRunner) return null;
-    this.touchActivity(deviceId);
-    const existing = this.bridges.get(deviceId);
-    if (existing && !existing.proc.killed && existing.proc.exitCode === null) {
-      return (await existing.ready) ? existing : null;
-    }
-    const py = IosDriver.findIdbPython();
-    if (!py) return null;
-    const port = await this.ensureCompanionPort(deviceId);
-    if (!port) return null;
-
-    let proc: ChildProcess;
-    try {
-      proc = spawn(py, ['-u', '-c', IDB_BRIDGE_PY, '127.0.0.1', String(port)], {
-        env: buildRuntimeEnv(),
-        stdio: ['pipe', 'pipe', 'pipe'],
-      });
-    } catch {
-      return null;
-    }
-    proc.unref();
-    const pending = new Map<number, { resolve: (data?: unknown) => void; reject: (err: Error) => void }>();
-    let buf = '';
-    let resolveReady!: (ok: boolean) => void;
-    let readySettled = false;
-    const finishReady = (ok: boolean) => {
-      if (!readySettled) {
-        readySettled = true;
-        resolveReady(ok);
-      }
-    };
-    const ready = new Promise<boolean>((r) => { resolveReady = r; });
-
-    proc.stdout?.on('data', (chunk: Buffer) => {
-      buf += chunk.toString('utf8');
-      let idx = buf.indexOf('\n');
-      while (idx >= 0) {
-        const line = buf.slice(0, idx).trim();
-        buf = buf.slice(idx + 1);
-        if (line) {
-          try {
-            const msg = JSON.parse(line) as { ready?: boolean; id?: number; ok?: boolean; data?: unknown; error?: string };
-            if (msg.ready) {
-              finishReady(true);
-            } else if (typeof msg.id === 'number') {
-              const p = pending.get(msg.id);
-              if (p) {
-                pending.delete(msg.id);
-                if (msg.ok) p.resolve(msg.data);
-                else p.reject(new Error(msg.error || 'idb bridge error'));
-              }
-            }
-          } catch {
-            // Ignore non-JSON log lines
-          }
-        }
-        idx = buf.indexOf('\n');
-      }
-    });
-    const cleanup = () => {
-      finishReady(false);
-      if (this.bridges.get(deviceId)?.proc === proc) {
-        this.bridges.delete(deviceId);
-        this.invalidateScreenSize(deviceId);
-      }
-      for (const p of pending.values()) p.reject(new Error('idb bridge closed'));
-      pending.clear();
-    };
-    proc.stderr?.on('data', (chunk: Buffer) => {
-      const text = chunk.toString('utf8').trim();
-      if (text) this.lastBridgeError = text.slice(-240);
-    });
-    proc.on('exit', cleanup);
-    proc.on('error', (err) => {
-      this.lastBridgeError = err.message;
-      cleanup();
-    });
-    process.once('exit', () => {
-      try { proc.kill('SIGTERM'); } catch {}
-    });
-    setTimeout(() => finishReady(false), 4000);
-
-    const entry: IdbBridgeEntry = { proc, ready, nextId: 1, pending };
-    this.bridges.set(deviceId, entry);
-    return (await ready) ? entry : null;
-  }
-
-  private async sendBridgeQuery(
-    deviceId: string,
-    payload: Record<string, unknown>,
-  ): Promise<{ ok: boolean; data?: unknown }> {
-    const t0 = Date.now();
-    const bridge = await this.ensureBridge(deviceId);
-    if (!bridge || !bridge.proc.stdin?.writable) return { ok: false };
-    const id = bridge.nextId++;
-    return await new Promise<{ ok: boolean; data?: unknown }>((resolve) => {
-      const timer = setTimeout(() => {
-        bridge.pending.delete(id);
-        this.lastBridgeError = `bridge timeout on ${String(payload.op)}`;
-        resolve({ ok: false });
-      }, 4000);
-      bridge.pending.set(id, {
-        resolve: (data) => {
-          clearTimeout(timer);
-          if (payload.op !== 'describe' && payload.op !== 'preview') {
-            this.lastControl = {
-              op: String(payload.op ?? 'unknown'),
-              mode: 'bridge',
-              latencyMs: Date.now() - t0,
-              at: new Date().toISOString(),
-            };
-          }
-          resolve({ ok: true, data });
-        },
-        reject: (err) => {
-          clearTimeout(timer);
-          this.lastBridgeError = err.message;
-          resolve({ ok: false });
-        },
-      });
-      try {
-        bridge.proc.stdin!.write(`${JSON.stringify({ id, ...payload })}\n`);
-      } catch {
-        clearTimeout(timer);
-        bridge.pending.delete(id);
-        resolve({ ok: false });
-      }
-    });
-  }
-
-  private async sendBridge(deviceId: string, payload: Record<string, unknown>): Promise<boolean> {
-    const res = await this.sendBridgeQuery(deviceId, payload);
-    return res.ok;
   }
 
   async ensureServeSim(deviceId: string): Promise<{ host: string; port: number; url: string } | null> {
     if (this.useCustomRunner) return null;
     // The external iframe handles input itself. Prefer Hub controls when native input and idb video are available.
-    if (IosDriver.findIdbPython() && await this.native?.available(deviceId)) return null;
+    if (IosIdbBridge.findIdbPython() && (await this.native?.available(deviceId))) return null;
     const loopbackHost = '127.0.0.1';
     const makeEndpoint = (port: number) => ({
       host: loopbackHost,
@@ -681,63 +250,31 @@ export class IosDriver implements MobileDriver {
     if (await this.digitizer(deviceId, { op: phase, x: point.x, y: point.y })) return true;
     if (phase !== 'down' && !this.touchSizes.has(deviceId)) return false;
     // Keep a single coordinate space throughout a gesture, even across cache expiry.
-    const screen = (phase !== 'down' && this.touchSizes.get(deviceId)) || await this.getScreenSize(deviceId);
+    const screen = (phase !== 'down' && this.touchSizes.get(deviceId)) || (await this.getScreenSize(deviceId));
     if (phase === 'down') this.touchSizes.set(deviceId, screen);
     if (phase === 'up' || phase === 'cancel') this.touchSizes.delete(deviceId);
     const x = Math.round(point.x * screen.width);
     const y = Math.round(point.y * screen.height);
-    const t0 = Date.now();
-    const bridge = await this.ensureBridge(deviceId);
-    if (!bridge || !bridge.proc.stdin?.writable) return false;
-    try {
-      if (phase === 'move') {
-        bridge.proc.stdin.write(`${JSON.stringify({ op: 'touch', phase, x, y })}\n`);
-        return true;
-      }
-      const ok = await this.sendBridge(deviceId, { op: 'touch', phase, x, y });
-      if (ok) {
-        this.lastControl = {
-          op: `touch:${phase}`,
-          mode: 'bridge',
-          latencyMs: Date.now() - t0,
-          at: new Date().toISOString(),
-        };
-      }
-      return ok;
-    } catch {
-      return false;
+    if (phase === 'move') {
+      return this.idbBridge.sendTouchMove(deviceId, x, y);
     }
+    const t0 = Date.now();
+    const ok = await this.sendBridge(deviceId, { op: 'touch', phase, x, y });
+    if (ok) {
+      this.idbBridge.lastControl = {
+        op: `touch:${phase}`,
+        mode: 'bridge',
+        latencyMs: Date.now() - t0,
+        at: new Date().toISOString(),
+      };
+    }
+    return ok;
   }
 
   async startMjpegStream(deviceId: string, fps = 45): Promise<ChildProcess | null> {
-    if (this.useCustomRunner) return null;
-    const py = IosDriver.findIdbPython();
-    if (!py) {
-      this.lastStreamError = 'idb Python interpreter not found on PATH';
-      return null;
-    }
-    const port = await this.ensureCompanionPort(deviceId);
-    if (!port) {
-      this.lastStreamError = 'idb_companion failed to start';
-      return null;
-    }
-    this.lastStreamError = null;
-    void this.native?.available(deviceId);
-    void this.ensureBridge(deviceId);
-    try {
-      const child = spawn(py, ['-u', '-c', IDB_MJPEG_STREAM_PY, '127.0.0.1', String(port), String(fps)], {
-        env: buildRuntimeEnv(),
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      child.stderr?.on('data', (chunk: Buffer) => {
-        const text = chunk.toString('utf8').trim();
-        if (text) this.lastStreamError = text.slice(-240);
-      });
-      return child;
-    } catch (err) {
-      this.lastStreamError = err instanceof Error ? err.message : String(err);
-      return null;
-    }
+    return this.idbBridge.startMjpegStream(deviceId, fps, () => {
+      void this.native?.available(deviceId);
+    });
   }
 
   setServeSimUrl(url: string | undefined): void {
@@ -748,10 +285,8 @@ export class IosDriver implements MobileDriver {
     if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) throw new Error('Invalid UDID');
     await runChecked(this.runner, 'xcrun', ['simctl', 'shutdown', id]);
     this.native?.disconnect(id);
-    this.bridges.get(id)?.proc.kill('SIGTERM');
-    this.companions.get(id)?.proc.kill('SIGTERM');
-    this.screenSizeCache.delete(id);
-    this.touchSizes.delete(id);
+    this.idbBridge.stopDevice(id);
+    this.invalidateScreenSize(id);
   }
 
   async listDevices(): Promise<DeviceInfo[]> {
@@ -802,7 +337,10 @@ export class IosDriver implements MobileDriver {
         await sleep(1800);
         bootRes = await this.runner('xcrun', ['simctl', 'boot', target.id], { timeoutMs: 20_000 });
       }
-      if (bootRes.exitCode !== 0 && !/Unable to boot device in current state:\s*Booted/i.test(bootRes.stderr + bootRes.stdout)) {
+      if (
+        bootRes.exitCode !== 0 &&
+        !/Unable to boot device in current state:\s*Booted/i.test(bootRes.stderr + bootRes.stdout)
+      ) {
         throw new Error(`xcrun simctl boot failed: ${(bootRes.stderr || bootRes.stdout).trim()}`);
       }
     }
@@ -816,7 +354,7 @@ export class IosDriver implements MobileDriver {
 
   // Track the encoded dimensions without decoding the JPEG or treating pixels as points.
   observePreviewFrame(deviceId: string, frame: Buffer): void {
-    for (let i = 2; i + 8 < frame.length && frame[i] === 0xff;) {
+    for (let i = 2; i + 8 < frame.length && frame[i] === 0xff; ) {
       const marker = frame[i + 1];
       const length = frame.readUInt16BE(i + 2);
       if (length < 2 || marker === 0xda) break;
@@ -825,7 +363,7 @@ export class IosDriver implements MobileDriver {
         const previous = this.previewSizes.get(deviceId);
         if (previous?.shape !== shape) {
           this.invalidateScreenSize(deviceId);
-          if (this.bridges.has(deviceId)) void this.getScreenSize(deviceId).catch(() => {});
+          if (this.idbBridge.hasBridge(deviceId)) void this.getScreenSize(deviceId).catch(() => {});
         }
         this.previewSizes.set(deviceId, { shape, seen: Date.now() });
         return;
@@ -875,7 +413,13 @@ export class IosDriver implements MobileDriver {
         const res = await this.runner('idb', ['describe', '--udid', deviceId, '--json'], { timeoutMs: 2500 });
         if (res.exitCode === 0 && res.stdout.trim()) {
           const parsed = JSON.parse(res.stdout) as {
-            screen_dimensions?: { width_points?: number; height_points?: number; width?: number; height?: number; density?: number };
+            screen_dimensions?: {
+              width_points?: number;
+              height_points?: number;
+              width?: number;
+              height?: number;
+              density?: number;
+            };
           };
           const sd = parsed.screen_dimensions;
           let w = sd?.width_points ?? 0;
@@ -979,7 +523,8 @@ export class IosDriver implements MobileDriver {
         return {
           action: 'clear_data',
           target: request.target,
-          detail: 'Terminated app and reset simulator privacy grants. Reinstall or pass a clean-launch arg if container wipe is required.',
+          detail:
+            'Terminated app and reset simulator privacy grants. Reinstall or pass a clean-launch arg if container wipe is required.',
         };
       }
       case 'launch': {
@@ -999,11 +544,14 @@ export class IosDriver implements MobileDriver {
   async isAppRunning(deviceId: string, packageOrBundleId: string): Promise<boolean> {
     const res = await this.runner('xcrun', ['simctl', 'spawn', deviceId, 'launchctl', 'list']);
     if (res.exitCode !== 0) return false;
-    return res.stdout.split('\n').some(line => {
+    return res.stdout.split('\n').some((line) => {
       const [pid, , label] = line.trim().split(/\s+/);
-      return /^[1-9]\d*$/.test(pid ?? "") && (label === packageOrBundleId ||
-        label?.startsWith('UIKitApplication:' + packageOrBundleId + '[') ||
-        label?.startsWith('application.' + packageOrBundleId + '.'));
+      return (
+        /^[1-9]\d*$/.test(pid ?? '') &&
+        (label === packageOrBundleId ||
+          label?.startsWith('UIKitApplication:' + packageOrBundleId + '[') ||
+          label?.startsWith('application.' + packageOrBundleId + '.'))
+      );
     });
   }
 
@@ -1058,10 +606,16 @@ export class IosDriver implements MobileDriver {
     options: { longPressMs?: number; doubleTap?: boolean } = {},
   ): Promise<void> {
     assertNormalizedPoint(point);
-    if (await this.digitizer(deviceId, {
-      op: options.doubleTap && !options.longPressMs ? 'double' : 'tap',
-      x: point.x, y: point.y, ms: Math.round(options.longPressMs || 60),
-    })) return;
+    if (
+      await this.digitizer(deviceId, {
+        op: options.doubleTap && !options.longPressMs ? 'double' : 'tap',
+        x: point.x,
+        y: point.y,
+        ms: Math.round(options.longPressMs || 60),
+      })
+    ) {
+      return;
+    }
     if (this.serveSimUrl) {
       const payload = options.longPressMs
         ? { type: 'long_press', x: point.x, y: point.y, durationMs: options.longPressMs }
@@ -1107,10 +661,18 @@ export class IosDriver implements MobileDriver {
     assertNormalizedPoint(segment.from);
     assertNormalizedPoint(segment.to);
     const durationMs = Math.max(50, segment.durationMs || 300);
-    if (await this.digitizer(deviceId, {
-      op: 'swipe', x: segment.from.x, y: segment.from.y,
-      ex: segment.to.x, ey: segment.to.y, ms: Math.round(durationMs),
-    })) return;
+    if (
+      await this.digitizer(deviceId, {
+        op: 'swipe',
+        x: segment.from.x,
+        y: segment.from.y,
+        ex: segment.to.x,
+        ey: segment.to.y,
+        ms: Math.round(durationMs),
+      })
+    ) {
+      return;
+    }
 
     if (this.serveSimUrl) {
       const steps = Math.max(4, segment.steps ?? Math.ceil(durationMs / 16));
@@ -1179,7 +741,7 @@ export class IosDriver implements MobileDriver {
       actions.push(`appearance=${appearance}`);
     }
     if (key) {
-      if (key === 'home' && await this.digitizer(deviceId, { op: 'home' })) {
+      if (key === 'home' && (await this.digitizer(deviceId, { op: 'home' }))) {
         actions.push('key=home');
         return actions.join(', ');
       }
@@ -1324,7 +886,8 @@ export class IosDriver implements MobileDriver {
           fault: 'network_profile',
           applied: false,
           supported: false,
-          detail: 'iOS Simulator shares the macOS host network stack; simctl cannot isolate per-simulator offline/3G profiles without Network Link Conditioner or an app-level mock bridge.',
+          detail:
+            'iOS Simulator shares the macOS host network stack; simctl cannot isolate per-simulator offline/3G profiles without Network Link Conditioner or an app-level mock bridge.',
           warnings: [
             'Use Network Link Conditioner on macOS or configure a project-level mock bridge in .agents/mobile-use.json for iOS offline/lossy tests.',
           ],
@@ -1396,9 +959,10 @@ export class IosDriver implements MobileDriver {
     return {
       hitchTimeRatioMsPerSec: hitchRatio,
       tracePath,
-      detail: hitchRatio !== null
-        ? `Animation Hitches trace exported: ${hitchRatio} ms/s`
-        : 'Animation Hitches trace captured; no hitch rows exported.',
+      detail:
+        hitchRatio !== null
+          ? `Animation Hitches trace exported: ${hitchRatio} ms/s`
+          : 'Animation Hitches trace captured; no hitch rows exported.',
     };
   }
 }

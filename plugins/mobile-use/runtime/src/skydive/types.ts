@@ -74,6 +74,10 @@ export interface SkyDiveStats {
   firstActionMs: number | null;
   effectiveFps: number;
   startedAt: string | null;
+  promptTokens: number;
+  cachedTokens: number;
+  axKeyframes: number;
+  axDiffs: number;
 }
 
 export interface SkyDiveEvidenceEntry {
@@ -85,6 +89,8 @@ export interface SkyDiveEvidenceEntry {
     | 'dc_diagnostics'
     | 'rtp_stats'
     | 'frame_sent'
+    | 'ax_update'
+    | 'usage'
     | 'ttft'
     | 'first_action'
     | 'tool_call'
@@ -114,6 +120,12 @@ export interface SkyDiveEvidenceEntry {
   screenChanged?: boolean;
   workerReused?: boolean;
   sessionReused?: boolean;
+  promptTokens?: number;
+  cachedTokens?: number;
+  axKind?: 'keyframe' | 'diff';
+  axVersion?: number;
+  axNodes?: number;
+  axChanged?: number;
   detail?: string;
 }
 
