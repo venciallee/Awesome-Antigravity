@@ -8,6 +8,11 @@ import type { MobileDriver, RawUiNode } from '../src/drivers/types.ts';
 import { pruneUiTree } from '../src/drivers/ui-tree.ts';
 import { IDB_BRIDGE_PY } from '../src/drivers/ios-idb-scripts.ts';
 import {
+  compactTurnHistoryWithCheckpoint,
+  isRetryableFastStreamError,
+  shouldCompactAppendOnlyHistory,
+} from '../src/skydive/fast-stream-runner.ts';
+import {
   AxDiffTracker,
   formatAxNodeLine,
   resolveNodeTapPoint,
@@ -1321,4 +1326,234 @@ test('n) Streamed tap -> type automatically waits for keyboard focus settle wind
 test('o) Persistent IosIdbBridge Python script supports op="text" via native client.text gRPC', () => {
   assert.match(IDB_BRIDGE_PY, /elif op == "text":/);
   assert.match(IDB_BRIDGE_PY, /await client\.text\(str\(req\["text"\]\)\)/);
+});
+
+test('p) Append-only history compaction preserves full progress ledger via [PROGRESS_CHECKPOINT] and enforces char budget', () => {
+  const shortHist = Array.from({ length: 10 }, (_, i) => ({
+    role: (i % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
+    content: 'x'.repeat(200),
+  }));
+  assert.equal(shouldCompactAppendOnlyHistory(shortHist), false);
+
+  // Heavy character payload triggers compaction even well below 160 messages
+  const heavyHist = Array.from({ length: 20 }, (_, i) => ({
+    role: (i % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
+    content: 'a'.repeat(10_000),
+  }));
+  assert.equal(shouldCompactAppendOnlyHistory(heavyHist), true);
+
+  // Compaction produces an immutable 2-message seed pair retaining exact step count & labels
+  const steps35 = Array.from({ length: 35 }, (_, i) => `tap @e${i + 1} ("Step${i + 1}")`);
+  const seed = compactTurnHistoryWithCheckpoint(steps35);
+  assert.equal(seed.length, 2);
+  assert.equal(seed[0]!.role, 'user');
+  assert.equal(seed[1]!.role, 'assistant');
+  assert.match(seed[0]!.content, /\[PROGRESS_CHECKPOINT completed=35\]/);
+  assert.match(seed[0]!.content, /#1 tap @e1 \("Step1"\)/);
+  assert.match(seed[0]!.content, /#35 tap @e35 \("Step35"\)/);
+  assert.match(seed[1]!.content, /continuing strictly from step 36/i);
+
+  // Very long sessions (>80 steps) stay bounded by keeping head 10 + omitted count + tail 60
+  const steps120 = Array.from({ length: 120 }, (_, i) => `tap @e${i + 1}`);
+  const boundedSeed = compactTurnHistoryWithCheckpoint(steps120);
+  assert.match(boundedSeed[0]!.content, /\[PROGRESS_CHECKPOINT completed=120\]/);
+  assert.match(boundedSeed[0]!.content, /50 earlier steps completed/);
+  assert.match(boundedSeed[0]!.content, /#120 tap @e120/);
+  assert.ok(boundedSeed[0]!.content.length < 3000);
+});
+
+test('q) Fast-Stream retries transient HTTP 503 before any device action is dispatched, and never retries HTTP 401', async () => {
+  assert.equal(isRetryableFastStreamError(new Error('SkyDive model HTTP 503')), true);
+  assert.equal(isRetryableFastStreamError(new Error('SkyDive model HTTP 429')), true);
+  assert.equal(isRetryableFastStreamError(new Error('SkyDive model HTTP 401')), false);
+  assert.equal(isRetryableFastStreamError(new Error('SkyDive model HTTP 400')), false);
+
+  const nodes: RawUiNode[] = [
+    makeNode({ role: 'Button', label: 'RetryOK', bounds: { x: 0.2, y: 0.2, width: 0.3, height: 0.08 } }),
+  ];
+  let tapCount = 0;
+  const driver = makeMockDriver({
+    async getRawUiTree() {
+      return nodes;
+    },
+    async tapPoint() {
+      tapCount += 1;
+    },
+  });
+
+  let fetchCalls = 0;
+  const flakyFetch: typeof fetch = async () => {
+    fetchCalls += 1;
+    if (fetchCalls === 1) {
+      return new Response('Service Unavailable', { status: 503 });
+    }
+    return makeSseResponse([
+      `data: ${JSON.stringify({ choices: [{ delta: { content: 'tap "RetryOK"\ndone "recovered"\n' } }] })}\n\n`,
+      'data: [DONE]\n\n',
+    ]);
+  };
+
+  const engine = new SkyDiveEngine({
+    drivers: new DriverRegistry([driver]),
+    fetchImpl: flakyFetch,
+    uiTreeCacheTtlMs: 5000,
+    postActionSettleMs: 10,
+    httpBurstSettleMs: 10,
+  });
+
+  try {
+    await engine.start({
+      platform: 'ios',
+      deviceId: 'sim-503-retry',
+      goal: 'Tap RetryOK',
+      config: {
+        provider: 'openai-compatible',
+        baseUrl: 'https://example.com/v1',
+        model: 'test-model',
+        apiKey: 'sk-test',
+        maxActionsPerBatch: 2,
+      },
+    });
+    const deadline = Date.now() + 4000;
+    while (
+      Date.now() < deadline &&
+      engine.getSnapshot().status !== 'completed' &&
+      engine.getSnapshot().status !== 'error'
+    ) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.equal(engine.getSnapshot().status, 'completed');
+    assert.equal(fetchCalls, 2, 'Expected 1 transient 503 retry followed by success');
+    assert.equal(tapCount, 1, 'Device tap must execute exactly once');
+  } finally {
+    engine.dispose();
+  }
+});
+
+test('r) Live WebRTC signaling retries transient HTTP 503 on :webrtc and connects cleanly on retry', async () => {
+  const nodes: RawUiNode[] = [
+    makeNode({ role: 'Button', label: 'Go', bounds: { x: 0.4, y: 0.5, width: 0.2, height: 0.1 } }),
+  ];
+  const driver = makeMockDriver({
+    async getRawUiTree() {
+      return nodes;
+    },
+  });
+
+  const createFakeHelper = () => {
+    const emitter = new EventEmitter();
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    let buf = '';
+    const proc = Object.assign(emitter, {
+      stdin,
+      stdout,
+      stderr,
+      pid: 42499,
+      killed: false,
+      exitCode: null as number | null,
+      unref: () => proc,
+      kill: () => {
+        proc.killed = true;
+        proc.exitCode = 0;
+        queueMicrotask(() => emitter.emit('exit', 0, 'SIGTERM'));
+        return true;
+      },
+    }) as unknown as ChildProcess;
+
+    queueMicrotask(() => stdout.write(`${JSON.stringify({ event: 'ready' })}\n`));
+    stdin.on('data', (chunk: Buffer) => {
+      buf += chunk.toString('utf8');
+      let nl = buf.indexOf('\n');
+      while (nl !== -1) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (line) {
+          const msg = JSON.parse(line) as Record<string, unknown>;
+          if (msg.cmd === 'init') {
+            stdout.write(`${JSON.stringify({ event: 'offer', sdp: 'v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n', type: 'offer' })}\n`);
+          } else if (msg.cmd === 'answer') {
+            stdout.write(`${JSON.stringify({ event: 'answer_applied' })}\n`);
+            stdout.write(`${JSON.stringify({ event: 'dc_open', label: 'events', origin: 'local' })}\n`);
+          } else if (msg.cmd === 'input_text') {
+            setTimeout(() => {
+              stdout.write(
+                `${JSON.stringify({
+                  event: 'function_call',
+                  callId: 'retry-503-call',
+                  name: 'mobile_act',
+                  args: {
+                    thought: 'Connected after 503 retry',
+                    actions: [{ type: 'done', reason: 'webrtc_recovered' }],
+                  },
+                })}\n`,
+              );
+            }, 20);
+          } else if (msg.cmd === 'complete') {
+            stdout.write(`${JSON.stringify({ event: 'complete_flushed' })}\n`);
+            proc.kill('SIGTERM');
+          }
+        }
+        nl = buf.indexOf('\n');
+      }
+    });
+    return proc;
+  };
+
+  let webrtcCalls = 0;
+  const mockFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith('/v1beta/interactions')) {
+      return new Response(JSON.stringify({ id: 'int-retry-503' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.includes(':webrtc')) {
+      webrtcCalls += 1;
+      if (webrtcCalls === 1) {
+        return new Response('Upstream 503', { status: 503 });
+      }
+      return new Response(
+        JSON.stringify({
+          answer_sdp:
+            'v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=candidate:1 1 udp 2122260223 127.0.0.1 50000 typ host\r\n',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    return new Response('Not Found', { status: 404 });
+  };
+
+  const pool = new DuplexWorkerPool({ spawnHelper: createFakeHelper });
+  await pool.prewarm();
+  const engine = new SkyDiveEngine({
+    drivers: new DriverRegistry([driver]),
+    workerPool: pool,
+    uiTreeCacheTtlMs: 5000,
+    duplexOptions: { fetchImpl: mockFetch, workerPool: pool },
+  });
+
+  try {
+    await engine.start({
+      platform: 'ios',
+      deviceId: 'sim-webrtc-503',
+      goal: 'Recover from :webrtc 503',
+      config: { provider: 'gemini-live', model: 'gemini-live-1', apiKey: 'test-key' },
+    });
+    const deadline = Date.now() + 4000;
+    while (
+      Date.now() < deadline &&
+      engine.getSnapshot().status !== 'completed' &&
+      engine.getSnapshot().status !== 'error'
+    ) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.equal(engine.getSnapshot().status, 'completed');
+    assert.equal(webrtcCalls, 2, 'Expected :webrtc signaling to retry once after HTTP 503 and succeed');
+  } finally {
+    engine.dispose();
+    pool.dispose();
+  }
 });

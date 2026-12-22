@@ -2,6 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { sleep } from '../utils/exec.ts';
 import {
   buildSanitizedHelperEnv,
   WEBRTC_INSTALL_COMMAND,
@@ -642,19 +643,50 @@ export class GeminiDuplexWebRtcSession {
         thinkingLevel: this.thinkingLevel,
       });
 
+      const RETRYABLE_SIGNALING_STATUSES = new Set([429, 500, 502, 503, 504]);
+      const SIGNALING_RETRY_DELAYS_MS = [400, 1200] as const;
+
+      const fetchSignalingWithRetry = async (url: string, body: string): Promise<Response> => {
+        let lastErr: unknown;
+        for (let attempt = 0; attempt <= SIGNALING_RETRY_DELAYS_MS.length; attempt++) {
+          try {
+            const res = await this.fetchImpl(url, {
+              method: 'POST',
+              redirect: 'error',
+              signal,
+              headers: {
+                'content-type': 'application/json',
+                'x-goog-api-key': apiKey,
+              },
+              body,
+            });
+            if (
+              res.ok ||
+              !RETRYABLE_SIGNALING_STATUSES.has(res.status) ||
+              attempt >= SIGNALING_RETRY_DELAYS_MS.length ||
+              signal.aborted ||
+              this.closed
+            ) {
+              return res;
+            }
+          } catch (err) {
+            lastErr = err;
+            if (attempt >= SIGNALING_RETRY_DELAYS_MS.length || signal.aborted || this.closed) {
+              throw err;
+            }
+          }
+          await sleep(SIGNALING_RETRY_DELAYS_MS[attempt] ?? 1200);
+          if (signal.aborted || this.closed) {
+            throw lastErr ?? new Error('Signaling aborted during retry backoff.');
+          }
+        }
+        throw lastErr ?? new Error('Signaling retry exhausted.');
+      };
+
       const createInteraction = async (): Promise<string> => {
         const tCreate = Date.now();
         const createUrl = `${origin}/v1beta/interactions`;
-        const createRes = await this.fetchImpl(createUrl, {
-          method: 'POST',
-          redirect: 'error',
-          signal,
-          headers: {
-            'content-type': 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-          body: JSON.stringify(createPayload),
-        });
+        const createRes = await fetchSignalingWithRetry(createUrl, JSON.stringify(createPayload));
         if (!createRes.ok) {
           throw new Error(`Live Interactions create failed with HTTP ${createRes.status}.`);
         }
@@ -718,16 +750,7 @@ export class GeminiDuplexWebRtcSession {
 
       const tWebrtc = Date.now();
       const webrtcUrl = `${origin}/v1beta/interactions/${encodeURIComponent(rawId)}:webrtc`;
-      const webrtcRes = await this.fetchImpl(webrtcUrl, {
-        method: 'POST',
-        redirect: 'error',
-        signal,
-        headers: {
-          'content-type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({ offer_sdp: offerSdp }),
-      });
+      const webrtcRes = await fetchSignalingWithRetry(webrtcUrl, JSON.stringify({ offer_sdp: offerSdp }));
       if (!webrtcRes.ok) {
         this.fail(new Error(`Live Interactions :webrtc signaling failed with HTTP ${webrtcRes.status}.`));
         return;
