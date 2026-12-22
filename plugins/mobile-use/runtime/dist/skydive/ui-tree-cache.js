@@ -58,6 +58,16 @@ export class UiTreeCache {
   }
 
   /**
+   * Returns cached nodes fetched at or after `sinceMs`, independent of the TTL. Mutating actions
+   * delete the entry, so a hit always describes the screen as it was after `sinceMs`.
+   */
+  getCachedSince(platform                 , deviceId        , sinceMs        )                     {
+    const cached = this.cache.get(this.key(platform, deviceId));
+    if (!cached || cached.nodes.length === 0) return null;
+    return cached.fetchedAtMs >= sinceMs ? cached.nodes : null;
+  }
+
+  /**
    * Pre-warms the per-device UI tree cache asynchronously so consecutive SkyDive start()
    * calls on the same device hit cache (~0ms) without a cold fetch.
    */
@@ -109,9 +119,10 @@ export class UiTreeCache {
     platform                 ,
     deviceId        ,
     isActive               ,
+    options                      = {},
   )       {
     if (this.ttlMs <= 0 || typeof driver.getRawUiTree !== 'function') return;
-    if (this.hasFresh(platform, deviceId)) return;
+    if (!options.force && this.hasFresh(platform, deviceId)) return;
     const k = this.key(platform, deviceId);
     if (this.inFlight.has(k)) return;
     const gen = this.generation;

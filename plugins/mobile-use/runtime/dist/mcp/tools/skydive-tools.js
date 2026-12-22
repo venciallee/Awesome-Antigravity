@@ -238,6 +238,7 @@ export function registerSkyDiveTools(server                , context            
           actionsExecuted: latest?.stats.actionsExecuted ?? 0,
           modelTurns: latest?.stats.modelTurns ?? 0,
           avgRttMs: latest?.stats.avgRttMs ?? null,
+          avgTurnGapMs: latest?.stats.avgTurnGapMs ?? null,
           avgExecMs: latest?.stats.avgExecMs ?? null,
           lastThought: latest?.lastThought ?? null,
           lastError: latest?.lastError ?? null,
