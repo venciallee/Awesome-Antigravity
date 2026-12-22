@@ -142,7 +142,7 @@ test('Apple process checks exclude sibling bundles and stopped services', async 
 test('embedded iOS bridge compiles after JavaScript escape processing', async () => {
   const { readFileSync } = await import('node:fs');
   const { execFileSync } = await import('node:child_process');
-  const source = readFileSync(new URL('../src/drivers/ios.ts', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/drivers/ios-idb-scripts.ts', import.meta.url), 'utf8');
   const literal = /const IDB_BRIDGE_PY = (`[\s\S]*?`);/.exec(source);
   assert.ok(literal);
   const input = new Function('return ' + literal[1])();
