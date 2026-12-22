@@ -81,7 +81,11 @@ export function compactTurnHistoryWithCheckpoint(
 export function isRetryableFastStreamError(err         )          {
   const msg = err instanceof Error ? err.message : String(err ?? '');
   if (/\bHTTP\s+(?:429|500|502|503|504|529)\b/i.test(msg)) return true;
-  if (/\b(ECONNRESET|ETIMEDOUT|EAI_AGAIN|EPIPE|UND_ERR_SOCKET|fetch failed|network error|socket hang up)\b/i.test(msg)) {
+  if (
+    /\b(ECONNRESET|ETIMEDOUT|EAI_AGAIN|EPIPE|UND_ERR_SOCKET|fetch failed|network error|socket hang up|timed out|request timeout)\b/i.test(
+      msg,
+    )
+  ) {
     return true;
   }
   return false;
