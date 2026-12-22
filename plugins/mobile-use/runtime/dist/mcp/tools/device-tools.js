@@ -7,6 +7,14 @@ import {
   stopManagedPreviewProcesses,
 } from '../../hub/server.js';
 import { appIdInput, planPreview, previewAddress } from '../preview-tabs.js';
+import {
+  PREVIEW_APP_MIME_TYPE,
+  PREVIEW_APP_URI,
+  previewAppResourceMeta,
+  previewToolMeta,
+  renderPreviewAppHtml,
+  resolvePreviewHubPort,
+} from '../preview-app.js';
 import { jsonToolResult,                     } from '../protocol.js';
 import {
   asPlatform,
@@ -190,15 +198,37 @@ export function registerDeviceTools(server                , context             
     },
   );
 
-  // 5. mobile_ensure_preview
+  // 5. mobile_ensure_preview (also registered as an Antigravity aux_pane MCP App)
+  const previewResourceMeta = () => previewAppResourceMeta(resolvePreviewHubPort());
+  server.registerResource(
+    {
+      uri: PREVIEW_APP_URI,
+      name: 'Mobile Use Live Preview',
+      description: 'Interactive side-pane live preview for iOS, watchOS, and Android simulators/emulators.',
+      mimeType: PREVIEW_APP_MIME_TYPE,
+      _meta: previewResourceMeta(),
+    },
+    () => {
+      const port = resolvePreviewHubPort();
+      const origin = context.hub?.baseUrl ?? `http://${DEFAULT_HUB_HOST}:${port}`;
+      return {
+        uri: PREVIEW_APP_URI,
+        mimeType: PREVIEW_APP_MIME_TYPE,
+        text: renderPreviewAppHtml(origin, context.windowId),
+        _meta: previewAppResourceMeta(port),
+      };
+    },
+  );
+
   server.registerTool(
     {
       name: 'mobile_ensure_preview',
+      title: 'Mobile Use',
       description:
-        'Start or reuse the loopback-only Local Preview Hub (127.0.0.1:3847) and plan a visible preview in the current window. Supply currentWindowTabs and appId. Apply tabPlan, then follow revealPreview even on focus.',
+        'Start or reuse the loopback-only Local Preview Hub (127.0.0.1:3847) and open/update the live preview. In Antigravity, this tool renders directly in the conversation right side pane (aux_pane MCP App) with no Chrome or Browser Use required. Omit platform/deviceId to auto-select the active booted device.',
+      _meta: previewToolMeta(),
       inputSchema: {
         type: 'object',
-        required: ['platform', 'deviceId'],
         properties: {
           platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
@@ -206,7 +236,7 @@ export function registerDeviceTools(server                , context             
           currentWindowTabs: {
             type: 'array',
             description:
-              'Only Mobile Use preview tabs verified in this IDE window, across tasks. Send [] if none. Never send unrelated URLs.',
+              'Only Mobile Use preview tabs verified in this IDE window, across tasks. In Antigravity, pass [] (or omit) because the aux_pane MCP App updates in place. Send [] if none. Never send unrelated URLs.',
             items: {
               type: 'object',
               required: ['id', 'url'],
@@ -225,24 +255,56 @@ export function registerDeviceTools(server                , context             
       },
     },
     async (args) => {
-      const platform = asPlatform(args.platform);
-      const deviceId = asString(args.deviceId, 'deviceId');
       const projectRoot = typeof args.projectRoot === 'string' ? args.projectRoot : undefined;
-      const { baseUrl, port } = await ensureLiveHubBaseUrl(context, projectRoot);
+      let platform                       =
+        typeof args.platform === 'string' && args.platform.trim().length > 0
+          ? asPlatform(args.platform)
+          : undefined;
+      let deviceId =
+        typeof args.deviceId === 'string' && args.deviceId.trim().length > 0
+          ? args.deviceId.trim()
+          : undefined;
 
-      const target = previewAddress(baseUrl, platform, deviceId, context.windowId, projectRoot, args.appId);
-      const tabPlan = planPreview(target, args.currentWindowTabs);
+      // Support empty {} entrypoint launches (e.g. Antigravity side-pane "+" menu)
+      if (!platform || !deviceId) {
+        const candidatePlatforms             = platform ? [platform] : context.drivers.listPlatforms();
+        const settled = await Promise.allSettled(
+          candidatePlatforms.map((p) => context.drivers.get(p).listDevices()),
+        );
+        const booted = settled
+          .flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
+          .find((d) => d.state === 'booted');
+        if (booted) {
+          platform = booted.platform;
+          deviceId = booted.id;
+        }
+      }
+
+      const { baseUrl, port } = await ensureLiveHubBaseUrl(context, projectRoot);
+      const target =
+        platform && deviceId
+          ? previewAddress(baseUrl, platform, deviceId, context.windowId, projectRoot, args.appId)
+          : new URL(
+              `${baseUrl}/?${new URLSearchParams({
+                ...(platform ? { platform } : {}),
+                window: context.windowId,
+              }).toString()}`,
+            );
+      const tabPlan =
+        platform && deviceId
+          ? planPreview(target, args.currentWindowTabs)
+          : { action: 'open', maxTabs: 5 };
       const previewUrl = target.href;
       const routing = await getExecutionModeRouting(context);
       return jsonToolResult({
         ok: true,
-        platform,
-        deviceId,
+        platform: platform ?? null,
+        deviceId: deviceId ?? null,
         windowId: context.windowId,
         previewUrl,
         tabPlan,
         revealPreview:
-          'After open, focus or navigate, reveal the resulting tab in the calling window. In Codex, re-list tabs and call open_in_codex with placement right and target {type: "browser", tabId: providerTabId} from the matching live tab. Omit threadId. A queued result is pending. Verify panel visibility, selected tab and device frame before reporting success.',
+          'In Antigravity, mobile_ensure_preview is an aux_pane MCP App that opens and updates directly in the conversation right side pane (no Chrome or browser subagent needed). In Codex, after open, focus or navigate, re-list tabs and call open_in_codex with placement right and target {type: "browser", tabId: providerTabId} from the matching live tab. Omit threadId. A queued result is pending. Verify panel visibility, selected tab and device frame before reporting success.',
         host: DEFAULT_HUB_HOST,
         port,
         ...routing,

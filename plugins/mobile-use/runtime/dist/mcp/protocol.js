@@ -2,9 +2,28 @@ import { createInterface } from 'node:readline';
 
                                     
                
+                 
                       
                                        
+                                  
  
+
+                                        
+              
+               
+                       
+                   
+                                  
+ 
+
+                                     
+              
+                   
+               
+                                  
+ 
+
+                                                                                        
 
                              
                                   
@@ -28,6 +47,7 @@ import { createInterface } from 'node:readline';
 export class McpStdioServer {
                    serverInfo                                   ;
                    tools = new Map                                                             ();
+                   resources = new Map                                                                     ();
 
   constructor(serverInfo                                   ) {
     this.serverInfo = serverInfo;
@@ -39,6 +59,14 @@ export class McpStdioServer {
 
   listTools()                      {
     return [...this.tools.values()].map((t) => t.def);
+  }
+
+  registerResource(def                       , handler                    )       {
+    this.resources.set(def.uri, { def, handler });
+  }
+
+  listResources()                          {
+    return [...this.resources.values()].map((r) => r.def);
   }
 
   async handleMessage(msg                )                                          {
@@ -62,6 +90,7 @@ export class McpStdioServer {
           protocolVersion: requestedVersion,
           capabilities: {
             tools: {},
+            ...(this.resources.size > 0 ? { resources: {} } : {}),
           },
           serverInfo: this.serverInfo,
         },
@@ -74,6 +103,39 @@ export class McpStdioServer {
         id,
         result: {
           tools: this.listTools(),
+        },
+      };
+    }
+
+    if (method === 'resources/list') {
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          resources: this.listResources(),
+        },
+      };
+    }
+
+    if (method === 'resources/read') {
+      const uri = typeof params?.uri === 'string' ? params.uri : '';
+      const entry = this.resources.get(uri);
+      if (!entry) {
+        return {
+          jsonrpc: '2.0',
+          id,
+          error: {
+            code: -32002,
+            message: `Unknown resource: ${uri}`,
+          },
+        };
+      }
+      const content = await entry.handler();
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          contents: [content],
         },
       };
     }

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { DriverRegistry } from '../src/drivers/registry.ts';
+import type { MobileDriver } from '../src/drivers/types.ts';
+import { PREVIEW_APP_MIME_TYPE, PREVIEW_APP_URI } from '../src/mcp/preview-app.ts';
 import { planPreview, previewAddress } from '../src/mcp/preview-tabs.ts';
 import { createMobileUseServer } from '../src/mcp/tools.ts';
 import type { PreviewHubHandle } from '../src/hub/server.ts';
@@ -24,6 +27,7 @@ test('current window inventory spans tasks and MCP restarts, never shared betwee
     });
     const { structuredContent } = response?.result as { structuredContent: { previewUrl: string; revealPreview: string; tabPlan: { action: string } } };
     assert.equal(structuredContent.previewUrl, target.href);
+    assert.match(structuredContent.revealPreview, /aux_pane MCP App/);
     assert.match(structuredContent.revealPreview, /open_in_codex/);
     assert.equal(structuredContent.tabPlan.action, currentWindowTabs.length ? 'focus' : 'open');
   }
@@ -75,4 +79,107 @@ test('a preview inherits the group from current window tabs only', () => {
   const separate = new URL(target);
   planPreview(separate, []);
   assert.equal(separate.searchParams.has('joinScope'), false);
+});
+
+test('mobile_ensure_preview exposes Antigravity aux_pane MCP App resource and supports empty {} launch', async () => {
+  const fakeDriver = {
+    platform: 'ios' as const,
+    async listDevices() {
+      return [
+        {
+          id: 'SIM-BOOTED',
+          name: 'iPhone 18 Pro',
+          platform: 'ios' as const,
+          osVersion: 'iOS 27.3',
+          state: 'booted' as const,
+          isSimulator: true,
+        },
+      ];
+    },
+  } as unknown as MobileDriver;
+  const hub = { baseUrl, setProjectRoot() {} } as unknown as PreviewHubHandle;
+  const { server } = createMobileUseServer({
+    drivers: new DriverRegistry([fakeDriver]),
+    hub,
+    windowId: 'appwin',
+  });
+
+  const initRes = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: { protocolVersion: '2025-03-26' },
+  });
+  const caps = (initRes?.result as { capabilities: { tools?: unknown; resources?: unknown } }).capabilities;
+  assert.ok(caps.tools);
+  assert.ok(caps.resources);
+
+  const listToolsRes = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/list',
+    params: {},
+  });
+  const tools = (listToolsRes?.result as { tools: Array<{ name: string; _meta?: Record<string, unknown> }> }).tools;
+  const ensureTool = tools.find((t) => t.name === 'mobile_ensure_preview');
+  assert.ok(ensureTool);
+  const uiMeta = ensureTool._meta?.ui as { resourceUri?: string } | undefined;
+  const agyMeta = ensureTool._meta?.['com.google.antigravity/ui'] as {
+    entrypoints?: Array<{ type: string; title?: string; hideFloatingComposer?: boolean }>;
+  } | undefined;
+  assert.equal(uiMeta?.resourceUri, PREVIEW_APP_URI);
+  assert.equal(agyMeta?.entrypoints?.[0]?.type, 'aux_pane');
+  assert.equal(agyMeta?.entrypoints?.[0]?.title, 'Mobile Use');
+
+  const listRes = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'resources/list',
+    params: {},
+  });
+  const resources = (listRes?.result as { resources: Array<{ uri: string; mimeType: string }> }).resources;
+  assert.equal(resources.length, 1);
+  assert.equal(resources[0]?.uri, PREVIEW_APP_URI);
+  assert.equal(resources[0]?.mimeType, PREVIEW_APP_MIME_TYPE);
+
+  const readRes = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 4,
+    method: 'resources/read',
+    params: { uri: PREVIEW_APP_URI },
+  });
+  const contents = (
+    readRes?.result as {
+      contents: Array<{
+        uri: string;
+        mimeType: string;
+        text: string;
+        _meta?: { ui?: { csp?: { frameDomains?: string[] } } };
+      }>;
+    }
+  ).contents;
+  assert.equal(contents.length, 1);
+  assert.equal(contents[0]?.mimeType, PREVIEW_APP_MIME_TYPE);
+  assert.match(contents[0]?.text ?? '', /ui\/initialize/);
+  assert.match(contents[0]?.text ?? '', /ui\/notifications\/initialized/);
+  assert.match(contents[0]?.text ?? '', /ui\/notifications\/tool-result/);
+  assert.deepEqual(contents[0]?._meta?.ui?.csp?.frameDomains, [baseUrl]);
+
+  // Launching via Antigravity side-pane "+" entrypoint passes {}
+  const emptyLaunch = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 5,
+    method: 'tools/call',
+    params: { name: 'mobile_ensure_preview', arguments: {} },
+  });
+  const emptyResult = (
+    emptyLaunch?.result as {
+      isError?: boolean;
+      structuredContent: { ok: boolean; platform: string; deviceId: string; previewUrl: string };
+    }
+  ).structuredContent;
+  assert.equal(emptyResult.ok, true);
+  assert.equal(emptyResult.platform, 'ios');
+  assert.equal(emptyResult.deviceId, 'SIM-BOOTED');
+  assert.equal(emptyResult.previewUrl, `${baseUrl}/?platform=ios&device=SIM-BOOTED&window=appwin`);
 });

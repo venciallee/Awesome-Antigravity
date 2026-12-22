@@ -55,6 +55,8 @@ Pass `appId` or configure `apps.ios.bundleId`, `apps.watchos.bundleId` or `apps.
 
 The host supplies only its own preview tabs to `mobile_ensure_preview` as `currentWindowTabs`. The MCP server returns a `tabPlan`. The host must apply it, expand the browser panel and confirm that the intended tab is selected and showing a device frame. The URL's `window` value identifies an MCP instance. It can change after a restart. A healthy Hub, a selected tab or a screenshot alone cannot confirm that the user sees the panel.
 
+In Antigravity, `mobile_ensure_preview` is a native **MCP App** (`ui://mobile-use/preview.html` with an `aux_pane` entrypoint titled **Mobile Use**). Calling `mobile_ensure_preview` opens and updates the live Preview Hub directly inside the conversation's right side pane with zero dependency on Chrome or Browser Use, and you can also launch it manually from the side pane `+` menu.
+
 In Codex, the foreground agent requests browser visibility and uses `open_in_codex` to show the existing tab in the right panel after opening, navigating or focusing it. The panel accepts the live tab's `providerTabId`, while the browser uses its shorter `id`. A `queued` response means the host will present the tab when the conversation is shown in the calling window. Check again on return. Opening more tabs cannot speed up presentation.
 
 Hidden pages release their streams when the host reports them hidden. To keep navigation responsive, the Hub permits four simultaneous MJPEG connections and one SkyDive event stream across all windows. Additional previews fall back to snapshots and periodic status requests. This can slow updates. If a restart leaves an error page, wait for the Hub to recover and reopen the preview link in the same panel.
@@ -65,7 +67,9 @@ Hidden pages release their streams when the host reports them hidden. To keep na
 
 **先看发起任务的窗口。** 如果看不到 Mobile Use，展开当前对话的浏览器面板，选中预览页，核对设备名，等加载提示变成设备画面。其他窗口已经出图，当前窗口仍可能没有预览页。即使能截到设备画面，面板也可能处于收起状态。
 
-- **自动展开**由当前任务的前台 Agent 执行。即使复用已有页，也要请求显示浏览器，再用该页的 `providerTabId` 调用 `open_in_codex` 展开当前对话的右侧面板。浏览器短编号只用于选页。若宿主返回 `queued`，展示请求已排队，切回原窗口的对话后再核对。此时立即读到“隐藏”不能判定展开失败，无需重复开页。
+- **自动展开**由当前任务的前台 Agent 执行：
+  - 在 **Antigravity** 中，`mobile_ensure_preview` 已接入原生 **MCP App**（`ui://mobile-use/preview.html` + `aux_pane` 侧栏入口 **Mobile Use**）。前台 Agent 调用 `mobile_ensure_preview` 后，当前对话右侧边栏会自动弹出并实时更新模拟器预览，无需依赖外部 Chrome 或 Browser Use；也可以随时通过右侧边栏 `+` 菜单手动打开 **Mobile Use**。
+  - 在 **Codex** 中，即使复用已有页，也要请求显示浏览器，再用该页的 `providerTabId` 调用 `open_in_codex` 展开当前对话的右侧面板。浏览器短编号只用于选页。若宿主返回 `queued`，展示请求已排队，切回原窗口的对话后再核对。此时立即读到“隐藏”不能判定展开失败，无需重复开页。
 - **复用范围**由宿主提供的标签列表决定。能列出整个窗口时，窗口内的任务共享名额。只能列出当前对话时，各对话分别管理。地址里的 `window` 标识 MCP 实例，重启后可能改变。
 - **默认上限为 5 个**。同平台、同 App 优先复用，换设备时更新原页。没有 App 标识时，按平台和设备匹配未命名页。满额后，新目标占用最久没查看的预览页。手动打开或并发请求可能超过上限。
 - **调整上限**时，在 MCP 服务环境变量中设置正整数，例如 `MOBILE_USE_MAX_TABS=2`。进入 **Plugins → Installed → Mobile Use → MCP**，在 **mobile-use** 旁的菜单中选择 **Restart**。调低上限会保留已开的页。升级后请刷新旧页。
