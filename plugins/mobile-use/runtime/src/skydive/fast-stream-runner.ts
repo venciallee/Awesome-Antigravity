@@ -215,49 +215,127 @@ export async function runFastStreamLoop(
       if (signal.aborted || revision !== host.getRevision()) continue;
 
       const streamedExecPromises: Array<Promise<ActionExecutionResult[]>> = [];
+      const dispatchedCommands: SkyDiveCommand[] = [];
       const batchTapPoints = new Map<string, { x: number; y: number }>();
       let firstActionRecorded = false;
+      const turnStartedAtMs = Date.now();
+      const turnAbort = new AbortController();
+      let doneAbortTimer: ReturnType<typeof setTimeout> | null = null;
+      const scheduleDoneGraceAbort = (reason: string) => {
+        if (turnAbort.signal.aborted || doneAbortTimer) return;
+        // Brief grace window lets the trailing SSE usage + [DONE] chunk land cleanly
+        // while still aborting runaway/hanging streams quickly.
+        doneAbortTimer = setTimeout(() => {
+          doneAbortTimer = null;
+          if (!turnAbort.signal.aborted) {
+            turnAbort.abort(new Error(`fast_stream_batch_trip:${reason}`));
+          }
+        }, 50);
+        doneAbortTimer.unref?.();
+      };
+      const onSessionAbort = () => {
+        if (turnAbort.signal.aborted) return;
+        if (host.getStatus() === 'completed') {
+          scheduleDoneGraceAbort('done_reached');
+          return;
+        }
+        turnAbort.abort(signal.reason);
+      };
+      if (signal.aborted) {
+        turnAbort.abort(signal.reason);
+      } else {
+        signal.addEventListener('abort', onSessionAbort, { once: true });
+      }
+      const batchGuard = {
+        tripped: false,
+        reason: undefined as string | undefined,
+        onTrip: (reason: string) => {
+          if (turnAbort.signal.aborted) return;
+          if (reason === 'done_reached') {
+            scheduleDoneGraceAbort(reason);
+            return;
+          }
+          turnAbort.abort(new Error(`fast_stream_batch_trip:${reason}`));
+        },
+      };
+
       const config = host.getConfig();
-      const turn = await runFastStreamTurn(
-        config,
-        {
-          goal,
-          frame,
-          frameAgeMs: Math.max(0, Date.now() - frame.capturedAtMs),
-          lastRttMs: host.getLastRttMs(),
-          recentExecSummary: host.getRecentExecSummary(),
-          steeringNotes: steers,
-          maxActionsPerBatch: config.maxActionsPerBatch ?? 3,
-          uiTreeLines: axUpdate?.lines ?? [],
-          axBlock: axUpdate?.text,
-          axNodeCount: axUpdate?.nodeCount,
-          appendOnly: true,
-          lastErrorNote,
-          turnHistory,
-          forceImage: forceImageNextTurn,
-        },
-        {
-          onFirstToken: (ttftMs) => {
-            if (signal.aborted || revision !== host.getRevision()) return;
-            host.recordTtft(frame.seq, ttftMs);
+      let turn: Awaited<ReturnType<typeof runFastStreamTurn>>;
+      try {
+        turn = await runFastStreamTurn(
+          config,
+          {
+            goal,
+            frame,
+            frameAgeMs: Math.max(0, Date.now() - frame.capturedAtMs),
+            lastRttMs: host.getLastRttMs(),
+            recentExecSummary: host.getRecentExecSummary(),
+            steeringNotes: steers,
+            maxActionsPerBatch: config.maxActionsPerBatch ?? 3,
+            uiTreeLines: axUpdate?.lines ?? [],
+            axBlock: axUpdate?.text,
+            axNodeCount: axUpdate?.nodeCount,
+            appendOnly: true,
+            lastErrorNote,
+            turnHistory,
+            forceImage: forceImageNextTurn,
           },
-          onThought: (thought) => {
-            if (signal.aborted || revision !== host.getRevision()) return;
-            if (thought) host.setLastThought(thought);
+          {
+            onFirstToken: (ttftMs) => {
+              if (signal.aborted || revision !== host.getRevision()) return;
+              host.recordTtft(frame.seq, ttftMs);
+            },
+            onThought: (thought) => {
+              if (signal.aborted || revision !== host.getRevision()) return;
+              if (thought) host.setLastThought(thought);
+            },
+            onCommand: (cmd, _index, elapsedMs) => {
+              if (
+                signal.aborted ||
+                batchGuard.tripped ||
+                revision !== host.getRevision() ||
+                host.getStatus() !== 'running'
+              ) {
+                return;
+              }
+              if (!firstActionRecorded) {
+                firstActionRecorded = true;
+                host.recordFirstAction(frame.seq, cmd.type, elapsedMs);
+              }
+              dispatchedCommands.push(cmd);
+              // Dispatch each streamed command immediately into the FIFO serial queue while subsequent
+              // lines are still arriving; batchGuard trips fail-fast if an earlier action fails or finishes.
+              streamedExecPromises.push(
+                host.executeBatch(driver, deviceId, [cmd], { batchTapPoints, batchGuard }),
+              );
+            },
           },
-          onCommand: (cmd, _index, elapsedMs) => {
-            if (signal.aborted || revision !== host.getRevision() || host.getStatus() !== 'running') return;
-            if (!firstActionRecorded) {
-              firstActionRecorded = true;
-              host.recordFirstAction(frame.seq, cmd.type, elapsedMs);
-            }
-            // Dispatch each streamed command immediately while subsequent lines are still arriving.
-            streamedExecPromises.push(host.executeBatch(driver, deviceId, [cmd], { batchTapPoints }));
-          },
-        },
-        signal,
-        host.getFetchImpl(),
-      );
+          turnAbort.signal,
+          host.getFetchImpl(),
+        );
+      } catch (turnErr) {
+        if (batchGuard.tripped && !signal.aborted && revision === host.getRevision()) {
+          const elapsed = Math.max(0, Date.now() - turnStartedAtMs);
+          turn = {
+            thought: host.getLastThought() ?? '',
+            commands: dispatchedCommands,
+            rttMs: elapsed,
+            ttftMs: null,
+            firstActionMs: null,
+            streamEndMs: elapsed,
+            usedJsonFallback: false,
+            userMessageText: axUpdate?.text,
+          };
+        } else {
+          throw turnErr;
+        }
+      } finally {
+        if (doneAbortTimer) {
+          clearTimeout(doneAbortTimer);
+          doneAbortTimer = null;
+        }
+        signal.removeEventListener('abort', onSessionAbort);
+      }
 
       if (turn.usage && revision === host.getRevision()) {
         host.recordUsage(frame.seq, turn.usage);
@@ -278,15 +356,19 @@ export async function runFastStreamLoop(
 
       if (streamedExecPromises.length > 0) {
         const batchResults = (await Promise.all(streamedExecPromises)).flat();
-        const anyFailed = batchResults.some((r) => !r.ok);
+        const attemptedResults = batchResults.filter((r) => !r.dropped);
+        const anyFailed = attemptedResults.some((r) => !r.ok);
         forceImageNextTurn = anyFailed;
         lastErrorNote = anyFailed
-          ? batchResults
+          ? attemptedResults
               .filter((r) => !r.ok)
               .map((r) => `${r.type}: ${r.error ?? 'failed'}`)
               .join('; ')
           : undefined;
-        const cmdLines = turn.commands.map(formatHistoryCommandLine);
+        const attemptedCommands = dispatchedCommands.filter((_, idx) => !batchResults[idx]?.dropped);
+        const cmdLines = (attemptedCommands.length > 0 ? attemptedCommands : turn.commands).map(
+          formatHistoryCommandLine,
+        );
         // Append-only: never mutate or shift earlier messages mid-sequence.
         turnHistory.push({
           role: 'user',
