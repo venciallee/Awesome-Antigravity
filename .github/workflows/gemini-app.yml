@@ -8,14 +8,32 @@ permissions:
   contents: read
 
 jobs:
+  # One poller at a time: ci.yml puts all callers in one queue.
+  a-free-mac:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci.py wait-for-macos
+
   offline:
-    runs-on: macos-latest
+    needs: a-free-mac
+    # Intel, because GitHub often has no Apple silicon machine free and then cancels the job.
+    runs-on: macos-26-intel
     timeout-minutes: 15
     defaults:
       run:
         working-directory: plugins/gemini-app
     steps:
       - uses: actions/checkout@v4
+      # Running only the failed jobs again skips a-free-mac, so ask here. If PocketIon needs the Mac, give it back.
+      - if: github.run_attempt > 1
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci.py wait-for-macos --at-most 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22

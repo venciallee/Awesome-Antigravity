@@ -1,0 +1,75 @@
+# Called by ci.yml.
+name: Mobile Use on iOS
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # One poller at a time: ci.yml puts all callers in one queue.
+  a-free-mac:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci.py wait-for-macos
+
+  iphone:
+    needs: a-free-mac
+    # Intel, because GitHub often has no Apple silicon machine free and then cancels the job.
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: plugins/mobile-use/runtime
+    steps:
+      - uses: actions/checkout@v4
+      # Running only the failed jobs again skips a-free-mac, so ask here. If PocketIon needs the Mac, give it back.
+      - if: github.run_attempt > 1
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci.py wait-for-macos --at-most 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci --omit=dev
+
+      # The other tests run on Linux. They measure times, and this machine is too slow for that.
+      - name: Tests of the code that needs macOS or handles iOS
+        run: node --test test/dtuhid.test.ts test/native-build.test.ts test/ios-*.test.ts test/drivers.test.ts test/resources.test.ts test/platform-env.test.ts
+
+      # Version 1.1.8 is the last one that runs on Intel. Its checksum is the one Homebrew used.
+      - name: Install idb, which reads the simulator's screen
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o idb.tar.gz https://github.com/facebook/idb/releases/download/v1.1.8/idb-companion.universal.tar.gz
+          echo "3b72cc6a9a5b1a22a188205a84090d3a294347a846180efd755cf1a3c848e3e7  idb.tar.gz" | shasum -a 256 -c
+          tar xzf idb.tar.gz
+          python -m venv idb-client
+          idb-client/bin/pip install --quiet fb-idb==1.1.7
+          echo "$RUNNER_TEMP/idb-companion.universal/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/idb-client/bin" >> "$GITHUB_PATH"
+
+      # iOS 18 on the smallest screen: this machine draws everything in software, and iOS 26 is too much for it.
+      - name: Start an iPhone simulator
+        run: |
+          device=$(xcrun simctl list devices available --json | python3 -c "
+          import json, sys
+          runtimes = json.load(sys.stdin)['devices']
+          print(next(d['udid'] for name in runtimes if name.endswith('.iOS-18-5') for d in runtimes[name] if 'iPhone SE' in d['name']))")
+          echo "E2E_DEVICE=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+
+      - name: An agent operates the simulator
+        env:
+          E2E_PLATFORM: ios
+        run: node --test e2e/device.test.ts

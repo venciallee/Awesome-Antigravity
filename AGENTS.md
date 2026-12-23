@@ -70,7 +70,8 @@ It pushes the branch, opens a pull request into `main` and asks GitHub to merge 
 - Always target `main`. A pull request into another feature branch shows as merged, but its code does not reach `main`. The script refuses it.
 - If CI fails, fix the cause. Do not remove, skip or loosen a check to get a change through.
 - Use `--no-merge` when the maintainer wants to look first, for changes that widen what a plugin may share, allow or run without asking, and for changes to CI or `tools/ship.py`. CI cannot judge those. It also turns auto-merge off for a pull request that already had it.
-- After a merge, CI runs again on `main`. If it fails there, two changes that each passed do not work together. Fix that before anything else.
+- After a merge, CI runs again on `main`, without the tests that need a Mac. If it fails there, two changes that each passed do not work together. Fix that before anything else.
+- The Gemini tests and the iPhone test need one of GitHub's Macs, which this repository shares with PocketIon. PocketIon goes first: the job `a-free-mac` waits while it has macOS jobs running or waiting, so a merge can take hours. After almost six hours the job fails. Run the failed jobs again then.
 
 CI cannot test the signed-in Gemini app or a paid model. Say in the pull request what you tried by hand and what nobody has tried.
 
@@ -152,7 +153,8 @@ python3 tools/ship.py --title 标题 --body-file 文件      # 有多个提交�
 - 目标分支始终是 `main`。合进其他功能分支的 PR 也会显示“已合并”，但代码没有进 `main`。脚本会拒绝这种 PR。
 - CI 失败就修原因，不要为了合入而删除、跳过或放宽检查。
 - 维护者想先看一眼时，用 `--no-merge`。改动会让插件多共享内容、多放行操作或少问一次，或者改的是 CI 和 `tools/ship.py` 时，也用它，这些 CI 判断不了。PR 已经开了自动合入时，它会一并关掉。
-- 合入后 CI 会在 `main` 上再跑一次。如果这时失败，说明两个各自通过的改动放在一起有问题，先修它。
+- 合入后 CI 会在 `main` 上再跑一次，但不含需要 Mac 的测试。如果这时失败，说明两个各自通过的改动放在一起有问题，先修它。
+- Gemini 的测试和 iPhone 测试要用 GitHub 的 Mac，这些机器和 PocketIon 共用。PocketIon 优先：只要它有 macOS 任务在跑或在排队，`a-free-mac` 这个任务就一直等，所以合入可能要几小时。等了将近 6 小时还没轮到就会失败，这时重跑失败的任务即可。
 
 CI 测不了已登录的 Gemini App 和付费模型。在 PR 里写明哪些手动试过，哪些还没人试过。
 
