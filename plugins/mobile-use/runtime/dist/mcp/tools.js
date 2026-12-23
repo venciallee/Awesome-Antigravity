@@ -6,7 +6,7 @@ import { DriverRegistry } from '../drivers/registry.js';
 import { UiTreeCache } from '../drivers/ui-tree.js';
 import { HubClient } from '../hub/client.js';
 import { createActivityReporter } from './activity-reporter.js';
-import { forwardInput } from './forward-input.js';
+import { expireRefsOnInput, forwardInput } from './forward-input.js';
 import { McpStdioServer } from './protocol.js';
 import { registerDeviceTools } from './tools/device-tools.js';
 import { registerInteractionTools } from './tools/interaction-tools.js';
@@ -27,14 +27,15 @@ export function createMobileUseServer(options                         = {})
   {
   const devices = options.drivers ?? new DriverRegistry();
   const windowId = options.windowId ?? randomBytes(4).toString('hex');
-  const hub = options.hub ?? new HubClient(windowId);
+  const uiCache = options.uiCache ?? new UiTreeCache();
+  const hub = expireRefsOnInput(options.hub ?? new HubClient(windowId), uiCache);
   // Tests that bring only their own drivers must not reach a running Hub.
   const announces = !options.drivers || Boolean(options.hub);
   const localDrivers = announces ? withAgentActivity(devices, createActivityReporter(hub)) : devices;
   const context                   = {
     localDrivers,
     drivers: mapDrivers(localDrivers, (driver) => forwardInput(driver, hub)),
-    uiCache: options.uiCache ?? new UiTreeCache(),
+    uiCache,
     setup: options.setup ?? new SetupRunner(devices),
     hub,
     windowId,

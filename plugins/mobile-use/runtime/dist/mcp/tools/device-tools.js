@@ -188,7 +188,6 @@ export function registerDeviceTools(server                , context             
             ? (args.env                          )
             : undefined,
       });
-      context.uiCache.invalidate(platform, deviceId);
       return jsonToolResult({ ok: true, ...result });
     },
   );

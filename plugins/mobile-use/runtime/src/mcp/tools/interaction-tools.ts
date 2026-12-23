@@ -91,6 +91,7 @@ export function registerInteractionTools(server: McpStdioServer, context: Mobile
         platform,
         deviceId,
         treeVersion: context.uiCache.nextVersion(),
+        firstRef: context.uiCache.nextRef(),
         filter: typeof args.filter === 'string' ? args.filter : undefined,
         maxNodes: typeof args.maxNodes === 'number' ? args.maxNodes : undefined,
       });
@@ -156,7 +157,6 @@ export function registerInteractionTools(server: McpStdioServer, context: Mobile
         doubleTap: Boolean(args.doubleTap),
         longPressMs: typeof args.longPressMs === 'number' ? args.longPressMs : undefined,
       });
-      context.uiCache.invalidate(platform, deviceId);
 
       return jsonToolResult({
         ok: true,
@@ -196,7 +196,6 @@ export function registerInteractionTools(server: McpStdioServer, context: Mobile
         steps: typeof args.steps === 'number' ? args.steps : undefined,
       };
       await context.drivers.get(platform).swipe(deviceId, segment);
-      context.uiCache.invalidate(platform, deviceId);
       return jsonToolResult({ ok: true, platform, deviceId, segment });
     },
   );
@@ -238,7 +237,6 @@ export function registerInteractionTools(server: McpStdioServer, context: Mobile
       } else {
         await context.hub.input(platform, deviceId, [typing]);
       }
-      context.uiCache.invalidate(platform, deviceId);
       return jsonToolResult({ ok: true, platform, deviceId, typedLength: text.length });
     },
   );
@@ -271,7 +269,6 @@ export function registerInteractionTools(server: McpStdioServer, context: Mobile
         args.key as MobileKey | undefined,
         args.appearance as AppearanceMode | undefined,
       );
-      context.uiCache.invalidate(platform, deviceId);
       return jsonToolResult({ ok: true, platform, deviceId, detail });
     },
   );
