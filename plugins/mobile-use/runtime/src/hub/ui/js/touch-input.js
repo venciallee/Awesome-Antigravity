@@ -2,6 +2,8 @@
 const TAP_SLOP_PX = 12;
 const DRAG_START_PX = 6;
 const WHEEL_IDLE_MS = 90;
+/** The Hub lifts a finger it has not heard of for three seconds, in case its page is gone. */
+const HOLD_REPORT_MS = 1000;
 /** A scroll view ignores the first points of a drag, so the virtual finger adds them. */
 const SCROLL_SLOP_POINTS = 10;
 const WHEEL_EDGE = 0.06;
@@ -24,15 +26,20 @@ function post(path, body, target = currentTarget()) {
 /** Lifts whatever still touches the device. A picture that goes away never sees its pointerup. */
 let endPreviewTouch = () => {};
 
+/** The id keeps another page's moves out of this gesture. */
+function newGesture() {
+  return { ok: true, isDown: false, id: `${Date.now()}-${Math.random()}`, target: currentTarget() };
+}
+
 /** Sends one gesture at a time, in order. While a request is out, moves merge into the newest. */
 function createTouchChannel(afterMove) {
   let chain = Promise.resolve();
   let pendingMove = null;
-  let gesture = { ok: true, target: currentTarget() };
+  let gesture = newGesture();
   return {
     get gesture() { return gesture; },
     begin() {
-      gesture = { ok: true, target: currentTarget() };
+      gesture = newGesture();
       return gesture;
     },
     send(phase, x, y) {
@@ -46,9 +53,11 @@ function createTouchChannel(afterMove) {
       pendingMove = phase === 'move' ? event : null;
       chain = chain.then(async () => {
         if (pendingMove === event) pendingMove = null;
-        if (!current.ok) return;
+        // Other input waits for this finger, so it is lifted even after a failed move.
+        if (!current.ok && (phase === 'move' || !current.isDown)) return;
         try {
-          const response = await post('/api/touch', { phase, x: event.x, y: event.y }, current.target);
+          const response = await post('/api/touch', { gestureId: current.id, phase, x: event.x, y: event.y }, current.target);
+          if (phase === 'down') current.isDown = response.ok;
           if (!response.ok) {
             current.ok = false;
             current.canFallback = phase === 'down' && response.status === 503;
@@ -106,6 +115,13 @@ function bindPointer(mediaEl, getBox, touch, afterAction) {
   const settle = canDragLive && !pressIsLive ? 0 : 90;
   let start = null;
   let live = false;
+  let held = null;
+  let holdTimer = null;
+  const release = () => {
+    start = null;
+    clearInterval(holdTimer);
+    fingerEl.classList.remove('down');
+  };
 
   mediaEl.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
@@ -118,12 +134,16 @@ function bindPointer(mediaEl, getBox, touch, afterAction) {
     live = pressIsLive;
     if (live) touch.send('down', point.x, point.y);
     showFinger(point);
+    held = point;
+    clearInterval(holdTimer);
+    holdTimer = setInterval(() => { if (live && touch.gesture.ok) touch.send('move', held.x, held.y); }, HOLD_REPORT_MS);
     try { mediaEl.setPointerCapture(event.pointerId); } catch {}
   });
   mediaEl.addEventListener('pointermove', (event) => {
     if (!start) return;
     const point = pointIn(getBox(), event.clientX, event.clientY);
     showFinger(point);
+    held = point;
     if (!canDragLive || !touch.gesture.ok) return;
     if (!live) {
       if (Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) < DRAG_START_PX) return;
@@ -134,15 +154,13 @@ function bindPointer(mediaEl, getBox, touch, afterAction) {
   });
   const cancel = () => {
     if (start && live) touch.send('cancel', start.x, start.y);
-    start = null;
-    fingerEl.classList.remove('down');
+    release();
   };
   mediaEl.addEventListener('pointercancel', cancel);
   mediaEl.addEventListener('pointerup', async (event) => {
     if (!start) return;
     const from = start;
-    start = null;
-    fingerEl.classList.remove('down');
+    release();
     try { mediaEl.releasePointerCapture(event.pointerId); } catch {}
     const to = pointIn(getBox(), event.clientX, event.clientY);
     if (live) {
@@ -163,11 +181,11 @@ function bindPointer(mediaEl, getBox, touch, afterAction) {
     if (!response.ok) return reportFailure(response, moved ? t().swipeFailed : t().tapFailed);
     return void afterAction?.(settle);
   });
-  return cancel;
+  return { cancel, isPressed: () => start !== null };
 }
 
 /** Two-finger scrolling: a finger that rests under the pointer and follows the wheel. */
-function bindWheel(mediaEl, getBox, touch, swipeInstead) {
+function bindWheel(mediaEl, getBox, touch, swipeInstead, isPressed) {
   const nextFrame = window.requestAnimationFrame || ((run) => setTimeout(run, 16));
   let finger = null;
   let owed = { x: 0, y: 0 };
@@ -222,6 +240,8 @@ function bindWheel(mediaEl, getBox, touch, swipeInstead) {
     if (!activeDevice) return;
     event.preventDefault();
     if (event.ctrlKey) return stageZoom.pinch(event.deltaY);
+    // There is one finger. A second one would wait for the drag, and the drag for it.
+    if (isPressed()) return undefined;
     if (!live) return swipeInstead(event);
     const lines = event.deltaMode === 1 ? 16 : 1;
     const box = getBox();
@@ -288,10 +308,11 @@ function bindPreviewInteractions(mediaEl, getDims, afterAction) {
   const emulator = activePlatform === 'android' && /^emulator-\d+$/.test(activeDevice);
   const getBox = () => pictureBox(mediaEl, getDims());
   const touch = createTouchChannel(emulator ? () => afterAction?.(0) : null);
-  const stopWheel = bindWheel(mediaEl, getBox, touch, createWheelSwipes(getBox, afterAction));
-  const cancelPointer = bindPointer(mediaEl, getBox, touch, afterAction);
+  const swipes = createWheelSwipes(getBox, afterAction);
+  const stopWheel = bindWheel(mediaEl, getBox, touch, swipes, () => pointer.isPressed());
+  const pointer = bindPointer(mediaEl, getBox, touch, afterAction);
   endPreviewTouch = () => {
     stopWheel();
-    cancelPointer();
+    pointer.cancel();
   };
 }

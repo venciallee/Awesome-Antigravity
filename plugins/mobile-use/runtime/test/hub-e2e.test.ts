@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { DriverRegistry } from '../src/drivers/registry.ts';
 import type { DeviceInfo, MobileDriver } from '../src/drivers/types.ts';
 import { resolveSafeUiAssetPath } from '../src/hub/routes/admin-routes.ts';
-import { HUB_API_VERSION, startPreviewHub } from '../src/hub/server.ts';
+import { HUB_API_VERSION } from '../src/hub/discovery.ts';
+import { startPreviewHub } from '../src/hub/server.ts';
 import { encodePng } from '../src/utils/png.ts';
 
 function makeFakeDriver(platform: 'ios' | 'android', devices: DeviceInfo[]): MobileDriver {

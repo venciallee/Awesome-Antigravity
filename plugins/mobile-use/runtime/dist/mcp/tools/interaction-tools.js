@@ -9,6 +9,7 @@ import {
                     
 } from '../../drivers/types.js';
 import { pruneUiTree } from '../../drivers/ui-tree.js';
+                                                          
 import { analyzeDecodedFrame } from '../../perf/frame-diff.js';
 import { decodePng, downscaleRgba, encodePng } from '../../utils/png.js';
 import { jsonToolResult,                     } from '../protocol.js';
@@ -223,17 +224,20 @@ export function registerInteractionTools(server                , context        
       const platform = asPlatform(args.platform);
       const deviceId = asString(args.deviceId, 'deviceId');
       const text = typeof args.text === 'string' ? args.text : '';
-      const driver = context.drivers.get(platform);
-
-      if (typeof args.ref === 'string' && args.ref.trim()) {
-        const node = context.uiCache.resolveNode(platform, deviceId, { ref: args.ref });
-        await driver.tapPoint(deviceId, { x: node.center[0], y: node.center[1] });
-      }
-
-      await driver.typeText(deviceId, text, {
+      const typing            = {
+        type: 'text',
+        text,
         clearFirst: Boolean(args.clearFirst),
         submit: Boolean(args.submit),
-      });
+      };
+
+      if (typeof args.ref === 'string' && args.ref.trim()) {
+        const { center: [x, y] } = context.uiCache.resolveNode(platform, deviceId, { ref: args.ref });
+        // Sent together, so that no other window can move the focus in between.
+        await context.hub.input(platform, deviceId, [{ type: 'tap', point: { x, y } }, typing]);
+      } else {
+        await context.hub.input(platform, deviceId, [typing]);
+      }
       context.uiCache.invalidate(platform, deviceId);
       return jsonToolResult({ ok: true, platform, deviceId, typedLength: text.length });
     },

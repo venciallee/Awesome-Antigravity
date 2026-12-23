@@ -5,9 +5,11 @@ import type { MobileDriver } from '../src/drivers/types.ts';
 import { PREVIEW_APP_MIME_TYPE, PREVIEW_APP_URI } from '../src/mcp/preview-app.ts';
 import { planPreview, previewAddress } from '../src/mcp/preview-tabs.ts';
 import { createMobileUseServer } from '../src/mcp/tools.ts';
-import type { PreviewHubHandle } from '../src/hub/server.ts';
+import { hubUrl, resolveHubPort } from '../src/hub/discovery.ts';
+import { inProcessHub } from './support/in-process-hub.ts';
 
-const baseUrl = 'http://127.0.0.1:3847';
+const hubPort = resolveHubPort();
+const baseUrl = hubUrl(hubPort);
 const target = previewAddress(baseUrl, 'ios', 'SIM-1', 'new', undefined, 'com.example.reader');
 function tab(id: string, used: number, app = id) {
   const url = previewAddress(baseUrl, 'ios', 'SIM-1', 'old', undefined, app);
@@ -16,8 +18,7 @@ function tab(id: string, used: number, app = id) {
 }
 
 test('current window inventory spans tasks and MCP restarts, never shared between windows', async () => {
-  const hub = { baseUrl, setProjectRoot() {} } as unknown as PreviewHubHandle;
-  const { server } = createMobileUseServer({ hub, windowId: 'new' });
+  const { server } = createMobileUseServer({ hub: inProcessHub(new DriverRegistry([]), baseUrl), windowId: 'new' });
   for (const currentWindowTabs of [[tab('existing', 1, 'com.example.reader')], []]) {
     const response = await server.handleMessage({
       jsonrpc: '2.0', id: 1, method: 'tools/call',
@@ -51,7 +52,7 @@ test('ignore unrelated tabs, support device fallback and missing inventory', () 
   legacy.searchParams.delete('app');
   assert.equal(planPreview(legacy, [{ id: '1', url: legacy.href }]).action, 'focus');
   assert.equal(planPreview(target, [null, { id: '1', url: 'invalid' },
-    { id: '2', url: target.href.replace('3847', '3848') },
+    { id: '2', url: target.href.replace(String(hubPort), String(hubPort + 1)) },
     { id: '3', url: baseUrl + '/api/status' }], '1').action, 'open');
   assert.equal(planPreview(target, [tab('A', 1)], '1').action, 'navigate');
 });
@@ -97,10 +98,10 @@ test('mobile_ensure_preview exposes Antigravity aux_pane MCP App resource and su
       ];
     },
   } as unknown as MobileDriver;
-  const hub = { baseUrl, setProjectRoot() {} } as unknown as PreviewHubHandle;
+  const drivers = new DriverRegistry([fakeDriver]);
   const { server } = createMobileUseServer({
-    drivers: new DriverRegistry([fakeDriver]),
-    hub,
+    drivers,
+    hub: inProcessHub(drivers, baseUrl),
     windowId: 'appwin',
   });
 
@@ -163,7 +164,7 @@ test('mobile_ensure_preview exposes Antigravity aux_pane MCP App resource and su
   assert.match(contents[0]?.text ?? '', /ui\/initialize/);
   assert.match(contents[0]?.text ?? '', /ui\/notifications\/initialized/);
   assert.match(contents[0]?.text ?? '', /ui\/notifications\/tool-result/);
-  assert.deepEqual(contents[0]?._meta?.ui?.csp?.frameDomains, [baseUrl]);
+  assert.deepEqual(contents[0]?._meta?.ui?.csp?.frameDomains, [baseUrl, hubUrl(hubPort + 1)]);
 
   // Launching via Antigravity side-pane "+" entrypoint passes {}
   const emptyLaunch = await server.handleMessage({
