@@ -8,6 +8,7 @@ import {
   runChecked,
   sleep,
   type CommandRunner,
+  type ExecResult,
 } from '../utils/exec.ts';
 import { INPUT_TIMEOUT_MS, IosIdbBridge, type IdbBridgeResult, type IdbControlRecord } from './ios-bridge.ts';
 import { sendHardwareKeys } from './ios-keyboard.ts';
@@ -71,6 +72,9 @@ const IOS_PERMISSION_MAP: Record<string, string> = {
 };
 
 const SERVE_SIM_TIMEOUT_MS = 5000;
+
+/** After an interrupt, idb waits up to 2 seconds for its own unfinished work. */
+const IDB_EXIT_GRACE_MS = 5000;
 
 /** Without a limit, a serve-sim that never answers would block the device for every window. */
 async function postToServeSim(url: string, body: unknown, durationMs = 0): Promise<Response> {
@@ -510,7 +514,7 @@ export class IosDriver implements MobileDriver {
       }
 
       try {
-        const res = await this.runner('idb', ['describe', '--udid', deviceId, '--json'], { timeoutMs: 2500 });
+        const res = await this.execIdb(['describe', '--udid', deviceId, '--json'], 2500);
         if (res.exitCode === 0 && res.stdout.trim()) {
           const parsed = JSON.parse(res.stdout) as {
             screen_dimensions?: {
@@ -596,9 +600,8 @@ export class IosDriver implements MobileDriver {
   }
 
   async isAppRunning(deviceId: string, packageOrBundleId: string): Promise<boolean> {
-    const res = await this.runner('xcrun', ['simctl', 'spawn', deviceId, 'launchctl', 'list']);
-    if (res.exitCode !== 0) return false;
-    return res.stdout.split('\n').some((line) => {
+    const stdout = await runChecked(this.runner, 'xcrun', ['simctl', 'spawn', deviceId, 'launchctl', 'list']);
+    return stdout.split('\n').some((line) => {
       const [pid, , label] = line.trim().split(/\s+/);
       return (
         /^[1-9]\d*$/.test(pid ?? '') &&
@@ -702,8 +705,16 @@ export class IosDriver implements MobileDriver {
     return nodes;
   }
 
+  /**
+   * idb guards its state with a lock file, which it removes after SIGINT but not after SIGTERM.
+   * A lock that stays makes every later idb command on this Mac fail.
+   */
+  private execIdb(args: string[], timeoutMs?: number): Promise<ExecResult> {
+    return this.runner('idb', args, { timeoutMs, interruptGraceMs: IDB_EXIT_GRACE_MS });
+  }
+
   private async runIdb(args: string[]): Promise<string> {
-    const res = await this.runner('idb', args);
+    const res = await this.execIdb(args);
     if (res.exitCode !== 0) {
       const detail = (res.stderr || res.stdout).trim();
       if (!detail || /ENOENT|not found|No such file/i.test(detail)) {

@@ -187,6 +187,7 @@ export interface MobileDriver {
   getScreenSize(deviceId: string): Promise<ScreenSize>;
 
   appAction(deviceId: string, request: AppActionRequest): Promise<AppActionResult>;
+  /** Throws if the device gave no answer. */
   isAppRunning(deviceId: string, packageOrBundleId: string): Promise<boolean>;
 
   observePreviewFrame?(deviceId: string, frame: Buffer): void;

@@ -17,6 +17,11 @@ export interface ExecOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
+  /**
+   * For a command that must clean up: when timeoutMs is over, it gets SIGINT instead of SIGTERM,
+   * and SIGKILL if it is still running this many milliseconds later.
+   */
+  interruptGraceMs?: number;
   maxBuffer?: number;
   /** Text written to the command's stdin. */
   input?: string;
@@ -88,14 +93,21 @@ export const defaultCommandRunner: CommandRunner = async (
   args: string[],
   options: ExecOptions = {},
 ): Promise<ExecResult> => {
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  const { interruptGraceMs } = options;
+  let killTimer: NodeJS.Timeout | undefined;
   try {
     const running = execFileAsync(command, args, {
       cwd: options.cwd,
       env: buildRuntimeEnv(options.env),
-      timeout: options.timeoutMs ?? 30_000,
+      timeout: timeoutMs,
+      killSignal: interruptGraceMs === undefined ? 'SIGTERM' : 'SIGINT',
       maxBuffer: options.maxBuffer ?? 16 * 1024 * 1024,
       encoding: 'utf8',
     });
+    if (interruptGraceMs !== undefined && timeoutMs > 0) {
+      killTimer = setTimeout(() => running.child.kill('SIGKILL'), timeoutMs + interruptGraceMs);
+    }
     if (options.input !== undefined) {
       // A command that exits early closes the pipe. Its exit code reports the failure.
       running.child.stdin?.on('error', () => {});
@@ -109,6 +121,7 @@ export const defaultCommandRunner: CommandRunner = async (
       stderr?: string | Buffer;
       code?: number | string;
       message?: string;
+      killed?: boolean;
     };
     const stdout = typeof err.stdout === 'string'
       ? err.stdout
@@ -121,7 +134,11 @@ export const defaultCommandRunner: CommandRunner = async (
         ? err.stderr.toString('utf8')
         : (err.message ?? 'Command failed');
     const exitCode = typeof err.code === 'number' ? err.code : 1;
-    return { stdout, stderr, exitCode };
+    // Only the time limit sets `killed`. Without this, a command that printed nothing would fail without a reason.
+    const reason = err.killed ? `Timed out after ${timeoutMs} ms\n` : '';
+    return { stdout, stderr: reason + stderr, exitCode };
+  } finally {
+    clearTimeout(killTimer);
   }
 };
 

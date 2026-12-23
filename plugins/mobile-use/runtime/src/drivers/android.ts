@@ -359,8 +359,14 @@ export class AndroidDriver implements MobileDriver {
   }
 
   async isAppRunning(deviceId: string, packageOrBundleId: string): Promise<boolean> {
-    const res = await this.runner('adb', ['-s', deviceId, 'shell', 'pidof', quoteForDeviceShell(packageOrBundleId)]);
-    return res.exitCode === 0 && res.stdout.trim().length > 0;
+    const args = ['-s', deviceId, 'shell', 'pidof', quoteForDeviceShell(packageOrBundleId)];
+    const res = await this.runner('adb', args);
+    const errorText = res.stderr.trim();
+    // pidof ends with 1 and prints nothing if there is no such process. adb also ends with 1, but says why.
+    if (res.exitCode !== 0 && (res.exitCode !== 1 || errorText)) {
+      throw new Error(`adb ${args.join(' ')} exited with code ${res.exitCode}: ${errorText}`);
+    }
+    return res.stdout.trim().length > 0;
   }
 
   async takeScreenshot(deviceId: string, outputPath: string): Promise<void> {

@@ -17,6 +17,11 @@ const execFileAsync = promisify(execFile);
                
                           
                      
+     
+                                                                                                 
+                                                                     
+     
+                            
                      
                                              
                  
@@ -88,14 +93,21 @@ export const defaultCommandRunner                = async (
   args          ,
   options              = {},
 )                      => {
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  const { interruptGraceMs } = options;
+  let killTimer                            ;
   try {
     const running = execFileAsync(command, args, {
       cwd: options.cwd,
       env: buildRuntimeEnv(options.env),
-      timeout: options.timeoutMs ?? 30_000,
+      timeout: timeoutMs,
+      killSignal: interruptGraceMs === undefined ? 'SIGTERM' : 'SIGINT',
       maxBuffer: options.maxBuffer ?? 16 * 1024 * 1024,
       encoding: 'utf8',
     });
+    if (interruptGraceMs !== undefined && timeoutMs > 0) {
+      killTimer = setTimeout(() => running.child.kill('SIGKILL'), timeoutMs + interruptGraceMs);
+    }
     if (options.input !== undefined) {
       // A command that exits early closes the pipe. Its exit code reports the failure.
       running.child.stdin?.on('error', () => {});
@@ -109,6 +121,7 @@ export const defaultCommandRunner                = async (
                                
                              
                        
+                       
      ;
     const stdout = typeof err.stdout === 'string'
       ? err.stdout
@@ -121,7 +134,11 @@ export const defaultCommandRunner                = async (
         ? err.stderr.toString('utf8')
         : (err.message ?? 'Command failed');
     const exitCode = typeof err.code === 'number' ? err.code : 1;
-    return { stdout, stderr, exitCode };
+    // Only the time limit sets `killed`. Without this, a command that printed nothing would fail without a reason.
+    const reason = err.killed ? `Timed out after ${timeoutMs} ms\n` : '';
+    return { stdout, stderr: reason + stderr, exitCode };
+  } finally {
+    clearTimeout(killTimer);
   }
 };
 

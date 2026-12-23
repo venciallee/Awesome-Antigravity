@@ -109,6 +109,7 @@ export async function runAssertion(
     options.signal?.throwIfAborted();
     attempts += 1;
     let passed = false;
+    let unanswered: Error | undefined;
 
     if (
       spec.type === 'element_visible' ||
@@ -181,7 +182,12 @@ export async function runAssertion(
       if (!spec.packageOrBundleId) {
         throw new Error('app_running assertion requires packageOrBundleId.');
       }
-      passed = await driver.isAppRunning(deviceId, spec.packageOrBundleId);
+      try {
+        passed = await driver.isAppRunning(deviceId, spec.packageOrBundleId);
+      } catch (cause) {
+        const reason = cause instanceof Error ? cause.message : String(cause);
+        unanswered = new Error(`Could not tell whether app ${spec.packageOrBundleId} is running. ${reason}`, { cause });
+      }
       lastDetail = passed
         ? `App ${spec.packageOrBundleId} is running.`
         : `App ${spec.packageOrBundleId} is not running.`;
@@ -190,6 +196,7 @@ export async function runAssertion(
 
     const elapsedMs = Date.now() - start;
     if (passed || elapsedMs >= timeoutMs) {
+      if (unanswered) throw unanswered;
       return {
         passed,
         type: spec.type,
