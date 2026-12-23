@@ -38,6 +38,8 @@ import {
                                            
                                                                             
                        
+                                                                                                  
+                               
                                                                                     
                                                    
  
@@ -57,6 +59,8 @@ import {
                                           
                                         
                                                                                   
+                                                                                                          
+                                        
  
 
                                                                
@@ -65,8 +69,6 @@ import {
                       
                             
                           
-                                                                                        
-                           
  
 
 export function resolveOpenAiCompatibleEndpoint(config               )         {
@@ -91,7 +93,8 @@ export function shouldAttachFastStreamImage(input                )          {
   return false;
 }
 
-function buildAppendOnlyUserTurn(input                )         {
+/** The exact user text of an append-only turn. History must store the same text to keep the cached prefix. */
+export function buildAppendOnlyUserTurn(input                )         {
   const parts           = [];
   if (input.axBlock?.trim()) {
     parts.push(input.axBlock.trim());
@@ -167,6 +170,10 @@ function extractDeltaText(payload         )         {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) return content.map((p) => p.text ?? '').join('');
   return '';
+}
+
+function hasFinishReason(payload                         )          {
+  return Boolean((payload.choices                                                  )?.[0]?.finish_reason);
 }
 
 /**
@@ -265,11 +272,13 @@ export async function runFastStreamTurn(
       body: buildRequestBody(includeReasoningEffort, includeStreamOptions),
     });
 
-  let res = await sendFastReq(true, true);
-  if (res.status === 400) {
+  const useOptionalParams = !input.omitOptionalParams;
+  let res = await sendFastReq(useOptionalParams, useOptionalParams);
+  if (res.status === 400 && useOptionalParams) {
     // Fallback cleanly if an endpoint rejects stream_options, minimal/none reasoning_effort, or temperature
     try { await res.text(); } catch { /* ignore */ }
     res = await sendFastReq(false, false);
+    if (res.ok) callbacks?.onOptionalParamsRejected?.();
   }
 
   if (!res.ok) {
@@ -300,6 +309,13 @@ export async function runFastStreamTurn(
     }
   };
 
+  const flushParser = () => {
+    const flushed = parser.flush();
+    if (flushed.thought) callbacks?.onThought?.(flushed.thought);
+    emitCommands(flushed.commands);
+    return flushed;
+  };
+
   const contentType = (res.headers?.get?.('content-type') ?? '').toLowerCase();
   const isSse = contentType.includes('text/event-stream') && Boolean(res.body);
 
@@ -322,9 +338,7 @@ export async function runFastStreamTurn(
       if (fed.thought) callbacks?.onThought?.(fed.thought);
       emitCommands(fed.commands);
     }
-    const flushed = parser.flush();
-    if (flushed.thought) callbacks?.onThought?.(flushed.thought);
-    emitCommands(flushed.commands);
+    const flushed = flushParser();
     const streamEndMs = Math.max(0, Date.now() - t0);
     return {
       thought: flushed.thought,
@@ -335,7 +349,6 @@ export async function runFastStreamTurn(
       streamEndMs,
       usedJsonFallback: flushed.usedJsonFallback,
       ...(parsedUsage ? { usage: parsedUsage } : {}),
-      userMessageText: userText,
     };
   }
 
@@ -343,6 +356,8 @@ export async function runFastStreamTurn(
   const decoder = new TextDecoder();
   let sseBuf = '';
   let sawDone = false;
+  /** Some endpoints stamp a finish reason on every chunk, where it does not mark the end of the reply. */
+  let finishReasonMarksEnd = true;
 
   const processSseLine = (rawLine        ) => {
     const line = rawLine.replace(/\r$/, '');
@@ -363,7 +378,12 @@ export async function runFastStreamTurn(
     const usage = extractFastStreamUsage(chunkObj);
     if (usage) parsedUsage = usage;
     const deltaText = extractDeltaText(chunkObj);
-    if (!deltaText) return;
+    if (!deltaText) {
+      // The last line needs no newline to be complete, so run it without waiting for [DONE].
+      if (finishReasonMarksEnd && hasFinishReason(chunkObj)) flushParser();
+      return;
+    }
+    if (hasFinishReason(chunkObj)) finishReasonMarksEnd = false;
     if (ttftMs === null) {
       ttftMs = Math.max(0, Date.now() - t0);
       callbacks?.onFirstToken?.(ttftMs);
@@ -416,9 +436,7 @@ export async function runFastStreamTurn(
     try { reader.releaseLock(); } catch { /* ignore */ }
   }
 
-  const flushed = parser.flush();
-  if (flushed.thought) callbacks?.onThought?.(flushed.thought);
-  emitCommands(flushed.commands);
+  const flushed = flushParser();
   const streamEndMs = Math.max(0, Date.now() - t0);
 
   return {
@@ -430,6 +448,5 @@ export async function runFastStreamTurn(
     streamEndMs,
     usedJsonFallback: flushed.usedJsonFallback,
     ...(parsedUsage ? { usage: parsedUsage } : {}),
-    userMessageText: userText,
   };
 }

@@ -1,3 +1,4 @@
+import { JsonActionScanner } from './json-action-scanner.ts';
 import type { SkyDiveCommand } from './types.ts';
 
 const ALLOWED_KEYS = new Set(['home', 'back', 'lock', 'escape', 'enter', 'volume_up', 'volume_down']);
@@ -68,6 +69,57 @@ export function buildSkyDiveFastLinePrompt(
   return base.join('\n');
 }
 
+/**
+ * Reads one JSON action. Returns null for an unknown action, which is skipped, and 'invalid' for a
+ * tap or swipe without usable coordinates, after which no later action of the reply may run.
+ */
+function parseJsonAction(item: unknown, thought: string): SkyDiveCommand | 'invalid' | null {
+  if (!item || typeof item !== 'object') return null;
+  const rec = item as Record<string, unknown>;
+  const type = String(rec.type ?? '').toLowerCase();
+  const label = typeof rec.label === 'string' ? rec.label : undefined;
+  const clamp = (n: unknown) => clamp01(Number(n));
+
+  if (type === 'tap') {
+    const target = typeof rec.target === 'string' && rec.target.trim() ? rec.target.trim() : undefined;
+    const hasCoords = Number.isFinite(rec.x) && Number.isFinite(rec.y);
+    if (!target && !hasCoords) return 'invalid';
+    return {
+      type: 'tap',
+      ...(target ? { target } : {}),
+      ...(hasCoords ? { x: clamp(rec.x), y: clamp(rec.y) } : {}),
+      label,
+    };
+  }
+  if (type === 'swipe') {
+    const from = (rec.from ?? {}) as Record<string, unknown>;
+    const to = (rec.to ?? {}) as Record<string, unknown>;
+    if (![from.x, from.y, to.x, to.y].every(Number.isFinite)) return 'invalid';
+    return {
+      type: 'swipe',
+      from: { x: clamp(from.x), y: clamp(from.y) },
+      to: { x: clamp(to.x), y: clamp(to.y) },
+      durationMs: typeof rec.durationMs === 'number' ? Math.max(60, Math.min(800, rec.durationMs)) : 180,
+      label,
+    };
+  }
+  if (type === 'type' && typeof rec.text === 'string') {
+    return { type: 'type', text: rec.text, submit: rec.submit === true, label };
+  }
+  if (type === 'key' && typeof rec.key === 'string') {
+    const k = rec.key.toLowerCase();
+    if (!ALLOWED_KEYS.has(k)) return null;
+    return { type: 'key', key: k as SkyDiveCommand & { type: 'key' } extends { key: infer K } ? K : never, label };
+  }
+  if (type === 'wait') {
+    return { type: 'wait', ms: typeof rec.ms === 'number' ? Math.max(50, Math.min(2000, rec.ms)) : 250, label };
+  }
+  if (type === 'done') {
+    return { type: 'done', reason: typeof rec.reason === 'string' ? rec.reason : thought || 'Goal completed' };
+  }
+  return null;
+}
+
 export function parseSkyDiveCommands(rawText: string, maxActions = 3): {
   thought: string;
   commands: SkyDiveCommand[];
@@ -107,55 +159,11 @@ export function parseSkyDiveCommands(rawText: string, maxActions = 3): {
       ? parsed.commands
       : [];
 
-  const clamp = (n: unknown) => Math.max(0, Math.min(1, Number(n)));
-
   const commands: SkyDiveCommand[] = [];
   for (const item of rawActions.slice(0, Math.max(1, maxActions))) {
-    if (!item || typeof item !== 'object') continue;
-    const rec = item as Record<string, unknown>;
-    const type = String(rec.type ?? '').toLowerCase();
-    const label = typeof rec.label === 'string' ? rec.label : undefined;
-
-    if (type === 'tap') {
-      const target = typeof rec.target === 'string' && rec.target.trim() ? rec.target.trim() : undefined;
-      const hasCoords = Number.isFinite(rec.x) && Number.isFinite(rec.y);
-      if (!target && !hasCoords) return { thought, commands: [] };
-      commands.push({
-        type: 'tap',
-        ...(target ? { target } : {}),
-        ...(hasCoords ? { x: clamp(rec.x), y: clamp(rec.y) } : {}),
-        label,
-      });
-    } else if (type === 'swipe') {
-      const from = (rec.from ?? {}) as Record<string, unknown>;
-      const to = (rec.to ?? {}) as Record<string, unknown>;
-      if (![from.x, from.y, to.x, to.y].every(Number.isFinite)) return { thought, commands: [] };
-      commands.push({
-        type: 'swipe',
-        from: { x: clamp(from.x), y: clamp(from.y) },
-        to: { x: clamp(to.x), y: clamp(to.y) },
-        durationMs: typeof rec.durationMs === 'number' ? Math.max(60, Math.min(800, rec.durationMs)) : 180,
-        label,
-      });
-    } else if (type === 'type' && typeof rec.text === 'string') {
-      commands.push({ type: 'type', text: rec.text, submit: rec.submit === true, label });
-    } else if (type === 'key' && typeof rec.key === 'string') {
-      const k = rec.key.toLowerCase();
-      if (ALLOWED_KEYS.has(k)) {
-        commands.push({ type: 'key', key: k as SkyDiveCommand & { type: 'key' } extends { key: infer K } ? K : never, label });
-      }
-    } else if (type === 'wait') {
-      commands.push({
-        type: 'wait',
-        ms: typeof rec.ms === 'number' ? Math.max(50, Math.min(2000, rec.ms)) : 250,
-        label,
-      });
-    } else if (type === 'done') {
-      commands.push({
-        type: 'done',
-        reason: typeof rec.reason === 'string' ? rec.reason : thought || 'Goal completed',
-      });
-    }
+    const command = parseJsonAction(item, thought);
+    if (command === 'invalid') return { thought, commands: [] };
+    if (command) commands.push(command);
   }
 
   if (parsed.done === true && !commands.some((c) => c.type === 'done')) {
@@ -165,18 +173,40 @@ export function parseSkyDiveCommands(rawText: string, maxActions = 3): {
   return { thought, commands };
 }
 
+type ReplyFormat = 'undecided' | 'lines' | 'json';
+
+function detectReplyFormat(reply: string): ReplyFormat {
+  const text = reply.trimStart();
+  if (text.startsWith('{') || /^```(?:json)?\s*\{/i.test(text)) return 'json';
+  // An opening code fence says nothing yet: either format may follow it.
+  return text === '' || /^(?:`{1,2}|```[a-z]*\s*)$/i.test(text) ? 'undecided' : 'lines';
+}
+
+function readStreamedThought(reply: string): string {
+  const match = /"thought"\s*:\s*("(?:\\.|[^"\\])*")/.exec(reply);
+  if (!match) return '';
+  try {
+    return String(JSON.parse(match[1]!)).trim();
+  } catch {
+    return '';
+  }
+}
+
 /**
- * Incremental line-by-line parser for Fast-Stream SSE responses.
- * Emits each command immediately upon newline, and falls back to parseSkyDiveCommands()
- * on flush() if the model returned a JSON object instead of line DSL.
+ * Incremental parser for Fast-Stream SSE responses. Emits each line command on its newline, and each
+ * action of a JSON reply on its closing brace. flush() handles whatever only the end can settle.
  */
 export class StreamLineCommandParser {
   private readonly maxActions: number;
+  private readonly jsonScanner = new JsonActionScanner();
   private rawBuffer = '';
   private lineBuffer = '';
   private thought = '';
   private commands: SkyDiveCommand[] = [];
-  private looksLikeJson: boolean | null = null;
+  private format: ReplyFormat = 'undecided';
+  private jsonActionsRead = 0;
+  private jsonStopped = false;
+  private usedJson = false;
 
   constructor(options: { maxActions?: number } = {}) {
     this.maxActions = Math.max(1, options.maxActions ?? 3);
@@ -185,17 +215,17 @@ export class StreamLineCommandParser {
   feed(chunk: string): { thought?: string; commands: SkyDiveCommand[] } {
     if (!chunk) return { commands: [] };
     this.rawBuffer += chunk;
-    if (this.looksLikeJson === null) {
-      const trimmed = this.rawBuffer.trimStart();
-      if (trimmed.length > 0) {
-        this.looksLikeJson = trimmed.startsWith('{') || /^```(?:json)?\s*\{/i.test(trimmed);
-      }
+    let unread = chunk;
+    if (this.format === 'undecided') {
+      this.format = detectReplyFormat(this.rawBuffer);
+      if (this.format === 'undecided') return { commands: [] };
+      unread = this.rawBuffer;
     }
-    if (this.looksLikeJson) {
-      return { commands: [] };
-    }
+    return this.format === 'json' ? this.feedJson(unread) : this.feedLines(unread);
+  }
 
-    this.lineBuffer += chunk;
+  private feedLines(text: string): { thought?: string; commands: SkyDiveCommand[] } {
+    this.lineBuffer += text;
     const emitted: SkyDiveCommand[] = [];
     let thoughtUpdated: string | undefined;
 
@@ -215,24 +245,54 @@ export class StreamLineCommandParser {
     return { ...(thoughtUpdated !== undefined ? { thought: thoughtUpdated } : {}), commands: emitted };
   }
 
+  private feedJson(text: string): { thought?: string; commands: SkyDiveCommand[] } {
+    const emitted: SkyDiveCommand[] = [];
+    const thoughtBefore = this.thought;
+    for (const json of this.jsonScanner.push(text)) {
+      if (this.jsonStopped || this.jsonActionsRead >= this.maxActions) break;
+      this.jsonActionsRead += 1;
+      this.usedJson = true;
+      this.thought ||= readStreamedThought(this.rawBuffer);
+      let command: ReturnType<typeof parseJsonAction>;
+      try {
+        command = parseJsonAction(JSON.parse(json), this.thought);
+      } catch {
+        command = 'invalid';
+      }
+      if (command === 'invalid') {
+        this.jsonStopped = true;
+      } else if (command) {
+        this.commands.push(command);
+        emitted.push(command);
+      }
+    }
+    return { ...(this.thought !== thoughtBefore ? { thought: this.thought } : {}), commands: emitted };
+  }
+
+  /** Safe to call more than once: each command is returned only the first time. */
   flush(): { thought: string; commands: SkyDiveCommand[]; allCommands: SkyDiveCommand[]; usedJsonFallback: boolean } {
     const newlyEmitted: SkyDiveCommand[] = [];
-    if (!this.looksLikeJson && this.lineBuffer.trim()) {
+    if (this.format !== 'json' && this.lineBuffer.trim()) {
       const res = this.parseLine(this.lineBuffer);
-      this.lineBuffer = '';
       if (res.command && this.commands.length < this.maxActions) {
         this.commands.push(res.command);
         newlyEmitted.push(res.command);
       }
-    } else {
-      this.lineBuffer = '';
     }
+    this.lineBuffer = '';
 
-    let usedJsonFallback = false;
-    if (this.commands.length === 0 && (this.looksLikeJson || this.rawBuffer.includes('{'))) {
+    if (this.jsonActionsRead > 0) {
+      // The actions already ran while streaming. Only a top-level "done": true can still add one.
+      const last = parseSkyDiveCommands(this.rawBuffer, this.maxActions).commands.at(-1);
+      const alreadyDone = this.commands.some((c) => c.type === 'done');
+      if (last?.type === 'done' && !alreadyDone && this.commands.length < this.maxActions) {
+        this.commands.push(last);
+        newlyEmitted.push(last);
+      }
+    } else if (this.commands.length === 0 && (this.format === 'json' || this.rawBuffer.includes('{'))) {
       const parsed = parseSkyDiveCommands(this.rawBuffer, this.maxActions);
-      if (parsed.commands.length > 0 || (this.looksLikeJson && parsed.thought)) {
-        usedJsonFallback = true;
+      if (parsed.commands.length > 0 || (this.format === 'json' && parsed.thought)) {
+        this.usedJson = true;
         if (parsed.thought) this.thought = parsed.thought;
         for (const cmd of parsed.commands.slice(0, this.maxActions)) {
           this.commands.push(cmd);
@@ -245,7 +305,7 @@ export class StreamLineCommandParser {
       thought: this.thought,
       commands: newlyEmitted,
       allCommands: [...this.commands],
-      usedJsonFallback,
+      usedJsonFallback: this.usedJson,
     };
   }
 

@@ -147,6 +147,8 @@ export class SkyDiveActionExecutor {
                    host                    ;
                    postActionVerifyMs        ;
           actionQueue                = Promise.resolve();
+  /** Changes with every new run, so an action left over from the previous run cannot act on this one */
+          runId = 0;
           lastTapGuard                                                                  = null;
           lastTapCompletedAtMs = 0;
           lastTypeCompletedAtMs = 0;
@@ -158,6 +160,7 @@ export class SkyDiveActionExecutor {
   }
 
   reset()       {
+    this.runId += 1;
     this.lastTapGuard = null;
     this.lastTapCompletedAtMs = 0;
     this.lastTypeCompletedAtMs = 0;
@@ -175,11 +178,24 @@ export class SkyDiveActionExecutor {
     meta                  ,
   )                                   {
     const revision = this.host.getRevision();
+    const runId = this.runId;
     const result = this.actionQueue.then(() =>
-      this.executeSerial(revision, driver, deviceId, commands, meta),
+      this.executeSerial(revision, runId, driver, deviceId, commands, meta),
     );
     this.actionQueue = result.then(() => {}, () => {});
     return result;
+  }
+
+          isActiveRun(runId        )          {
+    const status = this.host.getStatus();
+    return runId === this.runId && (status === 'running' || status === 'paused');
+  }
+
+          async sleepUnlessInterrupted(ms        , revision        )                {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline && revision === this.host.getRevision()) {
+      await sleep(Math.min(50, deadline - Date.now()));
+    }
   }
 
           async waitForUpdatedFrame(
@@ -211,6 +227,7 @@ export class SkyDiveActionExecutor {
 
           async executeSerial(
     revision        ,
+    runId        ,
     driver              ,
     deviceId        ,
     commands                  ,
@@ -462,7 +479,7 @@ export class SkyDiveActionExecutor {
         } else if (cmd.type === 'key') {
           await driver.pressKey(deviceId, cmd.key);
         } else if (cmd.type === 'wait') {
-          await sleep(cmd.ms ?? 250);
+          await this.sleepUnlessInterrupted(cmd.ms ?? 250, revision);
           // Explicit wait between actions allows an intentional follow-up tap on the same target.
           this.lastTapGuard = null;
         }
@@ -471,7 +488,10 @@ export class SkyDiveActionExecutor {
         error = err instanceof Error ? err.message : String(err);
       }
 
-      if (revision !== this.host.getRevision()) {
+      // Steering or a pause does not undo an action that already finished on the device, so it counts
+      // like any other. A failed action, a wait that was cut short or an action of an earlier run does not.
+      const interrupted = revision !== this.host.getRevision();
+      if (interrupted && !(ok && cmd.type !== 'wait' && this.isActiveRun(runId))) {
         this.host.recordEvidence({
           kind: 'action_end',
           callId: meta?.callId,
@@ -494,7 +514,7 @@ export class SkyDiveActionExecutor {
       const isMutatingAction =
         ok && (cmd.type === 'tap' || cmd.type === 'swipe' || cmd.type === 'type' || cmd.type === 'key' || cmd.type === 'wait');
       if (isMutatingAction) {
-        this.host.onMutatingAction(driver, deviceId, revision);
+        this.host.onMutatingAction(driver, deviceId, this.host.getRevision());
       }
 
       let afterFrameSeq                    ;
