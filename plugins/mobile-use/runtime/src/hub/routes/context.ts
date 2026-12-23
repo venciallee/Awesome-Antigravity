@@ -7,7 +7,9 @@ import type { Platform } from '../../drivers/types.ts';
 import { CredentialError, type HubCredentials } from '../../skydive/credentials.ts';
 import type { SkyDiveEngine } from '../../skydive/engine.ts';
 import type { SkyDivePublicConfig } from '../../skydive/types.ts';
+import type { AgentActivityFeed } from '../agent-activity.ts';
 import type { SharedStreamHub } from '../stream-hub.ts';
+import type { VideoStreamHub } from '../video-hub.ts';
 import type { LocalWebRtcManager } from '../webrtc.ts';
 
 export interface MaintenanceDiagnostics {
@@ -36,6 +38,8 @@ export interface HubRouteContext {
   drivers?: DriverRegistry;
   setupRunner: SetupRunner;
   streamHub: SharedStreamHub;
+  videoHub: VideoStreamHub;
+  activityFeed: AgentActivityFeed;
   webrtcManager: LocalWebRtcManager;
   skydiveEngine: SkyDiveEngine;
   credentials: HubCredentials;

@@ -42,6 +42,12 @@ const ANDROID_KEYCODES: Record<MobileKey, string> = {
   enter: '66',
   volume_up: '24',
   volume_down: '25',
+  backspace: '67',
+  tab: '61',
+  up: '19',
+  down: '20',
+  left: '21',
+  right: '22',
 };
 
 const ANDROID_PERMISSIONS: Record<string, string> = {

@@ -10,6 +10,9 @@ import {
   type CommandRunner,
 } from '../utils/exec.ts';
 import { INPUT_TIMEOUT_MS, IosIdbBridge, type IdbBridgeResult, type IdbControlRecord } from './ios-bridge.ts';
+import { sendHardwareKeys } from './ios-keyboard.ts';
+import { FocusedTextWriter, insertAnyText, US_KEYBOARD_TEXT } from './ios-text.ts';
+import { SimVideo } from './simvideo.ts';
 import {
   assertNormalizedPoint,
   type AppActionRequest,
@@ -17,8 +20,10 @@ import {
   type AppearanceMode,
   type DeviceInfo,
   type DriverCapabilities,
+  type DuoPosture,
   type FaultInjectRequest,
   type FaultInjectResult,
+  type KeyEvent,
   type LogQueryOptions,
   type MobileDriver,
   type MobileKey,
@@ -41,10 +46,19 @@ interface SimctlDeviceEntry {
   name: string;
   state: string;
   isAvailable?: boolean;
+  deviceTypeIdentifier?: string;
 }
 
 interface SimctlDevicesPayload {
   devices: Record<string, SimctlDeviceEntry[]>;
+}
+
+/** Touches that start at or below this belong to the home indicator. Matches dtuhid.m. */
+const HOME_EDGE = 0.975;
+
+/** "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro" -> "iPhone 18 Pro" */
+function deviceModel(typeIdentifier: string): string {
+  return typeIdentifier.slice(typeIdentifier.lastIndexOf('.') + 1).replaceAll('-', ' ');
 }
 
 const IOS_PERMISSION_MAP: Record<string, string> = {
@@ -70,10 +84,14 @@ export class IosDriver implements MobileDriver {
 
   private readonly runner: CommandRunner;
   private readonly native?: DtuHid;
+  private readonly textWriter?: FocusedTextWriter;
+  private readonly video?: SimVideo;
   private readonly useCustomRunner: boolean;
   private readonly idbBridge: IosIdbBridge;
   private serveSimUrl?: string;
   private readonly previewSizes = new Map<string, { shape: number; seen: number }>();
+  /** Devices with live video, which reports every size change by itself. */
+  private readonly videoDevices = new Set<string>();
   private readonly touchSizes = new Map<string, ScreenSize>();
   private screenSizeCache = new Map<string, { size: ScreenSize; fetchedAt: number }>();
   private readonly accessibilityEnabledDevices = new Set<string>();
@@ -94,6 +112,15 @@ export class IosDriver implements MobileDriver {
       process.env.MOBILE_USE_DTUHID !== '0'
     ) {
       this.native = new DtuHid();
+      this.textWriter = new FocusedTextWriter();
+    }
+    if (
+      this.platform === 'ios' &&
+      process.platform === 'darwin' &&
+      !this.useCustomRunner &&
+      process.env.MOBILE_USE_H264 !== '0'
+    ) {
+      this.video = new SimVideo();
     }
   }
 
@@ -164,11 +191,13 @@ export class IosDriver implements MobileDriver {
 
   dispose(): void {
     this.native?.dispose();
+    this.textWriter?.dispose();
     this.idbBridge.dispose();
   }
 
   getDiagnostics(): {
     nativeFallback: string | null;
+    videoFallback: string | null;
     activeCompanions: number;
     activeBridges: number;
     lastBridgeError: string | null;
@@ -177,6 +206,7 @@ export class IosDriver implements MobileDriver {
   } {
     return {
       nativeFallback: this.native ? this.native.reason : 'Disabled or unsupported',
+      videoFallback: this.video ? this.video.reason : 'Disabled or unsupported',
       activeCompanions: this.companions.size,
       activeBridges: this.bridges.size,
       lastBridgeError: this.idbBridge.lastBridgeError,
@@ -260,6 +290,8 @@ export class IosDriver implements MobileDriver {
   ): Promise<boolean> {
     assertNormalizedPoint(point);
     if (await this.digitizer(deviceId, { op: phase, x: point.x, y: point.y })) return true;
+    // idb has no system edge gestures, so the caller sends a whole swipe instead.
+    if (phase === 'down' && point.y >= HOME_EDGE) return false;
     if (phase !== 'down' && !this.touchSizes.has(deviceId)) return false;
     // Keep a single coordinate space throughout a gesture, even across cache expiry.
     const screen = (phase !== 'down' && this.touchSizes.get(deviceId)) || (await this.getScreenSize(deviceId));
@@ -289,6 +321,38 @@ export class IosDriver implements MobileDriver {
     });
   }
 
+  async startVideoStream(deviceId: string): Promise<ChildProcess | null> {
+    if (!this.video) return null;
+    void this.native?.available(deviceId);
+    const helper = await this.video.start(deviceId);
+    if (!helper) return null;
+    this.videoDevices.add(deviceId);
+    helper.once('exit', () => this.videoDevices.delete(deviceId));
+    return helper;
+  }
+
+  observePreviewSize(deviceId: string, width: number, height: number): void {
+    this.recordPreviewShape(deviceId, height * 0x10000 + width);
+  }
+
+  async sendKeys(deviceId: string, events: readonly KeyEvent[]): Promise<boolean> {
+    return sendHardwareKeys((command) => this.digitizer(deviceId, command), events);
+  }
+
+  async insertText(deviceId: string, text: string): Promise<void> {
+    if (!(await this.insertAnyText(deviceId, text))) await this.typeText(deviceId, text);
+  }
+
+  private async insertAnyText(deviceId: string, text: string): Promise<boolean> {
+    if (!this.textWriter || !(await this.native?.available(deviceId))) return false;
+    return insertAnyText({
+      run: this.runner,
+      writer: this.textWriter,
+      send: (command) => this.digitizer(deviceId, command),
+      enableAccessibility: (id) => this.ensureSimulatorAccessibility(id),
+    }, deviceId, text);
+  }
+
   setServeSimUrl(url: string | undefined): void {
     this.serveSimUrl = url;
   }
@@ -297,6 +361,7 @@ export class IosDriver implements MobileDriver {
     if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) throw new Error('Invalid UDID');
     await runChecked(this.runner, 'xcrun', ['simctl', 'shutdown', id]);
     this.native?.disconnect(id);
+    this.textWriter?.disconnect(id);
     this.idbBridge.stopDevice(id);
     this.invalidateScreenSize(id);
   }
@@ -326,6 +391,7 @@ export class IosDriver implements MobileDriver {
           osVersion: `${prefix} ${osVersion}`,
           state,
           isSimulator: true,
+          ...(item.deviceTypeIdentifier ? { model: deviceModel(item.deviceTypeIdentifier) } : {}),
         });
       }
     }
@@ -371,17 +437,19 @@ export class IosDriver implements MobileDriver {
       const length = frame.readUInt16BE(i + 2);
       if (length < 2 || marker === 0xda) break;
       if (marker === 0xc0 || marker === 0xc2) {
-        const shape = frame.readUInt32BE(i + 5);
-        const previous = this.previewSizes.get(deviceId);
-        if (previous?.shape !== shape) {
-          this.invalidateScreenSize(deviceId);
-          if (this.idbBridge.hasBridge(deviceId)) void this.getScreenSize(deviceId).catch(() => {});
-        }
-        this.previewSizes.set(deviceId, { shape, seen: Date.now() });
+        this.recordPreviewShape(deviceId, frame.readUInt32BE(i + 5));
         return;
       }
       i += length + 2;
     }
+  }
+
+  private recordPreviewShape(deviceId: string, shape: number): void {
+    if (this.previewSizes.get(deviceId)?.shape !== shape) {
+      this.invalidateScreenSize(deviceId);
+      if (this.idbBridge.hasBridge(deviceId)) void this.getScreenSize(deviceId).catch(() => {});
+    }
+    this.previewSizes.set(deviceId, { shape, seen: Date.now() });
   }
 
   private invalidateScreenSize(deviceId: string): void {
@@ -407,7 +475,7 @@ export class IosDriver implements MobileDriver {
     const cached = this.screenSizeCache.get(deviceId);
     const now = Date.now();
     const preview = this.previewSizes.get(deviceId);
-    const live = preview && now - preview.seen < 1000;
+    const live = this.videoDevices.has(deviceId) || (preview && now - preview.seen < 1000);
     if (cached && now - cached.fetchedAt < (live ? 30_000 : 2500)) {
       return cached.size;
     }
@@ -456,63 +524,14 @@ export class IosDriver implements MobileDriver {
     return cached?.size ?? { width: 393, height: 852 };
   }
 
-  async toggleDuoPosture(
-    deviceId: string,
-  ): Promise<{ ok: boolean; toggled: boolean; detail: string; openedSimulator?: boolean }> {
-    const script = [
-      'tell application "Simulator" to activate',
-      'delay 0.15',
-      'tell application "System Events"',
-      '  tell process "Simulator"',
-      '    repeat with m in menus of menu bar 1',
-      '      repeat with mi in menu items of m',
-      '        try',
-      '          set n to name of mi',
-      '          if n is not missing value then',
-      '            if n contains "Unfold" or n contains "Fold" or n contains "展开" or n contains "折叠" then',
-      '              click mi',
-      '              return n',
-      '            end if',
-      '          end if',
-      '          if (count of menus of mi) > 0 then',
-      '            repeat with submi in menu items of menu 1 of mi',
-      '              try',
-      '                set sn to name of submi',
-      '                if sn is not missing value then',
-      '                  if sn contains "Unfold" or sn contains "Fold" or sn contains "Open" or sn contains "Close" or sn contains "展开" or sn contains "折叠" then',
-      '                    click submi',
-      '                    return sn',
-      '                  end if',
-      '                end if',
-      '              end try',
-      '            end repeat',
-      '          end if',
-      '        end try',
-      '      end repeat',
-      '    end repeat',
-      '  end tell',
-      'end tell',
-      'return ""',
-    ].join('\n');
-
-    const res = await this.runner('osascript', ['-e', script], { timeoutMs: 5000 });
-    const clicked = res.stdout.trim();
-    if (res.exitCode === 0 && clicked) {
-      this.invalidateScreenSize(deviceId);
-      return { ok: true, toggled: true, detail: clicked };
-    }
-
-    await this.runner('open', ['-a', 'Simulator'], { timeoutMs: 3000 }).catch(() => {});
-    const errMsg = (res.stderr || '').trim();
-    const needsPerm = /not allowed assistive access|1002|assistive|permission/i.test(errMsg);
-    return {
-      ok: false,
-      toggled: false,
-      openedSimulator: true,
-      detail: needsPerm
-        ? '已拉起 Xcode Simulator，请在菜单栏 Device 中切换展开/折叠（或在系统设置→辅助功能授权后即可一键切换）'
-        : '已拉起 Xcode Simulator，请在 Simulator 窗口菜单栏中切换展开/折叠，预览会自动跟随适配',
-    };
+  /** Moves the hinge of a foldable. Without a posture it goes to the other one. */
+  async setDuoPosture(deviceId: string, posture?: DuoPosture): Promise<boolean> {
+    const moved = await this.digitizer(
+      deviceId,
+      posture ? { op: 'hinge', x: posture === 'unfolded' ? 1 : 0 } : { op: 'flip' },
+    );
+    if (moved) this.invalidateScreenSize(deviceId);
+    return moved;
   }
 
   async appAction(deviceId: string, request: AppActionRequest): Promise<AppActionResult> {
@@ -800,15 +819,19 @@ export class IosDriver implements MobileDriver {
     }
 
     if (options.clearFirst) throw new Error('Clearing text requires the preview paste driver.');
-    // Prefer the persistent idb gRPC bridge to avoid cold-spawning the `idb` CLI subprocess per type call.
-    const bridgeTimeoutMs = Math.max(INPUT_TIMEOUT_MS, text.length * 120 + 2000);
-    if (!(await this.sendBridge(deviceId, { op: 'text', text }, bridgeTimeoutMs))) {
-      // idb key-sequence accepts numeric HID codes only. Text uses the text command.
-      await this.runIdb(['ui', 'text', '--udid', deviceId, '--', text]);
-    }
+    const typed = !US_KEYBOARD_TEXT.test(text) && (await this.insertAnyText(deviceId, text));
+    if (!typed) await this.typeWithIdb(deviceId, text);
     if (options.submit) {
       await this.pressKey(deviceId, 'enter');
     }
+  }
+
+  private async typeWithIdb(deviceId: string, text: string): Promise<void> {
+    // Prefer the persistent idb gRPC bridge to avoid cold-spawning the `idb` CLI subprocess per type call.
+    const bridgeTimeoutMs = Math.max(INPUT_TIMEOUT_MS, text.length * 120 + 2000);
+    if (await this.sendBridge(deviceId, { op: 'text', text }, bridgeTimeoutMs)) return;
+    // idb key-sequence accepts numeric HID codes only. Text uses the text command.
+    await this.runIdb(['ui', 'text', '--udid', deviceId, '--', text]);
   }
 
   async pressKey(
@@ -849,6 +872,12 @@ export class IosDriver implements MobileDriver {
           back: '41',
           volume_up: '128',
           volume_down: '129',
+          backspace: '42',
+          tab: '43',
+          right: '79',
+          left: '80',
+          down: '81',
+          up: '82',
         };
         const hidCode = keyMap[key] ?? '40';
         if (!(await this.sendBridge(deviceId, { op: 'key', code: Number(hidCode) }))) {

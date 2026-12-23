@@ -28,6 +28,8 @@
                     
                                                        
                        
+                                                                                          
+                 
  
 
                            
@@ -100,7 +102,21 @@
             
            
                
-                  
+                 
+               
+         
+        
+          
+          
+            
+
+/** One hardware key transition, identified by its USB HID keyboard usage (4-231). */
+                                               
+
+                           
+                
+                
+ 
 
                                               
 
@@ -175,6 +191,10 @@
                                                          
                                                  
                                                                                   
+                                                                                               
+                                                                    
+                                                                                                    
+                                                                             
                                                                       
                                                        
 
@@ -194,6 +214,12 @@
                     
                                 
                      
+                                                                           
+                                                                             
+                                                         
+                                                             
+                                                                                                   
+                                                                           
 
                                                                           
                                                                                          

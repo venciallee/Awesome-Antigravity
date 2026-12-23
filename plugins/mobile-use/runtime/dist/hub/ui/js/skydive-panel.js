@@ -33,8 +33,6 @@ const sdKpiExec = document.getElementById('sd-kpi-exec');
 const sdKpiActions = document.getElementById('sd-kpi-actions');
 const sdThoughtEl = document.getElementById('sd-thought');
 const sdTimelineEl = document.getElementById('sd-timeline');
-const sdHudEl = document.getElementById('skydive-hud');
-const sdOverlayEl = document.getElementById('skydive-overlay');
 
 const SD_PRESETS = {
   'gemini-fast': {
@@ -262,39 +260,6 @@ function hydrateSkyDiveConfig(cfg) {
   syncSkyDiveCfgToggleUi();
 }
 
-function renderSkyDiveActionOverlay(cmd) {
-  if (!sdOverlayEl || !cmd) return;
-  if (cmd.type === 'tap' && Number.isFinite(cmd.x) && Number.isFinite(cmd.y)) {
-    const dot = document.createElement('div');
-    dot.className = 'sd-reticle';
-    dot.style.left = `${cmd.x * 100}%`;
-    dot.style.top = `${cmd.y * 100}%`;
-    if (cmd.label) {
-      const lbl = document.createElement('span');
-      lbl.className = 'sd-reticle-label';
-      lbl.textContent = cmd.label;
-      dot.appendChild(lbl);
-    }
-    sdOverlayEl.appendChild(dot);
-    setTimeout(() => dot.remove(), 750);
-  } else if (cmd.type === 'swipe' && cmd.from && cmd.to) {
-    for (const [pt, text] of [[cmd.from, 'Swipe'], [cmd.to, '']]) {
-      const dot = document.createElement('div');
-      dot.className = 'sd-reticle';
-      dot.style.left = `${pt.x * 100}%`;
-      dot.style.top = `${pt.y * 100}%`;
-      if (text) {
-        const lbl = document.createElement('span');
-        lbl.className = 'sd-reticle-label';
-        lbl.textContent = text;
-        dot.appendChild(lbl);
-      }
-      sdOverlayEl.appendChild(dot);
-      setTimeout(() => dot.remove(), 750);
-    }
-  }
-}
-
 function formatSkyDiveCmd(cmd) {
   if (!cmd) return '';
   if (cmd.type === 'tap') return `tap(${cmd.x.toFixed(2)}, ${cmd.y.toFixed(2)})${cmd.label ? ` · ${cmd.label}` : ''}`;
@@ -395,15 +360,7 @@ function renderSkyDiveUi() {
     sdThoughtEl.className = 'sd-thought';
   }
 
-  if (isActive) {
-    sdHudEl.className = 'skydive-hud visible';
-    sdHudEl.textContent = isPaused
-      ? sdText('Mobile SkyDive · 已暂停（可人工操作）', 'Mobile SkyDive · Paused (Manual Takeover)')
-      : `Mobile SkyDive · ${stats.lastRttMs != null ? `${stats.lastRttMs}ms RTT` : sdText('观察中', 'Observing')}`;
-  } else {
-    sdHudEl.className = 'skydive-hud';
-  }
-
+  agentPresence.setPaused(isPaused);
   renderSkyDiveTimeline();
 }
 
@@ -427,7 +384,6 @@ function applySkyDiveEvent(kind, payload) {
       lastExecMs: payload.latencyMs,
       actionsExecuted: (sdState.stats?.actionsExecuted || 0) + (payload.command?.type === 'wait' ? 0 : 1),
     };
-    renderSkyDiveActionOverlay(payload.command);
     if (triggerScreenTick) setTimeout(() => triggerScreenTick?.(), 80);
   } else if (kind === 'frame') {
     sdState.stats = {

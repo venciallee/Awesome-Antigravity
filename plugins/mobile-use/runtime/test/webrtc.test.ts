@@ -517,7 +517,7 @@ test('LocalWebRtcManager shares SharedStreamHub stream, caps concurrency & backl
 test('Preview Hub UI sends raw candidate-less createOffer SDP, exposes WebRTC selector, loopback iceServers, independent negotiation timeout, post-answer first-frame countdown, and MJPEG fallback', () => {
   const uiDir = join(import.meta.dirname, '..', 'src', 'hub', 'ui');
   const html = readFileSync(join(uiDir, 'index.html'), 'utf8');
-  const css = readFileSync(join(uiDir, 'styles.css'), 'utf8');
+  const css = readFileSync(join(uiDir, 'chrome.css'), 'utf8');
   const previewJs = readFileSync(join(uiDir, 'js', 'preview-webrtc.js'), 'utf8');
 
   assert.ok(html.includes('id="transport-mjpeg"'));

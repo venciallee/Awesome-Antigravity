@@ -1,0 +1,283 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import vm from 'node:vm';
+import { encodePacket } from '../src/hub/video-hub.ts';
+
+type Handler = (event: Record<string, unknown>) => unknown;
+interface Request { path: string; body: Record<string, any> }
+
+const script = (name: string) => readFileSync(fileURLToPath(new URL(`../src/hub/ui/js/${name}.js`, import.meta.url)), 'utf8');
+const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
+
+class FakeElement {
+  dataset: Record<string, string> = {};
+  style: Record<string, unknown> = { setProperty: () => {}, getPropertyValue: () => '' };
+  value = '';
+  textContent = '';
+  clientWidth = 400;
+  clientHeight = 800;
+  offsetHeight = 800;
+  readonly classes = new Set<string>();
+  readonly handlers = new Map<string, Handler>();
+  readonly classList = {
+    add: (...names: string[]) => names.forEach((name) => this.classes.add(name)),
+    remove: (...names: string[]) => names.forEach((name) => this.classes.delete(name)),
+    toggle: (name: string, on?: boolean) => { (on ?? !this.classes.has(name)) ? this.classes.add(name) : this.classes.delete(name); },
+    contains: (name: string) => this.classes.has(name),
+  };
+  addEventListener(type: string, handler: Handler) { this.handlers.set(type, handler); }
+  fire(type: string, event: Record<string, unknown> = {}) {
+    let prevented = false;
+    this.handlers.get(type)?.({ preventDefault: () => { prevented = true; }, ...event });
+    return prevented;
+  }
+  querySelector() { return null; }
+  appendChild() {}
+  append() {}
+  replaceChildren() {}
+  remove() {}
+  focus() { this.fire('focus'); }
+}
+
+/** Loads UI scripts as the page does: one global scope, in order. */
+function loadUi(names: string[], options: { respond?: (request: Request) => { ok: boolean; status: number }; platform?: string } = {}) {
+  const elements = new Map<string, FakeElement>();
+  const byId = (id: string) => {
+    if (!elements.has(id)) elements.set(id, new FakeElement());
+    return elements.get(id)!;
+  };
+  const requests: Request[] = [];
+  const toasts: string[] = [];
+  const context = vm.createContext({
+    window: { matchMedia: () => ({ matches: false }) },
+    document: { getElementById: byId, createElement: () => new FakeElement(), hidden: false },
+    fetch: async (path: string, init: { body: string }) => {
+      const request = { path, body: JSON.parse(init.body) };
+      requests.push(request);
+      await Promise.resolve();
+      return { json: async () => ({}), ...(options.respond?.(request) ?? { ok: true, status: 200 }) };
+    },
+    showToast: (text: string) => toasts.push(text),
+    sdText: (zh: string) => zh,
+    setTip: () => {}, sendKey: () => {}, triggerScreenTick: () => {},
+    t: () => ({
+      livePreview: 'live', keyboardReady: 'ready', noDeviceToast: 'none', hardwareKeys: { home: '主屏幕' },
+      agent: { swipe: '滑动', type: '输入文字', key: '按键', tap: '点击', think: '正在思考', done: '已完成', failed: (label: string) => `${label}失败`, apps: {} },
+    }),
+    phoneFrame: byId('phone-frame'), phoneScreen: byId('phone-screen'), duoFoldBtn: null, watchCrownBtn: byId('crown'),
+    activePlatform: options.platform ?? 'ios', activeDevice: 'SIM-1', activeLang: 'zh', latestDevices: [],
+    devicePlatform: () => options.platform ?? 'ios',
+    explicitUrlTransport: '', console: { warn: () => {} },
+    clamp: (value: number, min: number, max: number) => Math.max(min, Math.min(max, value)),
+    setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {},
+  });
+  for (const name of names) vm.runInContext(script(name).replace(/^const clamp =.*$/m, ''), context, { filename: name });
+  return { byId, requests, toasts, run: <T>(code: string) => vm.runInContext(code, context) as T };
+}
+
+const typing = (platform?: string, respond?: (request: Request) => { ok: boolean; status: number }) => {
+  const ui = loadUi(['touch-input', 'keyboard-input'], { platform, respond });
+  return { ...ui, sink: ui.byId('keyboard-sink') };
+};
+const down = (code: string, key: string, more = {}) => ({ code, key, ...more });
+const sentKeys = (requests: Request[]) => requests.filter(({ path }) => path === '/api/keys')
+  .flatMap(({ body }) => body.events as Array<{ usage: number; down: boolean }>)
+  .map(({ usage, down: isDown }) => `${isDown ? '+' : '-'}${usage}`).join(' ');
+
+test('Typing sends real key presses in order, and a held key only once', async () => {
+  const { sink, requests } = typing();
+  assert.equal(sink.fire('keydown', down('ShiftLeft', 'Shift')), true);
+  sink.fire('keydown', down('KeyA', 'A'));
+  sink.fire('keydown', down('KeyA', 'A', { repeat: true }));
+  sink.fire('keyup', down('KeyA', 'A'));
+  sink.fire('keyup', down('ShiftLeft', 'Shift'));
+  await settle();
+  assert.equal(sentKeys(requests), '+225 +4 -4 -225');
+  assert.ok(requests.length < 4, 'fast typing shares requests');
+});
+
+test('Losing focus releases the keys that are down', async () => {
+  const { sink, requests, byId } = typing();
+  sink.fire('focus');
+  assert.ok(byId('phone-frame').classes.has('typing'));
+  sink.fire('keydown', down('KeyB', 'b'));
+  sink.fire('blur');
+  await settle();
+  assert.equal(sentKeys(requests), '+5 -5');
+  assert.equal(byId('phone-frame').classes.has('typing'), false);
+});
+
+test('Chinese input stays with the Mac until it commits, then arrives whole', async () => {
+  const { sink, requests } = typing();
+  sink.fire('keydown', down('KeyN', 'Process', { keyCode: 229 }));
+  sink.fire('compositionstart');
+  assert.equal(sink.fire('keydown', down('KeyI', 'i', { isComposing: true })), false);
+  sink.value = '你好';
+  sink.fire('input');
+  sink.fire('compositionend', { data: '你好' });
+  sink.fire('input');
+  await settle();
+  assert.deepEqual(requests.map(({ path, body }) => [path, body.text]), [['/api/text', '你好']]);
+  assert.equal(sink.value, '');
+});
+
+test('Paste inserts text, and editing shortcuts go to the device', async () => {
+  const { sink, requests } = typing();
+  assert.equal(sink.fire('paste', { clipboardData: { getData: () => 'a b' } }), true);
+  assert.equal(sink.fire('keydown', down('KeyV', 'v', { metaKey: true })), false, 'the browser turns this into a paste');
+  assert.equal(sink.fire('keydown', down('KeyA', 'a', { metaKey: true })), true);
+  assert.equal(sink.fire('keydown', down('Tab', 'Tab')), false, 'Tab still moves the focus');
+  await settle();
+  assert.equal(requests[0]!.body.text, 'a b');
+  assert.equal(sentKeys(requests), '+227 +4 -4 -227');
+});
+
+test('Android and devices without a live keyboard receive text', async () => {
+  const android = typing('android');
+  for (const key of ['h', 'i']) android.sink.fire('keydown', down('', key));
+  android.sink.fire('keydown', down('Enter', 'Enter'));
+  await settle();
+  assert.equal(android.requests.filter(({ path }) => path === '/api/text').map(({ body }) => body.text).join(''), 'hi');
+  assert.equal(android.requests.at(-1)!.body.key, 'enter');
+
+  const old = typing('ios', ({ path }) => (path === '/api/keys' ? { ok: false, status: 503 } : { ok: true, status: 200 }));
+  for (const [code, key] of [['ShiftLeft', 'Shift'], ['KeyA', 'A'], ['KeyB', 'b'], ['Enter', 'Enter']] as const) {
+    old.sink.fire('keydown', down(code, key));
+    old.sink.fire('keyup', down(code, key));
+  }
+  await settle();
+  const received = old.requests.filter(({ path }) => path !== '/api/keys').map(({ body }) => body.text ?? body.key);
+  assert.equal(received.join('|'), 'Ab|enter', 'what was typed before the switch is not lost');
+  old.sink.fire('keydown', down('KeyC', 'c'));
+  await settle();
+  assert.equal(old.requests.at(-1)!.body.text, 'c');
+  assert.deepEqual(old.toasts, []);
+});
+
+test('Moves merge while a request is out, and a failed gesture stops', async () => {
+  const live = typing();
+  await live.run<Promise<void>>(`(async () => {
+    const touch = createTouchChannel(); touch.begin();
+    touch.send('down', .1, .1);
+    for (let i = 2; i <= 9; i++) touch.send('move', i / 10, .1);
+    await touch.send('up', .9, .1);
+  })()`);
+  assert.deepEqual(live.requests.map(({ body }) => [body.phase, body.x]), [['down', 0.1], ['move', 0.9], ['up', 0.9]]);
+
+  const failing = typing('ios', () => ({ ok: false, status: 503 }));
+  const gesture = await failing.run<Promise<{ ok: boolean; canFallback: boolean }>>(`(async () => {
+    const touch = createTouchChannel(); const gesture = touch.begin();
+    touch.send('down', .1, .1); touch.send('move', .2, .1); await touch.send('up', .2, .1);
+    return gesture;
+  })()`);
+  assert.equal(failing.requests.length, 1);
+  assert.deepEqual([gesture.ok, gesture.canFallback], [false, true]);
+});
+
+test('Input stays with the device it was meant for when the preview switches', async () => {
+  const { sink, requests, run } = typing('android');
+  for (const key of 'pass') sink.fire('keydown', down('', key));
+  run("activeDevice = 'SIM-2'");
+  sink.fire('keydown', down('', 'x'));
+  await settle();
+  const received = (id: string) => requests.filter(({ body }) => body.deviceId === id).map(({ body }) => body.text).join('');
+  assert.deepEqual([received('SIM-1'), received('SIM-2')], ['pass', 'x']);
+
+  const ios = typing();
+  ios.sink.fire('keydown', down('KeyB', 'b'));
+  ios.run("activeDevice = 'SIM-2'");
+  ios.sink.fire('blur');
+  await settle();
+  assert.deepEqual(ios.requests.map(({ body }) => body.deviceId), ['SIM-1', 'SIM-1'], 'the key goes up where it went down');
+});
+
+test('Command lets go of held keys, and shortcuts with more modifiers stay with the browser', async () => {
+  const { sink, requests } = typing();
+  sink.fire('keydown', down('KeyB', 'b'));
+  sink.fire('keydown', down('MetaLeft', 'Meta', { metaKey: true }));
+  assert.equal(sink.fire('keydown', down('KeyC', 'C', { metaKey: true, shiftKey: true })), false);
+  await settle();
+  assert.equal(sentKeys(requests), '+5 -5');
+});
+
+test('A picture that goes away lifts the finger on its own device', async () => {
+  const { requests, run, byId } = typing();
+  run("globalThis.media = document.getElementById('media'); media.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 200 });"
+    + "bindPreviewInteractions(media, () => ({ width: 100, height: 200 }), null)");
+  const at = { button: 0, clientX: 50, clientY: 50, pointerId: 1 };
+  byId('media').fire('pointerdown', at);
+  run("activeDevice = 'SIM-2'; endPreviewTouch()");
+  byId('media').fire('pointerup', at);
+  await settle();
+  assert.deepEqual(requests.map(({ body }) => [body.phase, body.deviceId]), [['down', 'SIM-1'], ['cancel', 'SIM-1']]);
+});
+
+test('The old picture does not undo a fold that has just begun', async () => {
+  const { run } = loadUi(['touch-input', 'duo-fold', 'device-frame']);
+  run("globalThis.duoPosture ??= 'folded'; phoneFrame.dataset.duoLive = activeDevice; globalThis.sizes = [];"
+    + 'adaptFrameToDevice = (w, h) => { sizes.push(w >= h); duoPosture = w >= h ? "unfolded" : "folded"; };');
+  await run<Promise<void>>('toggleDuoFold()');
+  run('adaptToLivePicture(100, 200); adaptToLivePicture(200, 100); adaptToLivePicture(100, 200)');
+  assert.deepEqual([...run<boolean[]>('sizes')], [true, true, false]);
+});
+
+test('The player finds packets in any split of the stream', () => {
+  const { run } = loadUi(['video-player']);
+  const bytes = Buffer.concat([encodePacket(1, Buffer.from([9])), encodePacket(3, Buffer.from([7, 8]))]);
+  const read = run<(bytes: Buffer, step: number) => Array<[number, number[]]>>(`((bytes, step) => {
+    const seen = []; const push = createPacketReader(({ type, data }) => seen.push([type, Array.from(data)]));
+    for (let at = 0; at < bytes.length; at += step) push(Uint8Array.from(bytes.subarray(at, at + step)));
+    return seen;
+  })`);
+  for (const step of [1, 5, 14, bytes.length]) assert.equal(JSON.stringify(read(bytes, step)), '[[1,[9]],[3,[7,8]]]');
+});
+
+test('Every frame takes the exact shape of the live picture', () => {
+  const { run } = loadUi(['duo-fold', 'device-frame']);
+  const resolve = run<(name: string, platform: string, w: number, h: number, posture?: string) => Record<string, any>>('resolveDeviceFrame');
+  const cases: Array<[string, string, number, number, string]> = [
+    ['iPhone 18 Pro', 'ios', 1206, 2622, 'phone'], ['iPhone 18 Pro', 'ios', 2622, 1206, 'phone'],
+    ['iPad Pro 13-inch (M5)', 'ios', 2064, 2752, 'tablet'], ['iPad Pro 13-inch (M5)', 'ios', 2752, 2064, 'tablet'],
+    ['Apple Watch Ultra 3 (49mm)', 'watchos', 422, 514, 'watch-ultra'], ['Apple Watch Series 11 (46mm)', 'watchos', 416, 496, 'watch'],
+    ['Pixel 10 Pro', 'android', 1080, 2424, 'phone'], ['Pixel Tablet', 'android', 1600, 2560, 'tablet'],
+    ['My renamed tablet', 'ios', 1640, 2360, 'tablet'],
+  ];
+  for (const [name, platform, w, h, form] of cases) {
+    const frame = resolve(name, platform, w, h);
+    assert.equal(frame.form, form, name);
+    assert.ok(Math.abs(frame.screen[0] / frame.screen[1] - w / h) < 1e-9, name);
+    assert.equal(Boolean(frame.landscape), w > h, name);
+  }
+  assert.ok(resolve('iPhone Duo', 'ios', 1398, 2034, 'folded').screen[0] < resolve('iPhone Duo', 'ios', 2852, 2006, 'unfolded').screen[0]);
+});
+
+test('The fold starts at the closed size, ends at rest and never jumps', () => {
+  const { run } = loadUi(['duo-fold', 'device-frame']);
+  const path = run<Array<{ transform: string }>>('foldPath(1.8)').map(({ transform }) => {
+    const [, scale, shift] = /scale\(([\d.]+)\) translateX\(calc\((-?[\d.]+)/.exec(transform)!;
+    return { scale: Number(scale), shift: Number(shift) };
+  });
+  assert.deepEqual([path[0]!.scale, path[0]!.shift], [1.8, -221]);
+  assert.ok(Math.abs(path.at(-1)!.scale - 1) < 1e-9 && path.at(-1)!.shift === 0);
+  for (let i = 1; i < path.length; i += 1) assert.ok(Math.abs(path[i]!.scale - path[i - 1]!.scale) < 0.12);
+});
+
+test('The pill names the action from start to end, and says when it failed', () => {
+  const { run, byId } = loadUi(['agent-presence']);
+  const receive = run<(activity: object) => void>('agentPresence.receive');
+  const base = { platform: 'ios', deviceId: 'SIM-1' };
+  const pill = byId('agent-pill');
+  const text = byId('agent-pill-text');
+  receive({ ...base, seq: 1, id: 'a', action: 'swipe', state: 'start', x: 0.5, y: 0.8, toX: 0.5, toY: 0.3 });
+  assert.deepEqual([pill.dataset.state, text.textContent, byId('phone-frame').dataset.agent], ['active', '滑动 ↑', 'active']);
+  receive({ ...base, seq: 2, id: 'a', action: 'swipe', state: 'end', ok: true });
+  assert.deepEqual([pill.dataset.state, text.textContent], ['done', '滑动 ↑']);
+  receive({ ...base, seq: 3, id: 'b', action: 'type', state: 'end', ok: false });
+  assert.deepEqual([pill.dataset.state, text.textContent], ['failed', '输入文字失败']);
+  receive({ ...base, deviceId: 'SIM-2', seq: 4, id: 'c', action: 'tap', state: 'start' });
+  assert.equal(pill.dataset.state, 'failed', 'another device does not show here');
+  run('agentPresence.reset()');
+  assert.equal(pill.dataset.state, 'off');
+});

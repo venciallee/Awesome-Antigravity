@@ -16,7 +16,10 @@ import { HubCredentials } from '../../skydive/credentials.js';
                                                                   
 
                                    
+                                                                         
                           
+                                                                                
+                              
                        
                      
                          
@@ -114,7 +117,7 @@ async function startHubUnlessRunning(
       return await startPreviewHub({
         host: DEFAULT_HUB_HOST,
         port,
-        drivers: context.drivers,
+        drivers: context.hubDrivers ?? context.drivers,
         setup: context.setup,
         projectRoot,
         reapOrphans: true,
