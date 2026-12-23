@@ -4,7 +4,8 @@
   python3 tools/check-private-info.py                # working tree: tracked files and new, unignored ones
   python3 tools/check-private-info.py --commit HEAD  # one commit: identity, message, files it touched
   python3 tools/check-private-info.py --range A..B   # every commit in A..B (CI uses this)
-  python3 tools/check-private-info.py --pre-push     # the refs git passes to a pre-push hook on stdin
+  python3 tools/check-private-info.py --pre-push origin
+                                      # the refs git passes to a pre-push hook on stdin, and the remote
 
 What it looks for:
   * words listed in a private file that is never committed:
@@ -187,7 +188,24 @@ def scan_range(spec, terms, out):
         scan_commit(rev, terms, out)
 
 
-def scan_pre_push(terms, out):
+def commits_to_push(local_sha, remote_sha, remote):
+    """Commits this push would publish, oldest first.
+
+    An update skips what the remote it goes to already has, such as main merged into the branch.
+    Another remote may be private, so being there does not count.
+    """
+    known = set(remote_sha) != {"0"} and subprocess.run(
+        ["git", "cat-file", "-e", f"{remote_sha}^{{commit}}"], capture_output=True).returncode == 0
+    if not known:
+        published = ["--remotes"]
+    elif remote:
+        published = [remote_sha, f"--remotes={remote}"]
+    else:
+        published = [remote_sha]
+    return git("rev-list", "--reverse", local_sha, "--not", *published).split()
+
+
+def scan_pre_push(remote, terms, out):
     for line in sys.stdin:
         parts = line.split()
         if len(parts) != 4:
@@ -197,11 +215,7 @@ def scan_pre_push(terms, out):
             continue
         for ref in (local_ref, remote_ref):
             scan_path(f"branch {ref}", ref, terms, out)
-        known = set(remote_sha) != {"0"} and subprocess.run(
-            ["git", "cat-file", "-e", f"{remote_sha}^{{commit}}"], capture_output=True).returncode == 0
-        revs = git("rev-list", "--reverse", f"{remote_sha}..{local_sha}") if known else \
-            git("rev-list", "--reverse", local_sha, "--not", "--remotes")
-        for rev in revs.split():
+        for rev in commits_to_push(local_sha, remote_sha, remote):
             scan_commit(rev, terms, out)
 
 
@@ -214,7 +228,8 @@ def main():
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--commit", metavar="REV", help="check one commit")
     mode.add_argument("--range", metavar="A..B", help="check every commit in a range")
-    mode.add_argument("--pre-push", action="store_true", help="read pre-push refs from stdin")
+    mode.add_argument("--pre-push", metavar="REMOTE", nargs="?", const="",
+                      help="read pre-push refs from stdin; REMOTE is the remote being pushed to")
     ap.add_argument("--show", action="store_true", help="print matches in full instead of masking them")
     a = ap.parse_args()
 
@@ -224,8 +239,8 @@ def main():
         scan_commit(a.commit, terms, found)
     elif a.range:
         scan_range(a.range, terms, found)
-    elif a.pre_push:
-        scan_pre_push(terms, found)
+    elif a.pre_push is not None:
+        scan_pre_push(a.pre_push, terms, found)
     else:
         scan_worktree(terms, found)
 

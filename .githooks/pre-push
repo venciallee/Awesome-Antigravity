@@ -9,4 +9,4 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 refs=$(cat)   # git sends the refs once, and both checks read them
 printf '%s\n' "$refs" | python3 "$root/tools/check-readme.py" --pre-push
-printf '%s\n' "$refs" | python3 "$root/tools/check-private-info.py" --pre-push
+printf '%s\n' "$refs" | python3 "$root/tools/check-private-info.py" --pre-push "$1"
