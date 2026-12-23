@@ -1,4 +1,4 @@
-import { createServer, type Server, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { finished, type Duplex } from 'node:stream';
 import { dirname, join } from 'node:path';
@@ -12,7 +12,7 @@ import { HubCredentials, type KeyStore } from '../skydive/credentials.ts';
 import { SkyDiveEngine } from '../skydive/engine.ts';
 import { withAgentActivity } from '../drivers/activity.ts';
 import { AgentActivityFeed, type AgentActivityInput } from './agent-activity.ts';
-import { isSameOriginRequest, isUserRequest } from './access.ts';
+import { isSameOriginRequest, isSignedRead, isUserRequest } from './access.ts';
 import { DEFAULT_HUB_HOST, HUB_API_VERSION, resolveHubPort } from './discovery.ts';
 import { InputQueue } from './input-queue.ts';
 import { runInputSteps } from './input-steps.ts';
@@ -93,9 +93,14 @@ function isPageFile(pathname: string): boolean {
   return ['/', '/index.html', '/favicon.ico'].includes(pathname) || pathname.startsWith('/ui/');
 }
 
-/** Reading is open to this computer. Requests of any other kind change something or send input. */
-function needsPageKey(method: string | undefined, pathname: string): boolean {
-  return pathname.startsWith('/api/') && method !== 'GET' && method !== 'HEAD' && !isWindowRoute(pathname);
+/** Windows find and recognize the Hub with /api/health before they use their key. Their own routes check it. */
+function needsPageKey(pathname: string): boolean {
+  return pathname.startsWith('/api/') && pathname !== '/api/health' && !isWindowRoute(pathname);
+}
+
+function hasPageKey({ method, url, headers }: IncomingMessage, port: number): boolean {
+  const isRead = method === 'GET' || method === 'HEAD';
+  return (isRead && isSignedRead(url ?? '', port)) || isUserRequest(headers.authorization, port);
 }
 
 export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<PreviewHubHandle> {
@@ -257,11 +262,11 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
         sendJson(res, 403, { ok: false, error: 'Local requests only.' });
         return;
       }
-      if (needsPageKey(req.method, pathname) && !isUserRequest(req.headers.authorization, actualPort)) {
+      if (needsPageKey(pathname) && !hasPageKey(req, actualPort)) {
         sendJson(res, 403, {
           ok: false,
           code: 'PAGE_KEY_REQUIRED',
-          error: 'This page can only show the device. Open the preview again with mobile_ensure_preview. Restart windows that run an older version first.',
+          error: 'This needs the key of a preview link. Open the preview again with mobile_ensure_preview. Restart windows that run an older version first.',
         });
         return;
       }

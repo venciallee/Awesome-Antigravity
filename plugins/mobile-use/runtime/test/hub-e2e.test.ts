@@ -240,7 +240,7 @@ test('Preview Hub UI HTML has valid split script syntax, Auto layout, and runtim
   const timers: Array<ReturnType<typeof setTimeout>> = [];
   const runtimeErrors: unknown[] = [];
   const mockHref = ['http:', '', '127.0.0.1:3847', '?platform=ios&device=SIM-1'].join('/');
-  const location = { search: '?platform=ios&device=SIM-1&app=com.example.reader', href: mockHref + '&app=com.example.reader', reload: () => {} };
+  const location = { search: '?platform=ios&device=SIM-1&app=com.example.reader', href: mockHref + '&app=com.example.reader#page=' + 'a1'.repeat(16), reload: () => {} };
   let focusPreview = () => {};
   const sandbox: Record<string, unknown> = {
     window: {
@@ -255,6 +255,7 @@ test('Preview Hub UI HTML has valid split script syntax, Auto layout, and runtim
     localStorage: { getItem: () => null, setItem: () => {} },
     URL,
     URLSearchParams,
+    TextEncoder,
     fetch: mockFetch,
     EventSource: class { addEventListener() {} close() {} },
     console: { info: () => {}, warn: () => {}, error: (...a: unknown[]) => runtimeErrors.push(a) },
@@ -353,6 +354,7 @@ test('Preview Hub UI HTML has valid split script syntax, Auto layout, and runtim
   assert.equal(img.src, undefined);
   assert.equal(screenChildren.length, 0);
   visibility(false);
+  await new Promise((r) => setTimeout(r, 20));
   const resumed = screenChildren.find((child) => child.tagName === 'IMG');
   assert.ok(resumed && resumed !== img && String(resumed.src).startsWith('/api/stream?'));
   for (const id of timers) clearTimeout(id);
@@ -470,7 +472,7 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
     const headers = pageHeaders(hub.baseUrl);
     // First-run setup must work without any pre-existing model credentials.
     for (const route of ['config', 'skydive/status']) {
-      const response = await fetch(hub.baseUrl + '/api/' + route);
+      const response = await fetch(hub.baseUrl + '/api/' + route, { headers });
       assert.equal(response.status, 200);
       const { config } = await response.json();
       assert.equal((config.skydive ?? config).hasApiKey, false);
@@ -494,7 +496,7 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
     assert.equal(selected.hasApiKey, true);
     assert.equal(selected.baseUrl, 'https://openrouter.ai/api/v1');
     for (const route of ['config', 'skydive/status', 'status']) {
-      const data = await (await fetch(hub.baseUrl + '/api/' + route)).json();
+      const data = await (await fetch(hub.baseUrl + '/api/' + route, { headers })).json();
       const cfg = data.localConfig?.skydive ?? data.config?.skydive ?? data.config;
       assert.equal(cfg.model, router.model);
       assert.ok(!('apiKey' in cfg) && !('apiKeyMasked' in cfg));
@@ -520,11 +522,11 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
     assert.equal((await switched.json()).config.skydive.hasApiKey, false);
 
     // 2. Doctor & devices
-    const docRes = await (await fetch(`${hub.baseUrl}/api/doctor`)).json() as { ok: boolean; report: { checks: unknown[] } };
+    const docRes = await (await fetch(`${hub.baseUrl}/api/doctor`, { headers })).json() as { ok: boolean; report: { checks: unknown[] } };
     assert.equal(docRes.ok, true);
     assert.ok(Array.isArray(docRes.report.checks));
 
-    const devRes1 = await (await fetch(`${hub.baseUrl}/api/devices`)).json() as { ok: boolean; devices: DeviceInfo[] };
+    const devRes1 = await (await fetch(`${hub.baseUrl}/api/devices`, { headers })).json() as { ok: boolean; devices: DeviceInfo[] };
     assert.equal(devRes1.ok, true);
     assert.equal(devRes1.devices.length, 1);
     assert.equal(devRes1.devices[0]?.state, 'shutdown');
@@ -538,7 +540,7 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
     assert.equal(cfgSave.ok, true);
     assert.equal(cfgSave.config.preferredPlatform, 'ios');
 
-    const cfgGet = await (await fetch(`${hub.baseUrl}/api/config`)).json() as { ok: boolean; config: { androidSdkRoot: string } };
+    const cfgGet = await (await fetch(`${hub.baseUrl}/api/config`, { headers })).json() as { ok: boolean; config: { androidSdkRoot: string } };
     assert.equal(cfgGet.config.androidSdkRoot, '/tmp/fake-sdk');
 
     // 4. One-click boot_device via /api/setup/action & /api/setup/status
@@ -550,32 +552,32 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
     assert.equal(bootRes.status, 202);
     await new Promise((r) => setTimeout(r, 40));
 
-    const jobsRes = await (await fetch(`${hub.baseUrl}/api/setup/status`)).json() as { ok: boolean; jobs: Array<{ status: string }> };
+    const jobsRes = await (await fetch(`${hub.baseUrl}/api/setup/status`, { headers })).json() as { ok: boolean; jobs: Array<{ status: string }> };
     assert.equal(jobsRes.ok, true);
     assert.equal(jobsRes.jobs[0]?.status, 'done');
 
-    const devRes2 = await (await fetch(`${hub.baseUrl}/api/devices`)).json() as { devices: DeviceInfo[] };
+    const devRes2 = await (await fetch(`${hub.baseUrl}/api/devices`, { headers })).json() as { devices: DeviceInfo[] };
     assert.equal(devRes2.devices[0]?.state, 'booted');
 
-    const events = await fetch(hub.baseUrl + '/api/skydive/events');
+    const events = await fetch(hub.baseUrl + '/api/skydive/events', { headers });
     try {
       assert.equal(events.status, 200);
-      assert.equal((await fetch(hub.baseUrl + '/api/skydive/events')).status, 204);
-      assert.equal((await fetch(hub.baseUrl + '/api/skydive/status')).status, 200);
+      assert.equal((await fetch(hub.baseUrl + '/api/skydive/events', { headers })).status, 204);
+      assert.equal((await fetch(hub.baseUrl + '/api/skydive/status', { headers })).status, 200);
     } finally {
       await events.body?.cancel();
     }
 
     // 5. Snapshot, tap, key
-    const snapRes = await fetch(`${hub.baseUrl}/api/snapshot?platform=ios&device=SIM-1`);
+    const snapRes = await fetch(`${hub.baseUrl}/api/snapshot?platform=ios&device=SIM-1`, { headers });
     assert.equal(snapRes.status, 200);
     assert.equal(snapRes.headers.get('content-type'), 'image/png');
 
     const previewUrl = hub.baseUrl + '/api/snapshot?platform=ios&device=SIM-1&format=jpeg&preview=1';
     drivers.get('ios').previewJpeg = async () => Buffer.from([255, 216, 255, 217]);
-    assert.deepEqual([...new Uint8Array(await (await fetch(previewUrl)).arrayBuffer())], [255, 216, 255, 217]);
+    assert.deepEqual([...new Uint8Array(await (await fetch(previewUrl, { headers })).arrayBuffer())], [255, 216, 255, 217]);
     drivers.get('ios').previewJpeg = async () => null;
-    assert.equal((await fetch(previewUrl)).status, 200);
+    assert.equal((await fetch(previewUrl, { headers })).status, 200);
 
     const tapRes = await fetch(`${hub.baseUrl}/api/tap`, {
       method: 'POST',
@@ -607,6 +609,7 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
       async previewPng() { return still; },
     });
     const stream = await fetch(hub.baseUrl + '/api/stream?platform=android&device=emulator-5554', {
+      headers,
       signal: AbortSignal.timeout(3000),
     });
     const reader = stream.body!.getReader();

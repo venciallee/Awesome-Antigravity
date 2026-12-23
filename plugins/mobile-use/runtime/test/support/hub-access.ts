@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,13 +25,22 @@ export async function openHub(t: TestContext, options: PreviewHubOptions): Promi
   return hub;
 }
 
+function keyFromLink(link: string): string {
+  return new URLSearchParams(new URL(link).hash.slice(1)).get('page') ?? '';
+}
+
 /** What a preview page sends after it was opened with this link from an MCP server. */
 export function pageHeadersFromLink(link: string): Record<string, string> {
-  const key = new URLSearchParams(new URL(link).hash.slice(1)).get('page');
-  return { 'content-type': 'application/json', authorization: `Bearer ${key}` };
+  return { 'content-type': 'application/json', authorization: `Bearer ${keyFromLink(link)}` };
 }
 
 /** The same for a Hub in this process, which has the key of the current state directory. */
 export function pageHeaders(baseUrl: string): Record<string, string> {
   return pageHeadersFromLink(pageUrl(baseUrl, {}).href);
+}
+
+/** The address that a page opened with this link uses to read `path`. */
+export function signedPath(link: string, path: string, at: number | string = Date.now()): string {
+  const address = `${path}${path.includes('?') ? '&' : '?'}at=${at}`;
+  return `${address}&sig=${createHmac('sha256', keyFromLink(link)).update(address).digest('hex')}`;
 }

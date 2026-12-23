@@ -103,27 +103,54 @@ function updateUrl() {
 }
 
 // The link from the MCP server has the page's key after the "#". Keep it only there. A stored key would also
-// work when another website shows this page in a frame, and clicks there could then control the device.
-const pageKey = () => new URLSearchParams(new URL(window.location.href).hash.slice(1)).get('page');
-let viewOnly = !pageKey();
+// work when another website shows this page in a frame, and that website could then use the device.
+const readPageKey = () => new URLSearchParams(new URL(window.location.href).hash.slice(1)).get('page');
+const pageKey = readPageKey();
+/** The Hub refuses this page, because it has no key or a wrong one. */
+let locked = !pageKey;
 window.addEventListener('hashchange', () => {
-  viewOnly = !pageKey();
-  renderSetupBanner();
+  if (readPageKey() !== pageKey) window.location.reload();
 });
 
-/** Use this for every request that changes something. The Hub refuses those without the page's key. */
-async function hubFetch(url, options = {}) {
-  const key = pageKey();
-  const res = await fetch(url, key
-    ? { ...options, headers: { ...options.headers, authorization: `Bearer ${key}` } }
-    : options);
-  if (res.status === 403) {
-    const { code } = await res.clone().json().catch(() => ({}));
-    if (code === 'PAGE_KEY_REQUIRED') {
-      viewOnly = true;
-      renderSetupBanner();
-    }
-  }
+function lockPage() {
+  if (locked) return;
+  locked = true;
+  disconnectSkyDiveEvents();
+  renderDevicePicker();
+  renderScreen();
+}
+
+/**
+ * Signs the address of something to read. Images, event streams and downloads cannot send the key in a header, and
+ * it must not be in an address. An open page also reads all the time. If the Hub has ended and another program has
+ * its port, these reads give that program only signatures, which are no use to it.
+ */
+async function signedUrl(path) {
+  const url = new URL(path, window.location.href);
+  url.searchParams.set('at', String(Date.now()));
+  const address = url.pathname + url.search;
+  const text = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', text.encode(pageKey), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, text.encode(address)));
+  return `${address}&sig=${Array.from(signature, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+}
+
+async function isRefused(res) {
+  return res.status === 403 && (await res.clone().json().catch(() => ({}))).code === 'PAGE_KEY_REQUIRED';
+}
+
+/** Use this for every request to the Hub. For an image, event stream or download, use signedUrl. */
+async function hubFetch(path, options = {}) {
+  if (locked) return new Response(JSON.stringify({ ok: false, error: t().lockedSub }), { status: 403 });
+  const isRead = (options.method ?? 'GET') === 'GET';
+  // A change is sent without waiting for anything, because the page may be closing.
+  const send = async () => (isRead
+    ? fetch(await signedUrl(path), options)
+    : fetch(path, { ...options, headers: { ...options.headers, authorization: `Bearer ${pageKey}` } }));
+  let res = await send();
+  // A read can wait so long for a free connection that its signature is too old. The key is still good then.
+  if (isRead && await isRefused(res)) res = await send();
+  if (await isRefused(res)) lockPage();
   return res;
 }
 
@@ -131,8 +158,7 @@ async function fetchWithTimeout(url, opts = {}, timeoutMs = 6000) {
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
   try {
-    const send = opts.method === 'POST' ? hubFetch : fetch;
-    return await send(url, ctrl ? { ...opts, signal: ctrl.signal } : opts);
+    return await hubFetch(url, ctrl ? { ...opts, signal: ctrl.signal } : opts);
   } finally {
     if (timer) clearTimeout(timer);
   }

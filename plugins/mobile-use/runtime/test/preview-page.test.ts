@@ -61,7 +61,8 @@ test('the page sends its key with every change, and nowhere else', async () => {
     'skydive/steer', 'skydive/stop', 'swipe', 'tap', 'text', 'touch', 'webrtc/close',
   ].map((path) => `/api/${path}`));
   for (const { path, headers } of changes) assert.deepEqual([path, headers.authorization], [path, `Bearer ${KEY}`]);
-  assert.equal(page.requests.some(({ path, method, headers }) => path.includes(KEY) || (method === 'GET' && headers.authorization)), false);
+  // A program that takes the port after the Hub has ended gets the reads of an open page, but not its key.
+  assert.equal(page.requests.some(({ url, method, headers }) => url.includes(KEY) || (method === 'GET' && headers.authorization)), false);
   // A stored key would also be there when another website frames the page.
   assert.equal(page.stored.some((value) => value.includes(KEY)), false);
   assert.equal(page.markup.some((html) => html.includes(KEY)), false);
@@ -82,25 +83,136 @@ test('requests that replace a failed or unsupported one have the key too', async
   }
 });
 
-test('a page without the key sends none, and says that it can only show the device', async () => {
+const isSigned = ({ url }: { url: string }) => /[?&]at=\d{13}&sig=[a-f0-9]{64}$/.test(url);
+
+test('the page signs everything it reads, also for images, event streams and downloads', async () => {
+  const page = await openPreviewPage(`${PAGE}#page=${KEY}`, REPLIES);
+  for (const action of [
+    `loadConfig()`, `pollSetupJobs()`, `monitor.open = true, sample()`, `document.getElementById('btn-shot').click()`,
+    // The stream fails, so the page asks for single pictures.
+    `phoneScreen.children[0].onerror()`,
+  ]) await page.run(action);
+  await page.tick();
+  const reads = page.requests.filter(({ method }) => method === 'GET');
+  assert.deepEqual([...new Set(reads.map(({ path }) => path))].sort(), [
+    'agent-activity', 'config', 'devices', 'doctor', 'setup/status', 'simulators', 'skydive/events', 'skydive/status', 'snapshot', 'status', 'stream',
+  ].map((path) => `/api/${path}`));
+  for (const request of reads) assert.ok(isSigned(request), request.url);
+  assert.equal(reads.filter(({ path }) => path === '/api/snapshot').length, 2, 'the download and the picture');
+});
+
+test('a page without the key asks the Hub for nothing, and says how to get access', async () => {
   const page = await openPreviewPage(PAGE, REPLIES);
-  await page.run(`sendKey({ key: 'home' })`);
-  assert.deepEqual(page.requests.filter(({ headers }) => headers.authorization), []);
-  assert.match(page.text('setup-banner'), /view only/i);
-  assert.ok(page.screen().includes('IMG'), 'the device is still shown');
+  for (const action of [
+    `sendKey({ key: 'home' })`, `bootstrapAll()`, `loadStatus()`, `connectSkyDiveEvents()`, `monitor.open = true, sample()`,
+    `document.getElementById('btn-shot').click()`,
+  ]) await page.run(action);
+  assert.deepEqual(page.requests, []);
+  assert.deepEqual(page.screen(), ['DIV']);
+  assert.match(await page.run('phoneScreen.children[0].innerHTML') as string, /ask your agent to open the preview again/i);
+  assert.match(page.text('picker-label'), /no access/i);
 });
 
-test('a page whose key the Hub refuses says so too', async () => {
-  const refusal = { ok: false, code: 'PAGE_KEY_REQUIRED', error: 'refused' };
-  const page = await openPreviewPage(`${PAGE}#page=${KEY}`, { ...REPLIES, POST: refusal }, 403);
-  assert.equal(page.text('setup-banner'), '');
+const REFUSAL = { ok: false, code: 'PAGE_KEY_REQUIRED', error: 'refused' };
+
+test('a page whose key the Hub refuses stops asking, and says so too', async () => {
+  const page = await openPreviewPage(`${PAGE}#page=${KEY}`, { ...REPLIES, POST: REFUSAL });
+  assert.deepEqual(page.screen(), ['IMG', 'DIV']);
   await page.run(`sendKey({ key: 'home' })`);
-  assert.match(page.text('setup-banner'), /view only/i);
+  assert.equal(page.requests.filter(({ path }) => path === '/api/key').length, 1, 'a change is never sent twice');
+  assert.deepEqual(page.screen(), ['DIV']);
+  const before = page.requests.length;
+  await page.run(`bootstrapAll()`);
+  assert.equal(page.requests.length, before);
+
+  const refusedRead = await openPreviewPage(`${PAGE}#page=${KEY}`, { ...REPLIES, '/api/status': REFUSAL });
+  assert.deepEqual(refusedRead.screen(), ['DIV']);
+  assert.match(refusedRead.text('picker-label'), /no access/i);
 });
 
-test('a page without the key does not show a stream frame, because that takes input itself', async () => {
+test('an open page says so as soon as the Hub refuses its key', async () => {
+  for (const [address, devices] of [[PAGE, [DEVICE]], ['http://127.0.0.1:4000/', []]] as const) {
+    const replies: Record<string, unknown> = { ...REPLIES, '/api/devices': { ok: true, devices } };
+    const page = await openPreviewPage(`${address}#page=${KEY}`, replies);
+    await page.run(`bootstrapAll()`);
+    assert.equal(page.screen()[0], devices.length ? 'IMG' : 'DIV');
+    await page.run(`connectSkyDiveEvents()`);
+    assert.equal(await page.run(`Boolean(sdEventSource)`), true);
+    replies['/api/status'] = REFUSAL;
+    await page.run(`hubFetch('/api/status')`);
+    assert.match(page.text('picker-label'), /no access/i);
+    assert.match(await page.run('phoneScreen.children[0].innerHTML') as string, /no access/i);
+    assert.equal(await page.run(`Boolean(sdEventSource)`), false, 'the event stream is closed');
+  }
+});
+
+test('native video is signed like other reads, and ends as soon as the Hub refuses the key', async () => {
+  const replies: Record<string, unknown> = {
+    ...REPLIES, '/api/devices': { ok: true, devices: [{ ...DEVICE, id: 'SIM', name: 'iPhone', platform: 'ios' }] },
+  };
+  const page = await openPreviewPage(`http://127.0.0.1:4000/?platform=ios&device=SIM#page=${KEY}`, replies);
+  await page.run(`globalThis.VideoDecoder = class {}, globalThis.ResizeObserver = class { observe() {} disconnect() {} }, renderScreen()`);
+  assert.equal(page.screen()[0], 'CANVAS');
+  const [video, ...more] = page.requests.filter(({ path }) => path === '/api/stream/h264');
+  assert.ok(video && isSigned(video), video?.url);
+  assert.deepEqual([more, video.headers.authorization], [[], undefined]);
+  replies['/api/status'] = REFUSAL;
+  await page.run(`hubFetch('/api/status')`);
+  assert.equal(await page.run('nativeVideo'), null);
+  assert.deepEqual(page.screen(), ['DIV']);
+});
+
+test('a read that waited until its signature was too old is signed again', async () => {
+  let refusals = 0;
+  const page = await openPreviewPage(`${PAGE}#page=${KEY}`, {
+    ...REPLIES,
+    get '/api/status'() { return refusals-- > 0 ? REFUSAL : REPLIES['/api/status']; },
+  });
+  const before = page.requests.length;
+  refusals = 1;
+  await page.run(`hubFetch('/api/status').then((res) => { globalThis.answered = res.status; })`);
+  assert.equal(await page.run(`answered`), 200);
+  assert.deepEqual(page.requests.slice(before).map(({ path }) => path), ['/api/status', '/api/status']);
+  assert.deepEqual(page.screen(), ['IMG', 'DIV'], 'the page still shows the device');
+});
+
+test('a tab that gets a link with another key loads the page again', async () => {
+  const page = await openPreviewPage(PAGE, REPLIES);
+  page.emit('hashchange');
+  assert.equal(page.reloads, 0, 'the key is the same');
+  await page.run(`window.location.hash = 'page=${KEY}'`);
+  page.emit('hashchange');
+  assert.equal(page.reloads, 1);
+});
+
+test('an address that is signed too late opens nothing', async () => {
+  const page = await openPreviewPage(`${PAGE}#page=${KEY}`, REPLIES);
+  const opened = (path: string) => page.requests.filter((request) => request.path === path).length;
+  await page.run(`disconnectSkyDiveEvents()`);
+  const events = opened('/api/skydive/events');
+  await page.run(`connectSkyDiveEvents(), disconnectSkyDiveEvents()`);
+  assert.equal(opened('/api/skydive/events'), events);
+  // The Hub has one event stream for all pages, so a second one would only take its place.
+  await page.run(`connectSkyDiveEvents(), connectSkyDiveEvents()`);
+  assert.equal(opened('/api/skydive/events'), events + 1);
+
+  const streams = opened('/api/stream');
+  await page.run(`renderScreen(), phoneScreen.replaceChildren()`);
+  assert.equal(opened('/api/stream'), streams, 'the picture was already removed');
+  await page.run(`renderScreen()`);
+  assert.equal(opened('/api/stream'), streams + 1);
+  const pictures = opened('/api/snapshot');
+  await page.run(`phoneScreen.children[0].onerror(), phoneScreen.replaceChildren()`);
+  assert.equal(opened('/api/snapshot'), pictures);
+
+  // The stream fails while its address is being signed, so the page already asks for single pictures.
+  const before = opened('/api/stream');
+  await page.run(`renderScreen(), phoneScreen.children[0].onerror()`);
+  assert.deepEqual([opened('/api/stream') - before, opened('/api/snapshot') - pictures], [0, 1]);
+});
+
+test('a stream server that the Hub knows is shown in its own frame', async () => {
   const replies = { ...REPLIES, '/api/status': { ok: true, upstreams: { ios: false, android: true } } };
-  assert.equal((await openPreviewPage(PAGE, replies)).screen()[0], 'IMG');
   assert.equal((await openPreviewPage(`${PAGE}#page=${KEY}`, replies)).screen()[0], 'IFRAME');
 });
 
@@ -162,7 +274,7 @@ test('the page shows names, paths and messages as text, never as HTML', async ()
 });
 
 test('a project file cannot choose a platform that the page does not know', async () => {
-  const page = await openPreviewPage('http://127.0.0.1:4000/', {
+  const page = await openPreviewPage(`http://127.0.0.1:4000/#page=${KEY}`, {
     '/api/devices': { ok: true, devices: [] },
     '/api/status': { ok: true, upstreams: {}, defaultPlatform: 'x"><img src=x>' },
   });

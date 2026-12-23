@@ -94,7 +94,7 @@ test('stopping one device ends its stream only if no other window previews it', 
   const { hub, post, join } = await openHub(t);
   await join('a', [phone]);
   const other = await join('b', [phone]);
-  const page = await fetch(`${hub.baseUrl}/api/stream?platform=ios&device=PHONE`);
+  const page = await fetch(`${hub.baseUrl}/api/stream?platform=ios&device=PHONE`, { headers: pageHeaders(hub.baseUrl) });
   void page.arrayBuffer().catch(() => {});
   const stop = async () => (await post('lease/release', { windowId: 'a', ...phone })).body;
   assert.deepEqual(await stop(), { ok: true, hubStopped: false, otherWindows: 1, stoppedStreams: [] });
@@ -112,10 +112,10 @@ test('stopping the whole preview ends the streams that only this window previews
   await join('a', [phone, tablet]);
   await join('b', [tablet]);
   for (const { deviceId } of [phone, tablet]) {
-    void fetch(`${hub.baseUrl}/api/stream?platform=ios&device=${deviceId}`).then((page) => page.arrayBuffer()).catch(() => {});
+    void fetch(`${hub.baseUrl}/api/stream?platform=ios&device=${deviceId}`, { headers: pageHeaders(hub.baseUrl) }).then((page) => page.arrayBuffer()).catch(() => {});
   }
   await waitFor('both streams', async () => {
-    const status = await (await fetch(`${hub.baseUrl}/api/status`)).json() as { diagnostics: { stream: { activeStreams: number } } };
+    const status = await (await fetch(`${hub.baseUrl}/api/status`, { headers: pageHeaders(hub.baseUrl) })).json() as { diagnostics: { stream: { activeStreams: number } } };
     return status.diagnostics.stream.activeStreams === 2;
   });
   const { body } = await post('lease/release', { windowId: 'a' });
@@ -238,7 +238,7 @@ test('a key goes up at once, and also when the press it was sent with is dropped
 test('input of a window is announced once, when its turn comes, and input of a person is not', async (t) => {
   const { hub, log, post } = await openHub(t);
   const announced = async () => {
-    const res = await fetch(`${hub.baseUrl}/api/agent-activity?platform=ios&device=PHONE&since=0`);
+    const res = await fetch(`${hub.baseUrl}/api/agent-activity?platform=ios&device=PHONE&since=0`, { headers: pageHeaders(hub.baseUrl) });
     return ((await res.json()) as { activities: Array<{ action: string; state: string }> }).activities.map(({ action, state }) => `${action} ${state}`);
   };
   const swiping = post('swipe', { ...phone, from: point, to: point });
@@ -254,7 +254,7 @@ test('stopping a preview also ends its H.264 video', async (t) => {
   const { hub, post, join } = await openHub(t);
   await join('a', [phone]);
   await join('b');
-  const page = await fetch(`${hub.baseUrl}/api/stream/h264?platform=ios&device=PHONE`);
+  const page = await fetch(`${hub.baseUrl}/api/stream/h264?platform=ios&device=PHONE`, { headers: pageHeaders(hub.baseUrl) });
   assert.equal(page.status, 200);
   let ended = false;
   void page.arrayBuffer().catch(() => {}).then(() => { ended = true; });
@@ -273,7 +273,7 @@ test('what an agent reads in a window is announced, with single tools and in a t
   } as unknown as MobileDriver]);
   const { server } = createMobileUseServer({ drivers, hub: inProcessHub(drivers, hub.baseUrl) });
   const reads = async () => {
-    const res = await fetch(`${hub.baseUrl}/api/agent-activity?platform=ios&device=PHONE&since=0`);
+    const res = await fetch(`${hub.baseUrl}/api/agent-activity?platform=ios&device=PHONE&since=0`, { headers: pageHeaders(hub.baseUrl) });
     return ((await res.json()) as { activities: Array<{ action: string; state: string }> }).activities.filter(({ action, state }) => action === 'read' && state === 'end').length;
   };
   const call = (name: string, args: object) =>
@@ -310,7 +310,7 @@ test('each window sees its own project settings', async (t) => {
   const { hub, join: joinHub } = await openHub(t);
   for (const name of projects) await joinHub(name, [], join(dir, name));
   for (const name of projects) {
-    const status = (await (await fetch(`${hub.baseUrl}/api/status?window=${name}`)).json()) as { projectName: string };
+    const status = (await (await fetch(`${hub.baseUrl}/api/status?window=${name}`, { headers: pageHeaders(hub.baseUrl) })).json()) as { projectName: string };
     assert.equal(status.projectName, name);
   }
 });

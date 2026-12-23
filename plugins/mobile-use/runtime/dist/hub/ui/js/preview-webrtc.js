@@ -91,6 +91,8 @@ let presenceDevice = '';
 
 function renderScreen() {
   if (document.hidden) return;
+  // First, because a video that plays returns early below and would go on.
+  if (locked) activeDevice = '';
   const hasUpstream = Boolean(latestStatus?.upstreams?.[devicePlatform()]);
   if (isPlayingNativeVideo() && canPlayNativeVideo() && activeTransport !== 'webrtc' && !hasUpstream) {
     adaptFrameToDevice(frameSize.width, frameSize.height);
@@ -115,6 +117,7 @@ function renderScreen() {
     const stateKey = JSON.stringify({
       p: activePlatform,
       l: activeLang,
+      k: locked,
       c: isConnecting,
       e: doctorError || '',
       r: Boolean(latestDoctor && latestDoctor.ready && latestDoctor.ready[activePlatform]),
@@ -149,8 +152,7 @@ function renderScreen() {
   triggerScreenTick = null;
 
   const upstreams = latestStatus && latestStatus.upstreams;
-  // The stream's own frame takes input without asking the Hub, so a page that may only watch does not get it.
-  if (!viewOnly && upstreams && upstreams[devicePlatform()] && activeDevice) {
+  if (upstreams && upstreams[devicePlatform()] && activeDevice) {
     phoneFrame.classList.add('has-live');
     const frame = document.createElement('iframe');
     frame.src = activePlatform === 'ios' && upstreams.iosUrl
@@ -187,7 +189,7 @@ function renderScreen() {
       if (snapshotTimer) clearTimeout(snapshotTimer);
       snapshotTimer = setTimeout(() => { if (!document.hidden) tick(); else scheduleNext(600); }, delayMs);
     };
-    const tick = () => {
+    const tick = async () => {
       if (!activeDevice || !img.isConnected || usingMjpeg) return;
       if (inFlight) { refreshPending = true; return; }
       inFlight = true;
@@ -205,7 +207,8 @@ function renderScreen() {
         finish(activePlatform === 'ios' || androidEmulator ? 80 : 260);
       };
       img.onerror = () => finish(800);
-      img.src = `/api/snapshot?platform=${encodeURIComponent(devicePlatform())}&device=${encodeURIComponent(activeDevice)}${fmt}&t=${Date.now()}`;
+      const url = await signedUrl(`/api/snapshot?platform=${encodeURIComponent(devicePlatform())}&device=${encodeURIComponent(activeDevice)}${fmt}`);
+      if (img.isConnected) img.src = url;
     };
     bindPreviewInteractions(img, () => ({ width: img.naturalWidth, height: img.naturalHeight }), (delayMs) => {
       if (!usingMjpeg) setTimeout(tick, delayMs);
@@ -241,11 +244,12 @@ function renderScreen() {
     };
 
     let statusAtConnect;
-    const connectMjpeg = () => {
+    const connectMjpeg = async () => {
       if (!activeDevice || !usingMjpeg || img.isConnected === false) return;
       lastHealthyAt = Date.now();
       statusAtConnect = latestStatus;
-      img.src = `/api/stream?platform=${devicePlatform()}&device=${encodeURIComponent(activeDevice)}&t=${Date.now()}`;
+      const url = await signedUrl(`/api/stream?platform=${devicePlatform()}&device=${encodeURIComponent(activeDevice)}`);
+      if (usingMjpeg && img.isConnected !== false) img.src = url;
     };
 
     const streamTimeout = setTimeout(() => {

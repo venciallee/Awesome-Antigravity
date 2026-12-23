@@ -126,7 +126,7 @@ async function triggerSetupAction(action, platform = activePlatform, deviceId) {
 
 async function pollSetupJobs() {
   try {
-    const res = await fetch('/api/setup/status');
+    const res = await hubFetch('/api/setup/status');
     if (!res.ok) return;
     const data = await res.json();
     latestJobs = data.jobs || [];
@@ -424,7 +424,7 @@ function renderSheet() {
 async function loadDoctor() {
   doctorError = null;
   try {
-    const res = await fetch('/api/doctor');
+    const res = await hubFetch('/api/doctor');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     latestDoctor = data.report || null;
@@ -436,7 +436,7 @@ async function loadDoctor() {
 
 async function loadConfig() {
   try {
-    const res = await fetch('/api/config');
+    const res = await hubFetch('/api/config');
     if (res.ok) latestConfigData = await res.json();
   } catch {}
 }

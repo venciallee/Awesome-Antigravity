@@ -230,7 +230,7 @@ export async function handleAdminRoutes(
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
       // No frame-ancestors: hosts show the page in frames whose addresses are unknown here, and some have none.
-      // A frame on another website has no page key, so it can only show the device.
+      // A frame on another website has no page key, so it shows nothing of the device.
       'content-security-policy': PAGE_POLICY,
     });
     res.end(html);

@@ -12,6 +12,8 @@ const KEY_PATTERN = /^[a-f0-9]{64}$/;
 const CHALLENGE_PATTERN = /^[a-f0-9]{32}$/;
 /** 128 bits. Agents copy preview links, so the page's key is short. */
 const PAGE_KEY_LENGTH = 32;
+/** Enough for a request that waits until the browser has a free connection. */
+const SIGNED_READ_MS = 60_000;
 
 function createKey(path        )       {
   mkdirSync(dirname(path), { recursive: true });
@@ -83,9 +85,9 @@ function pageKey(port                 )         {
 }
 
 /**
- * The address of a preview page that may control devices. Its key is in the fragment, which browsers send neither
- * to servers nor to other websites. Whoever opens the page without this link, or shows it in a frame on another
- * website, gets a page that can only show the device.
+ * The address of a preview page that may show and control devices. Its key is in the fragment, which browsers send
+ * neither to servers nor to other websites. Whoever opens the page without this link, or shows it in a frame on
+ * another website, gets a page that shows nothing of the device.
  *
  * Only for a Hub that was recognized. A program of another user could be on the port, and its page could read the key.
  */
@@ -99,6 +101,21 @@ export function pageUrl(baseUrl        , query                        )      {
 /** Whether a request comes from a preview page or a window of this user. */
 export function isUserRequest(authorization                    , port        )          {
   return isEqual(authorization, `Bearer ${pageKey(port)}`) || isWindowRequest(authorization, port);
+}
+
+/**
+ * Whether a preview page of this user has just signed this address. Images, event streams and downloads cannot
+ * send headers, so the page adds `at=<time>&sig=<HMAC of everything before it>` to what it reads. The key is not
+ * in the address, and the signature is no use for another address or later. Only for requests that change nothing,
+ * because it covers neither the method nor the body.
+ */
+export function isSignedRead(address        , port        )          {
+  const end = address.lastIndexOf('&sig=');
+  if (end < 0) return false;
+  const signed = address.slice(0, end);
+  const at = Number(new URLSearchParams(signed.slice(signed.indexOf('?'))).get('at'));
+  if (!(Math.abs(Date.now() - at) < SIGNED_READ_MS)) return false;
+  return isEqual(address.slice(end + '&sig='.length), createHmac('sha256', pageKey(port)).update(signed).digest('hex'));
 }
 
 /**

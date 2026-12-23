@@ -89,7 +89,7 @@ test('Agent activity is kept per device and read from where the caller left off'
   assert.equal(await post('/api/agent-activity', { ...tap, deviceId: 'SIM-2' }), 200);
   assert.equal(await post('/api/agent-activity', { ...tap, action: 'explode' }), 400);
   const read = async (query: string) => {
-    const response = await fetch(`${hub.baseUrl}/api/agent-activity?${query}`);
+    const response = await fetch(`${hub.baseUrl}/api/agent-activity?${query}`, { headers: pageHeaders(hub.baseUrl) });
     return { status: response.status, body: await response.json() as { seq: number; activities: Array<{ x: number }> } };
   };
   const all = await read('platform=ios&device=SIM-1&since=0');

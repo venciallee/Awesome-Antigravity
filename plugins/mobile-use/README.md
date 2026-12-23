@@ -77,7 +77,7 @@ The Preview Hub is a process of its own. The first tool that needs it starts it,
 - **Stopping.** `mobile_stop_preview` ends the preview of the calling window. A device stream stops when no other window previews that device. The Hub exits when the last window stops its preview, or after five minutes without windows, pages or running work. Set `MOBILE_USE_HUB_IDLE_MS` to change the five minutes, or to `0` to keep an idle Hub running.
 - **Input.** Taps, swipes, typing, key presses, folding, app actions and faults go through one queue per device in the Hub, whichever window or preview page sends them. Only letting go of a key does not wait. If the Hub cannot start, these tools fail and say why.
 - **Port.** The Hub uses `MOBILE_USE_HUB_PORT` (default `3847`). A window that still runs an older version may have a Hub inside its MCP server on that port. New windows leave it alone and share a Hub on the next port. Restart the older window to bring it into the shared queue.
-- **Preview links.** Open the preview with the whole link that `mobile_ensure_preview` returns, including the part after `#`. Without it, the page says **View only** and shows the device, but sends no input and changes no settings. Ask your agent to open the preview again. Pages from before an upgrade need this too. A window that still runs an older version returns links without it, and cannot start, steer or stop SkyDive until you restart it.
+- **Preview links.** Open the preview with the whole link that `mobile_ensure_preview` returns, including the part after `#`. Without it, the page says **No Access to This Preview** and shows nothing of the device. Ask your agent to open the preview again. Pages from before an upgrade need this too. A window that still runs an older version returns links without it, and cannot use SkyDive until you restart it.
 - **State directory.** Windows share a Hub only if they use the same state directory (`MOBILE_USE_STATE_DIR`, default `~/.gemini/antigravity/mobile-use/`). For a second one, set another `MOBILE_USE_HUB_PORT` as well. The Hub writes `hub.log` there.
 
 ## 多窗口与多任务预览
@@ -102,7 +102,7 @@ Preview Hub 是独立进程。第一个需要它的工具负责启动，其他�
 - **停止预览**：`mobile_stop_preview` 只结束当前窗口的预览。没有其他窗口在看某台设备时，这台设备的画面流才会停止。最后一个窗口停止预览后，Hub 退出。没有窗口、预览页和运行中的任务时，Hub 在 5 分钟后退出。用 `MOBILE_USE_HUB_IDLE_MS` 调整这个时间，设为 `0` 则空闲时也不退出。
 - **设备输入**：点击、滑动、输入文字、按键、折叠、应用操作和故障注入，不论来自哪个窗口或预览页，都在 Hub 里按设备排队，逐个执行。只有松开按键不用等。Hub 无法启动时，这些工具会报错并说明原因。
 - **端口**：Hub 使用 `MOBILE_USE_HUB_PORT`，默认 `3847`。仍在运行旧版本的窗口，可能在自己的 MCP 服务里占用这个端口。新窗口不会动它，改为共用下一个端口上的 Hub。重启旧窗口后，它才会加入同一个队列。
-- **预览链接**：打开预览时，请使用 `mobile_ensure_preview` 返回的完整链接，包括 `#` 后面的部分。缺少这部分时，页面提示**只能查看**：能看到设备画面，但不能操作设备，也不能修改设置。让 Agent 重新打开预览即可。升级前打开的页面也需要重新打开。仍在运行旧版本的窗口返回的链接没有这部分，也不能启动、调整或停止 SkyDive，重启后恢复。
+- **预览链接**：打开预览时，请使用 `mobile_ensure_preview` 返回的完整链接，包括 `#` 后面的部分。缺少这部分时，页面提示**无法查看此预览**，不显示设备的任何内容。让 Agent 重新打开预览即可。升级前打开的页面也需要重新打开。仍在运行旧版本的窗口返回的链接没有这部分，也不能使用 SkyDive，重启后恢复。
 - **状态目录**：只有状态目录相同的窗口才共用 Hub（`MOBILE_USE_STATE_DIR`，默认 `~/.gemini/antigravity/mobile-use/`）。要用另一个状态目录，请同时设置另一个 `MOBILE_USE_HUB_PORT`。Hub 的日志 `hub.log` 也在这里。
 
 ### 验证多任务预览
@@ -133,7 +133,7 @@ The iOS bridge warms up the input connection, reuses screen dimensions until a r
 
 **Agent activity.** While an agent works, the preview shows a pointer where it acts, a line above the device that names the action, and a gold and blue glow around the frame. The line never contains typed text.
 
-**Troubleshooting.** To go back to MJPEG, set `MOBILE_USE_H264=0` in the environment of the launching process and restart it. `diagnostics.ios.videoFallback` in `/api/status` gives the reason when H.264 is unavailable. Open `/api/status` on the local Hub. Check `diagnostics.ios.lastControl.mode` for the last recorded input path (`dtuhid` or `bridge`), `diagnostics.ios.nativeFallback` for the reason, and `diagnostics.stream` for frame rate and errors. Input can succeed while the preview is delayed.
+**Troubleshooting.** To go back to MJPEG, set `MOBILE_USE_H264=0` in the environment of the launching process and restart it. To see what the Hub does, open the preview link in a browser and run `await (await hubFetch('/api/status')).json()` in the page's developer console. `diagnostics.ios.videoFallback` gives the reason when H.264 is unavailable. Check `diagnostics.ios.lastControl.mode` for the last recorded input path (`dtuhid` or `bridge`), `diagnostics.ios.nativeFallback` for the reason, and `diagnostics.stream` for frame rate and errors. Input can succeed while the preview is delayed.
 
 ### Measured response time / 响应时间实测
 
@@ -158,7 +158,7 @@ The Android comparison used the same emulator and hardware rendering. The iOS me
 - **iPhone Duo** 的折叠按钮会真正转动模拟器的铰链，预览同时播放 3D 折叠动画，另一块屏幕的实时画面在动画途中接上。系统开启「减少动态效果」时直接切换。
 - **Agent 操作时**，预览会在操作位置显示光标，在设备上方写明动作，并在机身外围显示金蓝色光晕。说明里不会出现输入的文字。
 - **Android 模拟器**通过 ADB 实时发送触摸事件。设备支持 `screenrecord` 输出 AVC 且主机能从 PATH 找到 FFmpeg 时，Hub 使用实时视频流，静止画面启动时会补发首帧。缺少实时触摸支持时，松手后执行整段滑动。两端视频流不可用时均可回退到截图轮询。
-- **排查卡顿时**，打开本地 Hub 的 `/api/status`，查看 `diagnostics.ios.lastControl.mode`、`diagnostics.ios.nativeFallback` 和 `diagnostics.stream`，分别确认最近的输入路径、降级原因和视频状态。拖动只保留最新的待发送位置，降级期间会推迟重连。若无法确认操作是否送达，程序会报错并停止重发，请先检查画面。DTUHID 依赖私有接口，遇到兼容性问题可在启动进程的环境中设置 `MOBILE_USE_DTUHID=0` 后重启。画面异常时设置 `MOBILE_USE_H264=0` 可退回 MJPEG，`diagnostics.ios.videoFallback` 会给出降级原因。
+- **排查卡顿时**，在浏览器里打开预览链接，在这个页面的开发者工具控制台运行 `await (await hubFetch('/api/status')).json()`，查看 `diagnostics.ios.lastControl.mode`、`diagnostics.ios.nativeFallback` 和 `diagnostics.stream`，分别确认最近的输入路径、降级原因和视频状态。拖动只保留最新的待发送位置，降级期间会推迟重连。若无法确认操作是否送达，程序会报错并停止重发，请先检查画面。DTUHID 依赖私有接口，遇到兼容性问题可在启动进程的环境中设置 `MOBILE_USE_DTUHID=0` 后重启。画面异常时设置 `MOBILE_USE_H264=0` 可退回 MJPEG，`diagnostics.ios.videoFallback` 会给出降级原因。
 - **上表记录的延迟**为浏览器发出操作到预览首次发生可见变化的中位数，单位为毫秒。Android 前后使用同一模拟器和硬件渲染配置。iOS 各方案在版本判断调整前分别测了 6 轮，DTUHID 的 Home 最慢为 309 毫秒。调整后在 CoreSimulator 1215.3 上复测，并分别模拟旧版本和握手无回复。表中横线表示未单独测量，完整动画耗时可能更长。
 
 ## Project Configuration (`.agents/mobile-use.json`)
@@ -263,4 +263,7 @@ The Keychain helper requires Xcode Command Line Tools. Legacy keys are removed f
 
 - Preview Hub and stream upstreams bind strictly to `127.0.0.1` (loopback only).
 - State lives under `~/.gemini/antigravity/mobile-use/state.json` (`0600`). No tool ends another window's process: a Hub exits by itself when it is asked to or is idle.
-- Windows and the Hub recognize each other by a key in the state directory (`hub.key`, `0600`). Windows send no input to a program that only looks like a Hub, and the Hub takes leases, window input and handover requests only from windows with the same key. The preview page gets a key of its own from the part after `#` in its link. Requests that change something or send input need it, so a page opened without that part, or shown in a frame by another website, can only show the device. Reading (the screen, the device list and the settings, without API keys) needs no key: any program on this computer can do it, but other websites cannot.
+- Windows and the Hub recognize each other by a key in the state directory (`hub.key`, `0600`). Windows send no input to a program that only looks like a Hub, and the Hub takes leases, window input and handover requests only from windows with the same key. The preview page gets a key of its own from the part after `#` in its link.
+- Every request under `/api` needs one of these keys, whether it reads the screen, the device list or the settings, changes something or sends input. The only exception is `/api/health`, with which windows find the Hub. It tells its version, process ID and port, and whether a stream server is connected. A page opened without the key, or shown in a frame by another website, shows nothing of the device.
+- The page does not send its key to read. It signs each address instead, and a signature is good for that address for one minute.
+- The keys do not protect the stream servers behind `/ios` and `/android`. For iOS that server is `serve-sim`, which the Hub uses only if it is installed and the Hub's own input or video is not available. It trusts every program on this computer, so while it runs, other users of the computer can see and control its device through the server's own port.
