@@ -11,14 +11,22 @@ const RUNTIME_DIR = resolve(fileURLToPath(import.meta.url), '../../..');
 const MCP_ENTRY = join(RUNTIME_DIR, 'src/mcp/server.ts');
 export const EMULATOR = 'emulator-5554';
 
-/** Records when each input starts and ends, so a test can see whether two overlapped. */
+/**
+ * Records when each input starts and ends, so a test can see whether two overlapped.
+ * An input that starts while the hold file exists lasts until the file is gone, for 20 seconds at most.
+ */
 const FAKE_ADB = `#!/usr/bin/env node
-const { appendFileSync } = require('node:fs');
+const { appendFileSync, existsSync } = require('node:fs');
 const args = process.argv.slice(2).join(' ');
 const log = (phase) => appendFileSync(process.env.FAKE_ADB_LOG, JSON.stringify({ phase, pid: process.pid, args }) + '\\n');
 if (args.startsWith('devices')) console.log('List of devices attached\\n${EMULATOR}\\tdevice\\n');
 else if (args.includes('wm size')) console.log('Physical size: 1080x2400');
-else if (args.includes(' shell input ')) { log('start'); setTimeout(() => log('end'), Number(process.env.FAKE_ADB_INPUT_MS || 150)); }
+else if (args.includes(' shell input ')) {
+  log('start');
+  const latest = Date.now() + 20000;
+  const end = () => (existsSync(process.env.FAKE_ADB_HOLD) && Date.now() < latest ? setTimeout(end, 20) : log('end'));
+  setTimeout(end, 150);
+}
 `;
 
 interface RunningHub {
@@ -141,6 +149,7 @@ export class IsolatedMachine {
   readonly port: number;
   readonly env: NodeJS.ProcessEnv;
   private readonly inputLog = join(this.dir, 'input.jsonl');
+  private readonly inputHold = join(this.dir, 'hold-input');
   private readonly windows: McpWindow[] = [];
 
   private constructor(port: number, env: NodeJS.ProcessEnv) {
@@ -156,6 +165,7 @@ export class IsolatedMachine {
       MOBILE_USE_STATE_DIR: join(this.dir, 'state'),
       MOBILE_USE_HUB_PORT: String(port),
       FAKE_ADB_LOG: this.inputLog,
+      FAKE_ADB_HOLD: this.inputHold,
       ANDROID_HOME: '',
       ANDROID_SDK_ROOT: '',
       // A Hub that a failed test leaves behind ends by itself.
@@ -203,11 +213,21 @@ export class IsolatedMachine {
     return (await this.hub())?.pid;
   }
 
+  /** Keeps input running until `releaseInput`, however long the test needs on a slow machine. */
+  holdInput(): void {
+    writeFileSync(this.inputHold, '');
+  }
+
+  releaseInput(): void {
+    rmSync(this.inputHold, { force: true });
+  }
+
   inputs(): InputRecord[] {
     return readFileSync(this.inputLog, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as InputRecord);
   }
 
   async destroy(): Promise<void> {
+    this.releaseInput();
     for (const window of this.windows) if (window.alive) window.proc.kill('SIGKILL');
     await Promise.all(this.windows.map((window) => window.exited));
     const hub = await this.hubPid();
