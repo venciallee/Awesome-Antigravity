@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { KeyEvent, Platform } from '../../drivers/types.ts';
 import { parseAgentActivity } from '../agent-activity.ts';
-import { readJsonBody, sendJson, type HubRouteContext } from './context.ts';
+import { inputDriver, readJsonBody, sendJson, type HubRouteContext } from './context.ts';
 
 const MAX_KEY_EVENTS = 128;
 const MAX_TEXT_LENGTH = 20_000;
@@ -29,6 +29,23 @@ function parseKeyEvents(raw: unknown): KeyEvent[] | null {
   return events;
 }
 
+/** Presses wait for their turn and can be dropped while they wait. Releases always reach the device. */
+async function sendKeys(
+  ctx: HubRouteContext,
+  res: ServerResponse,
+  platform: Platform,
+  deviceId: string,
+  events: readonly KeyEvent[],
+): Promise<boolean> {
+  if (events.every(({ down }) => !down)) return ctx.releaseKeys(platform, deviceId, events);
+  try {
+    return (await inputDriver(ctx.drivers!, platform, res).sendKeys?.(deviceId, events)) ?? false;
+  } catch (error) {
+    if (events.some(({ down }) => !down)) await ctx.releaseKeys(platform, deviceId, events);
+    throw error;
+  }
+}
+
 async function handleKeys(req: IncomingMessage, res: ServerResponse, ctx: HubRouteContext): Promise<void> {
   const body = await readJsonBody<{ platform?: unknown; deviceId?: unknown; events?: unknown }>(req);
   const events = parseKeyEvents(body.events);
@@ -36,8 +53,7 @@ async function handleKeys(req: IncomingMessage, res: ServerResponse, ctx: HubRou
     sendJson(res, 400, { ok: false, error: 'platform, deviceId, and events[{usage, down}] are required.' });
     return;
   }
-  const driver = ctx.drivers!.get(body.platform);
-  const ok = driver.sendKeys ? await driver.sendKeys(body.deviceId, events) : false;
+  const ok = await sendKeys(ctx, res, body.platform, body.deviceId, events);
   sendJson(res, ok ? 200 : 503, ok ? { ok: true } : { ok: false, error: 'Live keyboard unavailable.' });
 }
 
@@ -52,7 +68,7 @@ async function handleText(req: IncomingMessage, res: ServerResponse, ctx: HubRou
     sendJson(res, 413, { ok: false, error: `Text is longer than ${MAX_TEXT_LENGTH} characters.` });
     return;
   }
-  const driver = ctx.drivers!.get(platform);
+  const driver = inputDriver(ctx.drivers!, platform, res);
   if (driver.insertText) await driver.insertText(deviceId, text);
   else await driver.typeText(deviceId, text);
   sendJson(res, 200, { ok: true });

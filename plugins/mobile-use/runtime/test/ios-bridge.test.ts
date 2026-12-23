@@ -87,10 +87,12 @@ function lines(pattern: RegExp): string[] {
   return all.filter((line) => pattern.test(line));
 }
 
-async function connected(deviceId: string): Promise<IosIdbBridge> {
-  const bridge = new IosIdbBridge({ disabled: false });
-  for (let i = 0; i < 20; i++) {
+async function connected(deviceId: string, bridge = new IosIdbBridge({ disabled: false })): Promise<IosIdbBridge> {
+  for (let i = 0; i < 5; i++) {
     if ((await bridge.sendQuery(deviceId, { op: 'describe' })).ok) return bridge;
+    // On a busy machine a bridge can miss its start-up time, and then stays unusable. Its process would also
+    // keep this test file open for good.
+    bridge.dispose();
   }
   throw new Error(`Fake bridge did not start: ${bridge.lastBridgeError}`);
 }
@@ -108,6 +110,8 @@ after(() => {
 test('a gesture longer than the bridge timeout reaches the device once', async () => {
   const driver = new IosDriver();
   try {
+    // Without a running bridge, the driver would use the CLI.
+    await connected('LONG', (driver as unknown as { idbBridge: IosIdbBridge }).idbBridge);
     await driver.getScreenSize('LONG');
     await driver.swipe('LONG', { from: { x: 0.5, y: 0.8 }, to: { x: 0.5, y: 0.2 }, durationMs: 4600 });
     assert.deepEqual(lines(/swipe/), ['bridge swipe 4.6']);
@@ -176,8 +180,9 @@ test('input that never left the bridge still falls back to the CLI', async () =>
 test('queued input does not time out while an earlier gesture is still running', async () => {
   const bridge = await connected('QUEUE');
   try {
-    const slow = bridge.sendQuery('QUEUE', { op: 'tap', x: 70, y: 0, duration: 0.8 }, 3000);
-    const next = bridge.sendQuery('QUEUE', { op: 'tap', x: 71, y: 0 }, 500);
+    // The second timeout is shorter than the first gesture, and long enough for a busy machine.
+    const slow = bridge.sendQuery('QUEUE', { op: 'tap', x: 70, y: 0, duration: 2 }, 8000);
+    const next = bridge.sendQuery('QUEUE', { op: 'tap', x: 71, y: 0 }, 1500);
     assert.deepEqual((await Promise.all([slow, next])).map((r) => r.ok), [true, true]);
     assert.deepEqual(lines(/tap 7\d/), ['bridge tap 70', 'bridge tap 71']);
   } finally {

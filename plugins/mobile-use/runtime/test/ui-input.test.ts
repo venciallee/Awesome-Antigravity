@@ -176,6 +176,57 @@ test('Moves merge while a request is out, and a failed gesture stops', async () 
   assert.deepEqual([gesture.ok, gesture.canFallback], [false, true]);
 });
 
+test('Each gesture has its own id, and a failed move still lifts the finger', async () => {
+  const { requests, run } = typing('ios', ({ body }) => (body.phase === 'move' ? { ok: false, status: 503 } : { ok: true, status: 200 }));
+  await run<Promise<void>>(`(async () => {
+    const touch = createTouchChannel();
+    for (const x of [.1, .5]) {
+      touch.begin();
+      touch.send('down', x, .1); await touch.send('move', x, .2); touch.send('move', x, .3); await touch.send('up', x, .3);
+    }
+  })()`);
+  assert.deepEqual(requests.map(({ body }) => body.phase), ['down', 'move', 'up', 'down', 'move', 'up']);
+  const ids = requests.map(({ body }) => body.gestureId);
+  assert.equal(new Set(ids).size, 2);
+  assert.deepEqual(ids, [ids[0], ids[0], ids[0], ids[3], ids[3], ids[3]]);
+});
+
+test('Scrolling does nothing while the pointer is pressed, and works again after', async () => {
+  const { requests, run, byId } = typing();
+  run("globalThis.media = document.getElementById('media'); media.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 200 });"
+    + "bindPreviewInteractions(media, () => ({ width: 100, height: 200 }), null)");
+  const at = { button: 0, clientX: 50, clientY: 50, pointerId: 1 };
+  const wheel = { clientX: 50, clientY: 50, deltaX: 0, deltaY: 20, deltaMode: 0 };
+  byId('media').fire('pointerdown', at);
+  assert.equal(byId('media').fire('wheel', wheel), true, 'the page itself must not scroll');
+  await settle();
+  byId('media').fire('pointerup', at);
+  await settle();
+  assert.deepEqual(requests.map(({ body }) => body.phase), ['down', 'up']);
+  byId('media').fire('wheel', wheel);
+  await settle();
+  assert.equal(requests[2]!.body.phase, 'down');
+});
+
+test('A finger that rests keeps telling the Hub that it is there', async () => {
+  const { requests, run, byId } = typing();
+  run("globalThis.timers = new Map(); globalThis.setInterval = (run, ms) => { timers.set(ms, run); return ms; }; globalThis.clearInterval = (ms) => { timers.delete(ms); };"
+    + "globalThis.media = document.getElementById('media'); media.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 200 });"
+    + "bindPreviewInteractions(media, () => ({ width: 100, height: 200 }), null)");
+  const at = { button: 0, clientX: 50, clientY: 50, pointerId: 1 };
+  byId('media').fire('pointerdown', at);
+  await settle();
+  const reportEvery = run<number[]>('[...timers.keys()]');
+  assert.equal(reportEvery.length, 1);
+  assert.ok(reportEvery[0]! < 3000, 'the Hub waits three seconds');
+  run('[...timers.values()].forEach((report) => report())');
+  await settle();
+  byId('media').fire('pointerup', at);
+  await settle();
+  assert.deepEqual(requests.map(({ body }) => [body.phase, body.x, body.y]), [['down', .5, .25], ['move', .5, .25], ['up', .5, .25]]);
+  assert.equal(run<number>('timers.size'), 0);
+});
+
 test('Input stays with the device it was meant for when the preview switches', async () => {
   const { sink, requests, run } = typing('android');
   for (const key of 'pass') sink.fire('keydown', down('', key));

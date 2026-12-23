@@ -1,11 +1,7 @@
 import { runDoctor,                     } from '../../cli/doctor.js';
 import { SETUP_ALLOWED_ACTIONS,                    } from '../../cli/setup.js';
                                                                       
-import {
-  DEFAULT_HUB_HOST,
-  DEFAULT_HUB_PORT,
-  stopManagedPreviewProcesses,
-} from '../../hub/server.js';
+import { DEFAULT_HUB_HOST } from '../../hub/discovery.js';
 import { appIdInput, planPreview, previewAddress } from '../preview-tabs.js';
 import {
   PREVIEW_APP_MIME_TYPE,
@@ -13,13 +9,11 @@ import {
   previewAppResourceMeta,
   previewToolMeta,
   renderPreviewAppHtml,
-  resolvePreviewHubPort,
 } from '../preview-app.js';
 import { jsonToolResult,                     } from '../protocol.js';
 import {
   asPlatform,
   asString,
-  ensureLiveHubBaseUrl,
   getExecutionModeRouting,
                         
 } from './shared.js';
@@ -82,8 +76,8 @@ export function registerDeviceTools(server                , context             
       }
       const deviceId = typeof args.deviceId === 'string' ? args.deviceId : undefined;
       const wait = args.wait !== false;
-      const port = Number(process.env.MOBILE_USE_HUB_PORT ?? DEFAULT_HUB_PORT);
-      const previewFallbackUrl = `http://${DEFAULT_HUB_HOST}:${port}/?platform=${encodeURIComponent(platform)}`;
+      const hubUrl = (await context.hub.locate()) ?? context.hub.baseUrl;
+      const previewFallbackUrl = `${hubUrl}/?platform=${encodeURIComponent(platform)}`;
 
       const job = wait
         ? await context.setup.runAndWait(action, platform, deviceId)
@@ -199,25 +193,20 @@ export function registerDeviceTools(server                , context             
   );
 
   // 5. mobile_ensure_preview (also registered as an Antigravity aux_pane MCP App)
-  const previewResourceMeta = () => previewAppResourceMeta(resolvePreviewHubPort());
   server.registerResource(
     {
       uri: PREVIEW_APP_URI,
       name: 'Mobile Use Live Preview',
       description: 'Interactive side-pane live preview for iOS, watchOS, and Android simulators/emulators.',
       mimeType: PREVIEW_APP_MIME_TYPE,
-      _meta: previewResourceMeta(),
+      _meta: previewAppResourceMeta(),
     },
-    () => {
-      const port = resolvePreviewHubPort();
-      const origin = context.hub?.baseUrl ?? `http://${DEFAULT_HUB_HOST}:${port}`;
-      return {
-        uri: PREVIEW_APP_URI,
-        mimeType: PREVIEW_APP_MIME_TYPE,
-        text: renderPreviewAppHtml(origin, context.windowId),
-        _meta: previewAppResourceMeta(port),
-      };
-    },
+    () => ({
+      uri: PREVIEW_APP_URI,
+      mimeType: PREVIEW_APP_MIME_TYPE,
+      text: renderPreviewAppHtml(context.hub.baseUrl, context.windowId),
+      _meta: previewAppResourceMeta(),
+    }),
   );
 
   server.registerTool(
@@ -280,7 +269,10 @@ export function registerDeviceTools(server                , context             
         }
       }
 
-      const { baseUrl, port } = await ensureLiveHubBaseUrl(context, projectRoot);
+      const baseUrl = await context.hub.ensure({
+        projectRoot,
+        preview: platform && deviceId ? { platform, deviceId } : undefined,
+      });
       const target =
         platform && deviceId
           ? previewAddress(baseUrl, platform, deviceId, context.windowId, projectRoot, args.appId)
@@ -306,7 +298,7 @@ export function registerDeviceTools(server                , context             
         revealPreview:
           'In Antigravity, mobile_ensure_preview is an aux_pane MCP App that opens and updates directly in the conversation right side pane (no Chrome or browser subagent needed). In Codex, after open, focus or navigate, re-list tabs and call open_in_codex with placement right and target {type: "browser", tabId: providerTabId} from the matching live tab. Omit threadId. A queued result is pending. Verify panel visibility, selected tab and device frame before reporting success.',
         host: DEFAULT_HUB_HOST,
-        port,
+        port: Number(new URL(baseUrl).port),
         ...routing,
       });
     },
@@ -316,7 +308,8 @@ export function registerDeviceTools(server                , context             
   server.registerTool(
     {
       name: 'mobile_stop_preview',
-      description: 'Stop managed Preview Hub and underlying simulator/emulator stream processes and clean up state.json.',
+      description:
+        "Stop this window's preview. The Preview Hub is shared, so it keeps running while other windows use it and stops with the last one. Pass platform and deviceId to stop only that device's stream, which also continues if another window previews the device.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -328,16 +321,11 @@ export function registerDeviceTools(server                , context             
     },
     async (args) => {
       const all = Boolean(args.all) || (!args.platform && !args.deviceId);
-      if (all && context.hub) {
-        await context.hub.close();
-        context.hub = undefined;
-      }
-      const summary = stopManagedPreviewProcesses({
-        platform: args.platform ? asPlatform(args.platform) : undefined,
-        deviceId: typeof args.deviceId === 'string' ? args.deviceId : undefined,
-        all,
+      const released = await context.hub.release(all ? undefined : {
+        ...(args.platform ? { platform: asPlatform(args.platform) } : {}),
+        ...(typeof args.deviceId === 'string' ? { deviceId: args.deviceId } : {}),
       });
-      return jsonToolResult({ ok: true, ...summary });
+      return jsonToolResult({ ok: true, ...released });
     },
   );
 }

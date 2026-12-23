@@ -183,13 +183,3 @@ export function pruneDeadProcesses(state                )                 {
   }
   return next;
 }
-
-export function stopPid(pid        )          {
-  if (!isProcessAlive(pid)) return false;
-  try {
-    process.kill(pid, 'SIGTERM');
-    return true;
-  } catch {
-    return false;
-  }
-}

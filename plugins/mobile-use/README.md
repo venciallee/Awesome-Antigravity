@@ -3,7 +3,7 @@
 Cross-platform **iOS Simulator**, **watchOS Simulator** and **Android Emulator** automation plugin for Antigravity. It bundles:
 
 - **20-tool stdio MCP Server** covering environment diagnostics & one-click setup, lifecycle, live browser preview, functional UI testing & polling assertions, scroll smoothness & rendering benchmarks, and fault/exception injection.
-- **Local Preview Hub (`127.0.0.1:3847`)** with same-origin `/ios` and `/android` reverse proxying (HTTP + WebSocket), live snapshot fallback, project scenario quick-jump buttons, and a live performance badge.
+- **Local Preview Hub (`127.0.0.1:3847`)**, one process shared by all windows, with same-origin `/ios` and `/android` reverse proxying (HTTP + WebSocket), live snapshot fallback, project scenario quick-jump buttons, and a live performance badge.
 - **TypeScript runtime** with built-in PNG support. Gemini Live uses the `ws` package for header authentication.
 - **Project-decoupled configuration** via `.agents/mobile-use.json` in each target mobile repository.
 
@@ -77,6 +77,15 @@ In Codex, the foreground agent requests browser visibility and uses `open_in_cod
 
 Hidden pages release their streams when the host reports them hidden. To keep navigation responsive, the Hub permits four simultaneous MJPEG connections and one SkyDive event stream across all windows. Additional previews fall back to snapshots and periodic status requests. This can slow updates. If a restart leaves an error page, wait for the Hub to recover and reopen the preview link in the same panel.
 
+### One Hub for all windows
+
+The Preview Hub is a process of its own. The first tool that needs it starts it, and the MCP server of every other window joins it. Closing or restarting one window leaves the other windows' tools and previews working.
+
+- **Stopping.** `mobile_stop_preview` ends the preview of the calling window. A device stream stops when no other window previews that device. The Hub exits when the last window stops its preview, or after five minutes without windows, pages or running work. Set `MOBILE_USE_HUB_IDLE_MS` to change the five minutes, or to `0` to keep an idle Hub running.
+- **Input.** Taps, swipes, typing, key presses, folding, app actions and faults go through one queue per device in the Hub, whichever window or preview page sends them. Only letting go of a key does not wait. If the Hub cannot start, these tools fail and say why.
+- **Port.** The Hub uses `MOBILE_USE_HUB_PORT` (default `3847`). A window that still runs an older version may have a Hub inside its MCP server on that port. New windows leave it alone and share a Hub on the next port. Restart the older window to bring it into the shared queue.
+- **State directory.** Windows share a Hub only if they use the same state directory (`MOBILE_USE_STATE_DIR`, default `~/.gemini/antigravity/mobile-use/`). For a second one, set another `MOBILE_USE_HUB_PORT` as well. The Hub writes `hub.log` there.
+
 ## 多窗口与多任务预览
 
 **模拟器资源**　点击预览工具栏的 **CPU**，查看本机和当前窗口的模拟器数量、CPU、内存与进程数。展开设备可查看 PID 和各进程占用，面板每 5 秒刷新。内存为宿主机进程 RSS 之和，共享页可能重复计算。批量关闭仅处理标有「本窗口」的模拟器，跳过其他预览组也在使用的设备。请通过宿主打开预览，复制已加载页面的地址另开预览会创建独立分组。
@@ -92,6 +101,15 @@ Hidden pages release their streams when the host reports them hidden. To keep na
 - **标签和设备相互独立**。App 标识用于选页。同一台设备上的多个页都会显示该设备当前的前台应用。要同时观察不同应用，请使用多台设备。
 - **预览变慢或空白时**，先检查当前面板和设备。宿主通知页面隐藏时，页面释放连接，回到前台再连接。所有窗口共用 4 路 MJPEG 画面流和 1 路 SkyDive 事件流，超出时使用快照和定时状态查询。重启期间出现连接错误时，等服务恢复后在当前面板重新打开预览链接。
 
+### 所有窗口共用一个 Hub
+
+Preview Hub 是独立进程。第一个需要它的工具负责启动，其他窗口的 MCP 服务直接加入。关闭或重启一个窗口，不影响其他窗口的工具和预览。
+
+- **停止预览**：`mobile_stop_preview` 只结束当前窗口的预览。没有其他窗口在看某台设备时，这台设备的画面流才会停止。最后一个窗口停止预览后，Hub 退出。没有窗口、预览页和运行中的任务时，Hub 在 5 分钟后退出。用 `MOBILE_USE_HUB_IDLE_MS` 调整这个时间，设为 `0` 则空闲时也不退出。
+- **设备输入**：点击、滑动、输入文字、按键、折叠、应用操作和故障注入，不论来自哪个窗口或预览页，都在 Hub 里按设备排队，逐个执行。只有松开按键不用等。Hub 无法启动时，这些工具会报错并说明原因。
+- **端口**：Hub 使用 `MOBILE_USE_HUB_PORT`，默认 `3847`。仍在运行旧版本的窗口，可能在自己的 MCP 服务里占用这个端口。新窗口不会动它，改为共用下一个端口上的 Hub。重启旧窗口后，它才会加入同一个队列。
+- **状态目录**：只有状态目录相同的窗口才共用 Hub（`MOBILE_USE_STATE_DIR`，默认 `~/.gemini/antigravity/mobile-use/`）。要用另一个状态目录，请同时设置另一个 `MOBILE_USE_HUB_PORT`。Hub 的日志 `hub.log` 也在这里。
+
 ### 验证多任务预览
 
 1. 在窗口 A 的两个任务中请求同一 App，确认宿主提供的标签范围。若两者共享列表，第二次应选中原页。再从窗口 B 请求预览，确认 A 的设备和页面保持不变。
@@ -102,7 +120,7 @@ Hidden pages release their streams when the host reports them hidden. To keep na
 
 [简体中文](#预览性能与兼容性)
 
-After updating, restart the MCP server and Preview Hub, then reload the browser tab. Run `mobile_doctor` to check the tools for your platform.
+After updating, restart the MCP server, then reload the browser tab. The next preview replaces an older shared Hub once it has no running work. Run `mobile_doctor` to check the tools for your platform.
 
 | Target | Input and preview | Fallback |
 | --- | --- | --- |
@@ -138,7 +156,7 @@ The Android comparison used the same emulator and hardware rendering. The iOS me
 
 ### 预览性能与兼容性
 
-更新后重启 MCP 服务和 Preview Hub，再刷新浏览器页面。先运行 `mobile_doctor` 检查依赖。
+更新后重启 MCP 服务，再刷新浏览器页面。旧版本的共用 Hub 没有任务在运行时，下次打开预览会自动换成新版本。先运行 `mobile_doctor` 检查依赖。
 
 - **iOS 模拟器**用 Clang 在本地编译原生输入程序。程序读取实际加载的 CoreSimulator 版本，达到 **1155.4** 且设备握手成功后，点击、实时拖动、滑动和 Home 才走 DTUHID。Home 使用系统底边上滑手势。版本过低、版本无法识别、编译或握手失败时，默认回退到常驻 idb 通道，Home 改用按键。画面由本地原生程序用硬件编码成全分辨率 H.264，页面用 WebCodecs 解码。编码或解码不可用时退回 idb 的 MJPEG 流。请保留 `idb` 和 `idb_companion`，备用输入和备用画面都依赖它们。常驻通道会预热连接、缓存屏幕尺寸，并在截图预览时优先请求缩小的 JPEG。watchOS 保留原有输入方式。
 - **键盘输入**：点设备下方的键盘按钮，或先点设备里的输入框再打字。按键以硬件键盘的形式送进模拟器，⌘A 等快捷键和长按连发都可用。输入法上屏的文字和粘贴的内容通过模拟器的辅助功能接口写入当前输入框，因为 iOS 27 会拒绝不是真键盘发起的粘贴。UIKit、SwiftUI 和网页输入框都支持。密码框只接受逐键输入。多行文本框用这种方式插入文字后，富文本格式会被重置。
@@ -249,4 +267,5 @@ The Keychain helper requires Xcode Command Line Tools. Legacy keys are removed f
 ## Security Guarantees
 
 - Preview Hub and stream upstreams bind strictly to `127.0.0.1` (loopback only).
-- Process PIDs and state live under `~/.gemini/antigravity/mobile-use/state.json` (`0600`) with automatic dead-PID pruning and one-click cleanup via `mobile_stop_preview`.
+- State lives under `~/.gemini/antigravity/mobile-use/state.json` (`0600`). No tool ends another window's process: a Hub exits by itself when it is asked to or is idle.
+- Windows and the Hub recognize each other by a key in the state directory (`hub.key`, `0600`). Windows send no input to a program that only looks like a Hub, and the Hub takes leases, window input and handover requests only from windows with the same key. The preview page's own endpoints do not use the key: they accept any request from this computer that does not come from another website.

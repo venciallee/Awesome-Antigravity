@@ -1,28 +1,20 @@
 import type { SetupRunner } from '../../cli/setup.ts';
-import { readLocalConfig, stopPid } from '../../config/state.ts';
+import { readLocalConfig } from '../../config/state.ts';
 import type { DriverRegistry } from '../../drivers/registry.ts';
 import type { Platform } from '../../drivers/types.ts';
 import type { UiTreeCache } from '../../drivers/ui-tree.ts';
-import {
-  DEFAULT_HUB_HOST,
-  DEFAULT_HUB_PORT,
-  getHubHealth,
-  HUB_API_VERSION,
-  startPreviewHub,
-  stopManagedPreviewProcesses,
-  type PreviewHubHandle,
-} from '../../hub/server.ts';
+import type { HubConnection } from '../../hub/client.ts';
 import { HubCredentials } from '../../skydive/credentials.ts';
 import type { SkyDivePublicConfig } from '../../skydive/types.ts';
 
 export interface MobileUseContext {
-  /** Drivers for agent tools. Their actions are shown in the preview. */
+  /** Read from the device here, and send input through the Hub. Tools use these. */
   drivers: DriverRegistry;
-  /** The same drivers without announcements, for a person using the preview. */
-  hubDrivers?: DriverRegistry;
+  /** Drivers that act on the device directly. Input through them would not wait for other windows. */
+  localDrivers: DriverRegistry;
   uiCache: UiTreeCache;
   setup: SetupRunner;
-  hub?: PreviewHubHandle;
+  hub: HubConnection;
   windowId: string;
 }
 
@@ -68,11 +60,10 @@ export function asString(value: unknown, field: string): string {
 }
 
 export async function currentModelConfig(context: MobileUseContext): Promise<SkyDivePublicConfig> {
-  const address =
-    context.hub?.baseUrl ??
-    'http://' + DEFAULT_HUB_HOST + ':' + (process.env.MOBILE_USE_HUB_PORT ?? DEFAULT_HUB_PORT);
   try {
-    const response = await fetch(address + '/api/skydive/status', {
+    const baseUrl = await context.hub.locate();
+    if (!baseUrl) return await new HubCredentials().status();
+    const response = await fetch(`${baseUrl}/api/skydive/status`, {
       redirect: 'error',
       signal: AbortSignal.timeout(1200),
     });
@@ -81,7 +72,7 @@ export async function currentModelConfig(context: MobileUseContext): Promise<Sky
       if (config) return config;
     }
   } catch {
-    /* No running Hub yet. */
+    /* The Hub has just stopped. */
   }
   return new HubCredentials().status();
 }
@@ -101,69 +92,4 @@ export async function getExecutionModeRouting(context: MobileUseContext) {
           ? 'User selected Auto mode (SkyDive API key configured): choose mobile_skydive_run for 3+ consecutive UI steps (with explicit steps and stopCondition) and traditional single-step MCP for 1-2 steps or deterministic assertions/logs/perf.'
           : 'Use keyless mobile_skydive_run with mode=agent and testSteps for tests, or single-step MCP tools.';
   return { executionMode, skydiveConfigured, recommendedExecutionPolicy };
-}
-
-const HUB_START_ATTEMPTS = 12;
-const HUB_START_RETRY_MS = 180;
-
-/** Returns null when another window started a current Hub on the port first. */
-async function startHubUnlessRunning(
-  context: MobileUseContext,
-  port: number,
-  projectRoot?: string,
-): Promise<PreviewHubHandle | null> {
-  for (let attempt = 0; attempt < HUB_START_ATTEMPTS; attempt++) {
-    try {
-      return await startPreviewHub({
-        host: DEFAULT_HUB_HOST,
-        port,
-        drivers: context.hubDrivers ?? context.drivers,
-        setup: context.setup,
-        projectRoot,
-        reapOrphans: true,
-      });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
-    }
-    const health = await getHubHealth(DEFAULT_HUB_HOST, port);
-    if (health && health.apiVersion >= HUB_API_VERSION) return null;
-    await new Promise((r) => setTimeout(r, HUB_START_RETRY_MS));
-  }
-  throw new Error(
-    `Port ${port} is in use by another program. Close it, or set MOBILE_USE_HUB_PORT to a free port.`,
-  );
-}
-
-export async function ensureLiveHubBaseUrl(
-  context: MobileUseContext,
-  projectRoot?: string,
-): Promise<{ baseUrl: string; port: number }> {
-  const port = Number(process.env.MOBILE_USE_HUB_PORT ?? DEFAULT_HUB_PORT);
-  let baseUrl = `http://${DEFAULT_HUB_HOST}:${port}`;
-  if (context.hub) {
-    context.hub.setProjectRoot(projectRoot);
-    baseUrl = context.hub.baseUrl;
-  } else {
-    const health = await getHubHealth(DEFAULT_HUB_HOST, port);
-    if (!health || health.apiVersion < HUB_API_VERSION) {
-      if (health) {
-        // Automatically stop outdated Hub process so users never hit stale-backend errors
-        if (health.pid && health.pid !== process.pid) {
-          stopPid(health.pid);
-        }
-        stopManagedPreviewProcesses({ all: true });
-        const deadline = Date.now() + 1800;
-        while (Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 120));
-          if (!(await getHubHealth(DEFAULT_HUB_HOST, port))) break;
-        }
-      }
-      const started = await startHubUnlessRunning(context, port, projectRoot);
-      if (started) {
-        context.hub = started;
-        baseUrl = started.baseUrl;
-      }
-    }
-  }
-  return { baseUrl, port };
 }
