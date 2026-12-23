@@ -1,11 +1,15 @@
+import { setTimeout as delay } from 'node:timers/promises';
                                                                   
 import { sleep } from '../utils/exec.js';
                                                                                    
                                                                       
 import {
+  buildAppendOnlyUserTurn,
   runFastStreamTurn,
                                 
+                            
                        
+                      
                        
 } from './fast-stream-client.js';
                                                             
@@ -96,6 +100,8 @@ export function isRetryableFastStreamError(err         )          {
                                         
                                      
                             
+                                                                                                           
+                                       
                                     
                                      
                                                   
@@ -147,6 +153,12 @@ function formatHistoryCommandLine(c                )         {
   return (c                  ).type;
 }
 
+                            
+                          
+                      
+                                            
+ 
+
 /**
  * Fast-Stream pipelined HTTP SSE control loop with append-only prefix KV cache history,
  * incremental `[AX_KEYFRAME]`/`[AX_DIFF]` updates, usage telemetry, and parallel post-action
@@ -165,6 +177,11 @@ export async function runFastStreamLoop(
   const completedStepsLedger           = [];
   let forceImageNextTurn = false;
   let lastErrorNote                    ;
+  /** A diff only makes sense to the model when the screen it builds on is in the history it receives. */
+  let historyHasLatestScreen = false;
+  /** Steering notes of turns that never made it into history, so the next turn has to repeat them. */
+  let unrecordedSteers           = [];
+  let omitOptionalParams = false;
 
   const uiTreeCache = host.getUiTreeCache();
   const axDiffTracker = host.getAxDiffTracker();
@@ -221,7 +238,7 @@ export async function runFastStreamLoop(
       lastModelAt = Date.now();
       host.recordFrameSent(frame, burstWake ? 'post_action_burst' : undefined);
       const revision = host.getRevision();
-      const steers = host.drainPendingSteers();
+      unrecordedSteers = [...unrecordedSteers, ...host.drainPendingSteers()];
 
       const customTurnRunner = host.getCustomTurnRunner();
       if (customTurnRunner) {
@@ -249,17 +266,14 @@ export async function runFastStreamLoop(
       // and emit incremental [AX_KEYFRAME] / [AX_DIFF] updates for append-only KV caching.
       let axUpdate                            = null;
       const shouldResetHistory = shouldCompactAppendOnlyHistory(turnHistory);
+      const forceKeyframe = forceImageNextTurn || shouldResetHistory || !historyHasLatestScreen;
       const platform = host.getPlatform();
       if (typeof driver.getRawUiTree === 'function' && platform) {
         try {
           const rawNodes = await uiTreeCache.getCachedOrFetch(driver, platform, deviceId);
           if (rawNodes.length > 0) {
-            axUpdate = axDiffTracker.update(rawNodes, {
-              platform,
-              deviceId,
-              maxNodes: 40,
-              forceKeyframe: forceImageNextTurn || shouldResetHistory,
-            });
+            axUpdate = axDiffTracker.update(rawNodes, { platform, deviceId, maxNodes: 40, forceKeyframe });
+            historyHasLatestScreen = false;
             // If a fast persistent gRPC background refresh raced ahead of an OS page
             // transition and returned the pre-tap tree (0 changed nodes), re-fetch once now
             // that httpBurstSettleMs has elapsed so we do not waste a cloud turn on stale UI.
@@ -267,12 +281,7 @@ export async function runFastStreamLoop(
               uiTreeCache.clearKey(platform, deviceId);
               const freshNodes = await uiTreeCache.getCachedOrFetch(driver, platform, deviceId);
               if (freshNodes.length > 0) {
-                axUpdate = axDiffTracker.update(freshNodes, {
-                  platform,
-                  deviceId,
-                  maxNodes: 40,
-                  forceKeyframe: forceImageNextTurn || shouldResetHistory,
-                });
+                axUpdate = axDiffTracker.update(freshNodes, { platform, deviceId, maxNodes: 40, forceKeyframe });
               }
             }
             if (axUpdate.kind === 'keyframe' && shouldResetHistory) {
@@ -289,33 +298,35 @@ export async function runFastStreamLoop(
       if (!axUpdate && shouldResetHistory) {
         const compacted = compactTurnHistoryWithCheckpoint(completedStepsLedger);
         turnHistory.splice(0, turnHistory.length, ...compacted);
+        historyHasLatestScreen = false;
       }
       if (signal.aborted || revision !== host.getRevision()) continue;
 
-      const streamedExecPromises                                          = [];
-      const dispatchedCommands                   = [];
-      const dispatchedLedgerLabels           = [];
+      const dispatched                     = [];
       const batchTapPoints = new Map                                  ();
       let firstActionRecorded = false;
       const turnStartedAtMs = Date.now();
       const turnAbort = new AbortController();
-      let doneAbortTimer                                       = null;
-      const scheduleDoneGraceAbort = (reason        ) => {
-        if (turnAbort.signal.aborted || doneAbortTimer) return;
+      let turnEnded = false;
+      /** Model time up to the last action this turn allows. Anything the model adds is not needed. */
+      let actionLimitReachedMs                = null;
+      let graceAbortTimer                                       = null;
+      const scheduleGraceAbort = (reason        ) => {
+        if (turnEnded || turnAbort.signal.aborted || graceAbortTimer) return;
         // Brief grace window lets the trailing SSE usage + [DONE] chunk land cleanly
         // while still aborting runaway/hanging streams quickly.
-        doneAbortTimer = setTimeout(() => {
-          doneAbortTimer = null;
+        graceAbortTimer = setTimeout(() => {
+          graceAbortTimer = null;
           if (!turnAbort.signal.aborted) {
             turnAbort.abort(new Error(`fast_stream_batch_trip:${reason}`));
           }
         }, 50);
-        doneAbortTimer.unref?.();
+        graceAbortTimer.unref?.();
       };
       const onSessionAbort = () => {
         if (turnAbort.signal.aborted) return;
         if (host.getStatus() === 'completed') {
-          scheduleDoneGraceAbort('done_reached');
+          scheduleGraceAbort('done_reached');
           return;
         }
         turnAbort.abort(signal.reason);
@@ -331,37 +342,46 @@ export async function runFastStreamLoop(
         onTrip: (reason        ) => {
           if (turnAbort.signal.aborted) return;
           if (reason === 'done_reached') {
-            scheduleDoneGraceAbort(reason);
+            scheduleGraceAbort(reason);
             return;
           }
           turnAbort.abort(new Error(`fast_stream_batch_trip:${reason}`));
         },
       };
 
+      const revisionSignal = host.getRevisionSignal();
+      const onInterrupt = () => turnAbort.abort(revisionSignal.reason);
+      revisionSignal.addEventListener('abort', onInterrupt, { once: true });
+
       const config = host.getConfig();
-      let turn                                                ;
+      const maxActionsPerBatch = config.maxActionsPerBatch ?? 3;
+      const turnInput                 = {
+        goal,
+        frame,
+        frameAgeMs: Math.max(0, Date.now() - frame.capturedAtMs),
+        lastRttMs: host.getLastRttMs(),
+        recentExecSummary: host.getRecentExecSummary(),
+        steeringNotes: unrecordedSteers,
+        maxActionsPerBatch,
+        uiTreeLines: axUpdate?.lines ?? [],
+        axBlock: axUpdate?.text,
+        axNodeCount: axUpdate?.nodeCount,
+        appendOnly: true,
+        lastErrorNote,
+        turnHistory,
+        forceImage: forceImageNextTurn,
+      };
+      let turn                              = null;
       try {
         for (let attempt = 0; attempt <= FAST_STREAM_TRANSIENT_MAX_RETRIES; attempt++) {
           try {
             turn = await runFastStreamTurn(
               config,
+              { ...turnInput, omitOptionalParams },
               {
-                goal,
-                frame,
-                frameAgeMs: Math.max(0, Date.now() - frame.capturedAtMs),
-                lastRttMs: host.getLastRttMs(),
-                recentExecSummary: host.getRecentExecSummary(),
-                steeringNotes: steers,
-                maxActionsPerBatch: config.maxActionsPerBatch ?? 3,
-                uiTreeLines: axUpdate?.lines ?? [],
-                axBlock: axUpdate?.text,
-                axNodeCount: axUpdate?.nodeCount,
-                appendOnly: true,
-                lastErrorNote,
-                turnHistory,
-                forceImage: forceImageNextTurn,
-              },
-              {
+                onOptionalParamsRejected: () => {
+                  omitOptionalParams = true;
+                },
                 onFirstToken: (ttftMs) => {
                   if (signal.aborted || revision !== host.getRevision()) return;
                   host.recordTtft(frame.seq, ttftMs);
@@ -394,13 +414,21 @@ export async function runFastStreamLoop(
                       ledgerLabel = `tap ${cmd.target} ("${human}")`;
                     }
                   }
-                  dispatchedCommands.push(cmd);
-                  dispatchedLedgerLabels.push(ledgerLabel);
                   // Dispatch each streamed command immediately into the FIFO serial queue while subsequent
                   // lines are still arriving; batchGuard trips fail-fast if an earlier action fails or finishes.
-                  streamedExecPromises.push(
-                    host.executeBatch(driver, deviceId, [cmd], { batchTapPoints, batchGuard }),
-                  );
+                  dispatched.push({
+                    command: cmd,
+                    ledgerLabel,
+                    results: host.executeBatch(driver, deviceId, [cmd], { batchTapPoints, batchGuard }),
+                  });
+                  if (dispatched.length >= maxActionsPerBatch) {
+                    actionLimitReachedMs = elapsedMs;
+                    // Stop reading once the actions finish. Until then the trailing usage can still arrive,
+                    // and a reply that ends normally keeps its connection open for the next turn.
+                    void Promise.allSettled(dispatched.map((d) => d.results)).then(() =>
+                      scheduleGraceAbort('action_limit'),
+                    );
+                  }
                 },
               },
               turnAbort.signal,
@@ -408,92 +436,84 @@ export async function runFastStreamLoop(
             );
             break;
           } catch (turnErr) {
-            if (batchGuard.tripped && !signal.aborted && revision === host.getRevision()) {
-              const elapsed = Math.max(0, Date.now() - turnStartedAtMs);
+            if (signal.aborted) throw turnErr;
+            if (revision !== host.getRevision()) break;
+            if (batchGuard.tripped || actionLimitReachedMs !== null) {
+              const elapsed = actionLimitReachedMs ?? Math.max(0, Date.now() - turnStartedAtMs);
               turn = {
                 thought: host.getLastThought() ?? '',
-                commands: dispatchedCommands,
+                commands: dispatched.map((d) => d.command),
                 rttMs: elapsed,
                 ttftMs: null,
                 firstActionMs: null,
                 streamEndMs: elapsed,
                 usedJsonFallback: false,
-                userMessageText: axUpdate?.text,
               };
               break;
             }
             const canRetry =
-              dispatchedCommands.length === 0 &&
-              !signal.aborted &&
-              revision === host.getRevision() &&
+              dispatched.length === 0 &&
               attempt < FAST_STREAM_TRANSIENT_MAX_RETRIES &&
               isRetryableFastStreamError(turnErr);
             if (!canRetry) {
               throw turnErr;
             }
             const backoffMs = FAST_STREAM_RETRY_BACKOFF_MS[attempt] ?? 1500;
-            await sleep(backoffMs);
-            if (signal.aborted || revision !== host.getRevision()) {
-              throw turnErr;
-            }
+            // Steering or a pause cuts the wait short. The checks below decide what happens next.
+            await delay(backoffMs, undefined, { signal: turnAbort.signal }).catch(() => {});
+            if (signal.aborted) throw turnErr;
+            if (revision !== host.getRevision()) break;
           }
         }
       } finally {
-        if (doneAbortTimer) {
-          clearTimeout(doneAbortTimer);
-          doneAbortTimer = null;
+        turnEnded = true;
+        if (graceAbortTimer) {
+          clearTimeout(graceAbortTimer);
+          graceAbortTimer = null;
         }
+        revisionSignal.removeEventListener('abort', onInterrupt);
         signal.removeEventListener('abort', onSessionAbort);
       }
 
-      if (turn.usage && revision === host.getRevision()) {
+      if (turn?.usage && revision === host.getRevision()) {
         host.recordUsage(frame.seq, turn.usage);
       }
 
       if (signal.aborted) break;
-      if (revision !== host.getRevision()) continue;
+      if (turn && revision === host.getRevision()) {
+        host.recordRtt(turn.rttMs);
+        host.setLastThought(turn.thought || host.getLastThought());
+        host.emit({
+          kind: 'model',
+          at: new Date().toISOString(),
+          rttMs: turn.rttMs,
+          thought: turn.thought,
+          commands: turn.commands,
+        });
+      }
 
-      host.recordRtt(turn.rttMs);
-      host.setLastThought(turn.thought || host.getLastThought());
-      host.emit({
-        kind: 'model',
-        at: new Date().toISOString(),
-        rttMs: turn.rttMs,
-        thought: turn.thought,
-        commands: turn.commands,
+      // An interrupted turn is recorded like any other: what already ran on the device has to stay in history.
+      const settled = await Promise.all(dispatched.map((d) => d.results));
+      const attempted = dispatched.flatMap(({ command, ledgerLabel }, index) => {
+        const result = settled[index]?.[0];
+        return result && !result.dropped ? [{ command, ledgerLabel, result }] : [];
       });
-
-      if (streamedExecPromises.length > 0) {
-        const batchResults = (await Promise.all(streamedExecPromises)).flat();
-        const attemptedResults = batchResults.filter((r) => !r.dropped);
-        const anyFailed = attemptedResults.some((r) => !r.ok);
-        forceImageNextTurn = anyFailed;
-        lastErrorNote = anyFailed
-          ? attemptedResults
-              .filter((r) => !r.ok)
-              .map((r) => `${r.type}: ${r.error ?? 'failed'}`)
-              .join('; ')
-          : undefined;
-        const attemptedCommands = dispatchedCommands.filter((_, idx) => !batchResults[idx]?.dropped);
-        for (let idx = 0; idx < dispatchedCommands.length; idx++) {
-          const cmd = dispatchedCommands[idx] ;
-          const res = batchResults[idx];
-          if (cmd.type !== 'done' && res && !res.dropped && res.ok) {
-            completedStepsLedger.push(dispatchedLedgerLabels[idx] ?? formatHistoryCommandLine(cmd));
-          }
-        }
-        const cmdLines = (attemptedCommands.length > 0 ? attemptedCommands : turn.commands).map(
-          formatHistoryCommandLine,
+      if (attempted.length > 0) {
+        const failed = attempted.filter((a) => !a.result.ok).map((a) => a.result);
+        forceImageNextTurn = failed.length > 0;
+        lastErrorNote =
+          failed.length > 0 ? failed.map((r) => `${r.type}: ${r.error ?? 'failed'}`).join('; ') : undefined;
+        completedStepsLedger.push(
+          ...attempted.filter((a) => a.result.ok && a.command.type !== 'done').map((a) => a.ledgerLabel),
         );
         // Append-only: never mutate or shift earlier messages mid-sequence.
-        turnHistory.push({
-          role: 'user',
-          content: turn.userMessageText ?? axUpdate?.text ?? `Frame #${frame.seq}`,
-        });
+        turnHistory.push({ role: 'user', content: buildAppendOnlyUserTurn(turnInput) });
         turnHistory.push({
           role: 'assistant',
-          content: cmdLines.join('\n'),
+          content: attempted.map((a) => formatHistoryCommandLine(a.command)).join('\n'),
         });
+        unrecordedSteers = [];
+        if (axUpdate) historyHasLatestScreen = true;
         // Schedule adaptive background UI tree refresh while animation settles
         // (only when session is still running after the batch).
         if (host.getStatus() === 'running' && host.isPostActionBurstDue()) {
@@ -508,7 +528,7 @@ export async function runFastStreamLoop(
             remainingSettle,
           );
         }
-      } else if (turn.commands.length === 0) {
+      } else if (turn?.commands.length === 0 && revision === host.getRevision()) {
         forceImageNextTurn = true;
         lastErrorNote = 'No actionable command returned.';
         await sleep(220);

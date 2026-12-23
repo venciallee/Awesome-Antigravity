@@ -413,6 +413,7 @@ export class SkyDiveEngine {
           getStatus: () => this.status,
           getPlatform: () => this.platform,
           getRevision: () => this.revision,
+          getRevisionSignal: () => this.revisionAbort.signal,
           getLastRttMs: () => this.stats.lastRttMs,
           getHttpBurstSettleMs: () => this.httpBurstSettleMs,
           getFrameBuffer: () => this.frameBuffer,
