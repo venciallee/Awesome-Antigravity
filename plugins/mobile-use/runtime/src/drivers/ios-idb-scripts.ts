@@ -11,6 +11,13 @@ except Exception:
 
 logging.disable(logging.CRITICAL)
 
+def lost_contact(exc):
+    # idb wraps the transport error. A refused connection means that nothing was sent.
+    cause = exc.__context__
+    if isinstance(cause, (ConnectionRefusedError, FileNotFoundError)):
+        return False
+    return isinstance(cause, OSError) or type(cause).__name__ in ("StreamTerminatedError", "ProtocolError")
+
 async def main():
     host, port = sys.argv[1], int(sys.argv[2])
     logger = logging.getLogger("idb-bridge")
@@ -170,7 +177,7 @@ async def main():
                     sys.stdout.flush()
             except Exception as exc:
                 if rid is not None:
-                    sys.stdout.write(json.dumps({"id": rid, "ok": False, "error": str(exc)}) + "\\n")
+                    sys.stdout.write(json.dumps({"id": rid, "ok": False, "error": str(exc), "uncertain": lost_contact(exc)}) + "\\n")
                     sys.stdout.flush()
 
 asyncio.run(main())

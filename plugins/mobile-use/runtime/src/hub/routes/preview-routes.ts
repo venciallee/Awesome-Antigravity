@@ -41,6 +41,9 @@ function proxyHttp(
     }
   });
 
+  // Also runs after a normal response, where destroying the finished request does nothing.
+  res.on('close', () => proxyReq.destroy());
+
   req.pipe(proxyReq);
 }
 
@@ -78,6 +81,9 @@ export function proxyWebSocket(
     clientSocket.destroy();
   });
   clientSocket.on('error', () => {
+    upstreamSocket.destroy();
+  });
+  clientSocket.on('close', () => {
     upstreamSocket.destroy();
   });
 }
