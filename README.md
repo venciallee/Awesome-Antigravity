@@ -12,7 +12,7 @@ With [Gemini App MCP Server](plugins/gemini-app/README.md), **Codex, Claude Code
 
 The server watches Git and the task window locally. If Gemini cannot run a check, it can return `needs_parent`. The parent agent reviews the diff, runs the missing checks and sends failures back to the same conversation. The plugin never merges or pushes automatically.
 
-> **[Rule One](plugins/gemini-app/SECURITY.md)** — Even a one-file task shares the entire committed snapshot and Git metadata. Uncommitted edits stay behind. Check the Gemini account and review each request yourself. Deny it if unsure.
+> **[Rule One](plugins/gemini-app/SECURITY.md)** — Even a one-file task shares the entire committed snapshot and Git metadata. Uncommitted edits stay behind. Check the Gemini account and review the first request of each task yourself. Your approval also covers its follow-ups. Deny it if unsure.
 
 **Quick start with `/setup-gemini-app-mcp`**
 
@@ -191,7 +191,7 @@ This repository is public, so it must not contain anyone's personal or work info
 
 等待期间，本地服务监控 Git 和任务窗口。遇到沙箱里跑不了的测试，Gemini 可以返回 `needs_parent`，请主 Agent 接手。主 Agent 审查代码、补跑测试，发现问题就把失败用例发回原对话。插件不会自动合入或推送。
 
-> **[Rule One](plugins/gemini-app/SECURITY.md)** — 即使只改一个文件，Gemini 也能访问整个提交快照和 Git 元数据。未提交的修改不会随副本共享。每次派单或返工前，请本人核对当前账号和共享内容，拿不准就拒绝。
+> **[Rule One](plugins/gemini-app/SECURITY.md)** — 即使只改一个文件，Gemini 也能访问整个提交快照和 Git 元数据。未提交的修改不会随副本共享。每个任务首次派单时，请本人核对当前账号和共享内容，拿不准就拒绝。允许后，该任务的追问和返工不再询问。
 
 **用 `/setup-gemini-app-mcp` 一键安装**
 

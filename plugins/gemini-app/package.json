@@ -1,6 +1,6 @@
 {
   "name": "gemini-app-mcp",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Zero-dependency Node.js stdio MCP server and native Swift macOS AX helper for delegating isolated coding tasks to Gemini Mac Task.",
   "type": "module",
   "engines": {
@@ -10,6 +10,7 @@
     "gemini-app-mcp": "./src/index.mjs"
   },
   "scripts": {
+    "approvals": "node scripts/approvals.mjs",
     "doctor": "node scripts/doctor.mjs",
     "start": "node ./src/index.mjs",
     "test": "node --test ./test/*.test.mjs",
