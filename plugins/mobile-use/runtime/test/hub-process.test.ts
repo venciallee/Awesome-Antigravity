@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { suite, test, type TestContext } from 'node:test';
 import { HUB_API_VERSION } from '../src/hub/discovery.ts';
+import { pageHeadersFromLink, signedPath } from './support/hub-access.ts';
 import { EMULATOR, IsolatedMachine, isRunning, waitFor, type McpWindow, type ToolReply } from './support/mcp-window.ts';
 
 const device = { platform: 'android', deviceId: EMULATOR };
@@ -91,26 +92,41 @@ suite('the Preview Hub process', { concurrency: 3 }, () => {
   });
 
   test('an upgrade waits while the older Hub is busy, and happens at a later preview', async (t) => {
-    const host = await machine(t, { FAKE_ADB_INPUT_MS: '1500' });
+    const host = await machine(t);
     const older = host.openWindow(host.installOlderRelease());
     await preview(older);
     const before = await runningHub(host);
+    host.holdInput();
     const swiping = older.call('mobile_swipe', swipe);
     await waitFor('the swipe to start', () => host.inputs().length > 0);
     const newer = host.openWindow();
     await preview(newer);
     assert.equal(await host.hubPid(), before.pid, 'the busy Hub stays');
+    host.releaseInput();
     assertOk(await swiping);
     await preview(newer);
     assert.equal((await runningHub(host)).apiVersion, HUB_API_VERSION);
   });
 
+  test('the Hub shows devices only to someone who has the link from a window', async (t) => {
+    const host = await machine(t);
+    const link = String((await preview(host.openWindow())).previewUrl);
+    const { origin } = new URL(link);
+    const read = async (path: string) => {
+      const res = await fetch(origin + path);
+      return { status: res.status, body: (await res.json()) as { devices?: { id: string }[] } };
+    };
+    assert.equal((await read('/api/devices')).status, 403);
+    const { status, body } = await read(signedPath(link, '/api/devices'));
+    assert.deepEqual([status, body.devices?.some(({ id }) => id === EMULATOR)], [200, true]);
+  });
+
   test('restarting the Hub leaves both windows working', async (t) => {
     const host = await machine(t);
     const windows = [host.openWindow(), host.openWindow()] as const;
-    for (const window of windows) await preview(window);
+    const [{ previewUrl }] = [await preview(windows[0]), await preview(windows[1])];
     const before = await runningHub(host);
-    const res = await fetch(`${before.baseUrl}/api/restart`, { method: 'POST' });
+    const res = await fetch(`${before.baseUrl}/api/restart`, { method: 'POST', headers: pageHeadersFromLink(String(previewUrl)) });
     assert.equal(res.status, 200);
     const after = await waitFor('the new Hub', async () => {
       const hub = await host.hub();
@@ -143,27 +159,33 @@ suite('the Preview Hub process', { concurrency: 3 }, () => {
   });
 
   test('input that a crash interrupts is reported and never repeated', async (t) => {
-    const host = await machine(t, { FAKE_ADB_INPUT_MS: '600' });
+    const host = await machine(t);
     const window = host.openWindow();
+    host.holdInput();
     const swiping = window.call('mobile_swipe', swipe);
     await waitFor('the swipe to start', () => host.inputs().length > 0);
     process.kill((await runningHub(host)).pid, 'SIGKILL');
     const { structuredContent } = await swiping;
     assert.deepEqual([structuredContent.ok, structuredContent.code], [false, 'INPUT_UNCERTAIN']);
+    host.releaseInput();
     await tap(window);
     const started = host.inputs().filter(({ phase }) => phase === 'start').map(({ args }) => args.split(' shell ')[1]!.split(' ')[1]);
     assert.deepEqual(started, ['swipe', 'tap']);
   });
 
   test('closing a window drops its waiting input', async (t) => {
-    const host = await machine(t, { FAKE_ADB_INPUT_MS: '700' });
+    const host = await machine(t);
     const [first, second] = [host.openWindow(), host.openWindow()];
     await tap(second);
+    host.holdInput();
     const swiping = first.call('mobile_swipe', swipe);
     await waitFor('the swipe to start', () => host.inputs().some(({ args }) => args.includes('swipe')));
     void tap(second).catch(() => {});
     await new Promise((done) => setTimeout(done, 150));
     second.proc.kill('SIGKILL');
+    await second.exited;
+    await new Promise((done) => setTimeout(done, 150));
+    host.releaseInput();
     assertOk(await swiping);
     await tap(first);
     assert.equal(host.inputs().filter(({ phase, args }) => phase === 'start' && args.includes(' tap ')).length, 2);

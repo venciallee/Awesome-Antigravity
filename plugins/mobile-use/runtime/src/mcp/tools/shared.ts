@@ -3,6 +3,7 @@ import { readLocalConfig } from '../../config/state.ts';
 import type { DriverRegistry } from '../../drivers/registry.ts';
 import type { Platform } from '../../drivers/types.ts';
 import type { UiTreeCache } from '../../drivers/ui-tree.ts';
+import { windowHeaders } from '../../hub/access.ts';
 import type { HubConnection } from '../../hub/client.ts';
 import { HubCredentials } from '../../skydive/credentials.ts';
 import type { SkyDivePublicConfig } from '../../skydive/types.ts';
@@ -64,6 +65,7 @@ export async function currentModelConfig(context: MobileUseContext): Promise<Sky
     const baseUrl = await context.hub.locate();
     if (!baseUrl) return await new HubCredentials().status();
     const response = await fetch(`${baseUrl}/api/skydive/status`, {
+      headers: windowHeaders(baseUrl),
       redirect: 'error',
       signal: AbortSignal.timeout(1200),
     });

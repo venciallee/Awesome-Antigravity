@@ -53,7 +53,8 @@ function loadUi(names: string[], options: { respond?: (request: Request) => { ok
   const context = vm.createContext({
     window: { matchMedia: () => ({ matches: false }) },
     document: { getElementById: byId, createElement: () => new FakeElement(), hidden: false },
-    fetch: async (path: string, init: { body: string }) => {
+    // There is no plain fetch: without the page's key, the Hub refuses what these scripts send.
+    hubFetch: async (path: string, init: { body: string }) => {
       const request = { path, body: JSON.parse(init.body) };
       requests.push(request);
       await Promise.resolve();

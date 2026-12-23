@@ -9,6 +9,7 @@ import type { MobileDriver } from '../src/drivers/types.ts';
 import { findHub } from '../src/hub/discovery.ts';
 import { startPreviewHub, type PreviewHubHandle } from '../src/hub/server.ts';
 import { createMobileUseServer } from '../src/mcp/tools.ts';
+import { pageHeaders } from './support/hub-access.ts';
 import { freePort, waitFor } from './support/mcp-window.ts';
 
 const stateDir = mkdtempSync(join(tmpdir(), 'mobile-use-hub-'));
@@ -45,7 +46,7 @@ test('the Hub closes while a preview page still holds its event stream', async (
   const hub = await startPreviewHub({ port: 0, keyStore, drivers: new DriverRegistry([driver]) });
   const page = new AbortController();
   try {
-    const events = await fetch(`${hub.baseUrl}/api/skydive/events`, { signal: page.signal });
+    const events = await fetch(`${hub.baseUrl}/api/skydive/events`, { headers: pageHeaders(hub.baseUrl), signal: page.signal });
     assert.equal(events.status, 200);
     void events.text().catch(() => {});
     assert.equal(await closesWithin(hub, 1500), true);
@@ -64,7 +65,7 @@ test('the Hub closes while a proxied WebSocket is open', async () => {
   const client = connect(hub.port, '127.0.0.1');
   client.on('error', () => {});
   try {
-    client.write('GET /ios/ws HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+    client.write(`GET /ios/ws HTTP/1.1\r\nHost: 127.0.0.1:${hub.port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`);
     const [reply] = await new Promise<Buffer[]>((resolve) => client.once('data', (chunk) => resolve([chunk])));
     assert.match(String(reply), /101 Switching Protocols/);
     assert.equal(await closesWithin(hub, 1500), true);

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findOrphanIdbCompanions, reapOrphanIdbCompanions, simulatorUsage } from '../src/hub/resources.ts';
 import { startPreviewHub } from '../src/hub/server.ts';
+import { pageHeaders } from './support/hub-access.ts';
 import { waitFor } from './support/mcp-window.ts';
 import { AndroidDriver } from '../src/drivers/android.ts';
 import { IosDriver } from '../src/drivers/ios.ts';
@@ -176,7 +177,7 @@ test('Preview Hub periodic sweep reaps idle helpers and triggers standalone idle
     await new Promise((r) => setTimeout(r, 120));
     assert.ok(reapCalls >= 1, 'Expected periodic maintenance sweep to invoke reapIdleHelpers');
     assert.equal(stopReason, undefined, 'The Hub must not stop before idleShutdownMs');
-    const res = await fetch(`${hub.baseUrl}/api/status`);
+    const res = await fetch(`${hub.baseUrl}/api/status`, { headers: pageHeaders(hub.baseUrl) });
     const data = (await res.json()) as {
       diagnostics?: { maintenance?: { lastSweepAt: string | null; reapedIdleHelpers: number } };
     };

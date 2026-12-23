@@ -23,6 +23,13 @@ function renderDevicePicker() {
   const activeObj = booted.find((d) => d.id === activeDevice);
   const hasVm = Boolean((latestDoctor && latestDoctor.ready && latestDoctor.ready[activePlatform]) || platDevices.length > 0);
 
+  if (locked) {
+    statusDot.className = 'status-dot offline';
+    pickerLabel.textContent = tr.lockedTitle;
+    pickerOs.textContent = '';
+    pickerMenu.replaceChildren();
+    return;
+  }
   pickerOs.textContent = activeObj && !isConnecting && !runningBoot ? activeObj.osVersion : '';
   if (isConnecting || runningBoot) {
     statusDot.className = 'status-dot booting';
@@ -125,8 +132,8 @@ function renderConnectingView(titleText, subText) {
   wrap.innerHTML = `
     <div class="state-center">
       <div class="spinner"></div>
-      <div class="state-title">${titleText}</div>
-      <div class="state-sub">${subText}</div>
+      <div class="state-title">${esc(titleText)}</div>
+      <div class="state-sub">${esc(subText)}</div>
     </div>
   `;
   return wrap;
@@ -134,6 +141,20 @@ function renderConnectingView(titleText, subText) {
 
 function renderDisconnectedOrInstallView() {
   const tr = t();
+  if (locked) {
+    const wrap = document.createElement('div');
+    wrap.className = 'state-view';
+    wrap.innerHTML = `
+      <div class="state-center">
+        <div class="state-icon">
+          <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        </div>
+        <div class="state-title">${tr.lockedTitle}</div>
+        <div class="state-sub">${tr.lockedSub}</div>
+      </div>
+    `;
+    return wrap;
+  }
   const platName = tr.platSimName(activePlatform);
   const runningBoot = latestJobs.find((j) => (j.platform === activePlatform || (activePlatform === 'ios' && j.platform === 'watchos')) && j.action === 'boot_device' && j.status === 'running');
   if (runningBoot) {
@@ -341,7 +362,7 @@ function renderSetupBanner() {
   const isError = Boolean(idbJob && idbJob.status === 'error');
   setupBanner.className = `setup-banner visible${isError ? ' error' : ''}`;
   setupBanner.innerHTML = `
-    <span class="setup-banner-msg" style="${isError ? 'cursor:pointer;text-decoration:underline;text-underline-offset:2px;' : ''}" title="${isError && idbJob && idbJob.error ? esc(idbJob.error) : ''}">${isRunning ? tr.bannerIdbRunning : isError ? tr.bannerIdbErr : tr.bannerIdbMiss}</span>
+    <span class="setup-banner-msg" style="${isError ? 'cursor:pointer;text-decoration:underline;text-underline-offset:2px;' : ''}" title="${isError && idbJob ? esc(idbJob.error) : ''}">${isRunning ? tr.bannerIdbRunning : isError ? tr.bannerIdbErr : tr.bannerIdbMiss}</span>
     <button class="setup-banner-btn" type="button" ${isRunning ? 'disabled' : ''}>${isRunning ? tr.bannerBtnRunning : isError ? tr.bannerBtnRetry : tr.bannerBtnSetup}</button>
   `;
   const msgEl = setupBanner.querySelector('.setup-banner-msg');
@@ -369,7 +390,7 @@ function switchPlatform(nextPlatform) {
 
 async function sendKey(payload, label) {
   if (!activeDevice) return showToast(t().noDeviceToast);
-  const res = await fetch('/api/key', {
+  const res = await hubFetch('/api/key', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ platform: devicePlatform(), deviceId: activeDevice, ...payload }),
@@ -399,10 +420,10 @@ appearanceBtn.addEventListener('click', async () => {
   if (!nativeVideo) setTimeout(() => renderScreen(), 350);
 });
 duoFoldBtn?.addEventListener('click', () => void toggleDuoFold());
-document.getElementById('btn-shot').addEventListener('click', () => {
+document.getElementById('btn-shot').addEventListener('click', async () => {
   if (!activeDevice) return showToast(t().noDeviceToast);
   const a = document.createElement('a');
-  a.href = `/api/snapshot?platform=${encodeURIComponent(devicePlatform())}&device=${encodeURIComponent(activeDevice)}&t=${Date.now()}`;
+  a.href = await signedUrl(`/api/snapshot?platform=${encodeURIComponent(devicePlatform())}&device=${encodeURIComponent(activeDevice)}`);
   a.download = `mobile-use-${activePlatform}-${Date.now()}.png`;
   a.click();
   showToast(t().savedShotToast);
@@ -494,7 +515,7 @@ async function sample() {
     closeDevices.disabled = !targets.length;
   } catch {
     closeDevices.disabled = true;
-    report.textContent = sdText('采样失败，正在重试…', 'Sampling failed. Retrying…');
+    report.textContent = locked ? t().lockedSub : sdText('采样失败，正在重试…', 'Sampling failed. Retrying…');
   } finally { sampling = false; }
 }
 function updateMonitorBadge() {

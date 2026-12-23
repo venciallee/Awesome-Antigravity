@@ -46,7 +46,7 @@ Say what you want checked:
 1. **Antigravity calls a tool.** The plugin includes a local MCP server with 20 tools, such as tap, type, take a screenshot and check for a text.
 2. **The server drives the device.** On iOS it sends touches through a native helper, with `idb` as the fallback. On Android it uses `adb`.
 3. **It finds controls by name.** The server reads the accessibility tree of the screen, so the agent can tap "Settings" and does not have to guess a position.
-4. **You see the same screen.** The Preview Hub is a small web server on your Mac that shows the device in the side pane. It accepts connections only from this computer. Other programs on the computer can reach it too.
+4. **You see the same screen.** The Preview Hub is a small web server on your Mac that shows the device in the side pane. Only your own agents and preview pages can see or control a device through it, so open the preview with the whole link the agent gives you. After an update, ask the agent for a new link. If the Hub has to use `serve-sim` for an iOS preview, other programs on the computer can still reach that device ([details](../../plugins/mobile-use/README.md#security-guarantees)).
 
 [All tools, settings, measured response times and troubleshooting](../../plugins/mobile-use/README.md)
 
@@ -94,6 +94,6 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/mobile-use" ~/.gemi
 1. **Antigravity 调用工具。** 插件自带一个本地 MCP 服务，提供点击、输入、截图、检查文字等 20 个工具。
 2. **服务操作设备。** iOS 通过原生辅助程序发送触摸，不可用时改用 `idb`。Android 使用 `adb`。
 3. **按名字找控件。** 服务会读取屏幕的无障碍信息，所以 Agent 可以直接点「设置」，不用猜坐标。
-4. **你看到同一块屏幕。** Preview Hub 是运行在你 Mac 上的小型网页服务，把设备画面显示在侧栏里。它只接受本机连接，本机的其他程序也能访问。
+4. **你看到同一块屏幕。** Preview Hub 是运行在你 Mac 上的小型网页服务，把设备画面显示在侧栏里。只有你自己的 Agent 和预览页，才能通过它查看和操作设备，所以请用 Agent 给出的完整链接打开预览。更新后，请让 Agent 重新给一个链接。如果 Hub 只能用 `serve-sim` 提供 iOS 预览，本机的其他程序仍然能访问那台设备（[详情](../../plugins/mobile-use/README.md#security-guarantees)）。
 
 [全部工具、设置、响应时间实测和排查方法](../../plugins/mobile-use/README.md)
