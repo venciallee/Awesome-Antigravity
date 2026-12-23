@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { suite, test, type TestContext } from 'node:test';
 import { HUB_API_VERSION } from '../src/hub/discovery.ts';
-import { pageHeadersFromLink } from './support/hub-access.ts';
+import { pageHeadersFromLink, signedPath } from './support/hub-access.ts';
 import { EMULATOR, IsolatedMachine, isRunning, waitFor, type McpWindow, type ToolReply } from './support/mcp-window.ts';
 
 const device = { platform: 'android', deviceId: EMULATOR };
@@ -104,6 +104,19 @@ suite('the Preview Hub process', { concurrency: 3 }, () => {
     assertOk(await swiping);
     await preview(newer);
     assert.equal((await runningHub(host)).apiVersion, HUB_API_VERSION);
+  });
+
+  test('the Hub shows devices only to someone who has the link from a window', async (t) => {
+    const host = await machine(t);
+    const link = String((await preview(host.openWindow())).previewUrl);
+    const { origin } = new URL(link);
+    const read = async (path: string) => {
+      const res = await fetch(origin + path);
+      return { status: res.status, body: (await res.json()) as { devices?: { id: string }[] } };
+    };
+    assert.equal((await read('/api/devices')).status, 403);
+    const { status, body } = await read(signedPath(link, '/api/devices'));
+    assert.deepEqual([status, body.devices?.some(({ id }) => id === EMULATOR)], [200, true]);
   });
 
   test('restarting the Hub leaves both windows working', async (t) => {

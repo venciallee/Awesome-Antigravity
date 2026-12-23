@@ -7,12 +7,14 @@ const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../src/hub/ui')
 
 export interface PageRequest {
   path: string;
+  /** The whole address, with its query. */
+  url: string;
   method: string;
   headers: Record<string, string>;
 }
 
 export interface PreviewPage {
-  /** Every request that the page sent with fetch or sendBeacon. */
+  /** Every request that the page caused: with fetch or sendBeacon, for an image, an event stream or a download. */
   readonly requests: PageRequest[];
   /** Every value that the page assigned to innerHTML. */
   readonly markup: string[];
@@ -22,6 +24,10 @@ export interface PreviewPage {
   readonly stored: string[];
   /** The text that an element and its children show. */
   text(id: string): string;
+  /** How often the page loaded itself again. */
+  readonly reloads: number;
+  /** Tells the page about a browser event, such as `hashchange`. */
+  emit(type: string): void;
   /** Runs code in the page and waits for its requests. */
   run(code: string): Promise<unknown>;
   /** Waits for a request that the page sends later. */
@@ -40,13 +46,18 @@ export async function openPreviewPage(url: string, replies: Replies = {}, status
   const requests: PageRequest[] = [];
   const markup: string[] = [];
   const stored: string[] = [];
+  const record = (address: string, method: string, headers: Record<string, string>) => {
+    requests.push({ path: address.split('?')[0]!, url: address, method, headers });
+  };
 
   const makeElement = (tag: string): any => {
     const classes = new Set<string>();
     const listeners = new Map<string, Array<(event: unknown) => void>>();
     let html = '';
+    let src = '';
+    const adopt = (items: any[], isConnected: boolean) => { for (const item of items) item.isConnected = isConnected; };
     const element: any = {
-      tagName: tag.toUpperCase(), textContent: '', className: '', title: '', value: '', style: {}, dataset: {},
+      isConnected: false, tagName: tag.toUpperCase(), textContent: '', className: '', title: '', value: '', style: {}, dataset: {},
       children: [] as any[],
       classList: {
         add: (...names: string[]) => names.forEach((name) => classes.add(name)),
@@ -61,17 +72,27 @@ export async function openPreviewPage(url: string, replies: Replies = {}, status
       emit: (type: string, event = {}) => {
         for (const run of listeners.get(type) ?? []) run({ type, preventDefault() {}, stopPropagation() {}, ...event });
       },
-      click: () => element.emit('click'),
+      click: () => {
+        if (tag === 'a' && element.href) record(element.href, 'GET', {});
+        element.emit('click');
+      },
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 844 }),
-      append: (...items: any[]) => { element.children.push(...items); },
-      appendChild: (item: any) => { element.children.push(item); return item; },
-      replaceChildren: (...items: any[]) => { element.children = items; },
+      append: (...items: any[]) => { adopt(items, true); element.children.push(...items); },
+      appendChild: (item: any) => { element.append(item); return item; },
+      replaceChildren: (...items: any[]) => { adopt(element.children, false); adopt(items, true); element.children = items; },
       querySelector: (selector: string) => {
-        const child = element.children.find((item: any) => item.tagName === selector.toUpperCase());
+        const child = element.children.find((item: any) => (selector.startsWith('.')
+          ? item.className.split(' ').includes(selector.slice(1))
+          : item.tagName === selector.toUpperCase()));
         return child ?? (html ? makeElement('div') : null);
       },
       querySelectorAll: () => [],
       get lastElementChild() { return makeElement('div'); },
+      get src() { return src; },
+      set src(value: string) {
+        src = String(value);
+        if (tag === 'img' && src) record(src, 'GET', {});
+      },
       get innerHTML() { return html; },
       set innerHTML(value: string) { html = String(value); markup.push(html); },
     };
@@ -83,19 +104,20 @@ export async function openPreviewPage(url: string, replies: Replies = {}, status
     if (!elements.has(id)) elements.set(id, makeElement('div'));
     return elements.get(id);
   };
-  const location = new URL(url);
+  let reloads = 0;
+  const pageListeners = new Map<string, Array<() => void>>();
+  const location = Object.assign(new URL(url), { reload: () => { reloads += 1; } });
   const store = { getItem: () => null, setItem: (_: string, value: string) => { stored.push(String(value)); } };
-  const record = (path: string, method: string, headers: Record<string, string>) => {
-    requests.push({ path: path.split('?')[0]!, method, headers });
-  };
   const window = {
     location,
     confirm: () => true,
-    addEventListener() {},
+    addEventListener: (type: string, run: () => void) => {
+      pageListeners.set(type, [...(pageListeners.get(type) ?? []), run]);
+    },
     history: { replaceState: (_: unknown, __: string, next: URL | string) => { location.href = String(next); } },
   };
   const context = createContext({
-    window, location, crypto, URL, URLSearchParams, Blob, AbortController,
+    window, location, crypto, URL, URLSearchParams, Blob, AbortController, Response, TextEncoder,
     document: {
       documentElement: makeElement('html'), body: makeElement('body'), hidden: false, getElementById,
       createElement: makeElement, querySelector: () => makeElement('div'), querySelectorAll: () => [], addEventListener() {},
@@ -109,11 +131,16 @@ export async function openPreviewPage(url: string, replies: Replies = {}, status
     fetch: async (path: string, options: { method?: string; headers?: Record<string, string> } = {}) => {
       record(path, options.method ?? 'GET', Object.fromEntries(new Headers(options.headers)));
       const reply = replies[path.split('?')[0]!] ?? (options.method === 'POST' ? replies.POST : undefined) ?? { ok: true };
-      const code = options.method === 'POST' ? status : 200;
+      const isRefusal = (reply as { code?: string }).code === 'PAGE_KEY_REQUIRED';
+      const code = isRefusal ? 403 : options.method === 'POST' ? status : 200;
       const response = { ok: code < 400, status: code, json: async () => structuredClone(reply) };
       return { ...response, clone: () => response };
     },
-    EventSource: class { addEventListener() {} close() {} },
+    EventSource: class {
+      constructor(address: string) { record(address, 'GET', {}); }
+      addEventListener() {}
+      close() {}
+    },
     console: { info() {}, warn() {}, error: console.error },
     setTimeout: (run: () => void, ms = 0) => setTimeout(run, ms).unref(),
     clearTimeout,
@@ -128,12 +155,20 @@ export async function openPreviewPage(url: string, replies: Replies = {}, status
   await settle();
   return {
     requests, markup, stored,
+    get reloads() { return reloads; },
+    emit: (type) => { for (const run of pageListeners.get(type) ?? []) run(); },
     screen: () => getElementById('phone-screen').children.map((item: any) => item.tagName),
     text: (id) => textOf(getElementById(id)),
     async run(code) {
-      const result = await runInContext(code, context);
-      await settle();
-      return result;
+      // The page's own timers do not keep the test process running.
+      const wait = setInterval(() => {}, 1000);
+      try {
+        const result = await runInContext(code, context);
+        await settle();
+        return result;
+      } finally {
+        clearInterval(wait);
+      }
     },
     async settled(isExpected) {
       for (let tries = 0; tries < 50 && !requests.some(isExpected); tries++) await settle();

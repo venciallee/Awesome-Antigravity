@@ -2,7 +2,7 @@ import { createHubChallenge } from './access.ts';
 
 export const DEFAULT_HUB_HOST = '127.0.0.1';
 export const DEFAULT_HUB_PORT = 3847;
-export const HUB_API_VERSION = 22;
+export const HUB_API_VERSION = 23;
 /** Leases and queued input. A Hub that does not report it runs inside an older window's MCP server. */
 export const HUB_PROTOCOL = 1;
 

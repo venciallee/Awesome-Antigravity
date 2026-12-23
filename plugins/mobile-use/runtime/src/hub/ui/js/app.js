@@ -1,4 +1,10 @@
 async function bootstrapAll() {
+  if (locked) {
+    isConnecting = false;
+    renderDevicePicker();
+    renderScreen();
+    return;
+  }
   const startedAt = Date.now();
   isConnecting = true;
   renderDevicePicker();
@@ -63,7 +69,7 @@ markPreviewUsed();
 applySkyDiveI18n();
 setActiveMode(activeMode, false, false);
 if (!explicitUrlMode) {
-  fetch('/api/config').then((r) => r.json()).then((d) => {
+  hubFetch('/api/config').then((r) => r.json()).then((d) => {
     if (d && d.config && d.config.executionMode) {
       setActiveMode(d.config.executionMode, false, false);
     }
@@ -74,7 +80,7 @@ setInterval(() => { if (!document.hidden && monitor.open) sample(); }, 5000);
 
 bootstrapAll();
 setInterval(() => {
-  if (document.hidden) return;
+  if (document.hidden || locked) return;
   loadStatus();
   if (activeMode !== 'mobile-use' && !sdEventSource) loadSkyDiveStatus(true);
 }, 3000);
