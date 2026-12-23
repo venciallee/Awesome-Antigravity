@@ -4,7 +4,7 @@ import { isWindowRequest } from '../access.ts';
 import { InputQueueError } from '../input-queue.ts';
 import { parseInputSteps } from '../input-steps.ts';
 import { matchesTarget, parseWindowId, parseWindowInfo, type PreviewTarget } from '../leases.ts';
-import { closedSignal, readJsonBody, sendJson, type HubRouteContext } from './context.ts';
+import { BodyTooLargeError, closedSignal, readJsonBody, sendJson, type HubRouteContext } from './context.ts';
 
 /** Input that is already running, such as a long swipe, gets this long before an upgrade is put off. */
 const HANDOVER_DRAIN_MS = 5000;
@@ -23,6 +23,7 @@ async function parseBody<T>(
   try {
     return parse(await readJsonBody<Record<string, unknown>>(req));
   } catch (error) {
+    if (error instanceof BodyTooLargeError) throw error;
     badRequest(res, error);
     return null;
   }
@@ -132,6 +133,10 @@ const ROUTES: Readonly<Record<string, WindowRoute>> = {
   '/api/handover': handOver,
 };
 
+export function isWindowRoute(pathname: string): boolean {
+  return Object.hasOwn(ROUTES, pathname);
+}
+
 /** What MCP servers use. The preview page has its own routes. */
 export async function handleWindowRoutes(
   req: IncomingMessage,
@@ -139,7 +144,7 @@ export async function handleWindowRoutes(
   url: URL,
   ctx: HubRouteContext,
 ): Promise<boolean> {
-  const route = Object.hasOwn(ROUTES, url.pathname) ? ROUTES[url.pathname] : undefined;
+  const route = isWindowRoute(url.pathname) ? ROUTES[url.pathname] : undefined;
   if (!route || req.method !== 'POST') return false;
   if (!isWindowRequest(req.headers.authorization, ctx.getActualPort())) {
     sendJson(res, 403, { ok: false, code: 'NOT_A_WINDOW', error: 'Only Mobile Use windows of the same user can do this.' });

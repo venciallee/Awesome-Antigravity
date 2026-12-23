@@ -96,7 +96,7 @@ function closeSheet() {
 async function triggerSetupAction(action, platform = activePlatform, deviceId) {
   closePicker();
   try {
-    const res = await fetch('/api/setup/action', {
+    const res = await hubFetch('/api/setup/action', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ action, platform, deviceId }),
@@ -217,17 +217,17 @@ function renderSheet() {
     const gfx = latest.metrics && latest.metrics.gfxinfo;
     const violations = (latest.metrics && latest.metrics.violations) || [];
     sheetBody.innerHTML = `
-      <div style="font-weight:600;">${latest.summary}</div>
-      <div class="muted" style="font-size:11px;">${tr.updatedAt(latest.updatedAt)}</div>
+      <div style="font-weight:600;">${esc(latest.summary)}</div>
+      <div class="muted" style="font-size:11px;">${esc(tr.updatedAt(latest.updatedAt))}</div>
       ${gfx ? `
         <div class="metric-grid">
-          <div class="metric-tile"><div class="metric-label">${tr.metricJank}</div><div class="metric-val">${gfx.jankyPercent}% (${gfx.jankyFrames}/${gfx.totalFrames})</div></div>
-          <div class="metric-tile"><div class="metric-label">${tr.metricP95}</div><div class="metric-val">${gfx.p95Ms} ms</div></div>
-          <div class="metric-tile"><div class="metric-label">${tr.metricUi}</div><div class="metric-val">${gfx.slowUiThreadCount}</div></div>
-          <div class="metric-tile"><div class="metric-label">${tr.metricDraw}</div><div class="metric-val">${gfx.slowIssueDrawCommands}</div></div>
+          <div class="metric-tile"><div class="metric-label">${tr.metricJank}</div><div class="metric-val">${esc(gfx.jankyPercent)}% (${esc(gfx.jankyFrames)}/${esc(gfx.totalFrames)})</div></div>
+          <div class="metric-tile"><div class="metric-label">${tr.metricP95}</div><div class="metric-val">${esc(gfx.p95Ms)} ms</div></div>
+          <div class="metric-tile"><div class="metric-label">${tr.metricUi}</div><div class="metric-val">${esc(gfx.slowUiThreadCount)}</div></div>
+          <div class="metric-tile"><div class="metric-label">${tr.metricDraw}</div><div class="metric-val">${esc(gfx.slowIssueDrawCommands)}</div></div>
         </div>
       ` : ''}
-      ${violations.length ? `<div style="color:var(--fail);">${violations.join('<br>')}</div>` : ''}
+      ${violations.length ? `<div style="color:var(--fail);">${violations.map(esc).join('<br>')}</div>` : ''}
     `;
     return;
   }
@@ -244,10 +244,10 @@ function renderSheet() {
       btn.className = 'scenario-item';
       btn.type = 'button';
       btn.disabled = !sc.deepLink;
-      btn.innerHTML = `<span>${sc.name}</span><span class="scenario-tag">${sc.category || 'flow'}</span>`;
+      btn.innerHTML = `<span>${esc(sc.name)}</span><span class="scenario-tag">${esc(sc.category || 'flow')}</span>`;
       btn.onclick = async () => {
         if (!sc.deepLink || !activeDevice) return;
-        const res = await fetch('/api/scenario', {
+        const res = await hubFetch('/api/scenario', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ platform: devicePlatform(), deviceId: activeDevice, deepLink: sc.deepLink }),
@@ -271,10 +271,10 @@ function renderSheet() {
       card.className = 'check-card';
       card.innerHTML = `
         <div class="check-row">
-          <span class="check-left"><span class="badge ${item.available ? 'ok' : 'miss'}">${item.available ? '✓' : ''}</span><span>${checkLabel(item.name)}</span></span>
+          <span class="check-left"><span class="badge ${item.available ? 'ok' : 'miss'}">${item.available ? '✓' : ''}</span><span>${esc(checkLabel(item.name))}</span></span>
           <span class="muted" style="font-size:10.5px;">${item.required ? tr.requiredTag : tr.optionalTag}</span>
         </div>
-        ${item.available && item.version ? `<div class="muted" style="font-size:11px;">${item.version}</div>` : ''}
+        ${item.available && item.version ? `<div class="muted" style="font-size:11px;">${esc(item.version)}</div>` : ''}
       `;
       if (!item.available) {
         if (item.name === 'serve-sim') {
@@ -346,7 +346,7 @@ function renderSheet() {
         } else if (item.fixCommand) {
           const box = document.createElement('div');
           box.className = 'cmd-box';
-          box.innerHTML = `<span>${item.fixCommand}</span><button class="copy-pill" type="button">${tr.copyBtn}</button>`;
+          box.innerHTML = `<span>${esc(item.fixCommand)}</span><button class="copy-pill" type="button">${tr.copyBtn}</button>`;
           box.querySelector('button').onclick = () => {
             navigator.clipboard?.writeText(item.fixCommand);
             showToast(tr.copiedToast);
@@ -374,15 +374,15 @@ function renderSheet() {
       </div>
       <div class="field">
         <label for="cfg-sdk">${tr.fieldSdk}</label>
-        <input id="cfg-sdk" type="text" placeholder="${eff.ANDROID_HOME || '~/Library/Android/sdk'}" value="${cfg.androidSdkRoot || ''}">
+        <input id="cfg-sdk" type="text" placeholder="${esc(eff.ANDROID_HOME || '~/Library/Android/sdk')}" value="${esc(cfg.androidSdkRoot)}">
       </div>
       <div class="field">
         <label for="cfg-avd">${tr.fieldAvd}</label>
-        <input id="cfg-avd" type="text" placeholder="${eff.ANDROID_AVD_HOME || '~/.android/avd'}" value="${cfg.androidAvdHome || ''}">
+        <input id="cfg-avd" type="text" placeholder="${esc(eff.ANDROID_AVD_HOME || '~/.android/avd')}" value="${esc(cfg.androidAvdHome)}">
       </div>
       <div class="field">
         <label for="cfg-xcode">${tr.fieldXcode}</label>
-        <input id="cfg-xcode" type="text" placeholder="${eff.DEVELOPER_DIR || '/Applications/Xcode.app/Contents/Developer'}" value="${cfg.xcodeDeveloperDir || ''}">
+        <input id="cfg-xcode" type="text" placeholder="${esc(eff.DEVELOPER_DIR || '/Applications/Xcode.app/Contents/Developer')}" value="${esc(cfg.xcodeDeveloperDir)}">
       </div>
       <button id="cfg-save" class="btn-primary" type="button">${tr.saveRescanBtn}</button>
     `;
@@ -393,7 +393,7 @@ function renderSheet() {
         androidAvdHome: document.getElementById('cfg-avd').value.trim(),
         xcodeDeveloperDir: document.getElementById('cfg-xcode').value.trim(),
       };
-      const res = await fetch('/api/config', {
+      const res = await hubFetch('/api/config', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
@@ -464,7 +464,9 @@ function resolveAutoPlatform() {
   if (bootedIos && !bootedAndroid) { activePlatform = 'ios'; return; }
   if (bootedAndroid && !bootedIos) { activePlatform = 'android'; return; }
   if (latestDoctor && latestDoctor.recommendedPlatform) { activePlatform = latestDoctor.recommendedPlatform; return; }
-  if (latestStatus && latestStatus.defaultPlatform) activePlatform = latestStatus.defaultPlatform;
+  // This one comes from the project file, which can hold any value.
+  const projectDefault = latestStatus && latestStatus.defaultPlatform;
+  if (projectDefault === 'ios' || projectDefault === 'android') activePlatform = projectDefault;
 }
 
 async function loadStatus() {

@@ -1,14 +1,17 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import type { IncomingHttpHeaders } from 'node:http';
 import { dirname, join } from 'node:path';
 import { getStateBaseDir } from '../config/state.ts';
 
 // Every user of this computer can reach the Hub's port, or open it first. The key is a file that only
-// this user can read. With it, windows recognize their Hub and the Hub recognizes its windows. The key
-// itself is never sent, and each signature is for one port, so a program on another port cannot pass it on.
+// this user can read. With it, windows recognize their Hub and the Hub recognizes its windows and pages. The
+// key itself is never sent, and each signature is for one port, so a program on another port cannot pass it on.
 
 const KEY_PATTERN = /^[a-f0-9]{64}$/;
 const CHALLENGE_PATTERN = /^[a-f0-9]{32}$/;
+/** 128 bits. Agents copy preview links, so the page's key is short. */
+const PAGE_KEY_LENGTH = 32;
 
 function createKey(path: string): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -73,4 +76,38 @@ export function windowHeaders(baseUrl: string): Record<string, string> {
 
 export function isWindowRequest(authorization: string | undefined, port: number): boolean {
   return isEqual(authorization, `Bearer ${sign('window', port)}`);
+}
+
+function pageKey(port: number | string): string {
+  return sign('page', port).slice(0, PAGE_KEY_LENGTH);
+}
+
+/**
+ * The address of a preview page that may control devices. Its key is in the fragment, which browsers send neither
+ * to servers nor to other websites. Whoever opens the page without this link, or shows it in a frame on another
+ * website, gets a page that can only show the device.
+ *
+ * Only for a Hub that was recognized. A program of another user could be on the port, and its page could read the key.
+ */
+export function pageUrl(baseUrl: string, query: Record<string, string>): URL {
+  const url = new URL(baseUrl);
+  url.search = new URLSearchParams(query).toString();
+  url.hash = `page=${pageKey(url.port)}`;
+  return url;
+}
+
+/** Whether a request comes from a preview page or a window of this user. */
+export function isUserRequest(authorization: string | undefined, port: number): boolean {
+  return isEqual(authorization, `Bearer ${pageKey(port)}`) || isWindowRequest(authorization, port);
+}
+
+/**
+ * Browsers let any website send requests to this computer. This refuses them, also if the website's name was
+ * pointed at this computer. It does not stop other programs, because they can send any header.
+ */
+export function isSameOriginRequest(headers: IncomingHttpHeaders, port: number): boolean {
+  const { host, origin } = headers;
+  return (host === `127.0.0.1:${port}` || host === `localhost:${port}`) &&
+    (!origin || origin === `http://${host}`) &&
+    headers['sec-fetch-site'] !== 'cross-site';
 }

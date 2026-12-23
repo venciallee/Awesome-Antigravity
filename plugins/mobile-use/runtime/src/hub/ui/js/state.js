@@ -94,11 +94,41 @@ function updateUrl() {
   window.history.replaceState({}, '', next.toString());
 }
 
+/** For text inside innerHTML. Names, paths and messages can come from a repository or a device. */
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => HTML_ESCAPES[char]);
+
+// The link from the MCP server has the page's key after the "#". Keep it only there. A stored key would also
+// work when another website shows this page in a frame, and clicks there could then control the device.
+const pageKey = () => new URLSearchParams(new URL(window.location.href).hash.slice(1)).get('page');
+let viewOnly = !pageKey();
+window.addEventListener('hashchange', () => {
+  viewOnly = !pageKey();
+  renderSetupBanner();
+});
+
+/** Use this for every request that changes something. The Hub refuses those without the page's key. */
+async function hubFetch(url, options = {}) {
+  const key = pageKey();
+  const res = await fetch(url, key
+    ? { ...options, headers: { ...options.headers, authorization: `Bearer ${key}` } }
+    : options);
+  if (res.status === 403) {
+    const { code } = await res.clone().json().catch(() => ({}));
+    if (code === 'PAGE_KEY_REQUIRED') {
+      viewOnly = true;
+      renderSetupBanner();
+    }
+  }
+  return res;
+}
+
 async function fetchWithTimeout(url, opts = {}, timeoutMs = 6000) {
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
   try {
-    return await fetch(url, ctrl ? { ...opts, signal: ctrl.signal } : opts);
+    const send = opts.method === 'POST' ? hubFetch : fetch;
+    return await send(url, ctrl ? { ...opts, signal: ctrl.signal } : opts);
   } finally {
     if (timer) clearTimeout(timer);
   }

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getArtifactsDir } from '../../config/state.ts';
+import { windowHeaders } from '../../hub/access.ts';
 import type { SkyDiveSessionSnapshot } from '../../skydive/types.ts';
 import { flowSchema, runTestFlow } from '../../testing/flow.ts';
 import { decodePng, downscaleRgba, encodePng } from '../../utils/png.ts';
@@ -19,6 +20,15 @@ async function runningHub(context: MobileUseContext): Promise<string> {
   const baseUrl = await context.hub.locate();
   if (!baseUrl) throw new Error('No SkyDive session is running, because the Preview Hub is not running.');
   return baseUrl;
+}
+
+/** The Hub takes these requests only with a key of this user. */
+function postSkyDive(baseUrl: string, action: 'start' | 'steer' | 'stop', body: object = {}): Promise<Response> {
+  return fetch(`${baseUrl}/api/skydive/${action}`, {
+    method: 'POST',
+    headers: windowHeaders(baseUrl),
+    body: JSON.stringify(body),
+  });
 }
 
 export function registerSkyDiveTools(server: McpStdioServer, context: MobileUseContext): void {
@@ -139,25 +149,21 @@ export function registerSkyDiveTools(server: McpStdioServer, context: MobileUseC
       const previewUrl = target.href;
 
       const startedAt = Date.now();
-      const startRes = await fetch(`${baseUrl}/api/skydive/start`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          platform,
-          deviceId,
-          goal,
-          steps,
-          stopCondition,
-          guardrails,
-          maxActions,
-          timeoutSec,
-          config:
-            skydiveCfg.provider === 'openrouter'
-              ? { provider: 'openrouter', model: skydiveCfg.model, ...(fps ? { fps } : {}) }
-              : fps
-                ? { fps }
-                : undefined,
-        }),
+      const startRes = await postSkyDive(baseUrl, 'start', {
+        platform,
+        deviceId,
+        goal,
+        steps,
+        stopCondition,
+        guardrails,
+        maxActions,
+        timeoutSec,
+        config:
+          skydiveCfg.provider === 'openrouter'
+            ? { provider: 'openrouter', model: skydiveCfg.model, ...(fps ? { fps } : {}) }
+            : fps
+              ? { fps }
+              : undefined,
       });
       const startJson = (await startRes.json()) as {
         ok?: boolean;
@@ -195,10 +201,7 @@ export function registerSkyDiveTools(server: McpStdioServer, context: MobileUseC
       }
 
       if (latest && (latest.status === 'running' || latest.status === 'connecting' || latest.status === 'paused')) {
-        await fetch(`${baseUrl}/api/skydive/stop`, {
-          method: 'POST',
-          body: JSON.stringify({ sessionId: targetSessionId }),
-        }).catch(() => undefined);
+        await postSkyDive(baseUrl, 'stop', { sessionId: targetSessionId }).catch(() => undefined);
       }
 
       context.uiCache.invalidate(platform, deviceId);
@@ -270,11 +273,7 @@ export function registerSkyDiveTools(server: McpStdioServer, context: MobileUseC
     async (args) => {
       if (activeFlow) throw new Error('Stop the agent test before submitting a revised plan.');
       const text = asString(args.text, 'text');
-      const res = await fetch(`${await runningHub(context)}/api/skydive/steer`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text }),
-      });
+      const res = await postSkyDive(await runningHub(context), 'steer', { text });
       const json = (await res.json()) as Record<string, unknown>;
       return jsonToolResult({ ok: res.ok && Boolean(json.ok), ...json });
     },
@@ -292,7 +291,7 @@ export function registerSkyDiveTools(server: McpStdioServer, context: MobileUseC
         activeFlow.abort(new Error('Stopped by caller'));
         return jsonToolResult({ ok: true, mode: 'agent', stopping: true });
       }
-      const res = await fetch(`${await runningHub(context)}/api/skydive/stop`, { method: 'POST' });
+      const res = await postSkyDive(await runningHub(context), 'stop');
       const json = (await res.json()) as Record<string, unknown>;
       return jsonToolResult({ ok: res.ok && Boolean(json.ok), ...json });
     },

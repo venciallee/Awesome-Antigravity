@@ -10,6 +10,7 @@ import { loadProjectConfig,                             } from '../config/projec
                                                     
 import { HubCredentials,               } from '../skydive/credentials.js';
 import { SkyDiveEngine } from '../skydive/engine.js';
+import { isSameOriginRequest, isUserRequest } from './access.js';
 import { DEFAULT_HUB_HOST, HUB_API_VERSION, resolveHubPort } from './discovery.js';
 import { InputQueue } from './input-queue.js';
 import { runInputSteps } from './input-steps.js';
@@ -27,7 +28,7 @@ import {
 import { handleDeviceRoutes } from './routes/device-routes.js';
 import { handlePreviewRoutes, proxyWebSocket } from './routes/preview-routes.js';
 import { handleSkyDiveRoutes } from './routes/skydive-routes.js';
-import { handleWindowRoutes } from './routes/window-routes.js';
+import { handleWindowRoutes, isWindowRoute } from './routes/window-routes.js';
 import { SharedStreamHub } from './stream-hub.js';
 import { TouchGestures } from './touch-gestures.js';
 import { LocalWebRtcManager } from './webrtc.js';
@@ -81,6 +82,16 @@ const ROUTE_HANDLERS                             = [
   handleSkyDiveRoutes,
   handleDeviceRoutes,
 ];
+
+/** What a browser loads to show the page. Hosts open the page from their own address, often in a frame. */
+function isPageFile(pathname        )          {
+  return ['/', '/index.html', '/favicon.ico'].includes(pathname) || pathname.startsWith('/ui/');
+}
+
+/** Reading is open to this computer. Requests of any other kind change something or send input. */
+function needsPageKey(method                    , pathname        )          {
+  return pathname.startsWith('/api/') && method !== 'GET' && method !== 'HEAD' && !isWindowRoute(pathname);
+}
 
 export async function startPreviewHub(options                    = {})                            {
   // Enforce loopback-only binding for security
@@ -224,14 +235,16 @@ export async function startPreviewHub(options                    = {})          
       const url = new URL(req.url ?? '/', `http://${host}:${port}`);
       const pathname = url.pathname;
       if (pathname !== '/api/health') lastActivityAt = Date.now();
-      const authority = req.headers.host;
-      if (
-        pathname.startsWith('/api/') &&
-        ((authority !== `${host}:${actualPort}` && authority !== `localhost:${actualPort}`) ||
-          (req.headers.origin && req.headers.origin !== `http://${authority}`) ||
-          req.headers['sec-fetch-site'] === 'cross-site')
-      ) {
+      if (!isPageFile(pathname) && !isSameOriginRequest(req.headers, actualPort)) {
         sendJson(res, 403, { ok: false, error: 'Local requests only.' });
+        return;
+      }
+      if (needsPageKey(req.method, pathname) && !isUserRequest(req.headers.authorization, actualPort)) {
+        sendJson(res, 403, {
+          ok: false,
+          code: 'PAGE_KEY_REQUIRED',
+          error: 'This page can only show the device. Open the preview again with mobile_ensure_preview. Restart windows that run an older version first.',
+        });
         return;
       }
       if (stopping && pathname.startsWith('/api/')) {
@@ -304,6 +317,11 @@ export async function startPreviewHub(options                    = {})          
     } catch {
       // A target such as "//" is no URL. An error thrown here would end the Hub for all windows.
       socket.destroy();
+      return;
+    }
+    if (!isSameOriginRequest(req.headers, actualPort)) {
+      socket.on('error', () => socket.destroy());
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
     if (url.pathname === '/ios' || url.pathname.startsWith('/ios/')) {
