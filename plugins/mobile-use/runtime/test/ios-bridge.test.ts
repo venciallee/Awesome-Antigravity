@@ -34,7 +34,7 @@ class IdbConnectionException(Exception): pass
 `);
 write('py/idb/grpc/__init__.py', '');
 write('py/idb/grpc/client.py', `
-import asyncio, os
+import asyncio, os, time
 from idb.common.types import IdbConnectionException, IdbException
 class StreamTerminatedError(Exception): pass
 def log(line):
@@ -61,7 +61,10 @@ class FakeClient:
         await asyncio.sleep(duration or 0)
 class Client:
     @staticmethod
-    def build(address, logger): return FakeClient()
+    def build(address, logger):
+        gate = os.environ.get("FAKE_START_GATE")
+        while gate and not os.path.exists(gate): time.sleep(0.05)
+        return FakeClient()
 `);
 write('bin/idb', `#!${python}
 import os, sys
@@ -69,7 +72,7 @@ with open(os.environ["FAKE_DEVICE_LOG"], "a") as f: f.write("cli " + " ".join(sy
 `, 0o755);
 write('bin/idb_companion', `#!/bin/sh
 echo "companion $2 $$" >> "$FAKE_DEVICE_LOG"
-echo grpc_port
+[ "$2" = SILENT ] || echo grpc_port
 exec sleep 20
 `, 0o755);
 
@@ -87,14 +90,36 @@ function lines(pattern: RegExp): string[] {
   return all.filter((line) => pattern.test(line));
 }
 
-async function connected(deviceId: string, bridge = new IosIdbBridge({ disabled: false })): Promise<IosIdbBridge> {
-  for (let i = 0; i < 5; i++) {
-    if ((await bridge.sendQuery(deviceId, { op: 'describe' })).ok) return bridge;
-    // On a busy machine a bridge can miss its start-up time, and then stays unusable. Its process would also
-    // keep this test file open for good.
-    bridge.dispose();
+async function until(done: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    if (await done()) return;
+    await new Promise((r) => setTimeout(r, 50));
   }
-  throw new Error(`Fake bridge did not start: ${bridge.lastBridgeError}`);
+  throw new Error(`Timed out: ${what}`);
+}
+
+/** On a busy machine the first calls can come before the bridge is ready. */
+async function connected(deviceId: string, bridge = new IosIdbBridge({ disabled: false })): Promise<IosIdbBridge> {
+  try {
+    await until(async () => (await bridge.sendQuery(deviceId, { op: 'describe' })).ok, 'fake bridge start');
+    return bridge;
+  } catch (error) {
+    bridge.dispose(); // A running bridge would keep this test file open.
+    throw error;
+  }
+}
+
+/** Fake bridges started inside `work` are not ready until it calls `open`. */
+async function withStartGate(work: (open: () => void) => Promise<void>): Promise<void> {
+  const gate = join(root, 'start-gate');
+  process.env.FAKE_START_GATE = gate;
+  try {
+    await work(() => writeFileSync(gate, ''));
+  } finally {
+    delete process.env.FAKE_START_GATE;
+    rmSync(gate, { force: true });
+  }
 }
 
 function isAlive(pid: number): boolean {
@@ -126,7 +151,8 @@ test('input with an unknown outcome is reported and never repeated through the C
     const timedOut = await bridge.sendQuery('LOST', { op: 'tap', x: 3, y: 0 }, 300);
     assert.deepEqual(timedOut, { ok: false, uncertain: true });
     // A stuck bridge is replaced, so the next input still works.
-    assert.equal((await connectedQuery(bridge, 'LOST', 9)).ok, true);
+    await connected('LOST', bridge);
+    assert.equal((await bridge.sendQuery('LOST', { op: 'tap', x: 9, y: 0 })).ok, true);
     assert.deepEqual(await bridge.sendQuery('LOST', { op: 'tap', x: 2, y: 0 }), { ok: false, uncertain: true });
     assert.deepEqual(await bridge.sendQuery('LOST', { op: 'tap', x: 4, y: 0 }), { ok: false, uncertain: true });
   } finally {
@@ -149,14 +175,6 @@ test('input with an unknown outcome is reported and never repeated through the C
     driver.dispose();
   }
 });
-
-async function connectedQuery(bridge: IosIdbBridge, deviceId: string, x: number) {
-  for (let i = 0; i < 20; i++) {
-    const result = await bridge.sendQuery(deviceId, { op: 'tap', x, y: 0 });
-    if (result.ok || result.uncertain) return result;
-  }
-  return { ok: false };
-}
 
 test('input that never left the bridge still falls back to the CLI', async () => {
   const bridge = await connected('UNSENT');
@@ -201,8 +219,63 @@ test('concurrent first use starts one companion and one bridge, and dispose stop
   assert.equal(started.length, 1);
   const pid = Number(started[0]!.split(' ')[2]);
   bridge.dispose();
-  const stopped = () => !isAlive(pid) && process.listenerCount('exit') <= listeners;
-  for (let i = 0; i < 60 && !stopped(); i++) await new Promise((r) => setTimeout(r, 50));
-  assert.equal(isAlive(pid), false);
-  assert.ok(process.listenerCount('exit') <= listeners, 'exit listeners must not pile up');
+  await until(() => !isAlive(pid), 'companion stop');
+  await until(() => process.listenerCount('exit') <= listeners, 'exit listeners must not pile up');
+});
+
+test('a bridge that starts too slowly is used once it is ready, and input runs once', async () => {
+  const driver = new IosDriver();
+  const { idbBridge } = driver as unknown as { idbBridge: IosIdbBridge };
+  const tap = (x: number) => driver.tapPoint('SLOW', { x, y: 0.5 });
+  try {
+    await withStartGate(async (open) => {
+      await tap(0.1);
+      const { proc } = idbBridge.bridges.get('SLOW')!;
+      assert.equal(lines(/^cli ui tap .*SLOW/).length, 1, 'input goes through the CLI until the bridge is ready');
+
+      open();
+      await connected('SLOW', idbBridge);
+      assert.equal(idbBridge.bridges.get('SLOW')?.proc, proc, 'the late bridge is used, not a second one');
+      await tap(0.2);
+    });
+    assert.equal(lines(/^cli ui tap .*SLOW/).length, 1);
+    assert.deepEqual(lines(/^bridge tap (39|40|80)$/), ['bridge tap 80']);
+  } finally {
+    driver.dispose();
+  }
+});
+
+test('a bridge that never gets ready is stopped, and the next call starts another one', async () => {
+  const bridge = new IosIdbBridge({ disabled: false, startLimitMs: 500 });
+  try {
+    await withStartGate(async () => {
+      const first = bridge.ensureBridge('STUCK');
+      await until(() => bridge.bridges.has('STUCK'), 'first bridge');
+      const { proc } = bridge.bridges.get('STUCK')!;
+      assert.equal(await first, null);
+      await until(() => !isAlive(proc.pid!), 'stuck bridge stop');
+
+      const second = bridge.ensureBridge('STUCK');
+      await until(() => bridge.bridges.has('STUCK'), 'second bridge');
+      const replacement = bridge.bridges.get('STUCK')!.proc;
+      assert.notEqual(replacement.pid, proc.pid);
+      bridge.dispose();
+      assert.equal(await second, null);
+      await until(() => !isAlive(replacement.pid!), 'replacement stop');
+    });
+  } finally {
+    bridge.dispose();
+  }
+});
+
+test('a companion that never reports its start is still used', async () => {
+  const bridge = new IosIdbBridge({ disabled: false });
+  try {
+    const port = await bridge.ensureCompanionPort('SILENT');
+    assert.ok(port);
+    assert.equal(await bridge.ensureCompanionPort('SILENT'), port);
+    await connected('SILENT', bridge);
+  } finally {
+    bridge.dispose();
+  }
 });
