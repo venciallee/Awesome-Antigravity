@@ -91,6 +91,7 @@ export function registerInteractionTools(server                , context        
         platform,
         deviceId,
         treeVersion: context.uiCache.nextVersion(),
+        firstRef: context.uiCache.nextRef(),
         filter: typeof args.filter === 'string' ? args.filter : undefined,
         maxNodes: typeof args.maxNodes === 'number' ? args.maxNodes : undefined,
       });

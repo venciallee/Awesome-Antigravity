@@ -132,12 +132,18 @@ export class AndroidDriver implements MobileDriver {
 
   async bootDevice(deviceId?: string, waitReadySec = 90): Promise<DeviceInfo> {
     const existing = await this.listDevices();
-    const match = deviceId
+    const named = deviceId
       ? (existing.find((d) => d.id === deviceId || d.name.toLowerCase() === deviceId.toLowerCase()) ??
         (await this.findRunningAvd(existing, deviceId)))
-      : existing.find((d) => d.state === 'booted');
-    if (match?.state === 'booted') return match;
-    if (match) return this.waitForBoot(match.id, waitReadySec, async (d) => d.id === match.id);
+      : undefined;
+    const matches = deviceId ? (named ? [named] : []) : existing.filter((d) => d.state === 'booted');
+    for (const match of matches) {
+      if (match.state === 'booted' && (await this.hasStarted(match.id))) return match;
+    }
+    if (matches.length > 0) {
+      const ids = matches.map((d) => d.id);
+      return this.waitForBoot(ids.join(', '), waitReadySec, async (d) => ids.includes(d.id));
+    }
 
     const avdsRes = await this.runner('emulator', ['-list-avds']);
     const avds = avdsRes.stdout
@@ -179,12 +185,17 @@ export class AndroidDriver implements MobileDriver {
     while (Date.now() < deadline) {
       for (const device of await this.listDevices()) {
         if (device.state !== 'booted' || !(await isTarget(device))) continue;
-        const bootCompleted = await this.runner('adb', ['-s', device.id, 'shell', 'getprop', 'sys.boot_completed']);
-        if (bootCompleted.stdout.trim() === '1') return device;
+        if (await this.hasStarted(device.id)) return device;
       }
       await sleep(1500);
     }
     throw new Error(`Timed out after ${waitReadySec}s waiting for Android device "${name}" to boot.`);
+  }
+
+  /** adb reports `device` as soon as its daemon runs, long before Android can install or open an app. */
+  private async hasStarted(deviceId: string): Promise<boolean> {
+    const res = await this.runner('adb', ['-s', deviceId, 'shell', 'getprop', 'sys.boot_completed']);
+    return res.stdout.trim() === '1';
   }
 
   private async runningAvdName(deviceId: string): Promise<string | null> {

@@ -78,6 +78,8 @@ Follow an observe -> act -> assert cycle:
    - `screen_changed` (confirms navigation or scroll actually moved pixels)
    - `app_running` and `no_crash_logs`
 
+   `mobile_assert` returns no refs, and refs from before the last action stay stale. Tap an element it matched by its `center`, `testId` or `text`, or run `mobile_ui_tree` again.
+
 ## 4. Performance & Rendering Verification
 
 Read `references/perf-protocol.md` for exact thresholds and bottleneck interpretation.

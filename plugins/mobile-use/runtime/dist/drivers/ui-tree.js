@@ -94,10 +94,13 @@ export function pruneUiTree(
                         
                     
                       
+                                   
+                      
    ,
 )                 {
   const maxNodes = Math.max(1, Math.min(options.maxNodes ?? DEFAULT_MAX_NODES, DEFAULT_MAX_NODES));
   const filterLower = options.filter?.trim().toLowerCase();
+  const firstRef = options.firstRef ?? 1;
 
   const filtered = rawNodes.filter((node) => {
     if (!isMeaningfulNode(node)) return false;
@@ -121,7 +124,7 @@ export function pruneUiTree(
     const cy = round3(clampNormalized(y + height / 2));
 
     return {
-      ref: `@e${idx + 1}`,
+      ref: `@e${firstRef + idx}`,
       role: node.role,
       label: node.label?.trim() || undefined,
       text: node.text?.trim() || undefined,
@@ -309,8 +312,12 @@ export class StaleRefError extends Error {
 }
 
 export class UiTreeCache {
-                   snapshots = new Map                        ();
+  /** The newest tree of each device. testId and text are looked up here. */
+                   latest = new Map                        ();
+  /** The tree the agent was last given. Only this one resolves refs. */
+                   listed = new Map                        ();
           versionCounter = 0;
+          listedRefs = 0;
 
           key(platform          , deviceId        )         {
     return `${platform}:${deviceId}`;
@@ -321,16 +328,30 @@ export class UiTreeCache {
     return this.versionCounter;
   }
 
+  /** Pass it to `pruneUiTree` for a tree that the agent receives, so that no ref is ever used twice. */
+  nextRef()         {
+    return this.listedRefs + 1;
+  }
+
+  /** Stores a tree whose refs the agent receives. */
   set(snapshot                )       {
-    this.snapshots.set(this.key(snapshot.platform, snapshot.deviceId), snapshot);
+    this.setUnlisted(snapshot);
+    this.listedRefs += snapshot.nodes.length;
+    this.listed.set(this.key(snapshot.platform, snapshot.deviceId), snapshot);
+  }
+
+  /** Stores a tree that the agent does not receive. Refs keep their meaning, or stay stale. */
+  setUnlisted(snapshot                )       {
+    this.latest.set(this.key(snapshot.platform, snapshot.deviceId), snapshot);
   }
 
   get(platform          , deviceId        )                             {
-    return this.snapshots.get(this.key(platform, deviceId));
+    return this.latest.get(this.key(platform, deviceId));
   }
 
   invalidate(platform          , deviceId        )       {
-    this.snapshots.delete(this.key(platform, deviceId));
+    this.latest.delete(this.key(platform, deviceId));
+    this.listed.delete(this.key(platform, deviceId));
   }
 
   resolveNode(
@@ -338,10 +359,10 @@ export class UiTreeCache {
     deviceId        ,
     selector                                                  ,
   )               {
-    const snap = this.get(platform, deviceId);
+    const snap = selector.ref ? this.listed.get(this.key(platform, deviceId)) : this.get(platform, deviceId);
     if (!snap) {
       throw new StaleRefError(
-        `No cached UI tree for ${platform}:${deviceId}. Call mobile_ui_tree first to refresh element refs.`,
+        `No current UI tree for ${platform}:${deviceId}. Call mobile_ui_tree first to refresh element refs.`,
       );
     }
 

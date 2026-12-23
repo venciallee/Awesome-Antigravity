@@ -8,13 +8,18 @@ interface FakeEmulator {
   serial: string;
   avd: string;
   state?: string;
+  /** How often Android still answers that it has not started. */
+  unfinishedBootChecks?: number;
 }
 
 function fakeAndroid(running: FakeEmulator[], avds: string[]) {
   const devices = [...running];
   const launched: string[] = [];
+  const commands: string[] = [];
+  const bootChecks = new Map<string, number>();
   const runner: CommandRunner = async (cmd, args) => {
     const ok = (stdout: string) => ({ stdout, stderr: '', exitCode: 0 });
+    commands.push([cmd, ...args].join(' '));
     if (cmd === 'emulator') return ok(`${avds.join('\n')}\n`);
     if (cmd === 'sh') {
       const avd = args.at(-1)!;
@@ -28,10 +33,16 @@ function fakeAndroid(running: FakeEmulator[], avds: string[]) {
     if (args.slice(2).join(' ') === 'emu avd name') {
       return ok(`${devices.find((d) => d.serial === args[1])?.avd}\r\nOK\r\n`);
     }
-    if (args.includes('sys.boot_completed')) return ok('1\n');
+    if (args.includes('sys.boot_completed')) {
+      const serial = args[1]!;
+      const checks = (bootChecks.get(serial) ?? 0) + 1;
+      bootChecks.set(serial, checks);
+      const unfinished = devices.find((d) => d.serial === serial)?.unfinishedBootChecks ?? 0;
+      return ok(checks > unfinished ? '1\n' : '\n');
+    }
     return ok('15\n');
   };
-  return { driver: new AndroidDriver({ runner }), launched, devices };
+  return { driver: new AndroidDriver({ runner }), launched, devices, commands, bootChecks };
 }
 
 test('booting a named AVD never returns a different running emulator', async () => {
@@ -71,6 +82,39 @@ test('without a device id, a running device is reused and otherwise the first AV
   const launch = fakeAndroid([], ['Pixel_A', 'Pixel_B']);
   await launch.driver.bootDevice(undefined, 5);
   assert.deepEqual(launch.launched, ['Pixel_A']);
+});
+
+test('a running emulator is not ready until Android has started, however it is selected', async () => {
+  await Promise.all([undefined, 'emulator-5554', 'Pixel_A'].map(async (selector) => {
+    const { driver, launched, bootChecks } = fakeAndroid(
+      [{ serial: 'emulator-5554', avd: 'Pixel_A', unfinishedBootChecks: 2 }],
+      ['Pixel_A'],
+    );
+    assert.equal((await driver.bootDevice(selector, 10)).id, 'emulator-5554');
+    assert.equal(bootChecks.get('emulator-5554'), 3, `selected by ${selector}`);
+    assert.deepEqual(launched, []);
+  }));
+});
+
+test('without a device id, a device that is up is preferred to one that is still starting', async () => {
+  const starting = { serial: 'emulator-5554', avd: 'Pixel_A', unfinishedBootChecks: Infinity };
+  const { driver } = fakeAndroid([starting, { serial: 'emulator-5556', avd: 'Pixel_B' }], ['Pixel_A', 'Pixel_B']);
+  assert.equal((await driver.bootDevice(undefined, 0)).id, 'emulator-5556');
+});
+
+test('waitReadySec limits the wait for a running emulator whose Android never starts', async () => {
+  const { driver } = fakeAndroid(
+    [{ serial: 'emulator-5554', avd: 'Pixel_A', unfinishedBootChecks: Infinity }],
+    ['Pixel_A'],
+  );
+  await assert.rejects(driver.bootDevice('emulator-5554', 0.05), /Timed out after 0\.05s.*emulator-5554/);
+});
+
+test('a device that is already up is returned after one boot check, without waiting', async () => {
+  const { driver, commands, bootChecks } = fakeAndroid([{ serial: 'emulator-5554', avd: 'Pixel_A' }], ['Pixel_A']);
+  assert.equal((await driver.bootDevice('emulator-5554', 0)).id, 'emulator-5554');
+  assert.equal(bootChecks.get('emulator-5554'), 1);
+  assert.equal(commands.filter((command) => command.startsWith('adb devices')).length, 1);
 });
 
 test('Android deep links survive the device shell unchanged', async () => {
