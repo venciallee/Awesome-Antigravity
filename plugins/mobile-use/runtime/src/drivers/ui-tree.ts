@@ -349,6 +349,7 @@ export class UiTreeCache {
     return this.latest.get(this.key(platform, deviceId));
   }
 
+  /** The page may have changed, so nothing read before resolves any more. */
   invalidate(platform: Platform, deviceId: string): void {
     this.latest.delete(this.key(platform, deviceId));
     this.listed.delete(this.key(platform, deviceId));

@@ -138,6 +138,8 @@ export function registerSkyDiveTools(server                , context            
       target.searchParams.set('mode', 'skydive');
       const previewUrl = target.href;
 
+      // The run acts on the device from the Hub, so refs are stale from here on, however it ends.
+      context.uiCache.invalidate(platform, deviceId);
       const startedAt = Date.now();
       const startRes = await fetch(`${baseUrl}/api/skydive/start`, {
         method: 'POST',

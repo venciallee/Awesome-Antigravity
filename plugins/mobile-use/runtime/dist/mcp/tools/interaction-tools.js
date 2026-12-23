@@ -157,7 +157,6 @@ export function registerInteractionTools(server                , context        
         doubleTap: Boolean(args.doubleTap),
         longPressMs: typeof args.longPressMs === 'number' ? args.longPressMs : undefined,
       });
-      context.uiCache.invalidate(platform, deviceId);
 
       return jsonToolResult({
         ok: true,
@@ -197,7 +196,6 @@ export function registerInteractionTools(server                , context        
         steps: typeof args.steps === 'number' ? args.steps : undefined,
       };
       await context.drivers.get(platform).swipe(deviceId, segment);
-      context.uiCache.invalidate(platform, deviceId);
       return jsonToolResult({ ok: true, platform, deviceId, segment });
     },
   );
@@ -239,7 +237,6 @@ export function registerInteractionTools(server                , context        
       } else {
         await context.hub.input(platform, deviceId, [typing]);
       }
-      context.uiCache.invalidate(platform, deviceId);
       return jsonToolResult({ ok: true, platform, deviceId, typedLength: text.length });
     },
   );
@@ -272,7 +269,6 @@ export function registerInteractionTools(server                , context        
         args.key                         ,
         args.appearance                              ,
       );
-      context.uiCache.invalidate(platform, deviceId);
       return jsonToolResult({ ok: true, platform, deviceId, detail });
     },
   );
