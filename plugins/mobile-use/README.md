@@ -25,9 +25,16 @@ Use Node 22.18 or later. The tests and the build rely on its built-in TypeScript
 
 The build always uses Node's type stripping, even when `tsc` is installed, because the two produce different output. Stripping needs no packages and keeps the line numbers of `src/`. It does not check types. `npm run typecheck` does that with `tsc`.
 
-CI (`.github/workflows/mobile-use.yml`) runs the same commands on Ubuntu. It fails on a type error, a failing test, or a `dist/` that differs from a fresh build.
+CI (`.github/workflows/mobile-use.yml`) runs the same commands on Ubuntu and macOS. It fails on a type error, a failing test, or a `dist/` that differs from a fresh build. It then boots an Android emulator and an iPhone simulator, and operates Settings on each through the built MCP server.
 
-CI skips the test that compiles the native macOS helper, and the tests that need the Python packages `aiortc` or Pillow. After changing `src/drivers/dtuhid.m`, run `npm test` on a Mac.
+To run that end-to-end test on a device of your own, build first, then:
+
+```bash
+cd plugins/mobile-use/runtime
+E2E_PLATFORM=android node --test e2e/device.test.ts   # or ios
+```
+
+It uses a booted device if there is one. `E2E_DEVICE` picks a device by ID. It opens Settings on that device, so choose one that nobody is using.
 
 ### 2. Enable the plugin in Antigravity
 

@@ -1,14 +1,8 @@
+# Called by ci.yml. Nothing here talks to Gemini: a stand-in replaces the app.
 name: Gemini App MCP
+
 on:
-  pull_request:
-    paths:
-      - 'plugins/gemini-app/**'
-      - '.github/workflows/gemini-app.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'plugins/gemini-app/**'
-      - '.github/workflows/gemini-app.yml'
+  workflow_call:
 
 permissions:
   contents: read
@@ -16,6 +10,7 @@ permissions:
 jobs:
   offline:
     runs-on: macos-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: plugins/gemini-app
@@ -24,6 +19,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm run build:helper
-      - run: sh scripts/test-approval.sh
-      - run: npm test
+
+      - name: Setup checksums match the plugin
+        run: node ../../skills/setup-gemini-app-mcp/scripts/setup.mjs --check-source "$PWD"
+
+      - name: The macOS helper builds
+        run: npm run build:helper
+
+      - name: Approval window
+        run: sh scripts/test-approval.sh
+
+      - name: Unit tests, and whole tasks through the real MCP server
+        run: npm test

@@ -51,6 +51,25 @@ After committing, and always before opening a pull request, decide whether users
 
 `tools/check-readme.py` reminds you after each commit and before each push, through the hooks above. It looks for feature commits, breaking changes, and edits to a plugin's or skill's own documentation. It never blocks, and it misses changes that show none of these signs, so decide even when it is silent.
 
+### Deliver a change
+
+When a change is finished and committed on its own branch, deliver it with one command:
+
+```sh
+python3 tools/ship.py                                  # one commit: its message becomes the pull request
+python3 tools/ship.py --title TITLE --body-file FILE   # several commits, or a longer description
+```
+
+It pushes the branch, opens a pull request into `main` and asks GitHub to merge it once CI has passed. Nobody has to come back to press Merge. Run it again after new commits, for example to fix CI.
+
+- `main` requires one check, `ci-ok`. It passes only when the repository checks, the unit tests and the end-to-end tests of every plugin the change can affect have passed. `tools/ci.py` holds these rules.
+- Always target `main`. A pull request into another feature branch shows as merged, but its code does not reach `main`. The script refuses it.
+- If CI fails, fix the cause. Do not remove, skip or loosen a check to get a change through.
+- Use `--no-merge` when the maintainer wants to look first, and for changes that widen what a plugin may share, allow or run without asking. CI cannot judge those.
+- After a merge, CI runs again on `main`. If it fails there, two changes that each passed do not work together. Fix that before anything else.
+
+CI cannot test the signed-in Gemini app or a paid model. Say in the pull request what you tried by hand and what nobody has tried.
+
 ### Writing skills
 
 The five writing skills in `skills/` are built from `tools/writing-skills/src/`. Edit the sources, then rebuild from the repository root:
@@ -109,6 +128,25 @@ git config core.hooksPath .githooks
 - 不需要更新时，在提交信息里加一行：`README: not needed, <原因>`。
 
 `tools/check-readme.py` 通过上面的钩子，在每次提交后和推送前提醒。它会找新功能提交、不兼容改动，以及对插件或 Skill 自带文档的修改。它不会拦截，也会漏掉没有这些迹象的改动，所以没有提醒时也要自己判断。
+
+### 交付改动
+
+改动做完并提交到自己的分支后，用一条命令交付：
+
+```sh
+python3 tools/ship.py                                  # 只有一个提交：提交信息就是 PR 内容
+python3 tools/ship.py --title 标题 --body-file 文件      # 有多个提交，或需要更长的说明
+```
+
+它会推送分支，向 `main` 开 PR，并让 GitHub 在 CI 通过后自动合入，不用再回来点合并。之后有新提交（比如修 CI），再运行一次即可。
+
+- `main` 只要求一个检查：`ci-ok`。仓库检查，以及这次改动可能影响到的每个插件的单元测试和端到端测试全部通过，它才会通过。规则写在 `tools/ci.py`。
+- 目标分支始终是 `main`。合进其他功能分支的 PR 也会显示“已合并”，但代码没有进 `main`。脚本会拒绝这种 PR。
+- CI 失败就修原因，不要为了合入而删除、跳过或放宽检查。
+- 维护者想先看一眼时，用 `--no-merge`。改动会让插件多共享内容、多放行操作或少问一次时，也用它，这些 CI 判断不了。
+- 合入后 CI 会在 `main` 上再跑一次。如果这时失败，说明两个各自通过的改动放在一起有问题，先修它。
+
+CI 测不了已登录的 Gemini App 和付费模型。在 PR 里写明哪些手动试过，哪些还没人试过。
 
 ### 写作 Skill
 
