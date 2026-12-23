@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { getArtifactsDir } from '../config/state.js';
-                                                        
+                                                                      
 import { pruneUiTree,                  } from '../drivers/ui-tree.js';
 import { analyzePngFile, comparePngFiles } from '../perf/frame-diff.js';
 import { runChecked, defaultCommandRunner, sleep } from '../utils/exec.js';
@@ -65,6 +65,11 @@ function matchesSelector(
   return true;
 }
 
+/** The agent does not receive this tree, so a ref from it would point at another element or at nothing. */
+function withoutRef({ ref: _ref, ...node }              )                            {
+  return node;
+}
+
 export function validateAssertion(spec               ) {
   if (!spec || !['element_visible', 'element_not_visible', 'text_present', 'text_absent',
     'screen_text', 'screen_not_blank', 'screen_changed', 'app_running', 'no_crash_logs'].includes(spec.type)) {
@@ -117,17 +122,17 @@ export async function runAssertion(
         deviceId,
         treeVersion: uiCache.nextVersion(),
       });
-      uiCache.set(snap);
+      uiCache.setUnlisted(snap);
 
       const matched = snap.nodes.find((node) => matchesSelector(node, spec));
       const wantPresent = spec.type === 'element_visible' || spec.type === 'text_present';
       passed = wantPresent ? Boolean(matched) : !matched && snap.returnedNodes > 0 && !snap.truncated;
       lastDetail = matched
-        ? `Matched ${matched.ref} [${matched.role}] "${matched.label ?? matched.text ?? matched.testId ?? ''}"`
+        ? `Matched [${matched.role}] "${matched.label ?? matched.text ?? matched.testId ?? ''}"`
         : 'No matching element found in UI tree.';
       lastEvidence = {
         treeVersion: snap.treeVersion,
-        matchedNode: matched ?? null,
+        matchedNode: matched ? withoutRef(matched) : null,
         inspectedNodes: snap.returnedNodes,
       };
     } else if (spec.type === 'screen_text') {
