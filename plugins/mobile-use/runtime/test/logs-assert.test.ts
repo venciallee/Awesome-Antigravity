@@ -116,6 +116,32 @@ test('app_running asks again after a failed check and never reports it as a stop
   assert.match(stopped.detail, /is not running/);
 });
 
+test('no_crash_logs asks again after a failed read and never reports it as a log without crashes', async () => {
+  const failed = () => { throw new Error('log show: Timed out after 20000 ms'); };
+  const clean = () => '12-18 10:00:01.000 I/DemoApp(100): Boot complete';
+  const crash = () => '12-18 10:00:03.300 E/AndroidRuntime(100): FATAL EXCEPTION: main';
+  const check = (answers: Array<() => string>, timeoutMs: number) => {
+    let calls = 0;
+    const driver = {
+      platform: 'ios' as const,
+      getRawLogs: async () => answers[Math.min(calls++, answers.length - 1)]!(),
+    } as unknown as MobileDriver;
+    return runAssertion(driver, new UiTreeCache(), 'sim', { type: 'no_crash_logs' }, { timeoutMs, pollIntervalMs: 150 });
+  };
+
+  const recovered = await check([failed, failed, clean], 5000);
+  assert.equal(recovered.passed, true);
+  assert.equal(recovered.attempts, 3);
+
+  await assert.rejects(check([failed], 200), /Could not read the logs.*Timed out after 20000 ms/);
+
+  // A crash that was found stays found, even if the logs cannot be read again.
+  const crashed = await check([crash, failed], 1000);
+  assert.equal(crashed.passed, false);
+  assert.match(crashed.detail, /Detected 1 crash/);
+  assert.equal(crashed.evidence?.crashCount, 1);
+});
+
 test('loadProjectConfig discovers .agents/mobile-use.json from nested directory', () => {
   const dir = mkdtempSync(join(tmpdir(), 'mobile-use-proj-'));
   try {

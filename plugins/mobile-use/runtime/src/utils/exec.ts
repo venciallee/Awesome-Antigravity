@@ -88,6 +88,18 @@ export function buildRuntimeEnv(baseEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv 
   return env;
 }
 
+/** Without this, a command that did not end by itself and printed no error would fail without a reason. */
+function failureReason(
+  error: { code?: number | string | null; message?: string; killed?: boolean; signal?: string | null },
+  timeoutMs: number,
+): string {
+  // Only the time limit sets `killed`.
+  if (error.killed) return `Timed out after ${timeoutMs} ms\n`;
+  // Node uses a text code if the command did not start (ENOENT) or printed more than maxBuffer.
+  if (typeof error.code === 'string') return `${error.message}\n`;
+  return error.signal ? `Ended by ${error.signal}\n` : '';
+}
+
 export const defaultCommandRunner: CommandRunner = async (
   command: string,
   args: string[],
@@ -122,6 +134,7 @@ export const defaultCommandRunner: CommandRunner = async (
       code?: number | string;
       message?: string;
       killed?: boolean;
+      signal?: string | null;
     };
     const stdout = typeof err.stdout === 'string'
       ? err.stdout
@@ -134,9 +147,7 @@ export const defaultCommandRunner: CommandRunner = async (
         ? err.stderr.toString('utf8')
         : (err.message ?? 'Command failed');
     const exitCode = typeof err.code === 'number' ? err.code : 1;
-    // Only the time limit sets `killed`. Without this, a command that printed nothing would fail without a reason.
-    const reason = err.killed ? `Timed out after ${timeoutMs} ms\n` : '';
-    return { stdout, stderr: reason + stderr, exitCode };
+    return { stdout, stderr: failureReason(err, timeoutMs) + stderr, exitCode };
   } finally {
     clearTimeout(killTimer);
   }

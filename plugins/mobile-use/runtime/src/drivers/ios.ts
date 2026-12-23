@@ -915,8 +915,7 @@ export class IosDriver implements MobileDriver {
       const procHint = options.packageOrBundleId.split('.').pop() ?? options.packageOrBundleId;
       args.push('--predicate', `subsystem CONTAINS "${options.packageOrBundleId}" OR processImagePath CONTAINS "${procHint}"`);
     }
-    const res = await this.runner('xcrun', args, { timeoutMs: 20_000 });
-    return res.stdout || res.stderr;
+    return runChecked(this.runner, 'xcrun', args, { timeoutMs: 20_000 });
   }
 
   async injectFault(deviceId: string, request: FaultInjectRequest): Promise<FaultInjectResult> {
