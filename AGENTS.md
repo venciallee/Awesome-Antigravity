@@ -34,6 +34,23 @@ git config core.hooksPath .githooks
 
 The script is `tools/check-private-info.py`. Run it with no arguments to check the working tree. It looks for email addresses, home-directory paths, private IP addresses, tokens, keys, this machine's user and host names, and non-noreply commit emails. Words specific to you, such as your name, your employer and internal project names, go in `.git/info/private-terms`, one per line. That file stays on your machine. Never add those words to the repository, including to this file, to tests or to examples.
 
+### Keep the README current
+
+After committing, and always before opening a pull request, decide whether users need to learn about the change from `README.md`. If they do, update it in the same pull request, in English and Chinese. Do this without being asked.
+
+| Update `README.md` for | Leave it alone for |
+|---|---|
+| a plugin or skill that is added, removed or renamed | refactoring, tests and CI |
+| new or changed setup steps, requirements, commands or settings | fixes that only restore what the README already promises |
+| a change in what is shared, stored, allowed or asked for approval | details that belong in the plugin's own README |
+| something users will notice in everyday use | |
+
+- Say what users can do now and what to watch out for. Leave out how the code changed.
+- Check every statement against the code on the branch, not against commit messages. If a statement depends on another open pull request, say so in yours and merge it after that one.
+- If the README does not need the change, add a line to a commit message: `README: not needed, <reason>`.
+
+`tools/check-readme.py` reminds you after each commit and before each push, through the hooks above. It looks for feature commits, breaking changes, and edits to a plugin's or skill's own documentation. It never blocks, and it misses changes that show none of these signs, so decide even when it is silent.
+
 ### Writing skills
 
 The five writing skills in `skills/` are built from `tools/writing-skills/src/`. Edit the sources, then rebuild from the repository root:
@@ -75,6 +92,23 @@ git config core.hooksPath .githooks
 - CI 用同一个脚本检查文件和 PR 里的提交。
 
 脚本是 `tools/check-private-info.py`，不带参数运行时检查工作区。它查邮箱、带用户名的路径、内网 IP、令牌、密钥、本机用户名和主机名，以及不是 noreply 的提交邮箱。只跟你有关的词（你的名字、雇主、内部项目名）写进 `.git/info/private-terms`，一行一个。这个文件只在你本机，不会推送。这些词不能写进仓库，包括本文件、测试和例子。
+
+### 让 README 跟上改动
+
+每次提交后，最晚在创建 PR 之前，判断用户是否需要从 `README.md` 了解这次改动。需要的话，在同一个 PR 里更新，中英文都要改。不用等人提醒。
+
+| 需要更新 `README.md` | 不用更新 |
+|---|---|
+| 新增、删除或重命名插件、Skill | 重构、测试、CI |
+| 安装步骤、前提条件、命令或设置有变化 | 只是让行为恢复成 README 已经写明的样子 |
+| 共享、保存、允许的内容或授权方式有变化 | 应该写在插件自己 README 里的细节 |
+| 用户日常使用时会注意到的变化 | |
+
+- 写用户现在能做什么、要注意什么，不写代码怎么改的。
+- 每句话都对照分支上的代码核实，不能只看提交信息。如果某句话依赖另一个还没合并的 PR，在自己的 PR 里写明，等那个 PR 合并后再合并。
+- 不需要更新时，在提交信息里加一行：`README: not needed, <原因>`。
+
+`tools/check-readme.py` 通过上面的钩子，在每次提交后和推送前提醒。它会找新功能提交、不兼容改动，以及对插件或 Skill 自带文档的修改。它不会拦截，也会漏掉没有这些迹象的改动，所以没有提醒时也要自己判断。
 
 ### 写作 Skill
 
