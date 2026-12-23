@@ -93,6 +93,11 @@ export function loadConfig(env = process.env) {
   const maxWaitMs = clampInt(env.GEMINI_APP_MAX_WAIT_MS, 120000, 1000, 300000);
   const pollIntervalMs = clampInt(env.GEMINI_APP_POLL_INTERVAL_MS, 2000, 100, 30000);
 
+  // How long a stopped turn stays quiet before it returns to the parent, and
+  // how long a background task stays quiet before wait reopens its window.
+  const settleIdleMs = clampInt(env.GEMINI_APP_SETTLE_IDLE_MS, 45000, 100, 600000);
+  const quietProbeMs = clampInt(env.GEMINI_APP_QUIET_PROBE_MS, 120000, 100, 3600000);
+
   const maxTasks = clampInt(
     env.GEMINI_APP_MAX_TASKS,
     DEFAULT_MAX_TASKS,
@@ -110,6 +115,8 @@ export function loadConfig(env = process.env) {
     defaultWaitMs,
     maxWaitMs,
     pollIntervalMs,
+    settleIdleMs,
+    quietProbeMs,
     gitAuthorName: env.GEMINI_APP_GIT_AUTHOR_NAME || "Gemini Task",
     gitAuthorEmail: env.GEMINI_APP_GIT_AUTHOR_EMAIL || "agent@users.noreply.github.com",
   };

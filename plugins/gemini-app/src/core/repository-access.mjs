@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import {assertRepoAllowed, exactRoot} from "./config.mjs";
 import {atomicWriteJson} from "./store.mjs";
+import {readPrivateJson, privateFile} from "./private-file.mjs";
+import {projectGranted} from "./project-grants.mjs";
 
 function fail(code, message) {
   throw Object.assign(new Error(message), {code});
@@ -22,22 +24,14 @@ function identity(root) {
 }
 
 function grantFile(config, client, root) {
-  const key = createHash("sha256").update(client+"\0"+root).digest("hex");
-  return path.join(config.stateDir, "repository-grants", key+".json");
+  return privateFile(config.stateDir, "repository-grants", client, root);
 }
 
 function remembered(config, client, root) {
-  const file = grantFile(config, client, root);
-  try {
-    const stat = fs.lstatSync(file);
-    if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o077)) throw new Error();
-    const grant = JSON.parse(fs.readFileSync(file,"utf8"));
-    if (grant.client !== client || grant.root !== root || grant.mode !== "always" || !grant.identity) throw new Error();
-    return grant;
-  } catch (err) {
-    if (err.code === "ENOENT") return null;
+  const grant = readPrivateJson(grantFile(config, client, root));
+  if (grant && (grant.client !== client || grant.root !== root || grant.mode !== "always" || !grant.identity))
     fail("GRANT_UNREADABLE","Check local repository grant permissions and format.");
-  }
+  return grant;
 }
 
 // A one-off task may still be monitored and reviewed. It cannot be used as
@@ -50,7 +44,7 @@ export function taskAuthorized(config, task) {
       grant.root !== task.sourceRepo || !grant.identity) return false;
   if (grant.mode === "always" &&
       remembered(config,grant.client,grant.root)?.identity !== grant.identity) return false;
-  return (grant.mode === "once" || grant.mode === "always") && identity(task.sourceRepo) === grant.identity;
+  return ["once","always","project"].includes(grant.mode) && identity(task.sourceRepo) === grant.identity;
 }
 
 export class RepositoryAccess {
@@ -75,7 +69,9 @@ export class RepositoryAccess {
     if (!id) fail("REPO_NOT_ALLOWED","Expected an exact Git root with its own .git marker.");
     const client = this.config.clientName;
     const saved = remembered(this.config,client,root);
-    return saved?.identity === id ? saved : {root,client,identity:id,mode:"unapproved"};
+    if (saved?.identity === id) return saved;
+    // The user approved sharing this project, and Git confirms the worktree belongs to it.
+    return {root,client,identity:id,mode:projectGranted(this.config,root) ? "project" : "unapproved"};
   }
 
   async request(input) {
@@ -107,6 +103,13 @@ export class RepositoryAccess {
       for (const [k, entry] of this.#once) if (entry.expires <= now) this.#once.delete(k);
       this.#once.set(grant.root,{grant,sha,expires:now+600000});
     }
+  }
+
+  // The request that used this permission never left the machine. Keep it for
+  // a repeat of the same commit, so the user is not asked again.
+  restore(grant,sha) {
+    if (grant?.mode !== "once") return;
+    try { this.finish(grant,sha); } catch { /* The worktree changed, so a new review is due. */ }
   }
 
   consume(input,sha) {
