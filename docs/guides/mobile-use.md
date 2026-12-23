@@ -4,7 +4,7 @@
 
 ## English
 
-![Mobile Use taps Dark in the iPhone settings, and the screen turns dark](../showcase/mobile-use.en.jpg)
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="../showcase/mobile-use.en.jpg"><img src="../showcase/mobile-use.en.webp" width="400" alt="Mobile Use scrolls the iPhone settings, opens Appearance and taps Dark, and the screen turns dark"></picture>
 
 Antigravity runs your app on iOS and watchOS simulators and Android emulators, operates it and checks the result. You watch the device in the side pane of the conversation and can use it there yourself.
 
@@ -52,7 +52,7 @@ Say what you want checked:
 
 ## 中文
 
-![Mobile Use 在 iPhone 设置里点击深色，界面随即变成深色](../showcase/mobile-use.zh.jpg)
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="../showcase/mobile-use.zh.jpg"><img src="../showcase/mobile-use.zh.webp" width="400" alt="Mobile Use 在 iPhone 设置里上滑，打开外观，点击深色，界面随即变成深色"></picture>
 
 Antigravity 在 iOS、watchOS 模拟器和 Android 模拟器上运行你的 App，动手操作并检查结果。设备画面显示在对话的侧栏里，你可以看着，也可以自己上手点。
 
