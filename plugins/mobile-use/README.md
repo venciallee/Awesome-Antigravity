@@ -1,5 +1,9 @@
 # Mobile Use Plugin for Antigravity
 
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="../../docs/showcase/mobile-use.en.jpg"><img src="../../docs/showcase/mobile-use.en.webp" width="400" alt="Mobile Use scrolls the iPhone settings, opens Appearance and taps Dark, and the screen turns dark"></picture>
+
+New here? Start with the guide: [English](../../docs/guides/mobile-use.md#english) · [中文](../../docs/guides/mobile-use.md#中文)
+
 Cross-platform **iOS Simulator**, **watchOS Simulator** and **Android Emulator** automation plugin for Antigravity. It bundles:
 
 - **20-tool stdio MCP Server** covering environment diagnostics & one-click setup, lifecycle, live browser preview, functional UI testing & polling assertions, scroll smoothness & rendering benchmarks, and fault/exception injection.
