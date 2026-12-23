@@ -142,6 +142,23 @@ test('no_crash_logs asks again after a failed read and never reports it as a log
   assert.equal(crashed.evidence?.crashCount, 1);
 });
 
+test('no_crash_logs does not lose a crash that becomes older than sinceSec while it asks again', async () => {
+  const windows: number[] = [];
+  const crashedAt = Date.now() - 59_500;
+  const driver = {
+    platform: 'android' as const,
+    getRawLogs: async (_id: string, { sinceSec }: { sinceSec: number }) => {
+      windows.push(sinceSec);
+      return Date.now() - crashedAt <= sinceSec * 1000 ? 'E/AndroidRuntime(100): FATAL EXCEPTION: main' : '';
+    },
+  } as unknown as MobileDriver;
+  const result = await runAssertion(
+    driver, new UiTreeCache(), 'emulator-5554', { type: 'no_crash_logs' }, { timeoutMs: 1500, pollIntervalMs: 200 },
+  );
+  assert.equal(result.passed, false);
+  assert.ok(windows[0]! <= 61, `the first window has ${windows[0]} s`);
+});
+
 test('loadProjectConfig discovers .agents/mobile-use.json from nested directory', () => {
   const dir = mkdtempSync(join(tmpdir(), 'mobile-use-proj-'));
   try {

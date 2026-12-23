@@ -21,6 +21,8 @@ Use `mobile_fault_inject` together with `mobile_assert` and `mobile_get_logs` to
 - **Android**: `FATAL EXCEPTION`, `AndroidRuntime`, `ANR in`, `SIGSEGV`, `SIGABRT`, `OutOfMemoryError`, `StrictMode`.
 - **iOS**: `EXC_BAD_ACCESS`, `EXC_CRASH`, `SIGABRT`, `Fatal error:`, `NSInternalInconsistencyException`, `Watchdog`, `Terminating app due to uncaught exception`.
 
+`mobile_get_logs` and `no_crash_logs` read the last 60 seconds. If the test took longer, pass a `sinceSec` that covers it, because an older crash is not found. On Android, `packageOrBundleId` selects the lines of all processes of the app, also of those that ended, and what the system reports about it, such as an ANR. The app must be installed.
+
 A fault verification scenario passes only when:
 1. Expected fallback UI is verified via `mobile_assert`.
 2. `mobile_assert({ type: "no_crash_logs" })` reports `crashCount === 0` and `anrCount === 0`.

@@ -170,15 +170,17 @@ export async function runAssertion(
       lastDetail = `pixelDiffRatio=${diff.pixelDiffRatio} (threshold=${spec.minPixelDiffRatio ?? 0.02}).`;
       lastEvidence = { screenshotPath: shotPath, diff };
     } else if (spec.type === 'no_crash_logs') {
+      // Counted from the first attempt. Otherwise a crash could become too old while this asks again.
+      const sinceSec = (spec.sinceSec ?? 60) + Math.ceil((Date.now() - start) / 1000);
       try {
         const rawLogs = await driver.getRawLogs(deviceId, {
-          sinceSec: spec.sinceSec ?? 60,
+          sinceSec,
           packageOrBundleId: spec.packageOrBundleId,
         });
         const summary = classifyLogs(rawLogs);
         passed = summary.crashCount === 0 && summary.anrCount === 0;
         lastDetail = passed
-          ? `No crashes or ANRs detected across ${summary.totalLines} log lines.`
+          ? `No crashes or ANRs detected across ${summary.totalLines} log lines of the last ${sinceSec} s.`
           : `Detected ${summary.crashCount} crash(es) and ${summary.anrCount} ANR(s).`;
         lastEvidence = {
           crashCount: summary.crashCount,
