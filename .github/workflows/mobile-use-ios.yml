@@ -69,6 +69,26 @@ jobs:
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
 
+      # For some minutes after the start, and again after an app opens for the first time, a command can
+      # take over 30 seconds. So open Settings once, and start when commands answer quickly again.
+      - name: Let the simulator settle
+        run: |
+          settle() {
+            quick=0
+            for try in $(seq 30); do
+              SECONDS=0
+              if xcrun simctl spawn "$E2E_DEVICE" launchctl list > /dev/null && [ "$SECONDS" -le 3 ]
+              then quick=$((quick + 1)); else quick=0; fi
+              echo "$(date -u +%T) ${SECONDS}s, load $(sysctl -n vm.loadavg)"
+              if [ "$quick" -ge 3 ]; then return; fi
+              sleep 5
+            done
+            echo "Still slow. The test starts anyway and decides."
+          }
+          settle
+          xcrun simctl launch "$E2E_DEVICE" com.apple.Preferences
+          settle
+
       - name: An agent operates the simulator
         env:
           E2E_PLATFORM: ios

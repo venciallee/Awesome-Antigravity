@@ -24,7 +24,9 @@ const APPS: Record<string, { id: string; row: string; inside: string }> = {
 };
 const platform = process.env.E2E_PLATFORM ?? '';
 const app = APPS[platform];
-const CALL_TIMEOUT_MS = 60_000;
+// The longest that a check waits for the screen. A CI machine can need over 30 seconds for one command.
+const CHECK_TIMEOUT_MS = 60_000;
+const CALL_TIMEOUT_MS = 2 * CHECK_TIMEOUT_MS;
 const BOOT_TIMEOUT_MS = 300_000;
 
 class Client {
@@ -98,11 +100,11 @@ async function connect(t: TestContext): Promise<Client> {
 }
 
 async function boot(client: Client): Promise<string> {
-  const { devices } = await client.ok('mobile_list_devices', { platform });
+  const { devices, warnings } = await client.ok('mobile_list_devices', { platform });
   const wanted = process.env.E2E_DEVICE;
   const device = wanted ? devices.find((d: Json) => d.id === wanted)
     : (devices.find((d: Json) => d.state === 'booted') ?? devices[0]);
-  assert.ok(device, `No ${platform} device to test on: ${JSON.stringify(devices)}`);
+  assert.ok(device, `No ${platform} device to test on: ${JSON.stringify({ wanted, devices, warnings })}`);
   const booted = await client.ok('mobile_boot', {
     platform, deviceId: device.id, waitReadySec: BOOT_TIMEOUT_MS / 1000,
   }, BOOT_TIMEOUT_MS + CALL_TIMEOUT_MS);
@@ -115,13 +117,13 @@ test(`An agent can operate Settings on a real ${platform} device`, { timeout: 60
   const client = await connect(t);
   const device = { platform, deviceId: await boot(client) };
   const expectText = (text: string) =>
-    client.ok('mobile_assert', { ...device, assertion: { type: 'text_present', text }, timeoutMs: 40_000 });
+    client.ok('mobile_assert', { ...device, assertion: { type: 'text_present', text }, timeoutMs: CHECK_TIMEOUT_MS });
 
   await t.test('opens the app from a clean start', async () => {
     await client.call('mobile_app_action', { ...device, action: 'terminate', target: app.id });
     await client.ok('mobile_app_action', { ...device, action: 'launch', target: app.id });
     await client.ok('mobile_assert', {
-      ...device, assertion: { type: 'app_running', packageOrBundleId: app.id }, timeoutMs: 20_000,
+      ...device, assertion: { type: 'app_running', packageOrBundleId: app.id }, timeoutMs: CHECK_TIMEOUT_MS,
     });
     await expectText(app.row);
   });
@@ -129,7 +131,7 @@ test(`An agent can operate Settings on a real ${platform} device`, { timeout: 60
   await t.test('takes a screenshot that shows something', async () => {
     const shot = await client.ok('mobile_screenshot', device);
     assert.ok(shot.originalSize.width > 300 && shot.originalSize.height > 300, JSON.stringify(shot.originalSize));
-    await client.ok('mobile_assert', { ...device, assertion: { type: 'screen_not_blank' }, timeoutMs: 20_000 });
+    await client.ok('mobile_assert', { ...device, assertion: { type: 'screen_not_blank' }, timeoutMs: CHECK_TIMEOUT_MS });
   });
 
   await t.test('taps a row it found on the screen, and its page opens', async () => {
