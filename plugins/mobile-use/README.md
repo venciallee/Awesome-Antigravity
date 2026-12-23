@@ -205,7 +205,7 @@ Keep app-specific bundle IDs, deep links, scenarios, and performance budgets ins
 
 All coordinates use normalized `[0.0, 1.0]` ratios. `mobile_ui_tree` prunes invisible/non-interactive nodes to `<= 150` lines with `@e1, @e2...` refs and explicit `STALE_REF` protection.
 
-Only refs from the last `mobile_ui_tree` result work. Older ones fail with `STALE_REF`, and so do all refs once this window has sent input to the device: a tap, swipe, text, key press, app action, injected fault, scroll benchmark or SkyDive run, even if it ended in an error. Input from the preview page or another window is not noticed, so run `mobile_ui_tree` again after it. Numbers keep counting up from one result to the next, so an old ref never means a new element. `mobile_assert` does not affect refs and returns none. Tap an element it matched by its `center`, `testId` or `text`.
+Only refs from the last `mobile_ui_tree` result work. Older ones fail with `STALE_REF`, and so do all refs once this window has sent input to the device: a tap, swipe, text, key press, app action, injected fault, scroll benchmark or SkyDive run, even if it ended in an error. Input from the preview page or another window is not noticed, so run `mobile_ui_tree` again after it. Numbers keep counting up from one result to the next, so an old ref never means a new element. They start again at `@e1` when the MCP server restarts. `mobile_assert` does not affect refs and returns none. Tap an element it matched by its `center`, `testId` or `text`.
 
 | Category | Tools |
 | --- | --- |
