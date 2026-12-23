@@ -21,24 +21,18 @@ function updateWebRtcStatusUi(state, detail) {
   webrtcStatusPill.title = detail || '';
 }
 
-function notifyWebRtcClose(sessionId, useBeacon) {
+function notifyWebRtcClose(sessionId, isUnloading) {
   if (!sessionId) return;
-  const payload = JSON.stringify({ sessionId });
-  if (useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-    try {
-      navigator.sendBeacon('/api/webrtc/close', new Blob([payload], { type: 'application/json' }));
-      return;
-    } catch {}
-  }
-  fetch('/api/webrtc/close', {
+  hubFetch('/api/webrtc/close', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: payload,
-    keepalive: Boolean(useBeacon),
+    body: JSON.stringify({ sessionId }),
+    // Lets the request finish after the page is gone. sendBeacon cannot send the page's key.
+    keepalive: Boolean(isUnloading),
   }).catch(() => {});
 }
 
-function cleanupWebRtc(reason, useBeacon) {
+function cleanupWebRtc(reason, isUnloading) {
   webrtcConnectToken += 1;
   if (webrtcNegotiationTimer) {
     clearTimeout(webrtcNegotiationTimer);
@@ -64,7 +58,7 @@ function cleanupWebRtc(reason, useBeacon) {
   if (prevVideo) {
     try { prevVideo.srcObject = null; } catch {}
   }
-  if (sid) notifyWebRtcClose(sid, useBeacon);
+  if (sid) notifyWebRtcClose(sid, isUnloading);
   if (reason === 'switch' || reason === 'mjpeg' || reason === 'restart' || reason === 'disconnect') {
     updateWebRtcStatusUi('idle', '');
   }
@@ -97,6 +91,8 @@ let presenceDevice = '';
 
 function renderScreen() {
   if (document.hidden) return;
+  // First, because a video that plays returns early below and would go on.
+  if (locked) activeDevice = '';
   const hasUpstream = Boolean(latestStatus?.upstreams?.[devicePlatform()]);
   if (isPlayingNativeVideo() && canPlayNativeVideo() && activeTransport !== 'webrtc' && !hasUpstream) {
     adaptFrameToDevice(frameSize.width, frameSize.height);
@@ -121,6 +117,7 @@ function renderScreen() {
     const stateKey = JSON.stringify({
       p: activePlatform,
       l: activeLang,
+      k: locked,
       c: isConnecting,
       e: doctorError || '',
       r: Boolean(latestDoctor && latestDoctor.ready && latestDoctor.ready[activePlatform]),
@@ -192,7 +189,7 @@ function renderScreen() {
       if (snapshotTimer) clearTimeout(snapshotTimer);
       snapshotTimer = setTimeout(() => { if (!document.hidden) tick(); else scheduleNext(600); }, delayMs);
     };
-    const tick = () => {
+    const tick = async () => {
       if (!activeDevice || !img.isConnected || usingMjpeg) return;
       if (inFlight) { refreshPending = true; return; }
       inFlight = true;
@@ -210,7 +207,8 @@ function renderScreen() {
         finish(activePlatform === 'ios' || androidEmulator ? 80 : 260);
       };
       img.onerror = () => finish(800);
-      img.src = `/api/snapshot?platform=${encodeURIComponent(devicePlatform())}&device=${encodeURIComponent(activeDevice)}${fmt}&t=${Date.now()}`;
+      const url = await signedUrl(`/api/snapshot?platform=${encodeURIComponent(devicePlatform())}&device=${encodeURIComponent(activeDevice)}${fmt}`);
+      if (img.isConnected) img.src = url;
     };
     bindPreviewInteractions(img, () => ({ width: img.naturalWidth, height: img.naturalHeight }), (delayMs) => {
       if (!usingMjpeg) setTimeout(tick, delayMs);
@@ -246,11 +244,12 @@ function renderScreen() {
     };
 
     let statusAtConnect;
-    const connectMjpeg = () => {
+    const connectMjpeg = async () => {
       if (!activeDevice || !usingMjpeg || img.isConnected === false) return;
       lastHealthyAt = Date.now();
       statusAtConnect = latestStatus;
-      img.src = `/api/stream?platform=${devicePlatform()}&device=${encodeURIComponent(activeDevice)}&t=${Date.now()}`;
+      const url = await signedUrl(`/api/stream?platform=${devicePlatform()}&device=${encodeURIComponent(activeDevice)}`);
+      if (usingMjpeg && img.isConnected !== false) img.src = url;
     };
 
     const streamTimeout = setTimeout(() => {
@@ -408,7 +407,7 @@ function renderScreen() {
           }),
         };
         if (negotiationCtrl) offerFetchOpts.signal = negotiationCtrl.signal;
-        const res = await fetch('/api/webrtc/offer', offerFetchOpts);
+        const res = await hubFetch('/api/webrtc/offer', offerFetchOpts);
         const data = await res.json().catch(() => ({}));
         if (token !== webrtcConnectToken) {
           if (data && data.sessionId) notifyWebRtcClose(data.sessionId, false);

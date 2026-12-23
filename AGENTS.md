@@ -36,18 +36,22 @@ The script is `tools/check-private-info.py`. Run it with no arguments to check t
 
 ### Keep the README current
 
-After committing, and always before opening a pull request, decide whether users need to learn about the change from `README.md`. If they do, update it in the same pull request, in English and Chinese. Do this without being asked.
+After committing, and always before opening a pull request, decide whether users need to learn about the change. If they do, update the docs in the same pull request, in English and Chinese. Do this without being asked.
 
-| Update `README.md` for | Leave it alone for |
+- **`README.md` is the front page.** A newcomer should see in this order what matters most, what is supported, and the one command that sets it up. Keep it short, show a picture of each capability, and link to a guide for everything else.
+- **`docs/guides/` holds the details:** setup, example requests and how it works, one file per capability.
+- **`docs/showcase/` holds the pictures.** Use real output where it shows nothing personal. Otherwise draw it in `cards.html`, mark it as an illustration, and run `render.sh`.
+
+| Update the README or a guide for | Leave both alone for |
 |---|---|
 | a plugin or skill that is added, removed or renamed | refactoring, tests and CI |
 | new or changed setup steps, requirements, commands or settings | fixes that only restore what the README already promises |
-| a change in what is shared, stored, allowed or asked for approval | details that belong in the plugin's own README |
+| a change in what is shared, stored, allowed or asked for approval | tool parameters and settings that belong in the plugin's own README |
 | something users will notice in everyday use | |
 
 - Say what users can do now and what to watch out for. Leave out how the code changed.
 - Check every statement against the code on the branch, not against commit messages. If a statement depends on another open pull request, say so in yours and merge it after that one.
-- If the README does not need the change, add a line to a commit message: `README: not needed, <reason>`.
+- If neither needs the change, add a line to a commit message: `README: not needed, <reason>`.
 
 `tools/check-readme.py` reminds you after each commit and before each push, through the hooks above. It looks for feature commits, breaking changes, and edits to a plugin's or skill's own documentation. It never blocks, and it misses changes that show none of these signs, so decide even when it is silent.
 
@@ -114,13 +118,17 @@ git config core.hooksPath .githooks
 
 ### 让 README 跟上改动
 
-每次提交后，最晚在创建 PR 之前，判断用户是否需要从 `README.md` 了解这次改动。需要的话，在同一个 PR 里更新，中英文都要改。不用等人提醒。
+每次提交后，最晚在创建 PR 之前，判断用户是否需要了解这次改动。需要的话，在同一个 PR 里更新文档，中英文都要改。不用等人提醒。
 
-| 需要更新 `README.md` | 不用更新 |
+- **`README.md` 是首页。** 新读者依次看到：最重要的是什么、支持什么、用哪一条命令接入。保持简短，每项能力配一张图，其余内容链接到指南。
+- **`docs/guides/` 放细节**：安装、使用例子和工作原理，每项能力一篇。
+- **`docs/showcase/` 放图。** 真实画面里没有个人信息就用真实画面，否则在 `cards.html` 里画，标明是示意图，再运行 `render.sh`。
+
+| 需要更新 README 或指南 | 都不用更新 |
 |---|---|
 | 新增、删除或重命名插件、Skill | 重构、测试、CI |
 | 安装步骤、前提条件、命令或设置有变化 | 只是让行为恢复成 README 已经写明的样子 |
-| 共享、保存、允许的内容或授权方式有变化 | 应该写在插件自己 README 里的细节 |
+| 共享、保存、允许的内容或授权方式有变化 | 应该写在插件自己 README 里的工具参数和设置 |
 | 用户日常使用时会注意到的变化 | |
 
 - 写用户现在能做什么、要注意什么，不写代码怎么改的。

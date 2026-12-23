@@ -1,7 +1,7 @@
 #!/bin/sh
 # Refuses the push when any commit being pushed carries personal or work information,
 # or was made with an email address that is not a noreply address.
-# Also reminds, without refusing, when README.md may need an update.
+# Also reminds, without refusing, when README.md or a guide may need an update.
 root=$(git rev-parse --show-toplevel) || exit 1
 if ! command -v python3 >/dev/null 2>&1; then
   echo "privacy-check: python3 not found; install it, the push is blocked until the check can run" >&2

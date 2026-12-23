@@ -121,7 +121,7 @@ const agentPresence = (() => {
     polling = true;
     try {
       const since = lastSeq >= 0 ? `&since=${lastSeq}` : '';
-      const response = await fetch(`/api/agent-activity?platform=${devicePlatform()}&device=${encodeURIComponent(activeDevice)}${since}`);
+      const response = await hubFetch(`/api/agent-activity?platform=${devicePlatform()}&device=${encodeURIComponent(activeDevice)}${since}`);
       if (!response.ok) return;
       const { seq, activities } = await response.json();
       if (seq < lastSeq) lastSeq = -1; // The Hub restarted.

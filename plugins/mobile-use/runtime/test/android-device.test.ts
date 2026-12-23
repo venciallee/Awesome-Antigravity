@@ -87,3 +87,77 @@ test('Android deep links survive the device shell unchanged', async () => {
     assert.deepEqual(seen.trimEnd().split('\n'), ['start', '-a', 'android.intent.action.VIEW', '-d', url]);
   }
 });
+
+/** What the device shell runs: each command with the arguments that it sees. */
+function runOnDeviceShell(calls: readonly string[][]): string[][] {
+  return calls.filter((argv) => argv.includes('shell')).map((argv) => {
+    const line = argv.slice(argv.indexOf('shell') + 1).join(' ');
+    const programs = ['am', 'cmd', 'dumpsys', 'input', 'monkey', 'pidof', 'pm', 'wm', 'settings', 'injected'];
+    const stubs = programs.map((name) => `${name}() { printf '%s\\0' ${name} "$@"; printf '\\n\\0'; };`).join(' ');
+    return execFileSync('sh', ['-c', `${stubs} ${line}`], { encoding: 'utf8' }).split('\0').slice(0, -1);
+  });
+}
+
+function recordingDriver(): { driver: AndroidDriver; seen: () => string[][] } {
+  const calls: string[][] = [];
+  const driver = new AndroidDriver({ runner: async (_, args) => {
+    calls.push(args);
+    return { stdout: '', stderr: '', exitCode: 0 };
+  } });
+  return { driver, seen: () => runOnDeviceShell(calls) };
+}
+
+const HOSTILE = "a;injected $(injected) `injected` && injected | injected > /dev/null 'q' \"d\" {a,b} [x] \\ * ? ~ # $HOME";
+
+test('typed text reaches Android as one argument, whatever characters it has', async () => {
+  // Letters outside ASCII, and line breaks, take the clipboard path.
+  const cases: Array<[string, string[]]> = [
+    [HOSTILE, ['input', 'text', HOSTILE.replace(/ /g, '%s')]],
+    [`中文 ${HOSTILE}`, ['cmd', 'clipboard', 'set', 'text', `中文 ${HOSTILE}`]],
+    ["first line\ninjected 'x'", ['cmd', 'clipboard', 'set', 'text', "first line\ninjected 'x'"]],
+  ];
+  for (const [text, expected] of cases) {
+    const { driver, seen } = recordingDriver();
+    await driver.typeText('emulator-5554', text);
+    const typed = seen().filter(([name, next]) => name === 'cmd' || next === 'text');
+    assert.deepEqual(typed, [[...expected, '\n']]);
+  }
+});
+
+test('app names and permissions reach Android as one argument', async () => {
+  const id = 'emulator-5554';
+  const cases: Array<[(driver: AndroidDriver) => Promise<unknown>, string[]]> = [
+    [(d) => d.appAction(id, { action: 'terminate', target: HOSTILE }), ['am', 'force-stop', HOSTILE]],
+    [(d) => d.appAction(id, { action: 'clear_data', target: HOSTILE }), ['pm', 'clear', HOSTILE]],
+    [(d) => d.appAction(id, { action: 'launch', target: 'a;injected' }),
+      ['monkey', '-p', 'a;injected', '-c', 'android.intent.category.LAUNCHER', '1']],
+    [(d) => d.appAction(id, { action: 'launch', target: 'com.example/.Main$Inner;injected' }),
+      ['am', 'start', '-W', '-n', 'com.example/.Main$Inner;injected']],
+    [(d) => d.isAppRunning(id, HOSTILE), ['pidof', HOSTILE]],
+    [(d) => d.getRawLogs(id, { packageOrBundleId: HOSTILE }), ['pidof', HOSTILE]],
+    [(d) => d.resetPerfCounters(id, HOSTILE), ['dumpsys', 'gfxinfo', HOSTILE, 'reset']],
+    [(d) => d.collectGfxInfo(id, HOSTILE), ['dumpsys', 'gfxinfo', HOSTILE, 'framestats']],
+    [(d) => d.injectFault(id, { fault: 'permission', packageOrBundleId: HOSTILE, params: { permission: 'x;injected' as 'camera' } }),
+      ['pm', 'revoke', HOSTILE, 'x;injected']],
+    [(d) => d.injectFault(id, { fault: 'memory_warning', packageOrBundleId: HOSTILE }),
+      ['am', 'send-trim-memory', HOSTILE, 'RUNNING_CRITICAL']],
+  ];
+  for (const [act, expected] of cases) {
+    const { driver, seen } = recordingDriver();
+    await act(driver);
+    assert.deepEqual(seen(), [[...expected, '\n']]);
+  }
+});
+
+test('launch arguments for Android keep their quoting and run nothing', async () => {
+  const { driver, seen } = recordingDriver();
+  await driver.appAction('emulator-5554', {
+    action: 'launch',
+    target: 'com.example/.Main',
+    args: ['--es greeting "hello big world"', "--es name 'it is'", '--ez', 'debug true', '--es x $(injected);injected'],
+  });
+  assert.deepEqual(seen(), [[
+    'am', 'start', '-W', '-n', 'com.example/.Main', '--es', 'greeting', 'hello big world', '--es', 'name', 'it is',
+    '--ez', 'debug', 'true', '--es', 'x', '$(injected);injected', '\n',
+  ]]);
+});

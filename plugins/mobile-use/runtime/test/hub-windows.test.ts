@@ -16,6 +16,7 @@ import type { PreviewTarget } from '../src/hub/leases.ts';
 import { startPreviewHub, type HubStopReason, type PreviewHubOptions } from '../src/hub/server.ts';
 import { encodePacket, VIDEO_PACKET } from '../src/hub/video-hub.ts';
 import { createMobileUseServer } from '../src/mcp/tools.ts';
+import { isolateState, pageHeaders } from './support/hub-access.ts';
 import { inProcessHub } from './support/in-process-hub.ts';
 import { waitFor } from './support/mcp-window.ts';
 
@@ -48,6 +49,7 @@ function fakeVideo(): ChildProcess {
 
 /** A Hub in this process with a driver that records what it was asked to do. */
 async function openHub(t: TestContext, options: Partial<PreviewHubOptions> = {}) {
+  isolateState(t);
   const log: string[] = [];
   const record = (name: string, ms = 0) => async () => {
     log.push(`${name} start`);
@@ -92,7 +94,7 @@ test('stopping one device ends its stream only if no other window previews it', 
   const { hub, post, join } = await openHub(t);
   await join('a', [phone]);
   const other = await join('b', [phone]);
-  const page = await fetch(`${hub.baseUrl}/api/stream?platform=ios&device=PHONE`);
+  const page = await fetch(`${hub.baseUrl}/api/stream?platform=ios&device=PHONE`, { headers: pageHeaders(hub.baseUrl) });
   void page.arrayBuffer().catch(() => {});
   const stop = async () => (await post('lease/release', { windowId: 'a', ...phone })).body;
   assert.deepEqual(await stop(), { ok: true, hubStopped: false, otherWindows: 1, stoppedStreams: [] });
@@ -110,10 +112,10 @@ test('stopping the whole preview ends the streams that only this window previews
   await join('a', [phone, tablet]);
   await join('b', [tablet]);
   for (const { deviceId } of [phone, tablet]) {
-    void fetch(`${hub.baseUrl}/api/stream?platform=ios&device=${deviceId}`).then((page) => page.arrayBuffer()).catch(() => {});
+    void fetch(`${hub.baseUrl}/api/stream?platform=ios&device=${deviceId}`, { headers: pageHeaders(hub.baseUrl) }).then((page) => page.arrayBuffer()).catch(() => {});
   }
   await waitFor('both streams', async () => {
-    const status = await (await fetch(`${hub.baseUrl}/api/status`)).json() as { diagnostics: { stream: { activeStreams: number } } };
+    const status = await (await fetch(`${hub.baseUrl}/api/status`, { headers: pageHeaders(hub.baseUrl) })).json() as { diagnostics: { stream: { activeStreams: number } } };
     return status.diagnostics.stream.activeStreams === 2;
   });
   const { body } = await post('lease/release', { windowId: 'a' });
@@ -138,7 +140,9 @@ test('a click that waits is dropped when its page goes away', async (t) => {
   const swiping = post('input', send(swipeStep));
   await waitFor('the swipe to start', () => log.length === 1);
   const page = new AbortController();
-  const click = fetch(`${hub.baseUrl}/api/tap`, { method: 'POST', body: JSON.stringify({ ...phone, ...point }), signal: page.signal });
+  const click = fetch(`${hub.baseUrl}/api/tap`, {
+    method: 'POST', headers: pageHeaders(hub.baseUrl), body: JSON.stringify({ ...phone, ...point }), signal: page.signal,
+  });
   setTimeout(() => page.abort(), 40);
   await assert.rejects(click);
   await swiping;
@@ -214,6 +218,33 @@ test('live keys, inserted text and folding wait for the input of a window', asyn
   assert.deepEqual(log.slice(2).sort(), ['folded', 'insert 你好', 'keys down,up']);
 });
 
+test('nothing comes between a key press and its release, except more keys of the same keyboard', async (t) => {
+  const { log, post } = await openHub(t);
+  const keys = (keyboardId: string, ...events: Array<[usage: number, down: boolean]>) =>
+    post('keys', { ...phone, keyboardId, events: events.map(([usage, down]) => ({ usage, down })) });
+  const shift = 225;
+  await keys('page 1', [shift, true]);
+  const waiting = [
+    post('input', send({ type: 'tap', point })),
+    post('text', { ...phone, text: 'hi' }),
+    keys('page 2', [5, true], [5, false]),
+  ];
+  await new Promise((done) => setTimeout(done, 60));
+  await keys('page 1', [4, true], [4, false]);
+  assert.deepEqual(log, ['keys down', 'keys down,up']);
+  await keys('page 1', [shift, false]);
+  assert.deepEqual((await Promise.all(waiting)).map(({ status }) => status), [200, 200, 200]);
+  assert.equal(log[2], 'keys up');
+  assert.deepEqual(log.slice(3).sort(), ['insert hi', 'keys down,up', 'tap end', 'tap start']);
+});
+
+test('a Hub that closes lifts the keys that are down', async (t) => {
+  const { hub, log, post } = await openHub(t);
+  await post('keys', { ...phone, keyboardId: 'page', events: [{ usage: 4, down: true }] });
+  await hub.close();
+  assert.deepEqual(log, ['keys down', 'keys up']);
+});
+
 test('a key goes up at once, and also when the press it was sent with is dropped', async (t) => {
   const { hub, log, post } = await openHub(t);
   const swiping = post('input', send(swipeStep));
@@ -221,7 +252,9 @@ test('a key goes up at once, and also when the press it was sent with is dropped
   assert.equal((await post('keys', { ...phone, events: [{ usage: 4, down: false }] })).status, 200);
   const page = new AbortController();
   const events = [{ usage: 5, down: true }, { usage: 4, down: false }];
-  const typing = fetch(`${hub.baseUrl}/api/keys`, { method: 'POST', body: JSON.stringify({ ...phone, events }), signal: page.signal });
+  const typing = fetch(`${hub.baseUrl}/api/keys`, {
+    method: 'POST', headers: windowHeaders(hub.baseUrl), body: JSON.stringify({ ...phone, events }), signal: page.signal,
+  });
   setTimeout(() => page.abort(), 40);
   await assert.rejects(typing);
   await swiping;
@@ -232,7 +265,7 @@ test('a key goes up at once, and also when the press it was sent with is dropped
 test('input of a window is announced once, when its turn comes, and input of a person is not', async (t) => {
   const { hub, log, post } = await openHub(t);
   const announced = async () => {
-    const res = await fetch(`${hub.baseUrl}/api/agent-activity?platform=ios&device=PHONE&since=0`);
+    const res = await fetch(`${hub.baseUrl}/api/agent-activity?platform=ios&device=PHONE&since=0`, { headers: pageHeaders(hub.baseUrl) });
     return ((await res.json()) as { activities: Array<{ action: string; state: string }> }).activities.map(({ action, state }) => `${action} ${state}`);
   };
   const swiping = post('swipe', { ...phone, from: point, to: point });
@@ -248,7 +281,7 @@ test('stopping a preview also ends its H.264 video', async (t) => {
   const { hub, post, join } = await openHub(t);
   await join('a', [phone]);
   await join('b');
-  const page = await fetch(`${hub.baseUrl}/api/stream/h264?platform=ios&device=PHONE`);
+  const page = await fetch(`${hub.baseUrl}/api/stream/h264?platform=ios&device=PHONE`, { headers: pageHeaders(hub.baseUrl) });
   assert.equal(page.status, 200);
   let ended = false;
   void page.arrayBuffer().catch(() => {}).then(() => { ended = true; });
@@ -267,7 +300,7 @@ test('what an agent reads in a window is announced, with single tools and in a t
   } as unknown as MobileDriver]);
   const { server } = createMobileUseServer({ drivers, hub: inProcessHub(drivers, hub.baseUrl) });
   const reads = async () => {
-    const res = await fetch(`${hub.baseUrl}/api/agent-activity?platform=ios&device=PHONE&since=0`);
+    const res = await fetch(`${hub.baseUrl}/api/agent-activity?platform=ios&device=PHONE&since=0`, { headers: pageHeaders(hub.baseUrl) });
     return ((await res.json()) as { activities: Array<{ action: string; state: string }> }).activities.filter(({ action, state }) => action === 'read' && state === 'end').length;
   };
   const call = (name: string, args: object) =>
@@ -304,7 +337,7 @@ test('each window sees its own project settings', async (t) => {
   const { hub, join: joinHub } = await openHub(t);
   for (const name of projects) await joinHub(name, [], join(dir, name));
   for (const name of projects) {
-    const status = (await (await fetch(`${hub.baseUrl}/api/status?window=${name}`)).json()) as { projectName: string };
+    const status = (await (await fetch(`${hub.baseUrl}/api/status?window=${name}`, { headers: pageHeaders(hub.baseUrl) })).json()) as { projectName: string };
     assert.equal(status.projectName, name);
   }
 });

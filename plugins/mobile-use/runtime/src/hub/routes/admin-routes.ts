@@ -28,6 +28,8 @@ const UI_ASSET_MIME_TYPES: Readonly<Record<string, string>> = {
   '.woff2': 'font/woff2',
 };
 
+const PAGE_POLICY = "script-src 'self'; object-src 'none'; base-uri 'none'";
+
 export interface SafeUiAsset {
   filePath: string;
   contentType: string;
@@ -227,6 +229,9 @@ export async function handleAdminRoutes(
     res.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
+      // No frame-ancestors: hosts show the page in frames whose addresses are unknown here, and some have none.
+      // A frame on another website has no page key, so it shows nothing of the device.
+      'content-security-policy': PAGE_POLICY,
     });
     res.end(html);
     return true;

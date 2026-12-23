@@ -179,7 +179,7 @@ function startNativeVideo(onUnavailable) {
 
   const connect = async () => {
     const url = `/api/stream/h264?platform=${devicePlatform()}&device=${encodeURIComponent(activeDevice)}`;
-    const response = await fetch(url, { signal: abort.signal });
+    const response = await hubFetch(url, { signal: abort.signal });
     if (!response.ok || !response.body) return giveUp(`HTTP ${response.status}`);
     agentPresence.setLive(true);
     const read = createPacketReader(receive);

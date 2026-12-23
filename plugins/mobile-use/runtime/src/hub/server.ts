@@ -1,4 +1,4 @@
-import { createServer, type Server, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { finished, type Duplex } from 'node:stream';
 import { dirname, join } from 'node:path';
@@ -12,9 +12,11 @@ import { HubCredentials, type KeyStore } from '../skydive/credentials.ts';
 import { SkyDiveEngine } from '../skydive/engine.ts';
 import { withAgentActivity } from '../drivers/activity.ts';
 import { AgentActivityFeed, type AgentActivityInput } from './agent-activity.ts';
+import { isSameOriginRequest, isSignedRead, isUserRequest } from './access.ts';
 import { DEFAULT_HUB_HOST, HUB_API_VERSION, resolveHubPort } from './discovery.ts';
 import { InputQueue } from './input-queue.ts';
 import { runInputSteps } from './input-steps.ts';
+import { KeyHolds } from './key-holds.ts';
 import { WindowLeases } from './leases.ts';
 import { queuedDrivers } from './queued-drivers.ts';
 import { reapOrphanIdbCompanions } from './resources.ts';
@@ -30,7 +32,7 @@ import { handleDeviceRoutes } from './routes/device-routes.ts';
 import { handleInputRoutes } from './routes/input-routes.ts';
 import { handlePreviewRoutes, proxyWebSocket } from './routes/preview-routes.ts';
 import { handleSkyDiveRoutes } from './routes/skydive-routes.ts';
-import { handleWindowRoutes } from './routes/window-routes.ts';
+import { handleWindowRoutes, isWindowRoute } from './routes/window-routes.ts';
 import { SharedStreamHub } from './stream-hub.ts';
 import { TouchGestures } from './touch-gestures.ts';
 import { VideoStreamHub } from './video-hub.ts';
@@ -87,6 +89,21 @@ const ROUTE_HANDLERS: readonly HubRouteHandler[] = [
   handleInputRoutes,
 ];
 
+/** What a browser loads to show the page. Hosts open the page from their own address, often in a frame. */
+function isPageFile(pathname: string): boolean {
+  return ['/', '/index.html', '/favicon.ico'].includes(pathname) || pathname.startsWith('/ui/');
+}
+
+/** Windows find and recognize the Hub with /api/health before they use their key. Their own routes check it. */
+function needsPageKey(pathname: string): boolean {
+  return pathname.startsWith('/api/') && pathname !== '/api/health' && !isWindowRoute(pathname);
+}
+
+function hasPageKey({ method, url, headers }: IncomingMessage, port: number): boolean {
+  const isRead = method === 'GET' || method === 'HEAD';
+  return (isRead && isSignedRead(url ?? '', port)) || isUserRequest(headers.authorization, port);
+}
+
 export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<PreviewHubHandle> {
   // Enforce loopback-only binding for security
   const host = DEFAULT_HUB_HOST;
@@ -98,6 +115,7 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
   };
   const setupRunner = options.setup ?? new SetupRunner(options.drivers);
   const inputQueue = new InputQueue();
+  const keyHolds = new KeyHolds(inputQueue);
   const leases = new WindowLeases();
   const drivers = options.drivers && queuedDrivers(options.drivers, inputQueue);
   const streamHub = new SharedStreamHub(drivers);
@@ -242,14 +260,16 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
       const url = new URL(req.url ?? '/', `http://${host}:${port}`);
       const pathname = url.pathname;
       if (pathname !== '/api/health') lastActivityAt = Date.now();
-      const authority = req.headers.host;
-      if (
-        pathname.startsWith('/api/') &&
-        ((authority !== `${host}:${actualPort}` && authority !== `localhost:${actualPort}`) ||
-          (req.headers.origin && req.headers.origin !== `http://${authority}`) ||
-          req.headers['sec-fetch-site'] === 'cross-site')
-      ) {
+      if (!isPageFile(pathname) && !isSameOriginRequest(req.headers, actualPort)) {
         sendJson(res, 403, { ok: false, error: 'Local requests only.' });
+        return;
+      }
+      if (needsPageKey(pathname) && !hasPageKey(req, actualPort)) {
+        sendJson(res, 403, {
+          ok: false,
+          code: 'PAGE_KEY_REQUIRED',
+          error: 'This needs the key of a preview link. Open the preview again with mobile_ensure_preview. Restart windows that run an older version first.',
+        });
         return;
       }
       if (stopping && pathname.startsWith('/api/')) {
@@ -300,8 +320,11 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
       const driver = agentDrivers.get(platform);
       return inputQueue.run(deviceId, () => runInputSteps(driver, deviceId, steps), signal);
     },
-    releaseKeys: async (platform, deviceId, events) =>
-      (await options.drivers?.get(platform).sendKeys?.(deviceId, events.filter(({ down }) => !down))) ?? false,
+    sendKeys: async (platform, input, signal) => {
+      const driver = options.drivers?.get(platform);
+      if (!driver?.sendKeys) return false;
+      return keyHolds.handle(input, (events) => driver.sendKeys!(input.deviceId, events), signal);
+    },
     hasActiveSetup,
     hasActiveWork,
     canStop: Boolean(options.onStop),
@@ -326,6 +349,11 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
     } catch {
       // A target such as "//" is no URL. An error thrown here would end the Hub for all windows.
       socket.destroy();
+      return;
+    }
+    if (!isSameOriginRequest(req.headers, actualPort)) {
+      socket.on('error', () => socket.destroy());
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
     if (url.pathname === '/ios' || url.pathname.startsWith('/ios/')) {
@@ -395,6 +423,7 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
       inputQueue.close();
       // Waiting input was just refused. Its senders need that answer before the connections close.
       await new Promise((answered) => { setImmediate(answered); });
+      await keyHolds.close();
       credentials.clear();
       skydiveEngine.dispose();
       webrtcManager.close();

@@ -2,7 +2,7 @@
 const TAP_SLOP_PX = 12;
 const DRAG_START_PX = 6;
 const WHEEL_IDLE_MS = 90;
-/** The Hub lifts a finger it has not heard of for three seconds, in case its page is gone. */
+/** The Hub lifts a finger or key it has not heard of for three seconds, in case its page is gone. */
 const HOLD_REPORT_MS = 1000;
 /** A scroll view ignores the first points of a drag, so the virtual finger adds them. */
 const SCROLL_SLOP_POINTS = 10;
@@ -16,7 +16,7 @@ function currentTarget() {
 }
 
 function post(path, body, target = currentTarget()) {
-  return fetch(path, {
+  return hubFetch(path, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ ...target, ...body }),
@@ -39,6 +39,8 @@ function createTouchChannel(afterMove) {
   return {
     get gesture() { return gesture; },
     begin() {
+      // The finger would wait in the Hub for keys that are down.
+      keyboardInput.releaseAll();
       gesture = newGesture();
       return gesture;
     },
@@ -283,6 +285,7 @@ function createWheelSwipes(getBox, afterAction) {
     total = { x: 0, y: 0 };
     if (Math.hypot(dx, dy) < 0.02) return;
     sending = true;
+    keyboardInput.releaseAll();
     try {
       const from = { x: clamp(at.x, 0.1, 0.9), y: clamp(at.y, 0.15, 0.85) };
       const to = { x: clamp(from.x + dx, 0.05, 0.95), y: clamp(from.y + dy, 0.08, 0.92) };

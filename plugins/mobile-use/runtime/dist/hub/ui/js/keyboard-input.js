@@ -25,8 +25,11 @@ const NAMED_KEYS = {
 const keyboardInput = (() => {
   const sink = document.getElementById('keyboard-sink');
   const button = document.getElementById('btn-keyboard');
+  /** Lets the Hub tell this page's keys from those of another page. */
+  const keyboardId = `${Date.now()}-${Math.random()}`;
   /** Pressed keys, each with the device it went down on. */
   const held = new Map();
+  let reportTimer = null;
   let queue = [];
   let sending = false;
   let composing = false;
@@ -54,7 +57,11 @@ const keyboardInput = (() => {
     const { kind, target } = batch[0];
     if (kind === 'text') return post('/api/text', { text: batch.map((item) => item.text).join('') }, target);
     if (kind === 'named') return post('/api/key', { key: batch[0].key }, target);
-    return post('/api/keys', { events: batch.map(({ usage, down }) => ({ usage, down })) }, target);
+    return post('/api/keys', { keyboardId, events: batch.map(({ usage, down }) => ({ usage, down })) }, target);
+  };
+  const stopReporting = () => {
+    clearInterval(reportTimer);
+    reportTimer = null;
   };
   const flush = async () => {
     if (sending) return;
@@ -70,10 +77,13 @@ const keyboardInput = (() => {
           held.clear();
           queue = [...batch, ...queue].flatMap((item) => (item.target.deviceId === deviceId ? asText(item) : [item]));
         } else {
+          // The Hub has lifted the keys. Another report would press them again.
+          stopReporting();
           await reportFailure(response, sdText('输入失败', 'Typing failed'));
         }
       }
     } catch {
+      stopReporting();
       queue = [];
       showToast(sdText('输入失败', 'Typing failed'));
     } finally {
@@ -89,13 +99,24 @@ const keyboardInput = (() => {
   };
   /** typed: the character or named key, in case the press has to be sent as text. */
   const key = (usage, down, typed = '') => ({ kind: 'key', usage, down, typed });
+  /** The Hub keeps other input waiting while keys are down, and lifts them when it hears nothing for three seconds. */
+  const reportHeld = () => {
+    if (!held.size) return stopReporting();
+    if (!sending) push(...[...held].map(([usage, target]) => ({ ...key(usage, true), target })));
+    return undefined;
+  };
   const releaseAll = () => {
     const ups = [...held].map(([usage, target]) => ({ ...key(usage, false), target }));
     held.clear();
     if (ups.length) push(...ups);
   };
   const takeOver = () => { if (typeof pauseSkyDiveOnTakeover === 'function') pauseSkyDiveOnTakeover(); };
-  const insert = (text) => { if (text) push({ kind: 'text', text }); };
+  const insert = (text) => {
+    if (!text) return;
+    // The text would wait for keys that are down, and their release for the text.
+    releaseAll();
+    push({ kind: 'text', text });
+  };
 
   const typeAsText = (event) => {
     const named = NAMED_KEYS[event.key];
@@ -111,6 +132,7 @@ const keyboardInput = (() => {
     // The device repeats a held key by itself.
     if (event.repeat || held.has(usage)) return;
     held.set(usage, currentTarget());
+    reportTimer ??= setInterval(reportHeld, HOLD_REPORT_MS);
     push(key(usage, true, event.key.length === 1 && !event.ctrlKey ? event.key : NAMED_KEYS[event.key] && event.key));
   };
 
@@ -174,5 +196,5 @@ const keyboardInput = (() => {
     return showToast(t().keyboardReady);
   });
 
-  return { focus: () => sink.focus?.({ preventScroll: true }) };
+  return { focus: () => sink.focus?.({ preventScroll: true }), releaseAll };
 })();
