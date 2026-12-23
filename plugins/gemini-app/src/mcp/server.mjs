@@ -4,7 +4,7 @@ import { Elicitation } from "./elicitation.mjs";
 
 export const SERVER_INFO = {
   name: "gemini-app-mcp",
-  version: "0.8.0",
+  version: "0.9.0",
 };
 
 export const PROTOCOL_VERSION = "2024-11-05";

@@ -69,22 +69,22 @@ Gemini 写代码和测试，可以安装项目声明的依赖并运行构建和�
 | 选择 | 生效范围 |
 | --- | --- |
 | 拒绝（默认） | 不扫描、不创建副本、不派单 |
-| 仅允许一次 | 允许这次预检，以及同一连接在 10 分钟内对同一提交发起一次派单申请 |
-| 始终允许此工作树 | 仅记住当前客户端名称和这个工作树，其他工作树仍需单独确认。完成预检后生效，后续连接无需重启 |
+| 允许一次 | 允许这次预检，以及同一连接在 10 分钟内对同一提交发起一次派单申请 |
+| 勾选“以后检查这个工作树时不再询问”，再点始终允许 | 仅记住当前客户端名称和这个工作树，其他工作树仍需单独确认。完成预检后生效，后续连接无需重启 |
 
-临时目录建议选“仅允许一次”。已有任务可按原任务号继续验收。永久记录位于状态目录的 `repository-grants/`，撤销时请核对并移除对应的本地记录。若同一路径也在启动配置的白名单中，还需单独移除配置项并重连。新版本首次加载需要重新连接旧版客户端。
+临时目录建议选“允许一次”。已有任务可按原任务号继续验收。永久记录位于状态目录的 `repository-grants/`，撤销时请核对并移除对应的本地记录。若同一路径也在启动配置的白名单中，还需单独移除配置项并重连。新版本首次加载需要重新连接旧版客户端。
 
 先调用 `gemini_preflight`。它只扫描授权仓库中指定提交的文本，返回提交号和疑似凭证的分类文件数，不创建副本、不向 Gemini 发送数据。命中时，本机窗口默认选中 **Deny（拒绝）**。窗口会列出需要核对的文件。只有核对过命中项是可共享的示例或误报，才选择 **Reviewed, Allow（已核对，允许）**。核对过的行会被记住，本项目以后只在出现新的疑似凭证时再问。真实密钥、无法判断的内容和禁止共享的数据应先移除。
 
 选择允许后，主 Agent 在同一 MCP 连接上用返回的 `base_sha` 作为 `base_ref` 申请派单。预检结果只对该仓库和提交有效，10 分钟后失效。客户端自己的审批和共享确认仍然生效。若客户端在调用工具前拦截请求，插件无法显示或替换那一层审批。不要绕过拒绝或自动重试。
 
-首次派单先返回 `waiting_user_approval`。本机窗口展示项目与任务摘要，展开详情可查看来源、共享目录和完整请求。请本人核对 Gemini 账号、数据共享权限和适用规则后决定。默认拒绝，审批时限为 10 分钟。允许后才开始计算 90 秒桌面操作时限。主 Agent 不得代点。
+首次派单先返回 `waiting_user_approval`。屏幕中间出现授权窗口，写明任务、Gemini 会看到什么、可以做什么，展开详情可查看来源、共享目录和完整请求。窗口不抢键盘，可以继续在别的应用里打字，也可以拖到别处。刚出现的 0.9 秒内点“允许”无效，避免误点。请本人核对 Gemini 账号、数据共享权限和适用规则后决定。默认拒绝，审批时限为 10 分钟。允许后才开始计算 90 秒桌面操作时限。主 Agent 不得代点。
 
 | 选择 | 生效范围 |
 | --- | --- |
 | 拒绝（默认） | 不发送任何内容 |
 | 允许 | 本任务，包括之后的追问和返工 |
-| 始终允许此项目（30 天） | 当前客户端名称和本项目的所有工作树。返回 `dispatching`，不再弹窗。新出现的疑似凭证仍会询问 |
+| 勾选“这个项目 30 天内不再询问”，再点允许 30 天 | 当前客户端名称和本项目的所有工作树。返回 `dispatching`，不再弹窗。新出现的疑似凭证仍会询问 |
 
 用 `node scripts/approvals.mjs list` 查看记住的授权，用 `node scripts/approvals.mjs clear` 全部撤销。清除后，新请求会重新询问。
 
@@ -92,7 +92,7 @@ Gemini 写代码和测试，可以安装项目声明的依赖并运行构建和�
 
 已授权的目录访问提示可由程序精确匹配后处理。仅授权 Git 根目录不会跳过这一步。遇到拒绝或无法识别的提示，请先核对现状，不要自动重试。
 
-**本机读取权限不代表允许对外共享。** “始终允许此工作树”只管本机扫描，凭证风险和对外共享仍需另外确认。驱动只会尝试点击 Gemini 对本轮已确认副本的目录访问提示，要求文案、完整路径、按钮和前台焦点全部匹配。
+**本机读取权限不代表允许对外共享。** 本机检查窗口里的“始终允许”只管本机扫描，凭证风险和对外共享仍需另外确认。驱动只会尝试点击 Gemini 对本轮已确认副本的目录访问提示，要求文案、完整路径和按钮全部匹配，而且 Gemini 停在这次新建的任务页。
 
 若需要你处理 Gemini 的目录弹窗，状态会回到 `waiting_user_approval`，且 `approval.reason` 为 `check_gemini_folder_dialog`。请核对目录再决定。程序等待最多 10 分钟，确认同一目录已关联且输入框为空后才发送。无需重复派单。已有任务若因旧版目录审批中断，且用户已在原任务发送请求，使用该任务 ID 和 `gemini_status(probe: true)` 可只读核对已结束的会话和回执。
 
@@ -101,13 +101,13 @@ Gemini 写代码和测试，可以安装项目声明的依赖并运行构建和�
 > 先用 gemini_preflight 检查提交，再用 gemini_dispatch 把当前仓库的任务交给 Gemini App。只新增 hello.sh，运行后打印 hello。记住 task_id，使用 gemini_wait 等待，调用 gemini_result 核对提交，再由你检查 diff、执行测试。失败时通过 gemini_feedback 把失败命令和预期结果发回原任务。先不要合入或推送。
 
 - **授权范围**。先核对 Gemini 账号。指定的仓库会把基线提交中全部已跟踪文件提供给 Gemini。副本不包含未提交的修改、未跟踪文件、完整历史或本地依赖。独立副本不会阻止 Gemini 使用已有的其他权限。不要授权含敏感信息或不可信构建脚本的项目。
-- **桌面交互**。保持 Mac 解锁，选择目录时驱动会让 Gemini 前台接收 Cmd+Shift+G 和回车，请勿切换窗口或操作键盘。只自动允许与本次目录精确匹配的文件夹访问请求。遇到其他授权请在 App 中核对。切换会话后先回到原任务，再查询状态。派单中断时先检查窗口是否已发送，避免重复操作。
+- **桌面交互**。保持 Mac 解锁。派单和返工在后台操作 Gemini，你可以继续用其他应用。Gemini 收到文件夹时会自己跳到前台，驱动随即切回你的应用，画面可能闪一下。你正在打字时，驱动会先等一会儿再交出文件夹。直接交出失败，才改用文件夹选择窗口。那时 Gemini 需要在前台接收 Cmd+Shift+G 和回车，请暂停操作键盘。派单期间不要在 Gemini 里切换对话，否则这次派单会停下，或把目录弹窗留给你决定。只自动允许与本次目录精确匹配的文件夹访问请求。遇到其他授权请在 App 中核对。切换会话后先回到原任务，再查询状态。派单中断时先检查窗口是否已发送，避免重复操作。
 - **交付范围**。每轮可以有一个或多个连续提交，不能有合并提交，也不能改写之前的提交。`completed` 表示界面已结束，本地回执校验看 `verified`。即使校验通过，仍需主 Agent 审查实际代码、文件权限和测试结果。插件不自动合入或推送。
 - **排障**。若提示权限不足，在系统设置的隐私与安全性中检查启动 MCP 的宿主是否有辅助功能权限。终端通过自检不保证其他宿主已获授权。若显示连接关闭，检查 Node 绝对路径和状态目录写权限。升级 Node、移动插件后重新生成配置。
 
 ## English
 
-A first dispatch returns `waiting_user_approval` immediately. Personally review the localized dialog. Expand the details to inspect both paths and the full request. Deny is the default. Allow covers this task and its follow-ups. Always Allow This Project covers all worktrees of the project for this client name for 30 days. Run `node scripts/approvals.mjs list` to see remembered approvals and `clear` to revoke them. The dialog expires after 10 minutes. The 90-second desktop action limit starts on Allow. Cancel if the current account, applicable policies or data scope are unclear. Do not let an agent answer this prompt. The repository list only limits eligible sources. See [Rule One and the review checklist](SECURITY.md).
+A first dispatch returns `waiting_user_approval` immediately. Personally review the localized window in the middle of the screen. It does not take the keyboard, and Allow works only after it has been visible for 0.9 seconds. Expand the details to inspect both paths and the full request. Deny is the default. Allow covers this task and its follow-ups. Ticking “Do not ask again for this project for 30 days” covers all worktrees of the project for this client name. Run `node scripts/approvals.mjs list` to see remembered approvals and `clear` to revoke them. The dialog expires after 10 minutes. The 90-second desktop action limit starts on Allow. Cancel if the current account, applicable policies or data scope are unclear. Do not let an agent answer this prompt. The repository list only limits eligible sources. See [Rule One and the review checklist](SECURITY.md).
 
 Build and run the commands above from the repository root. No npm dependencies are needed. The generator prints shell commands for Codex and Claude Code, or a JSON fragment to merge into Antigravity's MCP settings. Pass additional repository roots as separate arguments. Use a trusted installation and grant only repositories approved for the signed-in Gemini account. The entire committed snapshot is shared. Never enable this server inside the worker itself.
 
@@ -135,7 +135,7 @@ If Gemini asks separately for folder access, check the exact path. The driver ca
 - Keep both IDs. Omit focus for guarded recovery or use `focus:false` for passive waiting. Per-round receipts in the checkout's Git metadata allow background delivery after independent Git checks. A commit alone remains a candidate. A matching chat receipt is the fallback. Feedback can navigate to a previously bound conversation. The driver must verify the folder, and either the task marker or the bound sidebar entry, before sending.
 - A detached monitor watches a running checkout for up to six hours per process, even after stdio exits. A new client can restart monitoring for an authorized active task. The monitor reads Git and the matching window, never sends prompts or approves dialogs. It exits when the lock changes or the task finishes. There is no login service or push notification.
 - Recovery runs before dispatch. Check `previous_recovery` for a separate prior result. An archived lock and its original metadata remain in the private state directory. Archiving does not stop Gemini or delete a checkout. For a revoked source, recovery never opens the repository or probes its conversation. Do not expand access to release a lock.
-- The initial review shows the checkout name up front. After you allow sharing, the helper can press Allow only for the matching Gemini folder prompt with the exact path, expected buttons and foreground focus. Local worktree grants do not approve sharing. Other dialogs require your review. No shell command, push, or system permission is auto-approved by this plugin.
+- The initial review shows the checkout name up front. After you allow sharing, the helper can press Allow only for the matching Gemini folder prompt with the exact path and expected buttons, while Gemini still shows the new task page. Dispatch and follow-ups run in the background. Gemini brings itself forward when it receives a folder, and the helper then returns to your app. Only if that hand-over fails does it use the folder picker, which needs Gemini in front and sends keystrokes. Local worktree grants do not approve sharing. Other dialogs require your review. No shell command, push, or system permission is auto-approved by this plugin.
 - The source repository stays untouched. The worker has its own Git metadata, but its shell and connectors retain whatever permissions the Gemini app already has. A receipt verifies Git state, not code safety.
 - Task metadata and copies remain on disk. After reviewing and integrating, revoke Gemini folder access and remove unneeded copies. Never share state directories across different trust boundaries.
 
