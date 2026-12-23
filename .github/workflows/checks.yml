@@ -23,8 +23,8 @@ jobs:
             diff -r "$RUNNER_TEMP/skills/$s" "skills/$s"
           done
 
-      - name: README reminder tests
-        run: pipx run pytest -q tools/test_check_readme.py
+      - name: Tests of the repository checks
+        run: pipx run pytest -q tools
 
       - name: No personal or work information in the files
         run: python3 tools/check-private-info.py
