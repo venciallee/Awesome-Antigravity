@@ -21,6 +21,8 @@ def lost_contact(exc):
 async def main():
     host, port = sys.argv[1], int(sys.argv[2])
     logger = logging.getLogger("idb-bridge")
+    # From here on, a delay is the companion's.
+    print(json.dumps({"connecting": True}), flush=True)
     async with Client.build(address=TCPAddress(host=host, port=port), logger=logger) as client:
         sys.stdout.write(json.dumps({"ready": True, "hidTouch": HAS_HID_TOUCH}) + "\\n")
         sys.stdout.flush()
