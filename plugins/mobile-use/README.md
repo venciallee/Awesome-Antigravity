@@ -25,7 +25,7 @@ Use Node 22.18 or later. The tests and the build rely on its built-in TypeScript
 
 The build always uses Node's type stripping, even when `tsc` is installed, because the two produce different output. Stripping needs no packages and keeps the line numbers of `src/`. It does not check types. `npm run typecheck` does that with `tsc`.
 
-CI (`.github/workflows/mobile-use.yml`) runs the same commands on Ubuntu and macOS. It fails on a type error, a failing test, or a `dist/` that differs from a fresh build. It then boots an Android emulator and an iPhone simulator, and operates Settings on each through the built MCP server.
+CI (`.github/workflows/mobile-use.yml`) runs the same commands on Ubuntu, and the tests on macOS too. It fails on a type error, a failing test, or a `dist/` that differs from a fresh build. It also boots an Android emulator and an iPhone simulator, and operates Settings on each through the built MCP server.
 
 To run that end-to-end test on a device of your own, build first, then:
 

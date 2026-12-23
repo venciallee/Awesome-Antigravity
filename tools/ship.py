@@ -3,7 +3,7 @@
 
   python3 tools/ship.py                                  # one commit: its message becomes the pull request
   python3 tools/ship.py --title TITLE --body-file FILE   # several commits, or a longer description
-  python3 tools/ship.py --no-merge                       # open it only; somebody will decide
+  python3 tools/ship.py --no-merge                       # open it only, and turn auto-merge off; somebody will decide
 
 Run it again after new commits: it pushes them and keeps the same pull request.
 
@@ -36,7 +36,8 @@ class Stop(Exception):
 class PullRequest(NamedTuple):
     url: str
     base: str
-    draft: bool
+    draft: bool = False
+    auto_merge: bool = False
 
 
 def run(*args: str, show: bool = False) -> str:
@@ -68,11 +69,13 @@ def branch_to_ship() -> str:
 
 
 def open_pull_request(branch: str) -> PullRequest | None:
-    found = json.loads(run("gh", "pr", "list", "--head", branch, "--state", "open",
-                           "--json", "number,url,baseRefName,isDraft"))
-    if not found:
+    listed = json.loads(run("gh", "pr", "list", "--head", branch, "--state", "open",
+                            "--json", "url,baseRefName,isDraft,isCrossRepository,autoMergeRequest"))
+    # The search goes by name only, and a fork may use the same one.
+    own = [pr for pr in listed if not pr["isCrossRepository"]]
+    if not own:
         return None
-    pr = PullRequest(found[0]["url"], found[0]["baseRefName"], found[0]["isDraft"])
+    pr = PullRequest(own[0]["url"], own[0]["baseRefName"], own[0]["isDraft"], bool(own[0]["autoMergeRequest"]))
     if pr.base != BASE:
         raise Stop(f"{pr.url} goes into {pr.base}, so merging it would not reach {BASE}. Change its base first.")
     return pr
@@ -95,7 +98,7 @@ def create(branch: str, title: str, body: str) -> PullRequest:
         path = Path(folder, "body.md")
         path.write_text(body)
         url = run("gh", "pr", "create", "--base", BASE, "--head", branch, "--title", title, "--body-file", str(path))
-    return PullRequest(url.splitlines()[-1], BASE, False)
+    return PullRequest(url.splitlines()[-1], BASE)
 
 
 def main_requires_ci() -> bool:
@@ -118,6 +121,8 @@ def ship(title: str | None, body_file: Path | None, merge: bool) -> str:
     branch = branch_to_ship()
     pr = open_pull_request(branch)
     text = None if pr else description(title, body_file)
+    if pr and pr.auto_merge and not merge:
+        run("gh", "pr", "merge", pr.url, "--disable-auto")
     run("git", "push", "--quiet", "--set-upstream", "origin", branch, show=True)
     if text:
         pr = create(branch, *text)

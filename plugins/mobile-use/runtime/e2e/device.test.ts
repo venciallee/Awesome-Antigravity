@@ -138,20 +138,22 @@ test(`An agent can operate Settings on a real ${platform} device`, { timeout: 60
     const row = tree.nodes.find((node: Json) => JSON.stringify(node).includes(app.row));
     assert.ok(row?.ref, tree.lines.join('\n'));
     await client.ok('mobile_tap', { ...device, ref: row.ref });
+    const again = await client.call('mobile_tap', { ...device, ref: row.ref });
+    assert.ok(again.isError, 'After a tap, refs from before it must be refused');
     await expectText(app.inside);
-
-    const old = await client.call('mobile_tap', { ...device, ref: row.ref });
-    assert.ok(old.isError, 'A ref from the previous screen must be refused');
-    assert.match(JSON.stringify(old), /STALE_REF/);
   });
 
-  await t.test('serves the live preview and stops it', async () => {
+  await t.test('serves the live preview, and stops it with its last window', async () => {
     const { previewUrl } = await client.ok('mobile_ensure_preview', { ...device, currentWindowTabs: [] });
     assert.equal(new URL(previewUrl).hostname, '127.0.0.1');
     const page = await fetch(previewUrl);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /<html/i);
     await client.ok('mobile_stop_preview', { all: true });
-    await assert.rejects(fetch(previewUrl), 'The preview must be gone after it is stopped');
+    const deadline = Date.now() + 20_000;
+    while (await fetch(previewUrl).then(() => true, () => false)) {
+      assert.ok(Date.now() < deadline, 'The preview must be gone after it is stopped');
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
   });
 });

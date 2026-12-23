@@ -78,6 +78,15 @@ def test_a_file_moved_out_of_an_area_counts_for_that_area(repo: Path):
     assert changed(repo) == {"gemini-app"}
 
 
+def test_only_the_branch_counts_when_the_base_has_moved_on(repo: Path):
+    git(repo, "switch", "-q", "-c", "topic")
+    commit(repo, "plugins/mobile-use/a.ts")
+    git(repo, "switch", "-q", "main")
+    commit(repo, "plugins/gemini-app/a.mjs")
+    git(repo, "switch", "-q", "topic")
+    assert changed(repo, "main") == {"mobile-use"}
+
+
 @pytest.mark.parametrize("base", ["", "0" * 40, "f" * 40, "no-such-ref"])
 def test_everything_is_tested_when_the_base_is_unknown(repo: Path, base: str):
     assert changed(repo, base) == AREAS

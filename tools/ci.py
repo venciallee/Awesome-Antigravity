@@ -29,10 +29,10 @@ COMMON_JOBS = ("changes", "repository")
 
 
 def changed_files(base: str) -> list[str] | None:
-    """Files that differ between base and HEAD, or None when that cannot be told."""
+    """Files changed since HEAD left base, or None when that cannot be told."""
     if not base:
         return None
-    diff = subprocess.run(["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--"],
+    diff = subprocess.run(["git", "diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD", "--"],
                           capture_output=True, text=True)
     if diff.returncode != 0:
         print(f"ci: cannot compare with {base!r}, so everything is tested", file=sys.stderr)

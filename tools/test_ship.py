@@ -77,8 +77,12 @@ class Repo:
         self.git("commit", "-q", "-m", subject, *(["-m", body] if body else []))
 
     def prs(self, **pr: object) -> None:
-        known = {"number": 7, "url": URL, "baseRefName": "main", "isDraft": False}
-        (self.gh / "prs.json").write_text(json.dumps([{**known, **pr}] if pr else []))
+        self.pr_list([pr] if pr else [])
+
+    def pr_list(self, prs: list[dict]) -> None:
+        known = {"number": 7, "url": URL, "baseRefName": "main", "isDraft": False,
+                 "isCrossRepository": False, "autoMergeRequest": None}
+        (self.gh / "prs.json").write_text(json.dumps([{**known, **pr} for pr in prs]))
 
     def rules(self, rules: list) -> None:
         (self.gh / "rules.json").write_text(json.dumps(rules))
@@ -144,6 +148,28 @@ def test_no_merge_only_opens_the_pull_request(repo: Repo):
     assert repo.ship("--no-merge").returncode == 0
     assert len(repo.calls("pr", "create")) == 1
     assert not repo.calls("pr", "merge")
+
+
+def test_no_merge_turns_off_auto_merge_before_pushing(repo: Repo):
+    """Otherwise the new commits would merge too, once CI passes."""
+    repo.prs(autoMergeRequest={"mergeMethod": "SQUASH"})
+    (repo.gh / "merge-fails").touch()
+    assert repo.ship("--no-merge").returncode == 1
+    assert not repo.pushed()
+
+    (repo.gh / "merge-fails").unlink()
+    result = repo.ship("--no-merge")
+    assert result.returncode == 0, result.stderr
+    assert repo.calls("pr", "merge")[-1] == ["pr", "merge", URL, "--disable-auto"]
+    assert repo.pushed()
+
+
+def test_a_pull_request_from_a_fork_with_the_same_branch_name_is_ignored(repo: Repo):
+    fork = {"url": "https://github.com/example/demo/pull/6", "isCrossRepository": True}
+    repo.pr_list([fork])
+    assert repo.ship().returncode == 0
+    assert len(repo.calls("pr", "create")) == 1
+    assert [call[2] for call in repo.calls("pr", "merge")] == [URL]
 
 
 # Without the required check GitHub would merge at once, whatever CI says.
