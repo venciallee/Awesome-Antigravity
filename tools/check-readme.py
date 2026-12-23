@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Remind whoever commits to update README.md when users should hear about a change.
+"""Remind whoever commits to update the README or a guide when users should hear about a change.
 
   python3 tools/check-readme.py             # commits on this branch that are not on main
   python3 tools/check-readme.py --pre-push  # the refs git passes to a pre-push hook on stdin
@@ -8,8 +8,8 @@ Signs that users will notice a commit:
   * it is a `feat` or a breaking change and touches plugins/ or skills/;
   * it changes what a plugin or skill tells its users: its README, SECURITY, manifest or SKILL.md.
 
-A commit that changes README.md settles itself and everything before it. So does a commit message
-with this line, for changes that the README does not need:
+A commit that changes README.md or docs/guides/ settles itself and everything before it. So does a
+commit message with this line, for changes that neither of them needs:
 
   README: not needed, <reason>
 
@@ -30,6 +30,7 @@ MAIN_REFS = ("origin/main", "main")
 FEATURE = re.compile(r"^feat(?:\([^)]*\))?!?:", re.I)
 BREAKING = re.compile(r"^\w+(?:\([^)]*\))?!:|^BREAKING[ -]CHANGE:", re.M)
 NOT_NEEDED = re.compile(r"^README:[ \t]*not needed\b[^\w\n]*\w", re.I | re.M)
+FRONT_DOCS = re.compile(r"^(?:README\.md$|docs/guides/)")
 PRODUCT = re.compile(r"^(?:plugins|skills)/")
 USER_DOCS = re.compile(
     r"^plugins/[^/]+/(?:README\.md|SECURITY\.md|plugin\.json|mcp_config\.json)$"
@@ -77,7 +78,7 @@ def unsettled(tip: str, base: str) -> list[Commit]:
     for rev in git("rev-list", "--topo-order", "--no-merges", f"{base}..{tip}").split():
         message = git("log", "-1", "--format=%B", rev)
         files = git("diff-tree", "--root", "--no-commit-id", "--name-only", "-r", "-z", rev).split("\0")
-        if "README.md" in files or NOT_NEEDED.search(message):
+        if any(FRONT_DOCS.match(f) for f in files) or NOT_NEEDED.search(message):
             break
         why = reason(message, files)
         if why:
@@ -102,12 +103,12 @@ def main() -> None:
     commits = list(dict.fromkeys(c for tip in tips for c in unsettled(tip, base)))
     if not commits:
         return
-    print("readme-check: users may need to hear about these commits, and README.md does not cover them yet:",
+    print("readme-check: users may need to hear about these commits, and neither README.md nor docs/guides/ covers them:",
           file=sys.stderr)
     for commit in commits:
         print(f"  {commit.sha} {commit.subject}  ({commit.why})", file=sys.stderr)
     print('Before you open the pull request, follow "Keep the README current" in AGENTS.md:\n'
-          "  update README.md in English and Chinese, or\n"
+          "  update README.md or a guide in docs/guides/, in English and Chinese, or\n"
           "  add this line to a commit message: README: not needed, <reason>", file=sys.stderr)
 
 

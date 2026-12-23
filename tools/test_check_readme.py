@@ -87,6 +87,14 @@ def test_readme_in_the_same_or_a_later_commit_settles(repo: Repo) -> None:
     assert repo.check() == ""
 
 
+def test_a_guide_settles_but_other_docs_do_not(repo: Repo) -> None:
+    repo.commit("feat: one", CODE)
+    repo.commit("docs: notes", "docs/other/README.md")
+    assert "feat: one" in repo.check()
+    repo.commit("docs: describe one", "docs/guides/demo.md")
+    assert repo.check() == ""
+
+
 def test_a_feature_after_the_readme_update_reminds_again(repo: Repo) -> None:
     repo.commit("feat: one", CODE, "README.md")
     repo.commit("feat: two", CODE)

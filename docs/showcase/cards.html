@@ -1,0 +1,150 @@
+<!doctype html>
+<!--
+  Source of the drawn pictures in the README. Open cards.html?card=xcode&lang=zh to see one,
+  and run render.sh to write the PNG files.
+  mobile-use.*.jpg are captures of the real Mobile Use preview and have no source here.
+-->
+<html>
+<meta charset="utf-8">
+<title>README pictures</title>
+<style>
+  :root {
+    --canvas: #faf9f5; --panel: #fff; --ink: #141413; --soft: #6b6960; --line: #e3dfd3;
+    --clay: #d97757; --clay-soft: #f8e9e2; --green: #4d7a57; --green-soft: #e6efe6; --red: #b4432f; --red-soft: #f9e4df;
+    --slate: #141413; --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; width: 800px; height: 500px; overflow: hidden; background: var(--canvas); color: var(--ink);
+    font: 500 22px/1.35 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+  .card { display: none; position: relative; width: 800px; height: 500px; padding: 32px 40px; }
+  .tag { position: absolute; right: 18px; bottom: 12px; font-size: 15px; color: var(--soft); }
+  .ask { display: flex; align-items: center; gap: 14px; background: var(--panel); border: 1.5px solid var(--line);
+    border-radius: 16px; padding: 15px 20px; font-size: 23px; }
+  .ask::before { content: "›"; color: var(--clay); font-weight: 700; font-size: 30px; line-height: 1; }
+
+  /* Gemini: a relay between two lanes */
+  .lanes { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; row-gap: 11px; }
+  .lane { font-size: 18px; font-weight: 600; color: var(--soft); }
+  .msg { border-radius: 16px; padding: 13px 18px; border: 1.5px solid var(--line); background: var(--panel); min-height: 64px;
+    display: flex; align-items: center; gap: 12px; font-size: 22px; }
+  .msg.left { grid-column: 1 / span 2; width: 470px; border-bottom-left-radius: 4px; }
+  .msg.right { grid-column: 1 / span 2; width: 470px; justify-self: end; border-bottom-right-radius: 4px; background: var(--slate);
+    border-color: var(--slate); color: #faf9f5; }
+  .msg.bad { background: var(--red-soft); border-color: #e7b8ad; color: var(--red); }
+  .msg.good { background: var(--green-soft); border-color: #b9cfbb; color: var(--green); font-weight: 650; }
+  .chip { font: 600 17px var(--mono); padding: 4px 10px; border-radius: 8px; background: #ffffff24; white-space: nowrap; margin-left: auto; }
+
+  /* Xcode: request, results, profile */
+  .checks { display: flex; gap: 14px; margin: 20px 0; }
+  .check { flex: 1; background: var(--green-soft); color: var(--green); border-radius: 14px; padding: 14px 18px; font-weight: 650; }
+  .panel { background: var(--panel); border: 1.5px solid var(--line); border-radius: 16px; padding: 22px 24px 26px; }
+  .panel h2 { margin: 0 0 20px; font-size: 20px; color: var(--soft); font-weight: 600; }
+  .bar { display: grid; grid-template-columns: 200px 1fr 56px; align-items: center; gap: 14px; margin-top: 18px; font: 600 21px var(--mono); }
+  .bar i { display: block; height: 34px; border-radius: 6px; background: #d9d4c5; }
+  .bar.hot i { background: var(--clay); }
+  .bar.hot { color: var(--red); }
+
+  /* Computer Use: request on the left, app on the right */
+  .desk { display: grid; grid-template-columns: 370px 1fr; gap: 36px; margin-top: 24px; }
+  .steps { list-style: none; margin: 6px 0 0; padding: 0; }
+  .steps li { display: flex; gap: 14px; align-items: center; padding: 11px 0; }
+  .steps b { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--clay-soft); color: var(--clay);
+    display: grid; place-items: center; font-size: 18px; }
+  .steps li:last-child { font-weight: 650; }
+  .steps li:last-child b { background: var(--green-soft); color: var(--green); }
+  .calc { position: relative; width: 270px; background: #2b2a28; border-radius: 20px; padding: 16px; box-shadow: 0 18px 40px #14141326; }
+  .calc .lights { display: flex; gap: 8px; } .calc .lights span { width: 12px; height: 12px; border-radius: 50%; background: #5b5953; }
+  .calc .out { color: #fff; text-align: right; font-size: 46px; font-weight: 400; padding: 2px 6px 0; }
+  .calc .sum { color: #a8a498; text-align: right; font-size: 18px; padding: 0 8px; }
+  .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .keys span { height: 42px; border-radius: 21px; background: #4a4843; color: #fff; display: grid; place-items: center; font-size: 19px; }
+  .keys .op { background: var(--clay); }
+  .calc svg { position: absolute; right: 2px; bottom: -14px; width: 44px; filter: drop-shadow(0 3px 5px #0006); }
+
+  /* Writing: the start of a real sample article */
+  .page { position: absolute; inset: 26px 44px 0; background: #fff; border: 1.5px solid var(--line); border-bottom: 0;
+    border-radius: 14px 14px 0 0; padding: 28px 38px; box-shadow: 0 14px 40px #14141314; }
+  .page h1 { margin: 0 0 12px; font: 700 28px/1.3 -apple-system, "PingFang SC", sans-serif; }
+  .page p { margin: 0 0 14px; font-size: 17.5px; line-height: 1.6; font-weight: 400; }
+  .page img { display: block; width: 100%; border-radius: 8px; margin-bottom: 12px; }
+</style>
+
+<section class="card" id="gemini-app">
+  <div class="lanes">
+    <div class="lane">Codex</div><div class="lane" style="text-align:right">Gemini Mac App</div>
+    <div class="msg left" data-t="g1"></div>
+    <div class="msg right"><span data-t="g2"></span><span class="chip" data-t="g2c"></span></div>
+    <div class="msg left bad" data-t="g3"></div>
+    <div class="msg right"><span data-t="g4"></span><span class="chip" data-t="g4c"></span></div>
+    <div class="msg left good" data-t="g5"></div>
+  </div>
+  <div class="tag" data-t="drawn"></div>
+</section>
+
+<section class="card" id="xcode">
+  <div class="ask" data-t="x1"></div>
+  <div class="checks"><div class="check" data-t="x2"></div><div class="check" data-t="x3"></div></div>
+  <div class="panel">
+    <h2 data-t="x4"></h2>
+    <div class="bar hot"><span>loadCache()</span><i style="width:100%"></i><span>62%</span></div>
+    <div class="bar"><span>parseConfig()</span><i style="width:34%"></i><span>21%</span></div>
+    <div class="bar"><span>layoutHome()</span><i style="width:14.5%"></i><span>9%</span></div>
+  </div>
+  <div class="tag" data-t="drawn"></div>
+</section>
+
+<section class="card" id="codex-computer-use">
+  <div class="ask" data-t="c1"></div>
+  <div class="desk">
+    <ol class="steps">
+      <li><b>1</b><span data-t="c2"></span></li>
+      <li><b>2</b><span data-t="c3"></span></li>
+      <li><b>3</b><span data-t="c4"></span></li>
+      <li><b>✓</b><span data-t="c5"></span></li>
+    </ol>
+    <div class="calc">
+      <div class="lights"><span></span><span></span><span></span></div>
+      <div class="sum">128 × 46</div><div class="out">5,888</div>
+      <div class="keys">
+        <span>7</span><span>8</span><span>9</span><span class="op">×</span>
+        <span>4</span><span>5</span><span>6</span><span class="op">−</span>
+        <span>1</span><span>2</span><span>3</span><span class="op">+</span>
+        <span>0</span><span>.</span><span>%</span><span class="op">=</span>
+      </div>
+      <svg viewBox="0 0 24 24"><path d="M4 2l16 9-7 2-3 7z" fill="#141413" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+    </div>
+  </div>
+  <div class="tag" data-t="drawn"></div>
+</section>
+
+<section class="card" id="writing">
+  <div class="page" lang="zh">
+    <h1>上下文压缩：agent 怎么在窗口装满之后继续干活</h1>
+    <p>窗口装不下，agent 要么截断最旧的消息，要么把它们压缩成摘要。</p>
+    <img src="../../tools/writing-skills/samples/claude/fig1-loop.png" alt="">
+    <img src="../../tools/writing-skills/samples/claude/fig2-before-after.png" alt="">
+  </div>
+</section>
+
+<script>
+  const TEXT = {
+    drawn: ["Illustration", "示意图"],
+    g1: ["Write count.sh to count nonblank lines", "写一个 count.sh，统计非空行数"],
+    g2: ["Done and tested", "写好了，已自测"], g2c: ["commit 1", "提交 1"],
+    g3: ["✗ 2 of 7 checks failed, please fix", "✗ 7 项验收有 2 项没过，返工"],
+    g4: ["Fixed", "修好了"], g4c: ["commit 2", "提交 2"],
+    g5: ["✓ All 7 checks passed", "✓ 7 项验收全部通过"],
+    x1: ["Run the tests, then find why launch is slow", "跑一遍测试，再查查启动为什么慢"],
+    x2: ["✓ Build succeeded", "✓ 构建成功"], x3: ["✓ 48 tests passed", "✓ 48 项测试通过"],
+    x4: ["CPU time during launch", "启动时的 CPU 耗时"],
+    c1: ["Open Calculator and work out 128 × 46", "打开计算器，算一下 128 × 46"],
+    c2: ["Opens Calculator", "打开计算器"], c3: ["Presses the keys", "点击按键"], c4: ["Reads the display", "读取结果"],
+    c5: ["The answer is 5,888", "结果是 5,888"],
+  };
+  const query = new URLSearchParams(location.search);
+  const column = query.get("lang") === "zh" ? 1 : 0;
+  document.documentElement.lang = column ? "zh" : "en";
+  document.getElementById(query.get("card") || "gemini-app").style.display = "block";
+  for (const node of document.querySelectorAll("[data-t]")) node.textContent = TEXT[node.dataset.t][column];
+</script>
+</html>
