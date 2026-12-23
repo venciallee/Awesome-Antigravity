@@ -55,6 +55,8 @@ export { matchSemanticUiTarget,                            };
                               
                                                                                                                 
                              
+                                                                                              
+                              
                                                   
                                                                                                              
  
@@ -100,6 +102,8 @@ export class SkyDiveEngine {
 
           rttSum = 0;
           rttCount = 0;
+          turnGapSum = 0;
+          turnGapCount = 0;
           execSum = 0;
           execCount = 0;
           stats               = this.freshStats();
@@ -169,6 +173,8 @@ export class SkyDiveEngine {
     this.duplexRunner = new DuplexSessionRunner(
       {
         getConfig: () => this.config,
+        getPlatform: () => this.platform,
+        getUiTreeCache: () => this.uiTreeCache,
         getStatus: () => this.status,
         getRevision: () => this.revision,
         getLastThought: () => this.lastThought,
@@ -183,13 +189,15 @@ export class SkyDiveEngine {
         recordFrameSent: (frame, detail) => this.recordFrameSent(frame, detail),
         recordEvidence: (entry) => this.recordEvidence(entry),
         emit: (event) => this.emit(event),
-        warmUiTreeAsync: (driver, deviceId) => {
+        recordTurnGap: (turnGapMs) => this.recordTurnGap(turnGapMs),
+        warmUiTreeAsync: (driver, deviceId, options) => {
           const rev = this.revision;
           this.uiTreeCache.warmAsync(
             driver,
             this.platform,
             deviceId,
             () => rev === this.revision && (this.status === 'running' || this.status === 'connecting'),
+            options,
           );
         },
         executeBatch: (driver, deviceId, commands, meta) =>
@@ -203,6 +211,7 @@ export class SkyDiveEngine {
         defaultWarmSessionIdleMs: options.warmSessionIdleMs,
         verifyScreenChange: options.verifyScreenChange,
         postActionSettleMs: options.postActionSettleMs,
+        duplexAxPiggyback: options.duplexAxPiggyback,
       },
     );
   }
@@ -210,6 +219,8 @@ export class SkyDiveEngine {
           freshStats()               {
     this.rttSum = 0;
     this.rttCount = 0;
+    this.turnGapSum = 0;
+    this.turnGapCount = 0;
     this.execSum = 0;
     this.execCount = 0;
     return {
@@ -219,6 +230,8 @@ export class SkyDiveEngine {
       actionsExecuted: 0,
       lastRttMs: null,
       avgRttMs: null,
+      lastTurnGapMs: null,
+      avgTurnGapMs: null,
       lastExecMs: null,
       avgExecMs: null,
       ttftMs: null,
@@ -597,6 +610,13 @@ export class SkyDiveEngine {
     this.rttSum += rttMs;
     this.rttCount += 1;
     this.stats.avgRttMs = Math.round(this.rttSum / this.rttCount);
+  }
+
+          recordTurnGap(turnGapMs        )       {
+    this.stats.lastTurnGapMs = turnGapMs;
+    this.turnGapSum += turnGapMs;
+    this.turnGapCount += 1;
+    this.stats.avgTurnGapMs = Math.round(this.turnGapSum / this.turnGapCount);
   }
 
           recordFrameSent(frame               , detail         )       {

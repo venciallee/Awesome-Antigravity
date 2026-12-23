@@ -24,6 +24,27 @@ export interface SkyDiveConfig {
   keepWarmSession?: boolean;
   /** Idle timeout in ms before closing a warm Live WebRTC session (default 60000 when keepWarmSession=true) */
   warmSessionIdleMs?: number;
+  /** Conditional compact AX diff piggybacking on Live WebRTC critical steps (default true) */
+  duplexAxPiggyback?: boolean;
+  /** Responses backend model that GPT-Live delegates `mobile_act` planning to */
+  liveBackendModel?: string;
+  /** Reasoning effort for the GPT-Live Responses backend (supported values depend on the model) */
+  liveBackendEffort?: LiveBackendEffort;
+}
+
+export const LIVE_BACKEND_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
+export type LiveBackendEffort = (typeof LIVE_BACKEND_EFFORTS)[number];
+
+const LIVE_BACKEND_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+function normalizeLiveBackendModel(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const model = raw.trim().replace(/^openai\//i, '');
+  return LIVE_BACKEND_MODEL_RE.test(model) ? model : undefined;
+}
+
+function normalizeLiveBackendEffort(raw: unknown): LiveBackendEffort | undefined {
+  return LIVE_BACKEND_EFFORTS.find((effort) => effort === raw);
 }
 
 export interface SkyDivePublicConfig {
@@ -68,6 +89,9 @@ export interface SkyDiveStats {
   actionsExecuted: number;
   lastRttMs: number | null;
   avgRttMs: number | null;
+  /** Live WebRTC only: last `function_result` sent -> next `function_call` received */
+  lastTurnGapMs: number | null;
+  avgTurnGapMs: number | null;
   lastExecMs: number | null;
   avgExecMs: number | null;
   ttftMs: number | null;
@@ -111,6 +135,7 @@ export interface SkyDiveEvidenceEntry {
   actionType?: string;
   ok?: boolean;
   latencyMs?: number;
+  turnGapMs?: number;
   ttftMs?: number;
   firstActionMs?: number;
   skippedReason?: string;
@@ -278,6 +303,8 @@ export function sanitizeSkyDiveConfig(raw?: Partial<SkyDiveConfig>): SkyDiveConf
     typeof raw?.maxActionsPerBatch === 'number' && Number.isFinite(raw.maxActionsPerBatch)
       ? Math.max(1, Math.min(6, Math.round(raw.maxActionsPerBatch)))
       : 3;
+  const liveBackendModel = normalizeLiveBackendModel(raw?.liveBackendModel);
+  const liveBackendEffort = normalizeLiveBackendEffort(raw?.liveBackendEffort);
   return {
     provider,
     model: raw?.model?.trim() || SKYDIVE_DEFAULT_MODELS[provider],
@@ -291,6 +318,9 @@ export function sanitizeSkyDiveConfig(raw?: Partial<SkyDiveConfig>): SkyDiveConf
     ...(typeof raw?.warmSessionIdleMs === 'number' && Number.isFinite(raw.warmSessionIdleMs)
       ? { warmSessionIdleMs: Math.max(0, Math.min(600_000, Math.round(raw.warmSessionIdleMs))) }
       : {}),
+    ...(raw?.duplexAxPiggyback !== undefined ? { duplexAxPiggyback: Boolean(raw.duplexAxPiggyback) } : {}),
+    ...(liveBackendModel ? { liveBackendModel } : {}),
+    ...(liveBackendEffort ? { liveBackendEffort } : {}),
   };
 }
 

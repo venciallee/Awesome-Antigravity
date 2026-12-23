@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
                                                                              
-import { pruneUiTree } from '../drivers/ui-tree.js';
+import { omitSoftKeyboardKeys, pruneUiTree } from '../drivers/ui-tree.js';
 
 export const AX_DIFF_DEFAULT_MAX_NODES = 40;
 export const AX_DIFF_CHANGE_RATIO_RESET = 0.35;
@@ -8,11 +8,19 @@ export const AX_DIFF_MAX_CONSECUTIVE_DIFFS = 6;
 export const AX_SNAP_MAX_DISTANCE = 0.045;
 
 const CENTER_CHANGE_EPSILON = 0.005;
+const AX_HEADER_RESERVED_CHARS = 40;
 
                                        
                     
                             
                                
+                                                                                          
+                             
+     
+                                                                                                  
+                                                                                        
+     
+                    
  
 
                                       
@@ -172,6 +180,8 @@ export class AxDiffTracker {
                    defaultMaxNodes        ;
                    changeRatioReset        ;
                    maxConsecutiveDiffs        ;
+                   omitSoftKeyboard         ;
+                   maxChars        ;
           version = 0;
           consecutiveDiffs = 0;
           keyframes = 0;
@@ -182,17 +192,19 @@ export class AxDiffTracker {
     this.defaultMaxNodes = Math.max(1, options.maxNodes ?? AX_DIFF_DEFAULT_MAX_NODES);
     this.changeRatioReset = options.changeRatioReset ?? AX_DIFF_CHANGE_RATIO_RESET;
     this.maxConsecutiveDiffs = Math.max(1, options.maxConsecutiveDiffs ?? AX_DIFF_MAX_CONSECUTIVE_DIFFS);
+    this.omitSoftKeyboard = Boolean(options.omitSoftKeyboard);
+    this.maxChars = options.maxChars ?? Infinity;
   }
 
   update(rawNodes             , options                     )                     {
     const nextVersion = this.version + 1;
-    const pruned = pruneUiTree(rawNodes, {
+    const pruned = pruneUiTree(this.omitSoftKeyboard ? omitSoftKeyboardKeys(rawNodes) : rawNodes, {
       platform: options.platform,
       deviceId: options.deviceId,
       treeVersion: nextVersion,
       maxNodes: options.maxNodes ?? this.defaultMaxNodes,
     });
-    const stableNodes = assignStableRefs(pruned.nodes);
+    const stableNodes = this.fitToBudget(assignStableRefs(pruned.nodes));
     const nextMap = new Map                      ();
     for (const node of stableNodes) {
       nextMap.set(node.ref, node);
@@ -220,8 +232,16 @@ export class AxDiffTracker {
     const unionSize = this.latestMap.size + added.length;
     const changeRatio = unionSize === 0 ? 0 : changedCount / unionSize;
 
+    const diffLines = [
+      ...added.map((n) => `+ ${formatAxNodeLine(n)}`),
+      ...modified.map((n) => `~ ${formatAxNodeLine(n)}`),
+      ...removed.map((ref) => `- ${ref}`),
+    ];
+    const diffHeader = `[AX_DIFF v=${nextVersion} changed=${changedCount}/${stableNodes.length}]`;
+
     const shouldEmitKeyframe =
       this.version === 0 ||
+      [diffHeader, ...diffLines].join('\n').length > this.maxChars ||
       Boolean(options.forceKeyframe) ||
       this.consecutiveDiffs >= this.maxConsecutiveDiffs ||
       changeRatio >= this.changeRatioReset;
@@ -238,12 +258,8 @@ export class AxDiffTracker {
       this.keyframes += 1;
     } else {
       kind = 'diff';
-      header = `[AX_DIFF v=${nextVersion} changed=${changedCount}/${stableNodes.length}]`;
-      lines = [
-        ...added.map((n) => `+ ${formatAxNodeLine(n)}`),
-        ...modified.map((n) => `~ ${formatAxNodeLine(n)}`),
-        ...removed.map((ref) => `- ${ref}`),
-      ];
+      header = diffHeader;
+      lines = diffLines;
       this.consecutiveDiffs += 1;
       this.diffs += 1;
     }
@@ -266,6 +282,16 @@ export class AxDiffTracker {
       lines,
       nodes: stableNodes,
     };
+  }
+
+          fitToBudget(nodes                )                 {
+    if (!Number.isFinite(this.maxChars)) return nodes;
+    let remaining = this.maxChars - AX_HEADER_RESERVED_CHARS;
+    const overflowAt = nodes.findIndex((node, i) => {
+      remaining -= formatAxNodeLine(node).length + 1;
+      return remaining < 0 && i > 0;
+    });
+    return overflowAt === -1 ? nodes : nodes.slice(0, overflowAt);
   }
 
   /**
