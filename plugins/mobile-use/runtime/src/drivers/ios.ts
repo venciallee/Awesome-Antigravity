@@ -9,7 +9,7 @@ import {
   sleep,
   type CommandRunner,
 } from '../utils/exec.ts';
-import { IosIdbBridge, type IdbControlRecord } from './ios-bridge.ts';
+import { INPUT_TIMEOUT_MS, IosIdbBridge, type IdbBridgeResult, type IdbControlRecord } from './ios-bridge.ts';
 import { sendHardwareKeys } from './ios-keyboard.ts';
 import { FocusedTextWriter, insertAnyText, US_KEYBOARD_TEXT } from './ios-text.ts';
 import { SimVideo } from './simvideo.ts';
@@ -152,12 +152,23 @@ export class IosDriver implements MobileDriver {
   private async sendBridgeQuery(
     deviceId: string,
     payload: Record<string, unknown>,
-  ): Promise<{ ok: boolean; data?: unknown }> {
-    return this.idbBridge.sendQuery(deviceId, payload);
+    timeoutMs?: number,
+  ): Promise<IdbBridgeResult> {
+    return this.idbBridge.sendQuery(deviceId, payload, timeoutMs);
   }
 
-  private async sendBridge(deviceId: string, payload: Record<string, unknown>): Promise<boolean> {
-    const res = await this.sendBridgeQuery(deviceId, payload);
+  /** False means that the input did not run, so a fallback is safe. An unknown outcome throws. */
+  private async sendBridge(
+    deviceId: string,
+    payload: Record<string, unknown>,
+    timeoutMs?: number,
+  ): Promise<boolean> {
+    const res = await this.sendBridgeQuery(deviceId, payload, timeoutMs);
+    if (res.uncertain) {
+      throw new Error(
+        `iOS ${String(payload.op)} input was interrupted. It may have reached the device, so it was not repeated. Check the screen before retrying.`,
+      );
+    }
     return res.ok;
   }
 
@@ -720,7 +731,8 @@ export class IosDriver implements MobileDriver {
     const px = Math.round(point.x * screen.width);
     const py = Math.round(point.y * screen.height);
     const duration = options.longPressMs ? options.longPressMs / 1000 : 0.06;
-    if (await this.sendBridge(deviceId, { op: 'tap', x: px, y: py, duration })) {
+    const timeoutMs = INPUT_TIMEOUT_MS + (options.longPressMs ?? 0);
+    if (await this.sendBridge(deviceId, { op: 'tap', x: px, y: py, duration }, timeoutMs)) {
       if (options.doubleTap && !options.longPressMs) {
         await sleep(80);
         await this.sendBridge(deviceId, { op: 'tap', x: px, y: py, duration: 0.06 });
@@ -781,7 +793,8 @@ export class IosDriver implements MobileDriver {
     const y1 = Math.round(segment.from.y * screen.height);
     const x2 = Math.round(segment.to.x * screen.width);
     const y2 = Math.round(segment.to.y * screen.height);
-    if (await this.sendBridge(deviceId, { op: 'swipe', x1, y1, x2, y2, duration: durationMs / 1000 })) {
+    const payload = { op: 'swipe', x1, y1, x2, y2, duration: durationMs / 1000 };
+    if (await this.sendBridge(deviceId, payload, INPUT_TIMEOUT_MS + durationMs)) {
       return;
     }
     await this.runIdb([
@@ -815,10 +828,10 @@ export class IosDriver implements MobileDriver {
 
   private async typeWithIdb(deviceId: string, text: string): Promise<void> {
     // Prefer the persistent idb gRPC bridge to avoid cold-spawning the `idb` CLI subprocess per type call.
-    const bridgeTimeoutMs = Math.max(4000, text.length * 120 + 2000);
-    const bridgeRes = await this.idbBridge.sendQuery(deviceId, { op: 'text', text }, bridgeTimeoutMs);
+    const bridgeTimeoutMs = Math.max(INPUT_TIMEOUT_MS, text.length * 120 + 2000);
+    if (await this.sendBridge(deviceId, { op: 'text', text }, bridgeTimeoutMs)) return;
     // idb key-sequence accepts numeric HID codes only. Text uses the text command.
-    if (!bridgeRes.ok) await this.runIdb(['ui', 'text', '--udid', deviceId, '--', text]);
+    await this.runIdb(['ui', 'text', '--udid', deviceId, '--', text]);
   }
 
   async pressKey(

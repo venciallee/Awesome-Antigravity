@@ -103,6 +103,37 @@ export async function getExecutionModeRouting(context: MobileUseContext) {
   return { executionMode, skydiveConfigured, recommendedExecutionPolicy };
 }
 
+const HUB_START_ATTEMPTS = 12;
+const HUB_START_RETRY_MS = 180;
+
+/** Returns null when another window started a current Hub on the port first. */
+async function startHubUnlessRunning(
+  context: MobileUseContext,
+  port: number,
+  projectRoot?: string,
+): Promise<PreviewHubHandle | null> {
+  for (let attempt = 0; attempt < HUB_START_ATTEMPTS; attempt++) {
+    try {
+      return await startPreviewHub({
+        host: DEFAULT_HUB_HOST,
+        port,
+        drivers: context.hubDrivers ?? context.drivers,
+        setup: context.setup,
+        projectRoot,
+        reapOrphans: true,
+      });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
+    }
+    const health = await getHubHealth(DEFAULT_HUB_HOST, port);
+    if (health && health.apiVersion >= HUB_API_VERSION) return null;
+    await new Promise((r) => setTimeout(r, HUB_START_RETRY_MS));
+  }
+  throw new Error(
+    `Port ${port} is in use by another program. Close it, or set MOBILE_USE_HUB_PORT to a free port.`,
+  );
+}
+
 export async function ensureLiveHubBaseUrl(
   context: MobileUseContext,
   projectRoot?: string,
@@ -127,15 +158,11 @@ export async function ensureLiveHubBaseUrl(
           if (!(await getHubHealth(DEFAULT_HUB_HOST, port))) break;
         }
       }
-      context.hub = await startPreviewHub({
-        host: DEFAULT_HUB_HOST,
-        port,
-        drivers: context.hubDrivers ?? context.drivers,
-        setup: context.setup,
-        projectRoot,
-        reapOrphans: true,
-      });
-      baseUrl = context.hub.baseUrl;
+      const started = await startHubUnlessRunning(context, port, projectRoot);
+      if (started) {
+        context.hub = started;
+        baseUrl = started.baseUrl;
+      }
     }
   }
   return { baseUrl, port };

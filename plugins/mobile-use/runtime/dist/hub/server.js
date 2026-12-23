@@ -1,5 +1,6 @@
 import { createServer,             } from 'node:http';
                                        
+                                          
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SetupRunner } from '../cli/setup.js';
@@ -277,7 +278,10 @@ export async function startPreviewHub(options                    = {})          
     decrementEventClients: () => { eventClients--; },
   };
 
+  const upgradedSockets = new Set        ();
   server.on('upgrade', (req, socket, head) => {
+    upgradedSockets.add(socket);
+    socket.once('close', () => upgradedSockets.delete(socket));
     const url = new URL(req.url ?? '/', `http://${host}:${port}`);
     if (url.pathname === '/ios' || url.pathname.startsWith('/ios/')) {
       const upstream = upstreams.ios;
@@ -368,7 +372,12 @@ export async function startPreviewHub(options                    = {})          
           try { options.drivers.get(p).reapIdleHelpers?.(0); } catch {}
         }
       }
-      await new Promise      ((resolveClose) => server.close(() => resolveClose()));
+      await new Promise      ((resolveClose) => {
+        server.close(() => resolveClose());
+        // Open pages hold an event stream, and server.close() would wait for them to leave.
+        server.closeAllConnections();
+        for (const socket of upgradedSockets) socket.destroy();
+      });
       const current = pruneDeadProcesses(readState());
       if (current.hub?.pid === process.pid) {
         current.hub = undefined;

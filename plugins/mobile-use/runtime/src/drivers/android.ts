@@ -63,6 +63,11 @@ function isAsciiPrintable(text: string): boolean {
   return /^[\x20-\x7e]+$/.test(text);
 }
 
+/** adb joins its arguments into one line that the device shell parses again. */
+function quoteForDeviceShell(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
 export class AndroidDriver implements MobileDriver {
   readonly platform = 'android' as const;
   readonly capabilities: DriverCapabilities = {
@@ -128,20 +133,23 @@ export class AndroidDriver implements MobileDriver {
   async bootDevice(deviceId?: string, waitReadySec = 90): Promise<DeviceInfo> {
     const existing = await this.listDevices();
     const match = deviceId
-      ? existing.find((d) => d.id === deviceId || d.name.toLowerCase() === deviceId.toLowerCase())
+      ? (existing.find((d) => d.id === deviceId || d.name.toLowerCase() === deviceId.toLowerCase()) ??
+        (await this.findRunningAvd(existing, deviceId)))
       : existing.find((d) => d.state === 'booted');
+    if (match?.state === 'booted') return match;
+    if (match) return this.waitForBoot(match.id, waitReadySec, async (d) => d.id === match.id);
 
-    if (match && match.state === 'booted') {
-      return match;
-    }
-
-    // Try launching an AVD via `emulator` if no booted device matched
     const avdsRes = await this.runner('emulator', ['-list-avds']);
     const avds = avdsRes.stdout
       .split(/\r?\n/)
       .map((s) => s.trim())
       .filter(Boolean);
-    const avdName = deviceId && avds.includes(deviceId) ? deviceId : avds[0];
+    if (deviceId && !avds.includes(deviceId)) {
+      throw new Error(
+        `No Android device or AVD named "${deviceId}". Available AVDs: ${avds.join(', ') || 'none'}.`,
+      );
+    }
+    const avdName = deviceId ?? avds[0];
     if (!avdName) {
       throw new Error('No booted Android device and no AVD found via `emulator -list-avds`.');
     }
@@ -154,20 +162,43 @@ export class AndroidDriver implements MobileDriver {
       avdName,
     ]);
 
+    const known = new Set(existing.map((d) => d.id));
+    return this.waitForBoot(avdName, waitReadySec, async (d) => {
+      const running = await this.runningAvdName(d.id);
+      // Emulators that cannot report their name are recognized by their new serial.
+      return running ? running === avdName : d.isSimulator && !known.has(d.id);
+    });
+  }
+
+  private async waitForBoot(
+    name: string,
+    waitReadySec: number,
+    isTarget: (device: DeviceInfo) => Promise<boolean>,
+  ): Promise<DeviceInfo> {
     const deadline = Date.now() + waitReadySec * 1000;
     while (Date.now() < deadline) {
-      const current = await this.listDevices();
-      const booted = current.find((d) => d.state === 'booted');
-      if (booted) {
-        const bootCompleted = await this.runner('adb', ['-s', booted.id, 'shell', 'getprop', 'sys.boot_completed']);
-        if (bootCompleted.stdout.trim() === '1') {
-          return booted;
-        }
+      for (const device of await this.listDevices()) {
+        if (device.state !== 'booted' || !(await isTarget(device))) continue;
+        const bootCompleted = await this.runner('adb', ['-s', device.id, 'shell', 'getprop', 'sys.boot_completed']);
+        if (bootCompleted.stdout.trim() === '1') return device;
       }
       await sleep(1500);
     }
+    throw new Error(`Timed out after ${waitReadySec}s waiting for Android device "${name}" to boot.`);
+  }
 
-    throw new Error(`Timed out after ${waitReadySec}s waiting for Android Emulator "${avdName}" to boot.`);
+  private async runningAvdName(deviceId: string): Promise<string | null> {
+    if (!/^emulator-\d+$/.test(deviceId)) return null;
+    const res = await this.runner('adb', ['-s', deviceId, 'emu', 'avd', 'name'], { timeoutMs: 3000 });
+    const name = res.stdout.split(/\r?\n/)[0]?.trim();
+    return res.exitCode === 0 && name && name !== 'OK' ? name : null;
+  }
+
+  private async findRunningAvd(devices: DeviceInfo[], avdName: string): Promise<DeviceInfo | undefined> {
+    for (const device of devices) {
+      if (device.state === 'booted' && (await this.runningAvdName(device.id)) === avdName) return device;
+    }
+    return undefined;
   }
 
   async getScreenSize(deviceId: string): Promise<ScreenSize> {
@@ -286,7 +317,7 @@ export class AndroidDriver implements MobileDriver {
         await runChecked(this.runner, 'adb', [
           '-s', deviceId, 'shell', 'am', 'start',
           '-a', 'android.intent.action.VIEW',
-          '-d', request.target,
+          '-d', quoteForDeviceShell(request.target),
         ]);
         return { action: 'open_url', target: request.target, detail: `Opened deep link ${request.target}` };
       case 'launch': {

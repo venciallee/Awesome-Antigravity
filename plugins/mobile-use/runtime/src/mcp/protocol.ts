@@ -44,6 +44,14 @@ interface JsonRpcRequest {
   params?: Record<string, unknown>;
 }
 
+function errorReply(id: JsonRpcRequest['id'], code: number, message: string): Record<string, unknown> {
+  return { jsonrpc: '2.0', id: id ?? null, error: { code, message } };
+}
+
+function isRequestObject(value: unknown): value is JsonRpcRequest {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 export class McpStdioServer {
   private readonly serverInfo: { name: string; version: string };
   private readonly tools = new Map<string, { def: McpToolDefinition; handler: McpToolHandler }>();
@@ -214,26 +222,26 @@ export class McpStdioServer {
     rl.on('line', async (line) => {
       const trimmed = line.trim();
       if (!trimmed) return;
-      let parsed: JsonRpcRequest;
+      const reply = (message: Record<string, unknown>) => output.write(`${JSON.stringify(message)}\n`);
+      let parsed: unknown;
       try {
-        parsed = JSON.parse(trimmed) as JsonRpcRequest;
+        parsed = JSON.parse(trimmed);
       } catch (error) {
-        const errResponse = {
-          jsonrpc: '2.0',
-          id: null,
-          error: {
-            code: -32700,
-            message: `Parse error: ${error instanceof Error ? error.message : String(error)}`,
-          },
-        };
-        output.write(`${JSON.stringify(errResponse)}\n`);
+        reply(errorReply(null, -32700, `Parse error: ${error instanceof Error ? error.message : String(error)}`));
+        return;
+      }
+      if (!isRequestObject(parsed)) {
+        reply(errorReply(null, -32600, 'Invalid Request: expected a JSON-RPC object.'));
         return;
       }
 
       pending++;
       try {
         const response = await this.handleMessage(parsed);
-        if (response) output.write(JSON.stringify(response) + '\n');
+        if (response) reply(response);
+      } catch (error) {
+        // An unhandled rejection here would end the whole MCP server.
+        reply(errorReply(parsed.id, -32603, error instanceof Error ? error.message : String(error)));
       } finally {
         pending--;
         if (pending === 0 && closed) onDrained?.();

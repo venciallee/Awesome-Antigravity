@@ -24,7 +24,28 @@ export const GOOGLE_OPENAI_BASE_URL = 'https://generativelanguage.googleapis.com
                             
                                                                                                                
                              
+                                                                                              
+                              
+                                                                                 
+                            
+                                                                                                   
+                                        
  
+
+export const LIVE_BACKEND_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']         ;
+                                                                      
+
+const LIVE_BACKEND_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+function normalizeLiveBackendModel(raw         )                     {
+  if (typeof raw !== 'string') return undefined;
+  const model = raw.trim().replace(/^openai\//i, '');
+  return LIVE_BACKEND_MODEL_RE.test(model) ? model : undefined;
+}
+
+function normalizeLiveBackendEffort(raw         )                                {
+  return LIVE_BACKEND_EFFORTS.find((effort) => effort === raw);
+}
 
                                       
                               
@@ -68,6 +89,9 @@ export const GOOGLE_OPENAI_BASE_URL = 'https://generativelanguage.googleapis.com
                           
                            
                           
+                                                                                       
+                               
+                              
                             
                            
                         
@@ -110,6 +134,7 @@ export const GOOGLE_OPENAI_BASE_URL = 'https://generativelanguage.googleapis.com
                     
                       
                
+                     
                      
                   
                          
@@ -278,6 +303,8 @@ export function sanitizeSkyDiveConfig(raw                         )             
     typeof raw?.maxActionsPerBatch === 'number' && Number.isFinite(raw.maxActionsPerBatch)
       ? Math.max(1, Math.min(6, Math.round(raw.maxActionsPerBatch)))
       : 3;
+  const liveBackendModel = normalizeLiveBackendModel(raw?.liveBackendModel);
+  const liveBackendEffort = normalizeLiveBackendEffort(raw?.liveBackendEffort);
   return {
     provider,
     model: raw?.model?.trim() || SKYDIVE_DEFAULT_MODELS[provider],
@@ -291,6 +318,9 @@ export function sanitizeSkyDiveConfig(raw                         )             
     ...(typeof raw?.warmSessionIdleMs === 'number' && Number.isFinite(raw.warmSessionIdleMs)
       ? { warmSessionIdleMs: Math.max(0, Math.min(600_000, Math.round(raw.warmSessionIdleMs))) }
       : {}),
+    ...(raw?.duplexAxPiggyback !== undefined ? { duplexAxPiggyback: Boolean(raw.duplexAxPiggyback) } : {}),
+    ...(liveBackendModel ? { liveBackendModel } : {}),
+    ...(liveBackendEffort ? { liveBackendEffort } : {}),
   };
 }
 

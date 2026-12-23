@@ -41,6 +41,37 @@ function isMeaningfulNode(node           )          {
   return node.interactive || roleLooksInteractive || hasText;
 }
 
+const SOFT_KEYBOARD_MIN_CHAR_KEYS = 20;
+const SOFT_KEYBOARD_MAX_ROWS_ABOVE_SPACE = 3;
+const SOFT_KEYBOARD_ROW_TOLERANCE = 0.5;
+/** iOS system keyboard ids. They stay the same in every language, while the labels are localized. */
+const SOFT_KEYBOARD_HELPER_IDS = new Set(['shift', 'more', 'emoji', 'space', 'dictation']);
+
+/**
+ * Drops iOS system keyboard keys so they do not use up a compact node budget; the agent enters text
+ * with `type`, not key taps. Keeps the submit and delete keys, which act on the field directly.
+ * Returns the input unchanged unless the system `space` + `delete` ids and a full set of character
+ * keys are present, so in-app PIN pads, calculators, and letter boards are never hidden.
+ */
+export function omitSoftKeyboardKeys(nodes             )              {
+  const space = nodes.find((node) => node.testId === 'space' && node.interactive && node.visible);
+  if (!space || !nodes.some((node) => node.testId === 'delete' && node.interactive)) return nodes;
+
+  const rowHeight = space.bounds.height;
+  const rowsAboveSpace = (node           ) => (space.bounds.y - node.bounds.y) / rowHeight;
+  const isInKeyRows = (node           ) =>
+    Math.abs(rowsAboveSpace(node) - SOFT_KEYBOARD_MAX_ROWS_ABOVE_SPACE / 2) <=
+    SOFT_KEYBOARD_MAX_ROWS_ABOVE_SPACE / 2 + SOFT_KEYBOARD_ROW_TOLERANCE;
+  const isCharKey = (node           ) =>
+    node.interactive && !node.testId && [...(node.label?.trim() ?? '')].length === 1 && isInKeyRows(node);
+  if (nodes.filter(isCharKey).length < SOFT_KEYBOARD_MIN_CHAR_KEYS) return nodes;
+
+  // Only the system globe / dictation strip can sit below the space row.
+  const isBelowSpaceRow = (node           ) => rowsAboveSpace(node) < -SOFT_KEYBOARD_ROW_TOLERANCE;
+  const isHelperKey = (node           ) => SOFT_KEYBOARD_HELPER_IDS.has(node.testId ?? '') && isInKeyRows(node);
+  return nodes.filter((node) => !isCharKey(node) && !isHelperKey(node) && !isBelowSpaceRow(node));
+}
+
 function formatNodeLine(node              )         {
   const parts           = [node.ref, `[${node.role}]`];
   const display = node.label || node.text;
