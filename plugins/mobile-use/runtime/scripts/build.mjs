@@ -1,8 +1,6 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process';
 import {
   cpSync,
-  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -10,9 +8,12 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
+import * as nodeModule from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// Namespace import, because a named import fails to link on Node versions without this function.
+const { stripTypeScriptTypes } = nodeModule;
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const srcDir = join(rootDir, 'src');
@@ -44,46 +45,19 @@ function rewriteRelativeTsImports(code) {
     );
 }
 
-async function compileWithNodeStrip() {
-  const mod = await import('node:module');
-  if (typeof mod.stripTypeScriptTypes !== 'function') {
-    throw new Error(
-      'TypeScript compiler (tsc) is not installed and this Node version lacks module.stripTypeScriptTypes. Install typescript or run on Node 22.13+/23+.',
-    );
-  }
+function compile() {
   for (const file of walk(srcDir)) {
     const rel = relative(srcDir, file);
+    const outPath = join(distDir, rel.replace(/\.ts$/, '.js'));
+    mkdirSync(dirname(outPath), { recursive: true });
     if (file.endsWith('.ts')) {
-      const source = readFileSync(file, 'utf8');
-      const stripped = mod.stripTypeScriptTypes(source, { mode: 'strip' });
-      const js = rewriteRelativeTsImports(stripped);
-      const outPath = join(distDir, rel.replace(/\.ts$/, '.js'));
-      mkdirSync(dirname(outPath), { recursive: true });
-      writeFileSync(outPath, js, 'utf8');
+      const stripped = stripTypeScriptTypes(readFileSync(file, 'utf8'), { mode: 'strip' });
+      writeFileSync(outPath, rewriteRelativeTsImports(stripped), 'utf8');
     } else {
-      const outPath = join(distDir, rel);
-      mkdirSync(dirname(outPath), { recursive: true });
+      // Non-TS assets, such as hub/ui/index.html
       cpSync(file, outPath);
     }
   }
-}
-
-function tryCompileWithTsc() {
-  const localTsc = join(rootDir, 'node_modules', '.bin', 'tsc');
-  if (!existsSync(localTsc)) return false;
-  execFileSync(localTsc, ['-p', join(rootDir, 'tsconfig.json')], {
-    cwd: rootDir,
-    stdio: 'inherit',
-  });
-  // Copy non-TS assets (such as hub/ui/index.html)
-  for (const file of walk(srcDir)) {
-    if (!file.endsWith('.ts')) {
-      const outPath = join(distDir, relative(srcDir, file));
-      mkdirSync(dirname(outPath), { recursive: true });
-      cpSync(file, outPath);
-    }
-  }
-  return true;
 }
 
 function writeEntryShims() {
@@ -99,20 +73,26 @@ function writeEntryShims() {
   );
 }
 
-async function main() {
+// dist/ is committed, so every build must produce the same bytes. Stripping types is the only
+// build path, whether or not tsc is installed. It does not check types: `npm run typecheck` does.
+function main() {
+  if (typeof stripTypeScriptTypes !== 'function') {
+    throw new Error(
+      `Building needs module.stripTypeScriptTypes (Node 22.13+ or 23.2+), but this is Node ${process.versions.node}.`,
+    );
+  }
   rmSync(distDir, { recursive: true, force: true });
   mkdirSync(distDir, { recursive: true });
-  const usedTsc = tryCompileWithTsc();
-  if (!usedTsc) {
-    await compileWithNodeStrip();
-  }
+  compile();
   writeEntryShims();
   console.log(
-    `Built mobile-use runtime -> ${relative(process.cwd(), distDir) || 'dist'} (${usedTsc ? 'tsc' : 'node:stripTypeScriptTypes'})`,
+    `Built mobile-use runtime -> ${relative(process.cwd(), distDir) || 'dist'} (types not checked, run: npm run typecheck)`,
   );
 }
 
-main().catch((err) => {
+try {
+  main();
+} catch (err) {
   console.error(err instanceof Error ? err.message : String(err));
   process.exitCode = 1;
-});
+}

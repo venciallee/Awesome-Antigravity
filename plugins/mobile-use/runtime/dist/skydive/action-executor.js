@@ -15,6 +15,7 @@ const DUPLICATE_TAP_RADIUS = 0.04;
 const DUPLICATE_TAP_WINDOW_MS = 3000;
 const STALE_ACTION_FRAME_LAG = 2;
 const TYPE_AFTER_TAP_SETTLE_MS = 240;
+const TAP_AFTER_TYPE_SETTLE_MS = 320;
 
                                         
             
@@ -150,6 +151,7 @@ export class SkyDiveActionExecutor {
           actionQueue                = Promise.resolve();
           lastTapGuard                                                                  = null;
           lastTapCompletedAtMs = 0;
+          lastTypeCompletedAtMs = 0;
           recentExecSummary           = [];
 
   constructor(host                    , options                                  = {}) {
@@ -160,6 +162,7 @@ export class SkyDiveActionExecutor {
   reset()       {
     this.lastTapGuard = null;
     this.lastTapCompletedAtMs = 0;
+    this.lastTypeCompletedAtMs = 0;
     this.recentExecSummary = [];
   }
 
@@ -353,6 +356,17 @@ export class SkyDiveActionExecutor {
         } else if (cmd.type === 'tap') {
           let tapPt                                  = null;
           const platform = this.host.getPlatform();
+          // When a tap immediately follows text input (e.g. batched tap+type+tap on a search sheet),
+          // wait for dynamic filtering/autocomplete layout to settle and invalidate stale pre-type coordinates.
+          if (this.lastTypeCompletedAtMs > 0) {
+            const settledAtMs = this.lastTypeCompletedAtMs + TAP_AFTER_TYPE_SETTLE_MS;
+            await sleep(Math.max(0, settledAtMs - Date.now()));
+            this.lastTypeCompletedAtMs = 0;
+            batchTapPoints.clear();
+            if (!uiTreeCache.getCachedSince(platform, deviceId, settledAtMs)) {
+              uiTreeCache.clearKey(platform, deviceId);
+            }
+          }
           if (cmd.target) {
             const normTarget = cmd.target.trim().toLowerCase();
             const reusedPoint = normTarget ? batchTapPoints.get(normTarget) : undefined;
@@ -446,6 +460,8 @@ export class SkyDiveActionExecutor {
             }
           }
           await input.typeText(deviceId, cmd.text, { submit: Boolean(cmd.submit) });
+          this.lastTypeCompletedAtMs = Date.now();
+          batchTapPoints.clear();
         } else if (cmd.type === 'key') {
           await input.pressKey(deviceId, cmd.key);
         } else if (cmd.type === 'wait') {

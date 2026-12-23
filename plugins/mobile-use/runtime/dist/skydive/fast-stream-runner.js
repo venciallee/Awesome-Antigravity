@@ -143,7 +143,8 @@ function formatHistoryCommandLine(c                )         {
   if (c.type === 'type') return `type "${c.text}"${c.submit ? ' submit' : ''}`;
   if (c.type === 'key') return `key ${c.key}`;
   if (c.type === 'wait') return `wait ${c.ms ?? 250}`;
-  return c.type;
+  // Every type is handled above, so TypeScript narrows `c` to never. Keep a readable fallback.
+  return (c                  ).type;
 }
 
 /**
