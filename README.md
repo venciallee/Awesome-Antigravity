@@ -14,6 +14,8 @@ The server watches Git and the task window locally. If Gemini cannot run a check
 
 > **[Rule One](plugins/gemini-app/SECURITY.md)** — Even a one-file task shares the entire committed snapshot and Git metadata. Uncommitted edits stay behind. Check the Gemini account and review the first request of each task yourself. Your approval also covers its follow-ups. Deny it if unsure.
 
+**You can keep working in other apps while a task is sent.** The approval window opens in the middle of the screen without taking your keyboard. Gemini may come to the front for a moment when it receives the folder, then you return to the app you were using. Do not switch conversations in Gemini during this step. If a folder picker opens, stop typing until it closes.
+
 You can also let a project skip the approval dialog for 30 days. Do this only if you are willing to keep sharing that project. In `plugins/gemini-app`, `node scripts/approvals.mjs list` shows what you allowed and `clear` revokes all of it.
 
 **Quick start with `/setup-gemini-app-mcp`**
@@ -232,6 +234,8 @@ After changing `plugins/mobile-use/runtime/src/`, run `npm run typecheck`, `npm 
 等待期间，本地服务监控 Git 和任务窗口。遇到沙箱里跑不了的测试，或 Gemini 停下却没交有效回执时，任务会以 `needs_parent` 交回主 Agent。主 Agent 审查代码、补跑测试，发现问题就把失败用例发回原对话。插件不会自动合入或推送。
 
 > **[Rule One](plugins/gemini-app/SECURITY.md)** — 即使只改一个文件，Gemini 也能访问整个提交快照和 Git 元数据。未提交的修改不会随副本共享。每个任务首次派单时，请本人核对当前账号和共享内容，拿不准就拒绝。允许后，该任务的追问和返工不再询问。
+
+**派单时可以继续用其他应用。** 授权窗口出现在屏幕中间，不抢键盘。Gemini 收到文件夹时可能会跳到前台一下，随后会切回你正在用的应用。这段时间不要在 Gemini 里切换对话。如果弹出了文件夹选择窗口，请等它关闭再打字。
 
 也可以让某个项目 30 天内不再弹授权窗口。只对愿意持续共享的项目这样做。在 `plugins/gemini-app` 目录运行 `node scripts/approvals.mjs list` 可以查看已允许的内容，换成 `clear` 则全部撤销。
 
