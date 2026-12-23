@@ -48,7 +48,7 @@ function recordingDrivers(calls: string[]): DriverRegistry {
 /** A complete input request, so that only the missing key can be the reason for a refusal. */
 const INPUT = JSON.stringify({
   platform: 'android', deviceId: 'emulator-5554', x: 0.5, y: 0.5, phase: 'down', key: 'home',
-  events: [{ usage: 4, down: true }], text: 'hi',
+  events: [{ usage: 4, down: true }, { usage: 4, down: false }], text: 'hi',
   from: { x: 0.5, y: 0.5 }, to: { x: 0.5, y: 0.2 }, deepLink: 'demo://x',
 });
 

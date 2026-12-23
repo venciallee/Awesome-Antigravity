@@ -1,7 +1,7 @@
                                                                  
                                                                  
 import { parseAgentActivity } from '../agent-activity.js';
-import { inputDriver, readJsonBody, sendJson,                      } from './context.js';
+import { closedSignal, inputDriver, readJsonBody, sendJson,                      } from './context.js';
 
 const MAX_KEY_EVENTS = 128;
 const MAX_TEXT_LENGTH = 20_000;
@@ -29,31 +29,15 @@ function parseKeyEvents(raw         )                    {
   return events;
 }
 
-/** Presses wait for their turn and can be dropped while they wait. Releases always reach the device. */
-async function sendKeys(
-  ctx                 ,
-  res                ,
-  platform          ,
-  deviceId        ,
-  events                     ,
-)                   {
-  if (events.every(({ down }) => !down)) return ctx.releaseKeys(platform, deviceId, events);
-  try {
-    return (await inputDriver(ctx.drivers , platform, res).sendKeys?.(deviceId, events)) ?? false;
-  } catch (error) {
-    if (events.some(({ down }) => !down)) await ctx.releaseKeys(platform, deviceId, events);
-    throw error;
-  }
-}
-
 async function handleKeys(req                 , res                , ctx                 )                {
-  const body = await readJsonBody                                                              (req);
+  const body = await readJsonBody                                                                                    (req);
   const events = parseKeyEvents(body.events);
   if (!isPlatform(body.platform) || !isDeviceId(body.deviceId) || !events) {
     sendJson(res, 400, { ok: false, error: 'platform, deviceId, and events[{usage, down}] are required.' });
     return;
   }
-  const ok = await sendKeys(ctx, res, body.platform, body.deviceId, events);
+  const input = { deviceId: body.deviceId, keyboardId: String(body.keyboardId ?? ''), events };
+  const ok = await ctx.sendKeys(body.platform, input, closedSignal(res));
   sendJson(res, ok ? 200 : 503, ok ? { ok: true } : { ok: false, error: 'Live keyboard unavailable.' });
 }
 

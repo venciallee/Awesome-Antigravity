@@ -3,7 +3,7 @@ import type { SetupRunner } from '../../cli/setup.ts';
 import type { MobileUseProjectConfig } from '../../config/project.ts';
 import type { MobileUseLocalConfig } from '../../config/state.ts';
 import type { DriverRegistry } from '../../drivers/registry.ts';
-import type { KeyEvent, MobileDriver, Platform } from '../../drivers/types.ts';
+import type { MobileDriver, Platform } from '../../drivers/types.ts';
 import { CredentialError, type HubCredentials } from '../../skydive/credentials.ts';
 import type { SkyDiveEngine } from '../../skydive/engine.ts';
 import type { SkyDivePublicConfig } from '../../skydive/types.ts';
@@ -13,6 +13,7 @@ import type { InputStep } from '../input-steps.ts';
 import type { WindowLeases } from '../leases.ts';
 import type { HubStopReason } from '../server.ts';
 import type { SharedStreamHub } from '../stream-hub.ts';
+import type { KeyInput } from '../key-holds.ts';
 import type { TouchGestures } from '../touch-gestures.ts';
 import type { VideoStreamHub } from '../video-hub.ts';
 import type { LocalWebRtcManager } from '../webrtc.ts';
@@ -61,8 +62,8 @@ export interface HubRouteContext {
   publicSettings(cfg: MobileUseLocalConfig): Promise<MaskedLocalConfig>;
   /** Runs all steps in one turn, so nothing can come between them. */
   runInput(platform: Platform, deviceId: string, steps: readonly InputStep[], signal: AbortSignal): Promise<unknown[]>;
-  /** Lets go of keys at once, without a turn. A key that stays down repeats, and would change the input of others. */
-  releaseKeys(platform: Platform, deviceId: string, events: readonly KeyEvent[]): Promise<boolean>;
+  /** Keeps the turn while keys are down. Resolves to false if the device has no live keyboard. */
+  sendKeys(platform: Platform, input: KeyInput, signal: AbortSignal): Promise<boolean>;
   hasActiveSetup(): boolean;
   /** A SkyDive session or a setup job. A new Hub could not continue either of them. */
   hasActiveWork(): boolean;

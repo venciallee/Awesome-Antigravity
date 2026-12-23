@@ -218,6 +218,33 @@ test('live keys, inserted text and folding wait for the input of a window', asyn
   assert.deepEqual(log.slice(2).sort(), ['folded', 'insert 你好', 'keys down,up']);
 });
 
+test('nothing comes between a key press and its release, except more keys of the same keyboard', async (t) => {
+  const { log, post } = await openHub(t);
+  const keys = (keyboardId: string, ...events: Array<[usage: number, down: boolean]>) =>
+    post('keys', { ...phone, keyboardId, events: events.map(([usage, down]) => ({ usage, down })) });
+  const shift = 225;
+  await keys('page 1', [shift, true]);
+  const waiting = [
+    post('input', send({ type: 'tap', point })),
+    post('text', { ...phone, text: 'hi' }),
+    keys('page 2', [5, true], [5, false]),
+  ];
+  await new Promise((done) => setTimeout(done, 60));
+  await keys('page 1', [4, true], [4, false]);
+  assert.deepEqual(log, ['keys down', 'keys down,up']);
+  await keys('page 1', [shift, false]);
+  assert.deepEqual((await Promise.all(waiting)).map(({ status }) => status), [200, 200, 200]);
+  assert.equal(log[2], 'keys up');
+  assert.deepEqual(log.slice(3).sort(), ['insert hi', 'keys down,up', 'tap end', 'tap start']);
+});
+
+test('a Hub that closes lifts the keys that are down', async (t) => {
+  const { hub, log, post } = await openHub(t);
+  await post('keys', { ...phone, keyboardId: 'page', events: [{ usage: 4, down: true }] });
+  await hub.close();
+  assert.deepEqual(log, ['keys down', 'keys up']);
+});
+
 test('a key goes up at once, and also when the press it was sent with is dropped', async (t) => {
   const { hub, log, post } = await openHub(t);
   const swiping = post('input', send(swipeStep));

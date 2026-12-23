@@ -75,7 +75,7 @@ Hidden pages release their streams when the host reports them hidden. To keep na
 The Preview Hub is a process of its own. The first tool that needs it starts it, and the MCP server of every other window joins it. Closing or restarting one window leaves the other windows' tools and previews working.
 
 - **Stopping.** `mobile_stop_preview` ends the preview of the calling window. A device stream stops when no other window previews that device. The Hub exits when the last window stops its preview, or after five minutes without windows, pages or running work. Set `MOBILE_USE_HUB_IDLE_MS` to change the five minutes, or to `0` to keep an idle Hub running.
-- **Input.** Taps, swipes, typing, key presses, folding, app actions and faults go through one queue per device in the Hub, whichever window or preview page sends them. Only letting go of a key does not wait. If the Hub cannot start, these tools fail and say why.
+- **Input.** Taps, swipes, typing, key presses, folding, app actions and faults go through one queue per device in the Hub, whichever window or preview page sends them. A finger or key that is down keeps its turn until it goes up. The Hub lifts it if its page is silent for three seconds. If the Hub cannot start, these tools fail and say why.
 - **Port.** The Hub uses `MOBILE_USE_HUB_PORT` (default `3847`). A window that still runs an older version may have a Hub inside its MCP server on that port. New windows leave it alone and share a Hub on the next port. Restart the older window to bring it into the shared queue.
 - **Preview links.** Open the preview with the whole link that `mobile_ensure_preview` returns, including the part after `#`. Without it, the page says **No Access to This Preview** and shows nothing of the device. Ask your agent to open the preview again. Pages from before an upgrade need this too. A window that still runs an older version returns links without it, and cannot use SkyDive until you restart it.
 - **State directory.** Windows share a Hub only if they use the same state directory (`MOBILE_USE_STATE_DIR`, default `~/.gemini/antigravity/mobile-use/`). For a second one, set another `MOBILE_USE_HUB_PORT` as well. The Hub writes `hub.log` there.
@@ -100,7 +100,7 @@ The Preview Hub is a process of its own. The first tool that needs it starts it,
 Preview Hub 是独立进程。第一个需要它的工具负责启动，其他窗口的 MCP 服务直接加入。关闭或重启一个窗口，不影响其他窗口的工具和预览。
 
 - **停止预览**：`mobile_stop_preview` 只结束当前窗口的预览。没有其他窗口在看某台设备时，这台设备的画面流才会停止。最后一个窗口停止预览后，Hub 退出。没有窗口、预览页和运行中的任务时，Hub 在 5 分钟后退出。用 `MOBILE_USE_HUB_IDLE_MS` 调整这个时间，设为 `0` 则空闲时也不退出。
-- **设备输入**：点击、滑动、输入文字、按键、折叠、应用操作和故障注入，不论来自哪个窗口或预览页，都在 Hub 里按设备排队，逐个执行。只有松开按键不用等。Hub 无法启动时，这些工具会报错并说明原因。
+- **设备输入**：点击、滑动、输入文字、按键、折叠、应用操作和故障注入，不论来自哪个窗口或预览页，都在 Hub 里按设备排队，逐个执行。手指或按键按下后一直占着设备，松开才轮到别的输入。页面 3 秒没有消息时，Hub 会自动松开。Hub 无法启动时，这些工具会报错并说明原因。
 - **端口**：Hub 使用 `MOBILE_USE_HUB_PORT`，默认 `3847`。仍在运行旧版本的窗口，可能在自己的 MCP 服务里占用这个端口。新窗口不会动它，改为共用下一个端口上的 Hub。重启旧窗口后，它才会加入同一个队列。
 - **预览链接**：打开预览时，请使用 `mobile_ensure_preview` 返回的完整链接，包括 `#` 后面的部分。缺少这部分时，页面提示**无法查看此预览**，不显示设备的任何内容。让 Agent 重新打开预览即可。升级前打开的页面也需要重新打开。仍在运行旧版本的窗口返回的链接没有这部分，也不能使用 SkyDive，重启后恢复。
 - **状态目录**：只有状态目录相同的窗口才共用 Hub（`MOBILE_USE_STATE_DIR`，默认 `~/.gemini/antigravity/mobile-use/`）。要用另一个状态目录，请同时设置另一个 `MOBILE_USE_HUB_PORT`。Hub 的日志 `hub.log` 也在这里。
