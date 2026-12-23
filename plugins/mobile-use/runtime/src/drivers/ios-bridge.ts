@@ -13,6 +13,7 @@ export interface IdbCompanionEntry {
 
 export interface IdbBridgeEntry {
   proc: ChildProcess;
+  /** False once START_WAIT_MS is over. A bridge that gets ready after that sets it to true. */
   ready: Promise<boolean>;
   nextId: number;
   pending: Map<number, PendingQuery>;
@@ -34,6 +35,12 @@ export interface IdbBridgeResult {
 
 /** Time for a reply on top of the gesture's own duration. */
 export const INPUT_TIMEOUT_MS = 4000;
+
+/** Calls wait this long for a new bridge. After that they use another channel until it is ready. */
+const START_WAIT_MS = 4000;
+
+/** A busy Mac can need much longer than START_WAIT_MS. A bridge that is not ready by now is stuck. */
+const START_LIMIT_MS = 30_000;
 
 /** These only read state, so repeating one is always safe. */
 const READ_ONLY_OPS = new Set<unknown>(['describe', 'preview', 'ui_tree']);
@@ -62,6 +69,7 @@ export interface IdbControlRecord {
 export interface IosIdbBridgeOptions {
   disabled: boolean;
   onBridgeClosed?: (deviceId: string) => void;
+  startLimitMs?: number;
 }
 
 export class IosIdbBridge {
@@ -77,10 +85,12 @@ export class IosIdbBridge {
 
   private readonly disabled: boolean;
   private readonly onBridgeClosed?: (deviceId: string) => void;
+  private readonly startLimitMs: number;
 
   constructor(options: IosIdbBridgeOptions) {
     this.disabled = options.disabled;
     this.onBridgeClosed = options.onBridgeClosed;
+    this.startLimitMs = options.startLimitMs ?? START_LIMIT_MS;
   }
 
   touchActivity(deviceId: string): void {
@@ -224,14 +234,20 @@ export class IosIdbBridge {
     const pending = new Map<number, PendingQuery>();
     let buf = '';
     let resolveReady!: (ok: boolean) => void;
-    let readySettled = false;
-    const finishReady = (ok: boolean) => {
-      if (!readySettled) {
-        readySettled = true;
-        resolveReady(ok);
-      }
-    };
     const ready = new Promise<boolean>((r) => { resolveReady = r; });
+    const entry: IdbBridgeEntry = { proc, ready, nextId: 1, pending, inputTail: Promise.resolve() };
+    const waitTimer = setTimeout(() => resolveReady(false), START_WAIT_MS);
+    const limitTimer = setTimeout(() => {
+      this.lastBridgeError = `idb bridge was not ready after ${this.startLimitMs} ms`;
+      proc.kill('SIGTERM');
+    }, this.startLimitMs);
+    const finishStart = (ok: boolean) => {
+      clearTimeout(waitTimer);
+      clearTimeout(limitTimer);
+      resolveReady(ok);
+      // Callers may have stopped waiting already. Nothing was sent for them, so later calls can use this bridge.
+      if (ok) entry.ready = Promise.resolve(true);
+    };
 
     proc.stdout?.on('data', (chunk: Buffer) => {
       buf += chunk.toString('utf8');
@@ -243,7 +259,7 @@ export class IosIdbBridge {
           try {
             const msg = JSON.parse(line) as { ready?: boolean; id?: number; ok?: boolean; data?: unknown; error?: string; uncertain?: boolean };
             if (msg.ready) {
-              finishReady(true);
+              finishStart(true);
             } else if (typeof msg.id === 'number') {
               const p = pending.get(msg.id);
               if (p) {
@@ -260,7 +276,7 @@ export class IosIdbBridge {
       }
     });
     const cleanup = () => {
-      finishReady(false);
+      finishStart(false);
       if (this.bridges.get(deviceId)?.proc === proc) {
         this.bridges.delete(deviceId);
         this.onBridgeClosed?.(deviceId);
@@ -280,9 +296,7 @@ export class IosIdbBridge {
       cleanup();
     });
     killOnExit(proc);
-    setTimeout(() => finishReady(false), 4000);
 
-    const entry: IdbBridgeEntry = { proc, ready, nextId: 1, pending, inputTail: Promise.resolve() };
     this.bridges.set(deviceId, entry);
     return (await ready) ? entry : null;
   }
