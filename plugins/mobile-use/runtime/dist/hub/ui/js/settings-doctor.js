@@ -1,17 +1,27 @@
 function applyStaticTranslations() {
   const tr = t();
   document.documentElement.lang = tr.htmlLang;
-  langBtn.textContent = tr.langToggleText;
-  langBtn.title = tr.langToggleTitle;
+  setMenuLabel(langBtn, tr.languageLabel);
+  setMenuLabel(document.getElementById('btn-refresh'), tr.refreshLabel);
+  setMenuLabel(document.getElementById('btn-restart'), tr.dockRestart);
+  setMenuLabel(btnDrawer, tr.dockDrawer);
   perfChip.title = tr.perfChipTitle;
-  document.getElementById('btn-home').title = tr.dockHome;
-  document.getElementById('btn-back').title = tr.dockBack;
-  document.getElementById('btn-shot').title = tr.dockShot;
-  document.getElementById('btn-refresh').title = tr.dockRefresh;
-  document.getElementById('btn-restart').title = tr.dockRestart;
-  btnDrawer.title = tr.dockDrawer;
+  setTip(document.getElementById('btn-home'), tr.dockHome);
+  setTip(document.getElementById('btn-back'), tr.dockBack);
+  setTip(document.getElementById('btn-shot'), tr.dockShot);
+  setTip(document.getElementById('btn-keyboard'), tr.keyboardTip);
+  setTip(watchCrownBtn, tr.dockHome);
+  moreBtn.setAttribute('aria-label', tr.moreTip);
+  document.getElementById('zoom-in').setAttribute('aria-label', tr.zoomIn);
+  document.getElementById('zoom-out').setAttribute('aria-label', tr.zoomOut);
+  document.getElementById('zoom-fit').title = tr.zoomFit;
+  transportMjpegBtn.textContent = tr.transportAuto;
+  updateMonitorBadge();
   sheet.setAttribute('aria-label', tr.sheetAria);
   document.getElementById('sheet-close').title = tr.sheetClose;
+  document.querySelectorAll('[data-label]').forEach((el) => {
+    if (tr[el.dataset.label]) el.setAttribute('aria-label', tr[el.dataset.label]);
+  });
   const transportTitleEl = document.getElementById('transport-title');
   const transportHintEl = document.getElementById('transport-hint');
   if (transportTitleEl && tr.transportTitle) transportTitleEl.textContent = tr.transportTitle;
@@ -23,7 +33,7 @@ function applyStaticTranslations() {
   });
 
   const currentTheme = document.documentElement.dataset.theme || 'dark';
-  themeBtn.title = currentTheme === 'dark' ? tr.themeToLight : tr.themeToDark;
+  setMenuLabel(themeBtn, currentTheme === 'dark' ? tr.themeLightLabel : tr.themeDarkLabel);
   updateAppearanceButton();
   updatePerfChip(latestStatus);
 }
@@ -36,14 +46,14 @@ function applyLanguage(lang, persist = false) {
   applyStaticTranslations();
   renderDevicePicker();
   renderSetupBanner();
-  if (!activeDevice) renderScreen();
+  if (activeDevice) adaptFrameToDevice(frameSize.width, frameSize.height);
+  else renderScreen();
   if (sheet.classList.contains('open')) renderSheet();
 }
 
 function applyShellTheme(theme, persist = false) {
   document.documentElement.dataset.theme = theme;
-  themeBtn.innerHTML = theme === 'dark' ? SUN_ICON : MOON_ICON;
-  themeBtn.title = theme === 'dark' ? t().themeToLight : t().themeToDark;
+  setMenuLabel(themeBtn, theme === 'dark' ? t().themeLightLabel : t().themeDarkLabel);
   if (persist) {
     try { localStorage.setItem('mobile-use-shell-theme', theme); } catch {}
   }
@@ -52,7 +62,7 @@ function applyShellTheme(theme, persist = false) {
 function updateAppearanceButton() {
   appearanceBtn.innerHTML = deviceAppearance === 'dark' ? MOON_ICON : SUN_ICON;
   appearanceBtn.classList.toggle('active', deviceAppearance === 'dark');
-  appearanceBtn.title = deviceAppearance === 'dark' ? t().deviceDarkTitle : t().deviceLightTitle;
+  setTip(appearanceBtn, deviceAppearance === 'dark' ? t().deviceDarkTitle : t().deviceLightTitle);
 }
 
 function syncPlatformButtons() {
@@ -75,6 +85,7 @@ function syncDynamicSheetTabs() {
 
 function openSheet(tab) {
   closePicker();
+  toggleMore(false);
   if (tab) activeTab = tab;
   syncDynamicSheetTabs();
   document.querySelectorAll('.tab').forEach((el) => {
@@ -217,7 +228,7 @@ function renderSheet() {
     const gfx = latest.metrics && latest.metrics.gfxinfo;
     const violations = (latest.metrics && latest.metrics.violations) || [];
     sheetBody.innerHTML = `
-      <div style="font-weight:600;">${latest.summary}</div>
+      <div style="font-weight:600;">${esc(latest.summary)}</div>
       <div class="muted" style="font-size:11px;">${tr.updatedAt(latest.updatedAt)}</div>
       ${gfx ? `
         <div class="metric-grid">
@@ -227,7 +238,7 @@ function renderSheet() {
           <div class="metric-tile"><div class="metric-label">${tr.metricDraw}</div><div class="metric-val">${gfx.slowIssueDrawCommands}</div></div>
         </div>
       ` : ''}
-      ${violations.length ? `<div style="color:var(--fail);">${violations.join('<br>')}</div>` : ''}
+      ${violations.length ? `<div style="color:var(--fail);">${violations.map(esc).join('<br>')}</div>` : ''}
     `;
     return;
   }
@@ -244,7 +255,7 @@ function renderSheet() {
       btn.className = 'scenario-item';
       btn.type = 'button';
       btn.disabled = !sc.deepLink;
-      btn.innerHTML = `<span>${sc.name}</span><span class="scenario-tag">${sc.category || 'flow'}</span>`;
+      btn.innerHTML = `<span>${esc(sc.name)}</span><span class="scenario-tag">${esc(sc.category || 'flow')}</span>`;
       btn.onclick = async () => {
         if (!sc.deepLink || !activeDevice) return;
         const res = await fetch('/api/scenario', {
@@ -271,10 +282,10 @@ function renderSheet() {
       card.className = 'check-card';
       card.innerHTML = `
         <div class="check-row">
-          <span class="check-left"><span class="badge ${item.available ? 'ok' : 'miss'}">${item.available ? '✓' : ''}</span><span>${checkLabel(item.name)}</span></span>
+          <span class="check-left"><span class="badge ${item.available ? 'ok' : 'miss'}">${item.available ? '✓' : ''}</span><span>${esc(checkLabel(item.name))}</span></span>
           <span class="muted" style="font-size:10.5px;">${item.required ? tr.requiredTag : tr.optionalTag}</span>
         </div>
-        ${item.available && item.version ? `<div class="muted" style="font-size:11px;">${item.version}</div>` : ''}
+        ${item.available && item.version ? `<div class="muted" style="font-size:11px;">${esc(item.version)}</div>` : ''}
       `;
       if (!item.available) {
         if (item.name === 'serve-sim') {
@@ -346,7 +357,7 @@ function renderSheet() {
         } else if (item.fixCommand) {
           const box = document.createElement('div');
           box.className = 'cmd-box';
-          box.innerHTML = `<span>${item.fixCommand}</span><button class="copy-pill" type="button">${tr.copyBtn}</button>`;
+          box.innerHTML = `<span>${esc(item.fixCommand)}</span><button class="copy-pill" type="button">${tr.copyBtn}</button>`;
           box.querySelector('button').onclick = () => {
             navigator.clipboard?.writeText(item.fixCommand);
             showToast(tr.copiedToast);
@@ -374,11 +385,11 @@ function renderSheet() {
       </div>
       <div class="field">
         <label for="cfg-sdk">${tr.fieldSdk}</label>
-        <input id="cfg-sdk" type="text" placeholder="${eff.ANDROID_HOME || '~/Library/Android/sdk'}" value="${cfg.androidSdkRoot || ''}">
+        <input id="cfg-sdk" type="text" placeholder="${esc(eff.ANDROID_HOME || '~/Library/Android/sdk')}" value="${esc(cfg.androidSdkRoot)}">
       </div>
       <div class="field">
         <label for="cfg-avd">${tr.fieldAvd}</label>
-        <input id="cfg-avd" type="text" placeholder="${eff.ANDROID_AVD_HOME || '~/.android/avd'}" value="${cfg.androidAvdHome || ''}">
+        <input id="cfg-avd" type="text" placeholder="${esc(eff.ANDROID_AVD_HOME || '~/.android/avd')}" value="${esc(cfg.androidAvdHome)}">
       </div>
       <div class="field">
         <label for="cfg-xcode">${tr.fieldXcode}</label>
@@ -453,6 +464,17 @@ function resolveDeviceForActivePlatform() {
   const booted = latestDevices.filter((d) => d.state === 'booted' && d.platform === activePlatform);
   if (booted.length === 0) activeDevice = '';
   else if (!activeDevice || !booted.some((d) => d.id === activeDevice)) activeDevice = booted[0].id;
+}
+
+/** After the picture of a device ended: when it was shut down elsewhere, say so instead of waiting for it. */
+async function leaveIfGone(deviceId) {
+  await loadDevices();
+  const running = latestDevices.some((device) => device.id === deviceId && device.state === 'booted');
+  if (running || activeDevice !== deviceId) return;
+  activeDevice = '';
+  renderDevicePicker();
+  updateUrl();
+  renderScreen();
 }
 
 function resolveAutoPlatform() {

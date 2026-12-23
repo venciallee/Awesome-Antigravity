@@ -16,7 +16,10 @@ import { HubCredentials } from '../../skydive/credentials.ts';
 import type { SkyDivePublicConfig } from '../../skydive/types.ts';
 
 export interface MobileUseContext {
+  /** Drivers for agent tools. Their actions are shown in the preview. */
   drivers: DriverRegistry;
+  /** The same drivers without announcements, for a person using the preview. */
+  hubDrivers?: DriverRegistry;
   uiCache: UiTreeCache;
   setup: SetupRunner;
   hub?: PreviewHubHandle;
@@ -127,7 +130,7 @@ export async function ensureLiveHubBaseUrl(
       context.hub = await startPreviewHub({
         host: DEFAULT_HUB_HOST,
         port,
-        drivers: context.drivers,
+        drivers: context.hubDrivers ?? context.drivers,
         setup: context.setup,
         projectRoot,
         reapOrphans: true,

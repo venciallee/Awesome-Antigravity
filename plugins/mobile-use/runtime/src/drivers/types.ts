@@ -28,6 +28,8 @@ export interface DeviceInfo {
   osVersion: string;
   state: 'booted' | 'shutdown' | 'offline' | 'unknown';
   isSimulator: boolean;
+  /** Hardware model, such as "iPhone 18 Pro". The name can be anything the user chose. */
+  model?: string;
 }
 
 export type AppActionType =
@@ -100,7 +102,21 @@ export type MobileKey =
   | 'escape'
   | 'enter'
   | 'volume_up'
-  | 'volume_down';
+  | 'volume_down'
+  | 'backspace'
+  | 'tab'
+  | 'up'
+  | 'down'
+  | 'left'
+  | 'right';
+
+/** One hardware key transition, identified by its USB HID keyboard usage (4-231). */
+export type DuoPosture = 'folded' | 'unfolded';
+
+export interface KeyEvent {
+  usage: number;
+  down: boolean;
+}
 
 export type AppearanceMode = 'dark' | 'light';
 
@@ -175,6 +191,10 @@ export interface MobileDriver {
   previewJpeg?(deviceId: string): Promise<Buffer | null>;
   previewPng?(deviceId: string): Promise<Buffer>;
   startMjpegStream?(deviceId: string, fps?: number): Promise<ChildProcess | null>;
+  /** Native low-latency H.264 packets on stdout. Null when this device cannot provide them. */
+  startVideoStream?(deviceId: string): Promise<ChildProcess | null>;
+  /** Reports the pixel size of the live picture, which changes when the device rotates or folds. */
+  observePreviewSize?(deviceId: string, width: number, height: number): void;
   takeScreenshot(deviceId: string, outputPath: string): Promise<void>;
   getRawUiTree(deviceId: string): Promise<RawUiNode[]>;
 
@@ -194,6 +214,12 @@ export interface MobileDriver {
     key?: MobileKey,
     appearance?: AppearanceMode,
   ): Promise<string>;
+  /** Live hardware keyboard. False when the device has no such channel. */
+  sendKeys?(deviceId: string, events: readonly KeyEvent[]): Promise<boolean>;
+  /** Inserts text of any script at the focused field. */
+  insertText?(deviceId: string, text: string): Promise<void>;
+  /** Moves the hinge of a foldable, or flips it when no posture is given. False when it cannot. */
+  setDuoPosture?(deviceId: string, posture?: DuoPosture): Promise<boolean>;
 
   getRawLogs(deviceId: string, options: LogQueryOptions): Promise<string>;
   injectFault(deviceId: string, request: FaultInjectRequest): Promise<FaultInjectResult>;

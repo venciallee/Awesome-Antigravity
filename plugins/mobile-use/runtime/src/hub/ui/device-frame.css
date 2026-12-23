@@ -1,0 +1,334 @@
+/* Hardware frames. Numbers are device points, scaled by --u.
+   From the outside in: silhouette, polished chamfer, brushed rail, black glass, screen. */
+
+@property --u { syntax: "<length>"; inherits: true; initial-value: 1px; }
+
+/* Finishes: hi = glint, lit = facing the light, mid = body, low = turning away. */
+.phone-frame { --hi: #dfe2e6; --lit: #97999f; --mid: #5d5f65; --low: #35373c; --outline: #0a0a0c; --chamfer-dim: #a4a7ad; }
+.phone-frame[data-finish="silver"] { --hi: #ffffff; --lit: #dcdfe3; --mid: #a9adb4; --low: #787c84; --outline: #2a2c30; --chamfer-dim: #c3c7cd; }
+.phone-frame[data-finish="space"] { --hi: #e9ebee; --lit: #a7aab0; --mid: #72757c; --low: #484b51; --outline: #111215; --chamfer-dim: #b2b5bb; }
+.phone-frame[data-finish="natural"] { --hi: #fffaf0; --lit: #d9d3c7; --mid: #a29c91; --low: #6d6960; --outline: #24221f; --chamfer-dim: #c9c3b7; }
+.phone-frame[data-finish="obsidian"] { --hi: #d5dbe4; --lit: #7f8794; --mid: #474d58; --low: #262a32; --outline: #08090b; --chamfer-dim: #98a0ad; }
+.phone-frame[data-finish="porcelain"] { --hi: #ffffff; --lit: #e6e3dd; --mid: #bdb9b1; --low: #8f8b84; --outline: #33312e; --chamfer-dim: #d5d1c9; }
+
+.bezel-wrap {
+  container-type: size;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  place-items: safe center;
+  perspective: 1500px;
+}
+.bezel-wrap[data-zoomed="true"] { overflow: auto; scrollbar-width: none; }
+
+.phone-frame {
+  --ow: 438; --oh: 910; --bt: 18; --br: 18; --bb: 18; --bl: 18;
+  --sl: 62; --sr: 62; --ol: 80; --or: 80; --corner: 25deg; --max-scale: 1.04px;
+  --cw: 0; --ch: 0; --ct: 0;
+  /* Room above for the status pill, and around for the glow. */
+  --air-x: 44px; --air-top: 46px; --air-bottom: 18px;
+  --chamfer: 1.5; --rail: 5;
+  --u: calc(min((100cqh - var(--air-top) - var(--air-bottom)) / var(--oh), (100cqw - var(--air-x)) / var(--ow), var(--max-scale)) * var(--zoom, 1));
+  position: relative;
+  width: calc(var(--ow) * var(--u));
+  height: calc(var(--oh) * var(--u));
+  margin: var(--air-top) calc(var(--air-x) / 2) var(--air-bottom);
+  flex-shrink: 0;
+}
+
+/* A layer inset by --d points keeps its corners concentric with the body. */
+.frame-body, .frame-body::before, .frame-body::after, .frame-glow, .frame-glow > i {
+  --d: 0;
+  position: absolute;
+  inset: calc(var(--d) * var(--u));
+  border-radius:
+    calc(max(0, var(--ol) - var(--d)) * var(--u))
+    calc(max(0, var(--or) - var(--d)) * var(--u))
+    calc(max(0, var(--or) - var(--d)) * var(--u))
+    calc(max(0, var(--ol) - var(--d)) * var(--u));
+}
+
+/* Polished chamfer: a thin mirror edge, brightest where it faces the light. */
+.frame-body {
+  background: linear-gradient(145deg, #fff 0%, var(--hi) 12%, var(--chamfer-dim) 38%, var(--lit) 55%, var(--hi) 78%, #fff 100%);
+  box-shadow: 0 0 0 max(.5px, calc(.9 * var(--u))) var(--outline), var(--drop);
+}
+.phone-frame, .fold-stage {
+  --drop:
+    0 calc(2 * var(--u)) calc(5 * var(--u)) rgba(0, 0, 0, var(--shadow-contact)),
+    0 calc(18 * var(--u)) calc(34 * var(--u)) calc(-8 * var(--u)) rgba(0, 0, 0, var(--shadow-near)),
+    0 calc(52 * var(--u)) calc(90 * var(--u)) calc(-26 * var(--u)) rgba(0, 0, 0, var(--shadow-far));
+}
+/* Brushed rail: glints sit in the corners, where the surface turns through the light. */
+.frame-body::before {
+  content: "";
+  --d: var(--chamfer);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .2), transparent 9%, transparent 91%, rgba(0, 0, 0, .3)),
+    conic-gradient(from 0deg,
+      var(--mid) 0deg, var(--mid) calc(var(--corner) - 12deg),
+      var(--lit) var(--corner), var(--mid) calc(var(--corner) + 9deg),
+      var(--low) 90deg,
+      var(--mid) calc(171deg - var(--corner)), var(--hi) calc(180deg - var(--corner)), var(--mid) calc(192deg - var(--corner)),
+      var(--low) 180deg,
+      var(--mid) calc(168deg + var(--corner)), var(--lit) calc(180deg + var(--corner)), var(--mid) calc(189deg + var(--corner)),
+      var(--low) 270deg,
+      var(--mid) calc(351deg - var(--corner)), var(--hi) calc(360deg - var(--corner)), var(--mid) calc(372deg - var(--corner)));
+  box-shadow: inset 0 0 calc(1.6 * var(--u)) rgba(0, 0, 0, .55);
+}
+/* Cover glass: pure black with one soft reflection. */
+.frame-body::after {
+  content: "";
+  --d: calc(var(--chamfer) + var(--rail));
+  background:
+    linear-gradient(128deg, rgba(255, 255, 255, .13) 0%, rgba(255, 255, 255, .03) 9%, transparent 17%, transparent 86%, rgba(255, 255, 255, .06) 100%),
+    #020203;
+  box-shadow:
+    0 0 0 max(.5px, calc(.8 * var(--u))) rgba(0, 0, 0, .86),
+    inset 0 0 0 max(.5px, calc(.6 * var(--u))) rgba(255, 255, 255, .11),
+    inset 0 0 calc(5 * var(--u)) rgba(255, 255, 255, .035);
+}
+
+.phone-screen, .screen-layer {
+  position: absolute;
+  inset: calc(var(--bt) * var(--u)) calc(var(--br) * var(--u)) calc(var(--bb) * var(--u)) calc(var(--bl) * var(--u));
+  border-radius: calc(var(--sl) * var(--u)) calc(var(--sr) * var(--u)) calc(var(--sr) * var(--u)) calc(var(--sl) * var(--u));
+  overflow: hidden;
+}
+.phone-screen { background: var(--surface); display: flex; flex-direction: column; }
+.phone-frame.has-live .phone-screen { background: #000; }
+.screen-layer { pointer-events: none; z-index: 3; }
+
+/* Hardware keys sit behind the body and stand out from its edge. */
+#frame-hardware { position: absolute; inset: 0; }
+.hw {
+  --out: 4.4;
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background:
+    linear-gradient(var(--along, 180deg), rgba(255, 255, 255, .55), transparent 7%, transparent 93%, rgba(0, 0, 0, .55)),
+    linear-gradient(var(--across, 90deg), var(--hi), var(--lit) 22%, var(--mid) 60%, var(--low));
+  box-shadow: 0 0 0 max(.5px, calc(.7 * var(--u))) var(--outline);
+  transition: transform 110ms ease-out;
+}
+.hw[data-side="left"], .hw[data-side="right"] { top: calc(var(--at) * var(--u)); height: calc(var(--len) * var(--u)); width: calc(10 * var(--u)); }
+.hw[data-side="top"], .hw[data-side="bottom"] { left: calc(var(--at) * var(--u)); width: calc(var(--len) * var(--u)); height: calc(10 * var(--u)); --along: 90deg; }
+.hw[data-side="left"] { left: calc(var(--out) * -1 * var(--u)); border-radius: calc(2 * var(--u)) 0 0 calc(2 * var(--u)); }
+.hw[data-side="right"] { right: calc(var(--out) * -1 * var(--u)); border-radius: 0 calc(2 * var(--u)) calc(2 * var(--u)) 0; --across: 270deg; }
+.hw[data-side="top"] { top: calc(var(--out) * -1 * var(--u)); border-radius: calc(2 * var(--u)) calc(2 * var(--u)) 0 0; --across: 180deg; }
+.hw[data-side="bottom"] { bottom: calc(var(--out) * -1 * var(--u)); border-radius: 0 0 calc(2 * var(--u)) calc(2 * var(--u)); --across: 0deg; }
+button.hw { cursor: pointer; }
+/* A key is only a few pixels wide. Give it a target people can hit. */
+button.hw::after { content: ""; position: absolute; inset: -4px -9px; }
+button.hw[data-side="left"]:active { transform: translateX(calc(2 * var(--u))); }
+button.hw[data-side="right"]:active { transform: translateX(calc(-2 * var(--u))); }
+button.hw[data-side="top"]:active { transform: translateY(calc(2 * var(--u))); }
+button.hw[data-side="bottom"]:active { transform: translateY(calc(-2 * var(--u))); }
+
+/* Camera Control lies flush in the rail. */
+.hw-control {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  top: 64.5%;
+  width: calc(4.6 * var(--u));
+  height: 9%;
+  border-radius: calc(2 * var(--u)) 0 0 calc(2 * var(--u));
+  background: linear-gradient(180deg, var(--low), var(--mid) 18%, var(--mid) 82%, var(--low));
+  box-shadow: inset 0 0 0 max(.5px, calc(.6 * var(--u))) rgba(0, 0, 0, .5);
+}
+.frame-body { z-index: 0; }
+
+/* Display cutouts. The simulator's picture has none, so the frame draws them. */
+.bezel-notch {
+  display: none;
+  position: absolute;
+  z-index: 4;
+  left: calc(50% + (var(--bl) - var(--br)) * var(--u) / 2);
+  top: calc((var(--bt) + var(--ct)) * var(--u));
+  width: calc(var(--cw) * var(--u));
+  height: calc(var(--ch) * var(--u));
+  transform: translateX(-50%);
+  background: #000;
+  pointer-events: none;
+}
+.phone-frame[data-cutout="island"] .bezel-notch { display: block; border-radius: 99px; }
+.phone-frame[data-cutout="island"] .bezel-notch::after,
+.phone-frame[data-cutout="hole"] .bezel-notch::after {
+  content: "";
+  position: absolute;
+  right: calc(var(--ch) * .28 * var(--u));
+  top: 50%;
+  width: calc(var(--ch) * .36 * var(--u));
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: radial-gradient(circle at 36% 34%, #2b3560 0%, #10142a 42%, #05060b 72%);
+  opacity: .75;
+}
+.phone-frame[data-cutout="hole"]:not(.has-live) .bezel-notch { display: block; border-radius: 50%; }
+.phone-frame[data-cutout="notch"] .bezel-notch { display: block; border-radius: 0 0 calc(20 * var(--u)) calc(20 * var(--u)); }
+.phone-frame[data-cutout="notch"] .bezel-notch::before,
+.phone-frame[data-cutout="notch"] .bezel-notch::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: calc(6 * var(--u));
+  aspect-ratio: 1;
+  background: radial-gradient(circle at 0 100%, transparent 68%, #000 71%);
+  right: 100%;
+}
+.phone-frame[data-cutout="notch"] .bezel-notch::after { right: auto; left: 100%; transform: scaleX(-1); }
+
+/* Front camera in the glass border of a tablet. */
+.frame-lens {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  width: calc(11 * var(--u));
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 34%, #3a4674 0%, #141a33 40%, #06070c 72%);
+  box-shadow: 0 0 0 calc(1.2 * var(--u)) rgba(255, 255, 255, .05);
+  transform: translate(-50%, -50%);
+}
+.phone-frame:not([data-lens="none"]) .frame-lens { display: block; }
+.phone-frame[data-lens="top"] .frame-lens { left: 50%; top: calc((var(--bt) + 6) / 2 * var(--u)); }
+.phone-frame[data-lens="left"] .frame-lens { top: 50%; left: calc((var(--bl) + 6) / 2 * var(--u)); }
+.phone-frame[data-lens="right"] .frame-lens { top: 50%; left: calc(100% - (var(--br) + 6) / 2 * var(--u)); }
+
+/* Home button on older iPhones and iPads. */
+.frame-home {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: calc((var(--bb) + 4) / 2 * var(--u));
+  width: calc(var(--bb) * .56 * var(--u));
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 50%;
+  border: max(1px, calc(2 * var(--u))) solid;
+  border-color: var(--lit) var(--mid) var(--hi) var(--mid);
+  background: radial-gradient(circle at 50% 35%, #17181b, #060607 70%);
+  transform: translate(-50%, 50%);
+  cursor: pointer;
+}
+.phone-frame[data-home="true"] .frame-home { display: block; }
+.frame-home:active { background: #1b1c20; }
+
+/* iPhone Duo: a machined hinge spine when closed, a faint crease when open. */
+.frame-spine, .frame-crease { display: none; pointer-events: none; }
+.phone-frame[data-duo-state="folded"] .frame-spine {
+  display: block;
+  position: absolute;
+  z-index: 2;
+  inset: 0 auto 0 0;
+  width: calc(16 * var(--u));
+  border-radius: calc(6 * var(--u)) 0 0 calc(6 * var(--u));
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .5), transparent 2%, transparent 98%, rgba(0, 0, 0, .5)),
+    linear-gradient(90deg, var(--low) 0%, var(--lit) 16%, var(--hi) 34%, var(--lit) 48%, var(--mid) 72%, var(--low) 92%, #0b0b0c 100%);
+  box-shadow: 0 0 0 max(.5px, calc(.9 * var(--u))) var(--outline), calc(1.5 * var(--u)) 0 calc(3 * var(--u)) rgba(0, 0, 0, .55);
+}
+.phone-frame[data-crease="true"] .frame-crease {
+  display: block;
+  position: absolute;
+  z-index: 4;
+  left: calc(50% - 15 * var(--u));
+  width: calc(30 * var(--u));
+  top: calc(var(--bt) * var(--u));
+  bottom: calc(var(--bb) * var(--u));
+  background: linear-gradient(90deg, transparent, rgba(0, 0, 0, .1) 38%, rgba(255, 255, 255, .09) 50%, rgba(0, 0, 0, .08) 62%, transparent);
+}
+
+/* Apple Watch: a deep curved case under domed glass, on its band. */
+.phone-frame[data-form-factor^="watch"] { --chamfer: 1.6; --rail: 6.4; --air-top: 92px; --air-bottom: 70px; --air-x: 72px; }
+.phone-frame[data-form-factor="watch-ultra"] { --rail: 13; }
+.phone-frame[data-form-factor^="watch"] .frame-body::before {
+  box-shadow: inset 0 0 calc(4 * var(--u)) rgba(0, 0, 0, .6), inset 0 calc(1.4 * var(--u)) calc(2 * var(--u)) rgba(255, 255, 255, .28);
+}
+.phone-frame[data-form-factor^="watch"] .frame-body::after {
+  background:
+    radial-gradient(120% 60% at 50% -12%, rgba(255, 255, 255, .17), transparent 60%),
+    linear-gradient(90deg, rgba(255, 255, 255, .12), transparent 6%, transparent 94%, rgba(255, 255, 255, .09)),
+    #020203;
+}
+.phone-frame[data-form-factor="watch-ultra"] .frame-body::after { box-shadow: 0 0 0 calc(1.2 * var(--u)) rgba(0, 0, 0, .7), inset 0 0 0 calc(1.6 * var(--u)) #17181b, inset 0 0 0 calc(2.2 * var(--u)) rgba(255, 255, 255, .1); }
+/* A band emerges from under the case and fades out before it meets the interface. */
+.hw-strap {
+  --strap: #3b3e45;
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  height: calc(96 * var(--u));
+  background:
+    linear-gradient(0deg, rgba(0, 0, 0, .62), transparent 34%),
+    linear-gradient(90deg, rgba(0, 0, 0, .5), rgba(255, 255, 255, .13) 5%, transparent 22%, transparent 78%, rgba(255, 255, 255, .07) 95%, rgba(0, 0, 0, .55)),
+    var(--strap);
+  transform: translateY(-60%);
+  clip-path: polygon(5% 0, 95% 0, 100% 100%, 0 100%);
+  -webkit-mask: linear-gradient(0deg, #000 48%, transparent 96%);
+  mask: linear-gradient(0deg, #000 48%, transparent 96%);
+}
+.hw-strap.is-bottom { bottom: 0; transform: translateY(60%) scaleY(-1); }
+.phone-frame[data-form-factor="watch-ultra"] .hw-strap { --strap: #4a4c4f; left: 17%; right: 17%; }
+:root[data-theme="light"] .hw-strap { --strap: #2f3238; }
+:root[data-theme="light"] .phone-frame[data-form-factor="watch-ultra"] .hw-strap { --strap: #3c3e41; }
+.watch-crown, .hw-guard, .hw-action { display: none; }
+.phone-frame[data-form-factor^="watch"] .watch-crown {
+  display: block;
+  position: absolute;
+  z-index: 0;
+  right: calc(-8.5 * var(--u));
+  top: calc(var(--at) * var(--u));
+  width: calc(15 * var(--u));
+  height: calc(var(--len) * var(--u));
+  padding: 0;
+  border: 0;
+  border-radius: calc(3 * var(--u)) calc(5 * var(--u)) calc(5 * var(--u)) calc(3 * var(--u));
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, .62), rgba(255, 255, 255, .22) 28%, rgba(255, 255, 255, .34) 42%, transparent 62%, rgba(0, 0, 0, .66)),
+    repeating-linear-gradient(180deg, var(--hi) 0 calc(.7 * var(--u)), var(--mid) calc(.7 * var(--u)) calc(1.4 * var(--u)), var(--low) calc(1.4 * var(--u)) calc(2.2 * var(--u)));
+  box-shadow: 0 0 0 max(.5px, calc(.7 * var(--u))) var(--outline), calc(2 * var(--u)) calc(3 * var(--u)) calc(6 * var(--u)) rgba(0, 0, 0, .35);
+  cursor: pointer;
+  transition: transform 110ms ease-out;
+}
+.watch-crown:active { transform: translateX(calc(-2.5 * var(--u))); }
+.phone-frame[data-form-factor="watch"] .hw { --out: 2.6; }
+.phone-frame[data-form-factor="watch-ultra"] .hw { --out: 13; width: calc(18 * var(--u)); }
+.phone-frame[data-form-factor="watch-ultra"] .watch-crown {
+  right: calc(-15 * var(--u));
+  width: calc(20 * var(--u));
+  border-right: calc(1.6 * var(--u)) solid #ff6a1f;
+}
+.phone-frame[data-form-factor="watch-ultra"] .hw-guard {
+  display: block;
+  position: absolute;
+  right: calc(-11 * var(--u));
+  top: 15%;
+  height: 66%;
+  width: calc(46 * var(--u));
+  border-radius: calc(9 * var(--u));
+  background: linear-gradient(180deg, var(--hi), var(--lit) 8%, var(--mid) 46%, var(--lit) 88%, var(--low));
+  box-shadow: 0 0 0 max(.5px, calc(.9 * var(--u))) var(--outline), inset calc(-1.4 * var(--u)) 0 0 rgba(255, 255, 255, .45);
+}
+.phone-frame[data-form-factor="watch-ultra"] .hw-action {
+  display: block;
+  position: absolute;
+  left: calc(-4.6 * var(--u));
+  top: calc(var(--at) * var(--u));
+  width: calc(12 * var(--u));
+  height: calc(var(--len) * var(--u));
+  border-radius: calc(3.4 * var(--u)) 0 0 calc(3.4 * var(--u));
+  background: linear-gradient(180deg, #ffa56b, #ff7a2e 12%, #f75f12 70%, #b83c02);
+  box-shadow: 0 0 0 max(.5px, calc(.7 * var(--u))) #4a1a03;
+}
+.phone-frame[data-form-factor="tablet"] { --chamfer: 1.7; --rail: 5.4; --air-x: 40px; }
+.phone-frame[data-form-factor="foldable"] { --rail: 4; }
+
+@media (prefers-reduced-motion: reduce) {
+  .phone-frame { animation: none !important; }
+}

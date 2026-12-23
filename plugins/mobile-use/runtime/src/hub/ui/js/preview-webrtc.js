@@ -12,9 +12,10 @@ function updateWebRtcStatusUi(state, detail) {
     connecting: activeLang === 'en' ? 'WebRTC · Connecting' : 'WebRTC · 连接中',
     live: activeLang === 'en' ? 'WebRTC · Live' : 'WebRTC · 实时',
     fallback: activeLang === 'en' ? 'MJPEG · Fallback' : 'MJPEG · 自动回退',
+    native: t().transportNative,
     idle: 'MJPEG',
   };
-  const cls = state === 'live' ? 'live' : state === 'connecting' ? 'connecting' : state === 'fallback' ? 'fallback' : '';
+  const cls = state === 'live' || state === 'native' ? 'live' : state === 'connecting' ? 'connecting' : state === 'fallback' ? 'fallback' : '';
   webrtcStatusPill.className = `webrtc-status-pill visible ${cls}`.trim();
   webrtcStatusPill.textContent = labelMap[state] || state;
   webrtcStatusPill.title = detail || '';
@@ -83,100 +84,29 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   window.addEventListener('beforeunload', () => cleanupWebRtc('unload', true));
 }
 
-let lastAdaptedFrameKey = '';
-
-function getActiveDeviceName() {
-  const found = (latestDevices || []).find((d) => d.id === activeDevice && d.platform === activePlatform);
-  return found ? found.name : '';
-}
-
-let duoPosture = 'folded';
-
-function triggerDuoTransition(nextPosture) {
-  phoneFrame.classList.remove('duo-anim-unfold', 'duo-anim-fold');
-  void phoneFrame.offsetWidth;
-  phoneFrame.classList.add(nextPosture === 'unfolded' ? 'duo-anim-unfold' : 'duo-anim-fold');
-}
-
-function inferDevicePreset(name, platform) {
-  const n = String(name || '');
-  if (/\bapple\s*watch\b|\bwatch\b/i.test(n)) {
-    if (/ultra/i.test(n)) return { formFactor: 'watch-ultra', aspectRatio: '410 / 502' };
-    return { formFactor: 'watch', aspectRatio: '416 / 496' };
-  }
-  if (/\bipad\b|tablet/i.test(n)) {
-    if (/mini/i.test(n)) return { formFactor: 'tablet', aspectRatio: '1488 / 2266' };
-    if (/11-inch|11\b|air/i.test(n)) return { formFactor: 'tablet', aspectRatio: '1668 / 2420' };
-    return { formFactor: 'tablet', aspectRatio: '3 / 4' };
-  }
-  if (/\bduo\b/i.test(n)) {
-    return {
-      formFactor: 'duo',
-      aspectRatio: duoPosture === 'unfolded' ? '136 / 100' : '73 / 100',
-    };
-  }
-  if (/fold/i.test(n)) {
-    return { formFactor: 'foldable', aspectRatio: '84 / 100' };
-  }
-  return {
-    formFactor: 'phone',
-    aspectRatio: platform === 'android' ? '9 / 20' : '9 / 19.5',
-  };
-}
-
 let lastStateViewKey = '';
 
-function adaptFrameToDevice(naturalW, naturalH) {
-  const name = getActiveDeviceName();
-  const preset = inferDevicePreset(name, activePlatform);
-  let formFactor = preset.formFactor;
-  let aspectRatio = preset.aspectRatio;
-  let orientation = formFactor === 'duo' && duoPosture === 'unfolded' ? 'landscape' : 'portrait';
-
-  if (naturalW > 0 && naturalH > 0) {
-    aspectRatio = `${naturalW} / ${naturalH}`;
-    orientation = naturalW > naturalH ? 'landscape' : 'portrait';
-    if (formFactor === 'duo') {
-      const detectedPosture = naturalW >= naturalH ? 'unfolded' : 'folded';
-      if (detectedPosture !== duoPosture) {
-        duoPosture = detectedPosture;
-        triggerDuoTransition(duoPosture);
-      }
-    } else {
-      const shortRatio = Math.min(naturalW, naturalH) / Math.max(naturalW, naturalH);
-      if (formFactor === 'phone' && shortRatio >= 0.62) {
-        formFactor = 'tablet';
-      }
-    }
-  }
-
-  if (duoFoldBtn) {
-    duoFoldBtn.style.display = formFactor === 'duo' && Boolean(activeDevice) ? 'inline-flex' : 'none';
-    duoFoldBtn.classList.toggle('active', formFactor === 'duo' && duoPosture === 'unfolded');
-    const lbl = document.getElementById('btn-duo-fold-label');
-    if (lbl) {
-      lbl.textContent = activeLang === 'en'
-        ? (duoPosture === 'unfolded' ? 'Fold' : 'Unfold')
-        : (duoPosture === 'unfolded' ? '折叠' : '展开');
-    }
-    duoFoldBtn.title = activeLang === 'en'
-      ? (duoPosture === 'unfolded' ? 'Fold iPhone Duo in Simulator' : 'Unfold iPhone Duo in Simulator')
-      : (duoPosture === 'unfolded' ? '在模拟器中折叠 iPhone Duo' : '在模拟器中展开 iPhone Duo');
-  }
-
-  const duoState = formFactor === 'duo' ? duoPosture : '';
-  const key = `${formFactor}|${duoState}|${orientation}|${aspectRatio}`;
-  if (key === lastAdaptedFrameKey) return;
-  lastAdaptedFrameKey = key;
-  phoneFrame.dataset.formFactor = formFactor;
-  if (duoState) phoneFrame.dataset.duoState = duoState;
-  else delete phoneFrame.dataset.duoState;
-  phoneFrame.dataset.orientation = orientation;
-  phoneScreen.style.aspectRatio = aspectRatio;
+function createScreenLoader() {
+  const loader = document.createElement('div');
+  loader.className = 'screen-loader';
+  loader.innerHTML = `<div class="spinner"></div><span>${t().loadingStream}</span>`;
+  return loader;
 }
+
+let presenceDevice = '';
 
 function renderScreen() {
   if (document.hidden) return;
+  const hasUpstream = Boolean(latestStatus?.upstreams?.[devicePlatform()]);
+  if (isPlayingNativeVideo() && canPlayNativeVideo() && activeTransport !== 'webrtc' && !hasUpstream) {
+    adaptFrameToDevice(frameSize.width, frameSize.height);
+    renderSetupBanner();
+    return;
+  }
+  endPreviewTouch();
+  stopNativeVideo();
+  if (presenceDevice !== activeDevice) agentPresence.reset();
+  presenceDevice = activeDevice;
   renderSetupBanner();
   if (!activeDevice) {
     cleanupWebRtc('disconnect', false);
@@ -242,240 +172,14 @@ function renderScreen() {
   const androidEmulator = activePlatform === 'android' && /^emulator-\d+$/.test(activeDevice);
   const canStreamLive = activePlatform === 'ios' || androidEmulator;
 
-  const bindPreviewInteractions = (mediaEl, getDims, afterAction) => {
-    let dragStart = null;
-    let liveTouchActive = false;
-    let gesture = { ok: true };
-    let pendingMove = null;
-    let lastMoveSentAt = 0;
-    let touchChain = Promise.resolve();
-    const sendLiveTouch = (phase, x, y) => {
-      const dev = activeDevice;
-      const platform = devicePlatform();
-      const current = gesture;
-      if (phase === 'move' && pendingMove && pendingMove.gesture === current) {
-        pendingMove.x = x;
-        pendingMove.y = y;
-        return touchChain;
-      }
-      const event = { gesture: current, x, y };
-      pendingMove = phase === 'move' ? event : null;
-      touchChain = touchChain.then(async () => {
-        if (pendingMove === event) pendingMove = null;
-        if (!current.ok && phase === 'move') return;
-        try {
-          const r = await fetch('/api/touch', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ platform, deviceId: dev, phase, x: event.x, y: event.y }),
-          });
-          if (!r.ok) {
-            current.ok = false;
-            if (phase === 'down') current.canFallback = r.status === 503;
-          }
-          if (androidEmulator && phase === 'move' && afterAction) afterAction(0);
-        } catch {
-          current.ok = false;
-        }
-      });
-      return touchChain;
-    };
-
-    const getContentPoint = (clientX, clientY) => {
-      const rect = mediaEl.getBoundingClientRect();
-      let contentLeft = rect.left;
-      let contentTop = rect.top;
-      let contentW = rect.width;
-      let contentH = rect.height;
-      const dims = getDims();
-      if (dims.width > 0 && dims.height > 0 && rect.width > 0 && rect.height > 0) {
-        const mediaAspect = dims.width / dims.height;
-        const boxAspect = rect.width / rect.height;
-        if (boxAspect > mediaAspect) {
-          contentW = rect.height * mediaAspect;
-          contentLeft = rect.left + (rect.width - contentW) / 2;
-        } else if (boxAspect < mediaAspect) {
-          contentH = rect.width / mediaAspect;
-          contentTop = rect.top + (rect.height - contentH) / 2;
-        }
-      }
-      return {
-        x: Math.max(0, Math.min(1, (clientX - contentLeft) / Math.max(1, contentW))),
-        y: Math.max(0, Math.min(1, (clientY - contentTop) / Math.max(1, contentH))),
-        rippleLeftPct: ((clientX - rect.left) / Math.max(1, rect.width)) * 100,
-        rippleTopPct: ((clientY - rect.top) / Math.max(1, rect.height)) * 100,
-        contentW: Math.max(1, contentW),
-        contentH: Math.max(1, contentH),
-      };
-    };
-
-    mediaEl.addEventListener('pointerdown', (ev) => {
-      if (ev.button !== 0) return;
-      ev.preventDefault();
-      if (typeof pauseSkyDiveOnTakeover === 'function') pauseSkyDiveOnTakeover();
-      const pt = getContentPoint(ev.clientX, ev.clientY);
-      const { x, y } = pt;
-      dragStart = { clientX: ev.clientX, clientY: ev.clientY, x, y, ts: Date.now() };
-      liveTouchActive = false;
-      gesture = { ok: true };
-      try { mediaEl.setPointerCapture(ev.pointerId); } catch {}
-    });
-    mediaEl.addEventListener('pointermove', (ev) => {
-      if (!dragStart || !gesture.ok) return;
-      const pt = getContentPoint(ev.clientX, ev.clientY);
-      if (!liveTouchActive) {
-        if (!androidEmulator && (activePlatform !== 'ios' || dragStart.y >= 0.94)) return;
-        if (Math.hypot(ev.clientX - dragStart.clientX, ev.clientY - dragStart.clientY) < 6) return;
-        liveTouchActive = true;
-        lastMoveSentAt = Date.now();
-        sendLiveTouch('down', dragStart.x, dragStart.y);
-        sendLiveTouch('move', pt.x, pt.y);
-        return;
-      }
-      const now = Date.now();
-      if (now - lastMoveSentAt < 16) return;
-      lastMoveSentAt = now;
-      sendLiveTouch('move', pt.x, pt.y);
-    });
-    mediaEl.addEventListener('pointercancel', () => {
-      if (dragStart && liveTouchActive) {
-        sendLiveTouch('cancel', dragStart.x, dragStart.y);
-      }
-      dragStart = null;
-      liveTouchActive = false;
-    });
-    mediaEl.addEventListener('pointerup', async (ev) => {
-      if (!dragStart) return;
-      const start = dragStart;
-      const wasLiveTouch = liveTouchActive;
-      dragStart = null;
-      liveTouchActive = false;
-      try { mediaEl.releasePointerCapture(ev.pointerId); } catch {}
-      const pt = getContentPoint(ev.clientX, ev.clientY);
-      const endX = pt.x;
-      const endY = pt.y;
-      const distPx = Math.hypot(ev.clientX - start.clientX, ev.clientY - start.clientY);
-
-      const ripple = document.createElement('span');
-      ripple.className = 'tap-ripple';
-      ripple.style.left = `${pt.rippleLeftPct}%`;
-      ripple.style.top = `${pt.rippleTopPct}%`;
-      phoneScreen.appendChild(ripple);
-      setTimeout(() => ripple.remove(), 450);
-
-      if (wasLiveTouch) {
-        const current = gesture;
-        await sendLiveTouch('up', endX, endY);
-        if (!current.ok && !current.canFallback) {
-          showToast(t().swipeFailed);
-          return;
-        }
-        if (current.ok) {
-          if (afterAction) afterAction(androidEmulator ? 0 : 90);
-          return;
-        }
-      }
-
-      if (distPx >= 12) {
-        const durationMs = Math.max(80, Math.min(240, Math.round((Date.now() - start.ts) * 0.5)));
-        const res = await fetch('/api/swipe', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            platform: devicePlatform(),
-            deviceId: activeDevice,
-            from: { x: start.x, y: start.y },
-            to: { x: endX, y: endY },
-            durationMs,
-          }),
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          showToast(err.error || t().swipeFailed);
-        } else if (afterAction) {
-          afterAction(androidEmulator ? 0 : 120);
-        }
-        return;
-      }
-
-      const res = await fetch('/api/tap', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ platform: devicePlatform(), deviceId: activeDevice, x: endX, y: endY }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        showToast(err.error || t().tapFailed);
-      } else if (afterAction) {
-        afterAction(androidEmulator ? 0 : 90);
-      }
-    });
-
-    // Mac trackpad / mouse wheel two-finger scroll support (coalesced while a swipe is in flight)
-    let wheelAccY = 0;
-    let wheelAccX = 0;
-    let wheelPt = { x: 0.5, y: 0.5, contentW: 1, contentH: 1 };
-    let wheelTimer = null;
-    let wheelInFlight = false;
-    const flushWheel = () => {
-      wheelTimer = null;
-      if (wheelInFlight || !activeDevice) return;
-      const dy = Math.max(-0.42, Math.min(0.42, -(wheelAccY / Math.max(1, wheelPt.contentH)) * 1.4));
-      const dx = Math.max(-0.35, Math.min(0.35, -(wheelAccX / Math.max(1, wheelPt.contentW)) * 1.4));
-      wheelAccY = 0;
-      wheelAccX = 0;
-      if (Math.hypot(dx, dy) < 0.02) return;
-      wheelInFlight = true;
-      fetch('/api/swipe', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          platform: devicePlatform(),
-          deviceId: activeDevice,
-          from: { x: wheelPt.x, y: wheelPt.y },
-          to: {
-            x: Math.max(0.05, Math.min(0.95, wheelPt.x + dx)),
-            y: Math.max(0.08, Math.min(0.92, wheelPt.y + dy)),
-          },
-          durationMs: 120,
-        }),
-      })
-        .catch(() => {})
-        .finally(() => {
-          wheelInFlight = false;
-          if ((wheelAccX || wheelAccY) && !wheelTimer) {
-            wheelTimer = setTimeout(flushWheel, 16);
-          }
-        });
-    };
-    mediaEl.addEventListener('wheel', (ev) => {
-      if (!activeDevice) return;
-      ev.preventDefault();
-      const pt = getContentPoint(ev.clientX, ev.clientY);
-      wheelPt = {
-        x: Math.max(0.1, Math.min(0.9, pt.x)),
-        y: Math.max(0.15, Math.min(0.85, pt.y)),
-        contentW: pt.contentW,
-        contentH: pt.contentH,
-      };
-      wheelAccY += ev.deltaY;
-      wheelAccX += ev.deltaX;
-      if (!wheelInFlight && !wheelTimer) {
-        wheelTimer = setTimeout(flushWheel, 45);
-      }
-    }, { passive: false });
-  };
-
   const mountMjpegOrSnapshot = (fallbackReason) => {
-    const loader = document.createElement('div');
-    loader.className = 'screen-loader';
-    loader.innerHTML = `<div class="spinner"></div><span>${t().loadingStream}</span>`;
+    const loader = createScreenLoader();
 
     const img = document.createElement('img');
-    img.alt = 'Live device preview';
+    img.alt = t().livePreview;
     img.addEventListener('load', () => {
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-        adaptFrameToDevice(img.naturalWidth, img.naturalHeight);
+        adaptToLivePicture(img.naturalWidth, img.naturalHeight);
       }
       img.classList.add('loaded');
       loader.classList.add('hidden');
@@ -558,7 +262,7 @@ function renderScreen() {
       lastHealthyAt = Date.now();
       mjpegReconnects = 0;
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-        adaptFrameToDevice(img.naturalWidth, img.naturalHeight);
+        adaptToLivePicture(img.naturalWidth, img.naturalHeight);
       }
       if (!img.classList.contains('loaded')) {
         console.info('[mobile-use] MJPEG live stream connected');
@@ -609,14 +313,12 @@ function renderScreen() {
     const token = ++webrtcConnectToken;
     const dev = activeDevice;
     const plat = devicePlatform();
-    const loader = document.createElement('div');
-    loader.className = 'screen-loader';
-    loader.innerHTML = `<div class="spinner"></div><span>${t().loadingStream}</span>`;
+    const loader = createScreenLoader();
     const video = document.createElement('video');
     video.autoplay = true;
     video.playsInline = true;
     video.muted = true;
-    video.setAttribute('aria-label', 'Live WebRTC device preview');
+    video.setAttribute('aria-label', t().livePreview);
     bindPreviewInteractions(video, () => ({ width: video.videoWidth, height: video.videoHeight }), null);
     phoneScreen.replaceChildren(video, loader);
     updateWebRtcStatusUi('connecting', 'Establishing loopback WebRTC preview...');
@@ -650,7 +352,7 @@ function renderScreen() {
         webrtcFirstFrameTimer = null;
       }
       if (video.videoWidth > 0 && video.videoHeight > 0) {
-        adaptFrameToDevice(video.videoWidth, video.videoHeight);
+        adaptToLivePicture(video.videoWidth, video.videoHeight);
       }
       video.classList.add('loaded');
       loader.classList.add('hidden');
@@ -740,6 +442,9 @@ function renderScreen() {
 
   if (activeTransport === 'webrtc' && canStreamLive) {
     startWebRtcPreview();
+  } else if (canPlayNativeVideo()) {
+    updateWebRtcStatusUi('idle', '');
+    startNativeVideo(() => mountMjpegOrSnapshot('Native H.264 unavailable'));
   } else {
     mountMjpegOrSnapshot('');
   }

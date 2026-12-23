@@ -227,6 +227,7 @@ export async function handleAdminRoutes(
       lastPerf: state.lastPerf ?? {},
       diagnostics: {
         stream: ctx.streamHub.getDiagnostics(),
+        video: ctx.videoHub.getDiagnostics(),
         webrtc: ctx.webrtcManager.getDiagnostics(),
         ios: iosDiag,
         maintenance: ctx.maintenanceDiag,

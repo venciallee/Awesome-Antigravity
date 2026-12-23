@@ -15,6 +15,8 @@ import {
                                                     
 import { HubCredentials,               } from '../skydive/credentials.js';
 import { SkyDiveEngine } from '../skydive/engine.js';
+import { withAgentActivity } from '../drivers/activity.js';
+import { AgentActivityFeed,                         } from './agent-activity.js';
 import { reapOrphanIdbCompanions } from './resources.js';
 import { handleAdminRoutes } from './routes/admin-routes.js';
 import {
@@ -25,14 +27,16 @@ import {
                        
 } from './routes/context.js';
 import { handleDeviceRoutes } from './routes/device-routes.js';
+import { handleInputRoutes } from './routes/input-routes.js';
 import { handlePreviewRoutes, proxyWebSocket } from './routes/preview-routes.js';
 import { handleSkyDiveRoutes } from './routes/skydive-routes.js';
 import { SharedStreamHub } from './stream-hub.js';
+import { VideoStreamHub } from './video-hub.js';
 import { LocalWebRtcManager } from './webrtc.js';
 
 export const DEFAULT_HUB_HOST = '127.0.0.1';
 export const DEFAULT_HUB_PORT = 3847;
-export const HUB_API_VERSION = 20;
+export const HUB_API_VERSION = 21;
 
                                     
                       
@@ -61,6 +65,8 @@ export const HUB_API_VERSION = 20;
                                                                                             
                                              
                                                             
+                                                                    
+                                                     
                          
  
 
@@ -69,6 +75,7 @@ const ROUTE_HANDLERS                             = [
   handleAdminRoutes,
   handleSkyDiveRoutes,
   handleDeviceRoutes,
+  handleInputRoutes,
 ];
 
 export async function startPreviewHub(options                    = {})                            {
@@ -84,7 +91,19 @@ export async function startPreviewHub(options                    = {})          
   const setupRunner = options.setup ?? new SetupRunner(options.drivers);
   const streamHub = new SharedStreamHub(options.drivers);
   const webrtcManager = new LocalWebRtcManager(streamHub);
-  const skydiveEngine = new SkyDiveEngine({ drivers: options.drivers, streamHub });
+  const videoHub = new VideoStreamHub(options.drivers);
+  const activityFeed = new AgentActivityFeed();
+  const reportActivity = (activity                    ) => { activityFeed.publish(activity); };
+  // SkyDive watches the screen continuously. Announce what it does, not every look.
+  const skydiveDrivers = options.drivers && withAgentActivity(options.drivers, reportActivity, { observations: false });
+  const skydiveEngine = new SkyDiveEngine({ drivers: skydiveDrivers, streamHub });
+  skydiveEngine.subscribe((event) => {
+    if (event.kind !== 'session') return;
+    const { platform, deviceId, status } = skydiveEngine.getSnapshot();
+    if (!platform || !deviceId) return;
+    const active = status === 'running' || status === 'connecting';
+    reportActivity({ platform, deviceId, id: 'skydive', action: active ? 'think' : 'done', state: 'start' });
+  });
   const credentials = new HubCredentials(options.keyStore);
   const publicSettings = async (cfg                      ) =>
     maskLocalConfigForClient(cfg, await credentials.status());
@@ -115,7 +134,7 @@ export async function startPreviewHub(options                    = {})          
     sweeping = true;
     try {
       const activeByPlatform = new Map                       ();
-      const activeKeys = streamHub.getActiveStreamKeys();
+      const activeKeys = [...new Set([...streamHub.getActiveStreamKeys(), ...videoHub.getActiveStreamKeys()])];
       for (const key of activeKeys) {
         const sep = key.indexOf(':');
         if (sep <= 0) continue;
@@ -182,7 +201,7 @@ export async function startPreviewHub(options                    = {})          
       if (
         options.idleShutdownMs &&
         options.idleShutdownMs > 0 &&
-        streamHub.getActiveStreamCount() === 0 &&
+        activeKeys.length === 0 &&
         eventClients === 0 &&
         sd.status !== 'running' &&
         sd.status !== 'connecting' &&
@@ -237,6 +256,8 @@ export async function startPreviewHub(options                    = {})          
     drivers: options.drivers,
     setupRunner,
     streamHub,
+    videoHub,
+    activityFeed,
     webrtcManager,
     skydiveEngine,
     credentials,
@@ -331,13 +352,16 @@ export async function startPreviewHub(options                    = {})          
     stopDevice(platform, deviceId) {
       const stoppedWebRtc = webrtcManager.stopDevice(platform, deviceId) > 0;
       const stoppedStream = streamHub.stopDevice(platform, deviceId);
-      return stoppedWebRtc || stoppedStream;
+      const stoppedVideo = videoHub.stopDevice(platform, deviceId);
+      return stoppedWebRtc || stoppedStream || stoppedVideo;
     },
+    reportActivity,
     async close() {
       if (maintenanceTimer) clearInterval(maintenanceTimer);
       credentials.clear();
       skydiveEngine.dispose();
       webrtcManager.close();
+      videoHub.close();
       streamHub.close();
       if (options.drivers) {
         for (const p of options.drivers.listPlatforms()) {

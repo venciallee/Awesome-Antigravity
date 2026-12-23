@@ -1,0 +1,78 @@
+/* iPhone Duo opening and closing in 3D. Lengths are device points, scaled by --u. */
+.phone-frame.is-folding > :not(.fold-stage):not(.agent-pill):not(.keyboard-sink) { visibility: hidden; }
+
+.fold-stage {
+  --depth: 22;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(956 * var(--u));
+  height: calc(712 * var(--u));
+  transform: translate(-50%, -50%);
+  perspective: calc(2000 * var(--u));
+  pointer-events: none;
+  z-index: 6;
+}
+.fold-body, .fold-flap { position: absolute; transform-style: preserve-3d; will-change: transform; }
+.fold-body { inset: 0; }
+.fold-flap { inset: 0 50% 0 0; transform-origin: 100% 50% 0; }
+
+/* Both inner halves meet in the hinge plane, z = 0. */
+.fold-face { position: absolute; top: 0; height: 100%; backface-visibility: hidden; overflow: hidden; }
+.fold-face.is-base { left: 50%; width: 50%; }
+.fold-face.is-inside { left: 0; width: 100%; }
+.fold-face.is-cover {
+  left: 0;
+  top: calc(3 * var(--u));
+  width: calc(514 * var(--u));
+  height: calc(706 * var(--u));
+  overflow: visible;
+  transform: rotateY(180deg) translateZ(calc(var(--depth) * var(--u)));
+}
+.fold-device { position: absolute; top: 0; }
+.fold-device.is-open { --ol: 74; --or: 74; --corner: 54deg; left: 0; width: calc(956 * var(--u)); height: 100%; }
+.fold-face.is-base .fold-device { left: -100%; }
+.fold-device.is-closed { --ol: 7; --or: 76; --corner: 35deg; inset: 0; }
+
+.fold-device .frame-body { box-shadow: 0 0 0 max(.5px, calc(.9 * var(--u))) var(--outline); }
+/* The shadow behind the device at either end of the move. */
+.fold-ground { position: absolute; transform: translateZ(calc(-1.1 * var(--depth) * var(--u))); box-shadow: var(--drop); }
+.fold-ground.is-open { inset: 0; border-radius: calc(74 * var(--u)); }
+.fold-ground.is-closed {
+  inset: calc(3 * var(--u)) 0 calc(3 * var(--u)) calc(442 * var(--u));
+  border-radius: calc(7 * var(--u)) calc(76 * var(--u)) calc(76 * var(--u)) calc(7 * var(--u));
+}
+
+.fold-screen { position: absolute; overflow: hidden; background: #000; }
+.fold-screen.is-inner { inset: calc(17 * var(--u)); border-radius: calc(57 * var(--u)); }
+.fold-screen.is-cover {
+  inset: calc(14 * var(--u)) calc(22 * var(--u)) calc(14 * var(--u)) calc(26 * var(--u));
+  border-radius: calc(3 * var(--u)) calc(59 * var(--u)) calc(59 * var(--u)) calc(3 * var(--u));
+}
+.fold-screen > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fold-screen > canvas { visibility: hidden; }
+.fold-screen.has-picture > canvas { visibility: visible; }
+.fold-soft { transform: scale(1.04); }
+.fold-shade { background: linear-gradient(90deg, #050506, rgba(5, 5, 6, .72)); }
+.is-inside .fold-shade { background: linear-gradient(90deg, rgba(5, 5, 6, .74) 0 22%, #050506 50%); }
+.is-base .fold-shade { background: linear-gradient(90deg, #050506 50%, rgba(5, 5, 6, .6) 78%); }
+
+.fold-spine {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(16 * var(--u));
+  border-radius: calc(6 * var(--u)) 0 0 calc(6 * var(--u));
+  background: linear-gradient(90deg, var(--low) 0%, var(--lit) 16%, var(--hi) 34%, var(--lit) 48%, var(--mid) 72%, var(--low) 92%, #0b0b0c 100%);
+}
+.fold-rim {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  width: calc(var(--depth) * var(--u));
+  height: calc(var(--len) * var(--u));
+  transform-origin: 0 50%;
+  transform: rotateZ(var(--turn)) rotateY(90deg);
+  background:
+    linear-gradient(rgba(0, 0, 0, var(--dim-top)), rgba(0, 0, 0, var(--dim-end))),
+    linear-gradient(90deg, var(--mid), var(--hi) 18%, var(--lit) 34%, var(--mid) 62%, var(--hi) 86%, var(--low));
+}

@@ -1,3 +1,9 @@
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+/** Device names, logs and paths come from outside the page. Escape them before they join markup. */
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (char) => HTML_ESCAPES[char]);
+}
+
 const params = new URLSearchParams(window.location.search);
 const explicitUrlPlatform = params.get('platform');
 const explicitUrlLang = params.get('lang');
@@ -22,6 +28,8 @@ const platIosBtn = document.getElementById('plat-ios');
 const platAndroidBtn = document.getElementById('plat-android');
 const pickerTrigger = document.getElementById('picker-trigger');
 const pickerLabel = document.getElementById('picker-label');
+const pickerOs = document.getElementById('picker-os');
+const pickerPop = document.getElementById('picker-pop');
 const pickerMenu = document.getElementById('picker-menu');
 const statusDot = document.getElementById('status-dot');
 const transportMjpegBtn = document.getElementById('transport-mjpeg');
@@ -116,6 +124,7 @@ const invited = params.get('joinScope') || (navigation === 'reload' ? params.get
 const scope = /^[a-f0-9-]{36}$/.test(invited) ? invited : crypto.randomUUID();
 const monitor = document.getElementById('monitor');
 const monitorBtn = document.getElementById('monitor-btn');
+const monitorCount = document.getElementById('monitor-count');
 const closeDevices = document.getElementById('shutdown');
 const report = document.getElementById('usage');
 const message = document.getElementById('resource-message');

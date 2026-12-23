@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { SetupRunner } from '../cli/setup.ts';
+import { withAgentActivity } from '../drivers/activity.ts';
 import { DriverRegistry } from '../drivers/registry.ts';
 import { UiTreeCache } from '../drivers/ui-tree.ts';
+import { createActivityReporter } from './activity-reporter.ts';
 import { McpStdioServer } from './protocol.ts';
 import { registerDeviceTools } from './tools/device-tools.ts';
 import { registerInteractionTools } from './tools/interaction-tools.ts';
@@ -15,11 +17,15 @@ export function createMobileUseServer(ctx?: Partial<MobileUseContext>): {
   server: McpStdioServer;
   context: MobileUseContext;
 } {
-  const drivers = ctx?.drivers ?? new DriverRegistry();
+  const hubDrivers = ctx?.hubDrivers ?? new DriverRegistry();
+  const report = createActivityReporter(() => context.hub);
+  // Injected drivers are used as given, so tests never reach a running Hub.
+  const drivers = ctx?.drivers ?? withAgentActivity(hubDrivers, report);
   const context: MobileUseContext = {
     drivers,
+    hubDrivers: ctx?.drivers ? ctx.hubDrivers : hubDrivers,
     uiCache: ctx?.uiCache ?? new UiTreeCache(),
-    setup: ctx?.setup ?? new SetupRunner(drivers),
+    setup: ctx?.setup ?? new SetupRunner(ctx?.drivers ?? hubDrivers),
     hub: ctx?.hub,
     windowId: ctx?.windowId ?? randomBytes(4).toString('hex'),
   };

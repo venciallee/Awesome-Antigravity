@@ -2,7 +2,10 @@ async function bootstrapAll() {
   const startedAt = Date.now();
   isConnecting = true;
   renderDevicePicker();
-  if (!activeDevice || phoneScreen.children.length === 0) {
+  // The address names the device, so its picture need not wait for the device list.
+  if (activeDevice && canPlayNativeVideo() && activeTransport !== 'webrtc') {
+    renderScreen();
+  } else if (!activeDevice || phoneScreen.children.length === 0) {
     phoneFrame.classList.remove('has-live');
     phoneScreen.replaceChildren(renderConnectingView(t().connectingTitle(t().platSimName(activePlatform)), t().connectingSub));
   }
@@ -15,7 +18,7 @@ async function bootstrapAll() {
   updateUrl();
 
   if (activeDevice) {
-    if (activePlatform === 'ios') {
+    if (activePlatform === 'ios' && !isPlayingNativeVideo()) {
       await ensureServeSimForDevice(activeDevice);
     }
     isConnecting = false;
@@ -80,11 +83,11 @@ setInterval(() => {
 setInterval(() => {
   const liveImg = phoneScreen.querySelector('img');
   if (liveImg && liveImg.naturalWidth > 0 && liveImg.naturalHeight > 0) {
-    adaptFrameToDevice(liveImg.naturalWidth, liveImg.naturalHeight);
+    adaptToLivePicture(liveImg.naturalWidth, liveImg.naturalHeight);
     return;
   }
   const liveVideo = phoneScreen.querySelector('video');
   if (liveVideo && liveVideo.videoWidth > 0 && liveVideo.videoHeight > 0) {
-    adaptFrameToDevice(liveVideo.videoWidth, liveVideo.videoHeight);
+    adaptToLivePicture(liveVideo.videoWidth, liveVideo.videoHeight);
   }
 }, 600);

@@ -39,6 +39,7 @@ export async function handleDeviceRoutes(
     if (session.platform === platform && session.deviceId === id) ctx.skydiveEngine.stop();
     ctx.webrtcManager.stopDevice(platform, id);
     ctx.streamHub.stopDevice(platform, id);
+    ctx.videoHub.stopDevice(platform, id);
     await driver.shutdownDevice(id);
     for (let i = 0; i < 12; i++) {
       const current = (await driver.listDevices()).find((d) => d.id === id);
@@ -152,20 +153,15 @@ export async function handleDeviceRoutes(
   }
 
   if (pathname === '/api/duo/posture' && req.method === 'POST') {
-    const body = await readJsonBody<{ deviceId?: string }>(req);
-    if (!body.deviceId) {
-      sendJson(res, 400, { ok: false, error: 'deviceId is required.' });
+    const body = await readJsonBody<{ deviceId?: string; posture?: string }>(req);
+    const { deviceId, posture } = body;
+    if (!deviceId || (posture !== undefined && posture !== 'folded' && posture !== 'unfolded')) {
+      sendJson(res, 400, { ok: false, error: 'deviceId is required. posture is "folded" or "unfolded".' });
       return true;
     }
-    const iosDriver = ctx.drivers.get('ios') as unknown as {
-      toggleDuoPosture?: (
-        id: string,
-      ) => Promise<{ ok: boolean; toggled: boolean; detail: string; openedSimulator?: boolean }>;
-    };
-    const result = iosDriver.toggleDuoPosture
-      ? await iosDriver.toggleDuoPosture(body.deviceId)
-      : { ok: false, toggled: false, detail: 'Duo posture toggle unavailable.' };
-    sendJson(res, result.ok ? 200 : 202, result);
+    const moved = (await ctx.drivers.get('ios').setDuoPosture?.(deviceId, posture)) ?? false;
+    if (moved) sendJson(res, 200, { ok: true });
+    else sendJson(res, 409, { ok: false, error: 'This simulator cannot be folded from here.' });
     return true;
   }
 
