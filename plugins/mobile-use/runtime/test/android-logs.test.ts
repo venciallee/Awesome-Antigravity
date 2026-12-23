@@ -61,20 +61,21 @@ Packages:
     pkg=Package{5b1a7d8 ${name}}
 `;
 
-type Answers = Record<'dumpsys' | 'pidof' | 'logcat', Partial<ExecResult>>;
+type Answers = Record<'dumpsys' | 'pidof' | 'pm' | 'logcat', Partial<ExecResult>>;
 
 function fakeAndroid(answers: Partial<Answers>): { driver: AndroidDriver; shellLines: string[] } {
   const shellLines: string[] = [];
   const all: Answers = {
     dumpsys: { stdout: installed(APP, 'appId=10207') },
     pidof: { exitCode: 1 },
+    pm: {},
     logcat: {},
     ...answers,
   };
   const runner: CommandRunner = async (_cmd, args) => {
     const line = args.slice(args.indexOf('shell') + 1).join(' ');
     shellLines.push(line);
-    const program = (['dumpsys', 'pidof', 'logcat'] as const).find((name) => line.startsWith(name));
+    const program = (['dumpsys', 'pidof', 'pm', 'logcat'] as const).find((name) => line.startsWith(name));
     return { stdout: '', stderr: '', exitCode: 0, ...(program && all[program]) };
   };
   return { driver: new AndroidDriver({ runner }), shellLines };
@@ -99,6 +100,9 @@ test('no_crash_logs finds an ANR of an app that still runs, and a crash of an ap
     assert.notDeepEqual(result.evidence?.fatalExcerpts, [], name);
   }
   assert.equal((await check(OTHER_APP)).passed, true, 'crashes and ANRs of another app');
+  const quote = `${OTHER_APP}
+12-23 21:13:59.000 I/CrashViewer(10208: 4473): Process: com.example.logdemo, PID: 4220`;
+  assert.equal((await check(quote)).passed, true, 'another app that quotes a crash of this one');
   assert.equal((await check('')).passed, true, 'no lines at all');
 });
 
@@ -123,11 +127,33 @@ test('Android recognizes an app in a second user or a work profile, and on versi
   assert.deepEqual(await readLogs(CRASH_AND_RESTART, older), await readLogs(CRASH_AND_RESTART));
 });
 
+test('Android recognizes the uids that logcat prints as a name', async () => {
+  // logcat prints names of up to five characters instead of the number. That affects the first ten apps.
+  const dumpsys = { stdout: installed(APP, 'appId=10007') };
+  const crash = '12-23 21:13:58.527 F/libc    (u0_a7: 4378): Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR)';
+  assert.equal((await readLogs(crash, { dumpsys })).length, 1);
+  assert.deepEqual(await readLogs(crash.replace('u0_a7', 'u0_a8'), { dumpsys }), []);
+
+  const otherApps = ['u0_a8', 'u0_i5'].map((uid) => (
+    `12-23 21:13:58.100 E/ActivityManager(${uid}: 4400): ANR in com.example.logdemo, says another app`
+  ));
+  assert.deepEqual(await readLogs(otherApps.join('\n'), { dumpsys }), []);
+  assert.equal((await readLogs(otherApps[0]!.replace('u0_a8', ' root'), { dumpsys })).length, 1);
+});
+
+test('Android keeps lines with unusual characters', async () => {
+  const lines = ['a\rb', 'a\u2028b', ''].map((message) => (
+    `12-23 21:13:29.542 E/my (tag): x(10207: 4220): java.lang.OutOfMemoryError: ${message}`
+  ));
+  assert.equal((await readLogs(lines.join('\n'))).length, 3);
+});
+
 test('Android tells an app that shares its uid with the system apart by its processes', async () => {
   const SETTINGS = 'com.android.settings';
   const dumpsys = { stdout: installed(SETTINGS, 'appId=1000\n    sharedUser=SharedUserSetting{f2d7f0b android.uid.system/1000}') };
+  const pm = { stdout: 'package:com.android.keychain\npackage:com.android.settings\n' };
   const read = async (logcat: string, pidof: Partial<ExecResult> = { stdout: '700\n' }) => (
-    readLogs(logcat, { dumpsys, pidof }, SETTINGS)
+    readLogs(logcat, { dumpsys, pidof, pm }, SETTINGS)
   );
 
   const systemLines = `
@@ -149,7 +175,19 @@ test('Android tells an app that shares its uid with the system apart by its proc
   const itsAnr = '12-23 21:13:33.000 E/ActivityManager( 1000:  544): ANR in com.android.settings (com.android.settings/.Settings)';
   assert.equal((await read(`${systemLines}\n${itsAnr}`)).length, 1);
 
-  await assert.rejects(read(ANR, { exitCode: 1, stderr: "adb: device 'emulator-5554' not found" }), /pidof .*not found/);
+  const nativeCrash = (uid: string, process: string) => `
+12-23 21:13:34.000 F/DEBUG   (${uid}: 911): pid: 901, tid: 901, name: x  >>> ${process} <<<
+12-23 21:13:34.000 F/DEBUG   (${uid}: 911): signal 11 (SIGSEGV), code 1 (SEGV_MAPERR)`;
+  // No app is called like this, so it can be a process of this one. A crash that may be its own must not pass.
+  assert.equal((await read(nativeCrash(' 1000', 'android.process.shared'))).length, 2);
+  for (const process of ['system_server', '/system/bin/surfaceflinger', 'com.android.keychain:remote']) {
+    assert.deepEqual(await read(nativeCrash(' 1000', process)), [], process);
+  }
+  assert.deepEqual(await read(nativeCrash('10208', 'android.process.shared')), [], 'another uid');
+
+  const offline = { exitCode: 1, stderr: "adb: device 'emulator-5554' not found" };
+  await assert.rejects(read(ANR, offline), /pidof .*not found/);
+  await assert.rejects(readLogs(ANR, { dumpsys, pm: offline }, SETTINGS), /pm list packages .*not found/);
 });
 
 test('Android logs without a certain answer are an error, not a log without crashes', async () => {
@@ -160,9 +198,15 @@ test('Android logs without a certain answer are an error, not a log without cras
   await assert.rejects(readLogs(ANR, { dumpsys: { stdout: "Can't find service: package\n" } }), /Can't find service: package/);
   // The package dump lists other apps too, for example those that may see this one.
   await assert.rejects(readLogs(ANR, { dumpsys: { stdout: installed(`${APP}.other`, 'appId=10208') } }), /uid/);
-  const withoutUid = '12-23 21:13:29.542 E/AndroidRuntime( 4220): FATAL EXCEPTION: main';
+  const withoutUid = '12-23 21:13:29.542 E/AndroidRuntime(       4220): FATAL EXCEPTION: main';
   await assert.rejects(readLogs(withoutUid), /uid/);
+  await assert.rejects(readLogs(`${withoutUid}\n12-23 21:13:30.000 I/Jobs    (       4220): ended (id: 7): ok`), /uid/);
   assert.deepEqual(await readLogs('--------- beginning of main\n'), []);
+
+  // Android 6 does not know this time format, and its adb shell reports neither the exit code nor stderr as such.
+  const refused = { stdout: '-t "1766499940.000" not in "%m-%d %H:%M:%S.%q" time format\n' };
+  await assert.rejects(readLogs('', { logcat: refused }), /not in .* time format/);
+  await assert.rejects(fakeAndroid({ logcat: refused }).driver.getRawLogs(ID, {}), /not in .* time format/);
 });
 
 test('Android reads all lines of the last sinceSec seconds, by the clock of the device', async () => {
@@ -175,9 +219,14 @@ test('Android reads all lines of the last sinceSec seconds, by the clock of the 
   const startOf = async (options: LogQueryOptions) => (await logcatArgs(options)).at(-1);
 
   assert.deepEqual(await logcatArgs({ sinceSec: 90, maxLines: 10 }), ['-d', '-v', 'time', '-t', '1766499910.000']);
-  assert.equal(await startOf({ sinceSec: 90, packageOrBundleId: APP }), '1766499910.000');
+  assert.deepEqual(
+    await logcatArgs({ sinceSec: 90, packageOrBundleId: APP }),
+    ['-d', '-v', 'time', '-v', 'uid', '-t', '1766499910.000'],
+  );
   assert.equal(await startOf({}), '1766499940.000');
   assert.equal(await startOf({ sinceSec: 0.2 }), '1766499999.000');
+  // The device shell calculates with 32 bits, so a huge number would turn into a short time.
+  assert.equal(await startOf({ sinceSec: 2 ** 32 + 5 }), String(1766500000 - 365 * 24 * 3600) + '.000');
   for (const sinceSec of [NaN, Infinity, '60; reboot' as unknown as number]) {
     await assert.rejects(logcatArgs({ sinceSec }), /sinceSec/);
   }

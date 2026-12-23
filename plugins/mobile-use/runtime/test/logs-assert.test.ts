@@ -159,6 +159,27 @@ test('no_crash_logs does not lose a crash that becomes older than sinceSec while
   assert.ok(windows[0]! <= 61, `the first window has ${windows[0]} s`);
 });
 
+test('no_crash_logs asks for whole seconds and refuses a sinceSec that is no number', async () => {
+  const windowFor = async (sinceSec: unknown) => {
+    let seen: unknown;
+    const driver = {
+      platform: 'ios' as const,
+      getRawLogs: async (_id: string, options: { sinceSec: unknown }) => {
+        seen = options.sinceSec;
+        return '';
+      },
+    } as unknown as MobileDriver;
+    await runAssertion(driver, new UiTreeCache(), 'sim', { type: 'no_crash_logs', sinceSec: sinceSec as number }, { timeoutMs: 0 });
+    return seen;
+  };
+  // log show refuses fractions, and a number can arrive as text.
+  for (const [given, expected] of [[0.5, 1], [30.5, 31], ['300', 300], [undefined, 60]] as const) {
+    const seen = await windowFor(given);
+    assert.ok(seen === expected || seen === expected + 1, `${given} became ${seen}`);
+  }
+  for (const given of ['5 minutes', NaN, Infinity]) await assert.rejects(windowFor(given), /Invalid sinceSec/);
+});
+
 test('loadProjectConfig discovers .agents/mobile-use.json from nested directory', () => {
   const dir = mkdtempSync(join(tmpdir(), 'mobile-use-proj-'));
   try {

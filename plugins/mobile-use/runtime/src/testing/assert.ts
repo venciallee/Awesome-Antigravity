@@ -90,6 +90,7 @@ export function validateAssertion(spec: AssertionSpec) {
   }
   if (spec.regex) new RegExp(spec.regex, 'i');
   if (spec.type === 'app_running' && !spec.packageOrBundleId?.trim()) throw new Error('Missing app identifier.');
+  if (!Number.isFinite(Number(spec.sinceSec ?? 60))) throw new Error('Invalid sinceSec.');
   if (spec.minPixelDiffRatio !== undefined && !(spec.minPixelDiffRatio > 0 && spec.minPixelDiffRatio <= 1)) {
     throw new Error('Invalid pixel difference threshold.');
   }
@@ -171,7 +172,7 @@ export async function runAssertion(
       lastEvidence = { screenshotPath: shotPath, diff };
     } else if (spec.type === 'no_crash_logs') {
       // Counted from the first attempt. Otherwise a crash could become too old while this asks again.
-      const sinceSec = (spec.sinceSec ?? 60) + Math.ceil((Date.now() - start) / 1000);
+      const sinceSec = Math.ceil(Number(spec.sinceSec ?? 60) + (Date.now() - start) / 1000);
       try {
         const rawLogs = await driver.getRawLogs(deviceId, {
           sinceSec,
