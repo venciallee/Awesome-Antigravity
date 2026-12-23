@@ -4,7 +4,7 @@
 
 ## English
 
-**Let your coding agent do more on your Mac.** Here you find ready-to-install plugins and skills for [Google Antigravity](https://antigravity.google) and the Gemini Mac app. Some also work in Codex and Claude Code.
+**Make Antigravity better.** Here you find ready-to-install plugins and skills for [Google Antigravity](https://antigravity.google) and the Gemini Mac app. Some also work in Codex and Claude Code.
 
 **Try these two first:** [let Gemini write code for your agent](docs/guides/gemini-app.md#english), and [let Antigravity test your mobile app](docs/guides/mobile-use.md#english).
 
@@ -138,7 +138,7 @@ To contribute, read [`AGENTS.md`](AGENTS.md) first. This repository is public, s
 
 ## 中文
 
-**让编程 Agent 在你的 Mac 上做更多事。** 这里提供装好就能用的插件和 Skill，主要面向 [Google Antigravity](https://antigravity.google) 和 Gemini Mac App，部分也支持 Codex 和 Claude Code。
+**让 Antigravity 更好用。** 这里提供装好就能用的插件和 Skill，主要面向 [Google Antigravity](https://antigravity.google) 和 Gemini Mac App，部分也支持 Codex 和 Claude Code。
 
 **最值得先试的两个：**[让 Gemini 替你的 Agent 写代码](docs/guides/gemini-app.md#中文)，[让 Antigravity 测试你的移动 App](docs/guides/mobile-use.md#中文)。
 
