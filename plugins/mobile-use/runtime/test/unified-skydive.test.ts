@@ -228,7 +228,7 @@ test('StreamLineCommandParser handles chunk splits, quotes, semantic targets, an
   // JSON fallback when a model returns JSON object instead of line DSL
   const jsonParser = new StreamLineCommandParser({ maxActions: 2 });
   const r1 = jsonParser.feed('```json\n{"thought":"Tap OK","actions":[{"type":"tap","x":0.4,"y":0.6}]}');
-  assert.equal(r1.commands.length, 0);
+  assert.equal(r1.commands.length, 1, 'a complete JSON action does not wait for the end of the reply');
   const r2 = jsonParser.feed('\n```');
   assert.equal(r2.commands.length, 0);
   const jf = jsonParser.flush();

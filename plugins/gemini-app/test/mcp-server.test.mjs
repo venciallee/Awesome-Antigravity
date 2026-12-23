@@ -216,7 +216,7 @@ test("stdio MCP server supports Content-Length (LSP) framing", async () => {
   }
 });
 
-test("preflight scans only the pinned tree, never exports findings, and requires one human decision per flagged request", async t => {
+test("preflight scans only the pinned tree, never exports findings, and asks a human once per new finding", async t => {
   const {root, repoDir, driver, send} = makeFramingClient("ndjson");
   t.after(() => fs.rmSync(root, {recursive:true,force:true}));
   const call = async (name, args = {}) => (await send("tools/call", {
@@ -248,11 +248,13 @@ test("preflight scans only the pinned tree, never exports findings, and requires
   assert.equal(decisions,2);
   assert.equal(driver.callLog.length,0);
   assert.equal(fs.existsSync(path.join(root,"state","workspaces")),false);
-  runGit(["commit","--allow-empty","-qm","different commit"],repoDir);
+  fs.writeFileSync(path.join(repoDir,filename),"password"+" = "+"q".repeat(16));
+  runGit(["commit","-qam","another finding"],repoDir);
   const newer = runGit(["rev-parse","HEAD"],repoDir);
   assert.equal((await dispatch({base_ref:newer})).structuredContent.error,"PREFLIGHT_REQUIRED");
+  assert.equal((await preview({base_ref:sha})).structuredContent.decision,"previously_reviewed");
+  assert.equal(decisions,2);
   assert.equal((await dispatch({base_ref:sha})).structuredContent.status,"running");
-  assert.equal((await dispatch({base_ref:sha})).structuredContent.error,"PREFLIGHT_REQUIRED");
   assert.equal(driver.callLog.filter(x=>x.op==="dispatch").length,1);
 });
 
@@ -269,7 +271,7 @@ test("blocked snapshots and failed reviews never allow dispatch", async t => {
   assert.equal(driver.callLog.length,0);
 });
 
-test("interrupted and expired risk decisions fail closed, with no task or transfer", async t => {
+test("interrupted risk decisions fail closed, with no task or transfer", async t => {
   const {root, repoDir, driver, send} = makeFramingClient("ndjson");
   t.after(() => fs.rmSync(root,{recursive:true,force:true}));
   fs.writeFileSync(path.join(repoDir,"file.txt"),"client_secret"+" = "+"x".repeat(16));
@@ -281,10 +283,23 @@ test("interrupted and expired risk decisions fail closed, with no task or transf
   driver.reviewSnapshot = async () => { throw Object.assign(new Error("Interrupted"),{code:"REVIEW_INTERRUPTED"}); };
   assert.equal((await call("gemini_preflight")).error,"REVIEW_INTERRUPTED");
   assert.equal((await call("gemini_dispatch",{prompt:"example"})).error,"PREFLIGHT_REQUIRED");
-  driver.reviewSnapshot = async () => ({approved:true});
-  assert.equal((await call("gemini_preflight")).decision,"allow_request");
-  const now = Date.now();
-  t.mock.method(Date,"now",()=>now+601000);
+  driver.reviewSnapshot = async () => ({approved:false});
+  assert.equal((await call("gemini_preflight")).decision,"declined");
   assert.equal((await call("gemini_dispatch",{prompt:"example"})).error,"PREFLIGHT_REQUIRED");
   assert.equal(driver.callLog.length,0);
+});
+
+test("errors tell the caller whether it may retry", async t => {
+  const {root, repoDir, driver, send} = makeFramingClient("ndjson");
+  t.after(() => fs.rmSync(root,{recursive:true,force:true}));
+  const call = async (name, args) => (await send("tools/call",{name,arguments:args})).result.structuredContent;
+  const empty = await call("gemini_dispatch",{repo_path:repoDir,prompt:" "});
+  assert.deepEqual([empty.decision,empty.retry],["fix_request",true]);
+  const fail = code => { driver.dispatch = async () => { throw Object.assign(new Error(code),{code}); }; };
+  for (const [code,decision,retry] of [["PANEL_CHANGED","retry_allowed",true],
+    ["USER_DECLINED","declined",false],["SEND_BUTTON_PRESS_FAILED","user_review_required",false]]) {
+    fail(code);
+    const reply = await call("gemini_dispatch",{repo_path:repoDir,prompt:"example"});
+    assert.deepEqual([reply.error,reply.decision,reply.retry],[code,decision,retry]);
+  }
 });

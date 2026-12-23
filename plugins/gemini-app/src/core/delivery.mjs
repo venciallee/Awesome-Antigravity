@@ -4,6 +4,8 @@ import {randomUUID} from "node:crypto";
 import {atomicWriteJson} from "./store.mjs";
 import {parseReceipt} from "./prompt-builder.mjs";
 
+const MAX_RECEIPT_BYTES = 65536;
+
 // Only host-generated paths. A new unpredictable filename for every round
 // prevents an old receipt being reused when two questions have the same HEAD.
 export function prepareRound(task) {
@@ -20,7 +22,7 @@ export function prepareRound(task) {
 }
 
 // The checkout is writable by a worker. Never follow links, block on a pipe,
-// trust a path from the worker or persist arbitrary response text.
+// or trust a path from the worker. parseReceipt keeps known fields only and bounds the report.
 export function readRoundReceipt(task) {
   if (!/^gemini-receipt-[a-f0-9-]{36}\.json$/.test(task.receiptFile ?? "")) return null;
   const dir = path.join(task.workspacePath,".git");
@@ -31,7 +33,7 @@ export function readRoundReceipt(task) {
       fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     const stat = fs.fstatSync(fd);
     if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid() ||
-        stat.size < 2 || stat.size > 4096) return null;
+        stat.size < 2 || stat.size > MAX_RECEIPT_BYTES) return null;
     const buffer = Buffer.alloc(stat.size + 1);
     if (fs.readSync(fd,buffer,0,buffer.length,0) !== stat.size) return null;
     const data = JSON.parse(buffer.toString("utf8",0,stat.size));

@@ -63,3 +63,19 @@ test("a manual folder review pauses and resumes the same approved transfer", asy
   assert.deepEqual(phases,["dispatching","folder","dispatching"]);
   assert.equal(result.state,"running");
 });
+
+test("the helper skips its dialog only for a stored approval and reports an always decision", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),"scope-"));
+  t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
+  const helperPath = path.join(dir,"stub");
+  fs.writeFileSync(helperPath, `#!/bin/sh\necho "$@" >> "${dir}/args"\necho REVIEW_ALLOWED_ALWAYS >&2\necho '{"ok":true,"state":"running"}'\n`,{mode:0o700});
+  const driver = new SwiftAXDriver({helperPath});
+  const phases = [];
+  const task = {taskId:"gt_x",sourceRepo:"/a",workspacePath:"/b",promptText:"p",onAllowed:p => phases.push(p)};
+  await driver.dispatch(task);
+  await driver.feedback({...task,approved:true});
+  assert.deepEqual(phases,["always","always"]);
+  const [first,second] = fs.readFileSync(path.join(dir,"args"),"utf8").trim().split("\n");
+  assert.doesNotMatch(first,/--approved/);
+  assert.match(second,/--approved true/);
+});

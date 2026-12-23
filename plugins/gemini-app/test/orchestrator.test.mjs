@@ -112,7 +112,7 @@ test("full lifecycle: dispatch, auto-allow exact folder dialog, complete, result
     const res1 = await restartedOrch.result({ task_id: dispatchRes.task_id });
     assert.equal(res1.verified, true);
     assert.equal(res1.headSha, firstCommitSha);
-    assert.equal(res1.checks.directParentMatches, true);
+    assert.equal(res1.checks.linearHistory, true);
     assert.equal(res1.checks.receiptBaseShaMatches, true);
     assert.equal(res1.checks.receiptMatchesHead, true);
 
@@ -458,6 +458,8 @@ test("native review returns immediately, holds the lock, then handles a separate
   driver.poll = async () => ({state:"idle",conversationMatched:true,folderMatched:true,
     transcriptText:"GEMINI_TASK_RECEIPT: "+JSON.stringify({task_id,base_sha:pending.base_sha,commit_sha:"",handoff:"sandbox",turn:1})});
   await orch.wait({task_id});
+  // A task from an earlier version has no stored approval. Its follow-up still asks.
+  store.saveTask({...store.getTask(task_id),transferApproval:null});
   const rework = await orch.feedback({task_id,feedback:"Example revision"});
   assert.equal(rework.status,"waiting_user_approval");
   assert.equal(rework.turn_count,2);
@@ -465,6 +467,7 @@ test("native review returns immediately, holds the lock, then handles a separate
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(store.getTask(task_id).status,"cancelled");
   assert.equal(store.getTask(task_id).lastError.retry,false);
+  assert.equal(store.getTask(task_id).transferApproval,null);
   assert.equal(store.readLock(),null);
 });
 
@@ -513,8 +516,10 @@ test("question and rework send only original queries and reject stale or dirty a
   await reply({base_sha:baseSha,commit_sha:sha,turn:1});
   const question="为什么？\n只解释，不改文件。";
   await orch.feedback({task_id,feedback:question});
-  await reply({turn:2,answer_only:true,commit_sha:"",base_sha:sha});
+  await reply({turn:2,answer_only:true,commit_sha:"",base_sha:sha,report:"因为空行也会被计数。"});
   const answer=await orch.result({task_id});
+  assert.equal(answer.worker_report.text,"因为空行也会被计数。");
+  assert.match(answer.worker_report.note,/untrusted/i);
   assert.equal(answer.answer_only,true);
   assert.equal(answer.commit_verified,false);
   assert.equal(answer.verified,false);
@@ -593,7 +598,7 @@ test("malformed, stale, linked or unverified files never release a task or autho
   const task=store.getTask(task_id);
   const file=path.join(workspace_path,".git",task.receiptFile);
   const receipt={task_id,base_sha:baseSha,turn:1,commit_sha:"",answer_only:true};
-  for (const bad of ["{","x".repeat(4097),{...receipt,turn:2},{...receipt,task_id:"other"},
+  for (const bad of ["{",{...receipt,report:"x".repeat(70000)},{...receipt,turn:2},{...receipt,task_id:"other"},
     {...receipt,base_sha:"a".repeat(40)},{...receipt,commit_sha:"b".repeat(40),answer_only:false}]) {
     fs.writeFileSync(file,typeof bad === "string"?bad:JSON.stringify(bad));
     assert.equal((await orch.recover({task_id})).lock_released,false);

@@ -1,21 +1,10 @@
 import fs from 'node:fs'
-import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { runGit } from './git-sandbox.mjs'
+import { runCheckoutGit } from './git-command.mjs'
+import { workspaceActivityAt } from './activity.mjs'
 import { exclusiveFile, TERMINAL_STATES } from './store.mjs'
 import { inScope, recover, finishFromFile } from './recovery.mjs'
-
-function workspaceActivityAt(workspacePath) {
-  let latest = 0
-  for (const target of [workspacePath, path.join(workspacePath, '.git', 'HEAD'), path.join(workspacePath, '.git', 'index')]) {
-    try {
-      const stat = fs.lstatSync(target)
-      if (stat.mtimeMs > latest) latest = stat.mtimeMs
-    } catch { /* ignore */ }
-  }
-  return latest
-}
 
 // One read-only watcher per lock generation. A second client can start a
 // replacement after a crash. The OS lock also covers concurrent startups.
@@ -38,6 +27,7 @@ export function launchWatcher(store, config, id) {
         GEMINI_WATCH_CLIENT:config.clientName, GEMINI_APP_HELPER_PATH:config.helperPath,
         GEMINI_APP_POLL_INTERVAL_MS:String(config.pollIntervalMs),
         GEMINI_APP_MAX_TASKS:String(config.maxTasks),
+        GEMINI_APP_SETTLE_IDLE_MS:String(config.settleIdleMs),
         GEMINI_WATCH_TOKEN:lock.token,
       }
     })
@@ -82,7 +72,7 @@ export function startMonitor(orchestrator, token) {
       if (!task || TERMINAL_STATES.has(task.status) || !inScope(config, task)) return stop()
       if (!['running','awaiting_approval'].includes(task.status)) return
       if (finishFromFile(orchestrator,task,lock)) return stop()
-      const head = runGit(['rev-parse','HEAD'], task.workspacePath)
+      const head = runCheckoutGit(['rev-parse','HEAD'], task.workspacePath)
       const wsMtime = workspaceActivityAt(task.workspacePath)
       const now = Date.now()
       const headChanged = previousHead !== undefined && head !== previousHead
