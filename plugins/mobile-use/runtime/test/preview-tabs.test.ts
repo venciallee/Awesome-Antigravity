@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { after } from 'node:test';
 import { DriverRegistry } from '../src/drivers/registry.ts';
 import type { MobileDriver } from '../src/drivers/types.ts';
 import { PREVIEW_APP_MIME_TYPE, PREVIEW_APP_URI } from '../src/mcp/preview-app.ts';
 import { planPreview, previewAddress } from '../src/mcp/preview-tabs.ts';
 import { createMobileUseServer } from '../src/mcp/tools.ts';
+import { pageUrl } from '../src/hub/access.ts';
 import { hubUrl, resolveHubPort } from '../src/hub/discovery.ts';
 import { inProcessHub } from './support/in-process-hub.ts';
+
+// Preview links contain a key from the state directory. This one is not the user's.
+const stateDir = mkdtempSync(join(tmpdir(), 'mobile-use-tabs-'));
+process.env.MOBILE_USE_STATE_DIR = stateDir;
+after(() => rmSync(stateDir, { recursive: true, force: true }));
 
 const hubPort = resolveHubPort();
 const baseUrl = hubUrl(hubPort);
@@ -57,6 +66,16 @@ test('ignore unrelated tabs, support device fallback and missing inventory', () 
   assert.equal(planPreview(target, [tab('A', 1)], '1').action, 'navigate');
 });
 
+test('a tab without the current page key gets the new link, because it can only show the device', () => {
+  const current = tab('A', 1, 'com.example.reader');
+  assert.equal(planPreview(target, [current]).action, 'focus');
+  for (const hash of ['', '#page=0123456789abcdef0123456789abcdef']) {
+    const old = new URL(current.url);
+    old.hash = hash;
+    assert.deepEqual(planPreview(target, [{ id: 'A', url: old.href }]), { action: 'navigate', tabId: 'A', reason: 'same-target', maxTabs: 5 });
+  }
+});
+
 test('reveal uses the provider ID of the exact tab selected for focus or navigation', () => {
   const older = { ...tab('1', 2, 'com.example.reader'), providerTabId: 'panel-a' };
   const newer = { ...tab('2', 9, 'com.example.reader'), providerTabId: 'panel-b' };
@@ -75,7 +94,9 @@ test('reveal uses the provider ID of the exact tab selected for focus or navigat
 test('a preview inherits the group from current window tabs only', () => {
   const scope = crypto.randomUUID();
   const next = new URL(target);
-  planPreview(next, [{ id: 'a', url: tab('a', 1).url + '&scope=' + scope }]);
+  const grouped = new URL(tab('a', 1).url);
+  grouped.searchParams.set('scope', scope);
+  planPreview(next, [{ id: 'a', url: grouped.href }]);
   assert.equal(next.searchParams.get('joinScope'), scope);
   const separate = new URL(target);
   planPreview(separate, []);
@@ -182,5 +203,5 @@ test('mobile_ensure_preview exposes Antigravity aux_pane MCP App resource and su
   assert.equal(emptyResult.ok, true);
   assert.equal(emptyResult.platform, 'ios');
   assert.equal(emptyResult.deviceId, 'SIM-BOOTED');
-  assert.equal(emptyResult.previewUrl, `${baseUrl}/?platform=ios&device=SIM-BOOTED&window=appwin`);
+  assert.equal(emptyResult.previewUrl, pageUrl(baseUrl, { platform: 'ios', device: 'SIM-BOOTED', window: 'appwin' }).href);
 });

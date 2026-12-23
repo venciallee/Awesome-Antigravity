@@ -96,7 +96,7 @@ function renderDevicePicker() {
       item.innerHTML = `
         <span class="picker-item-left">
           <span class="status-dot offline"></span>
-          <span class="picker-item-name">${dev.name}</span>
+          <span class="picker-item-name">${esc(dev.name)}</span>
         </span>
         <span class="picker-boot-pill">${tr.bootBtn}</span>
       `;
@@ -123,8 +123,8 @@ function renderConnectingView(titleText, subText) {
   wrap.innerHTML = `
     <div class="state-center">
       <div class="spinner"></div>
-      <div class="state-title">${titleText}</div>
-      <div class="state-sub">${subText}</div>
+      <div class="state-title">${esc(titleText)}</div>
+      <div class="state-sub">${esc(subText)}</div>
     </div>
   `;
   return wrap;
@@ -185,7 +185,7 @@ function renderDisconnectedOrInstallView() {
         ${firstSim ? `
           <div class="check-card" style="margin-top:4px;">
             <div class="check-row">
-              <span class="check-left"><span class="badge ok">✓</span><span>${firstSim.name} · ${firstSim.osVersion}</span></span>
+              <span class="check-left"><span class="badge ok">✓</span><span>${esc(firstSim.name)} · ${esc(firstSim.osVersion)}</span></span>
               <span class="muted" style="font-size:11px;white-space:nowrap;">${tr.readyTag}</span>
             </div>
           </div>
@@ -240,10 +240,10 @@ function renderDisconnectedOrInstallView() {
       row.style.cssText = 'display:flex;flex-direction:column;gap:3px;padding:3px 0;';
       row.innerHTML = `
         <div class="check-row">
-          <span class="check-left"><span class="badge ${badgeClass}">${badgeText}</span><span>${st.label}</span></span>
+          <span class="check-left"><span class="badge ${badgeClass}">${badgeText}</span><span>${esc(st.label)}</span></span>
           <span class="muted" style="font-size:10.5px;white-space:nowrap;${st.status === 'error' ? 'color:var(--fail);' : ''}">${statusLabel}</span>
         </div>
-        ${st.detail ? `<div class="job-log" style="padding-left:24px;${st.status === 'error' ? 'color:var(--fail);' : ''}">${st.detail}</div>` : ''}
+        ${st.detail ? `<div class="job-log" style="padding-left:24px;${st.status === 'error' ? 'color:var(--fail);' : ''}">${esc(st.detail)}</div>` : ''}
       `;
       stepsCard.appendChild(row);
     }
@@ -261,10 +261,10 @@ function renderDisconnectedOrInstallView() {
       card.className = 'check-card';
       card.innerHTML = `
         <div class="check-row">
-          <span class="check-left"><span class="badge ${item.available ? 'ok' : 'miss'}">${item.available ? '✓' : ''}</span><span>${checkLabel(item.name)}</span></span>
+          <span class="check-left"><span class="badge ${item.available ? 'ok' : 'miss'}">${item.available ? '✓' : ''}</span><span>${esc(checkLabel(item.name))}</span></span>
           <span class="muted" style="font-size:11px;white-space:nowrap;">${item.available ? tr.readyTag : tr.notInstalledTag}</span>
         </div>
-        ${item.available && item.version ? `<div class="muted" style="font-size:11px;">${item.version}</div>` : ''}
+        ${item.available && item.version ? `<div class="muted" style="font-size:11px;">${esc(item.version)}</div>` : ''}
       `;
       wrap.appendChild(card);
     }
@@ -273,15 +273,15 @@ function renderDisconnectedOrInstallView() {
       const prog = document.createElement('div');
       prog.className = 'check-card';
       prog.innerHTML = `
-        <div style="font-weight:600;font-size:11.5px;">${runningJob.label}</div>
+        <div style="font-weight:600;font-size:11.5px;">${esc(runningJob.label)}</div>
         <div class="progress-bar"><div class="progress-fill"></div></div>
-        <div class="job-log">${runningJob.lastLine || ''}</div>
+        <div class="job-log">${esc(runningJob.lastLine)}</div>
       `;
       wrap.appendChild(prog);
     } else if (errorJob) {
       const errCard = document.createElement('div');
       errCard.className = 'check-card';
-      errCard.innerHTML = `<div style="color:var(--fail);font-size:11.5px;line-height:1.45;">${errorJob.error || tr.setupErrFallback}</div>`;
+      errCard.innerHTML = `<div style="color:var(--fail);font-size:11.5px;line-height:1.45;">${esc(errorJob.error || tr.setupErrFallback)}</div>`;
       wrap.appendChild(errCard);
     }
   }
@@ -320,6 +320,14 @@ function renderDisconnectedOrInstallView() {
 
 function renderSetupBanner() {
   if (!setupBanner) return;
+  if (viewOnly) {
+    const notice = document.createElement('span');
+    notice.className = 'setup-banner-msg';
+    notice.textContent = t().viewOnly;
+    setupBanner.className = 'setup-banner visible';
+    setupBanner.replaceChildren(notice);
+    return;
+  }
   if (!activeDevice || activePlatform !== 'ios' || !latestDoctor) {
     setupBanner.className = 'setup-banner';
     setupBanner.innerHTML = '';
@@ -339,7 +347,7 @@ function renderSetupBanner() {
   const isError = Boolean(idbJob && idbJob.status === 'error');
   setupBanner.className = `setup-banner visible${isError ? ' error' : ''}`;
   setupBanner.innerHTML = `
-    <span class="setup-banner-msg" style="${isError ? 'cursor:pointer;text-decoration:underline;text-underline-offset:2px;' : ''}" title="${isError && idbJob && idbJob.error ? idbJob.error.replace(/"/g, '&quot;') : ''}">${isRunning ? tr.bannerIdbRunning : isError ? tr.bannerIdbErr : tr.bannerIdbMiss}</span>
+    <span class="setup-banner-msg" style="${isError ? 'cursor:pointer;text-decoration:underline;text-underline-offset:2px;' : ''}" title="${isError && idbJob ? esc(idbJob.error) : ''}">${isRunning ? tr.bannerIdbRunning : isError ? tr.bannerIdbErr : tr.bannerIdbMiss}</span>
     <button class="setup-banner-btn" type="button" ${isRunning ? 'disabled' : ''}>${isRunning ? tr.bannerBtnRunning : isError ? tr.bannerBtnRetry : tr.bannerBtnSetup}</button>
   `;
   const msgEl = setupBanner.querySelector('.setup-banner-msg');
@@ -368,7 +376,7 @@ function switchPlatform(nextPlatform) {
 
 async function sendKey(payload, label) {
   if (!activeDevice) return showToast(t().noDeviceToast);
-  const res = await fetch('/api/key', {
+  const res = await hubFetch('/api/key', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ platform: devicePlatform(), deviceId: activeDevice, ...payload }),
@@ -402,7 +410,7 @@ if (duoFoldBtn) {
     if (!activeDevice) return showToast(t().noDeviceToast);
     duoFoldBtn.disabled = true;
     try {
-      const res = await fetch('/api/duo/posture', {
+      const res = await hubFetch('/api/duo/posture', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ deviceId: activeDevice }),

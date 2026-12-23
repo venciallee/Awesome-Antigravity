@@ -1,32 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test, { type TestContext } from 'node:test';
-import { answerHubChallenge, createHubChallenge, isWindowRequest, windowHeaders } from '../src/hub/access.ts';
+import test from 'node:test';
+import { answerHubChallenge, createHubChallenge, isUserRequest, isWindowRequest, pageUrl, windowHeaders } from '../src/hub/access.ts';
 import { findHub, HUB_API_VERSION, HUB_PROTOCOL, isSpareHub } from '../src/hub/discovery.ts';
-import { startPreviewHub, type PreviewHubOptions } from '../src/hub/server.ts';
+import { isolateState, openHub, pageHeaders } from './support/hub-access.ts';
 import { EMULATOR, freePort, IsolatedMachine } from './support/mcp-window.ts';
-
-function isolateState(t: TestContext): string {
-  const previous = process.env.MOBILE_USE_STATE_DIR;
-  const dir = mkdtempSync(join(tmpdir(), 'mobile-use-access-'));
-  process.env.MOBILE_USE_STATE_DIR = dir;
-  t.after(() => {
-    if (previous === undefined) delete process.env.MOBILE_USE_STATE_DIR;
-    else process.env.MOBILE_USE_STATE_DIR = previous;
-    rmSync(dir, { recursive: true, force: true });
-  });
-  return dir;
-}
-
-async function openHub(t: TestContext, options: PreviewHubOptions) {
-  const hub = await startPreviewHub(options);
-  t.after(() => hub.close());
-  return hub;
-}
 
 test('the key is private, and a signature is only good for its port and purpose', (t) => {
   const dir = isolateState(t);
@@ -43,6 +24,14 @@ test('the key is private, and a signature is only good for its port and purpose'
   assert.equal(isWindowRequest(authorization, 4001), false);
   assert.equal(isWindowRequest(`Bearer ${proof}`, 4000), false);
   assert.equal(isWindowRequest(undefined, 4000), false);
+
+  const page = pageHeaders('http://127.0.0.1:4000').authorization;
+  assert.equal(isUserRequest(page, 4000), true);
+  assert.equal(isUserRequest(page, 4001), false);
+  assert.equal(isUserRequest(authorization, 4000), true, 'windows may do what a page may do');
+  assert.equal(isWindowRequest(page, 4000), false, 'a page is not a window');
+  const link = pageUrl('http://127.0.0.1:4000', { window: 'a b' });
+  assert.match(link.href, /^http:\/\/127\.0\.0\.1:4000\/\?window=a\+b#page=[a-f0-9]{32}$/);
 
   const key = join(dir, 'hub.key');
   assert.equal(statSync(key).mode & 0o777, 0o600);

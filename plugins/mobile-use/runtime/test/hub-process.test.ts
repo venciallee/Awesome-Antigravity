@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { suite, test, type TestContext } from 'node:test';
 import { HUB_API_VERSION } from '../src/hub/discovery.ts';
+import { pageHeadersFromLink } from './support/hub-access.ts';
 import { EMULATOR, IsolatedMachine, isRunning, waitFor, type McpWindow, type ToolReply } from './support/mcp-window.ts';
 
 const device = { platform: 'android', deviceId: EMULATOR };
@@ -108,9 +109,9 @@ suite('the Preview Hub process', { concurrency: 3 }, () => {
   test('restarting the Hub leaves both windows working', async (t) => {
     const host = await machine(t);
     const windows = [host.openWindow(), host.openWindow()] as const;
-    for (const window of windows) await preview(window);
+    const [{ previewUrl }] = [await preview(windows[0]), await preview(windows[1])];
     const before = await runningHub(host);
-    const res = await fetch(`${before.baseUrl}/api/restart`, { method: 'POST' });
+    const res = await fetch(`${before.baseUrl}/api/restart`, { method: 'POST', headers: pageHeadersFromLink(String(previewUrl)) });
     assert.equal(res.status, 200);
     const after = await waitFor('the new Hub', async () => {
       const hub = await host.hub();

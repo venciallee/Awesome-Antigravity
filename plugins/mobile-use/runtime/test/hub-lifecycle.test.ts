@@ -64,7 +64,7 @@ test('the Hub closes while a proxied WebSocket is open', async () => {
   const client = connect(hub.port, '127.0.0.1');
   client.on('error', () => {});
   try {
-    client.write('GET /ios/ws HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+    client.write(`GET /ios/ws HTTP/1.1\r\nHost: 127.0.0.1:${hub.port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`);
     const [reply] = await new Promise<Buffer[]>((resolve) => client.once('data', (chunk) => resolve([chunk])));
     assert.match(String(reply), /101 Switching Protocols/);
     assert.equal(await closesWithin(hub, 1500), true);

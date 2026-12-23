@@ -1,6 +1,7 @@
 import { runDoctor,                     } from '../../cli/doctor.js';
 import { SETUP_ALLOWED_ACTIONS,                    } from '../../cli/setup.js';
                                                                       
+import { pageUrl } from '../../hub/access.js';
 import { DEFAULT_HUB_HOST } from '../../hub/discovery.js';
 import { appIdInput, planPreview, previewAddress } from '../preview-tabs.js';
 import {
@@ -201,10 +202,10 @@ export function registerDeviceTools(server                , context             
       mimeType: PREVIEW_APP_MIME_TYPE,
       _meta: previewAppResourceMeta(),
     },
-    () => ({
+    async () => ({
       uri: PREVIEW_APP_URI,
       mimeType: PREVIEW_APP_MIME_TYPE,
-      text: renderPreviewAppHtml(context.hub.baseUrl, context.windowId),
+      text: renderPreviewAppHtml(context.windowId, await context.hub.locate()),
       _meta: previewAppResourceMeta(),
     }),
   );
@@ -276,12 +277,7 @@ export function registerDeviceTools(server                , context             
       const target =
         platform && deviceId
           ? previewAddress(baseUrl, platform, deviceId, context.windowId, projectRoot, args.appId)
-          : new URL(
-              `${baseUrl}/?${new URLSearchParams({
-                ...(platform ? { platform } : {}),
-                window: context.windowId,
-              }).toString()}`,
-            );
+          : pageUrl(baseUrl, { ...(platform ? { platform } : {}), window: context.windowId });
       const tabPlan =
         platform && deviceId
           ? planPreview(target, args.currentWindowTabs)

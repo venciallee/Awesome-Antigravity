@@ -20,24 +20,18 @@ function updateWebRtcStatusUi(state, detail) {
   webrtcStatusPill.title = detail || '';
 }
 
-function notifyWebRtcClose(sessionId, useBeacon) {
+function notifyWebRtcClose(sessionId, isUnloading) {
   if (!sessionId) return;
-  const payload = JSON.stringify({ sessionId });
-  if (useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-    try {
-      navigator.sendBeacon('/api/webrtc/close', new Blob([payload], { type: 'application/json' }));
-      return;
-    } catch {}
-  }
-  fetch('/api/webrtc/close', {
+  hubFetch('/api/webrtc/close', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: payload,
-    keepalive: Boolean(useBeacon),
+    body: JSON.stringify({ sessionId }),
+    // Lets the request finish after the page is gone. sendBeacon cannot send the page's key.
+    keepalive: Boolean(isUnloading),
   }).catch(() => {});
 }
 
-function cleanupWebRtc(reason, useBeacon) {
+function cleanupWebRtc(reason, isUnloading) {
   webrtcConnectToken += 1;
   if (webrtcNegotiationTimer) {
     clearTimeout(webrtcNegotiationTimer);
@@ -63,7 +57,7 @@ function cleanupWebRtc(reason, useBeacon) {
   if (prevVideo) {
     try { prevVideo.srcObject = null; } catch {}
   }
-  if (sid) notifyWebRtcClose(sid, useBeacon);
+  if (sid) notifyWebRtcClose(sid, isUnloading);
   if (reason === 'switch' || reason === 'mjpeg' || reason === 'restart' || reason === 'disconnect') {
     updateWebRtcStatusUi('idle', '');
   }
@@ -225,7 +219,8 @@ function renderScreen() {
   triggerScreenTick = null;
 
   const upstreams = latestStatus && latestStatus.upstreams;
-  if (upstreams && upstreams[devicePlatform()] && activeDevice) {
+  // The stream's own frame takes input without asking the Hub, so a page that may only watch does not get it.
+  if (!viewOnly && upstreams && upstreams[devicePlatform()] && activeDevice) {
     phoneFrame.classList.add('has-live');
     const frame = document.createElement('iframe');
     frame.src = activePlatform === 'ios' && upstreams.iosUrl
@@ -264,7 +259,7 @@ function renderScreen() {
         if (pendingMove === event) pendingMove = null;
         if (!current.ok && phase === 'move') return;
         try {
-          const r = await fetch('/api/touch', {
+          const r = await hubFetch('/api/touch', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ platform, deviceId: dev, gestureId: current.id, phase, x: event.x, y: event.y }),
@@ -378,7 +373,7 @@ function renderScreen() {
 
       if (distPx >= 12) {
         const durationMs = Math.max(80, Math.min(240, Math.round((Date.now() - start.ts) * 0.5)));
-        const res = await fetch('/api/swipe', {
+        const res = await hubFetch('/api/swipe', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
@@ -398,7 +393,7 @@ function renderScreen() {
         return;
       }
 
-      const res = await fetch('/api/tap', {
+      const res = await hubFetch('/api/tap', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ platform: devicePlatform(), deviceId: activeDevice, x: endX, y: endY }),
@@ -426,7 +421,7 @@ function renderScreen() {
       wheelAccX = 0;
       if (Math.hypot(dx, dy) < 0.02) return;
       wheelInFlight = true;
-      fetch('/api/swipe', {
+      hubFetch('/api/swipe', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -706,7 +701,7 @@ function renderScreen() {
           }),
         };
         if (negotiationCtrl) offerFetchOpts.signal = negotiationCtrl.signal;
-        const res = await fetch('/api/webrtc/offer', offerFetchOpts);
+        const res = await hubFetch('/api/webrtc/offer', offerFetchOpts);
         const data = await res.json().catch(() => ({}));
         if (token !== webrtcConnectToken) {
           if (data && data.sessionId) notifyWebRtcClose(data.sessionId, false);

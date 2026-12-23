@@ -1,3 +1,4 @@
+import { pageUrl } from '../hub/access.ts';
 import { hubPorts, hubUrl, resolveHubPort } from '../hub/discovery.ts';
 
 export const PREVIEW_APP_URI = 'ui://mobile-use/preview.html';
@@ -39,8 +40,11 @@ export function previewToolMeta(): Record<string, unknown> {
   };
 }
 
-export function renderPreviewAppHtml(defaultOrigin: string, windowId: string): string {
-  const fallbackUrl = `${defaultOrigin}/?window=${encodeURIComponent(windowId)}`;
+/** `hub` is the address of a Hub that proved to be this user's, or null if none runs. */
+export function renderPreviewAppHtml(windowId: string, hub: string | null): string {
+  const origins = [...new Set([...(hub ? [hub] : []), ...hubOrigins()])];
+  // Without a Hub, a program of another user could be on the port, so the link has no page key.
+  const fallback = hub ? pageUrl(hub, { window: windowId }) : new URL(`/?${new URLSearchParams({ window: windowId })}`, origins[0]);
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -134,8 +138,8 @@ export function renderPreviewAppHtml(defaultOrigin: string, windowId: string): s
   </div>
   <script>
     (function () {
-      const ALLOWED_ORIGINS = ${JSON.stringify([...new Set([defaultOrigin, ...hubOrigins()])])};
-      const FALLBACK_URL = ${JSON.stringify(fallbackUrl)};
+      const ALLOWED_ORIGINS = ${JSON.stringify(origins)};
+      const FALLBACK_URL = ${JSON.stringify(fallback.href)};
       const frame = document.getElementById('hub-frame');
       const statusEl = document.getElementById('status');
       const titleEl = document.getElementById('status-title');
@@ -175,11 +179,15 @@ export function renderPreviewAppHtml(defaultOrigin: string, windowId: string): s
       function loadPreview(url, force) {
         const safeUrl = normalizeLoopbackUrl(url) || FALLBACK_URL;
         if (!force && safeUrl === currentUrl) return;
+        const next = new URL(safeUrl);
+        const [address] = safeUrl.split('#');
+        // The browser does not load the page again if at most the part after the "#" is new.
+        if (address === currentUrl.split('#')[0]) next.searchParams.set('reload', String(Date.now()));
         currentUrl = safeUrl;
-        hintEl.textContent = safeUrl;
+        hintEl.textContent = address;
         statusEl.classList.remove('hidden');
         reloadBtn.style.display = 'none';
-        frame.src = safeUrl;
+        frame.src = next.href;
       }
 
       function extractPreviewUrl(payload) {
