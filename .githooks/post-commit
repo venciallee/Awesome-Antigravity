@@ -12,4 +12,5 @@ if ! python3 "$root/tools/check-private-info.py" --commit HEAD; then
   echo "Fix the files, then run: git add <files> && git commit --amend" >&2
   echo "Pushing is blocked until it is fixed." >&2
 fi
+python3 "$root/tools/check-readme.py"
 exit 0
