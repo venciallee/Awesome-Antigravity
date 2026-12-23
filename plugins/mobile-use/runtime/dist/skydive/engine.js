@@ -93,6 +93,7 @@ export class SkyDiveEngine {
 
           frameBuffer                            = null;
           revision = 0;
+          revisionAbort = new AbortController();
           abortController                         = null;
           loopPromise                       = null;
           maxActions = 30;
@@ -120,6 +121,7 @@ export class SkyDiveEngine {
     this.actionExecutor = new SkyDiveActionExecutor(
       {
         getRevision: () => this.revision,
+        getRevisionSignal: () => this.revisionAbort.signal,
         getStatus: () => this.status,
         getPlatform: () => this.platform,
         getTransportMode: () => this.transportMode,
@@ -377,6 +379,7 @@ export class SkyDiveEngine {
 
     this.timeoutHandle = setTimeout(() => {
       if (this.status === 'running' || this.status === 'connecting' || this.status === 'paused') {
+        this.interruptActions();
         this.abortController?.abort();
         this.frameBuffer?.stop();
         this.duplexRunner.closeActive({ preserveWarmSession: false });
@@ -468,7 +471,7 @@ export class SkyDiveEngine {
   steer(text        )          {
     const clean = text.trim();
     if (!clean || (this.status !== 'running' && this.status !== 'paused')) return false;
-    this.revision++;
+    this.interruptActions();
     this.emit({ kind: 'steer', at: new Date().toISOString(), text: clean });
     if (!this.duplexRunner.steer(clean, this.config)) {
       this.pendingSteers.push(clean);
@@ -481,7 +484,7 @@ export class SkyDiveEngine {
 
   pause(reason         )                         {
     if (this.status === 'running') {
-      this.revision++;
+      this.interruptActions();
       this.frameBuffer?.setPaused(true);
       this.setStatus('paused');
       if (reason) {
@@ -519,8 +522,15 @@ export class SkyDiveEngine {
     this.uiTreeCache.clearTimer();
   }
 
-          stopActiveRun(opts                                                                )       {
+  /** Drops actions of the current plan, also those that still wait for the device. */
+          interruptActions()       {
     this.revision++;
+    this.revisionAbort.abort(new Error('SkyDive was interrupted.'));
+    this.revisionAbort = new AbortController();
+  }
+
+          stopActiveRun(opts                                                                )       {
+    this.interruptActions();
     this.clearTimers();
     this.abortController?.abort();
     this.abortController = null;

@@ -1,7 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { SetupRunner } from '../cli/setup.js';
+import { mapDrivers } from '../drivers/override.js';
 import { DriverRegistry } from '../drivers/registry.js';
 import { UiTreeCache } from '../drivers/ui-tree.js';
+import { HubClient } from '../hub/client.js';
+import { forwardInput } from './forward-input.js';
 import { McpStdioServer } from './protocol.js';
 import { registerDeviceTools } from './tools/device-tools.js';
 import { registerInteractionTools } from './tools/interaction-tools.js';
@@ -11,17 +14,25 @@ import { registerTestingTools } from './tools/testing-tools.js';
 
                                                           
 
-export function createMobileUseServer(ctx                            )   
+                                                                                                                           
+                                                                                               
+                           
+ 
+
+export function createMobileUseServer(options                         = {})   
                          
                             
   {
-  const drivers = ctx?.drivers ?? new DriverRegistry();
+  const localDrivers = options.drivers ?? new DriverRegistry();
+  const windowId = options.windowId ?? randomBytes(4).toString('hex');
+  const hub = options.hub ?? new HubClient(windowId);
   const context                   = {
-    drivers,
-    uiCache: ctx?.uiCache ?? new UiTreeCache(),
-    setup: ctx?.setup ?? new SetupRunner(drivers),
-    hub: ctx?.hub,
-    windowId: ctx?.windowId ?? randomBytes(4).toString('hex'),
+    localDrivers,
+    drivers: mapDrivers(localDrivers, (driver) => forwardInput(driver, hub)),
+    uiCache: options.uiCache ?? new UiTreeCache(),
+    setup: options.setup ?? new SetupRunner(localDrivers),
+    hub,
+    windowId,
   };
 
   const server = new McpStdioServer({

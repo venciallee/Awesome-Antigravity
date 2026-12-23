@@ -1,21 +1,20 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
-import type { Duplex } from 'node:stream';
+import { finished, type Duplex } from 'node:stream';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SetupRunner } from '../cli/setup.ts';
 import { loadProjectConfig, type MobileUseProjectConfig } from '../config/project.ts';
-import {
-  pruneDeadProcesses,
-  readState,
-  stopPid,
-  writeState,
-  type MobileUseLocalConfig,
-} from '../config/state.ts';
+import type { MobileUseLocalConfig } from '../config/state.ts';
 import type { DriverRegistry } from '../drivers/registry.ts';
 import type { Platform } from '../drivers/types.ts';
 import { HubCredentials, type KeyStore } from '../skydive/credentials.ts';
 import { SkyDiveEngine } from '../skydive/engine.ts';
+import { DEFAULT_HUB_HOST, HUB_API_VERSION, resolveHubPort } from './discovery.ts';
+import { InputQueue } from './input-queue.ts';
+import { runInputSteps } from './input-steps.ts';
+import { WindowLeases } from './leases.ts';
+import { queuedDrivers } from './queued-drivers.ts';
 import { reapOrphanIdbCompanions } from './resources.ts';
 import { handleAdminRoutes } from './routes/admin-routes.ts';
 import {
@@ -28,17 +27,24 @@ import {
 import { handleDeviceRoutes } from './routes/device-routes.ts';
 import { handlePreviewRoutes, proxyWebSocket } from './routes/preview-routes.ts';
 import { handleSkyDiveRoutes } from './routes/skydive-routes.ts';
+import { handleWindowRoutes } from './routes/window-routes.ts';
 import { SharedStreamHub } from './stream-hub.ts';
+import { TouchGestures } from './touch-gestures.ts';
 import { LocalWebRtcManager } from './webrtc.ts';
 
-export const DEFAULT_HUB_HOST = '127.0.0.1';
-export const DEFAULT_HUB_PORT = 3847;
-export const HUB_API_VERSION = 20;
+/** How long input that is already running may delay a stop. */
+const STOP_DRAIN_MS = 2000;
+const MAX_IDLE_CHECK_MS = 15_000;
+
+/** idle: nobody has used the Hub for a while. unused: the last window released it. The others make room for a new Hub. */
+export type HubStopReason = 'idle' | 'unused' | 'handover' | 'restart';
 
 export interface PreviewHubOptions {
   keyStore?: KeyStore;
   host?: string;
   port?: number;
+  /** The port that windows look at first. It differs from `port` while an older window holds that one. */
+  basePort?: number;
   drivers?: DriverRegistry;
   setup?: SetupRunner;
   projectRoot?: string;
@@ -49,9 +55,12 @@ export interface PreviewHubOptions {
   helperIdleMs?: number;
   /** Whether to sweep detached PID-1 orphan idb_companion processes on macOS (default false). */
   reapOrphans?: boolean;
-  /** Auto-exit callback invoked when hub has zero streams/SkyDive and no requests for idleShutdownMs. */
+  /** Stop after this long without windows, streams, open pages, SkyDive, input or requests (0 or unset: never). */
   idleShutdownMs?: number;
-  onIdleShutdown?: () => void;
+  /** Windows do not join before `open()` is called. */
+  startClosed?: boolean;
+  /** Ends the process that runs this Hub. Without it, requests to stop or restart are refused. */
+  onStop?: (reason: HubStopReason) => void;
 }
 
 export interface PreviewHubHandle {
@@ -60,12 +69,13 @@ export interface PreviewHubHandle {
   baseUrl: string;
   server: Server;
   setUpstream(platform: Platform, target: { host: string; port: number } | undefined): void;
-  setProjectRoot(projectRoot?: string): void;
-  stopDevice(platform: Platform, deviceId: string): boolean;
+  /** Lets windows join a Hub that started closed. */
+  open(): void;
   close(): Promise<void>;
 }
 
 const ROUTE_HANDLERS: readonly HubRouteHandler[] = [
+  handleWindowRoutes,
   handlePreviewRoutes,
   handleAdminRoutes,
   handleSkyDiveRoutes,
@@ -75,17 +85,19 @@ const ROUTE_HANDLERS: readonly HubRouteHandler[] = [
 export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<PreviewHubHandle> {
   // Enforce loopback-only binding for security
   const host = DEFAULT_HUB_HOST;
-  const port = options.port ?? Number(process.env.MOBILE_USE_HUB_PORT ?? DEFAULT_HUB_PORT);
+  const port = options.port ?? resolveHubPort();
   let actualPort = port;
   let baseUrl = `http://${host}:${port}`;
   const upstreams: Partial<Record<Platform, { host: string; port: number }>> = {
     ...(options.upstreams ?? {}),
   };
-  let projectRoot = options.projectRoot;
   const setupRunner = options.setup ?? new SetupRunner(options.drivers);
-  const streamHub = new SharedStreamHub(options.drivers);
+  const inputQueue = new InputQueue();
+  const leases = new WindowLeases();
+  const drivers = options.drivers && queuedDrivers(options.drivers, inputQueue);
+  const streamHub = new SharedStreamHub(drivers);
   const webrtcManager = new LocalWebRtcManager(streamHub);
-  const skydiveEngine = new SkyDiveEngine({ drivers: options.drivers, streamHub });
+  const skydiveEngine = new SkyDiveEngine({ drivers, streamHub });
   const credentials = new HubCredentials(options.keyStore);
   const publicSettings = async (cfg: MobileUseLocalConfig) =>
     maskLocalConfigForClient(cfg, await credentials.status());
@@ -96,6 +108,8 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
   };
   let lastActivityAt = Date.now();
   let sweeping = false;
+  let stopping = false;
+  let starting = options.startClosed ?? false;
   let videoClients = 0;
   let eventClients = 0;
 
@@ -103,12 +117,35 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
   const uiDir = join(hubDir, 'ui');
   const uiHtmlPath = join(uiDir, 'index.html');
 
-  const resolveProject = (): { path: string | null; config: MobileUseProjectConfig } => {
+  const resolveProject = (windowId: string | null): { path: string | null; config: MobileUseProjectConfig } => {
     try {
-      return loadProjectConfig(projectRoot);
+      return loadProjectConfig(leases.projectRoot(windowId) ?? options.projectRoot);
     } catch {
       return { path: null, config: {} };
     }
+  };
+
+  const hasActiveSetup = (): boolean => setupRunner.listJobs().some((job) => job.status === 'running');
+  const hasActiveWork = (): boolean =>
+    hasActiveSetup() || ['running', 'connecting', 'paused'].includes(skydiveEngine.getSnapshot().status);
+
+  const isInUse = (): boolean =>
+    leases.size > 0 || inputQueue.busy || videoClients > 0 || eventClients > 0 ||
+    streamHub.getActiveStreamCount() > 0 || hasActiveWork();
+
+  const stopWhenIdle = (idleMs: number): void => {
+    if (stopping) return;
+    if (isInUse()) lastActivityAt = Date.now();
+    if (Date.now() - lastActivityAt < idleMs) return;
+    stopping = true;
+    options.onStop?.('idle');
+  };
+
+  const stopAfter = (res: ServerResponse, reason: HubStopReason): void => {
+    stopping = true;
+    finished(res, () => {
+      void inputQueue.drain(STOP_DRAIN_MS).then(() => options.onStop?.(reason));
+    });
   };
 
   const runMaintenanceSweep = async (): Promise<void> => {
@@ -131,10 +168,6 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
           if (!activeByPlatform.has(sd.platform)) activeByPlatform.set(sd.platform, new Set());
           activeByPlatform.get(sd.platform)!.add(sd.deviceId);
         }
-        lastActivityAt = Date.now();
-      }
-      if (activeKeys.length > 0 || eventClients > 0) {
-        lastActivityAt = Date.now();
       }
 
       const bootedAppleIds = new Set<string>();
@@ -179,19 +212,6 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
       }
 
       maintenanceDiag.lastSweepAt = new Date().toISOString();
-
-      if (
-        options.idleShutdownMs &&
-        options.idleShutdownMs > 0 &&
-        streamHub.getActiveStreamCount() === 0 &&
-        eventClients === 0 &&
-        sd.status !== 'running' &&
-        sd.status !== 'connecting' &&
-        sd.status !== 'paused' &&
-        Date.now() - lastActivityAt >= options.idleShutdownMs
-      ) {
-        options.onIdleShutdown?.();
-      }
     } finally {
       sweeping = false;
     }
@@ -214,6 +234,10 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
         sendJson(res, 403, { ok: false, error: 'Local requests only.' });
         return;
       }
+      if (stopping && pathname.startsWith('/api/')) {
+        sendJson(res, 503, { ok: false, code: 'HUB_REPLACED', error: 'The Preview Hub is stopping.' });
+        return;
+      }
 
       for (const handler of ROUTE_HANDLERS) {
         if (await handler(req, res, url, routeCtx)) {
@@ -230,12 +254,16 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
   routeCtx = {
     host,
     port,
+    basePort: options.basePort ?? port,
     apiVersion: HUB_API_VERSION,
     hubDir,
     uiDir,
     uiHtmlPath,
     server,
-    drivers: options.drivers,
+    drivers,
+    inputQueue,
+    leases,
+    touches: new TouchGestures(inputQueue),
     setupRunner,
     streamHub,
     webrtcManager,
@@ -245,10 +273,19 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
     maintenanceDiag,
     getActualPort: () => actualPort,
     getBaseUrl: () => baseUrl,
-    getProjectRoot: () => projectRoot,
     resolveProject,
     publicSettings,
-    stopManagedPreviewProcesses,
+    runInput: async (platform, deviceId, steps, signal) => {
+      if (!options.drivers) throw new Error('This Preview Hub has no device drivers.');
+      const driver = options.drivers.get(platform);
+      return inputQueue.run(deviceId, () => runInputSteps(driver, deviceId, steps), signal);
+    },
+    hasActiveSetup,
+    hasActiveWork,
+    canStop: Boolean(options.onStop),
+    isStarting: () => starting,
+    isStopping: () => stopping,
+    stopAfter,
     getVideoClients: () => videoClients,
     incrementVideoClients: () => { videoClients++; },
     decrementVideoClients: () => { videoClients--; },
@@ -261,7 +298,14 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
   server.on('upgrade', (req, socket, head) => {
     upgradedSockets.add(socket);
     socket.once('close', () => upgradedSockets.delete(socket));
-    const url = new URL(req.url ?? '/', `http://${host}:${port}`);
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', `http://${host}:${port}`);
+    } catch {
+      // A target such as "//" is no URL. An error thrown here would end the Hub for all windows.
+      socket.destroy();
+      return;
+    }
     if (url.pathname === '/ios' || url.pathname.startsWith('/ios/')) {
       const upstream = upstreams.ios;
       if (!upstream) {
@@ -297,20 +341,6 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
   actualPort = typeof addr === 'object' && addr ? addr.port : port;
   baseUrl = `http://${host}:${actualPort}`;
 
-  try {
-    const state = pruneDeadProcesses(readState());
-    state.hub = {
-      pid: process.pid,
-      port: actualPort,
-      host,
-      startedAt: new Date().toISOString(),
-    };
-    writeState(state);
-  } catch (err) {
-    server.close();
-    throw err;
-  }
-
   const maintenanceIntervalMs = options.maintenanceIntervalMs ?? 60_000;
   const maintenanceTimer =
     maintenanceIntervalMs > 0 && options.drivers
@@ -319,6 +349,11 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
         }, maintenanceIntervalMs)
       : null;
   maintenanceTimer?.unref();
+  const idleMs = options.idleShutdownMs ?? 0;
+  const idleTimer = idleMs > 0
+    ? setInterval(() => stopWhenIdle(idleMs), Math.min(MAX_IDLE_CHECK_MS, Math.ceil(idleMs / 4)))
+    : null;
+  idleTimer?.unref();
 
   return {
     host,
@@ -329,16 +364,15 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
       if (target) upstreams[platform] = target;
       else delete upstreams[platform];
     },
-    setProjectRoot(nextRoot) {
-      projectRoot = nextRoot;
-    },
-    stopDevice(platform, deviceId) {
-      const stoppedWebRtc = webrtcManager.stopDevice(platform, deviceId) > 0;
-      const stoppedStream = streamHub.stopDevice(platform, deviceId);
-      return stoppedWebRtc || stoppedStream;
+    open() {
+      starting = false;
     },
     async close() {
       if (maintenanceTimer) clearInterval(maintenanceTimer);
+      if (idleTimer) clearInterval(idleTimer);
+      inputQueue.close();
+      // Waiting input was just refused. Its senders need that answer before the connections close.
+      await new Promise((answered) => { setImmediate(answered); });
       credentials.clear();
       skydiveEngine.dispose();
       webrtcManager.close();
@@ -354,83 +388,6 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
         server.closeAllConnections();
         for (const socket of upgradedSockets) socket.destroy();
       });
-      const current = pruneDeadProcesses(readState());
-      if (current.hub?.pid === process.pid) {
-        current.hub = undefined;
-        writeState(current);
-      }
     },
-  };
-}
-
-export interface HubHealthInfo {
-  ok: boolean;
-  apiVersion: number;
-  pid?: number;
-}
-
-export async function getHubHealth(
-  host = DEFAULT_HUB_HOST,
-  port = DEFAULT_HUB_PORT,
-): Promise<HubHealthInfo | null> {
-  try {
-    const res = await fetch(`http://${host}:${port}/api/health`, {
-      signal: AbortSignal.timeout(1200),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json().catch(() => ({}))) as Partial<HubHealthInfo>;
-    return {
-      ok: Boolean(data.ok ?? true),
-      apiVersion: typeof data.apiVersion === 'number' ? data.apiVersion : 1,
-      pid: typeof data.pid === 'number' ? data.pid : undefined,
-    };
-  } catch {
-    return null;
-  }
-}
-
-export async function checkHubHealth(host = DEFAULT_HUB_HOST, port = DEFAULT_HUB_PORT): Promise<boolean> {
-  const info = await getHubHealth(host, port);
-  return Boolean(info?.ok);
-}
-
-export function stopManagedPreviewProcesses(options: {
-  platform?: Platform;
-  deviceId?: string;
-  all?: boolean;
-}): { stoppedPids: number[]; remainingStreams: number; hubStopped: boolean } {
-  const state = pruneDeadProcesses(readState());
-  const stoppedPids: number[] = [];
-  let hubStopped = false;
-
-  if (options.all || (!options.platform && !options.deviceId)) {
-    for (const [key, proc] of Object.entries(state.streams)) {
-      if (stopPid(proc.pid)) stoppedPids.push(proc.pid);
-      delete state.streams[key];
-    }
-    if (state.hub) {
-      if (state.hub.pid !== process.pid && stopPid(state.hub.pid)) {
-        stoppedPids.push(state.hub.pid);
-      }
-      state.hub = undefined;
-      hubStopped = true;
-    }
-  } else {
-    const prefix = options.deviceId
-      ? `${options.platform ?? ''}:${options.deviceId}`
-      : `${options.platform}:`;
-    for (const [key, proc] of Object.entries(state.streams)) {
-      if (key === prefix || key.startsWith(prefix)) {
-        if (stopPid(proc.pid)) stoppedPids.push(proc.pid);
-        delete state.streams[key];
-      }
-    }
-  }
-
-  writeState(state);
-  return {
-    stoppedPids,
-    remainingStreams: Object.keys(state.streams).length,
-    hubStopped,
   };
 }

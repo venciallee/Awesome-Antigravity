@@ -1,23 +1,22 @@
-import { DEFAULT_HUB_HOST, DEFAULT_HUB_PORT } from '../hub/server.ts';
+import { hubPorts, hubUrl, resolveHubPort } from '../hub/discovery.ts';
 
 export const PREVIEW_APP_URI = 'ui://mobile-use/preview.html';
 export const PREVIEW_APP_MIME_TYPE = 'text/html;profile=mcp-app';
 
-export function resolvePreviewHubPort(): number {
-  const n = Number(process.env.MOBILE_USE_HUB_PORT ?? DEFAULT_HUB_PORT);
-  return Number.isSafeInteger(n) && n > 0 && n <= 65535 ? n : DEFAULT_HUB_PORT;
+/** The host reads these before the Hub's port is known, so they cover each port that it can use. */
+function hubOrigins(): string[] {
+  return hubPorts(resolveHubPort()).map(hubUrl);
 }
 
-export function previewAppResourceMeta(port = resolvePreviewHubPort()): Record<string, unknown> {
-  const httpOrigin = `http://${DEFAULT_HUB_HOST}:${port}`;
-  const wsOrigin = `ws://${DEFAULT_HUB_HOST}:${port}`;
+export function previewAppResourceMeta(): Record<string, unknown> {
+  const origins = hubOrigins();
   return {
     ui: {
       prefersBorder: false,
       csp: {
-        frameDomains: [httpOrigin],
-        connectDomains: [httpOrigin, wsOrigin],
-        resourceDomains: [httpOrigin],
+        frameDomains: origins,
+        connectDomains: origins.flatMap((origin) => [origin, origin.replace('http:', 'ws:')]),
+        resourceDomains: origins,
       },
     },
   };
@@ -135,7 +134,7 @@ export function renderPreviewAppHtml(defaultOrigin: string, windowId: string): s
   </div>
   <script>
     (function () {
-      const ALLOWED_ORIGIN = ${JSON.stringify(defaultOrigin)};
+      const ALLOWED_ORIGINS = ${JSON.stringify([...new Set([defaultOrigin, ...hubOrigins()])])};
       const FALLBACK_URL = ${JSON.stringify(fallbackUrl)};
       const frame = document.getElementById('hub-frame');
       const statusEl = document.getElementById('status');
@@ -166,7 +165,7 @@ export function renderPreviewAppHtml(defaultOrigin: string, windowId: string): s
         if (typeof raw !== 'string' || !raw.trim()) return '';
         try {
           const u = new URL(raw);
-          if (u.origin !== ALLOWED_ORIGIN) return '';
+          if (!ALLOWED_ORIGINS.includes(u.origin)) return '';
           return u.href;
         } catch {
           return '';

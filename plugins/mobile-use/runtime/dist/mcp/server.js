@@ -1,11 +1,20 @@
 import { createMobileUseServer } from './tools.js';
 
+const REAP_INTERVAL_MS = 60_000;
+const HELPER_IDLE_MS = 5 * 60_000;
+
 const { server, context } = createMobileUseServer();
+// This window reads UI trees and screenshots through its own helper processes.
+setInterval(() => {
+  for (const platform of context.localDrivers.listPlatforms()) {
+    context.localDrivers.get(platform).reapIdleHelpers?.(HELPER_IDLE_MS);
+  }
+}, REAP_INTERVAL_MS).unref();
 let disposed = false;
 const cleanup = () => {
   if (disposed) return;
   disposed = true;
-  void context.hub?.close().catch(() => {});
+  context.hub.dispose();
   context.drivers.disposeAll();
 };
 process.on('SIGINT', () => { cleanup(); process.exit(0); });

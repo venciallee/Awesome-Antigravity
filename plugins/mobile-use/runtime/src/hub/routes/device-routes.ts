@@ -1,9 +1,17 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isProcessAlive } from '../../config/state.ts';
-import type { AppearanceMode, MobileKey, Platform } from '../../drivers/types.ts';
+import type { DriverRegistry } from '../../drivers/registry.ts';
+import type { AppearanceMode, MobileDriver, MobileKey, NormalizedPoint, Platform } from '../../drivers/types.ts';
 import { sleep } from '../../utils/exec.ts';
 import { sampleResources } from '../resources.ts';
-import { readJsonBody, sendJson, type HubRouteContext } from './context.ts';
+import { TOUCH_PHASES, type TouchPhase } from '../touch-gestures.ts';
+import { closedSignal, readJsonBody, sendJson, type HubRouteContext } from './context.ts';
+
+/** Input from a page that closes while it waits is dropped. */
+function inputDriver(drivers: DriverRegistry, platform: Platform, res: ServerResponse): MobileDriver {
+  const driver = drivers.get(platform);
+  return driver.withSignal?.(closedSignal(res)) ?? driver;
+}
 
 export async function handleDeviceRoutes(
   req: IncomingMessage,
@@ -73,7 +81,8 @@ export async function handleDeviceRoutes(
     const body = await readJsonBody<{
       platform?: Platform;
       deviceId?: string;
-      phase?: 'down' | 'move' | 'up' | 'cancel';
+      gestureId?: string;
+      phase?: TouchPhase;
       x?: number;
       y?: number;
     }>(req);
@@ -81,21 +90,22 @@ export async function handleDeviceRoutes(
       (body.platform !== 'ios' && body.platform !== 'watchos' && body.platform !== 'android') ||
       !body.deviceId ||
       !body.phase ||
-      !['down', 'move', 'up', 'cancel'].includes(body.phase) ||
+      !TOUCH_PHASES.includes(body.phase) ||
       typeof body.x !== 'number' ||
       typeof body.y !== 'number'
     ) {
       sendJson(res, 400, { ok: false, error: 'platform, deviceId, phase, x, and y are required.' });
       return true;
     }
+    const { deviceId, phase } = body;
     const driver = ctx.drivers.get(body.platform) as unknown as {
-      sendTouch?: (
-        id: string,
-        phase: 'down' | 'move' | 'up' | 'cancel',
-        pt: { x: number; y: number },
-      ) => Promise<boolean>;
+      sendTouch?: (id: string, phase: TouchPhase, point: NormalizedPoint) => Promise<boolean>;
     };
-    const ok = driver.sendTouch ? await driver.sendTouch(body.deviceId, body.phase, { x: body.x, y: body.y }) : false;
+    const ok = await ctx.touches.handle(
+      { deviceId, gestureId: String(body.gestureId ?? ''), phase, point: { x: body.x, y: body.y } },
+      async (nextPhase, point) => (await driver.sendTouch?.(deviceId, nextPhase, point)) ?? false,
+      closedSignal(res),
+    );
     sendJson(res, ok ? 200 : 503, ok ? { ok: true } : { ok: false, error: 'Live touch unavailable.' });
     return true;
   }
@@ -106,7 +116,7 @@ export async function handleDeviceRoutes(
       sendJson(res, 400, { ok: false, error: 'platform, deviceId, x, and y are required.' });
       return true;
     }
-    await ctx.drivers.get(body.platform).tapPoint(body.deviceId, { x: body.x, y: body.y });
+    await inputDriver(ctx.drivers, body.platform, res).tapPoint(body.deviceId, { x: body.x, y: body.y });
     sendJson(res, 200, { ok: true });
     return true;
   }
@@ -132,7 +142,7 @@ export async function handleDeviceRoutes(
       sendJson(res, 400, { ok: false, error: 'platform, deviceId, from, and to are required.' });
       return true;
     }
-    const driver = ctx.drivers.get(body.platform);
+    const driver = inputDriver(ctx.drivers, body.platform, res);
     const isIosBottomHomeSwipe =
       body.platform === 'ios' &&
       body.from.y >= 0.94 &&
@@ -152,8 +162,8 @@ export async function handleDeviceRoutes(
   }
 
   if (pathname === '/api/duo/posture' && req.method === 'POST') {
-    const body = await readJsonBody<{ deviceId?: string }>(req);
-    if (!body.deviceId) {
+    const { deviceId } = await readJsonBody<{ deviceId?: string }>(req);
+    if (!deviceId) {
       sendJson(res, 400, { ok: false, error: 'deviceId is required.' });
       return true;
     }
@@ -163,7 +173,7 @@ export async function handleDeviceRoutes(
       ) => Promise<{ ok: boolean; toggled: boolean; detail: string; openedSimulator?: boolean }>;
     };
     const result = iosDriver.toggleDuoPosture
-      ? await iosDriver.toggleDuoPosture(body.deviceId)
+      ? await ctx.inputQueue.run(deviceId, () => iosDriver.toggleDuoPosture!(deviceId), closedSignal(res))
       : { ok: false, toggled: false, detail: 'Duo posture toggle unavailable.' };
     sendJson(res, result.ok ? 200 : 202, result);
     return true;
@@ -180,7 +190,7 @@ export async function handleDeviceRoutes(
       sendJson(res, 400, { ok: false, error: 'platform and deviceId are required.' });
       return true;
     }
-    const detail = await ctx.drivers.get(body.platform).pressKey(body.deviceId, body.key, body.appearance);
+    const detail = await inputDriver(ctx.drivers, body.platform, res).pressKey(body.deviceId, body.key, body.appearance);
     sendJson(res, 200, { ok: true, detail });
     return true;
   }
@@ -191,7 +201,7 @@ export async function handleDeviceRoutes(
       sendJson(res, 400, { ok: false, error: 'platform, deviceId, and deepLink are required.' });
       return true;
     }
-    const result = await ctx.drivers.get(body.platform).appAction(body.deviceId, {
+    const result = await inputDriver(ctx.drivers, body.platform, res).appAction(body.deviceId, {
       action: 'open_url',
       target: body.deepLink,
     });

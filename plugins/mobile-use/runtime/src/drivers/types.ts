@@ -155,6 +155,8 @@ export interface DriverCapabilities {
 
 export interface MobileDriver {
   dispose?(): void;
+  /** The same driver, except that input still waiting for its turn is dropped when the signal aborts. */
+  withSignal?(signal: AbortSignal): MobileDriver;
   reapIdleHelpers?(
     idleMs: number,
     activeDeviceIds?: ReadonlySet<string>,

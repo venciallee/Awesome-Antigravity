@@ -56,6 +56,26 @@ const IOS_PERMISSION_MAP                         = {
   contacts: 'contacts',
 };
 
+const SERVE_SIM_TIMEOUT_MS = 5000;
+
+/** Without a limit, a serve-sim that never answers would block the device for every window. */
+async function postToServeSim(url        , body         , durationMs = 0)                    {
+  try {
+    return await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(SERVE_SIM_TIMEOUT_MS + durationMs),
+    });
+  } catch (error) {
+    if ((error         ).name !== 'TimeoutError') throw error;
+    throw Object.assign(
+      new Error('serve-sim did not answer in time. The input may have reached the device, so check the screen before retrying.'),
+      { code: 'INPUT_UNCERTAIN' },
+    );
+  }
+}
+
 export class IosDriver                         {
            platform                   ;
            capabilities                     = {
@@ -392,7 +412,7 @@ export class IosDriver                         {
   async getScreenSize(deviceId        )                      {
     if (this.serveSimUrl) {
       try {
-        const res = await fetch(`${this.serveSimUrl}/info`);
+        const res = await fetch(`${this.serveSimUrl}/info`, { signal: AbortSignal.timeout(SERVE_SIM_TIMEOUT_MS) });
         if (res.ok) {
           const info = (await res.json())                                       ;
           if (info.width && info.height) {
@@ -697,11 +717,7 @@ export class IosDriver                         {
         : options.doubleTap
           ? { type: 'double_tap', x: point.x, y: point.y }
           : { type: 'tap', x: point.x, y: point.y };
-      const res = await fetch(`${this.serveSimUrl}/gesture`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      const res = await postToServeSim(`${this.serveSimUrl}/gesture`, payload, options.longPressMs);
       if (!res.ok) {
         throw new Error(`serve-sim /gesture tap failed (${res.status}): ${await res.text()}`);
       }
@@ -752,17 +768,13 @@ export class IosDriver                         {
 
     if (this.serveSimUrl) {
       const steps = Math.max(4, segment.steps ?? Math.ceil(durationMs / 16));
-      const res = await fetch(`${this.serveSimUrl}/gesture`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          type: 'swipe',
-          from: segment.from,
-          to: segment.to,
-          durationMs,
-          steps,
-        }),
-      });
+      const res = await postToServeSim(`${this.serveSimUrl}/gesture`, {
+        type: 'swipe',
+        from: segment.from,
+        to: segment.to,
+        durationMs,
+        steps,
+      }, durationMs);
       if (!res.ok) {
         throw new Error(`serve-sim /gesture swipe failed (${res.status}): ${await res.text()}`);
       }
@@ -791,11 +803,7 @@ export class IosDriver                         {
     options                                             = {},
   )                {
     if (this.serveSimUrl) {
-      const res = await fetch(`${this.serveSimUrl}/paste`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text, clearFirst: Boolean(options.clearFirst), submit: Boolean(options.submit) }),
-      });
+      const res = await postToServeSim(`${this.serveSimUrl}/paste`, { text, clearFirst: Boolean(options.clearFirst), submit: Boolean(options.submit) });
       if (res.ok) return;
     }
 
@@ -827,11 +835,7 @@ export class IosDriver                         {
         return actions.join(', ');
       }
       if (this.serveSimUrl) {
-        const res = await fetch(`${this.serveSimUrl}/key`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ key }),
-        });
+        const res = await postToServeSim(`${this.serveSimUrl}/key`, { key });
         if (res.ok) {
           actions.push(`key=${key}`);
           return actions.join(', ');
@@ -940,11 +944,7 @@ export class IosDriver                         {
       case 'orientation': {
         const orientation = request.params?.orientation ?? 'portrait';
         if (this.serveSimUrl) {
-          const res = await fetch(`${this.serveSimUrl}/orientation`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ orientation }),
-          });
+          const res = await postToServeSim(`${this.serveSimUrl}/orientation`, { orientation });
           if (res.ok) {
             return {
               fault: 'orientation',
