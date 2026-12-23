@@ -20,7 +20,10 @@ function write(path: string, content: string, mode = 0o644): void {
   chmodSync(file, mode);
 }
 
-write('py/idb/__init__.py', '');
+write('py/idb/__init__.py', `
+import os, time
+while os.environ.get("FAKE_IMPORT_HANG"): time.sleep(0.05)
+`);
 write('py/idb/common/__init__.py', '');
 write('py/idb/common/types.py', `
 import enum
@@ -39,9 +42,14 @@ from idb.common.types import IdbConnectionException, IdbException
 class StreamTerminatedError(Exception): pass
 def log(line):
     with open(os.environ["FAKE_DEVICE_LOG"], "a") as f: f.write(line + "\\n")
+def companion_is(port, state):
+    try:
+        with open(os.environ["FAKE_DEVICE_LOG"] + f".{port}") as f: return f.read() == state
+    except FileNotFoundError: return False
 class Size: width_points = 400; height_points = 800
 class Description: screen_dimensions = Size()
 class FakeClient:
+    def __init__(self, port): self.port = port
     async def __aenter__(self): return self
     async def __aexit__(self, *_): pass
     async def describe(self): return Description()
@@ -59,12 +67,18 @@ class FakeClient:
     async def swipe(self, p_start, p_end, duration=None):
         log(f"bridge swipe {duration}")
         await asyncio.sleep(duration or 0)
+    async def stream_video(self, fps):
+        while True:
+            if not companion_is(self.port, "silent"): yield b"frame"
+            await asyncio.sleep(1 / fps)
 class Client:
     @staticmethod
     def build(address, logger):
         gate = os.environ.get("FAKE_START_GATE")
         while gate and not os.path.exists(gate): time.sleep(0.05)
-        return FakeClient()
+        if companion_is(address.port, "refuses"): raise IdbException("refused")
+        while companion_is(address.port, "silent") or companion_is(address.port, "streams only"): time.sleep(0.05)
+        return FakeClient(address.port)
 `);
 write('bin/idb', `#!${python}
 import os, sys
@@ -72,8 +86,9 @@ with open(os.environ["FAKE_DEVICE_LOG"], "a") as f: f.write("cli " + " ".join(sy
 `, 0o755);
 write('bin/idb_companion', `#!/bin/sh
 echo "companion $2 $$" >> "$FAKE_DEVICE_LOG"
+case "$2" in DEAF*) trap '' TERM ;; esac
 [ "$2" = SILENT ] || echo grpc_port
-exec sleep 20
+exec sleep 60 # Longer than until() waits, so a companion never seems replaced because it ended.
 `, 0o755);
 
 Object.assign(process.env, {
@@ -122,13 +137,18 @@ async function withStartGate(work: (open: () => void) => Promise<void>): Promise
   }
 }
 
+/** Without a state, the fake companion answers everything. */
+function setCompanion(port: number, state: 'silent' | 'streams only' | 'refuses' | ''): void {
+  writeFileSync(`${logPath}.${port}`, state);
+}
+
 function isAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
 after(() => {
   for (const line of lines(/^companion /)) companionPids.push(Number(line.split(' ')[2]));
-  for (const pid of companionPids) if (isAlive(pid)) process.kill(pid, 'SIGTERM');
+  for (const pid of companionPids) if (isAlive(pid)) process.kill(pid, 'SIGKILL');
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -276,6 +296,161 @@ test('a companion that never reports its start is still used', async () => {
     assert.equal(await bridge.ensureCompanionPort('SILENT'), port);
     await connected('SILENT', bridge);
   } finally {
+    bridge.dispose();
+  }
+});
+
+const stops: Record<string, (bridge: IosIdbBridge, deviceId: string) => void> = {
+  stopDevice: (bridge, deviceId) => bridge.stopDevice(deviceId),
+  dispose: (bridge) => bridge.dispose(),
+  reapIdle: (bridge, deviceId) => assert.deepEqual(bridge.reapIdle(0).reapedDevices, [deviceId]),
+};
+
+for (const [name, stop] of Object.entries(stops)) {
+  test(`${name} during a start leaves no process behind, and a new call still works`, async () => {
+    const bridge = new IosIdbBridge({ disabled: false });
+    const nothingRuns = () => assert.deepEqual([bridge.companions.size, bridge.bridges.size], [0, 0]);
+    try {
+      // The companion is not running yet.
+      const cold = `COLD-${name}`;
+      const starts = [bridge.ensureCompanionPort(cold), bridge.ensureBridge(cold), bridge.startMjpegStream(cold)];
+      stop(bridge, cold);
+      assert.deepEqual((await Promise.all<unknown>(starts)).map((result) => result === null), [true, true, true]);
+      nothingRuns();
+      assert.deepEqual(lines(new RegExp(`^companion ${cold} `)), []);
+
+      // The companion is running, and its bridge or stream is not.
+      const warm = `WARM-${name}`;
+      for (const start of [() => bridge.ensureBridge(warm), () => bridge.startMjpegStream(warm)]) {
+        assert.ok(await bridge.ensureCompanionPort(warm));
+        const started = start();
+        stop(bridge, warm);
+        assert.ok((await started) === null);
+        nothingRuns();
+      }
+
+      // A new call does not wait for the stopped start, and that start does not disturb the new one.
+      const again = `AGAIN-${name}`;
+      const stopped = bridge.ensureBridge(again);
+      stop(bridge, again);
+      const first = bridge.ensureBridge(again);
+      assert.ok((await stopped) === null);
+      const second = bridge.ensureBridge(again);
+      assert.ok((await first) === (await second));
+      await connected(again, bridge);
+      const companions = () => lines(new RegExp(`^companion ${again} `)).length;
+      await until(() => companions() > 0, 'companion log');
+      assert.equal(companions(), 1);
+
+      // The bridge waits for a companion that is stuck and ignores SIGTERM.
+      const deaf = `DEAF-${name}`;
+      setCompanion((await bridge.ensureCompanionPort(deaf))!, 'silent');
+      const { proc } = bridge.companions.get(deaf)!;
+      const waiting = bridge.ensureBridge(deaf);
+      await until(() => bridge.hasBridge(deaf), 'waiting bridge');
+      if (name === 'reapIdle') bridge.stopDevice(again);
+      stop(bridge, deaf);
+      assert.ok((await waiting) === null);
+      await until(() => !isAlive(proc.pid!), 'stuck companion stop');
+    } finally {
+      bridge.dispose();
+    }
+  });
+}
+
+test('a companion that never answers is replaced, even if it ignores SIGTERM', async () => {
+  const bridge = new IosIdbBridge({ disabled: false, startLimitMs: 2000 });
+  try {
+    const port = await bridge.ensureCompanionPort('DEAF');
+    setCompanion(port!, 'silent');
+    const { proc } = bridge.companions.get('DEAF')!;
+    await until(async () => {
+      await bridge.ensureBridge('DEAF');
+      return !isAlive(proc.pid!);
+    }, 'stuck companion stop');
+    await connected('DEAF', bridge);
+    assert.notEqual(await bridge.ensureCompanionPort('DEAF'), port);
+  } finally {
+    bridge.dispose();
+    // The replacement ignores SIGTERM too, and would keep this test file open.
+    for (const line of lines(/^companion DEAF /)) {
+      const pid = Number(line.split(' ')[2]);
+      if (isAlive(pid)) process.kill(pid, 'SIGKILL');
+    }
+  }
+});
+
+test('a companion that keeps refusing connections is replaced, but not one that starts slowly', async () => {
+  const patient = new IosIdbBridge({ disabled: false });
+  const bridge = new IosIdbBridge({ disabled: false, startLimitMs: 2000 });
+  try {
+    const slowPort = await patient.ensureCompanionPort('LISTENS-LATE');
+    setCompanion(slowPort!, 'refuses');
+    assert.equal(await patient.ensureBridge('LISTENS-LATE'), null);
+    setCompanion(slowPort!, '');
+    await connected('LISTENS-LATE', patient);
+    assert.equal(await patient.ensureCompanionPort('LISTENS-LATE'), slowPort);
+
+    const port = await bridge.ensureCompanionPort('REFUSES');
+    setCompanion(port!, 'refuses');
+    await connected('REFUSES', bridge);
+    assert.notEqual(await bridge.ensureCompanionPort('REFUSES'), port);
+  } finally {
+    patient.dispose();
+    bridge.dispose();
+  }
+});
+
+test('a companion that serves a working stream is replaced only after the stream stops working', async () => {
+  const bridge = new IosIdbBridge({ disabled: false, startLimitMs: 2000 });
+  let stream: Awaited<ReturnType<IosIdbBridge['startMjpegStream']>> = null;
+  try {
+    stream = await bridge.startMjpegStream('STREAM');
+    let frames = 0;
+    stream!.stdout!.on('data', () => { frames += 1; });
+    await until(() => frames > 0, 'first frame');
+    await connected('STREAM', bridge);
+    const companion = bridge.companions.get('STREAM')!;
+
+    /** The bridge ends, and its replacement gets no answer until the start limit. */
+    const loseBridge = async () => {
+      const { proc } = bridge.bridges.get('STREAM')!;
+      proc.kill('SIGTERM');
+      await until(() => !isAlive(proc.pid!), 'bridge stop');
+      const start = bridge.ensureBridge('STREAM');
+      await until(() => bridge.bridges.has('STREAM'), 'next bridge');
+      const next = bridge.bridges.get('STREAM')!.proc;
+      assert.equal(await start, null);
+      await until(() => !isAlive(next.pid!), 'next bridge stop');
+    };
+
+    setCompanion(companion.port, 'streams only');
+    await loseBridge();
+    assert.equal(bridge.companions.get('STREAM'), companion);
+    assert.ok(isAlive(companion.proc.pid!));
+    const before = frames;
+    await until(() => frames > before, 'frames after the bridge was stopped');
+
+    setCompanion(companion.port, 'silent');
+    await connected('STREAM', bridge);
+    assert.notEqual(bridge.companions.get('STREAM'), companion);
+    await until(() => !isAlive(companion.proc.pid!), 'silent companion stop');
+  } finally {
+    stream?.kill('SIGTERM');
+    bridge.dispose();
+  }
+});
+
+test('a bridge that is stuck before it connects does not cost the companion', async () => {
+  const bridge = new IosIdbBridge({ disabled: false, startLimitMs: 500 });
+  process.env.FAKE_IMPORT_HANG = '1';
+  try {
+    const port = await bridge.ensureCompanionPort('IMPORT');
+    assert.equal(await bridge.ensureBridge('IMPORT'), null);
+    await until(() => !bridge.hasBridge('IMPORT'), 'stuck bridge stop');
+    assert.equal(await bridge.ensureCompanionPort('IMPORT'), port);
+  } finally {
+    delete process.env.FAKE_IMPORT_HANG;
     bridge.dispose();
   }
 });

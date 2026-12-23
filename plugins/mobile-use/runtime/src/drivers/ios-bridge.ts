@@ -9,6 +9,8 @@ export interface IdbCompanionEntry {
   proc: ChildProcess;
   port: number;
   ready: Promise<boolean>;
+  /** Set (performance.now) when it starts and when a bridge connects. Unset once anything is answered. */
+  unansweredSince?: number;
 }
 
 export interface IdbBridgeEntry {
@@ -39,7 +41,10 @@ export const INPUT_TIMEOUT_MS = 4000;
 /** Calls wait this long for a new bridge. After that they use another channel until it is ready. */
 const START_WAIT_MS = 4000;
 
-/** A busy Mac can need much longer than START_WAIT_MS. A bridge that is not ready by now is stuck. */
+/**
+ * A busy Mac can need much longer than START_WAIT_MS. A bridge that has not connected to the companion
+ * by now is stuck, and so is a companion that has not answered a bridge for this long.
+ */
 const START_LIMIT_MS = 30_000;
 
 /** These only read state, so repeating one is always safe. */
@@ -49,9 +54,26 @@ function isRunning(proc: ChildProcess): boolean {
   return !proc.killed && proc.exitCode === null && proc.signalCode === null;
 }
 
-function killOnExit(proc: ChildProcess): void {
+/** Callers that arrive during a start share it. Deleting a start from the map stops it. */
+function shareStart<T>(starts: Map<string, Promise<T>>, deviceId: string, run: (stopped: () => boolean) => Promise<T>): Promise<T> {
+  const running = starts.get(deviceId);
+  if (running) return running;
+  const stopped = () => starts.get(deviceId) !== start;
+  const start: Promise<T> = run(stopped).finally(() => {
+    if (!stopped()) starts.delete(deviceId);
+  });
+  starts.set(deviceId, start);
+  return start;
+}
+
+/** idb_companion handles SIGTERM on its main queue. One that has not answered may be stuck and ignore it. */
+function killCompanion({ proc, unansweredSince }: IdbCompanionEntry): void {
+  try { proc.kill(unansweredSince === undefined ? 'SIGTERM' : 'SIGKILL'); } catch {}
+}
+
+function killOnExit(proc: ChildProcess, stop = () => { proc.kill('SIGTERM'); }): void {
   const kill = () => {
-    try { proc.kill('SIGTERM'); } catch {}
+    try { stop(); } catch {}
   };
   process.once('exit', kill);
   const forget = () => process.off('exit', kill);
@@ -76,7 +98,7 @@ export class IosIdbBridge {
   readonly companions = new Map<string, IdbCompanionEntry>();
   readonly bridges = new Map<string, IdbBridgeEntry>();
   readonly lastUsedAt = new Map<string, number>();
-  private readonly startingCompanions = new Map<string, Promise<number | null>>();
+  private readonly startingCompanions = new Map<string, Promise<IdbCompanionEntry | null>>();
   private readonly startingBridges = new Map<string, Promise<IdbBridgeEntry | null>>();
 
   lastBridgeError: string | null = null;
@@ -136,27 +158,27 @@ export class IosIdbBridge {
   }
 
   async ensureCompanionPort(deviceId: string): Promise<number | null> {
+    return (await this.ensureCompanion(deviceId))?.port ?? null;
+  }
+
+  private async ensureCompanion(deviceId: string): Promise<IdbCompanionEntry | null> {
     if (this.disabled) return null;
     this.touchActivity(deviceId);
     const existing = this.companions.get(deviceId);
     if (existing && isRunning(existing.proc)) {
-      return (await existing.ready) ? existing.port : null;
+      return (await existing.ready) ? existing : null;
     }
-    // Callers that arrive while the port is being picked must share one companion.
-    const starting = this.startingCompanions.get(deviceId);
-    if (starting) return starting;
-    const start = this.startCompanion(deviceId).finally(() => this.startingCompanions.delete(deviceId));
-    this.startingCompanions.set(deviceId, start);
-    return start;
+    return shareStart(this.startingCompanions, deviceId, (stopped) => this.startCompanion(deviceId, stopped));
   }
 
-  private async startCompanion(deviceId: string): Promise<number | null> {
+  private async startCompanion(deviceId: string, stopped: () => boolean): Promise<IdbCompanionEntry | null> {
     let port: number;
     try {
       port = await IosIdbBridge.pickFreePort();
     } catch {
       return null;
     }
+    if (stopped()) return null;
     let proc: ChildProcess;
     try {
       proc = spawn('idb_companion', ['--udid', deviceId, '--grpc-port', String(port)], {
@@ -174,7 +196,6 @@ export class IosIdbBridge {
     };
     proc.on('exit', cleanup);
     proc.on('error', cleanup);
-    killOnExit(proc);
 
     const ready = new Promise<boolean>((resolveReady) => {
       let settled = false;
@@ -197,8 +218,17 @@ export class IosIdbBridge {
       setTimeout(() => finish(!proc.killed && proc.exitCode === null), 1000);
     });
 
-    this.companions.set(deviceId, { proc, port, ready });
-    return (await ready) ? port : null;
+    const entry: IdbCompanionEntry = { proc, port, ready, unansweredSince: performance.now() };
+    killOnExit(proc, () => killCompanion(entry));
+    this.companions.set(deviceId, entry);
+    return (await ready) ? entry : null;
+  }
+
+  /** The next call starts another companion. */
+  private stopStuckCompanion(deviceId: string, companion: IdbCompanionEntry): void {
+    this.lastBridgeError = `idb_companion did not answer for ${this.startLimitMs} ms`;
+    killCompanion(companion);
+    if (this.companions.get(deviceId) === companion) this.companions.delete(deviceId);
   }
 
   async ensureBridge(deviceId: string): Promise<IdbBridgeEntry | null> {
@@ -208,22 +238,19 @@ export class IosIdbBridge {
     if (existing && isRunning(existing.proc)) {
       return (await existing.ready) ? existing : null;
     }
-    const starting = this.startingBridges.get(deviceId);
-    if (starting) return starting;
-    const start = this.startBridge(deviceId).finally(() => this.startingBridges.delete(deviceId));
-    this.startingBridges.set(deviceId, start);
-    return start;
+    return shareStart(this.startingBridges, deviceId, () => this.startBridge(deviceId));
   }
 
   private async startBridge(deviceId: string): Promise<IdbBridgeEntry | null> {
     const py = IosIdbBridge.findIdbPython();
     if (!py) return null;
-    const port = await this.ensureCompanionPort(deviceId);
-    if (!port) return null;
+    const companion = await this.ensureCompanion(deviceId);
+    // A stop during the wait has removed the companion.
+    if (!companion || this.companions.get(deviceId) !== companion) return null;
 
     let proc: ChildProcess;
     try {
-      proc = spawn(py, ['-u', '-c', IDB_BRIDGE_PY, '127.0.0.1', String(port)], {
+      proc = spawn(py, ['-u', '-c', IDB_BRIDGE_PY, '127.0.0.1', String(companion.port)], {
         env: buildRuntimeEnv(),
         stdio: ['pipe', 'pipe', 'pipe'],
       });
@@ -233,12 +260,15 @@ export class IosIdbBridge {
     proc.unref();
     const pending = new Map<number, PendingQuery>();
     let buf = '';
+    let connecting = false;
     let resolveReady!: (ok: boolean) => void;
     const ready = new Promise<boolean>((r) => { resolveReady = r; });
     const entry: IdbBridgeEntry = { proc, ready, nextId: 1, pending, inputTail: Promise.resolve() };
     const waitTimer = setTimeout(() => resolveReady(false), START_WAIT_MS);
     const limitTimer = setTimeout(() => {
       this.lastBridgeError = `idb bridge was not ready after ${this.startLimitMs} ms`;
+      // Connecting restarted this timer, so the companion had the whole time to answer.
+      if (connecting && companion.unansweredSince !== undefined) this.stopStuckCompanion(deviceId, companion);
       proc.kill('SIGTERM');
     }, this.startLimitMs);
     const finishStart = (ok: boolean) => {
@@ -246,7 +276,10 @@ export class IosIdbBridge {
       clearTimeout(limitTimer);
       resolveReady(ok);
       // Callers may have stopped waiting already. Nothing was sent for them, so later calls can use this bridge.
-      if (ok) entry.ready = Promise.resolve(true);
+      if (ok) {
+        entry.ready = Promise.resolve(true);
+        companion.unansweredSince = undefined;
+      }
     };
 
     proc.stdout?.on('data', (chunk: Buffer) => {
@@ -257,8 +290,12 @@ export class IosIdbBridge {
         buf = buf.slice(idx + 1);
         if (line) {
           try {
-            const msg = JSON.parse(line) as { ready?: boolean; id?: number; ok?: boolean; data?: unknown; error?: string; uncertain?: boolean };
-            if (msg.ready) {
+            const msg = JSON.parse(line) as { connecting?: boolean; ready?: boolean; id?: number; ok?: boolean; data?: unknown; error?: string; uncertain?: boolean };
+            if (msg.connecting) {
+              connecting = true;
+              companion.unansweredSince ??= performance.now();
+              limitTimer.refresh();
+            } else if (msg.ready) {
               finishStart(true);
             } else if (typeof msg.id === 'number') {
               const p = pending.get(msg.id);
@@ -283,6 +320,11 @@ export class IosIdbBridge {
       }
       for (const p of pending.values()) p.reject(new Error('idb bridge closed'), true);
       pending.clear();
+      // A bridge ends at once if the companion refuses it. A companion that has just started may still do that.
+      const since = companion.unansweredSince;
+      if (connecting && since !== undefined && performance.now() - since >= this.startLimitMs) {
+        this.stopStuckCompanion(deviceId, companion);
+      }
     };
     // Writing to a bridge that just died raises EPIPE here. The exit handler reports the failure.
     proc.stdin?.on('error', () => {});
@@ -390,8 +432,9 @@ export class IosIdbBridge {
       this.lastStreamError = 'idb Python interpreter not found on PATH';
       return null;
     }
-    const port = await this.ensureCompanionPort(deviceId);
-    if (!port) {
+    const companion = await this.ensureCompanion(deviceId);
+    // A stop during the wait has removed the companion.
+    if (!companion || this.companions.get(deviceId) !== companion) {
       this.lastStreamError = 'idb_companion failed to start';
       return null;
     }
@@ -399,10 +442,13 @@ export class IosIdbBridge {
     onBeforeSpawn?.();
     void this.ensureBridge(deviceId);
     try {
-      const child = spawn(py, ['-u', '-c', IDB_MJPEG_STREAM_PY, '127.0.0.1', String(port), String(fps)], {
+      const child = spawn(py, ['-u', '-c', IDB_MJPEG_STREAM_PY, '127.0.0.1', String(companion.port), String(fps)], {
         env: buildRuntimeEnv(),
         stdio: ['ignore', 'pipe', 'pipe'],
       });
+      // Frames prove that the companion works. idb sends them at a fixed rate, even if the screen does not change.
+      // Callers must add their own listener at once, because this one starts the flow of data.
+      child.stdout?.on('data', () => { companion.unansweredSince = undefined; });
       child.stderr?.on('data', (chunk: Buffer) => {
         const text = chunk.toString('utf8').trim();
         if (text) this.lastStreamError = text.slice(-240);
@@ -415,6 +461,8 @@ export class IosIdbBridge {
   }
 
   stopDevice(deviceId: string): void {
+    this.startingBridges.delete(deviceId);
+    this.startingCompanions.delete(deviceId);
     const bridge = this.bridges.get(deviceId);
     if (bridge) {
       try { bridge.proc.kill('SIGTERM'); } catch {}
@@ -422,7 +470,7 @@ export class IosIdbBridge {
     }
     const companion = this.companions.get(deviceId);
     if (companion) {
-      try { companion.proc.kill('SIGTERM'); } catch {}
+      killCompanion(companion);
       this.companions.delete(deviceId);
     }
     this.lastUsedAt.delete(deviceId);
@@ -439,6 +487,8 @@ export class IosIdbBridge {
     const candidates = new Set<string>([
       ...this.companions.keys(),
       ...this.bridges.keys(),
+      ...this.startingCompanions.keys(),
+      ...this.startingBridges.keys(),
       ...extraCandidateIds,
     ]);
     const reapedDevices: string[] = [];
@@ -460,9 +510,12 @@ export class IosIdbBridge {
   }
 
   dispose(): void {
-    for (const entry of [...this.bridges.values(), ...this.companions.values()]) {
-      try { entry.proc.kill('SIGTERM'); } catch {}
+    this.startingBridges.clear();
+    this.startingCompanions.clear();
+    for (const bridge of this.bridges.values()) {
+      try { bridge.proc.kill('SIGTERM'); } catch {}
     }
+    for (const companion of this.companions.values()) killCompanion(companion);
     this.bridges.clear();
     this.companions.clear();
     this.lastUsedAt.clear();
