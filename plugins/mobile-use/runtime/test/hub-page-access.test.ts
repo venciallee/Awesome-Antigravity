@@ -96,8 +96,8 @@ test('the SkyDive tools of a window prove that they belong to this user', async 
   const actions: string[] = [];
   const hub = createServer((req, res) => {
     const { port } = hub.address() as AddressInfo;
-    if (req.method === 'POST') actions.push(`${req.url} ${isUserRequest(req.headers.authorization, port)}`);
-    res.end(JSON.stringify(req.url === '/api/skydive/start' ? { ok: false, error: 'stub' } : { ok: true, config }));
+    actions.push(`${req.method} ${req.url} ${isUserRequest(req.headers.authorization, port)}`);
+    res.end(JSON.stringify({ ok: true, config, session: { sessionId: 's', status: req.url === '/api/skydive/start' ? 'running' : 'completed', stats: {} } }));
   });
   await new Promise<void>((done) => { hub.listen(0, '127.0.0.1', done); });
   t.after(() => { hub.closeAllConnections(); hub.close(); });
@@ -112,7 +112,13 @@ test('the SkyDive tools of a window prove that they belong to this user', async 
   for (const [name, args] of Object.entries(calls)) {
     await server.handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
   }
-  assert.deepEqual(actions, ['/api/skydive/start true', '/api/skydive/steer true', '/api/skydive/stop true']);
+  assert.deepEqual(actions, [
+    'GET /api/skydive/status true', // whether a model is configured
+    'POST /api/skydive/start true',
+    'GET /api/skydive/status true', // whether the run has ended
+    'POST /api/skydive/steer true',
+    'POST /api/skydive/stop true',
+  ]);
 });
 
 interface Upstream {
@@ -226,7 +232,7 @@ test('the page may be framed, and it runs only its own scripts', async (t) => {
   const page = await fetch(`${hub.baseUrl}/`, { headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-dest': 'iframe' } });
   assert.equal(page.status, 200);
   // Hosts show the page inside MCP App frames whose addresses the Hub cannot know. A frame on another website has
-  // no page key, so the page there can only show the device.
+  // no page key, so the page there shows nothing of the device.
   assert.equal(page.headers.get('x-frame-options'), null);
   const policy = page.headers.get('content-security-policy') ?? '';
   assert.doesNotMatch(policy, /frame-ancestors/);

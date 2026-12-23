@@ -81,6 +81,7 @@ let activeMode = explicitUrlMode
   ? normalizeHubMode(explicitUrlMode)
   : (savedMode ? normalizeHubMode(savedMode) : 'auto');
 let sdEventSource = null;
+let sdEventAttempt = 0;
 let sdConfigLoaded = false;
 let editingModel = false;
 let lastRouterModel = SD_PRESETS.openrouter.model;
@@ -445,6 +446,7 @@ function applySkyDiveEvent(kind, payload) {
 }
 
 function disconnectSkyDiveEvents() {
+  sdEventAttempt += 1;
   if (sdEventSource) {
     sdEventSource.onerror = null;
     sdEventSource.close();
@@ -452,10 +454,13 @@ function disconnectSkyDiveEvents() {
   }
 }
 
-function connectSkyDiveEvents() {
-  if (document.hidden || sdEventSource) return;
+async function connectSkyDiveEvents() {
+  if (locked || document.hidden || sdEventSource) return;
+  const attempt = ++sdEventAttempt;
   try {
-    sdEventSource = new EventSource('/api/skydive/events');
+    const url = await signedUrl('/api/skydive/events');
+    if (attempt !== sdEventAttempt) return;
+    sdEventSource = new EventSource(url);
     for (const kind of ['snapshot', 'session', 'frame', 'model', 'exec', 'steer', 'log']) {
       sdEventSource.addEventListener(kind, (e) => {
         try { applySkyDiveEvent(kind, JSON.parse(e.data)); } catch {}
@@ -468,7 +473,8 @@ function connectSkyDiveEvents() {
 async function loadSkyDiveStatus(sessionOnly = false) {
   const version = credentialVersion;
   try {
-    const res = await fetch('/api/skydive/status');
+    const res = await hubFetch('/api/skydive/status');
+    if (locked) return;
     if (!res.ok) throw new Error('SkyDive HTTP ' + res.status);
     const data = await res.json();
     if (data.session) sdState = data.session;

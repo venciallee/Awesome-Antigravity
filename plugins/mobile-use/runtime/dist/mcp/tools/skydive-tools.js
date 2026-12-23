@@ -187,7 +187,7 @@ export function registerSkyDiveTools(server                , context            
 
       while (Date.now() < hardDeadline) {
         await new Promise((r) => setTimeout(r, 350));
-        const statusRes = await fetch(`${baseUrl}/api/skydive/status`);
+        const statusRes = await fetch(`${baseUrl}/api/skydive/status`, { headers: windowHeaders(baseUrl) });
         if (!statusRes.ok) continue;
         const statusJson = (await statusRes.json())                                        ;
         latest = statusJson.session;

@@ -50,7 +50,7 @@ export function planPreview(target: URL, currentWindowTabs: unknown, limit = pro
     && (wanted.has('app') || params.get('device') === wanted.get('device')));
   const chosen = same ?? (tabs.length >= maxTabs ? tabs.at(-1) : undefined);
   if (!chosen) return { action: 'open', maxTabs };
-  // A tab without the current page key can only show the device, so it needs the new link.
+  // A tab without the current page key shows nothing of the device, so it needs the new link.
   const isCurrent = same && same.params.get('device') === wanted.get('device') && same.hash === target.hash;
   const action = isCurrent ? 'focus' : 'navigate';
   // The browser handle selects a page. The desktop host uses a separate ID
