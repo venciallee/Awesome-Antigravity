@@ -1,7 +1,29 @@
 import { overrideInput } from '../drivers/override.ts';
 import type { AppActionResult, FaultInjectResult, MobileDriver } from '../drivers/types.ts';
+import type { UiTreeCache } from '../drivers/ui-tree.ts';
 import type { HubConnection } from '../hub/client.ts';
 import type { InputStep } from '../hub/input-steps.ts';
+
+/**
+ * The same connection, but input makes the element refs of its device stale. All input of a window goes through
+ * here. Input that ends in an error counts too, because it may have reached the device.
+ */
+export function expireRefsOnInput(hub: HubConnection, uiCache: UiTreeCache): HubConnection {
+  return {
+    get baseUrl() { return hub.baseUrl; },
+    ensure: (use) => hub.ensure(use),
+    locate: () => hub.locate(),
+    release: (target) => hub.release(target),
+    dispose: () => hub.dispose(),
+    async input(platform, deviceId, steps, signal) {
+      try {
+        return await hub.input(platform, deviceId, steps, signal);
+      } finally {
+        uiCache.invalidate(platform, deviceId);
+      }
+    },
+  };
+}
 
 /**
  * A driver that reads from the device itself but sends input through the Hub.

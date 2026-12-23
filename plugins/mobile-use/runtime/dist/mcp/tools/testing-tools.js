@@ -193,7 +193,6 @@ export function registerTestingTools(server                , context            
             : undefined,
       };
       const result = await context.drivers.get(platform).injectFault(deviceId, req);
-      context.uiCache.invalidate(platform, deviceId);
       return jsonToolResult({ ok: result.applied, platform, deviceId, ...result });
     },
   );

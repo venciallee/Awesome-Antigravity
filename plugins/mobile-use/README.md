@@ -1,5 +1,9 @@
 # Mobile Use Plugin for Antigravity
 
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="../../docs/showcase/mobile-use.en.jpg"><img src="../../docs/showcase/mobile-use.en.webp" width="400" alt="Mobile Use scrolls the iPhone settings, opens Appearance and taps Dark, and the screen turns dark"></picture>
+
+New here? Start with the guide: [English](../../docs/guides/mobile-use.md#english) · [中文](../../docs/guides/mobile-use.md#中文)
+
 Cross-platform **iOS Simulator**, **watchOS Simulator** and **Android Emulator** automation plugin for Antigravity. It bundles:
 
 - **20-tool stdio MCP Server** covering environment diagnostics & one-click setup, lifecycle, live browser preview, functional UI testing & polling assertions, scroll smoothness & rendering benchmarks, and fault/exception injection.
@@ -206,6 +210,8 @@ Keep app-specific bundle IDs, deep links, scenarios, and performance budgets ins
 ## MCP Tool Contract
 
 All coordinates use normalized `[0.0, 1.0]` ratios. `mobile_ui_tree` prunes invisible/non-interactive nodes to `<= 150` lines with `@e1, @e2...` refs and explicit `STALE_REF` protection.
+
+Only refs from the last `mobile_ui_tree` result work. Older ones fail with `STALE_REF`, and so do all refs once this window has sent input to the device: a tap, swipe, text, key press, app action, injected fault, scroll benchmark or SkyDive run, even if it ended in an error. Input from the preview page or another window is not noticed, so run `mobile_ui_tree` again after it. Numbers keep counting up from one result to the next, so an old ref never means a new element. They start again at `@e1` when the MCP server restarts. `mobile_assert` does not affect refs and returns none. Tap an element it matched by its `center`, `testId` or `text`.
 
 | Category | Tools |
 | --- | --- |

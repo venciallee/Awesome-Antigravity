@@ -188,7 +188,6 @@ export function registerDeviceTools(server: McpStdioServer, context: MobileUseCo
             ? (args.env as Record<string, string>)
             : undefined,
       });
-      context.uiCache.invalidate(platform, deviceId);
       return jsonToolResult({ ok: true, ...result });
     },
   );

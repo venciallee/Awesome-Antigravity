@@ -25,7 +25,7 @@ Gemini writes the code. Your agent tests it and sends failures back.
 </td>
 </tr>
 <tr>
-<td width="420"><a href="docs/guides/mobile-use.md#english"><img src="docs/showcase/mobile-use.en.jpg" width="400" alt="Mobile Use taps Dark in the iPhone settings, and the screen turns dark"></a></td>
+<td width="420"><a href="docs/guides/mobile-use.md#english"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/showcase/mobile-use.en.jpg"><img src="docs/showcase/mobile-use.en.webp" width="400" alt="Mobile Use scrolls the iPhone settings, opens Appearance and taps Dark, and the screen turns dark"></picture></a></td>
 <td>
 
 **[Test mobile apps](docs/guides/mobile-use.md#english)**
@@ -159,7 +159,7 @@ Gemini 写代码，你的 Agent 负责验收，没过就发回去返工。
 </td>
 </tr>
 <tr>
-<td width="420"><a href="docs/guides/mobile-use.md#中文"><img src="docs/showcase/mobile-use.zh.jpg" width="400" alt="Mobile Use 在 iPhone 设置里点击深色，界面随即变成深色"></a></td>
+<td width="420"><a href="docs/guides/mobile-use.md#中文"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/showcase/mobile-use.zh.jpg"><img src="docs/showcase/mobile-use.zh.webp" width="400" alt="Mobile Use 在 iPhone 设置里上滑，打开外观，点击深色，界面随即变成深色"></picture></a></td>
 <td>
 
 **[测试移动 App](docs/guides/mobile-use.md#中文)**
