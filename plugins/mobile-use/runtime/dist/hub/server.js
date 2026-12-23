@@ -16,6 +16,7 @@ import { isSameOriginRequest, isSignedRead, isUserRequest } from './access.js';
 import { DEFAULT_HUB_HOST, HUB_API_VERSION, resolveHubPort } from './discovery.js';
 import { InputQueue } from './input-queue.js';
 import { runInputSteps } from './input-steps.js';
+import { KeyHolds } from './key-holds.js';
 import { WindowLeases } from './leases.js';
 import { queuedDrivers } from './queued-drivers.js';
 import { reapOrphanIdbCompanions } from './resources.js';
@@ -114,6 +115,7 @@ export async function startPreviewHub(options                    = {})          
   };
   const setupRunner = options.setup ?? new SetupRunner(options.drivers);
   const inputQueue = new InputQueue();
+  const keyHolds = new KeyHolds(inputQueue);
   const leases = new WindowLeases();
   const drivers = options.drivers && queuedDrivers(options.drivers, inputQueue);
   const streamHub = new SharedStreamHub(drivers);
@@ -318,8 +320,11 @@ export async function startPreviewHub(options                    = {})          
       const driver = agentDrivers.get(platform);
       return inputQueue.run(deviceId, () => runInputSteps(driver, deviceId, steps), signal);
     },
-    releaseKeys: async (platform, deviceId, events) =>
-      (await options.drivers?.get(platform).sendKeys?.(deviceId, events.filter(({ down }) => !down))) ?? false,
+    sendKeys: async (platform, input, signal) => {
+      const driver = options.drivers?.get(platform);
+      if (!driver?.sendKeys) return false;
+      return keyHolds.handle(input, (events) => driver.sendKeys (input.deviceId, events), signal);
+    },
     hasActiveSetup,
     hasActiveWork,
     canStop: Boolean(options.onStop),
@@ -418,6 +423,7 @@ export async function startPreviewHub(options                    = {})          
       inputQueue.close();
       // Waiting input was just refused. Its senders need that answer before the connections close.
       await new Promise((answered) => { setImmediate(answered); });
+      await keyHolds.close();
       credentials.clear();
       skydiveEngine.dispose();
       webrtcManager.close();
