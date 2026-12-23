@@ -1,36 +1,33 @@
                                                                
-import { DEFAULT_HUB_HOST, DEFAULT_HUB_PORT,                       } from '../hub/server.js';
+import { windowHeaders } from '../hub/access.js';
+                                                      
 
 const POST_TIMEOUT_MS = 800;
 const RETRY_AFTER_MS = 5000;
 
 /**
- * Announces tool calls to the Hub in this process, or to one another process runs.
+ * Tells the shared Hub what this window reads from a device. Input goes through the Hub, which announces it itself.
  * Best effort: a preview that is not open must never slow down or fail a tool call.
  */
-export function createActivityReporter(currentHub                                    )                   {
+export function createActivityReporter(hub                               )                   {
   let queue                = Promise.resolve();
   let pausedUntil = 0;
   return (activity) => {
-    const hub = currentHub();
-    if (hub) {
-      hub.reportActivity(activity);
-      return;
-    }
-    if (Date.now() < pausedUntil) return;
-    const port = Number(process.env.MOBILE_USE_HUB_PORT ?? DEFAULT_HUB_PORT);
     // One at a time, so an action's end never overtakes its start.
     queue = queue.then(async () => {
+      if (Date.now() < pausedUntil) return;
       try {
-        await fetch(`http://${DEFAULT_HUB_HOST}:${port}/api/agent-activity`, {
+        const baseUrl = await hub.locate();
+        if (!baseUrl) throw new Error('No Preview Hub is running.');
+        await fetch(`${baseUrl}/api/agent-activity`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: windowHeaders(baseUrl),
           body: JSON.stringify(activity),
           redirect: 'error',
           signal: AbortSignal.timeout(POST_TIMEOUT_MS),
         });
       } catch {
-        // No Hub is running. Stop asking for a while.
+        // Stop asking for a while.
         pausedUntil = Date.now() + RETRY_AFTER_MS;
       }
     });

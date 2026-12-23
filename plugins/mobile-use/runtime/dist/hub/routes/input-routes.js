@@ -1,7 +1,7 @@
                                                                  
                                                                  
 import { parseAgentActivity } from '../agent-activity.js';
-import { readJsonBody, sendJson,                      } from './context.js';
+import { closedSignal, inputDriver, readJsonBody, sendJson,                      } from './context.js';
 
 const MAX_KEY_EVENTS = 128;
 const MAX_TEXT_LENGTH = 20_000;
@@ -30,14 +30,14 @@ function parseKeyEvents(raw         )                    {
 }
 
 async function handleKeys(req                 , res                , ctx                 )                {
-  const body = await readJsonBody                                                              (req);
+  const body = await readJsonBody                                                                                    (req);
   const events = parseKeyEvents(body.events);
   if (!isPlatform(body.platform) || !isDeviceId(body.deviceId) || !events) {
     sendJson(res, 400, { ok: false, error: 'platform, deviceId, and events[{usage, down}] are required.' });
     return;
   }
-  const driver = ctx.drivers .get(body.platform);
-  const ok = driver.sendKeys ? await driver.sendKeys(body.deviceId, events) : false;
+  const input = { deviceId: body.deviceId, keyboardId: String(body.keyboardId ?? ''), events };
+  const ok = await ctx.sendKeys(body.platform, input, closedSignal(res));
   sendJson(res, ok ? 200 : 503, ok ? { ok: true } : { ok: false, error: 'Live keyboard unavailable.' });
 }
 
@@ -52,7 +52,7 @@ async function handleText(req                 , res                , ctx        
     sendJson(res, 413, { ok: false, error: `Text is longer than ${MAX_TEXT_LENGTH} characters.` });
     return;
   }
-  const driver = ctx.drivers .get(platform);
+  const driver = inputDriver(ctx.drivers , platform, res);
   if (driver.insertText) await driver.insertText(deviceId, text);
   else await driver.typeText(deviceId, text);
   sendJson(res, 200, { ok: true });

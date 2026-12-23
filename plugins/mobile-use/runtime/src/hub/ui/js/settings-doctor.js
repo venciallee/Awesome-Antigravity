@@ -107,7 +107,7 @@ function closeSheet() {
 async function triggerSetupAction(action, platform = activePlatform, deviceId) {
   closePicker();
   try {
-    const res = await fetch('/api/setup/action', {
+    const res = await hubFetch('/api/setup/action', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ action, platform, deviceId }),
@@ -126,7 +126,7 @@ async function triggerSetupAction(action, platform = activePlatform, deviceId) {
 
 async function pollSetupJobs() {
   try {
-    const res = await fetch('/api/setup/status');
+    const res = await hubFetch('/api/setup/status');
     if (!res.ok) return;
     const data = await res.json();
     latestJobs = data.jobs || [];
@@ -229,13 +229,13 @@ function renderSheet() {
     const violations = (latest.metrics && latest.metrics.violations) || [];
     sheetBody.innerHTML = `
       <div style="font-weight:600;">${esc(latest.summary)}</div>
-      <div class="muted" style="font-size:11px;">${tr.updatedAt(latest.updatedAt)}</div>
+      <div class="muted" style="font-size:11px;">${esc(tr.updatedAt(latest.updatedAt))}</div>
       ${gfx ? `
         <div class="metric-grid">
-          <div class="metric-tile"><div class="metric-label">${tr.metricJank}</div><div class="metric-val">${gfx.jankyPercent}% (${gfx.jankyFrames}/${gfx.totalFrames})</div></div>
-          <div class="metric-tile"><div class="metric-label">${tr.metricP95}</div><div class="metric-val">${gfx.p95Ms} ms</div></div>
-          <div class="metric-tile"><div class="metric-label">${tr.metricUi}</div><div class="metric-val">${gfx.slowUiThreadCount}</div></div>
-          <div class="metric-tile"><div class="metric-label">${tr.metricDraw}</div><div class="metric-val">${gfx.slowIssueDrawCommands}</div></div>
+          <div class="metric-tile"><div class="metric-label">${tr.metricJank}</div><div class="metric-val">${esc(gfx.jankyPercent)}% (${esc(gfx.jankyFrames)}/${esc(gfx.totalFrames)})</div></div>
+          <div class="metric-tile"><div class="metric-label">${tr.metricP95}</div><div class="metric-val">${esc(gfx.p95Ms)} ms</div></div>
+          <div class="metric-tile"><div class="metric-label">${tr.metricUi}</div><div class="metric-val">${esc(gfx.slowUiThreadCount)}</div></div>
+          <div class="metric-tile"><div class="metric-label">${tr.metricDraw}</div><div class="metric-val">${esc(gfx.slowIssueDrawCommands)}</div></div>
         </div>
       ` : ''}
       ${violations.length ? `<div style="color:var(--fail);">${violations.map(esc).join('<br>')}</div>` : ''}
@@ -258,7 +258,7 @@ function renderSheet() {
       btn.innerHTML = `<span>${esc(sc.name)}</span><span class="scenario-tag">${esc(sc.category || 'flow')}</span>`;
       btn.onclick = async () => {
         if (!sc.deepLink || !activeDevice) return;
-        const res = await fetch('/api/scenario', {
+        const res = await hubFetch('/api/scenario', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ platform: devicePlatform(), deviceId: activeDevice, deepLink: sc.deepLink }),
@@ -393,7 +393,7 @@ function renderSheet() {
       </div>
       <div class="field">
         <label for="cfg-xcode">${tr.fieldXcode}</label>
-        <input id="cfg-xcode" type="text" placeholder="${eff.DEVELOPER_DIR || '/Applications/Xcode.app/Contents/Developer'}" value="${cfg.xcodeDeveloperDir || ''}">
+        <input id="cfg-xcode" type="text" placeholder="${esc(eff.DEVELOPER_DIR || '/Applications/Xcode.app/Contents/Developer')}" value="${esc(cfg.xcodeDeveloperDir)}">
       </div>
       <button id="cfg-save" class="btn-primary" type="button">${tr.saveRescanBtn}</button>
     `;
@@ -404,7 +404,7 @@ function renderSheet() {
         androidAvdHome: document.getElementById('cfg-avd').value.trim(),
         xcodeDeveloperDir: document.getElementById('cfg-xcode').value.trim(),
       };
-      const res = await fetch('/api/config', {
+      const res = await hubFetch('/api/config', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
@@ -424,7 +424,7 @@ function renderSheet() {
 async function loadDoctor() {
   doctorError = null;
   try {
-    const res = await fetch('/api/doctor');
+    const res = await hubFetch('/api/doctor');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     latestDoctor = data.report || null;
@@ -436,7 +436,7 @@ async function loadDoctor() {
 
 async function loadConfig() {
   try {
-    const res = await fetch('/api/config');
+    const res = await hubFetch('/api/config');
     if (res.ok) latestConfigData = await res.json();
   } catch {}
 }
@@ -486,12 +486,16 @@ function resolveAutoPlatform() {
   if (bootedIos && !bootedAndroid) { activePlatform = 'ios'; return; }
   if (bootedAndroid && !bootedIos) { activePlatform = 'android'; return; }
   if (latestDoctor && latestDoctor.recommendedPlatform) { activePlatform = latestDoctor.recommendedPlatform; return; }
-  if (latestStatus && latestStatus.defaultPlatform) activePlatform = latestStatus.defaultPlatform;
+  // This one comes from the project file, which can hold any value.
+  const projectDefault = latestStatus && latestStatus.defaultPlatform;
+  if (projectDefault === 'ios' || projectDefault === 'android') activePlatform = projectDefault;
 }
 
 async function loadStatus() {
   try {
-    const res = await fetchWithTimeout('/api/status', {}, 4000);
+    // Each window has its own project settings.
+    const windowId = params.get('window');
+    const res = await fetchWithTimeout('/api/status' + (windowId ? `?window=${encodeURIComponent(windowId)}` : ''), {}, 4000);
     latestStatus = await res.json();
     updatePerfChip(latestStatus);
     if (latestStatus && latestStatus.diagnostics) {

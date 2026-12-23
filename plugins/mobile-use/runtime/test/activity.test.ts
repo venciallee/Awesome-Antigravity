@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { withAgentActivity } from '../src/drivers/activity.ts';
 import { DriverRegistry } from '../src/drivers/registry.ts';
 import type { MobileDriver } from '../src/drivers/types.ts';
+import { isWindowRequest } from '../src/hub/access.ts';
 import type { AgentActivityInput } from '../src/hub/agent-activity.ts';
-import type { PreviewHubHandle } from '../src/hub/server.ts';
 import { createActivityReporter } from '../src/mcp/activity-reporter.ts';
 
 const id = 'SIM-1';
@@ -62,23 +65,21 @@ test('Reading the screen can be left out', async () => {
   assert.deepEqual(actions, ['read', 'read']);
 });
 
-function useHubPort(t: TestContext, port: number): void {
-  const before = process.env.MOBILE_USE_HUB_PORT;
-  process.env.MOBILE_USE_HUB_PORT = String(port);
+function useOwnState(t: TestContext): void {
+  const before = process.env.MOBILE_USE_STATE_DIR;
+  const directory = mkdtempSync(join(tmpdir(), 'activity-'));
+  process.env.MOBILE_USE_STATE_DIR = directory;
   t.after(() => {
-    if (before === undefined) delete process.env.MOBILE_USE_HUB_PORT;
-    else process.env.MOBILE_USE_HUB_PORT = before;
+    if (before === undefined) delete process.env.MOBILE_USE_STATE_DIR;
+    else process.env.MOBILE_USE_STATE_DIR = before;
+    rmSync(directory, { recursive: true, force: true });
   });
 }
 
 const activity = (state: 'start' | 'end'): AgentActivityInput => ({ platform: 'ios', deviceId: id, id: '1', action: 'tap', state });
 
-test('A Hub in this process is told directly, another one over HTTP and in order', async (t) => {
-  const direct: string[] = [];
-  const hub = { reportActivity: ({ state }: AgentActivityInput) => { direct.push(state); } } as unknown as PreviewHubHandle;
-  createActivityReporter(() => hub)(activity('start'));
-  assert.deepEqual(direct, ['start']);
-
+test('The Hub is told in order, with the key of its windows', async (t) => {
+  useOwnState(t);
   const received: string[] = [];
   let finish: () => void = () => {};
   const both = new Promise<void>((resolve) => { finish = resolve; });
@@ -88,29 +89,30 @@ test('A Hub in this process is told directly, another one over HTTP and in order
     const { state } = JSON.parse(body) as AgentActivityInput;
     // The start takes longer, and must still come first.
     if (state === 'start') await new Promise((resolve) => setTimeout(resolve, 40));
-    received.push(`${req.url} ${state}`);
+    received.push(`${req.url} ${state} ${isWindowRequest(req.headers.authorization, port)}`);
     res.end('{}');
     if (received.length === 2) finish();
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
-  useHubPort(t, (server.address() as AddressInfo).port);
-  const report = createActivityReporter(() => undefined);
+  const { port } = server.address() as AddressInfo;
+  const report = createActivityReporter({ locate: async () => `http://127.0.0.1:${port}` });
   report(activity('start'));
   report(activity('end'));
   await both;
-  assert.deepEqual(received, ['/api/agent-activity start', '/api/agent-activity end']);
+  assert.deepEqual(received, ['/api/agent-activity start true', '/api/agent-activity end true']);
 });
 
-test('Without a Hub the reporter stops asking for a while and never throws', async (t) => {
-  let requests = 0;
-  const original = globalThis.fetch;
-  globalThis.fetch = async () => { requests += 1; throw new Error('refused'); };
-  t.after(() => { globalThis.fetch = original; });
-  const report = createActivityReporter(() => undefined);
-  report(activity('start'));
-  await new Promise((resolve) => setImmediate(resolve));
-  report(activity('end'));
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(requests, 1);
+test('Without a Hub the reporter stops asking for a while and never throws', async () => {
+  let searches = 0;
+  for (const locate of [async () => null, async () => { throw new Error('refused'); }]) {
+    searches = 0;
+    const report = createActivityReporter({ locate: () => { searches += 1; return locate(); } });
+    report(activity('start'));
+    report(activity('end'));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    report(activity('start'));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(searches, 1);
+  }
 });

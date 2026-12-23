@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findOrphanIdbCompanions, reapOrphanIdbCompanions, simulatorUsage } from '../src/hub/resources.ts';
 import { startPreviewHub } from '../src/hub/server.ts';
+import { pageHeaders } from './support/hub-access.ts';
+import { waitFor } from './support/mcp-window.ts';
 import { AndroidDriver } from '../src/drivers/android.ts';
 import { IosDriver } from '../src/drivers/ios.ts';
 import { DriverRegistry } from '../src/drivers/registry.ts';
@@ -117,7 +119,7 @@ test('Preview Hub periodic sweep reaps idle helpers and triggers standalone idle
   });
 
   let reapCalls = 0;
-  let idleFired = false;
+  let stopReason: string | undefined;
   const fakeDriver = {
     platform: 'ios' as const,
     capabilities: {
@@ -160,8 +162,8 @@ test('Preview Hub periodic sweep reaps idle helpers and triggers standalone idle
       },
       maintenanceIntervalMs: 30,
       helperIdleMs: 10,
-      idleShutdownMs: 25,
-      onIdleShutdown: () => { idleFired = true; },
+      idleShutdownMs: 300,
+      onStop: (reason) => { stopReason = reason; },
     });
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code;
@@ -174,13 +176,16 @@ test('Preview Hub periodic sweep reaps idle helpers and triggers standalone idle
   try {
     await new Promise((r) => setTimeout(r, 120));
     assert.ok(reapCalls >= 1, 'Expected periodic maintenance sweep to invoke reapIdleHelpers');
-    assert.equal(idleFired, true, 'Expected idle shutdown callback after idleShutdownMs');
-    const res = await fetch(`${hub.baseUrl}/api/status`);
+    assert.equal(stopReason, undefined, 'The Hub must not stop before idleShutdownMs');
+    const res = await fetch(`${hub.baseUrl}/api/status`, { headers: pageHeaders(hub.baseUrl) });
     const data = (await res.json()) as {
       diagnostics?: { maintenance?: { lastSweepAt: string | null; reapedIdleHelpers: number } };
     };
     assert.ok(data.diagnostics?.maintenance?.lastSweepAt);
     assert.equal(data.diagnostics?.maintenance?.reapedIdleHelpers, 1);
+    await waitFor('the idle Hub to stop', () => stopReason);
+    assert.equal(stopReason, 'idle');
+    assert.equal((await fetch(`${hub.baseUrl}/api/health`)).status, 503, 'a stopping Hub takes no new windows');
   } finally {
     await hub.close();
   }

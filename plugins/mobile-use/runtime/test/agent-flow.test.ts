@@ -6,6 +6,7 @@ import test from 'node:test';
 import { DriverRegistry } from '../src/drivers/registry.ts';
 import type { MobileDriver } from '../src/drivers/types.ts';
 import { createMobileUseServer } from '../src/mcp/tools.ts';
+import { inProcessHub } from './support/in-process-hub.ts';
 
 test('agent mode executes through MCP, requires evidence and stops on failure', async t => {
   const previous = process.env.MOBILE_USE_STATE_DIR;
@@ -25,7 +26,8 @@ test('agent mode executes through MCP, requires evidence and stops on failure', 
     async getRawUiTree() { return []; },
     async takeScreenshot(_device: string, path: string) { writeFileSync(path, 'fixture'); },
   } as unknown as MobileDriver;
-  const { server } = createMobileUseServer({ drivers: new DriverRegistry([driver]) });
+  const drivers = new DriverRegistry([driver]);
+  const { server } = createMobileUseServer({ drivers, hub: inProcessHub(drivers) });
   const call = async (testSteps: unknown[], deviceId = 'sim') => {
     const reply = await server.handleMessage({
       id: 1, jsonrpc: '2.0', method: 'tools/call',

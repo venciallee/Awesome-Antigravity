@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { KeyEvent, Platform } from '../../drivers/types.ts';
 import { parseAgentActivity } from '../agent-activity.ts';
-import { readJsonBody, sendJson, type HubRouteContext } from './context.ts';
+import { closedSignal, inputDriver, readJsonBody, sendJson, type HubRouteContext } from './context.ts';
 
 const MAX_KEY_EVENTS = 128;
 const MAX_TEXT_LENGTH = 20_000;
@@ -30,14 +30,14 @@ function parseKeyEvents(raw: unknown): KeyEvent[] | null {
 }
 
 async function handleKeys(req: IncomingMessage, res: ServerResponse, ctx: HubRouteContext): Promise<void> {
-  const body = await readJsonBody<{ platform?: unknown; deviceId?: unknown; events?: unknown }>(req);
+  const body = await readJsonBody<{ platform?: unknown; deviceId?: unknown; keyboardId?: unknown; events?: unknown }>(req);
   const events = parseKeyEvents(body.events);
   if (!isPlatform(body.platform) || !isDeviceId(body.deviceId) || !events) {
     sendJson(res, 400, { ok: false, error: 'platform, deviceId, and events[{usage, down}] are required.' });
     return;
   }
-  const driver = ctx.drivers!.get(body.platform);
-  const ok = driver.sendKeys ? await driver.sendKeys(body.deviceId, events) : false;
+  const input = { deviceId: body.deviceId, keyboardId: String(body.keyboardId ?? ''), events };
+  const ok = await ctx.sendKeys(body.platform, input, closedSignal(res));
   sendJson(res, ok ? 200 : 503, ok ? { ok: true } : { ok: false, error: 'Live keyboard unavailable.' });
 }
 
@@ -52,7 +52,7 @@ async function handleText(req: IncomingMessage, res: ServerResponse, ctx: HubRou
     sendJson(res, 413, { ok: false, error: `Text is longer than ${MAX_TEXT_LENGTH} characters.` });
     return;
   }
-  const driver = ctx.drivers!.get(platform);
+  const driver = inputDriver(ctx.drivers!, platform, res);
   if (driver.insertText) await driver.insertText(deviceId, text);
   else await driver.typeText(deviceId, text);
   sendJson(res, 200, { ok: true });

@@ -1,7 +1,6 @@
-import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { extname, join, resolve, sep } from 'node:path';
+import { extname, resolve, sep } from 'node:path';
 import { runDoctor } from '../../cli/doctor.ts';
 import { SETUP_ALLOWED_ACTIONS, type SetupActionId } from '../../cli/setup.ts';
 import {
@@ -14,6 +13,8 @@ import {
 } from '../../config/state.ts';
 import type { Platform } from '../../drivers/types.ts';
 import { buildRuntimeEnv } from '../../utils/exec.ts';
+import { answerHubChallenge } from '../access.ts';
+import { HUB_PROTOCOL } from '../discovery.ts';
 import { readJsonBody, sendJson, type HubRouteContext } from './context.ts';
 
 const UI_ASSET_MIME_TYPES: Readonly<Record<string, string>> = {
@@ -26,6 +27,8 @@ const UI_ASSET_MIME_TYPES: Readonly<Record<string, string>> = {
   '.json': 'application/json; charset=utf-8',
   '.woff2': 'font/woff2',
 };
+
+const PAGE_POLICY = "script-src 'self'; object-src 'none'; base-uri 'none'";
 
 export interface SafeUiAsset {
   filePath: string;
@@ -100,9 +103,14 @@ export async function handleAdminRoutes(
   const { pathname } = url;
 
   if (pathname === '/api/health') {
+    const challenge = url.searchParams.get('challenge');
     sendJson(res, 200, {
       ok: true,
+      ...(challenge ? { proof: answerHubChallenge(challenge, ctx.getActualPort()) } : {}),
       apiVersion: ctx.apiVersion,
+      protocol: HUB_PROTOCOL,
+      basePort: ctx.basePort,
+      starting: ctx.isStarting(),
       pid: process.pid,
       host: ctx.host,
       port: ctx.port,
@@ -115,39 +123,13 @@ export async function handleAdminRoutes(
   }
 
   if (pathname === '/api/restart' && req.method === 'POST') {
-    const jsEntry = join(ctx.hubDir, 'standalone.js');
-    const tsEntry = join(ctx.hubDir, 'standalone.ts');
-    const standaloneScript = existsSync(jsEntry) ? jsEntry : tsEntry;
-    const actualPort = ctx.getActualPort();
-    const projectRoot = ctx.getProjectRoot();
+    if (!ctx.canStop) {
+      sendJson(res, 409, { ok: false, error: 'This Preview Hub cannot restart itself.' });
+      return true;
+    }
+    ctx.leases.announce('replacing');
+    ctx.stopAfter(res, 'restart');
     sendJson(res, 200, { ok: true, restarting: true, fullReinit: true, pid: process.pid });
-    setTimeout(() => {
-      // Force-stop active MJPEG/WebRTC streams & managed processes so server.close() completes immediately
-      ctx.skydiveEngine.dispose();
-      ctx.webrtcManager.close();
-      ctx.streamHub.close();
-      ctx.drivers?.disposeAll();
-      ctx.stopManagedPreviewProcesses({ all: true });
-      let launched = false;
-      const launchFresh = () => {
-        if (launched) return;
-        launched = true;
-        const child = spawn(process.execPath, [standaloneScript], {
-          detached: true,
-          stdio: 'ignore',
-          env: {
-            ...process.env,
-            MOBILE_USE_HUB_PORT: String(actualPort),
-            ...(projectRoot ? { MOBILE_USE_PROJECT_ROOT: projectRoot } : {}),
-          },
-        });
-        child.unref();
-        setTimeout(() => process.exit(0), 60);
-      };
-      ctx.server.close(launchFresh);
-      ctx.server.closeAllConnections?.();
-      setTimeout(launchFresh, 500);
-    }, 120);
     return true;
   }
 
@@ -208,7 +190,7 @@ export async function handleAdminRoutes(
 
   if (pathname === '/api/status') {
     const state = pruneDeadProcesses(readState());
-    const proj = ctx.resolveProject();
+    const proj = ctx.resolveProject(url.searchParams.get('window'));
     const iosDiag = ctx.drivers
       ? (ctx.drivers.get('ios') as unknown as { getDiagnostics?: () => unknown }).getDiagnostics?.() ?? null
       : null;
@@ -247,6 +229,9 @@ export async function handleAdminRoutes(
     res.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
+      // No frame-ancestors: hosts show the page in frames whose addresses are unknown here, and some have none.
+      // A frame on another website has no page key, so it shows nothing of the device.
+      'content-security-policy': PAGE_POLICY,
     });
     res.end(html);
     return true;

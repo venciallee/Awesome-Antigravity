@@ -33,7 +33,7 @@ Bootstrap & Pre-flight Environment Check:
    - If `ready[platform]` or `interactiveReady[platform]` is `false` (for example, `idb` is missing on iOS, or `adb`/AVD is missing on Android):
      1. Briefly inform the user which dependency is missing and what it unlocks (e.g., `idb` for iOS touch, Home key, and UI tree).
      2. Run `mobile_setup({ platform })` to perform one-click step-by-step installation and boot the default simulator/emulator.
-     3. **Exception Fallback**: If `mobile_setup` fails on any step, report the exact failed step and error detail, ensure the Preview Hub is open (`http://127.0.0.1:3847/?platform=<platform>`), and guide the user to retry via the Preview Hub's **一键 Setup / 重试 Setup** fallback button before resuming.
+     3. **Exception Fallback**: If `mobile_setup` fails on any step, report the exact failed step and error detail, ensure the preview is open (`previewUrl` from `mobile_ensure_preview`), and guide the user to retry via the Preview Hub's **一键 Setup / 重试 Setup** fallback button before resuming.
 3. **Runtime Error Recovery**: If any interaction or boot tool fails mid-session due to missing/broken tooling (e.g., `idb` missing or simulator boot error), do not stop at raw error output—re-run `mobile_doctor({ platform })`, trigger `mobile_setup({ platform })` (or surface the Preview Hub fallback), and automatically resume the interrupted step once recovered.
 4. Call `mobile_list_devices` to locate a booted target, or call `mobile_boot` to start an available simulator/emulator and wait until ready.
 
@@ -51,8 +51,9 @@ Before performing UI interactions, SkyDive runs, or benchmarks (unless the user 
      - Request a visible in-app browser. After applying the plan, list tabs again. Match the browser ID and live preview URL to the intended device and app. Copy the matching `providerTabId` into `open_in_codex({ placement: "right", target: { type: "browser", tabId: providerTabId } })`. Omit `threadId` to target the calling conversation and window. Never guess a provider ID or substitute the short browser tab ID.
      - A `queued` response means presentation is pending until the conversation is shown. Do not switch conversations or create duplicates. Recheck visibility after presentation, including when returning to the task. Verify the selected tab and a rendered device frame. A screenshot alone cannot establish panel visibility. If still pending, provide the preview link and describe the pending state. Respect direct user confirmation that the preview is visible.
    - **On other hosts** with neither MCP Apps (`aux_pane`) nor tab/panel control tools: report the limitation and provide the clickable `previewUrl` without claiming visibility or opening repeated tabs.
-3. Reuse the opened preview for SkyDive and delegated `mobile-verifier` work.
-4. Keep the preview hub running across turns so the stream stays live; only call `mobile_stop_preview` when the user asks to shut it down or clean up background processes.
+3. Reuse the opened preview for SkyDive and delegated `mobile-verifier` work. Always open or pass on `previewUrl` unchanged, including the part after `#`. Without it, the page shows no device. If a page says that it has no access, call `mobile_ensure_preview` again and apply its `tabPlan`. Never put the link in a file, commit or message to someone else, because it lets its holder see and control the devices.
+4. Keep the preview running across turns so the stream stays live; only call `mobile_stop_preview` when the user asks to stop it or clean up. It ends this window's preview. Other windows share the same Preview Hub and keep theirs, so report `otherWindows` when `hubStopped` is `false`. Never stop the Hub by killing its process.
+5. Input from all windows waits in one queue per device. On `DEVICE_BUSY`, another window or a drag on the preview page is using the device: wait and retry. On `INPUT_UNCERTAIN`, the action may have reached the device: take a screenshot before you retry.
 
 ## 2.5 Execution Mode Routing (`Auto` | `Mobile Use` | `Mobile SkyDive`)
 

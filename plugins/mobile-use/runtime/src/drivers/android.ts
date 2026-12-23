@@ -68,6 +68,16 @@ function quoteForDeviceShell(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+/** Splits launch arguments at spaces and removes quotes, as the device shell would. Nothing is expanded or run. */
+function splitLaunchArgs(line: string): string[] {
+  const words = line.match(/(?:[^\s"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*'|["'\\])+/gs) ?? [];
+  return words.map((word) => word.replace(
+    /\\(.)|"((?:[^"\\]|\\.)*)"|'([^']*)'/gs,
+    (_, escaped?: string, double?: string, single?: string) =>
+      escaped ?? single ?? double!.replace(/\\(["\\$`])/g, '$1'),
+  ));
+}
+
 export class AndroidDriver implements MobileDriver {
   readonly platform = 'android' as const;
   readonly capabilities: DriverCapabilities = {
@@ -308,10 +318,10 @@ export class AndroidDriver implements MobileDriver {
         await runChecked(this.runner, 'adb', ['-s', deviceId, 'uninstall', request.target]);
         return { action: 'uninstall', target: request.target, detail: 'Uninstalled package.' };
       case 'terminate':
-        await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'am', 'force-stop', request.target]);
+        await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'am', 'force-stop', quoteForDeviceShell(request.target)]);
         return { action: 'terminate', target: request.target, detail: 'Force-stopped Android package.' };
       case 'clear_data':
-        await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'pm', 'clear', request.target]);
+        await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'pm', 'clear', quoteForDeviceShell(request.target)]);
         return { action: 'clear_data', target: request.target, detail: 'Cleared package data and cache via pm clear.' };
       case 'open_url':
         await runChecked(this.runner, 'adb', [
@@ -322,13 +332,13 @@ export class AndroidDriver implements MobileDriver {
         return { action: 'open_url', target: request.target, detail: `Opened deep link ${request.target}` };
       case 'launch': {
         if (request.target.includes('/')) {
-          const extras = (request.args ?? []).flatMap((arg) => arg.split(' '));
+          const extras = (request.args ?? []).flatMap(splitLaunchArgs);
           await runChecked(this.runner, 'adb', [
-            '-s', deviceId, 'shell', 'am', 'start', '-W', '-n', request.target, ...extras,
+            '-s', deviceId, 'shell', 'am', 'start', '-W', '-n', ...[request.target, ...extras].map(quoteForDeviceShell),
           ]);
         } else {
           await runChecked(this.runner, 'adb', [
-            '-s', deviceId, 'shell', 'monkey', '-p', request.target,
+            '-s', deviceId, 'shell', 'monkey', '-p', quoteForDeviceShell(request.target),
             '-c', 'android.intent.category.LAUNCHER', '1',
           ]);
         }
@@ -338,7 +348,7 @@ export class AndroidDriver implements MobileDriver {
   }
 
   async isAppRunning(deviceId: string, packageOrBundleId: string): Promise<boolean> {
-    const res = await this.runner('adb', ['-s', deviceId, 'shell', 'pidof', packageOrBundleId]);
+    const res = await this.runner('adb', ['-s', deviceId, 'shell', 'pidof', quoteForDeviceShell(packageOrBundleId)]);
     return res.exitCode === 0 && res.stdout.trim().length > 0;
   }
 
@@ -437,8 +447,9 @@ export class AndroidDriver implements MobileDriver {
     }
 
     if (isAsciiPrintable(text)) {
-      const escaped = text.replace(/ /g, '%s').replace(/([&|;<>()$`\\"'*?~#])/g, '\\$1');
-      await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'input', 'text', escaped]);
+      // "input text" types a space for each %s.
+      const typed = quoteForDeviceShell(text.replace(/ /g, '%s'));
+      await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'input', 'text', typed]);
     } else {
       // Unicode / CJK safe path: try ADBKeyboard broadcast first, then Android cmd clipboard paste
       const b64 = Buffer.from(text, 'utf8').toString('base64');
@@ -448,7 +459,7 @@ export class AndroidDriver implements MobileDriver {
       ]);
       if (adbKb.exitCode !== 0 || !adbKb.stdout.includes('result=0')) {
         await runChecked(this.runner, 'adb', [
-          '-s', deviceId, 'shell', 'cmd', 'clipboard', 'set', 'text', text,
+          '-s', deviceId, 'shell', 'cmd', 'clipboard', 'set', 'text', quoteForDeviceShell(text),
         ]);
         await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'input', 'keyevent', '279']);
       }
@@ -481,7 +492,7 @@ export class AndroidDriver implements MobileDriver {
   async getRawLogs(deviceId: string, options: LogQueryOptions): Promise<string> {
     const args = ['-s', deviceId, 'logcat', '-d', '-v', 'time', '-t', String(Math.max(50, (options.maxLines ?? 200) * 3))];
     if (options.packageOrBundleId) {
-      const pidRes = await this.runner('adb', ['-s', deviceId, 'shell', 'pidof', options.packageOrBundleId]);
+      const pidRes = await this.runner('adb', ['-s', deviceId, 'shell', 'pidof', quoteForDeviceShell(options.packageOrBundleId)]);
       const pid = pidRes.stdout.trim().split(/\s+/)[0];
       if (pid && /^\d+$/.test(pid)) {
         args.push(`--pid=${pid}`);
@@ -492,12 +503,12 @@ export class AndroidDriver implements MobileDriver {
   }
 
   async resetPerfCounters(deviceId: string, packageOrBundleId: string): Promise<void> {
-    await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'dumpsys', 'gfxinfo', packageOrBundleId, 'reset']);
+    await runChecked(this.runner, 'adb', ['-s', deviceId, 'shell', 'dumpsys', 'gfxinfo', quoteForDeviceShell(packageOrBundleId), 'reset']);
   }
 
   async collectGfxInfo(deviceId: string, packageOrBundleId: string): Promise<string> {
     return runChecked(this.runner, 'adb', [
-      '-s', deviceId, 'shell', 'dumpsys', 'gfxinfo', packageOrBundleId, 'framestats',
+      '-s', deviceId, 'shell', 'dumpsys', 'gfxinfo', quoteForDeviceShell(packageOrBundleId), 'framestats',
     ]);
   }
 
@@ -538,7 +549,7 @@ export class AndroidDriver implements MobileDriver {
         }
         const verb = state === 'grant' ? 'grant' : 'revoke';
         await runChecked(this.runner, 'adb', [
-          '-s', deviceId, 'shell', 'pm', verb, request.packageOrBundleId, androidPerm,
+          '-s', deviceId, 'shell', 'pm', verb, ...[request.packageOrBundleId, androidPerm].map(quoteForDeviceShell),
         ]);
         return {
           fault: 'permission',
@@ -553,7 +564,7 @@ export class AndroidDriver implements MobileDriver {
         }
         const level = request.params?.level === 'moderate' ? 'RUNNING_MODERATE' : 'RUNNING_CRITICAL';
         await runChecked(this.runner, 'adb', [
-          '-s', deviceId, 'shell', 'am', 'send-trim-memory', request.packageOrBundleId, level,
+          '-s', deviceId, 'shell', 'am', 'send-trim-memory', quoteForDeviceShell(request.packageOrBundleId), level,
         ]);
         return {
           fault: 'memory_warning',

@@ -125,6 +125,7 @@ export class SkyDiveEngine {
     this.actionExecutor = new SkyDiveActionExecutor(
       {
         getRevision: () => this.revision,
+        getRevisionSignal: () => this.revisionAbort.signal,
         getStatus: () => this.status,
         getPlatform: () => this.platform,
         getTransportMode: () => this.transportMode,
@@ -391,6 +392,7 @@ export class SkyDiveEngine {
 
     this.timeoutHandle = setTimeout(() => {
       if (this.status === 'running' || this.status === 'connecting' || this.status === 'paused') {
+        this.interruptActions();
         this.abortController?.abort();
         this.frameBuffer?.stop();
         this.duplexRunner.closeActive({ preserveWarmSession: false });

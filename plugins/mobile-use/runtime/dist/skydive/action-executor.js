@@ -54,6 +54,8 @@ const TAP_AFTER_TYPE_SETTLE_MS = 320;
 
                                      
                             
+                                       
+                                       
                                         
                                      
                                                
@@ -269,6 +271,7 @@ export class SkyDiveActionExecutor {
         break;
       }
 
+      const input = driver.withSignal?.(this.host.getRevisionSignal()) ?? driver;
       const currentFrame = this.host.getFrameBuffer()?.getLatest();
       const beforeFrameSeq = currentFrame?.seq ?? 0;
 
@@ -456,12 +459,12 @@ export class SkyDiveActionExecutor {
             continue;
           }
           resolvedTapPoint = tapPt;
-          await driver.tapPoint(deviceId, tapPt);
+          await input.tapPoint(deviceId, tapPt);
           const tapDoneAt = Date.now();
           this.lastTapCompletedAtMs = tapDoneAt;
           this.lastTapGuard = { x: tapPt.x, y: tapPt.y, frameSeq: beforeFrameSeq, atMs: tapDoneAt };
         } else if (cmd.type === 'swipe') {
-          await driver.swipe(deviceId, {
+          await input.swipe(deviceId, {
             from: cmd.from,
             to: cmd.to,
             durationMs: cmd.durationMs ?? 180,
@@ -473,11 +476,11 @@ export class SkyDiveActionExecutor {
               await sleep(TYPE_AFTER_TAP_SETTLE_MS - elapsedSinceTap);
             }
           }
-          await driver.typeText(deviceId, cmd.text, { submit: Boolean(cmd.submit) });
+          await input.typeText(deviceId, cmd.text, { submit: Boolean(cmd.submit) });
           this.lastTypeCompletedAtMs = Date.now();
           batchTapPoints.clear();
         } else if (cmd.type === 'key') {
-          await driver.pressKey(deviceId, cmd.key);
+          await input.pressKey(deviceId, cmd.key);
         } else if (cmd.type === 'wait') {
           await this.sleepUnlessInterrupted(cmd.ms ?? 250, revision);
           // Explicit wait between actions allows an intentional follow-up tap on the same target.

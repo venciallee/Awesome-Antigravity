@@ -6,8 +6,11 @@ import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { DriverRegistry } from '../src/drivers/registry.ts';
 import type { MobileDriver } from '../src/drivers/types.ts';
+import { findHub } from '../src/hub/discovery.ts';
 import { startPreviewHub, type PreviewHubHandle } from '../src/hub/server.ts';
 import { createMobileUseServer } from '../src/mcp/tools.ts';
+import { pageHeaders } from './support/hub-access.ts';
+import { freePort, waitFor } from './support/mcp-window.ts';
 
 const stateDir = mkdtempSync(join(tmpdir(), 'mobile-use-hub-'));
 process.env.MOBILE_USE_STATE_DIR = stateDir;
@@ -43,7 +46,7 @@ test('the Hub closes while a preview page still holds its event stream', async (
   const hub = await startPreviewHub({ port: 0, keyStore, drivers: new DriverRegistry([driver]) });
   const page = new AbortController();
   try {
-    const events = await fetch(`${hub.baseUrl}/api/skydive/events`, { signal: page.signal });
+    const events = await fetch(`${hub.baseUrl}/api/skydive/events`, { headers: pageHeaders(hub.baseUrl), signal: page.signal });
     assert.equal(events.status, 200);
     void events.text().catch(() => {});
     assert.equal(await closesWithin(hub, 1500), true);
@@ -62,7 +65,7 @@ test('the Hub closes while a proxied WebSocket is open', async () => {
   const client = connect(hub.port, '127.0.0.1');
   client.on('error', () => {});
   try {
-    client.write('GET /ios/ws HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+    client.write(`GET /ios/ws HTTP/1.1\r\nHost: 127.0.0.1:${hub.port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`);
     const [reply] = await new Promise<Buffer[]>((resolve) => client.once('data', (chunk) => resolve([chunk])));
     assert.match(String(reply), /101 Switching Protocols/);
     assert.equal(await closesWithin(hub, 1500), true);
@@ -105,16 +108,21 @@ function ensurePreview(window: ReturnType<typeof createMobileUseServer>) {
 }
 
 test('two windows that open the first preview together share one Hub', async () => {
-  const probe = createServer();
-  process.env.MOBILE_USE_HUB_PORT = String(await listen(probe));
-  await new Promise((resolve) => probe.close(resolve));
+  const port = await freePort();
+  process.env.MOBILE_USE_HUB_PORT = String(port);
   const windows = [0, 1].map(() => createMobileUseServer({ drivers: new DriverRegistry([driver]) }));
   try {
     const replies = await Promise.all(windows.map(ensurePreview));
     for (const { result } of replies) assert.equal(result.structuredContent.ok, true, result.structuredContent.error);
-    assert.equal(windows.filter((window) => window.context.hub).length, 1);
+    const { shared } = await findHub(port);
+    assert.ok(shared?.pid && shared.pid !== process.pid, 'the Hub runs in its own process');
+    assert.deepEqual(new Set(windows.map(({ context }) => context.hub.baseUrl)), new Set([shared.baseUrl]));
+    const [first, second] = windows.map(({ context }) => context.hub);
+    assert.deepEqual(await first!.release(), { hubStopped: false, otherWindows: 1, stoppedStreams: [] });
+    assert.deepEqual(await second!.release(), { hubStopped: true, otherWindows: 0, stoppedStreams: [] });
+    await waitFor('the Hub to exit', async () => !(await findHub(port)).shared);
   } finally {
-    await Promise.all(windows.map((window) => window.context.hub?.close()));
+    for (const { context } of windows) context.hub.dispose();
     delete process.env.MOBILE_USE_HUB_PORT;
   }
 });
