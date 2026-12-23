@@ -16,7 +16,7 @@ function currentTarget() {
 }
 
 function post(path, body, target = currentTarget()) {
-  return fetch(path, {
+  return hubFetch(path, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ ...target, ...body }),

@@ -50,6 +50,7 @@ const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-sche
 applyShellTheme(savedTheme || (prefersLight ? 'light' : 'dark'), false);
 applyStaticTranslations();
 syncPlatformButtons();
+renderSetupBanner();
 
 if (window.matchMedia) {
   window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {

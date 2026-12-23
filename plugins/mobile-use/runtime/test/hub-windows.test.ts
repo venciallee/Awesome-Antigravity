@@ -16,6 +16,7 @@ import type { PreviewTarget } from '../src/hub/leases.ts';
 import { startPreviewHub, type HubStopReason, type PreviewHubOptions } from '../src/hub/server.ts';
 import { encodePacket, VIDEO_PACKET } from '../src/hub/video-hub.ts';
 import { createMobileUseServer } from '../src/mcp/tools.ts';
+import { isolateState, pageHeaders } from './support/hub-access.ts';
 import { inProcessHub } from './support/in-process-hub.ts';
 import { waitFor } from './support/mcp-window.ts';
 
@@ -48,6 +49,7 @@ function fakeVideo(): ChildProcess {
 
 /** A Hub in this process with a driver that records what it was asked to do. */
 async function openHub(t: TestContext, options: Partial<PreviewHubOptions> = {}) {
+  isolateState(t);
   const log: string[] = [];
   const record = (name: string, ms = 0) => async () => {
     log.push(`${name} start`);
@@ -138,7 +140,9 @@ test('a click that waits is dropped when its page goes away', async (t) => {
   const swiping = post('input', send(swipeStep));
   await waitFor('the swipe to start', () => log.length === 1);
   const page = new AbortController();
-  const click = fetch(`${hub.baseUrl}/api/tap`, { method: 'POST', body: JSON.stringify({ ...phone, ...point }), signal: page.signal });
+  const click = fetch(`${hub.baseUrl}/api/tap`, {
+    method: 'POST', headers: pageHeaders(hub.baseUrl), body: JSON.stringify({ ...phone, ...point }), signal: page.signal,
+  });
   setTimeout(() => page.abort(), 40);
   await assert.rejects(click);
   await swiping;
@@ -221,7 +225,9 @@ test('a key goes up at once, and also when the press it was sent with is dropped
   assert.equal((await post('keys', { ...phone, events: [{ usage: 4, down: false }] })).status, 200);
   const page = new AbortController();
   const events = [{ usage: 5, down: true }, { usage: 4, down: false }];
-  const typing = fetch(`${hub.baseUrl}/api/keys`, { method: 'POST', body: JSON.stringify({ ...phone, events }), signal: page.signal });
+  const typing = fetch(`${hub.baseUrl}/api/keys`, {
+    method: 'POST', headers: windowHeaders(hub.baseUrl), body: JSON.stringify({ ...phone, events }), signal: page.signal,
+  });
   setTimeout(() => page.abort(), 40);
   await assert.rejects(typing);
   await swiping;

@@ -1,12 +1,12 @@
 import { loadProjectConfig } from '../config/project.js';
                                                     
+import { pageUrl } from '../hub/access.js';
 
 export const appIdInput = { type: 'string', description: 'Target bundle ID or Android package. Defaults to project config.' };
 
 export function previewAddress(baseUrl        , platform          , device        , windowId        ,
   projectRoot                    , appId         ) {
-  const url = new URL(baseUrl);
-  url.search = new URLSearchParams({ platform, device, window: windowId }).toString();
+  const url = pageUrl(baseUrl, { platform, device, window: windowId });
   let app = typeof appId === 'string' ? appId.trim() : '';
   if (!app) {
     try {
@@ -38,7 +38,7 @@ export function planPreview(target     , currentWindowTabs         , limit = pro
     seen.add(tab.id);
     const used = Number(params.get('used'));
     const providerTabId = typeof tab.providerTabId === 'string' ? tab.providerTabId.trim() : '';
-    tabs.push({ id: tab.id          , providerTabId, params, used: Number.isSafeInteger(used) && used > 0 ? used : 0 });
+    tabs.push({ id: tab.id          , providerTabId, params, hash: url.hash, used: Number.isSafeInteger(used) && used > 0 ? used : 0 });
   }
   // Inherit a preview group only from the browser's current-window inventory.
   const scopes = new Set(tabs.map(t => t.params.get('scope')).filter(s => s && /^[a-f0-9-]{36}$/.test(s)));
@@ -50,7 +50,9 @@ export function planPreview(target     , currentWindowTabs         , limit = pro
     && (wanted.has('app') || params.get('device') === wanted.get('device')));
   const chosen = same ?? (tabs.length >= maxTabs ? tabs.at(-1) : undefined);
   if (!chosen) return { action: 'open', maxTabs };
-  const action = same && same.params.get('device') === wanted.get('device') ? 'focus' : 'navigate';
+  // A tab without the current page key can only show the device, so it needs the new link.
+  const isCurrent = same && same.params.get('device') === wanted.get('device') && same.hash === target.hash;
+  const action = isCurrent ? 'focus' : 'navigate';
   // The browser handle selects a page. The desktop host uses a separate ID
   // to reveal that same page in the calling conversation's panel.
   return {

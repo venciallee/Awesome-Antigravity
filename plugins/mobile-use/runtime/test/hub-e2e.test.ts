@@ -10,6 +10,7 @@ import { resolveSafeUiAssetPath } from '../src/hub/routes/admin-routes.ts';
 import { HUB_API_VERSION } from '../src/hub/discovery.ts';
 import { startPreviewHub } from '../src/hub/server.ts';
 import { encodePng } from '../src/utils/png.ts';
+import { pageHeaders } from './support/hub-access.ts';
 
 function makeFakeDriver(platform: 'ios' | 'android', devices: DeviceInfo[]): MobileDriver {
   return {
@@ -466,6 +467,7 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
     assert.equal(health.ok, true);
     assert.equal(health.apiVersion, HUB_API_VERSION);
 
+    const headers = pageHeaders(hub.baseUrl);
     // First-run setup must work without any pre-existing model credentials.
     for (const route of ['config', 'skydive/status']) {
       const response = await fetch(hub.baseUrl + '/api/' + route);
@@ -474,7 +476,7 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
       assert.equal((config.skydive ?? config).hasApiKey, false);
     }
     const post = (route: string, body: object) => fetch(hub.baseUrl + '/api/' + route, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      method: 'POST', headers, body: JSON.stringify(body),
     });
     const endpoint = 'https://example.com/model';
     const other = 'https://example.com/other';
@@ -530,7 +532,7 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
     // 3. Config GET & POST
     const cfgSave = await (await fetch(`${hub.baseUrl}/api/config`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers,
       body: JSON.stringify({ preferredPlatform: 'ios', androidSdkRoot: '/tmp/fake-sdk' }),
     })).json() as { ok: boolean; config: { preferredPlatform: string; androidSdkRoot: string } };
     assert.equal(cfgSave.ok, true);
@@ -542,7 +544,7 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
     // 4. One-click boot_device via /api/setup/action & /api/setup/status
     const bootRes = await fetch(`${hub.baseUrl}/api/setup/action`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers,
       body: JSON.stringify({ action: 'boot_device', platform: 'ios', deviceId: 'SIM-1' }),
     });
     assert.equal(bootRes.status, 202);
@@ -577,7 +579,7 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
 
     const tapRes = await fetch(`${hub.baseUrl}/api/tap`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers,
       body: JSON.stringify({ platform: 'ios', deviceId: 'SIM-1', x: 0.5, y: 0.5 }),
     });
     assert.equal(tapRes.status, 200);
@@ -589,6 +591,7 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
     for (const phase of ['down', 'move', 'up', 'invalid']) {
       const touch = await fetch(hub.baseUrl + '/api/touch', {
         method: 'POST',
+        headers,
         body: JSON.stringify({ platform: 'android', deviceId: 'emulator-5554', phase, x: 0.5, y: 0.6 }),
       });
       assert.equal(touch.status, phase === 'invalid' ? 400 : 200);
@@ -623,7 +626,7 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
 
     const keyRes = await fetch(`${hub.baseUrl}/api/key`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers,
       body: JSON.stringify({ platform: 'ios', deviceId: 'SIM-1', appearance: 'dark' }),
     });
     assert.equal(keyRes.status, 200);
@@ -635,7 +638,7 @@ test('Preview Hub end-to-end HTTP endpoints (health, doctor, devices, config, se
     iosDevices[0]!.state = 'booted';
     iosDevices.push({ ...iosDevices[0]!, id: 'phone', isSimulator: false });
     const shutdown = (id: string, origin = hub.baseUrl) => fetch(hub.baseUrl + '/api/simulators/shutdown', {
-      method: 'POST', headers: { origin, 'x-mobile-use': 'shutdown' }, body: JSON.stringify({ platform: 'ios', id }),
+      method: 'POST', headers: { ...headers, origin, 'x-mobile-use': 'shutdown' }, body: JSON.stringify({ platform: 'ios', id }),
     });
     assert.equal((await shutdown('SIM-1', 'https://example.com')).status, 403);
     assert.equal((await shutdown('phone')).status, 409);

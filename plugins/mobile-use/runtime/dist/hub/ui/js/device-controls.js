@@ -125,8 +125,8 @@ function renderConnectingView(titleText, subText) {
   wrap.innerHTML = `
     <div class="state-center">
       <div class="spinner"></div>
-      <div class="state-title">${titleText}</div>
-      <div class="state-sub">${subText}</div>
+      <div class="state-title">${esc(titleText)}</div>
+      <div class="state-sub">${esc(subText)}</div>
     </div>
   `;
   return wrap;
@@ -322,6 +322,14 @@ function renderDisconnectedOrInstallView() {
 
 function renderSetupBanner() {
   if (!setupBanner) return;
+  if (viewOnly) {
+    const notice = document.createElement('span');
+    notice.className = 'setup-banner-msg';
+    notice.textContent = t().viewOnly;
+    setupBanner.className = 'setup-banner visible';
+    setupBanner.replaceChildren(notice);
+    return;
+  }
   if (!activeDevice || activePlatform !== 'ios' || !latestDoctor) {
     setupBanner.className = 'setup-banner';
     setupBanner.innerHTML = '';
@@ -341,7 +349,7 @@ function renderSetupBanner() {
   const isError = Boolean(idbJob && idbJob.status === 'error');
   setupBanner.className = `setup-banner visible${isError ? ' error' : ''}`;
   setupBanner.innerHTML = `
-    <span class="setup-banner-msg" style="${isError ? 'cursor:pointer;text-decoration:underline;text-underline-offset:2px;' : ''}" title="${isError && idbJob && idbJob.error ? esc(idbJob.error) : ''}">${isRunning ? tr.bannerIdbRunning : isError ? tr.bannerIdbErr : tr.bannerIdbMiss}</span>
+    <span class="setup-banner-msg" style="${isError ? 'cursor:pointer;text-decoration:underline;text-underline-offset:2px;' : ''}" title="${isError && idbJob ? esc(idbJob.error) : ''}">${isRunning ? tr.bannerIdbRunning : isError ? tr.bannerIdbErr : tr.bannerIdbMiss}</span>
     <button class="setup-banner-btn" type="button" ${isRunning ? 'disabled' : ''}>${isRunning ? tr.bannerBtnRunning : isError ? tr.bannerBtnRetry : tr.bannerBtnSetup}</button>
   `;
   const msgEl = setupBanner.querySelector('.setup-banner-msg');
@@ -369,7 +377,7 @@ function switchPlatform(nextPlatform) {
 
 async function sendKey(payload, label) {
   if (!activeDevice) return showToast(t().noDeviceToast);
-  const res = await fetch('/api/key', {
+  const res = await hubFetch('/api/key', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ platform: devicePlatform(), deviceId: activeDevice, ...payload }),

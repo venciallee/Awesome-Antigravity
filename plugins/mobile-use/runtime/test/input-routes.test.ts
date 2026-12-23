@@ -7,6 +7,7 @@ import { DriverRegistry } from '../src/drivers/registry.ts';
 import type { MobileDriver } from '../src/drivers/types.ts';
 import { AgentActivityFeed, parseAgentActivity } from '../src/hub/agent-activity.ts';
 import { startPreviewHub } from '../src/hub/server.ts';
+import { pageHeaders } from './support/hub-access.ts';
 
 interface Calls { keys: unknown[]; text: string[]; postures: unknown[] }
 
@@ -34,7 +35,7 @@ async function openHub(t: TestContext, options: { live: boolean }) {
   });
   const post = async (path: string, body: object) => {
     const response = await fetch(hub.baseUrl + path, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      method: 'POST', headers: pageHeaders(hub.baseUrl), body: JSON.stringify(body),
     });
     return response.status;
   };

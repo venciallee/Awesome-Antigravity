@@ -182,7 +182,7 @@ function setActiveMode(mode, persist = true, syncBackend = false) {
     window.history.replaceState({}, '', next.toString());
   }
   if (syncBackend) {
-    fetch('/api/config', {
+    hubFetch('/api/config', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ executionMode: activeMode }),
@@ -300,8 +300,8 @@ function renderSkyDiveTimeline() {
     }
     el.innerHTML = `
       <div class="sd-ev-head">
-        <span class="sd-tag ${ev.kind}">${ev.kind}</span>
-        <span class="muted">${right}</span>
+        <span class="sd-tag ${esc(ev.kind)}">${esc(ev.kind)}</span>
+        <span class="muted">${esc(right)}</span>
       </div>
       <div style="white-space:pre-wrap;word-break:break-word;"></div>
     `;
@@ -463,7 +463,7 @@ function collectSkyDiveConfigPayload() {
 async function pauseSkyDiveOnTakeover() {
   if (sdState.status !== 'running') return;
   try {
-    await fetch('/api/skydive/pause', {
+    await hubFetch('/api/skydive/pause', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ reason: 'Human takeover on live screen' }),
@@ -505,7 +505,7 @@ async function refreshCredential() {
   const endpoint = selectedEndpoint();
   if (endpoint.provider === 'openai-compatible' && !endpoint.baseUrl) return;
   try {
-    const res = await fetch('/api/skydive/credential-status', {
+    const res = await hubFetch('/api/skydive/credential-status', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(endpoint),
     });
     const data = await res.json();
@@ -563,7 +563,7 @@ async function removeKey(storage) {
   const button = storage === 'session' ? clearSession : clearSaved;
   if (!window.confirm(button.textContent + ' · ' + target + '?')) return;
   const version = credentialVersion;
-  const res = await fetch('/api/skydive/config', {
+  const res = await hubFetch('/api/skydive/config', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ ...endpoint, expectedScope: currentScope, storage, clearApiKey: true }),
   });
@@ -580,7 +580,7 @@ clearSaved.addEventListener('click', () => removeKey('keychain'));
 sdProbeBtn.addEventListener('click', async () => {
   sdProbeBtn.disabled = true;
   try {
-    const res = await fetch('/api/skydive/probe', {
+    const res = await hubFetch('/api/skydive/probe', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify(collectSkyDiveConfigPayload()),
     });
@@ -602,7 +602,7 @@ sdProbeBtn.addEventListener('click', async () => {
 sdSaveCfgBtn.addEventListener('click', async () => {
   let config;
   try { config = collectSkyDiveConfigPayload(); } catch (err) { return showToast(err.message); }
-  const res = await fetch('/api/skydive/config', {
+  const res = await hubFetch('/api/skydive/config', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(config),
@@ -626,7 +626,7 @@ sdStartBtn.addEventListener('click', async () => {
   connectSkyDiveEvents();
   let config;
   try { config = collectSkyDiveConfigPayload(); } catch (err) { return showToast(err.message); }
-  const res = await fetch('/api/skydive/start', {
+  const res = await hubFetch('/api/skydive/start', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -651,7 +651,7 @@ sdStartBtn.addEventListener('click', async () => {
 
 sdPauseBtn.addEventListener('click', async () => {
   const endpoint = sdState.status === 'paused' ? '/api/skydive/resume' : '/api/skydive/pause';
-  const res = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  const res = await hubFetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   const data = await res.json().catch(() => ({}));
   if (res.ok && data.session) {
     sdState = data.session;
@@ -660,7 +660,7 @@ sdPauseBtn.addEventListener('click', async () => {
 });
 
 sdStopBtn.addEventListener('click', async () => {
-  const res = await fetch('/api/skydive/stop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  const res = await hubFetch('/api/skydive/stop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   const data = await res.json().catch(() => ({}));
   if (res.ok && data.session) {
     sdState = data.session;
@@ -671,7 +671,7 @@ sdStopBtn.addEventListener('click', async () => {
 async function sendSkyDiveSteer() {
   const text = sdSteerInput.value.trim();
   if (!text) return;
-  const res = await fetch('/api/skydive/steer', {
+  const res = await hubFetch('/api/skydive/steer', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ text }),
