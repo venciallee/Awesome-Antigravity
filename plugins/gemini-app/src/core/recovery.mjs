@@ -2,9 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { isPidAlive, TERMINAL_STATES } from "./store.mjs";
 import { parseReceipt, parentHandoff, isFullSha } from "./prompt-builder.mjs";
-import { verifyWorkspaceResult, runGit } from "./git-sandbox.mjs";
+import { runCheckoutGit } from "./git-command.mjs";
+import { verifyWorkspaceResult } from "./git-sandbox.mjs";
 import { taskAuthorized } from "./repository-access.mjs";
 import { readRoundReceipt } from "./delivery.mjs";
+import { idleTracker, settleIdleTurn } from "./settle.mjs";
 
 // Compare the recorded scope before resolving any path from an old task.
 // Neither the source nor the checkout is inspected when the root was revoked.
@@ -54,6 +56,20 @@ export function finishFromFile({config,store}, task, lock) {
   return saved ? status : null;
 }
 
+// A turn returned as stopped may still finish. Its receipt file counts as
+// long as no new turn started, and passes the same checks as any other.
+export function acceptLateReceipt({config,store}, task) {
+  if (!task?.settled || task.status !== "needs_parent" || !inScope(config,task)) return task;
+  const receipt = readRoundReceipt(task);
+  if (!receipt || !checkDelivery(task,receipt)) return task;
+  return store.transaction(() => {
+    const latest = store.getTask(task.taskId);
+    if (latest?.revision !== task.revision || store.readLock(task.taskId)) return latest ?? task;
+    return store.saveTask({...task, settled:null, lastReceipt:receipt, receiptSource:"file",
+      status:parentHandoff(task,receipt) ? "needs_parent" : "completed"});
+  });
+}
+
 export async function recover(orchestrator, {task_id, action = "check"} = {}, watchToken) {
   const {store, config, driver} = orchestrator;
   if (!["check","archive"].includes(action) || (action === "archive" && !task_id)) {
@@ -101,24 +117,33 @@ export async function recover(orchestrator, {task_id, action = "check"} = {}, wa
   }
   const authorized = inScope(config,task);
   let offscreen = false;
+  let dialogVisible = false;
   let reason = !task ? "missing_record" : "outside_authorized_scope";
   if (authorized) {
     try {
       const delivered = finishFromFile(orchestrator,task,lock);
       if (delivered) return report(delivered,"verified_file_receipt",true);
       const view = await driver.poll({taskId:id, workspacePath:task.workspacePath, autoAllowFolder:false,
-        captureRoute:!store.route(id)});
+        route:store.route(id), captureRoute:!store.route(id)});
       if (!store.owns(lock)) return changed();
-      if (view.state === "awaiting_approval") return report("busy","approval_pending");
+      if (view.state === "awaiting_approval") {
+        idleTracker(store).clear(id);
+        return report("busy","approval_pending");
+      }
       if (view.conversationMatched === true && view.folderMatched === true) {
         if (view.route) store.bind(id,view.route);
-        if (view.state === "running" || view.stopButtonVisible) return report("busy","gemini_running");
+        if (view.state === "running" || view.stopButtonVisible) {
+          idleTracker(store).clear(id);
+          return report("busy","gemini_running");
+        }
         if (view.state === "idle") {
           const receipt = parseReceipt(view.transcriptText) || task.lastReceipt;
           if (checkDelivery(task,receipt)) {
             const status = parentHandoff(task,receipt) ? "needs_parent" : "completed";
             return finish(status,"verified_receipt",{lastReceipt:receipt,receiptSource:"window",lastMismatch:null,lastApproval:null,lastError:null});
           }
+          if (await settleIdleTurn(orchestrator,task,lock)) return report("needs_parent","idle_without_delivery",true);
+          if (!store.owns(lock)) return changed();
           reason = "unverified_delivery";
         } else reason = "unknown_window_state";
       } else {
@@ -127,14 +152,20 @@ export async function recover(orchestrator, {task_id, action = "check"} = {}, wa
       }
     } catch (err) {
       offscreen = err.code === "CONVERSATION_MISMATCH";
+      dialogVisible = err.details?.dialogVisible === true;
+      idleTracker(store).clear(id);
       reason = "probe_unavailable";
     }
     try {
-      if (runGit(["rev-parse","HEAD"],task.workspacePath) !== task.expectedParentSha) {
+      if (runCheckoutGit(["rev-parse","HEAD"],task.workspacePath) !== task.expectedParentSha) {
         reason = "unverified_commit";
       }
     } catch { reason = "workspace_unavailable"; }
   }
+  if (dialogVisible && action !== "archive") return {
+    ...report("user_review_required","gemini_dialog_open"), offscreen,
+    next_step:"Ask the user to answer the dialog that is open in Gemini. Do not answer it for them or resend.",
+  };
   if (action !== "archive" || !orphan) {
     if (offscreen && reason === "unverified_commit") return {
       ...report("pending_receipt",reason), offscreen:true,

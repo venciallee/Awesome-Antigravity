@@ -93,7 +93,12 @@ test("only dispatch includes persistent rules and follow-ups preserve the exact 
     branch: "gemini-task/gt_p1",
     prompt: "Implement feature",
   });
-  assert.match(dispatchPrompt, /exactly ONE new non-merge commit/i);
+  assert.match(dispatchPrompt, /one or more/i);
+  assert.match(dispatchPrompt, /AGENTS\.md/);
+  assert.match(dispatchPrompt, /install the project's declared dependencies/i);
+  assert.match(dispatchPrompt, /state the assumption and continue/i);
+  assert.match(dispatchPrompt, /"report"/);
+  assert.doesNotMatch(dispatchPrompt, /offline|do not install|network access/i);
   assert.match(dispatchPrompt, /full 40-character commit SHA/i);
 
   const feedbackPrompt = buildFeedbackPrompt({
@@ -141,7 +146,7 @@ test("only dispatch includes persistent rules and follow-ups preserve the exact 
   assert.ok(taggedClaude.startsWith("[claude-fix-auth] [GEMINI-TASK:gt_p4]\n"));
 });
 
-test("verifyWorkspaceResult strictly validates task_id, base_sha, full 40-char commit_sha, branch, and single direct parent", () => {
+test("verifyWorkspaceResult strictly validates task_id, base_sha, full 40-char commit_sha, branch, and linear history", () => {
   const { root, repoDir, headSha } = makeTempRepo();
   const workspacesDir = path.join(root, "workspaces");
 
@@ -174,8 +179,8 @@ test("verifyWorkspaceResult strictly validates task_id, base_sha, full 40-char c
     assert.equal(okRes.checks.branchMatches, true);
     assert.equal(okRes.checks.hasNewCommit, true);
     assert.equal(okRes.checks.isNotMerge, true);
-    assert.equal(okRes.checks.directParentMatches, true);
-    assert.equal(okRes.checks.singleCommitRound, true);
+    assert.equal(okRes.checks.linearHistory, true);
+    assert.equal(okRes.commits.length, 1);
     assert.equal(okRes.checks.workingTreeClean, true);
     assert.equal(okRes.checks.receiptTaskIdMatches, true);
     assert.equal(okRes.checks.receiptBaseShaMatches, true);
@@ -247,7 +252,7 @@ test("verifyWorkspaceResult strictly validates task_id, base_sha, full 40-char c
     assert.equal(wrongBranchRes.checks.branchMatches, false);
     runGit(["checkout", "--quiet", ws.branch], ws.workspacePath);
 
-    // 6. Reject extra commit (2 commits on top of expectedParentSha)
+    // 6. Accept a second linear commit in the same round
     fs.writeFileSync(path.join(ws.workspacePath, "app.js"), "export const v = 3;\n");
     runGit(["add", "app.js"], ws.workspacePath);
     runGit(["commit", "--quiet", "-m", "Extra second commit"], ws.workspacePath);
@@ -260,9 +265,9 @@ test("verifyWorkspaceResult strictly validates task_id, base_sha, full 40-char c
       transcriptText: `GEMINI_TASK_RECEIPT: {"task_id":"gt_test_002","base_sha":"${headSha}","commit_sha":"${secondSha}"}`,
       taskId: "gt_test_002",
     });
-    assert.equal(extraCommitRes.verified, false);
-    assert.equal(extraCommitRes.checks.directParentMatches, false);
-    assert.equal(extraCommitRes.checks.singleCommitRound, false);
+    assert.equal(extraCommitRes.verified, true);
+    assert.deepEqual(extraCommitRes.commits.map(c => c.sha), [newSha, secondSha]);
+    assert.deepEqual(extraCommitRes.warnings, []);
 
     // 7. Reject merge commit
     runGit(["checkout", "--quiet", "-b", "side-branch", headSha], ws.workspacePath);
@@ -283,6 +288,23 @@ test("verifyWorkspaceResult strictly validates task_id, base_sha, full 40-char c
     });
     assert.equal(mergeRes.verified, false);
     assert.equal(mergeRes.checks.isNotMerge, false);
+
+    // 8. Reject a merge hidden below a normal commit, and rewritten history
+    fs.writeFileSync(path.join(ws.workspacePath, "app.js"), "export const v = 4;\n");
+    runGit(["commit", "--quiet", "-am", "On top of a merge"], ws.workspacePath);
+    const verifyHead = (parent) => {
+      const sha = runGit(["rev-parse", "HEAD"], ws.workspacePath);
+      return verifyWorkspaceResult({
+        workspacePath: ws.workspacePath, baseSha: headSha, expectedParentSha: parent, expectedBranch: ws.branch,
+        transcriptText: `GEMINI_TASK_RECEIPT: {"task_id":"gt_test_002","base_sha":"${parent}","commit_sha":"${sha}"}`,
+        taskId: "gt_test_002",
+      });
+    };
+    assert.equal(verifyHead(headSha).verified, false);
+    assert.equal(verifyHead(headSha).checks.isNotMerge, false);
+    const rewritten = verifyHead(secondSha);
+    assert.equal(rewritten.verified, false);
+    assert.equal(rewritten.checks.linearHistory, false);
 
     // Source repo remains untouched
     assert.equal(runGit(["rev-parse", "HEAD"], repoDir), headSha);

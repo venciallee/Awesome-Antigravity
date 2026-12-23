@@ -10,9 +10,11 @@ With [Gemini App MCP Server](plugins/gemini-app/README.md), **Codex, Claude Code
 
 ![The parent agent dispatches a task through the local MCP server to Gemini Mac App, reviews the local commit in a separate checkout, and sends failed cases back to the same conversation.](docs/gemini-app/figures/handoff-en.png)
 
-The server watches Git and the task window locally. If Gemini cannot run a check, it can return `needs_parent`. The parent agent reviews the diff, runs the missing checks and sends failures back to the same conversation. The plugin never merges or pushes automatically.
+The server watches Git and the task window locally. If Gemini cannot run a check, or stops without a valid receipt, the task comes back as `needs_parent`. The parent agent reviews the diff, runs the missing checks and sends failures back to the same conversation. The plugin never merges or pushes automatically.
 
-> **[Rule One](plugins/gemini-app/SECURITY.md)** — Even a one-file task shares the entire committed snapshot and Git metadata. Uncommitted edits stay behind. Check the Gemini account and review each request yourself. Deny it if unsure.
+> **[Rule One](plugins/gemini-app/SECURITY.md)** — Even a one-file task shares the entire committed snapshot and Git metadata. Uncommitted edits stay behind. Check the Gemini account and review the first request of each task yourself. Your approval also covers its follow-ups. Deny it if unsure.
+
+You can also let a project skip the approval dialog for 30 days. Do this only if you are willing to keep sharing that project. In `plugins/gemini-app`, `node scripts/approvals.mjs list` shows what you allowed and `clear` revokes all of it.
 
 **Quick start with `/setup-gemini-app-mcp`**
 
@@ -44,6 +46,42 @@ For the Codex shortcut, copy the [gemini-app skill folder](plugins/gemini-app/sk
 > Use the gemini-app MCP server to have Gemini write a script that counts nonblank lines, test it and commit locally. Review the diff and test mixed line endings yourself. Send any failures back to Gemini. Do not merge or push.
 
 [How it works, with a real rework example (Chinese)](docs/gemini-app/README.md) · [Setup and tools](plugins/gemini-app/README.md#english)
+
+### Test mobile apps with a live preview
+
+With [Mobile Use](plugins/mobile-use/README.md), **Antigravity can run your app on iOS and watchOS simulators and Android emulators, operate it and check the result.** You watch the device in the side pane of the conversation and can use it there yourself. The agent can also measure scrolling performance and inject faults, such as a lost network.
+
+**Quick start**
+
+1. Install Node.js 20 or later, plus Xcode for Apple simulators or the Android SDK for emulators. Then run this from the repository root:
+
+   ```sh
+   (cd plugins/mobile-use/runtime && npm install)
+   mkdir -p ~/.gemini/config/plugins
+   ln -s "$(pwd)/plugins/mobile-use" ~/.gemini/config/plugins/mobile-use
+   ```
+
+2. Reopen Antigravity and ask it to run `mobile_doctor`. If a tool such as `idb` or `adb` is missing, `mobile_setup` can install it.
+3. Ask for a check in plain words:
+
+   > Open my app on the iPhone simulator with a live preview. Go to Settings, turn on dark mode, and check that the page is still readable.
+
+**What to expect**
+
+| Topic | What happens |
+|---|---|
+| **Picture and input** | The iOS preview shows full-resolution H.264 video. A touch reaches the simulator while your finger is still down. Typing, shortcuts, input methods and paste work too. If H.264 is unavailable, the preview falls back to MJPEG, then to screenshots. |
+| **What the agent is doing** | A pointer shows where the agent acts, and a line above the device names the action. Typed text is never shown there. |
+| **Several windows** | All windows share one Preview Hub, which runs as its own process. Closing one window leaves the others working. Input for the same device runs one action at a time. |
+| **Lost connections** | If Mobile Use cannot tell whether a tap or text arrived, it reports that and does not send it again. Look at the screen before you retry. |
+| **Access** | The Hub accepts connections only from your own computer. Open the preview with the whole link the agent gives you, because without the part after `#` the page is view-only. Other programs on the computer can still see the device screen. |
+
+**Hand over a whole flow.** Mobile SkyDive runs several steps from one request, in one of two modes:
+
+- **Agent mode** runs the steps your agent planned. It needs no API key and makes no model requests.
+- **Model mode** lets a vision model you configure decide each step, so screen images go to that provider. You can correct the model midway, and it continues from the current screen.
+
+[Setup, tools and troubleshooting](plugins/mobile-use/README.md)
 
 ### Antigravity skills
 
@@ -179,7 +217,9 @@ The iOS app is on the App Store, though not yet in mainland China. PocketIon is 
 
 ### Contributing
 
-This repository is public, so it must not contain anyone's personal or work information. The rules and the checks are in [`AGENTS.md`](AGENTS.md). Before your first commit, run `git config core.hooksPath .githooks` to turn on the post-commit and pre-push checks.
+This repository is public, so it must not contain anyone's personal or work information. The rules and the checks are in [`AGENTS.md`](AGENTS.md). Before your first commit, run `git config core.hooksPath .githooks` to turn on the post-commit and pre-push checks. They also remind you when a change looks like something this README should tell users.
+
+After changing `plugins/mobile-use/runtime/src/`, run `npm run typecheck`, `npm test` and `npm run build` in `plugins/mobile-use/runtime/`, and commit the rebuilt `dist/` with your change. CI runs the same checks.
 
 ## 中文
 
@@ -189,9 +229,11 @@ This repository is public, so it must not contain anyone's personal or work info
 
 ![Gemini 在独立副本里提交，Codex 用 7 个外部用例验收，把失败用例发回原对话。](docs/gemini-app/figures/handoff.png)
 
-等待期间，本地服务监控 Git 和任务窗口。遇到沙箱里跑不了的测试，Gemini 可以返回 `needs_parent`，请主 Agent 接手。主 Agent 审查代码、补跑测试，发现问题就把失败用例发回原对话。插件不会自动合入或推送。
+等待期间，本地服务监控 Git 和任务窗口。遇到沙箱里跑不了的测试，或 Gemini 停下却没交有效回执时，任务会以 `needs_parent` 交回主 Agent。主 Agent 审查代码、补跑测试，发现问题就把失败用例发回原对话。插件不会自动合入或推送。
 
-> **[Rule One](plugins/gemini-app/SECURITY.md)** — 即使只改一个文件，Gemini 也能访问整个提交快照和 Git 元数据。未提交的修改不会随副本共享。每次派单或返工前，请本人核对当前账号和共享内容，拿不准就拒绝。
+> **[Rule One](plugins/gemini-app/SECURITY.md)** — 即使只改一个文件，Gemini 也能访问整个提交快照和 Git 元数据。未提交的修改不会随副本共享。每个任务首次派单时，请本人核对当前账号和共享内容，拿不准就拒绝。允许后，该任务的追问和返工不再询问。
+
+也可以让某个项目 30 天内不再弹授权窗口。只对愿意持续共享的项目这样做。在 `plugins/gemini-app` 目录运行 `node scripts/approvals.mjs list` 可以查看已允许的内容，换成 `clear` 则全部撤销。
 
 **用 `/setup-gemini-app-mcp` 一键安装**
 
@@ -223,6 +265,42 @@ node scripts/client-config.mjs codex "$GEMINI_APP_ALLOWED_REPOS"
 > 用 gemini-app MCP 让 Gemini 写一个统计非空行数的脚本，自测并本地提交。你负责审查代码，独立验证混合换行的输入，把失败用例发回原对话返工。先不要合入或推送。
 
 [工作原理与真实返工案例](docs/gemini-app/README.md) · [安装与工具说明](plugins/gemini-app/README.md)
+
+### 边看实时预览边测试移动 App
+
+有了 [Mobile Use](plugins/mobile-use/README.md)，**Antigravity 可以在 iOS、watchOS 模拟器和 Android 模拟器上运行你的 App，动手操作并检查结果。** 设备画面显示在对话的侧栏里，你可以一直看着，也可以自己上手点。Agent 还能测滚动性能，或模拟断网等故障。
+
+**快速开始**
+
+1. 安装 Node.js 20 或更高版本。用苹果模拟器需要 Xcode，用 Android 模拟器需要 Android SDK。然后在仓库根目录运行：
+
+   ```sh
+   (cd plugins/mobile-use/runtime && npm install)
+   mkdir -p ~/.gemini/config/plugins
+   ln -s "$(pwd)/plugins/mobile-use" ~/.gemini/config/plugins/mobile-use
+   ```
+
+2. 重开 Antigravity，让它运行 `mobile_doctor`。如果缺少 `idb`、`adb` 等工具，可以用 `mobile_setup` 安装。
+3. 直接说要检查什么：
+
+   > 在 iPhone 模拟器上打开我的 App，并显示实时预览。进入设置页，打开深色模式，检查页面内容是否仍然看得清。
+
+**用起来是什么样**
+
+| 方面 | 实际表现 |
+|---|---|
+| **画面和输入** | iOS 预览是全分辨率的 H.264 视频，手指还没抬起，触摸就已经传到模拟器。打字、快捷键、输入法和粘贴都能用。H.264 不可用时退回 MJPEG，再不行就用截图。 |
+| **Agent 在做什么** | 光标标出 Agent 操作的位置，设备上方的一行字写明当前动作，其中不会出现输入的文字。 |
+| **同时开几个窗口** | 所有窗口共用一个独立运行的 Preview Hub。关掉一个窗口，其他窗口照常使用。对同一台设备的操作会排队，逐个执行。 |
+| **连接中断** | 无法确认点击或文字是否送达时，Mobile Use 会如实报告，不会自动重发。重试前请先看一眼屏幕。 |
+| **访问权限** | Hub 只接受本机连接。请用 Agent 给出的完整链接打开预览，缺了 `#` 后面的部分，页面就只能看、不能操作。本机的其他程序仍然能看到设备画面。 |
+
+**把整段流程交出去。** Mobile SkyDive 一次请求就能跑完多个步骤，有两种模式：
+
+- **Agent 模式**：执行 Agent 事先排好的步骤，不需要 API Key，也不请求模型。
+- **模型模式**：由你配置的视觉模型决定每一步，所以屏幕图像会发给对应的服务商。中途可以纠正它，它会从当前画面继续。
+
+[安装、工具和排查方法](plugins/mobile-use/README.md)
 
 ### Antigravity 技能
 
@@ -358,4 +436,6 @@ iOS 版已上架 App Store，中国大陆区暂未上架。PocketIon 是本仓�
 
 ### 参与修改
 
-这是公开仓库，不能有任何人的个人信息或工作信息。规则和检查方法见 [`AGENTS.md`](AGENTS.md)。第一次提交前运行 `git config core.hooksPath .githooks`，打开 post-commit 和 pre-push 检查。
+这是公开仓库，不能有任何人的个人信息或工作信息。规则和检查方法见 [`AGENTS.md`](AGENTS.md)。第一次提交前运行 `git config core.hooksPath .githooks`，打开 post-commit 和 pre-push 检查。如果某次改动看起来应该在 README 里告诉用户，它们也会提醒你。
+
+改了 `plugins/mobile-use/runtime/src/` 之后，在 `plugins/mobile-use/runtime/` 里运行 `npm run typecheck`、`npm test` 和 `npm run build`，并把重新生成的 `dist/` 一起提交。CI 会做同样的检查。

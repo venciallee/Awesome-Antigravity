@@ -30,6 +30,23 @@ enum ApprovalTests {
     precondition(!allowed(question + exact + "\nAlso enable other permissions"))
     precondition(!allowed("要允许 Gemini 访问“another”中的文件吗？\n" + exact))
     precondition(!allowed(exact))
+
+    let route = "sidebar.conversation.c_example"
+    func identifies(folder: Bool = true, marker: Bool = false, bound: String? = nil, visible: String? = nil) -> Bool {
+      TransferPolicy.identifiesTask(folderMatched: folder, markerVisible: marker, boundRoute: bound, visibleRoute: visible)
+    }
+    precondition(identifies(marker: true))
+    precondition(identifies(bound: route, visible: route), "a long chat may no longer expose its first message")
+    precondition(!identifies(folder: false, marker: true, bound: route, visible: route))
+    precondition(!identifies(bound: route, visible: nil), "a fresh composer can keep the last folder attached")
+    precondition(!identifies(bound: route, visible: route + "x"))
+    precondition(!identifies(bound: "", visible: ""))
+    for code in ["PANEL_CHANGED", "OPEN_PANEL_NOT_FOUND", "FOLDER_SELECTION_MISMATCH", "FOLDER_BUTTON_NOT_FOUND"] {
+      precondition(TransferPolicy.isRetryable(code))
+    }
+    for code in ["USER_DECLINED", "FOLDER_APPROVAL_REQUIRED", "SEND_BUTTON_PRESS_FAILED", "INPUT_NOT_EMPTY", "UI_BUSY"] {
+      precondition(!TransferPolicy.isRetryable(code))
+    }
     print("Native approval checks passed")
   }
 }

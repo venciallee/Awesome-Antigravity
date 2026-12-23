@@ -12,4 +12,4 @@ Run the bundled installer yourself on the user's Mac. Resolve `scripts/setup.mjs
 3. Report registration, nine-tool discovery, and Gemini Accessibility readiness separately. If only the last check fails, keep the existing install. Ask the user to open and sign in to Gemini or review macOS Accessibility for the launching host as appropriate. Re-run the same command to verify. Never change system permissions, answer approval dialogs, share files or send a test prompt for the user.
 4. Explain that the client may need a new conversation or reload. If connected, confirm the nine gemini-app tools are available. Suggest selecting `gemini-app` for coding. Remind the user that Codex, Claude Code or Antigravity owns review and external verification.
 
-Rule One applies throughout. If the client, account, data scope or effects are unclear, stop before acting and let the user decide.
+Rule One applies throughout. If the client, account or data scope is unclear, stop before acting and let the user decide.

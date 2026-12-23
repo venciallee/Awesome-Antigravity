@@ -8,6 +8,15 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 const ALLOWED_SUBCOMMANDS = new Set(["preflight", "dispatch", "poll", "feedback", "cancel", "review-archive", "review-snapshot", "review-repository", "focus"]);
 
+// The bullet also keeps a file name from being read as another option.
+const printable = file => "• " + file.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "?");
+
+// Only the task store can set approved, after the user's own decision.
+const reviewArgs = ({approved, offerProject, client}) => [
+  ...(approved === true ? ["--approved","true"] : []),
+  ...(offerProject === true && client ? ["--offer-project","true","--client",client] : []),
+];
+
 function peerArgs(peer, peers, includeManagedFlag = false) {
   const list = Array.isArray(peers) && peers.length > 0 ? peers : (peer ? [peer] : []);
   if (!list.length) return [];
@@ -16,10 +25,11 @@ function peerArgs(peer, peers, includeManagedFlag = false) {
     ...(includeManagedFlag && primary.active ? ["--managed-peer", "true"] : []),
     "--peer-id", primary.taskId,
     "--peer-workspace", primary.workspacePath,
-    "--peers-json", JSON.stringify(list.map(({ taskId, workspacePath, active }) => ({
+    "--peers-json", JSON.stringify(list.map(({ taskId, workspacePath, active, route }) => ({
       taskId,
       workspacePath,
       active: Boolean(active),
+      ...(route ? { route } : {}),
     }))),
   ];
 }
@@ -74,10 +84,10 @@ export class SwiftAXDriver {
           pending = lines.pop().slice(-64);
           for (const line of lines) {
             if (expired) break;
-            if (line === "REVIEW_ALLOWED" && timer) {
+            if (["REVIEW_ALLOWED","REVIEW_ALLOWED_ALWAYS"].includes(line) && timer) {
               clearTimeout(timer);
               timer = null;
-              onAllowed?.();
+              onAllowed?.(line === "REVIEW_ALLOWED_ALWAYS" ? "always" : undefined);
             } else if (line === "REVIEW_FOLDER") {
               onAllowed?.("folder");
             } else if (line === "REVIEW_CLOSED") {
@@ -190,9 +200,10 @@ export class SwiftAXDriver {
     return this.runHelper("review-archive", ["--task-id",taskId,"--reason",reason]);
   }
 
-  async reviewSnapshot({sourceRepo, base_sha, counts}) {
+  async reviewSnapshot({sourceRepo, base_sha, counts, files = []}) {
     return this.runHelper("review-snapshot", ["--source-repo",sourceRepo,"--sha",base_sha,
-      "--jwt",String(counts.jwt_like),"--credentials",String(counts.credential_like)]);
+      "--jwt",String(counts.jwt_like),"--credentials",String(counts.credential_like),
+      "--files",files.map(printable).join("\n")]);
   }
 
   async reviewRepository({root,client}) {
@@ -207,10 +218,11 @@ export class SwiftAXDriver {
     ]);
   }
 
-  async dispatch({ taskId, sourceRepo, workspacePath, promptText, autoAllowFolder = true, onAllowed, peer, peers }) {
+  async dispatch({ taskId, sourceRepo, workspacePath, promptText, autoAllowFolder = true, onAllowed, peer, peers, approved, offerProject, client }) {
     return this.withPromptFile(promptText, (promptFile) =>
       this.runHelper("dispatch", [
         ...peerArgs(peer, peers, true),
+        ...reviewArgs({approved, offerProject, client}),
         "--source-repo", sourceRepo,
         "--task-id",
         taskId,
@@ -224,7 +236,7 @@ export class SwiftAXDriver {
     );
   }
 
-  async poll({ taskId, workspacePath, autoAllowFolder = true, captureRoute = false }) {
+  async poll({ taskId, workspacePath, autoAllowFolder = true, captureRoute = false, route, includeReply = false }) {
     return this.runHelper("poll", [
       "--task-id",
       taskId,
@@ -233,14 +245,17 @@ export class SwiftAXDriver {
       "--auto-allow-folder",
       autoAllowFolder ? "true" : "false",
       "--capture-route", captureRoute ? "true" : "false",
+      ...(route ? ["--route", route] : []),
+      ...(includeReply ? ["--include-reply", "true"] : []),
     ]);
   }
 
-  async feedback({ taskId, sourceRepo, workspacePath, promptText, onAllowed, route, peer, peers }) {
+  async feedback({ taskId, sourceRepo, workspacePath, promptText, onAllowed, route, peer, peers, approved, offerProject, client }) {
     return this.withPromptFile(promptText, (promptFile) =>
       this.runHelper("feedback", [
         ...(route ? ["--route",route] : []),
         ...peerArgs(peer, peers, false),
+        ...reviewArgs({approved, offerProject, client}),
         "--source-repo", sourceRepo,
         "--task-id",
         taskId,
@@ -252,8 +267,9 @@ export class SwiftAXDriver {
     );
   }
 
-  async cancel({ taskId, workspacePath }) {
+  async cancel({ taskId, workspacePath, route }) {
     return this.runHelper("cancel", [
+      ...(route ? ["--route", route] : []),
       "--task-id",
       taskId,
       "--workspace",
