@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,8 @@ const id = 'SIM-1';
 function fixture(script?: string) {
   const calls: string[] = [];
   const runner: CommandRunner = async (cmd, args) => {
+    // The first start of a fresh helper, which gets the macOS scan over with.
+    if (!args.length) return ok();
     calls.push(cmd);
     if (cmd === 'xcode-select') return ok('/Developer');
     if (cmd !== 'xcrun' || !script) return { ...ok(), exitCode: 1 };
@@ -37,7 +39,8 @@ test('Native CoreSimulator gate compares dotted versions numerically', { skip: p
   const binary = join(dir, 'check');
   const drivers = fileURLToPath(new URL('../src/drivers/', import.meta.url));
   // Compile the real gate in isolation without connecting to a simulator or changing its bundle.
-  execFileSync('xcrun', ['--sdk', 'macosx', 'clang', '-fobjc-arc', '-framework', 'Foundation',
+  execFileSync('xcrun', ['--sdk', 'macosx', 'clang', '-fobjc-arc',
+    ...['Foundation', 'IOKit', 'IOSurface'].flatMap(name => ['-framework', name]),
     '-I', drivers, '-x', 'objective-c', '-', '-o', binary], { input: `
     #define main helperMain
     #include "dtuhid.m"
@@ -145,6 +148,8 @@ test('Cached native helper skips recompilation across DtuHid instances', { skip:
   t.after(() => rmSync(cacheDir, { recursive: true, force: true }));
   const calls: string[] = [];
   const runner: CommandRunner = async (cmd, args) => {
+    // The first start of a fresh helper, which gets the macOS scan over with.
+    if (!args.length) return ok();
     calls.push(cmd);
     if (cmd === 'xcode-select') return ok('/Developer');
     if (cmd === 'xcrun') {
@@ -162,4 +167,57 @@ test('Cached native helper skips recompilation across DtuHid instances', { skip:
   t.after(() => second.dispose());
   assert.equal(await second.available(id), true);
   assert.deepEqual(calls, ['xcode-select', 'xcrun', 'xcode-select']);
+});
+
+test('Folding goes to a posture or flips, and a device without a hinge keeps its touches', { skip: process.platform === 'win32' }, async t => {
+  const { ios, native, legacy } = fixture([
+    'echo ready', 'read -r a; test "$a" = "down 0.5 0.5 0 0 0" || exit 2; echo ok',
+    'read -r a; test "$a" = "hinge 1 0 0 0 0" || exit 2; echo ok',
+    'read -r a; test "$a" = "hinge 0 0 0 0 0" || exit 2; echo ok',
+    'read -r a; test "$a" = "flip 0 0 0 0 0" || exit 2; echo refused',
+    'read -r a; test "$a" = "up 0.5 0.6 0 0 0" || exit 2; echo ok', 'read -r a',
+  ].join('\n'));
+  t.after(() => ios.dispose());
+  assert.equal(await ios.sendTouch(id, 'down', { x: .5, y: .5 }), true);
+  assert.equal(await ios.setDuoPosture(id, 'unfolded'), true);
+  assert.equal(await ios.setDuoPosture(id, 'folded'), true);
+  assert.equal(await ios.setDuoPosture(id), false);
+  assert.equal(await ios.sendTouch(id, 'up', { x: .5, y: .6 }), true);
+  assert.equal(await native.available(id), true);
+  assert.deepEqual(legacy, []);
+});
+
+test('A fold does not wait for an idle moment once the cooldown is over', { skip: process.platform === 'win32' }, async t => {
+  const { native, ios } = fixture([
+    'if [ ! -f "$0.first" ]; then touch "$0.first"; exit 1; fi',
+    'echo ready; while read -r line; do echo ok; done',
+  ].join('\n'));
+  t.after(() => ios.dispose());
+  assert.equal(await native.available(id), false);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  assert.equal(await ios.setDuoPosture(id, 'unfolded'), false);
+  t.mock.timers.tick(30_001);
+  assert.equal(await ios.setDuoPosture(id, 'unfolded'), true);
+});
+
+test('Keys arrive in order', { skip: process.platform === 'win32' }, async t => {
+  const { ios, legacy } = fixture([
+    'echo ready', 'read -r a; test "$a" = "key 1 0 0 0 4" || exit 2; echo ok',
+    'read -r a; test "$a" = "key 0 0 0 0 4" || exit 2; echo ok', 'read -r a',
+  ].join('\n'));
+  t.after(() => ios.dispose());
+  assert.equal(await ios.sendKeys(id, [{ usage: 4, down: true }, { usage: 4, down: false }]), true);
+  assert.deepEqual(legacy, []);
+});
+
+test('A helper that is stopped gets to lift what is still pressed', { skip: process.platform === 'win32' }, async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'digitizer-stop-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const log = join(directory, 'log');
+  const { ios, native } = fixture(['echo ready', 'read -r a; echo ok', `read -r a || echo lifted > '${log}'`].join('\n'));
+  t.after(() => ios.dispose());
+  await ios.sendKeys(id, [{ usage: 4, down: true }]);
+  native.disconnect(id);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(readFileSync(log, 'utf8').trim(), 'lifted');
 });

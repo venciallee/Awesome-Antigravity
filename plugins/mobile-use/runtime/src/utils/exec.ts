@@ -18,6 +18,8 @@ export interface ExecOptions {
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
   maxBuffer?: number;
+  /** Text written to the command's stdin. */
+  input?: string;
 }
 
 export type CommandRunner = (
@@ -87,13 +89,19 @@ export const defaultCommandRunner: CommandRunner = async (
   options: ExecOptions = {},
 ): Promise<ExecResult> => {
   try {
-    const { stdout, stderr } = await execFileAsync(command, args, {
+    const running = execFileAsync(command, args, {
       cwd: options.cwd,
       env: buildRuntimeEnv(options.env),
       timeout: options.timeoutMs ?? 30_000,
       maxBuffer: options.maxBuffer ?? 16 * 1024 * 1024,
       encoding: 'utf8',
     });
+    if (options.input !== undefined) {
+      // A command that exits early closes the pipe. Its exit code reports the failure.
+      running.child.stdin?.on('error', () => {});
+      running.child.stdin?.end(options.input);
+    }
+    const { stdout, stderr } = await running;
     return { stdout: stdout ?? '', stderr: stderr ?? '', exitCode: 0 };
   } catch (error) {
     const err = error as {

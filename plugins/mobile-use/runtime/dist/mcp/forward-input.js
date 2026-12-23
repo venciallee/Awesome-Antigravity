@@ -22,5 +22,9 @@ export function forwardInput(
     pressKey: async (id, key, appearance) => String((await send(id, { type: 'key', key, appearance })) ?? ''),
     appAction: async (id, request) => (await send(id, { type: 'app', request }))                   ,
     injectFault: async (id, request) => (await send(id, { type: 'fault', request }))                     ,
+    // Only the preview page uses these, and its requests go to the Hub.
+    sendKeys: undefined,
+    insertText: undefined,
+    setDuoPosture: undefined,
   });
 }

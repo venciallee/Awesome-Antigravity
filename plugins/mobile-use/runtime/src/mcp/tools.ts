@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { SetupRunner } from '../cli/setup.ts';
+import { withAgentActivity } from '../drivers/activity.ts';
 import { mapDrivers } from '../drivers/override.ts';
 import { DriverRegistry } from '../drivers/registry.ts';
 import { UiTreeCache } from '../drivers/ui-tree.ts';
 import { HubClient } from '../hub/client.ts';
+import { createActivityReporter } from './activity-reporter.ts';
 import { forwardInput } from './forward-input.ts';
 import { McpStdioServer } from './protocol.ts';
 import { registerDeviceTools } from './tools/device-tools.ts';
@@ -23,14 +25,17 @@ export function createMobileUseServer(options: MobileUseServerOptions = {}): {
   server: McpStdioServer;
   context: MobileUseContext;
 } {
-  const localDrivers = options.drivers ?? new DriverRegistry();
+  const devices = options.drivers ?? new DriverRegistry();
   const windowId = options.windowId ?? randomBytes(4).toString('hex');
   const hub = options.hub ?? new HubClient(windowId);
+  // Tests that bring only their own drivers must not reach a running Hub.
+  const announces = !options.drivers || Boolean(options.hub);
+  const localDrivers = announces ? withAgentActivity(devices, createActivityReporter(hub)) : devices;
   const context: MobileUseContext = {
     localDrivers,
     drivers: mapDrivers(localDrivers, (driver) => forwardInput(driver, hub)),
     uiCache: options.uiCache ?? new UiTreeCache(),
-    setup: options.setup ?? new SetupRunner(localDrivers),
+    setup: options.setup ?? new SetupRunner(devices),
     hub,
     windowId,
   };

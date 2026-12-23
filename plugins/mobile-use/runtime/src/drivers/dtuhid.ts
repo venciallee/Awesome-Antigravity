@@ -1,6 +1,5 @@
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -8,19 +7,28 @@ import type { Readable, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { getStateBaseDir } from '../config/state.ts';
 import { buildRuntimeEnv, defaultCommandRunner, type CommandRunner } from '../utils/exec.ts';
+import { buildNativeHelper, PANELS_HEADER, RetryingBuild, selectedDeveloperDir } from './native-build.ts';
 
-type Operation = 'tap' | 'double' | 'swipe' | 'home' | 'down' | 'move' | 'up' | 'cancel';
+type Operation = 'tap' | 'double' | 'swipe' | 'home' | 'down' | 'move' | 'up' | 'cancel' | 'key' | 'hinge' | 'flip';
+const HINGE_OPS: readonly Operation[] = ['hinge', 'flip'];
+/** These work next to a drag and must not end it. */
+const OUTSIDE_A_DRAG: readonly Operation[] = ['move', 'key', ...HINGE_OPS];
 export interface DigitizerCommand {
+  /** `hinge` opens a foldable by the fraction x. `flip` opens a closed one and closes an open one. */
   op: Operation;
   x?: number;
   y?: number;
   ex?: number;
   ey?: number;
+  /** Duration. For `key`, the USB HID keyboard usage, with x = 1 for down and 0 for up. */
   ms?: number;
 }
 
 type Helper = ChildProcessByStdio<Writable, Readable, null>;
 type Program = { executable: string; developer: string };
+
+const GREETING_TIMEOUT_MS = 6000;
+const STOP_GRACE_MS = 2500;
 
 // One request at a time per device. Only a failure before writing permits fallback.
 class Connection {
@@ -28,13 +36,14 @@ class Connection {
   private child: Helper;
   private pending?: (line: string) => void;
   private closed = false;
+  private stopping = false;
 
   constructor(program: Program, deviceId: string, onClose: () => void) {
     const child = spawn(program.executable, [program.developer, deviceId], {
       env: buildRuntimeEnv(), stdio: ['pipe', 'pipe', 'ignore'],
     });
     this.child = child;
-    this.greeting = this.reply(5000);
+    this.greeting = this.reply(GREETING_TIMEOUT_MS);
     const finish = () => {
       if (this.closed) return;
       this.closed = true;
@@ -66,10 +75,16 @@ class Connection {
     });
   }
 
-  stop(): void { this.child.kill(); }
+  /** The end of its input makes the helper lift touches and keys, then quit. */
+  stop(): void {
+    if (this.stopping || this.closed) return;
+    this.stopping = true;
+    this.child.stdin.end();
+    setTimeout(() => this.child.kill(), STOP_GRACE_MS).unref();
+  }
 
   async send(command: DigitizerCommand): Promise<boolean> {
-    if (this.closed || this.child.killed || !this.child.stdin.writable) return false;
+    if (this.closed || this.stopping || !this.child.stdin.writable) return false;
     const { op, x = 0, y = 0, ex = 0, ey = 0, ms = 0 } = command;
     const response = this.reply(ms + 2500);
     this.child.stdin.write([op, x, y, ex, ey, ms].join(' ') + '\n');
@@ -78,6 +93,8 @@ class Connection {
       this.stop();
       return false;
     }
+    // The device has no hinge. Nothing was sent, and touches keep working.
+    if (line === 'refused') return false;
     if (line !== 'ok') {
       this.stop();
       throw new Error('DTUHID input was interrupted. Delivery uncertain, action not repeated.');
@@ -89,7 +106,7 @@ class Connection {
 export class DtuHid {
   private readonly run: CommandRunner;
   private readonly cacheDir?: string;
-  private program?: Promise<Program | null>;
+  private readonly program = new RetryingBuild(() => this.prepare());
   private readonly devices = new Map<string, Promise<Connection | null>>();
   private readonly queues = new Map<string, Promise<void>>();
   private readonly drags = new Map<string, Connection>();
@@ -137,33 +154,20 @@ export class DtuHid {
   }
 
   private async prepare(): Promise<Program | null> {
-    const selected = await this.run('xcode-select', ['-p'], { timeoutMs: 2000 });
-    const developer = selected.stdout.trim();
-    if (selected.exitCode || !developer || this.disposed) return null;
-    const source = fileURLToPath(new URL('./dtuhid.m', import.meta.url));
-    if (this.cacheDir) {
-      mkdirSync(this.cacheDir, { recursive: true, mode: 0o700 });
-      const digest = createHash('sha256').update(readFileSync(source, 'utf8')).digest('hex').slice(0, 24);
-      const cached = join(this.cacheDir, `input-${digest}`);
-      if (existsSync(cached)) return { executable: cached, developer };
-      const tmp = `${cached}-${randomUUID()}`;
-      const result = await this.run('xcrun', ['--sdk', 'macosx', 'clang', '-fobjc-arc',
-        '-framework', 'Foundation', source, '-o', tmp], { timeoutMs: 15000 });
-      if (result.exitCode) {
-        rmSync(tmp, { force: true });
-        this.reason = 'Native helper build failed';
-        return null;
-      }
-      chmodSync(tmp, 0o700);
-      renameSync(tmp, cached);
-      return { executable: cached, developer };
+    const developer = await selectedDeveloperDir(this.run);
+    if (!developer || this.disposed) return null;
+    if (!this.cacheDir) {
+      this.directory = mkdtempSync(join(tmpdir(), 'mobile-digitizer-'));
+      process.once('exit', this.cleanup);
     }
-    this.directory = mkdtempSync(join(tmpdir(), 'mobile-digitizer-'));
-    process.once('exit', this.cleanup);
-    const executable = join(this.directory, 'input');
-    const result = await this.run('xcrun', ['--sdk', 'macosx', 'clang', '-fobjc-arc',
-      '-framework', 'Foundation', source, '-o', executable], { timeoutMs: 15000 });
-    if (result.exitCode) {
+    const executable = await buildNativeHelper(this.run, {
+      source: fileURLToPath(new URL('./dtuhid.m', import.meta.url)),
+      headers: [PANELS_HEADER],
+      directory: this.cacheDir ?? this.directory!,
+      name: 'input',
+      frameworks: ['Foundation', 'IOKit', 'IOSurface'],
+    });
+    if (!executable) {
       this.reason = 'Native helper build failed';
       return null;
     }
@@ -186,14 +190,15 @@ export class DtuHid {
     const active = this.devices.get(id);
     if (active) return active;
     let wasReady = false;
+    // A busy Mac can miss the deadline once. That is not a broken helper.
+    let timedOut = false;
     const opening: Promise<Connection | null> = (async () => {
-      this.program ??= this.prepare().catch(() => null);
-      const program = await this.program;
+      const program = await this.program.get();
       if (!program || this.disposed) return null;
       const connection = new Connection(program, id, () => {
         if (this.devices.get(id) !== opening || this.disposed) return;
         this.devices.delete(id);
-        this.retryAfter.set(id, Date.now() + (wasReady ? 5000 : 30000));
+        this.retryAfter.set(id, Date.now() + (wasReady ? 5000 : timedOut ? 8000 : 30000));
         if (wasReady) {
           this.reason = 'Digitizer disconnected';
           // Retry once in the background, never loop on a failed handshake.
@@ -201,6 +206,7 @@ export class DtuHid {
         }
       });
       const greeting = await connection.greeting;
+      timedOut = greeting === 'timeout';
       if (greeting !== 'ready' || this.disposed) {
         if (greeting === 'unsupported' || greeting === 'unknown') {
           this.unsupported = true;
@@ -220,7 +226,7 @@ export class DtuHid {
     void opening.then(connection => {
       if (!connection && this.devices.get(id) === opening) {
         this.devices.delete(id);
-        this.retryAfter.set(id, Date.now() + 30000);
+        this.retryAfter.set(id, Date.now() + (timedOut ? 8000 : 30000));
         this.reason ??= 'Digitizer unavailable';
       }
     });
@@ -237,10 +243,12 @@ export class DtuHid {
       if (this.retryAfter.has(id) && !this.drags.has(id)) {
         // Even after cooldown, use legacy input until the replacement actually replies.
         this.retryWhenIdle(id);
-        return false;
+        // Only this helper can fold a device, so a fold does not wait for an idle moment.
+        if (!HINGE_OPS.includes(op)) return false;
       }
       const connection = continuing ? this.drags.get(id) : await this.connect(id);
-      if (op !== 'move') this.drags.delete(id);
+      // Typing with one hand on a drag must not end the drag.
+      if (!OUTSIDE_A_DRAG.includes(op)) this.drags.delete(id);
       if (!connection || !Number.isInteger(ms) || ms < 0 || ms > 60000) return false;
       const sent = await connection.send(command);
       if (sent && op === 'down') this.drags.set(id, connection);

@@ -10,6 +10,8 @@ import { loadProjectConfig,                             } from '../config/projec
                                                     
 import { HubCredentials,               } from '../skydive/credentials.js';
 import { SkyDiveEngine } from '../skydive/engine.js';
+import { withAgentActivity } from '../drivers/activity.js';
+import { AgentActivityFeed,                         } from './agent-activity.js';
 import { DEFAULT_HUB_HOST, HUB_API_VERSION, resolveHubPort } from './discovery.js';
 import { InputQueue } from './input-queue.js';
 import { runInputSteps } from './input-steps.js';
@@ -25,11 +27,13 @@ import {
                        
 } from './routes/context.js';
 import { handleDeviceRoutes } from './routes/device-routes.js';
+import { handleInputRoutes } from './routes/input-routes.js';
 import { handlePreviewRoutes, proxyWebSocket } from './routes/preview-routes.js';
 import { handleSkyDiveRoutes } from './routes/skydive-routes.js';
 import { handleWindowRoutes } from './routes/window-routes.js';
 import { SharedStreamHub } from './stream-hub.js';
 import { TouchGestures } from './touch-gestures.js';
+import { VideoStreamHub } from './video-hub.js';
 import { LocalWebRtcManager } from './webrtc.js';
 
 /** How long input that is already running may delay a stop. */
@@ -80,6 +84,7 @@ const ROUTE_HANDLERS                             = [
   handleAdminRoutes,
   handleSkyDiveRoutes,
   handleDeviceRoutes,
+  handleInputRoutes,
 ];
 
 export async function startPreviewHub(options                    = {})                            {
@@ -97,7 +102,20 @@ export async function startPreviewHub(options                    = {})          
   const drivers = options.drivers && queuedDrivers(options.drivers, inputQueue);
   const streamHub = new SharedStreamHub(drivers);
   const webrtcManager = new LocalWebRtcManager(streamHub);
-  const skydiveEngine = new SkyDiveEngine({ drivers, streamHub });
+  const videoHub = new VideoStreamHub(drivers);
+  const activityFeed = new AgentActivityFeed();
+  const reportActivity = (activity                    ) => { activityFeed.publish(activity); };
+  // Agents act through these drivers, people do not. SkyDive watches the screen all the time, so looks are left out.
+  const agentDrivers = options.drivers && withAgentActivity(options.drivers, reportActivity, { observations: false });
+  // The queue is outside, so an action is announced when its turn comes and not while it waits.
+  const skydiveEngine = new SkyDiveEngine({ drivers: agentDrivers && queuedDrivers(agentDrivers, inputQueue), streamHub });
+  skydiveEngine.subscribe((event) => {
+    if (event.kind !== 'session') return;
+    const { platform, deviceId, status } = skydiveEngine.getSnapshot();
+    if (!platform || !deviceId) return;
+    const active = status === 'running' || status === 'connecting';
+    reportActivity({ platform, deviceId, id: 'skydive', action: active ? 'think' : 'done', state: 'start' });
+  });
   const credentials = new HubCredentials(options.keyStore);
   const publicSettings = async (cfg                      ) =>
     maskLocalConfigForClient(cfg, await credentials.status());
@@ -153,7 +171,7 @@ export async function startPreviewHub(options                    = {})          
     sweeping = true;
     try {
       const activeByPlatform = new Map                       ();
-      const activeKeys = streamHub.getActiveStreamKeys();
+      const activeKeys = [...new Set([...streamHub.getActiveStreamKeys(), ...videoHub.getActiveStreamKeys()])];
       for (const key of activeKeys) {
         const sep = key.indexOf(':');
         if (sep <= 0) continue;
@@ -266,6 +284,8 @@ export async function startPreviewHub(options                    = {})          
     touches: new TouchGestures(inputQueue),
     setupRunner,
     streamHub,
+    videoHub,
+    activityFeed,
     webrtcManager,
     skydiveEngine,
     credentials,
@@ -276,10 +296,12 @@ export async function startPreviewHub(options                    = {})          
     resolveProject,
     publicSettings,
     runInput: async (platform, deviceId, steps, signal) => {
-      if (!options.drivers) throw new Error('This Preview Hub has no device drivers.');
-      const driver = options.drivers.get(platform);
+      if (!agentDrivers) throw new Error('This Preview Hub has no device drivers.');
+      const driver = agentDrivers.get(platform);
       return inputQueue.run(deviceId, () => runInputSteps(driver, deviceId, steps), signal);
     },
+    releaseKeys: async (platform, deviceId, events) =>
+      (await options.drivers?.get(platform).sendKeys?.(deviceId, events.filter(({ down }) => !down))) ?? false,
     hasActiveSetup,
     hasActiveWork,
     canStop: Boolean(options.onStop),
@@ -376,6 +398,7 @@ export async function startPreviewHub(options                    = {})          
       credentials.clear();
       skydiveEngine.dispose();
       webrtcManager.close();
+      videoHub.close();
       streamHub.close();
       if (options.drivers) {
         for (const p of options.drivers.listPlatforms()) {

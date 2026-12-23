@@ -3,16 +3,18 @@
                                                                       
                                                                   
                                                                 
-                                                       
+                                                                               
 import { CredentialError,                     } from '../../skydive/credentials.js';
                                                              
                                                                   
+                                                              
                                                     
                                                    
                                                  
                                                   
                                                         
                                                           
+                                                      
                                                        
 
                                          
@@ -46,6 +48,8 @@ import { CredentialError,                     } from '../../skydive/credentials.
                          
                            
                              
+                           
+                                  
                                     
                                
                               
@@ -57,6 +61,8 @@ import { CredentialError,                     } from '../../skydive/credentials.
                                                                         
                                                                       
                                                                                                                        
+                                                                                                                      
+                                                                                                   
                             
                                                                                        
                            
@@ -111,6 +117,12 @@ export function closedSignal(res                )              {
   if (res.destroyed) abort();
   else res.once('close', abort);
   return controller.signal;
+}
+
+/** Input from a page that closes while it waits is dropped. */
+export function inputDriver(drivers                , platform          , res                )               {
+  const driver = drivers.get(platform);
+  return driver.withSignal?.(closedSignal(res)) ?? driver;
 }
 
 export async function readJsonBody   (req                 )             {

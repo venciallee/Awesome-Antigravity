@@ -1,17 +1,10 @@
                                                                  
 import { isProcessAlive } from '../../config/state.js';
-                                                                
-                                                                                                                 
+                                                                                                   
 import { sleep } from '../../utils/exec.js';
 import { sampleResources } from '../resources.js';
 import { TOUCH_PHASES,                 } from '../touch-gestures.js';
-import { closedSignal, readJsonBody, sendJson,                      } from './context.js';
-
-/** Input from a page that closes while it waits is dropped. */
-function inputDriver(drivers                , platform          , res                )               {
-  const driver = drivers.get(platform);
-  return driver.withSignal?.(closedSignal(res)) ?? driver;
-}
+import { closedSignal, inputDriver, readJsonBody, sendJson,                      } from './context.js';
 
 export async function handleDeviceRoutes(
   req                 ,
@@ -47,6 +40,7 @@ export async function handleDeviceRoutes(
     if (session.platform === platform && session.deviceId === id) ctx.skydiveEngine.stop();
     ctx.webrtcManager.stopDevice(platform, id);
     ctx.streamHub.stopDevice(platform, id);
+    ctx.videoHub.stopDevice(platform, id);
     await driver.shutdownDevice(id);
     for (let i = 0; i < 12; i++) {
       const current = (await driver.listDevices()).find((d) => d.id === id);
@@ -162,20 +156,15 @@ export async function handleDeviceRoutes(
   }
 
   if (pathname === '/api/duo/posture' && req.method === 'POST') {
-    const { deviceId } = await readJsonBody                       (req);
-    if (!deviceId) {
-      sendJson(res, 400, { ok: false, error: 'deviceId is required.' });
+    const body = await readJsonBody                                         (req);
+    const { deviceId, posture } = body;
+    if (!deviceId || (posture !== undefined && posture !== 'folded' && posture !== 'unfolded')) {
+      sendJson(res, 400, { ok: false, error: 'deviceId is required. posture is "folded" or "unfolded".' });
       return true;
     }
-    const iosDriver = ctx.drivers.get('ios')                
-                          
-                   
-                                                                                                 
-     ;
-    const result = iosDriver.toggleDuoPosture
-      ? await ctx.inputQueue.run(deviceId, () => iosDriver.toggleDuoPosture (deviceId), closedSignal(res))
-      : { ok: false, toggled: false, detail: 'Duo posture toggle unavailable.' };
-    sendJson(res, result.ok ? 200 : 202, result);
+    const moved = (await inputDriver(ctx.drivers, 'ios', res).setDuoPosture?.(deviceId, posture)) ?? false;
+    if (moved) sendJson(res, 200, { ok: true });
+    else sendJson(res, 409, { ok: false, error: 'This simulator cannot be folded from here.' });
     return true;
   }
 

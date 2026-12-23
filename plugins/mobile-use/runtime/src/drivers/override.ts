@@ -2,12 +2,17 @@ import { DriverRegistry } from './registry.ts';
 import type { MobileDriver } from './types.ts';
 
 /** The methods that change what a device is doing. Everything else on a driver only reads. */
-export type InputMethod = 'tapPoint' | 'swipe' | 'typeText' | 'pressKey' | 'appAction' | 'injectFault';
+export type InputMethod =
+  | 'tapPoint' | 'swipe' | 'typeText' | 'pressKey' | 'appAction' | 'injectFault'
+  | 'sendKeys' | 'insertText' | 'setDuoPosture';
+
+/** Names every input method, also those a driver may not have, so that none is passed through by mistake. */
+export type InputOverrides = { [Method in InputMethod]: MobileDriver[Method] } & Pick<MobileDriver, 'withSignal'>;
 
 /** The same driver with its input methods replaced. The driver's own calls to itself are not affected. */
 export function overrideInput(
   driver: MobileDriver,
-  overrides: Pick<MobileDriver, InputMethod | 'withSignal'>,
+  overrides: InputOverrides,
 ): MobileDriver {
   return new Proxy(driver, {
     get(target, property) {

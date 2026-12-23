@@ -163,7 +163,7 @@ test('Preview Hub UI HTML has valid split script syntax, Auto layout, and runtim
       alt: '',
       title: '',
       disabled: false,
-      style: {},
+      style: { setProperty: () => {}, getPropertyValue: () => '' },
       dataset: {},
       offsetWidth: 320,
       naturalWidth: 0,

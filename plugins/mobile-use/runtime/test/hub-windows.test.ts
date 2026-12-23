@@ -14,6 +14,7 @@ import { HUB_API_VERSION } from '../src/hub/discovery.ts';
 import { openLease } from '../src/hub/lease-connection.ts';
 import type { PreviewTarget } from '../src/hub/leases.ts';
 import { startPreviewHub, type HubStopReason, type PreviewHubOptions } from '../src/hub/server.ts';
+import { encodePacket, VIDEO_PACKET } from '../src/hub/video-hub.ts';
 import { createMobileUseServer } from '../src/mcp/tools.ts';
 import { inProcessHub } from './support/in-process-hub.ts';
 import { waitFor } from './support/mcp-window.ts';
@@ -34,6 +35,17 @@ function fakeStream(): ChildProcess {
   return Object.assign(new EventEmitter(), { stdout, kill: () => { stdout.destroy(); return true; } }) as unknown as ChildProcess;
 }
 
+function fakeVideo(): ChildProcess {
+  const stdout = new PassThrough();
+  // 100 x 200, then a key frame. The stream goes on until someone stops it.
+  setImmediate(() => {
+    stdout.write(encodePacket(VIDEO_PACKET.config, Buffer.from([0, 100, 0, 200, 1, 2, 3])));
+    stdout.write(encodePacket(VIDEO_PACKET.key, Buffer.from([1, 2, 3])));
+  });
+  const stdin = Object.assign(new EventEmitter(), { writable: true, write: () => true });
+  return Object.assign(new EventEmitter(), { stdout, stdin, kill: () => true }) as unknown as ChildProcess;
+}
+
 /** A Hub in this process with a driver that records what it was asked to do. */
 async function openHub(t: TestContext, options: Partial<PreviewHubOptions> = {}) {
   const log: string[] = [];
@@ -50,6 +62,10 @@ async function openHub(t: TestContext, options: Partial<PreviewHubOptions> = {})
     swipe: record('swipe', 150),
     typeText: async () => { throw Object.assign(new Error('Keyboard is hidden.'), { code: 'NO_KEYBOARD' }); },
     sendTouch: async (_id: string, phase: string) => { log.push(phase); return true; },
+    sendKeys: async (_id: string, events: Array<{ down: boolean }>) => { log.push(`keys ${events.map(({ down }) => (down ? 'down' : 'up'))}`); return true; },
+    insertText: async (_id: string, text: string) => { log.push(`insert ${text}`); },
+    setDuoPosture: async (_id: string, posture: string) => { log.push(posture); return true; },
+    startVideoStream: async () => fakeVideo(),
   } as unknown as MobileDriver;
   const stops: HubStopReason[] = [];
   const hub = await startPreviewHub({
@@ -180,6 +196,86 @@ test('input from a window waits for a drag and for taps on the preview page', as
   const tapping = post('tap', { ...phone, ...point });
   await Promise.all([swiping, tapping]);
   assert.deepEqual(log, ['down', 'move', 'up', 'swipe start', 'swipe end', 'tap start', 'tap end']);
+});
+
+test('live keys, inserted text and folding wait for the input of a window', async (t) => {
+  const { log, post } = await openHub(t);
+  const swiping = post('input', send(swipeStep));
+  await waitFor('the swipe to start', () => log.length === 1);
+  const key = { usage: 4 };
+  const replies = [
+    post('keys', { ...phone, events: [{ ...key, down: true }, { ...key, down: false }] }),
+    post('text', { ...phone, text: '你好' }),
+    post('duo/posture', { deviceId: phone.deviceId, posture: 'folded' }),
+  ];
+  assert.deepEqual((await Promise.all(replies)).map(({ status }) => status), [200, 200, 200]);
+  await swiping;
+  assert.deepEqual(log.slice(0, 2), ['swipe start', 'swipe end']);
+  assert.deepEqual(log.slice(2).sort(), ['folded', 'insert 你好', 'keys down,up']);
+});
+
+test('a key goes up at once, and also when the press it was sent with is dropped', async (t) => {
+  const { hub, log, post } = await openHub(t);
+  const swiping = post('input', send(swipeStep));
+  await waitFor('the swipe to start', () => log.length === 1);
+  assert.equal((await post('keys', { ...phone, events: [{ usage: 4, down: false }] })).status, 200);
+  const page = new AbortController();
+  const events = [{ usage: 5, down: true }, { usage: 4, down: false }];
+  const typing = fetch(`${hub.baseUrl}/api/keys`, { method: 'POST', body: JSON.stringify({ ...phone, events }), signal: page.signal });
+  setTimeout(() => page.abort(), 40);
+  await assert.rejects(typing);
+  await swiping;
+  await post('input', send({ type: 'tap', point }));
+  assert.deepEqual(log, ['swipe start', 'keys up', 'keys up', 'swipe end', 'tap start', 'tap end']);
+});
+
+test('input of a window is announced once, when its turn comes, and input of a person is not', async (t) => {
+  const { hub, log, post } = await openHub(t);
+  const announced = async () => {
+    const res = await fetch(`${hub.baseUrl}/api/agent-activity?platform=ios&device=PHONE&since=0`);
+    return ((await res.json()) as { activities: Array<{ action: string; state: string }> }).activities.map(({ action, state }) => `${action} ${state}`);
+  };
+  const swiping = post('swipe', { ...phone, from: point, to: point });
+  await waitFor('the swipe to start', () => log.length === 1);
+  const tapping = post('input', send({ type: 'tap', point }));
+  await new Promise((done) => setTimeout(done, 40));
+  assert.deepEqual(await announced(), []);
+  await Promise.all([swiping, tapping]);
+  assert.deepEqual(await announced(), ['tap start', 'tap end']);
+});
+
+test('stopping a preview also ends its H.264 video', async (t) => {
+  const { hub, post, join } = await openHub(t);
+  await join('a', [phone]);
+  await join('b');
+  const page = await fetch(`${hub.baseUrl}/api/stream/h264?platform=ios&device=PHONE`);
+  assert.equal(page.status, 200);
+  let ended = false;
+  void page.arrayBuffer().catch(() => {}).then(() => { ended = true; });
+  await new Promise((done) => setTimeout(done, 50));
+  assert.equal(ended, false);
+  assert.deepEqual((await post('lease/release', { windowId: 'a', ...phone })).body.stoppedStreams, [phone]);
+  await waitFor('the video to end', () => ended);
+});
+
+test('what an agent reads in a window is announced, with single tools and in a test flow', async (t) => {
+  const { hub } = await openHub(t);
+  const drivers = new DriverRegistry([{
+    platform: 'ios',
+    listDevices: async () => [{ id: phone.deviceId, platform: 'ios', name: 'Phone', state: 'booted', isSimulator: true }],
+    getRawUiTree: async () => [],
+  } as unknown as MobileDriver]);
+  const { server } = createMobileUseServer({ drivers, hub: inProcessHub(drivers, hub.baseUrl) });
+  const reads = async () => {
+    const res = await fetch(`${hub.baseUrl}/api/agent-activity?platform=ios&device=PHONE&since=0`);
+    return ((await res.json()) as { activities: Array<{ action: string; state: string }> }).activities.filter(({ action, state }) => action === 'read' && state === 'end').length;
+  };
+  const call = (name: string, args: object) =>
+    server.handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { ...phone, ...args } } });
+  await call('mobile_ui_tree', {});
+  await waitFor('the first read', async () => (await reads()) === 1);
+  await call('mobile_skydive_run', { mode: 'agent', goal: 'check', testSteps: [{ action: 'assert', timeoutMs: 0, assertion: { type: 'text_present', text: 'Hello' } }] });
+  await waitFor('the read of the flow', async () => (await reads()) > 1);
 });
 
 test('input reports what the driver said, and refuses unknown requests', async (t) => {

@@ -2,12 +2,17 @@ import { DriverRegistry } from './registry.js';
                                                
 
 /** The methods that change what a device is doing. Everything else on a driver only reads. */
-                                                                                                       
+                         
+                                                                                
+                                                
+
+/** Names every input method, also those a driver may not have, so that none is passed through by mistake. */
+                                                                                                                  
 
 /** The same driver with its input methods replaced. The driver's own calls to itself are not affected. */
 export function overrideInput(
   driver              ,
-  overrides                                                ,
+  overrides                ,
 )               {
   return new Proxy(driver, {
     get(target, property) {

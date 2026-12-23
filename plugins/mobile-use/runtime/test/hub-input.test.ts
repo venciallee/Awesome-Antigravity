@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { withAgentActivity } from '../src/drivers/activity.ts';
 import { overrideInput } from '../src/drivers/override.ts';
 import { DriverRegistry } from '../src/drivers/registry.ts';
 import type { MobileDriver } from '../src/drivers/types.ts';
@@ -9,6 +10,7 @@ import { InputQueue } from '../src/hub/input-queue.ts';
 import { parseInputSteps, runInputSteps, withAbsolutePaths } from '../src/hub/input-steps.ts';
 import { queuedDrivers } from '../src/hub/queued-drivers.ts';
 import { TouchGestures, type TouchPhase } from '../src/hub/touch-gestures.ts';
+import { forwardInput } from '../src/mcp/forward-input.ts';
 import { SkyDiveEngine } from '../src/skydive/engine.ts';
 import { waitFor } from './support/mcp-window.ts';
 
@@ -70,6 +72,35 @@ test('overridden drivers keep their other methods, and see later changes to them
   driver.name = 'two';
   assert.deepEqual([taps, wrapped.platform, await wrapped.getRawUiTree('phone')], [['phone'], 'ios', 'two']);
   assert.equal(wrapped.startMjpegStream, undefined);
+});
+
+test('queued drivers announce an action when it runs, also with a signal, and have only the input of their driver', async () => {
+  const log: string[] = [];
+  const driver = {
+    platform: 'ios',
+    tapPoint: async () => { log.push('tap'); },
+    async insertText(this: MobileDriver) { await this.tapPoint('phone', point); },
+  } as unknown as MobileDriver;
+  const queue = new InputQueue();
+  const agent = withAgentActivity(new DriverRegistry([driver]), ({ state }) => { log.push(state); });
+  const queued = queuedDrivers(agent, queue).get('ios');
+  const release = await queue.acquire('phone');
+  const tap = queued.withSignal!(new AbortController().signal).tapPoint('phone', point);
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual(log, []);
+  release();
+  await tap;
+  assert.deepEqual(log, ['start', 'tap', 'end']);
+  await queued.insertText!('phone', 'hi');
+  assert.equal(log.length, 4, 'an input that uses another one takes one turn');
+  assert.deepEqual([queued.sendKeys, queued.setDuoPosture], [undefined, undefined]);
+});
+
+test('a window has no way to send live keys, text or folds around the Hub', () => {
+  const live = async () => true;
+  const driver = { platform: 'ios', sendKeys: live, insertText: live, setDuoPosture: live } as unknown as MobileDriver;
+  const forwarded = forwardInput(driver, { input: async () => [] });
+  assert.deepEqual([forwarded.sendKeys, forwarded.insertText, forwarded.setDuoPosture], [undefined, undefined, undefined]);
 });
 
 function touchLog(result: (phase: TouchPhase) => boolean = () => true) {

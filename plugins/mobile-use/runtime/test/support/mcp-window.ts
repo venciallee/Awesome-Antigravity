@@ -55,15 +55,20 @@ async function tryPort(wanted: number): Promise<number | null> {
   return port;
 }
 
+const PORT_ATTEMPTS = 200;
+/** Linux suggests only odd ports. macOS suggests one after the other. */
+const FIRST_PORT_IS_ODD = process.platform === 'linux';
+
 /**
- * A free port whose next port is free too, because a Hub can be on either. It is always even: the system gives
- * out ports in a row, and tests that run at the same time must not get each other's next port.
+ * A free port whose next port is free too, because a Hub can be on either. All pairs start with the same kind of
+ * port, odd or even, so tests that run at the same time never get each other's next port.
  */
 export async function freePort(): Promise<number> {
-  for (;;) {
+  for (let attempt = 0; attempt < PORT_ATTEMPTS; attempt++) {
     const port = await tryPort(0);
-    if (port && port % 2 === 0 && (await tryPort(port + 1))) return port;
+    if (port && (port % 2 === 1) === FIRST_PORT_IS_ODD && (await tryPort(port + 1))) return port;
   }
+  throw new Error(`Found no two free ports in a row after ${PORT_ATTEMPTS} attempts.`);
 }
 
 export async function waitFor<T>(what: string, check: () => T | Promise<T>, timeoutMs = 5000): Promise<NonNullable<T>> {

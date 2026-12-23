@@ -29,7 +29,7 @@ git config core.hooksPath .githooks
 ```
 
 - `post-commit` checks each new commit and reports problems. It cannot undo the commit, so fix the files and run `git commit --amend`.
-- `pre-push` checks every commit being pushed and refuses the push if anything is found.
+- `pre-push` checks every commit that the push would publish and refuses the push if anything is found. Commits already on GitHub, such as `main` merged into your branch, are not checked again.
 - CI runs the same script on the files and on a pull request's commits.
 
 The script is `tools/check-private-info.py`. Run it with no arguments to check the working tree. It looks for email addresses, home-directory paths, private IP addresses, tokens, keys, this machine's user and host names, and non-noreply commit emails. Words specific to you, such as your name, your employer and internal project names, go in `.git/info/private-terms`, one per line. That file stays on your machine. Never add those words to the repository, including to this file, to tests or to examples.
@@ -88,7 +88,7 @@ git config core.hooksPath .githooks
 ```
 
 - `post-commit`：每次提交后检查这次提交并报告问题。提交已经生成，钩子撤不回来，改好文件后用 `git commit --amend`。
-- `pre-push`：检查这次要推送的每个提交，发现问题就拒绝推送。
+- `pre-push`：检查这次推送会新公开的每个提交，发现问题就拒绝推送。已经在 GitHub 上的提交（例如合并进分支的 `main`）不再重复检查。
 - CI 用同一个脚本检查文件和 PR 里的提交。
 
 脚本是 `tools/check-private-info.py`，不带参数运行时检查工作区。它查邮箱、带用户名的路径、内网 IP、令牌、密钥、本机用户名和主机名，以及不是 noreply 的提交邮箱。只跟你有关的词（你的名字、雇主、内部项目名）写进 `.git/info/private-terms`，一行一个。这个文件只在你本机，不会推送。这些词不能写进仓库，包括本文件、测试和例子。

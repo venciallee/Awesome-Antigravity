@@ -11,6 +11,9 @@ function queuedDriver(driver: MobileDriver, queue: InputQueue, signal?: AbortSig
     pressKey: (id, ...rest) => queue.run(id, () => driver.pressKey(id, ...rest), signal),
     appAction: (id, ...rest) => queue.run(id, () => driver.appAction(id, ...rest), signal),
     injectFault: (id, ...rest) => queue.run(id, () => driver.injectFault(id, ...rest), signal),
+    sendKeys: driver.sendKeys && ((id, ...rest) => queue.run(id, () => driver.sendKeys!(id, ...rest), signal)),
+    insertText: driver.insertText && ((id, ...rest) => queue.run(id, () => driver.insertText!(id, ...rest), signal)),
+    setDuoPosture: driver.setDuoPosture && ((id, ...rest) => queue.run(id, () => driver.setDuoPosture!(id, ...rest), signal)),
     withSignal: (next) => queuedDriver(driver, queue, next),
   });
 }

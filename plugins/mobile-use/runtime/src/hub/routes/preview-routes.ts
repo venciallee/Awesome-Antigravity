@@ -6,6 +6,7 @@ import {
 import { connect as netConnect, type Socket } from 'node:net';
 import type { Platform } from '../../drivers/types.ts';
 import { attachMjpegHttpStream, serveSnapshotHttp } from '../stream-hub.ts';
+import { attachVideoHttpStream, VIDEO_PACKET } from '../video-hub.ts';
 import { validateLocalSignalingRequest } from '../webrtc.ts';
 import { readJsonBody, sendJson, type HubRouteContext } from './context.ts';
 
@@ -88,6 +89,36 @@ export function proxyWebSocket(
   });
 }
 
+const MAX_VIDEO_CLIENTS = 4;
+
+/** Native H.264 for one viewer, with agent activity on the same connection. */
+async function serveVideo(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  ctx: HubRouteContext,
+): Promise<void> {
+  const platform = url.searchParams.get('platform');
+  const deviceId = url.searchParams.get('device');
+  if ((platform !== 'ios' && platform !== 'watchos' && platform !== 'android') || !deviceId) {
+    sendJson(res, 400, { ok: false, error: 'Live video requires a platform and device.' });
+    return;
+  }
+  if (ctx.getVideoClients() >= MAX_VIDEO_CLIENTS) {
+    sendJson(res, 429, { ok: false, error: 'Preview streams busy. Use snapshot polling.' });
+    return;
+  }
+  void ctx.skydiveEngine.warmUiTree(platform, deviceId);
+  ctx.incrementVideoClients();
+  res.once('close', () => ctx.decrementVideoClients());
+  const served = await attachVideoHttpStream(ctx.videoHub, platform, deviceId, req, res, (write) =>
+    ctx.activityFeed.subscribe((activity) => {
+      if (activity.platform !== platform || activity.deviceId !== deviceId) return;
+      write(VIDEO_PACKET.activity, Buffer.from(JSON.stringify(activity)));
+    }));
+  if (!served) sendJson(res, 503, { ok: false, error: 'Native video unavailable.' });
+}
+
 export async function handlePreviewRoutes(
   req: IncomingMessage,
   res: ServerResponse,
@@ -125,6 +156,11 @@ export async function handlePreviewRoutes(
     return true;
   }
 
+  if (pathname === '/api/stream/h264' && ctx.drivers) {
+    await serveVideo(req, res, url, ctx);
+    return true;
+  }
+
   if (pathname === '/api/stream' && ctx.drivers) {
     const platform = url.searchParams.get('platform') as Platform | null;
     const deviceId = url.searchParams.get('device');
@@ -132,7 +168,7 @@ export async function handlePreviewRoutes(
       sendJson(res, 400, { ok: false, error: 'Live MJPEG stream requires a simulator and device.' });
       return true;
     }
-    if (ctx.getVideoClients() >= 4) {
+    if (ctx.getVideoClients() >= MAX_VIDEO_CLIENTS) {
       sendJson(res, 429, { ok: false, error: 'Preview streams busy. Use snapshot polling.' });
       return true;
     }
@@ -228,6 +264,7 @@ export async function handlePreviewRoutes(
       return true;
     }
     void ctx.skydiveEngine.warmUiTree('ios', body.deviceId);
+    ctx.videoHub.warm('ios', body.deviceId);
     const iosDriver = ctx.drivers.get('ios') as unknown as {
       ensureServeSim?: (id: string) => Promise<{ host: string; port: number; url: string } | null>;
     };

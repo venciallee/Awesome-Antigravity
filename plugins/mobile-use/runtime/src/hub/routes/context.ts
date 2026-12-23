@@ -3,16 +3,18 @@ import type { SetupRunner } from '../../cli/setup.ts';
 import type { MobileUseProjectConfig } from '../../config/project.ts';
 import type { MobileUseLocalConfig } from '../../config/state.ts';
 import type { DriverRegistry } from '../../drivers/registry.ts';
-import type { Platform } from '../../drivers/types.ts';
+import type { KeyEvent, MobileDriver, Platform } from '../../drivers/types.ts';
 import { CredentialError, type HubCredentials } from '../../skydive/credentials.ts';
 import type { SkyDiveEngine } from '../../skydive/engine.ts';
 import type { SkyDivePublicConfig } from '../../skydive/types.ts';
+import type { AgentActivityFeed } from '../agent-activity.ts';
 import type { InputQueue } from '../input-queue.ts';
 import type { InputStep } from '../input-steps.ts';
 import type { WindowLeases } from '../leases.ts';
 import type { HubStopReason } from '../server.ts';
 import type { SharedStreamHub } from '../stream-hub.ts';
 import type { TouchGestures } from '../touch-gestures.ts';
+import type { VideoStreamHub } from '../video-hub.ts';
 import type { LocalWebRtcManager } from '../webrtc.ts';
 
 export interface MaintenanceDiagnostics {
@@ -46,6 +48,8 @@ export interface HubRouteContext {
   touches: TouchGestures;
   setupRunner: SetupRunner;
   streamHub: SharedStreamHub;
+  videoHub: VideoStreamHub;
+  activityFeed: AgentActivityFeed;
   webrtcManager: LocalWebRtcManager;
   skydiveEngine: SkyDiveEngine;
   credentials: HubCredentials;
@@ -57,6 +61,8 @@ export interface HubRouteContext {
   publicSettings(cfg: MobileUseLocalConfig): Promise<MaskedLocalConfig>;
   /** Runs all steps in one turn, so nothing can come between them. */
   runInput(platform: Platform, deviceId: string, steps: readonly InputStep[], signal: AbortSignal): Promise<unknown[]>;
+  /** Lets go of keys at once, without a turn. A key that stays down repeats, and would change the input of others. */
+  releaseKeys(platform: Platform, deviceId: string, events: readonly KeyEvent[]): Promise<boolean>;
   hasActiveSetup(): boolean;
   /** A SkyDive session or a setup job. A new Hub could not continue either of them. */
   hasActiveWork(): boolean;
@@ -111,6 +117,12 @@ export function closedSignal(res: ServerResponse): AbortSignal {
   if (res.destroyed) abort();
   else res.once('close', abort);
   return controller.signal;
+}
+
+/** Input from a page that closes while it waits is dropped. */
+export function inputDriver(drivers: DriverRegistry, platform: Platform, res: ServerResponse): MobileDriver {
+  const driver = drivers.get(platform);
+  return driver.withSignal?.(closedSignal(res)) ?? driver;
 }
 
 export async function readJsonBody<T>(req: IncomingMessage): Promise<T> {

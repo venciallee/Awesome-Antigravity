@@ -1,0 +1,166 @@
+/* Agent presence. Gold and blue belong to the agent and appear nowhere else. */
+:root {
+  --agent-gold: #ecc67c;
+  --agent-gold-deep: #c99440;
+  --agent-blue: #5aa9ff;
+  --agent-ice: #a8dcff;
+}
+
+/* A thin moving rim of light, and two still halos that breathe in turn. */
+.frame-glow { --d: -3; opacity: 0; transition: opacity 700ms ease; pointer-events: none; z-index: -1; }
+.phone-frame[data-agent="active"] .frame-glow { opacity: 1; transition-duration: 260ms; }
+.phone-frame[data-agent="resting"] .frame-glow { opacity: .5; }
+.frame-glow > i { --d: 0; }
+.glow-gold {
+  box-shadow:
+    -10px -14px 44px -4px color-mix(in srgb, var(--agent-gold) 62%, transparent),
+    -4px -6px 16px 0 color-mix(in srgb, var(--agent-gold) 58%, transparent),
+    14px 18px 60px -10px color-mix(in srgb, var(--agent-blue) 26%, transparent);
+}
+.glow-blue {
+  box-shadow:
+    10px 14px 48px -4px color-mix(in srgb, var(--agent-blue) 66%, transparent),
+    4px 6px 16px 0 color-mix(in srgb, var(--agent-blue) 58%, transparent),
+    -14px -18px 60px -10px color-mix(in srgb, var(--agent-gold) 26%, transparent);
+}
+.phone-frame[data-agent="active"] .glow-gold { animation: glow-breathe 3.4s ease-in-out infinite; }
+.phone-frame[data-agent="active"] .glow-blue { animation: glow-breathe 3.4s ease-in-out -1.7s infinite; }
+.glow-rim {
+  overflow: hidden;
+  padding: 2px;
+  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.glow-rim::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  background: conic-gradient(
+    var(--agent-gold) 0deg, #fff6e0 24deg, var(--agent-gold) 52deg, var(--agent-gold-deep) 96deg,
+    var(--agent-blue) 156deg, var(--agent-ice) 204deg, #f2faff 224deg, var(--agent-blue) 262deg, var(--agent-gold) 360deg);
+}
+.phone-frame[data-agent="active"] .glow-rim::before { animation: glow-orbit 7s linear infinite; }
+@keyframes glow-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .42; } }
+@keyframes glow-orbit { to { rotate: 360deg; } }
+
+/* What it is doing, in one line above the device. */
+.agent-pill {
+  position: absolute;
+  z-index: 8;
+  left: 50%;
+  bottom: calc(100% + 11px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px 0 10px;
+  border-radius: 99px;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #f3f5f8;
+  background: linear-gradient(180deg, rgba(38, 41, 47, .94), rgba(18, 20, 24, .94));
+  box-shadow:
+    inset 0 0 0 .5px rgba(255, 255, 255, .2),
+    inset 0 1px 0 rgba(255, 255, 255, .14),
+    0 6px 20px -6px rgba(0, 0, 0, .55);
+  opacity: 0;
+  transform: translate(-50%, 6px) scale(.97);
+  transition: opacity 220ms ease, transform 320ms cubic-bezier(.2, 1.1, .3, 1);
+  pointer-events: none;
+}
+.agent-pill:not([data-state="off"]) { opacity: 1; transform: translate(-50%, 0); }
+.agent-pill-source { color: #969ca6; }
+.agent-pill-text { font-weight: 600; font-variant-numeric: tabular-nums; }
+.agent-pill-mark { position: relative; width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+.agent-pill[data-state="active"] .agent-pill-mark {
+  background: conic-gradient(var(--agent-gold), var(--agent-blue), transparent 82%);
+  -webkit-mask: radial-gradient(closest-side, transparent 62%, #000 66%);
+  mask: radial-gradient(closest-side, transparent 62%, #000 66%);
+  animation: glow-orbit 900ms linear infinite;
+}
+.agent-pill[data-state="done"] { color: #c7ccd4; }
+.agent-pill[data-state="done"] .agent-pill-mark::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 0;
+  width: 4px;
+  height: 8px;
+  border: solid var(--agent-ice);
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(42deg);
+}
+.agent-pill[data-state="failed"] .agent-pill-mark { background: #ff6b5e; scale: .6; }
+.agent-pill[data-state="paused"] .agent-pill-mark { border: solid var(--agent-gold); border-width: 0 3px; border-radius: 0; width: 9px; height: 10px; }
+
+/* Where it is acting. */
+.agent-pointer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 26px;
+  height: 26px;
+  opacity: 0;
+  transition: transform 190ms cubic-bezier(.3, .8, .3, 1), opacity 260ms ease;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .45)) drop-shadow(0 0 9px color-mix(in srgb, var(--agent-blue) 55%, transparent));
+  will-change: transform;
+}
+.agent-pointer.visible { opacity: 1; }
+.agent-pointer svg { display: block; width: 30px; height: 30px; margin: -4px 0 0 -4px; overflow: visible; }
+.agent-pulse, .agent-pulse::after {
+  position: absolute;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+}
+.agent-pulse {
+  margin: -23px 0 0 -23px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--agent-gold) 70%, transparent), color-mix(in srgb, var(--agent-gold) 12%, transparent) 60%, transparent 70%);
+  opacity: 0;
+  animation: agent-pulse 520ms ease-out;
+}
+.agent-pulse::after {
+  content: "";
+  inset: 0;
+  box-shadow: inset 0 0 0 1.6px var(--agent-ice), 0 0 10px color-mix(in srgb, var(--agent-blue) 60%, transparent);
+}
+.agent-pulse.is-long { animation-duration: 860ms; }
+.agent-trail {
+  position: absolute;
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 99px;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--agent-gold) 80%, transparent) 40%, var(--agent-ice));
+  opacity: 0;
+  animation: agent-trail 820ms cubic-bezier(.3, .7, .3, 1);
+}
+@keyframes agent-pulse { 0% { opacity: 1; transform: scale(.3); } 100% { opacity: 0; transform: scale(1.35); } }
+@keyframes agent-trail { 0% { opacity: .9; clip-path: inset(0 100% 0 0 round 99px); } 45% { opacity: .9; clip-path: inset(0 0 0 0 round 99px); } 100% { opacity: 0; clip-path: inset(0 0 0 60% round 99px); } }
+
+/* A person's own finger: plain glass, no agent colors. */
+.finger {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, .3), rgba(150, 154, 162, .34));
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .5), 0 2px 10px rgba(0, 0, 0, .3);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.finger.down { opacity: 1; transition-duration: 40ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .phone-frame[data-agent] .frame-glow > i, .glow-rim::before, .agent-pill-mark { animation: none !important; }
+  .agent-pointer { transition: opacity 120ms ease; }
+  .agent-pill { transition: opacity 120ms ease; transform: translate(-50%, 0); }
+  .agent-trail { animation-duration: 1ms; }
+}

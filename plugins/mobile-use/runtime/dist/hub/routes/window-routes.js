@@ -47,7 +47,8 @@ const updateLease              = async (req, res, ctx) => {
 
 /** Stops the streams of devices that match a filter, except those that another window is previewing. */
 function stopStreams(ctx                 , windowId        , filters                                   )                  {
-  const targets = ctx.streamHub.getActiveStreamKeys().map((key)                => {
+  const active = new Set([...ctx.streamHub.getActiveStreamKeys(), ...ctx.videoHub.getActiveStreamKeys()]);
+  const targets = [...active].map((key)                => {
     const separator = key.indexOf(':');
     return { platform: key.slice(0, separator)            , deviceId: key.slice(separator + 1) };
   });
@@ -56,6 +57,7 @@ function stopStreams(ctx                 , windowId        , filters            
   for (const { platform, deviceId } of unused) {
     ctx.webrtcManager.stopDevice(platform, deviceId);
     ctx.streamHub.stopDevice(platform, deviceId);
+    ctx.videoHub.stopDevice(platform, deviceId);
   }
   return unused;
 }
