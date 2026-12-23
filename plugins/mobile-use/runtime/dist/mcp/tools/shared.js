@@ -3,6 +3,7 @@ import { readLocalConfig } from '../../config/state.js';
                                                                 
                                                        
                                                             
+import { windowHeaders } from '../../hub/access.js';
                                                          
 import { HubCredentials } from '../../skydive/credentials.js';
                                                                   
@@ -64,6 +65,7 @@ export async function currentModelConfig(context                  )             
     const baseUrl = await context.hub.locate();
     if (!baseUrl) return await new HubCredentials().status();
     const response = await fetch(`${baseUrl}/api/skydive/status`, {
+      headers: windowHeaders(baseUrl),
       redirect: 'error',
       signal: AbortSignal.timeout(1200),
     });

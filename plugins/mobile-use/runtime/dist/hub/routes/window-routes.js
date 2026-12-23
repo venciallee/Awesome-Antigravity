@@ -4,7 +4,7 @@ import { isWindowRequest } from '../access.js';
 import { InputQueueError } from '../input-queue.js';
 import { parseInputSteps } from '../input-steps.js';
 import { matchesTarget, parseWindowId, parseWindowInfo,                    } from '../leases.js';
-import { closedSignal, readJsonBody, sendJson,                      } from './context.js';
+import { BodyTooLargeError, closedSignal, readJsonBody, sendJson,                      } from './context.js';
 
 /** Input that is already running, such as a long swipe, gets this long before an upgrade is put off. */
 const HANDOVER_DRAIN_MS = 5000;
@@ -23,6 +23,7 @@ async function parseBody   (
   try {
     return parse(await readJsonBody                         (req));
   } catch (error) {
+    if (error instanceof BodyTooLargeError) throw error;
     badRequest(res, error);
     return null;
   }
@@ -134,6 +135,10 @@ const ROUTES                                        = {
   '/api/handover': handOver,
 };
 
+export function isWindowRoute(pathname        )          {
+  return Object.hasOwn(ROUTES, pathname);
+}
+
 /** What MCP servers use. The preview page has its own routes. */
 export async function handleWindowRoutes(
   req                 ,
@@ -141,7 +146,7 @@ export async function handleWindowRoutes(
   url     ,
   ctx                 ,
 )                   {
-  const route = Object.hasOwn(ROUTES, url.pathname) ? ROUTES[url.pathname] : undefined;
+  const route = isWindowRoute(url.pathname) ? ROUTES[url.pathname] : undefined;
   if (!route || req.method !== 'POST') return false;
   if (!isWindowRequest(req.headers.authorization, ctx.getActualPort())) {
     sendJson(res, 403, { ok: false, code: 'NOT_A_WINDOW', error: 'Only Mobile Use windows of the same user can do this.' });

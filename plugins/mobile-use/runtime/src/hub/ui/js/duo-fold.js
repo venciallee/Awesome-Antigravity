@@ -252,7 +252,7 @@ async function toggleDuoFold() {
     adaptFrameToDevice(...FOLD.pictures[next]);
   }
   try {
-    const response = await fetch('/api/duo/posture', {
+    const response = await hubFetch('/api/duo/posture', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ deviceId, posture: next }),

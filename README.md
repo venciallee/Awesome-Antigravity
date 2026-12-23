@@ -74,7 +74,7 @@ With [Mobile Use](plugins/mobile-use/README.md), **Antigravity can run your app 
 | **What the agent is doing** | A pointer shows where the agent acts, and a line above the device names the action. Typed text is never shown there. |
 | **Several windows** | All windows share one Preview Hub, which runs as its own process. Closing one window leaves the others working. Input for the same device runs one action at a time. |
 | **Lost connections** | If Mobile Use cannot tell whether a tap or text arrived, it reports that and does not send it again. Look at the screen before you retry. |
-| **Access** | The Hub accepts connections only from your own computer. Open the preview with the whole link the agent gives you, because without the part after `#` the page is view-only. Other programs on the computer can still see the device screen. |
+| **Access** | Only your own agents and preview pages can see or control a device through the Hub. Open the preview with the whole link the agent gives you, because without the part after `#` the page shows nothing. After an update, ask the agent to open the preview again. If the Hub has to use `serve-sim` for an iOS preview, other programs on the computer can still reach that device. See [Security Guarantees](plugins/mobile-use/README.md#security-guarantees). |
 
 **Hand over a whole flow.** Mobile SkyDive runs several steps from one request, in one of two modes:
 
@@ -293,7 +293,7 @@ node scripts/client-config.mjs codex "$GEMINI_APP_ALLOWED_REPOS"
 | **Agent 在做什么** | 光标标出 Agent 操作的位置，设备上方的一行字写明当前动作，其中不会出现输入的文字。 |
 | **同时开几个窗口** | 所有窗口共用一个独立运行的 Preview Hub。关掉一个窗口，其他窗口照常使用。对同一台设备的操作会排队，逐个执行。 |
 | **连接中断** | 无法确认点击或文字是否送达时，Mobile Use 会如实报告，不会自动重发。重试前请先看一眼屏幕。 |
-| **访问权限** | Hub 只接受本机连接。请用 Agent 给出的完整链接打开预览，缺了 `#` 后面的部分，页面就只能看、不能操作。本机的其他程序仍然能看到设备画面。 |
+| **访问权限** | 只有你自己的 Agent 和预览页，才能通过 Hub 查看和操作设备。请用 Agent 给出的完整链接打开预览，缺了 `#` 后面的部分，页面不显示任何内容。更新后，请让 Agent 重新打开预览。如果 Hub 只能用 `serve-sim` 提供 iOS 预览，本机的其他程序仍然能访问那台设备，详见[安全说明](plugins/mobile-use/README.md#security-guarantees)。 |
 
 **把整段流程交出去。** Mobile SkyDive 一次请求就能跑完多个步骤，有两种模式：
 
