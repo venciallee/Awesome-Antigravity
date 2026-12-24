@@ -178,7 +178,7 @@ test('app names and permissions reach Android as one argument', async () => {
     [(d) => d.appAction(id, { action: 'launch', target: 'com.example/.Main$Inner;injected' }),
       ['am', 'start', '-W', '-n', 'com.example/.Main$Inner;injected']],
     [(d) => d.isAppRunning(id, HOSTILE), ['pidof', HOSTILE]],
-    [(d) => d.getRawLogs(id, { packageOrBundleId: HOSTILE }), ['pidof', HOSTILE]],
+    [(d) => assert.rejects(d.getRawLogs(id, { packageOrBundleId: HOSTILE })), ['dumpsys', 'package', HOSTILE]],
     [(d) => d.resetPerfCounters(id, HOSTILE), ['dumpsys', 'gfxinfo', HOSTILE, 'reset']],
     [(d) => d.collectGfxInfo(id, HOSTILE), ['dumpsys', 'gfxinfo', HOSTILE, 'framestats']],
     [(d) => d.injectFault(id, { fault: 'permission', packageOrBundleId: HOSTILE, params: { permission: 'x;injected' as 'camera' } }),

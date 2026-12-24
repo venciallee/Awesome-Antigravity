@@ -175,26 +175,6 @@ test('logs that could not be read are an error, not an empty log', async () => {
   assert.equal(await android(empty), '');
 });
 
-test('Android narrows logs to a running app, and reads all of them for an app that has no process', async () => {
-  const read = async (pidof: Partial<ExecResult>) => {
-    const logcats: string[][] = [];
-    const runner: CommandRunner = async (_cmd, args) => {
-      if (args.includes('pidof')) return { stdout: '', stderr: '', exitCode: 0, ...pidof };
-      logcats.push(args);
-      return { stdout: 'E/AndroidRuntime(4242): FATAL EXCEPTION: main', stderr: '', exitCode: 0 };
-    };
-    const logs = await new AndroidDriver({ runner }).getRawLogs('emulator-5554', { packageOrBundleId: 'com.example.app' });
-    return { logs, pidFilter: logcats[0]?.filter((arg) => arg.startsWith('--pid')) };
-  };
-
-  assert.deepEqual((await read({ stdout: '4242 4243\n' })).pidFilter, ['--pid=4242']);
-  const crashed = await read({ exitCode: 1 });
-  assert.deepEqual(crashed.pidFilter, []);
-  assert.match(crashed.logs, /FATAL EXCEPTION/);
-  // Without an answer, the logs of other apps would pass for the logs of this one.
-  await assert.rejects(read({ exitCode: 1, stderr: "adb: device 'emulator-5554' not found" }), /pidof .*not found/);
-});
-
 test('a command that runs out of time says so', async () => {
   const result = await defaultCommandRunner('sleep', ['30'], { timeoutMs: 100 });
   assert.notEqual(result.exitCode, 0);

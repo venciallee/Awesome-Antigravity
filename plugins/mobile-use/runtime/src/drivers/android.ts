@@ -9,6 +9,7 @@ import {
   sleep,
   type CommandRunner,
 } from '../utils/exec.ts';
+import { parseAndroidApp, parseAndroidLogs, selectAppLogs, type AndroidApp, type SharedUid } from './android-logs.ts';
 import {
   assertNormalizedPoint,
   type AppActionRequest,
@@ -58,6 +59,9 @@ const ANDROID_PERMISSIONS: Record<string, string> = {
   notifications: 'android.permission.POST_NOTIFICATIONS',
   contacts: 'android.permission.READ_CONTACTS',
 };
+
+/** The device shell calculates with 32 bits, so a huge number would turn into a short time. No device keeps logs this long. */
+const MAX_LOG_AGE_SEC = 365 * 24 * 3600;
 
 function isAsciiPrintable(text: string): boolean {
   return /^[\x20-\x7e]+$/.test(text);
@@ -359,11 +363,11 @@ export class AndroidDriver implements MobileDriver {
   }
 
   async isAppRunning(deviceId: string, packageOrBundleId: string): Promise<boolean> {
-    return (await this.findPid(deviceId, packageOrBundleId)) !== undefined;
+    return (await this.findPids(deviceId, packageOrBundleId)).length > 0;
   }
 
-  /** Returns undefined if the app has no process, and throws if the device gave no answer. */
-  private async findPid(deviceId: string, packageOrBundleId: string): Promise<string | undefined> {
+  /** Returns nothing if the app has no process, and throws if the device gave no answer. */
+  private async findPids(deviceId: string, packageOrBundleId: string): Promise<string[]> {
     const args = ['-s', deviceId, 'shell', 'pidof', quoteForDeviceShell(packageOrBundleId)];
     const res = await this.runner('adb', args);
     const errorText = res.stderr.trim();
@@ -371,7 +375,25 @@ export class AndroidDriver implements MobileDriver {
     if (res.exitCode !== 0 && (res.exitCode !== 1 || errorText)) {
       throw new Error(`adb ${args.join(' ')} exited with code ${res.exitCode}: ${errorText}`);
     }
-    return res.stdout.trim().split(/\s+/)[0] || undefined;
+    return res.stdout.split(/\s+/).filter(Boolean);
+  }
+
+  private async findApp(deviceId: string, packageOrBundleId: string): Promise<AndroidApp> {
+    const dump = await runChecked(this.runner, 'adb', [
+      '-s', deviceId, 'shell', 'dumpsys', 'package', quoteForDeviceShell(packageOrBundleId),
+    ]);
+    const app = parseAndroidApp(dump, packageOrBundleId);
+    if (!app) throw new Error(`App ${packageOrBundleId} is not installed on ${deviceId}.`);
+    return app;
+  }
+
+  private async findSharedUid(deviceId: string, app: AndroidApp): Promise<SharedUid> {
+    // Without --user, newer versions list the apps of every user, and the shell may not see all of them.
+    const list = await runChecked(this.runner, 'adb', [
+      '-s', deviceId, 'shell', 'pm', 'list', 'packages', '--user', '0', '--uid', String(app.appId),
+    ]);
+    const packages = [...list.matchAll(/^package:(\S+)/gm)].map((match) => match[1]!);
+    return { livePids: await this.findPids(deviceId, app.packageName), packages };
   }
 
   async takeScreenshot(deviceId: string, outputPath: string): Promise<void> {
@@ -512,13 +534,19 @@ export class AndroidDriver implements MobileDriver {
   }
 
   async getRawLogs(deviceId: string, options: LogQueryOptions): Promise<string> {
-    const args = ['-s', deviceId, 'logcat', '-d', '-v', 'time', '-t', String(Math.max(50, (options.maxLines ?? 200) * 3))];
-    if (options.packageOrBundleId) {
-      const pid = await this.findPid(deviceId, options.packageOrBundleId);
-      // An app that crashed has no process any more. Its crash is in the logs of the whole device.
-      if (pid) args.push(`--pid=${pid}`);
-    }
-    return runChecked(this.runner, 'adb', args);
+    const requestedSec = Math.ceil(options.sinceSec ?? 60);
+    // The device shell would read any other text as a part of the command.
+    if (!Number.isFinite(requestedSec)) throw new Error('sinceSec must be a number of seconds.');
+    const sinceSec = Math.min(Math.max(1, requestedSec), MAX_LOG_AGE_SEC);
+    const app = options.packageOrBundleId ? await this.findApp(deviceId, options.packageOrBundleId) : undefined;
+    // The device computes the start, because its clock can differ from the one of this computer.
+    const logs = await runChecked(this.runner, 'adb', [
+      '-s', deviceId, 'shell', 'logcat', '-d', '-v', 'time', ...(app ? ['-v', 'uid'] : []),
+      '-t', `"$(($(date +%s) - ${sinceSec})).000"`,
+    ]);
+    const entries = parseAndroidLogs(logs);
+    if (!app) return logs;
+    return selectAppLogs(entries, app, app.sharesUid ? await this.findSharedUid(deviceId, app) : undefined);
   }
 
   async resetPerfCounters(deviceId: string, packageOrBundleId: string): Promise<void> {

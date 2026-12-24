@@ -122,7 +122,7 @@ export function registerTestingTools(server                , context            
         properties: {
           platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
-          sinceSec: { type: 'number' },
+          sinceSec: { type: 'number', description: 'How many seconds to look back. Default: 60.' },
           filter: { type: 'string' },
           level: { type: 'string', enum: ['error', 'warn', 'info', 'all'] },
           packageOrBundleId: { type: 'string' },
