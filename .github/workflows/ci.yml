@@ -1,0 +1,95 @@
+# Everything a change must pass before it reaches main. `main` requires one check: ci-ok.
+# Plugins are tested only when a change can affect them. tools/ci.py decides that and judges the results.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run of the old one. Runs on main always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      gemini-app: ${{ steps.areas.outputs.gemini-app }}
+      mobile-use: ${{ steps.areas.outputs.mobile-use }}
+      mobile-use-ios: ${{ steps.areas.outputs.mobile-use-ios }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Always compared with main, even when a pull request goes into another branch. The result of
+      # ci-ok stays on the commit, so it must still hold when that pull request is pointed at main.
+      # Macs are scarce, so main does not repeat the tests that need one. The pull request passed them.
+      - id: areas
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'origin/main' || github.event.before }}
+          WITHOUT_MACOS: ${{ github.event_name != 'pull_request' && '--without-macos' || '' }}
+        run: python3 tools/ci.py changes --base "$BASE" $WITHOUT_MACOS | tee -a "$GITHUB_OUTPUT"
+
+  repository:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Writing skills match their sources
+        run: |
+          python3 tools/writing-skills/build.py --no-png --repo-skills "$RUNNER_TEMP/skills"
+          for s in write-and-draw write-like-claude write-like-codex write-like-cursor write-like-devin; do
+            diff -r "$RUNNER_TEMP/skills/$s" "skills/$s"
+          done
+
+      - name: Tests of the repository tools
+        run: pipx run pytest -q tools
+
+      - name: No personal or work information in the files
+        run: python3 tools/check-private-info.py
+
+      - name: No personal or work information in the pull request's commits
+        if: github.event_name == 'pull_request'
+        run: python3 tools/check-private-info.py --range "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+
+  # The jobs in the group `macos` take turns, in all pull requests. Each first waits for a free Mac.
+  gemini-app:
+    needs: changes
+    if: needs.changes.outputs.gemini-app == 'true'
+    concurrency:
+      group: macos
+      queue: max
+    uses: ./.github/workflows/gemini-app.yml
+
+  mobile-use:
+    needs: changes
+    if: needs.changes.outputs.mobile-use == 'true'
+    uses: ./.github/workflows/mobile-use.yml
+
+  mobile-use-ios:
+    needs: changes
+    if: needs.changes.outputs.mobile-use-ios == 'true'
+    concurrency:
+      group: macos
+      queue: max
+    uses: ./.github/workflows/mobile-use-ios.yml
+
+  ci-ok:
+    if: always()
+    needs: [changes, repository, gemini-app, mobile-use, mobile-use-ios]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 tools/ci.py gate
