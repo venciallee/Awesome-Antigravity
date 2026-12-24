@@ -1,25 +1,20 @@
+# Called by ci.yml.
 name: Mobile Use runtime
+
 on:
-  pull_request:
-    paths:
-      - 'plugins/mobile-use/**'
-      - '.github/workflows/mobile-use.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'plugins/mobile-use/**'
-      - '.github/workflows/mobile-use.yml'
+  workflow_call:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: plugins/mobile-use/runtime
 
 jobs:
   runtime:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: plugins/mobile-use/runtime
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,6 +22,12 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm run typecheck
+
+      - name: Python packages for the WebRTC and image tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet aiortc av pillow
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
 
       - name: Tests, with an empty home and state directory
         env:
@@ -48,3 +49,41 @@ jobs:
             echo "::error::dist/ is stale. In plugins/mobile-use/runtime, run: npm run build. Then check in dist/."
             exit 1
           fi
+
+  android:
+    name: End to end on an Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: system-images;android-34;default;x86_64
+      ANDROID_AVD_HOME: ${{ github.workspace }}/../avd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev
+
+      - name: Start the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          mkdir -p "$ANDROID_AVD_HOME"
+          { yes 2>/dev/null || true; } | "$tools/sdkmanager" --install emulator platform-tools "$IMAGE" > "$RUNNER_TEMP/sdk.log" || { tail -30 "$RUNNER_TEMP/sdk.log"; exit 1; }
+          echo no | "$tools/avdmanager" create avd --name e2e --package "$IMAGE" --device pixel_6
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd e2e -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          # adb answers long before Android has finished starting.
+          timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done'
+
+      - name: An agent operates the emulator
+        env:
+          E2E_PLATFORM: android
+        run: node --test e2e/device.test.ts
+
+      - if: failure()
+        run: tail -60 "$RUNNER_TEMP/emulator.log"

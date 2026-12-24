@@ -1,29 +1,51 @@
+# Called by ci.yml. Nothing here talks to Gemini: a stand-in replaces the app.
 name: Gemini App MCP
+
 on:
-  pull_request:
-    paths:
-      - 'plugins/gemini-app/**'
-      - '.github/workflows/gemini-app.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'plugins/gemini-app/**'
-      - '.github/workflows/gemini-app.yml'
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
+  # One poller at a time: ci.yml puts all callers in one queue.
+  a-free-mac:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci.py wait-for-macos
+
   offline:
-    runs-on: macos-latest
+    needs: a-free-mac
+    # Intel, because GitHub often has no Apple silicon machine free and then cancels the job.
+    runs-on: macos-26-intel
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: plugins/gemini-app
     steps:
       - uses: actions/checkout@v4
+      # Running only the failed jobs again skips a-free-mac, so ask here. If PocketIon needs the Mac, give it back.
+      - if: github.run_attempt > 1
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci.py wait-for-macos --at-most 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm run build:helper
-      - run: sh scripts/test-approval.sh
-      - run: npm test
+
+      - name: Setup checksums match the plugin
+        run: node ../../skills/setup-gemini-app-mcp/scripts/setup.mjs --check-source "$PWD"
+
+      - name: The macOS helper builds
+        run: npm run build:helper
+
+      - name: Approval window
+        run: sh scripts/test-approval.sh
+
+      - name: Unit tests, and whole tasks through the real MCP server
+        run: npm test

@@ -134,6 +134,16 @@ function fingerprint(root, skill, build = false) {
   return sum.digest('hex')
 }
 
+// For whoever changes the plugin: setup refuses to install it until both digests above match again.
+function checkSource(plugin) {
+  const skill = join(plugin,'skills',name)
+  const digests = {buildDigest:fingerprint(plugin,skill,true), installedDigest:fingerprint(plugin,skill)}
+  ensure(digests.buildDigest === buildDigest && digests.installedDigest === installedDigest,
+    'The plugin changed. Update these constants in setup.mjs:\n' +
+    Object.entries(digests).map(([key,value])=>`const ${key} = '${value}'`).join('\n'))
+  console.log('OK setup digests')
+}
+
 function install(temp, skill) {
   if (fs.existsSync(runtime) && fs.existsSync(skill)) {
     ensure(fs.lstatSync(runtime).isDirectory() && fingerprint(runtime,skill) === installedDigest,
@@ -176,6 +186,7 @@ function verify(server, roots) {
 
 function main() {
   const [client,...paths] = process.argv.slice(2)
+  if (client === '--check-source') return checkSource(paths[0])
   ensure(process.platform === 'darwin' && Number(process.versions.node.split('.')[0]) >= 20,'Requires macOS and Node.js 20+.')
   ensure(Object.hasOwn(clients,client),'Usage: node setup.mjs codex|claude|antigravity [ABSOLUTE_GIT_ROOT ...]')
   process.umask(0o077)
