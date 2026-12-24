@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { AndroidDriver } from '../src/drivers/android.ts';
 import { IosDriver } from '../src/drivers/ios.ts';
-import { defaultCommandRunner, type CommandRunner, type ExecOptions, type ExecResult } from '../src/utils/exec.ts';
+import { defaultCommandRunner, runChecked, type CommandRunner, type ExecOptions, type ExecResult } from '../src/utils/exec.ts';
 
 test('IosDriver lists available simulators and passes SIMCTL_CHILD env on launch', async () => {
   const calls: Array<{ cmd: string; args: string[]; env?: NodeJS.ProcessEnv }> = [];
@@ -161,10 +161,58 @@ test('a failed process check is an error, not a stopped app', async () => {
   assert.equal(await android({ exitCode: 0, stdout: '4242\n' }), true);
 });
 
+test('logs that could not be read are an error, not an empty log', async () => {
+  // A command that runs out of time can still have printed a part of the logs.
+  const timedOut = { stdout: 'I/DemoApp: Boot complete', stderr: 'Timed out after 20000 ms\n', exitCode: 1 };
+  const answer = (result: ExecResult): CommandRunner => async () => result;
+  const ios = (result: ExecResult) => new IosDriver({ runner: answer(result) }).getRawLogs('sim', {});
+  const android = (result: ExecResult) => new AndroidDriver({ runner: answer(result) }).getRawLogs('emulator-5554', {});
+
+  await assert.rejects(ios(timedOut), /log show .*Timed out after 20000 ms/);
+  await assert.rejects(android(timedOut), /logcat .*Timed out after 20000 ms/);
+  const empty = { stdout: '', stderr: 'a warning', exitCode: 0 };
+  assert.equal(await ios(empty), '');
+  assert.equal(await android(empty), '');
+});
+
+test('Android narrows logs to a running app, and reads all of them for an app that has no process', async () => {
+  const read = async (pidof: Partial<ExecResult>) => {
+    const logcats: string[][] = [];
+    const runner: CommandRunner = async (_cmd, args) => {
+      if (args.includes('pidof')) return { stdout: '', stderr: '', exitCode: 0, ...pidof };
+      logcats.push(args);
+      return { stdout: 'E/AndroidRuntime(4242): FATAL EXCEPTION: main', stderr: '', exitCode: 0 };
+    };
+    const logs = await new AndroidDriver({ runner }).getRawLogs('emulator-5554', { packageOrBundleId: 'com.example.app' });
+    return { logs, pidFilter: logcats[0]?.filter((arg) => arg.startsWith('--pid')) };
+  };
+
+  assert.deepEqual((await read({ stdout: '4242 4243\n' })).pidFilter, ['--pid=4242']);
+  const crashed = await read({ exitCode: 1 });
+  assert.deepEqual(crashed.pidFilter, []);
+  assert.match(crashed.logs, /FATAL EXCEPTION/);
+  // Without an answer, the logs of other apps would pass for the logs of this one.
+  await assert.rejects(read({ exitCode: 1, stderr: "adb: device 'emulator-5554' not found" }), /pidof .*not found/);
+});
+
 test('a command that runs out of time says so', async () => {
   const result = await defaultCommandRunner('sleep', ['30'], { timeoutMs: 100 });
   assert.notEqual(result.exitCode, 0);
   assert.match(result.stderr, /Timed out after 100 ms/);
+});
+
+test('a command that is missing, is killed or prints too much says so', async () => {
+  const missing = await defaultCommandRunner('no-such-command-here', []);
+  assert.notEqual(missing.exitCode, 0);
+  assert.match(missing.stderr, /no-such-command-here ENOENT/);
+
+  const killed = await defaultCommandRunner('sh', ['-c', 'kill -KILL $$']);
+  assert.notEqual(killed.exitCode, 0);
+  assert.match(killed.stderr, /Ended by SIGKILL/);
+
+  // Without a reason, runChecked would put everything that was printed into its message.
+  const tooMuch = runChecked(defaultCommandRunner, 'sh', ['-c', 'yes | head -c 5000'], { maxBuffer: 1000 });
+  await assert.rejects(tooMuch, (error: Error) => /maxBuffer/.test(error.message) && error.message.length < 300);
 });
 
 test('an interrupted command can remove its lock file, and one that ignores that is killed', async () => {

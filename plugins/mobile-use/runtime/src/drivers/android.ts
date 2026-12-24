@@ -359,6 +359,11 @@ export class AndroidDriver implements MobileDriver {
   }
 
   async isAppRunning(deviceId: string, packageOrBundleId: string): Promise<boolean> {
+    return (await this.findPid(deviceId, packageOrBundleId)) !== undefined;
+  }
+
+  /** Returns undefined if the app has no process, and throws if the device gave no answer. */
+  private async findPid(deviceId: string, packageOrBundleId: string): Promise<string | undefined> {
     const args = ['-s', deviceId, 'shell', 'pidof', quoteForDeviceShell(packageOrBundleId)];
     const res = await this.runner('adb', args);
     const errorText = res.stderr.trim();
@@ -366,7 +371,7 @@ export class AndroidDriver implements MobileDriver {
     if (res.exitCode !== 0 && (res.exitCode !== 1 || errorText)) {
       throw new Error(`adb ${args.join(' ')} exited with code ${res.exitCode}: ${errorText}`);
     }
-    return res.stdout.trim().length > 0;
+    return res.stdout.trim().split(/\s+/)[0] || undefined;
   }
 
   async takeScreenshot(deviceId: string, outputPath: string): Promise<void> {
@@ -509,14 +514,11 @@ export class AndroidDriver implements MobileDriver {
   async getRawLogs(deviceId: string, options: LogQueryOptions): Promise<string> {
     const args = ['-s', deviceId, 'logcat', '-d', '-v', 'time', '-t', String(Math.max(50, (options.maxLines ?? 200) * 3))];
     if (options.packageOrBundleId) {
-      const pidRes = await this.runner('adb', ['-s', deviceId, 'shell', 'pidof', quoteForDeviceShell(options.packageOrBundleId)]);
-      const pid = pidRes.stdout.trim().split(/\s+/)[0];
-      if (pid && /^\d+$/.test(pid)) {
-        args.push(`--pid=${pid}`);
-      }
+      const pid = await this.findPid(deviceId, options.packageOrBundleId);
+      // An app that crashed has no process any more. Its crash is in the logs of the whole device.
+      if (pid) args.push(`--pid=${pid}`);
     }
-    const res = await this.runner('adb', args);
-    return res.stdout || res.stderr;
+    return runChecked(this.runner, 'adb', args);
   }
 
   async resetPerfCounters(deviceId: string, packageOrBundleId: string): Promise<void> {

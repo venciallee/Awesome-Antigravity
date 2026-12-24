@@ -70,6 +70,12 @@ function withoutRef({ ref: _ref, ...node }              )                       
   return node;
 }
 
+/** For a check that failed: it says nothing about the app, so it must not pass for an answer. */
+function noAnswer(problem        , cause         )        {
+  const reason = cause instanceof Error ? cause.message : String(cause);
+  return new Error(`${problem} ${reason}`, { cause });
+}
+
 export function validateAssertion(spec               ) {
   if (!spec || !['element_visible', 'element_not_visible', 'text_present', 'text_absent',
     'screen_text', 'screen_not_blank', 'screen_changed', 'app_running', 'no_crash_logs'].includes(spec.type)) {
@@ -164,20 +170,25 @@ export async function runAssertion(
       lastDetail = `pixelDiffRatio=${diff.pixelDiffRatio} (threshold=${spec.minPixelDiffRatio ?? 0.02}).`;
       lastEvidence = { screenshotPath: shotPath, diff };
     } else if (spec.type === 'no_crash_logs') {
-      const rawLogs = await driver.getRawLogs(deviceId, {
-        sinceSec: spec.sinceSec ?? 60,
-        packageOrBundleId: spec.packageOrBundleId,
-      });
-      const summary = classifyLogs(rawLogs);
-      passed = summary.crashCount === 0 && summary.anrCount === 0;
-      lastDetail = passed
-        ? `No crashes or ANRs detected across ${summary.totalLines} log lines.`
-        : `Detected ${summary.crashCount} crash(es) and ${summary.anrCount} ANR(s).`;
-      lastEvidence = {
-        crashCount: summary.crashCount,
-        anrCount: summary.anrCount,
-        fatalExcerpts: summary.fatalExcerpts,
-      };
+      try {
+        const rawLogs = await driver.getRawLogs(deviceId, {
+          sinceSec: spec.sinceSec ?? 60,
+          packageOrBundleId: spec.packageOrBundleId,
+        });
+        const summary = classifyLogs(rawLogs);
+        passed = summary.crashCount === 0 && summary.anrCount === 0;
+        lastDetail = passed
+          ? `No crashes or ANRs detected across ${summary.totalLines} log lines.`
+          : `Detected ${summary.crashCount} crash(es) and ${summary.anrCount} ANR(s).`;
+        lastEvidence = {
+          crashCount: summary.crashCount,
+          anrCount: summary.anrCount,
+          fatalExcerpts: summary.fatalExcerpts,
+        };
+      } catch (cause) {
+        // Evidence from an earlier attempt is a crash that was found. It stays the answer.
+        if (!lastEvidence) unanswered = noAnswer('Could not read the logs to look for crashes.', cause);
+      }
     } else if (spec.type === 'app_running') {
       if (!spec.packageOrBundleId) {
         throw new Error('app_running assertion requires packageOrBundleId.');
@@ -185,8 +196,7 @@ export async function runAssertion(
       try {
         passed = await driver.isAppRunning(deviceId, spec.packageOrBundleId);
       } catch (cause) {
-        const reason = cause instanceof Error ? cause.message : String(cause);
-        unanswered = new Error(`Could not tell whether app ${spec.packageOrBundleId} is running. ${reason}`, { cause });
+        unanswered = noAnswer(`Could not tell whether app ${spec.packageOrBundleId} is running.`, cause);
       }
       lastDetail = passed
         ? `App ${spec.packageOrBundleId} is running.`
