@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { AndroidDriver } from '../src/drivers/android.ts';
 import { IosDriver } from '../src/drivers/ios.ts';
-import type { CommandRunner } from '../src/utils/exec.ts';
+import { defaultCommandRunner, type CommandRunner, type ExecOptions, type ExecResult } from '../src/utils/exec.ts';
 
 test('IosDriver lists available simulators and passes SIMCTL_CHILD env on launch', async () => {
   const calls: Array<{ cmd: string; args: string[]; env?: NodeJS.ProcessEnv }> = [];
@@ -140,6 +143,70 @@ test('Apple process checks exclude sibling bundles and stopped services', async 
   }) });
   assert.equal(await driver.isAppRunning('sim', 'com.example.app'), false);
   assert.equal(await driver.isAppRunning('sim', 'com.example.app.watch'), true);
+});
+
+test('a failed process check is an error, not a stopped app', async () => {
+  const answer = (result: Partial<ExecResult>): CommandRunner => async () => ({ stdout: '', stderr: '', exitCode: 1, ...result });
+  const ios = (result: Partial<ExecResult>) => new IosDriver({ runner: answer(result) }).isAppRunning('sim', 'com.example.app');
+  await assert.rejects(ios({ stderr: 'Timed out after 30000 ms' }), /launchctl list .*Timed out after 30000 ms/);
+  assert.equal(await ios({ exitCode: 0 }), false);
+
+  const android = (result: Partial<ExecResult>) => (
+    new AndroidDriver({ runner: answer(result) }).isAppRunning('emulator-5554', 'com.example.app')
+  );
+  await assert.rejects(android({ stderr: "adb: device 'emulator-5554' not found" }), /pidof .*device 'emulator-5554' not found/);
+  await assert.rejects(android({ exitCode: 127, stderr: 'pidof: not found' }), /pidof: not found/);
+  // pidof itself reports a missing process with exit code 1 and no output.
+  assert.equal(await android({}), false);
+  assert.equal(await android({ exitCode: 0, stdout: '4242\n' }), true);
+});
+
+test('a command that runs out of time says so', async () => {
+  const result = await defaultCommandRunner('sleep', ['30'], { timeoutMs: 100 });
+  assert.notEqual(result.exitCode, 0);
+  assert.match(result.stderr, /Timed out after 100 ms/);
+});
+
+test('an interrupted command can remove its lock file, and one that ignores that is killed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mobile-use-lock-'));
+  const lock = join(dir, 'state.lock');
+  const holdLock = 'touch "$1" "$2"; while :; do sleep 0.05; done';
+  /** A busy Mac starts commands late, so the limit grows until the command held the lock before it was over. */
+  const runWithLock = async (trap: string, interruptGraceMs: number) => {
+    for (const timeoutMs of [500, 2000, 8000, 30_000]) {
+      const held = join(dir, `held-${interruptGraceMs}-${timeoutMs}`);
+      const start = performance.now();
+      const result = await defaultCommandRunner('sh', ['-c', `${trap}; ${holdLock}`, 'sh', lock, held], { timeoutMs, interruptGraceMs });
+      if (existsSync(held)) return { result, extraMs: performance.now() - start - timeoutMs };
+    }
+    throw new Error('The command never held the lock.');
+  };
+  try {
+    const cleaned = await runWithLock(`trap 'rm -f "$1"; exit 1' INT`, 20_000);
+    assert.match(cleaned.result.stderr, /Timed out/);
+    assert.equal(existsSync(lock), false, 'the command removed the lock');
+
+    const stuck = await runWithLock(`trap '' INT`, 300);
+    assert.match(stuck.result.stderr, /Timed out/);
+    assert.ok(stuck.extraMs > 250, `the command got only ${stuck.extraMs} ms to clean up`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('every idb command is interrupted, so that it never leaves its lock behind', async () => {
+  const calls: Array<{ args: string[]; options?: ExecOptions }> = [];
+  const runner: CommandRunner = async (cmd, args, options) => {
+    if (cmd === 'idb') calls.push({ args, options });
+    return { stdout: '[]', stderr: '', exitCode: 0 };
+  };
+  await new IosDriver({ runner }).getRawUiTree('sim');
+  const driver = new IosDriver();
+  Object.assign(driver, { runner, sendBridgeQuery: async () => ({ ok: false }) });
+  await driver.getScreenSize('sim');
+  assert.deepEqual(calls.map(({ args }) => args.slice(0, 2)), [['ui', 'describe-all'], ['describe', '--udid']]);
+  // idb itself can take 2 seconds to finish after an interrupt.
+  for (const { args, options } of calls) assert.ok(options?.interruptGraceMs! > 2000, args.join(' '));
 });
 
 test('embedded iOS bridge compiles after JavaScript escape processing', async () => {

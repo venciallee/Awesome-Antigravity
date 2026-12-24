@@ -93,6 +93,29 @@ test('runAssertion polls until element_visible succeeds and checks no_crash_logs
   assert.equal(running.passed, true);
 });
 
+test('app_running asks again after a failed check and never reports it as a stopped app', async () => {
+  const spec = { type: 'app_running', packageOrBundleId: 'com.example.demoapp' } as const;
+  const failed = () => { throw new Error('launchctl list: Timed out after 30000 ms'); };
+  const check = (answers: Array<() => boolean>, timeoutMs: number) => {
+    let calls = 0;
+    const driver = {
+      platform: 'ios' as const,
+      isAppRunning: async () => answers[Math.min(calls++, answers.length - 1)]!(),
+    } as unknown as MobileDriver;
+    return runAssertion(driver, new UiTreeCache(), 'sim', spec, { timeoutMs, pollIntervalMs: 150 });
+  };
+
+  const recovered = await check([failed, failed, () => true], 5000);
+  assert.equal(recovered.passed, true);
+  assert.equal(recovered.attempts, 3);
+
+  await assert.rejects(check([failed], 200), /Could not tell whether app com\.example\.demoapp is running.*Timed out after 30000 ms/);
+
+  const stopped = await check([failed, () => false], 200);
+  assert.equal(stopped.passed, false);
+  assert.match(stopped.detail, /is not running/);
+});
+
 test('loadProjectConfig discovers .agents/mobile-use.json from nested directory', () => {
   const dir = mkdtempSync(join(tmpdir(), 'mobile-use-proj-'));
   try {
