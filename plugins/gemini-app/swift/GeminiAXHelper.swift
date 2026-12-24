@@ -119,6 +119,11 @@ enum PathMatcher {
     return !ca.isEmpty && ca == cb
   }
 
+  /// "Add folder" is the same consent when Gemini shows its chat page.
+  static func isAllowLabel(_ label: String) -> Bool {
+    ["允许", "Allow", "添加文件夹", "Add folder"].contains(label)
+  }
+
   // Only allow known folder consent wording. A new locale or any extra
   // request in the same dialog requires a user decision.
   static func verifyExactFolderAccessDialog(
@@ -134,8 +139,15 @@ enum PathMatcher {
     }
     let name = (expectedWorkspacePath as NSString).lastPathComponent
     let question = "要允许 Gemini 访问“\(name)”中的文件吗？"
-    let detail = "如果你选择允许，Gemini 将能够处理与此文件夹相关的任务，包括与第三方共享此文件夹的内容。"
-    let known = [question, question + " " + detail, question + detail, "Allow Gemini access to this folder?"]
+    let details = [
+      "如果你选择允许，Gemini 将能够处理与此文件夹相关的任务，包括与第三方共享此文件夹的内容。",
+      "如果你选择允许，Gemini 将能够在处理任务时使用此文件夹，包括与第三方共享此文件夹的内容。",
+    ]
+    let englishQuestion = "Allow Gemini to access files in \(name)?"
+    let englishDetail = "By allowing, Gemini will be able to work on tasks with this folder, including sharing the content of this folder with third parties."
+    let known = [question, englishQuestion, "Allow Gemini access to this folder?"]
+      + details.flatMap { [question + " " + $0, question + $0] }
+      + [englishQuestion + " " + englishDetail, englishQuestion + englishDetail]
     let text = lines.joined()
     for path in displayVariants(for: expectedWorkspacePath) {
       if known.contains(where: { text == $0 + path || text == $0 + " " + path }) {
@@ -169,6 +181,40 @@ enum TransferPolicy {
       "OPEN_PANEL_NOT_FOUND", "PANEL_CHANGED", "PATH_TEXT_FIELD_NOT_FOUND", "PATH_SET_FAILED", "PATH_MISMATCH",
       "FOLDER_SELECTION_MISMATCH", "OK_BUTTON_NOT_FOUND", "OK_BUTTON_PRESS_FAILED",
     ].contains(code)
+  }
+}
+
+/// Gemini comes to the front by itself when it receives a folder. This decides
+/// when to bring the user's own app back. A user who opens Gemini on purpose
+/// wins after a few tries, and one who was there from the start is left alone.
+struct FocusReturnPolicy {
+  static let limit = 5
+  static let pause: TimeInterval = 0.3
+
+  let gemini: pid_t
+  private(set) var userApp: pid_t?
+  private(set) var returns = 0
+  private var last: TimeInterval = -.infinity
+
+  /// The user kept coming back to Gemini, so leave them there.
+  var gaveUp: Bool { returns >= Self.limit }
+
+  init(gemini: pid_t, frontmost: pid_t?) {
+    self.gemini = gemini
+    note(frontmost)
+  }
+
+  /// Remembers the app that the user works in.
+  mutating func note(_ frontmost: pid_t?) {
+    if let frontmost, frontmost != gemini { userApp = frontmost }
+  }
+
+  mutating func appToRestore(frontmost: pid_t?, now: TimeInterval) -> pid_t? {
+    note(frontmost)
+    guard frontmost == gemini, let userApp, returns < Self.limit, now - last >= Self.pause else { return nil }
+    returns += 1
+    last = now
+    return userApp
   }
 }
 
@@ -532,18 +578,17 @@ enum AX {
   }
 }
 
-private final class ReviewDisclosure: NSObject {
-  let action: () -> Void
-  init(_ action: @escaping () -> Void) { self.action = action }
-  @objc func toggle() { action() }
-}
-
 // MARK: - Gemini App Controller
 
 final class GeminiAXController {
   let app: NSRunningApplication
   let pid: pid_t
   let appElement: AXUIElement
+  private var focusPolicy: FocusReturnPolicy
+  /// True while Gemini is in front because of this run.
+  private var broughtForward = false
+  /// False once the user opened something else where the folder would have gone.
+  private var folderTargetIsNew = true
   private(set) lazy var watchdog = TransferWatchdog { [weak self] in self?.closePicker(waitSeconds: 0) }
 
   init() throws {
@@ -567,6 +612,8 @@ final class GeminiAXController {
     self.app = target
     self.pid = target.processIdentifier
     self.appElement = AXUIElementCreateApplication(target.processIdentifier)
+    self.focusPolicy = FocusReturnPolicy(gemini: target.processIdentifier, frontmost: nil)
+    focusPolicy.note(frontApp())
   }
 
   func windows() -> [AXUIElement] {
@@ -594,7 +641,48 @@ final class GeminiAXController {
     throw HelperError("GEMINI_WINDOW_NOT_FOUND", "No accessible window found for Gemini Mac app.")
   }
 
+  /// The app in front. Leaves out helper processes such as the approval dialog.
+  private func frontApp() -> pid_t? {
+    // AppKit updates this value only while the main run loop runs.
+    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    guard let front = NSWorkspace.shared.frontmostApplication,
+          front.processIdentifier == pid || front.activationPolicy == .regular else { return nil }
+    return front.processIdentifier
+  }
+
+  private func bringBack(_ target: pid_t, forced: Bool) {
+    guard let userApp = NSRunningApplication(processIdentifier: target), !userApp.isTerminated else { return }
+    // macOS can ignore the first form when it comes from a background process.
+    if !forced, userApp.activate(options: []) { return }
+    _ = AXUIElementSetAttributeValue(
+      AXUIElementCreateApplication(target), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+  }
+
+  private func keepUserInFront() {
+    guard let target = focusPolicy.appToRestore(
+      frontmost: frontApp(), now: ProcessInfo.processInfo.systemUptime) else { return }
+    bringBack(target, forced: focusPolicy.returns > 1)
+  }
+
+  /// Undoes this run's own switch to Gemini, not one that the user made.
+  func returnFocus() {
+    guard broughtForward else { return }
+    broughtForward = false
+    guard let target = focusPolicy.userApp, frontApp() == pid else { return }
+    bringBack(target, forced: true)
+  }
+
+  /// The window to work in. Gemini stays in the background unless it has no
+  /// open window or that window is in the Dock.
+  func workingWindow() throws -> AXUIElement {
+    if let win = try? mainWindow(), AX.boolAttr(win, kAXMinimizedAttribute) != true { return win }
+    return try activateWindow()
+  }
+
   func activateApplication() {
+    let front = frontApp()
+    focusPolicy.note(front)
+    if front != pid { broughtForward = true }
     _ = AXUIElementSetAttributeValue(appElement, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
     if #available(macOS 14.0, *) {
       _ = app.activate()
@@ -949,35 +1037,17 @@ final class GeminiAXController {
         )
 
         if autoAllowFolder && match.matched,
-           let cancel = findByIdentifier("action-button-2", in: dialogRoot),
-           AX.allLabels(cancel).contains(where: { ["取消", "Cancel"].contains($0) }),
-           AX.allLabels(allowBtn).contains(where: { ["允许", "Allow"].contains($0) }),
+           ["action-button-2", "action-button-3"].contains(where: { id in
+             findByIdentifier(id, in: dialogRoot).map { cancel in
+               AX.allLabels(cancel).contains { ["取消", "Cancel"].contains($0) }
+             } == true
+           }),
+           AX.allLabels(allowBtn).contains(where: PathMatcher.isAllowLabel),
            findByIdentifier("sidebar_toggle", in: dialogRoot) == nil {
-          // A sheet may take focus from its parent. Let AppKit update, then
-          // verify that the focused window still owns this very same button.
-          let ready = AX.waitUntil(timeoutSeconds: 1.5, probe: { () -> Bool? in
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-            guard self.app.isActive,
-                  NSWorkspace.shared.frontmostApplication?.processIdentifier == self.pid,
-                  let focused = AX.copyAttribute(self.appElement, kAXFocusedWindowAttribute),
-                  CFGetTypeID(focused) == AXUIElementGetTypeID(),
-                  let button = self.findByIdentifier(GeminiAXConstants.actionButton1Identifier, in: (focused as! AXUIElement)),
-                  CFEqual(button, allowBtn),
-                  AX.boolAttr(button, kAXEnabledAttribute) == true else { return nil }
-            return true
-          })
-          guard ready == true,
-                URL(fileURLWithPath: workspacePath).resolvingSymlinksInPath().path == workspacePath,
-                AX.collectText(in: dialogRoot, maxChars: 8000) == dialogText,
-                AX.allLabels(allowBtn).contains(where: { ["允许", "Allow"].contains($0) }),
-                NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
-            return (true, false, nil, dialogText, "folder_focus_or_text_changed")
+          guard pressAllow(allowBtn, in: dialogRoot, text: dialogText, workspacePath: workspacePath) else {
+            return (true, false, nil, dialogText, "folder_prompt_changed_or_press_failed")
           }
-          if AXUIElementPerformAction(allowBtn, kAXPressAction as CFString) == .success {
-            Thread.sleep(forTimeInterval: 0.25)
-            return (true, true, match.matchedPath, dialogText, "auto_approved_exact_folder")
-          }
-          return (true, false, nil, dialogText, "action_button_press_failed")
+          return (true, true, match.matchedPath, dialogText, "auto_approved_exact_folder")
         }
 
         // Any non-folder dialog or mismatched path MUST pause for user approval
@@ -985,6 +1055,44 @@ final class GeminiAXController {
       }
     }
     return (false, false, nil, "", "no_dialog")
+  }
+
+  /// Presses Allow in the prompt that was just matched, first in the background.
+  /// Gemini ignores some presses there. Only if this same prompt is still open,
+  /// show Gemini for a moment and press again.
+  private func pressAllow(
+    _ button: AXUIElement, in dialog: AXUIElement, text: String, workspacePath: String
+  ) -> Bool {
+    func owns(_ window: AXUIElement) -> Bool {
+      findByIdentifier(GeminiAXConstants.actionButton1Identifier, in: window).map { CFEqual($0, button) } == true
+    }
+    func isOpen() -> Bool { windows().contains(where: owns) }
+    func isUnchanged() -> Bool {
+      isOpen()
+        && URL(fileURLWithPath: workspacePath).resolvingSymlinksInPath().path == workspacePath
+        && AX.collectText(in: dialog, maxChars: 8000) == text
+        && AX.allLabels(button).contains(where: PathMatcher.isAllowLabel)
+        && AX.boolAttr(button, kAXEnabledAttribute) == true
+    }
+    func pressAndClose() -> Bool {
+      _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
+      return AX.waitUntil(timeoutSeconds: 1.5, probe: { isOpen() ? nil : true }) == true
+    }
+    guard isUnchanged() else { return false }
+    if pressAndClose() { return true }
+
+    activateApplication()
+    defer { returnFocus() }
+    let ready = AX.waitUntil(timeoutSeconds: 1.5, probe: { () -> Bool? in
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      guard self.app.isActive, self.frontApp() == self.pid,
+            let focused = AX.copyAttribute(self.appElement, kAXFocusedWindowAttribute),
+            CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+      return owns(focused as! AXUIElement) ? true : nil
+    })
+    // The user may have answered it meanwhile. The caller checks the result.
+    guard ready == true, isUnchanged() else { return false }
+    return pressAndClose()
   }
 
   private func findDialogContainer(for button: AXUIElement, fallback: AXUIElement) -> AXUIElement {
@@ -1082,7 +1190,6 @@ final class GeminiAXController {
       throw HelperError("USER_DECLINED", "Transfer not approved. Do not retry without a new user request.")
     }
     FileHandle.standardError.write(Data((choice == "always" ? "REVIEW_ALLOWED_ALWAYS\n" : "REVIEW_ALLOWED\n").utf8))
-    if approved { waitForTypingPause() }
     watchdog.arm()
   }
 
@@ -1105,254 +1212,41 @@ final class GeminiAXController {
     return String(decoding: decision.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
   }
 
-  /// A send without a dialog should not leave the user in another app.
-  func returnFocus(to previous: NSRunningApplication?) {
-    guard let previous, previous.processIdentifier != pid, !previous.isTerminated,
-          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
-    let element = AXUIElementCreateApplication(previous.processIdentifier)
-    _ = AXUIElementSetAttributeValue(element, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
-  }
-
-  /// Without a dialog, Gemini would come to the front in the middle of a word.
+  /// Gemini comes to the front for a moment when it receives a folder. Do not
+  /// let that happen in the middle of a word.
   private func waitForTypingPause() {
     _ = AX.waitUntil(timeoutSeconds: 20, intervalSeconds: 0.25, probe: { () -> Bool? in
       CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) > 1.5 ? true : nil
     })
   }
 
-  struct TransferReview: Codable {
-    let source: String
-    let workspace: String
-    let prompt: String
-    let rework: Bool
-    let offerProject: Bool
-    let client: String
+  /// Shows a dialog for as long as the process that asked is alive.
+  private static func ask(_ content: ReviewContent) -> ReviewPanel.Choice {
+    NSApplication.shared.setActivationPolicy(.accessory)
+    let parent = getppid()
+    return ReviewPanel(content).ask(whileNeeded: { parent != 1 && getppid() == parent })
   }
 
   static func reviewRepository(source: String, client: String) -> String {
-    let application = NSApplication.shared
-    application.setActivationPolicy(.accessory)
-    let zh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
-    let alert = NSAlert()
-    alert.alertStyle = .warning
-    alert.messageText = zh ? "允许 Gemini App MCP 在本机读取这个工作树？" :
-      "Allow Gemini App MCP to read this worktree locally?"
-    alert.informativeText = zh
-      ? """
-        客户端标识（自报）　\(client)
-        \(source)
-
-        本次只在本机检查指定提交，尚未发送代码。派单时当前 Gemini 账号将能访问完整提交快照和 Git 元数据，届时仍需单独确认。
-
-        仅允许一次适用于本次预检和一次同版本派单申请。始终允许只记住该客户端标识和工作树，不包括其他目录。请先核对组织政策，不确定时拒绝。
-        """
-      : """
-        Client (self-reported): \(client)
-        \(source)
-
-        Local inspection only. No code is sent. Sharing the entire snapshot and Git metadata with the signed-in Gemini account still requires separate approval.
-
-        Allow Once covers this check and one request for the same commit. Always Allow remembers only this client name and exact worktree. Check organizational rules. Deny if unsure.
-        """
-    let deny = alert.addButton(withTitle: zh ? "拒绝" : "Deny")
-    deny.keyEquivalent = "\r"
-    alert.addButton(withTitle: zh ? "仅允许一次" : "Allow Once").keyEquivalent = ""
-    alert.addButton(withTitle: zh ? "始终允许此工作树" : "Always Allow This Worktree").keyEquivalent = ""
-    alert.window.defaultButtonCell = deny.cell as? NSButtonCell
-    alert.window.level = .floating
-    if #available(macOS 14.0, *) { application.activate() }
-    else { application.activate(ignoringOtherApps: true) }
-    switch alert.runModal() {
-    case .alertSecondButtonReturn: return "once"
-    case .alertThirdButtonReturn: return "always"
-    default: return "deny"
+    switch ask(.inspection(source: source, client: client)) {
+    case .once: return "once"
+    case .always: return "always"
+    case .deny: return "deny"
     }
-  }
-
-  /// Every file that will be remembered is in this list, so it must scroll.
-  private static func fileList(_ files: String) -> NSScrollView {
-    let scroll = NSTextView.scrollableTextView()
-    scroll.frame = NSRect(x: 0, y: 0, width: 380, height: 130)
-    scroll.borderType = .bezelBorder
-    scroll.scrollerStyle = .legacy
-    if let text = scroll.documentView as? NSTextView {
-      text.isEditable = false
-      text.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-      text.string = files
-    }
-    return scroll
-  }
-
-  /// Builds the dialog without showing it, so its layout can be checked.
-  static func snapshotAlert(source: String, sha: String, jwt: String, credentials: String, files: String) -> NSAlert {
-    let zh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
-    let alert = NSAlert()
-    alert.alertStyle = .warning
-    alert.messageText = zh ? "检测到疑似凭证，允许申请派单吗？" : "Possible credentials. Allow a dispatch request?"
-    let count = files.split(separator: "\n").count
-    let scope = "\(PathMatcher.stripBidiMarks(source))\n\(sha)"
-    alert.accessoryView = fileList(PathMatcher.stripBidiMarks(files))
-    alert.informativeText = zh
-      ? """
-        \(scope)
-
-        疑似 JWT 的文本文件有 \(jwt) 个，其他疑似凭证的有 \(credentials) 个。两类可能重叠。未验证真伪，未扫描二进制内容。
-
-        派单会让当前 Gemini 账号访问整个提交快照和 Git 元数据。若存在真实密钥、无权共享或无法判断，请拒绝。
-
-        下面列出需要核对的 \(count) 个文件，可滚动。允许后会记住这些内容，本项目以后只在出现新的疑似凭证时再问。尚未发送任何内容。
-        """
-      : """
-        \(scope)
-
-        JWT-like text in \(jwt) files. Other credential patterns in \(credentials) files. Counts may overlap. Binary data and credential validity were not checked.
-
-        The current Gemini account would receive the full snapshot and Git metadata. Deny if these are real secrets, sharing is prohibited or you are unsure.
-
-        The \(count) files to check are listed below. Scroll to see all. After you allow, these findings are remembered and only new ones in this project ask again. Nothing has been sent.
-        """
-    let deny = alert.addButton(withTitle: zh ? "拒绝" : "Deny")
-    deny.keyEquivalent = "\r"
-    alert.addButton(withTitle: zh ? "已核对，允许" : "Reviewed, Allow").keyEquivalent = ""
-    alert.window.defaultButtonCell = deny.cell as? NSButtonCell
-    return alert
   }
 
   static func reviewSnapshot(source: String, sha: String, jwt: String, credentials: String, files: String) -> Bool {
-    let application = NSApplication.shared
-    application.setActivationPolicy(.accessory)
-    let alert = snapshotAlert(source: source, sha: sha, jwt: jwt, credentials: credentials, files: files)
-    alert.window.level = .floating
-    if #available(macOS 14.0, *) { application.activate() }
-    else { application.activate(ignoringOtherApps: true) }
-    return alert.runModal() == .alertSecondButtonReturn
+    ask(.credentials(source: source, sha: sha, jwt: jwt, others: credentials, files: files)) == .once
   }
 
   static func reviewArchive(taskID: String, reason: String) -> Bool {
-    let application = NSApplication.shared
-    application.setActivationPolicy(.accessory)
-    let zh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
-    let alert = NSAlert()
-    alert.alertStyle = .warning
-    alert.messageText = zh ? "确认旧任务已停止并归档锁？" : "Confirm this task stopped and archive its lock?"
-    alert.informativeText = zh
-      ? "任务 \(taskID)\n原因 \(reason)\n\n原 MCP 进程已退出，无法确认 Gemini 是否还在执行。请先核对 Gemini 窗口。归档允许新派单，不会停止旧任务、扩大授权或删除提交和副本。不确定时请保留锁。"
-      : "Task \(taskID)\nReason: \(reason)\n\nThe MCP owner exited. Check Gemini first. Archiving allows new tasks but does not stop Gemini, grant access or remove the checkout or commits. Keep the lock if unsure."
-    let keep = alert.addButton(withTitle: zh ? "保留锁" : "Keep lock")
-    keep.keyEquivalent = "\r"
-    alert.addButton(withTitle: zh ? "已停止，归档锁" : "Stopped, archive lock").keyEquivalent = ""
-    alert.window.defaultButtonCell = keep.cell as? NSButtonCell
-    alert.window.level = .floating
-    if #available(macOS 14.0, *) { application.activate() }
-    else { application.activate(ignoringOtherApps: true) }
-    return alert.runModal() == .alertSecondButtonReturn
-  }
-
-  /// Builds the dialog without showing it, so its layout can be checked.
-  private static func reviewAlert(_ request: TransferReview) -> (alert: NSAlert, disclosure: ReviewDisclosure) {
-    let (source, workspace, prompt, rework) = (request.source, request.workspace, request.prompt, request.rework)
-    let (offerProject, clientName) = (request.offerProject, request.client)
-    let alert = NSAlert()
-    alert.alertStyle = .warning
-    let zh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
-    let project = (source as NSString).lastPathComponent
-    let request = rework ? prompt : (prompt.range(of: "\nTask:\n").map { String(prompt[$0.upperBound...]) } ?? prompt)
-    let clean = PathMatcher.stripBidiMarks(request).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-    let summary = String(clean.prefix(115)) + (clean.count > 115 ? "…" : "")
-    alert.messageText = zh
-      ? (rework ? "允许切回原任务并发送这条消息？" : "允许 Gemini 访问项目并执行任务？")
-      : (rework ? "Return to the original task and send this message?" : "Share this project with Gemini?")
-    let folderName = (workspace as NSString).lastPathComponent
-    let notice = zh
-      ? "仅限本次副本 \(folderName)\n你允许后，插件将尝试自动确认 Gemini 对此目录的访问。若仍弹窗，请核对目录后决定。\n\n"
-      : "This checkout only: \(folderName)\nAfter you allow, the plugin will try to confirm Gemini’s access to this folder. If prompted again, verify the folder first.\n\n"
-    let covers = zh
-      ? "\n\n允许后，本任务的追问和返工不再询问。Gemini 可以下载项目依赖并运行构建、测试和安装脚本，其中包含第三方代码。"
-      : "\n\nAllowing also covers follow-ups to this task. Gemini may download the project's dependencies and run its build, test and install scripts, which include third-party code."
-    let client = PathMatcher.stripBidiMarks(String(clientName.prefix(64)))
-      .components(separatedBy: .controlCharacters.union(.newlines)).joined(separator: " ")
-    let always = !offerProject ? "" : zh
-      ? "\n\n“始终允许此项目”在 30 天内有效。以“\(client)”名义连接的程序，可以把本项目各工作树的任何提交和请求内容发给 Gemini，不再询问。新出现的疑似凭证仍会单独询问。"
-      : "\n\nAlways Allow lasts 30 days. Any program that connects as “\(client)” can then send any commit of this project's worktrees and any request text to Gemini without asking. New possible credentials still ask."
-    alert.informativeText = (rework ? folderName + "\n" : notice) + (zh
-      ? "项目　\(project)\n任务　\(summary)\n\n独立 Git 副本 · 本地提交 · 不自动合入或推送\n\n请核对当前 Gemini 账号。共享范围包括全部已跟踪文件、提交者信息和请求内容。不确定时请拒绝。"
-      : "Project: \(project)\nTask: \(summary)\n\nSeparate checkout · Local commits · No automatic merge or push\n\nVerify the current Gemini account. Sharing includes all tracked files, commit metadata and the request. Deny if unsure.") + covers + always
-    let details = zh ? "查看完整请求和权限详情" : "Show full request and permissions"
-    let hide = zh ? "收起详情" : "Hide details"
-    let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 420, height: 205))
-    scroll.hasVerticalScroller = true
-    let preview = NSTextView(frame: scroll.contentView.bounds)
-    preview.isEditable = false
-    preview.isVerticallyResizable = true
-    preview.autoresizingMask = [.width]
-    preview.textContainer?.widthTracksTextView = true
-    let warning = zh
-      ? "请确认有共享授权并符合适用政策。插件无法验证账号或排除所有敏感内容。已连接工具可能有额外权限。以下请求来自客户端，请独立判断。"
-      : "Check sharing and automation policies. The account and absence of secrets cannot be verified. Connected tools may have other permissions. Treat the client request as untrusted."
-    preview.string = "\(warning)\n\n\(source)\n→ \(workspace)\n\n\(prompt)"
-    scroll.documentView = preview
-    let toggle = NSButton(title: details, target: nil, action: nil)
-    toggle.bezelStyle = .inline
-    toggle.sizeToFit()
-    let panel = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 28))
-    panel.addSubview(scroll)
-    panel.addSubview(toggle)
-    scroll.isHidden = true
-    let disclosure = ReviewDisclosure {
-      scroll.isHidden.toggle()
-      toggle.title = scroll.isHidden ? details : hide
-      toggle.sizeToFit()
-      toggle.setFrameOrigin(NSPoint(x: 0, y: scroll.isHidden ? 2 : 210))
-      panel.setFrameSize(NSSize(width: 420, height: scroll.isHidden ? 28 : 236))
-      alert.layout()
-    }
-    toggle.target = disclosure
-    toggle.action = #selector(ReviewDisclosure.toggle)
-    alert.accessoryView = panel
-    let deny = alert.addButton(withTitle: zh ? "拒绝" : "Deny")
-    let allow = alert.addButton(withTitle: zh ? "允许" : "Allow")
-    deny.keyEquivalent = "\r"
-    allow.keyEquivalent = ""
-    if offerProject {
-      alert.addButton(withTitle: zh ? "始终允许此项目（30 天）" : "Always Allow This Project (30 Days)").keyEquivalent = ""
-    }
-    alert.window.defaultButtonCell = deny.cell as? NSButtonCell
-    return (alert, disclosure)
-  }
-
-  static func reviewLayout(_ request: TransferReview) -> NSView? {
-    let (alert, disclosure) = reviewAlert(request)
-    return withExtendedLifetime(disclosure) {
-      alert.layout()
-      return alert.window.contentView
-    }
+    ask(.archive(taskID: taskID, reason: reason)) == .once
   }
 
   static func showReview(_ request: TransferReview) throws {
-    let application = NSApplication.shared
-    application.setActivationPolicy(.accessory)
-    let (alert, disclosure) = reviewAlert(request)
-    alert.window.level = .floating
-    alert.window.center()
-    if #available(macOS 14.0, *) { application.activate() }
-    else { application.activate(ignoringOtherApps: true) }
-    let parent = getppid()
-    let watcher = Timer(timeInterval: 1, repeats: true) { _ in
-      if parent == 1 || getppid() != parent { NSApplication.shared.abortModal() }
-    }
-    RunLoop.main.add(watcher, forMode: .modalPanel)
-    defer { watcher.invalidate() }
-    let answer = withExtendedLifetime(disclosure) { alert.runModal() }
-    let always = request.offerProject && answer == .alertThirdButtonReturn
-    guard always || answer == .alertSecondButtonReturn else {
-      throw HelperError("USER_DECLINED", "Transfer declined.")
-    }
-    if #available(macOS 14.0, *),
-       let target = NSRunningApplication.runningApplications(
-         withBundleIdentifier: GeminiAXConstants.bundleIdentifier
-       ).first {
-      application.yieldActivation(to: target)
-    }
+    let answer = ask(.transfer(request))
+    guard answer != .deny else { throw HelperError("USER_DECLINED", "Transfer declined.") }
+    let always = request.offerProject && answer == .always
     FileHandle.standardOutput.write(Data((always ? "always" : "allowed").utf8))
   }
 
@@ -1560,7 +1454,7 @@ final class GeminiAXController {
   /// Opens a new conversation. Returns the managed task that was visible, if
   /// any, with the sidebar button that leads back to it.
   private func openNewConversation(taskId: String, options: [String:String]) throws -> (key: String, taskId: String) {
-    let win = try activateWindow()
+    let win = try workingWindow()
     try waitUntilClear(win)
     let peer = matchingPeer(win, excluding: taskId, options: options)
     let running = findByIdentifier(GeminiAXConstants.stopButtonIdentifier, in: win) != nil
@@ -1671,12 +1565,79 @@ final class GeminiAXController {
     }
   }
 
-  /// Picks the exact checkout. Another app taking focus can break any of these
-  /// steps, so repeat them in the same approved transfer while the composer is blank.
-  private func attachFolder(_ workspacePath: String, attempts: Int = 3) throws -> AXUIElement {
+  /// Adds the checkout to a new task. Gemini accepts a folder from outside, as
+  /// from Finder, so the file picker is needed only if it does not react.
+  private func attachFolder(_ workspacePath: String) throws -> AXUIElement {
+    do {
+      let win = try taskComposer()
+      _ = try folderButton(in: win)
+      if try offerFolder(workspacePath, in: win) { return win }
+    } catch let error as HelperError where TransferPolicy.isRetryable(error.code) {
+      // The picker repeats this step and reports the error if it stays.
+    }
+    watchdog.arm()
+    return try pickFolder(workspacePath)
+  }
+
+  /// Gives the checkout to Gemini and brings the user's app back at once.
+  /// Returns false when Gemini shows neither its folder prompt nor the folder.
+  private func offerFolder(_ workspacePath: String, in win: AXUIElement) throws -> Bool {
+    guard let application = app.bundleURL, !app.isTerminated else { return false }
+    waitForTypingPause()
+    watchdog.arm()
+    try requireBlankComposer(win)
+    // The user may have gone to Gemini since the start. Do not take them back.
+    if !broughtForward {
+      let front = frontApp()
+      if front == pid { focusPolicy = FocusReturnPolicy(gemini: pid, frontmost: nil) } else { focusPolicy.note(front) }
+    }
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = false
+    configuration.addsToRecentItems = false
+    configuration.createsNewApplicationInstance = false
+    let refused = DispatchSemaphore(value: 0)
+    NSWorkspace.shared.open(
+      [URL(fileURLWithPath: workspacePath, isDirectory: true)],
+      withApplicationAt: application, configuration: configuration
+    ) { _, error in
+      if error != nil { refused.signal() }
+    }
+    // Gemini can come to the front several times within about two seconds.
+    // Reading the window takes longer than bringing the user's app back.
+    let start = Date()
+    var nextLook = start.addingTimeInterval(0.6)
+    var arrived = false
+    folderTargetIsNew = true
+    while Date().timeIntervalSince(start) < (arrived ? 2.5 : 8), refused.wait(timeout: .now()) == .timedOut {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      keepUserInFront()
+      guard !arrived, Date() >= nextLook else { continue }
+      arrived = findByIdentifier(GeminiAXConstants.actionButton1Identifier) != nil
+        || verifyAttachedWorkspace(in: win, workspacePath: workspacePath, requireUnique: true).ok
+      // The prompt blocks the page behind it, so the last look before it counts.
+      if !arrived { folderTargetIsNew = isBlankComposer(win) }
+      nextLook = Date().addingTimeInterval(0.3)
+    }
+    if frontApp() == pid, focusPolicy.userApp != nil, !focusPolicy.gaveUp { broughtForward = true }
+    return arrived
+  }
+
+  /// A folder must never go to a conversation that the user opened meanwhile.
+  private func requireBlankComposer(_ win: AXUIElement) throws {
+    guard AX.waitUntil(timeoutSeconds: 2, probe: { self.isBlankComposer(win) ? true : nil }) == true else {
+      throw HelperError("UI_BUSY", "The new task page changed before the folder was added. Nothing was sent.")
+    }
+  }
+
+  /// Picks the exact checkout in Gemini's file picker. This needs Gemini in
+  /// front. Another app taking focus can break any of these steps, so repeat
+  /// them in the same approved transfer while the composer is blank.
+  private func pickFolder(_ workspacePath: String, attempts: Int = 3) throws -> AXUIElement {
+    _ = try activateWindow()
     var attempt = 1
     while true {
       let win = try taskComposer()
+      try requireBlankComposer(win)
       do {
         try openFolderPicker(in: win)
         try selectFolderInOpenPanel(workspacePath: workspacePath)
@@ -1691,6 +1652,101 @@ final class GeminiAXController {
     }
   }
 
+  /// Answers Gemini's own folder prompt, or waits for the user to answer it.
+  /// Returns true if this run pressed Allow.
+  private func settleFolderPrompt(
+    in win: AXUIElement, workspacePath: String, autoAllowFolder: Bool
+  ) throws -> Bool {
+    func attached() -> Bool? {
+      verifyAttachedWorkspace(in: win, workspacePath: workspacePath, requireUnique: true).ok ? true : nil
+    }
+    _ = AX.waitUntil(timeoutSeconds: 4, probe: { () -> Bool? in
+      RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+      if self.findByIdentifier(GeminiAXConstants.actionButton1Identifier) != nil { return true }
+      return attached()
+    })
+    // The folder goes to the page behind the prompt. Leave the prompt to the
+    // user if that is no longer the new task.
+    let prompt = inspectAndHandleApprovalDialog(
+      workspacePath: workspacePath, autoAllowFolder: autoAllowFolder && folderTargetIsNew)
+    guard prompt.found, !prompt.autoApproved else { return prompt.autoApproved }
+    // A press can take effect late, or the user was faster.
+    if AX.waitUntil(timeoutSeconds: 1, probe: attached) == true { return false }
+
+    // Keep this exact reviewed request in memory. Do not click an
+    // ambiguous dialog, start a new task or infer consent from dismissal.
+    watchdog.pause()
+    activateApplication()
+    FileHandle.standardError.write(Data("REVIEW_FOLDER\n".utf8))
+    guard AX.waitUntil(timeoutSeconds: 600, intervalSeconds: 0.7, probe: {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      return self.findByIdentifier(GeminiAXConstants.actionButton1Identifier) == nil ? true : nil
+    }) == true else {
+      throw HelperError("FOLDER_APPROVAL_REQUIRED", "Folder review expired. Nothing sent.")
+    }
+    watchdog.arm()
+    FileHandle.standardError.write(Data("REVIEW_CLOSED\n".utf8))
+    guard AX.waitUntil(timeoutSeconds: 4, probe: attached) == true else {
+      throw HelperError("USER_DECLINED", "Reviewed folder was not attached. Nothing sent.")
+    }
+    return false
+  }
+
+  /// Writes the reviewed text and presses Send without any keystroke. Gemini
+  /// stays in the background unless it ignores one of these steps there.
+  private func send(
+    _ text: String, through input: AXUIElement, in win: AXUIElement,
+    setFailure: String, isSameTask: () throws -> Bool
+  ) throws {
+    guard AX.valueString(input).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      throw HelperError("INPUT_NOT_EMPTY", "Refusing to overwrite a draft in the input box.")
+    }
+    func holdsText() -> Bool { AX.stringAttr(input, kAXValueAttribute) == text }
+    func isUnsent() -> Bool {
+      holdsText() && findByIdentifier(GeminiAXConstants.stopButtonIdentifier, in: win) == nil
+    }
+    func button(_ seconds: TimeInterval) -> AXUIElement? {
+      AX.waitUntil(timeoutSeconds: seconds, probe: {
+        self.findByIdentifier(GeminiAXConstants.sendButtonIdentifier, in: win)
+      })
+    }
+
+    watchdog.beginSending()
+    guard AX.setStringValue(input, text) else {
+      throw HelperError(setFailure, "Failed to write the text via AXValue.")
+    }
+    Thread.sleep(forTimeInterval: 0.15)
+    var found = button(2)
+    if found == nil, frontApp() != pid {
+      activateApplication()
+      found = button(3)
+    }
+    guard let sendButton = found else {
+      throw HelperError("SEND_BUTTON_NOT_FOUND", "Could not locate send_button.")
+    }
+    guard holdsText(), try isSameTask() else {
+      throw HelperError("SEND_BUTTON_PRESS_FAILED", "The conversation changed before sending.")
+    }
+    // Only this action: trying a second one after an error could send twice.
+    func press(_ button: AXUIElement) -> Bool {
+      AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+    }
+    var pressed = press(sendButton)
+    // Gemini can report an error for a press that worked. Press again only if
+    // the same text is still waiting in the same task after a while.
+    if !pressed, frontApp() != pid, AX.waitUntil(timeoutSeconds: 2, probe: { isUnsent() ? nil : true }) == nil {
+      activateApplication()
+      if let again = button(2), isUnsent(), try isSameTask() { pressed = press(again) }
+    }
+    guard pressed else {
+      throw HelperError("SEND_BUTTON_PRESS_FAILED", "Failed to press send_button.")
+    }
+    watchdog.pause()
+    guard AX.waitUntil(timeoutSeconds: 4, probe: { isUnsent() ? nil : true }) == true else {
+      throw HelperError("SEND_NOT_CONFIRMED", "Send was pressed, but the text is still in Gemini's input box.")
+    }
+  }
+
   func dispatch(
     taskId: String,
     workspacePath: String,
@@ -1700,43 +1756,8 @@ final class GeminiAXController {
   ) throws -> [String: Any] {
     let (peerKey, peerTaskId) = try openNewConversation(taskId: taskId, options: options)
     let win = try attachFolder(workspacePath)
-    // 6. Wait for the permission prompt or a previously attached folder.
-    // Never press a button more than once.
-    var autoApprovedFolder = false
-    _ = AX.waitUntil(timeoutSeconds: 4, probe: { () -> Bool? in
-      RunLoop.main.run(until: Date().addingTimeInterval(0.08))
-      if self.findByIdentifier(GeminiAXConstants.actionButton1Identifier) != nil { return true }
-      return self.verifyAttachedWorkspace(in: win, workspacePath: workspacePath, requireUnique: true).ok ? true : nil
-    })
-    let approvalCheck = inspectAndHandleApprovalDialog(
-      workspacePath: workspacePath,
-      autoAllowFolder: autoAllowFolder
-    )
-    if approvalCheck.found {
-      if approvalCheck.autoApproved {
-        autoApprovedFolder = true
-      } else {
-        // Keep this exact reviewed request in memory. Do not click an
-        // ambiguous dialog, start a new task or infer consent from dismissal.
-        watchdog.pause()
-        FileHandle.standardError.write(Data("REVIEW_FOLDER\n".utf8))
-        guard AX.waitUntil(timeoutSeconds: 600, intervalSeconds: 0.7, probe: {
-          RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-          return self.findByIdentifier(GeminiAXConstants.actionButton1Identifier) == nil ? true : nil
-        }) == true else {
-          throw HelperError("FOLDER_APPROVAL_REQUIRED", "Folder review expired. Nothing sent.")
-        }
-        watchdog.arm()
-        FileHandle.standardError.write(Data("REVIEW_CLOSED\n".utf8))
-        guard AX.waitUntil(timeoutSeconds: 4, probe: {
-          self.verifyAttachedWorkspace(in: win, workspacePath: workspacePath, requireUnique: true).ok ? true : nil
-        }) == true else {
-          throw HelperError("USER_DECLINED", "Reviewed folder was not attached. Nothing sent.")
-        }
-      }
-    }
-
-    // 7. Verify unique attached workspace directory
+    let autoApprovedFolder = try settleFolderPrompt(
+      in: win, workspacePath: workspacePath, autoAllowFolder: autoAllowFolder)
     guard AX.waitUntil(timeoutSeconds: 5, probe: {
       self.verifyAttachedWorkspace(in: win, workspacePath: workspacePath, requireUnique: true).ok ? true : nil
     }) == true else {
@@ -1745,42 +1766,14 @@ final class GeminiAXController {
         "Refusing to send: could not confirm unique attached workspace folder."
       )
     }
-
-    // 8. Locate empty "分配任务" input box (never overwrite a user draft)
     guard let inputBox = AX.waitUntil(timeoutSeconds: 4.0, probe: {
       self.findInputBox(labels: GeminiAXConstants.assignInputLabels, in: win)
     }) else {
       throw HelperError("ASSIGN_INPUT_NOT_FOUND", "Could not locate Assign task input box (分配任务).")
     }
-
-    let existingDraft = AX.valueString(inputBox).trimmingCharacters(in: .whitespacesAndNewlines)
-    if !existingDraft.isEmpty {
-      throw HelperError(
-        "INPUT_NOT_EMPTY",
-        "Refusing to overwrite non-empty text in Assign task input box."
-      )
+    try send(promptText, through: inputBox, in: win, setFailure: "PROMPT_SET_FAILED") {
+      self.verifyAttachedWorkspace(in: win, workspacePath: workspacePath, requireUnique: true).ok
     }
-
-    // 9. Write prompt directly via AXValue (no global typing)
-    watchdog.beginSending()
-    guard AX.setStringValue(inputBox, promptText) else {
-      throw HelperError("PROMPT_SET_FAILED", "Failed to set prompt text via AXValue.")
-    }
-    Thread.sleep(forTimeInterval: 0.15)
-
-    // 10. Press send_button
-    guard let sendBtn = AX.waitUntil(timeoutSeconds: 3.0, probe: {
-      self.findByIdentifier(GeminiAXConstants.sendButtonIdentifier, in: win)
-    }) else {
-      throw HelperError("SEND_BUTTON_NOT_FOUND", "Could not locate send_button.")
-    }
-    guard AX.stringAttr(inputBox, kAXValueAttribute) == promptText,
-          verifyAttachedWorkspace(in: win, workspacePath: workspacePath, requireUnique: true).ok,
-          AX.press(sendBtn) else {
-      throw HelperError("SEND_BUTTON_PRESS_FAILED", "Failed to press send_button.")
-    }
-    // Message is already sent; never let post-send best-effort checks trigger the timeout.
-    watchdog.pause()
 
     // Brief wait to observe stop_button
     let stopObserved = AX.waitUntil(timeoutSeconds: 2.0, probe: {
@@ -1861,7 +1854,7 @@ final class GeminiAXController {
     promptText: String,
     options: [String:String]
   ) throws -> [String: Any] {
-    _ = try activateWindow()
+    _ = try workingWindow()
     let navigation = try focus(taskId:taskId,workspace:workspacePath,options:options,reviewed:true)
     let win = try mainWindow()
 
@@ -1884,32 +1877,10 @@ final class GeminiAXController {
       )
     }
 
-    let existingDraft = AX.valueString(feedbackBox).trimmingCharacters(in: .whitespacesAndNewlines)
-    if !existingDraft.isEmpty {
-      throw HelperError(
-        "INPUT_NOT_EMPTY",
-        "Refusing to overwrite non-empty user draft in feedback box."
-      )
+    try send(promptText, through: feedbackBox, in: win, setFailure: "FEEDBACK_SET_FAILED") {
+      CFEqual(try self.mainWindow(), win)
+        && self.matchesTask(win, id: taskId, path: workspacePath, route: options["route"])
     }
-
-    watchdog.beginSending()
-    guard AX.setStringValue(feedbackBox, promptText) else {
-      throw HelperError("FEEDBACK_SET_FAILED", "Failed to set feedback text via AXValue.")
-    }
-    Thread.sleep(forTimeInterval: 0.15)
-
-    guard let sendBtn = AX.waitUntil(timeoutSeconds: 3.0, probe: {
-      self.findByIdentifier(GeminiAXConstants.sendButtonIdentifier, in: win)
-    }) else {
-      throw HelperError("SEND_BUTTON_NOT_FOUND", "Could not locate send_button for feedback.")
-    }
-    guard AX.stringAttr(feedbackBox, kAXValueAttribute) == promptText,
-          CFEqual(try mainWindow(), win),
-          matchesTask(win, id: taskId, path: workspacePath, route: options["route"]),
-          AX.press(sendBtn) else {
-      throw HelperError("SEND_BUTTON_PRESS_FAILED", "Failed to press send_button for feedback.")
-    }
-    watchdog.pause()
 
     return [
       "ok": true,
@@ -2041,7 +2012,7 @@ enum GeminiAXHelperMain {
         exit(0)
       }
       if args.subcommand == "review-only" {
-        let request = try JSONDecoder().decode(GeminiAXController.TransferReview.self,
+        let request = try JSONDecoder().decode(TransferReview.self,
           from: FileHandle.standardInput.readDataToEndOfFile())
         try GeminiAXController.showReview(request)
         exit(0)
@@ -2060,12 +2031,11 @@ enum GeminiAXHelperMain {
         let promptText = try String(contentsOfFile: promptFile, encoding: .utf8)
         let autoAllow = args.bool("auto-allow-folder", default: true)
         let approved = args.bool("approved", default: false)
-        let previousApp = NSWorkspace.shared.frontmostApplication
         try controller.reviewTransfer(.init(
           source: args.require("source-repo"), workspace: workspace, prompt: promptText, rework: false,
           offerProject: args.bool("offer-project", default: false),
           client: args.options["client"] ?? ""), approved: approved)
-        defer { if approved { controller.returnFocus(to: previousApp) } }
+        defer { controller.returnFocus() }
         result = try controller.dispatch(
           taskId: taskId,
           workspacePath: workspace,
@@ -2093,12 +2063,11 @@ enum GeminiAXHelperMain {
         let promptFile = try args.require("prompt-file")
         let promptText = try String(contentsOfFile: promptFile, encoding: .utf8)
         let approved = args.bool("approved", default: false)
-        let previousApp = NSWorkspace.shared.frontmostApplication
         try controller.reviewTransfer(.init(
           source: args.require("source-repo"), workspace: workspace, prompt: promptText, rework: true,
           offerProject: args.bool("offer-project", default: false),
           client: args.options["client"] ?? ""), approved: approved)
-        defer { if approved { controller.returnFocus(to: previousApp) } }
+        defer { controller.returnFocus() }
         result = try controller.feedback(
           taskId: taskId,
           workspacePath: workspace,

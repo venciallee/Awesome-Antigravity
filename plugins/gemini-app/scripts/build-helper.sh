@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-SRC_FILE="${PLUGIN_DIR}/swift/GeminiAXHelper.swift"
+SRC_DIR="${PLUGIN_DIR}/swift"
 OUT_DIR="${PLUGIN_DIR}/bin"
 OUT_BIN="${OUT_DIR}/gemini-ax-helper"
 
@@ -19,7 +19,7 @@ fi
 
 mkdir -p "${OUT_DIR}"
 
-echo "Building ${OUT_BIN} from ${SRC_FILE}..."
+echo "Building ${OUT_BIN} from ${SRC_DIR}..."
 swiftc \
   -O \
   -parse-as-library \
@@ -27,7 +27,7 @@ swiftc \
   -framework AppKit \
   -framework CoreGraphics \
   -framework Foundation \
-  "${SRC_FILE}" \
+  "${SRC_DIR}"/*.swift \
   -o "${OUT_BIN}"
 
 chmod +x "${OUT_BIN}"
