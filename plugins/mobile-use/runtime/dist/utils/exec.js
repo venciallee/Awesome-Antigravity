@@ -17,6 +17,11 @@ const execFileAsync = promisify(execFile);
                
                           
                      
+     
+                                                                                                 
+                                                                     
+     
+                            
                      
                                              
                  
@@ -83,19 +88,38 @@ export function buildRuntimeEnv(baseEnv                    )                    
   return env;
 }
 
+/** Without this, a command that did not end by itself and printed no error would fail without a reason. */
+function failureReason(
+  error                                                                                               ,
+  timeoutMs        ,
+)         {
+  // Only the time limit sets `killed`.
+  if (error.killed) return `Timed out after ${timeoutMs} ms\n`;
+  // Node uses a text code if the command did not start (ENOENT) or printed more than maxBuffer.
+  if (typeof error.code === 'string') return `${error.message}\n`;
+  return error.signal ? `Ended by ${error.signal}\n` : '';
+}
+
 export const defaultCommandRunner                = async (
   command        ,
   args          ,
   options              = {},
 )                      => {
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  const { interruptGraceMs } = options;
+  let killTimer                            ;
   try {
     const running = execFileAsync(command, args, {
       cwd: options.cwd,
       env: buildRuntimeEnv(options.env),
-      timeout: options.timeoutMs ?? 30_000,
+      timeout: timeoutMs,
+      killSignal: interruptGraceMs === undefined ? 'SIGTERM' : 'SIGINT',
       maxBuffer: options.maxBuffer ?? 16 * 1024 * 1024,
       encoding: 'utf8',
     });
+    if (interruptGraceMs !== undefined && timeoutMs > 0) {
+      killTimer = setTimeout(() => running.child.kill('SIGKILL'), timeoutMs + interruptGraceMs);
+    }
     if (options.input !== undefined) {
       // A command that exits early closes the pipe. Its exit code reports the failure.
       running.child.stdin?.on('error', () => {});
@@ -109,6 +133,8 @@ export const defaultCommandRunner                = async (
                                
                              
                        
+                       
+                             
      ;
     const stdout = typeof err.stdout === 'string'
       ? err.stdout
@@ -121,7 +147,9 @@ export const defaultCommandRunner                = async (
         ? err.stderr.toString('utf8')
         : (err.message ?? 'Command failed');
     const exitCode = typeof err.code === 'number' ? err.code : 1;
-    return { stdout, stderr, exitCode };
+    return { stdout, stderr: failureReason(err, timeoutMs) + stderr, exitCode };
+  } finally {
+    clearTimeout(killTimer);
   }
 };
 

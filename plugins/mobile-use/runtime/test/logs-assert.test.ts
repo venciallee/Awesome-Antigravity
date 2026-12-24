@@ -93,6 +93,93 @@ test('runAssertion polls until element_visible succeeds and checks no_crash_logs
   assert.equal(running.passed, true);
 });
 
+test('app_running asks again after a failed check and never reports it as a stopped app', async () => {
+  const spec = { type: 'app_running', packageOrBundleId: 'com.example.demoapp' } as const;
+  const failed = () => { throw new Error('launchctl list: Timed out after 30000 ms'); };
+  const check = (answers: Array<() => boolean>, timeoutMs: number) => {
+    let calls = 0;
+    const driver = {
+      platform: 'ios' as const,
+      isAppRunning: async () => answers[Math.min(calls++, answers.length - 1)]!(),
+    } as unknown as MobileDriver;
+    return runAssertion(driver, new UiTreeCache(), 'sim', spec, { timeoutMs, pollIntervalMs: 150 });
+  };
+
+  const recovered = await check([failed, failed, () => true], 5000);
+  assert.equal(recovered.passed, true);
+  assert.equal(recovered.attempts, 3);
+
+  await assert.rejects(check([failed], 200), /Could not tell whether app com\.example\.demoapp is running.*Timed out after 30000 ms/);
+
+  const stopped = await check([failed, () => false], 200);
+  assert.equal(stopped.passed, false);
+  assert.match(stopped.detail, /is not running/);
+});
+
+test('no_crash_logs asks again after a failed read and never reports it as a log without crashes', async () => {
+  const failed = () => { throw new Error('log show: Timed out after 20000 ms'); };
+  const clean = () => '12-18 10:00:01.000 I/DemoApp(100): Boot complete';
+  const crash = () => '12-18 10:00:03.300 E/AndroidRuntime(100): FATAL EXCEPTION: main';
+  const check = (answers: Array<() => string>, timeoutMs: number) => {
+    let calls = 0;
+    const driver = {
+      platform: 'ios' as const,
+      getRawLogs: async () => answers[Math.min(calls++, answers.length - 1)]!(),
+    } as unknown as MobileDriver;
+    return runAssertion(driver, new UiTreeCache(), 'sim', { type: 'no_crash_logs' }, { timeoutMs, pollIntervalMs: 150 });
+  };
+
+  const recovered = await check([failed, failed, clean], 5000);
+  assert.equal(recovered.passed, true);
+  assert.equal(recovered.attempts, 3);
+
+  await assert.rejects(check([failed], 200), /Could not read the logs.*Timed out after 20000 ms/);
+
+  // A crash that was found stays found, even if the logs cannot be read again.
+  const crashed = await check([crash, failed], 1000);
+  assert.equal(crashed.passed, false);
+  assert.match(crashed.detail, /Detected 1 crash/);
+  assert.equal(crashed.evidence?.crashCount, 1);
+});
+
+test('no_crash_logs does not lose a crash that becomes older than sinceSec while it asks again', async () => {
+  const windows: number[] = [];
+  const crashedAt = Date.now() - 59_500;
+  const driver = {
+    platform: 'android' as const,
+    getRawLogs: async (_id: string, { sinceSec }: { sinceSec: number }) => {
+      windows.push(sinceSec);
+      return Date.now() - crashedAt <= sinceSec * 1000 ? 'E/AndroidRuntime(100): FATAL EXCEPTION: main' : '';
+    },
+  } as unknown as MobileDriver;
+  const result = await runAssertion(
+    driver, new UiTreeCache(), 'emulator-5554', { type: 'no_crash_logs' }, { timeoutMs: 1500, pollIntervalMs: 200 },
+  );
+  assert.equal(result.passed, false);
+  assert.ok(windows[0]! <= 61, `the first window has ${windows[0]} s`);
+});
+
+test('no_crash_logs asks for whole seconds and refuses a sinceSec that is no number', async () => {
+  const windowFor = async (sinceSec: unknown) => {
+    let seen: unknown;
+    const driver = {
+      platform: 'ios' as const,
+      getRawLogs: async (_id: string, options: { sinceSec: unknown }) => {
+        seen = options.sinceSec;
+        return '';
+      },
+    } as unknown as MobileDriver;
+    await runAssertion(driver, new UiTreeCache(), 'sim', { type: 'no_crash_logs', sinceSec: sinceSec as number }, { timeoutMs: 0 });
+    return seen;
+  };
+  // log show refuses fractions, and a number can arrive as text.
+  for (const [given, expected] of [[0.5, 1], [30.5, 31], ['300', 300], [undefined, 60]] as const) {
+    const seen = await windowFor(given);
+    assert.ok(seen === expected || seen === expected + 1, `${given} became ${seen}`);
+  }
+  for (const given of ['5 minutes', NaN, Infinity]) await assert.rejects(windowFor(given), /Invalid sinceSec/);
+});
+
 test('loadProjectConfig discovers .agents/mobile-use.json from nested directory', () => {
   const dir = mkdtempSync(join(tmpdir(), 'mobile-use-proj-'));
   try {

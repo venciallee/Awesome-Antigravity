@@ -17,6 +17,11 @@ export interface ExecOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
+  /**
+   * For a command that must clean up: when timeoutMs is over, it gets SIGINT instead of SIGTERM,
+   * and SIGKILL if it is still running this many milliseconds later.
+   */
+  interruptGraceMs?: number;
   maxBuffer?: number;
   /** Text written to the command's stdin. */
   input?: string;
@@ -83,19 +88,38 @@ export function buildRuntimeEnv(baseEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv 
   return env;
 }
 
+/** Without this, a command that did not end by itself and printed no error would fail without a reason. */
+function failureReason(
+  error: { code?: number | string | null; message?: string; killed?: boolean; signal?: string | null },
+  timeoutMs: number,
+): string {
+  // Only the time limit sets `killed`.
+  if (error.killed) return `Timed out after ${timeoutMs} ms\n`;
+  // Node uses a text code if the command did not start (ENOENT) or printed more than maxBuffer.
+  if (typeof error.code === 'string') return `${error.message}\n`;
+  return error.signal ? `Ended by ${error.signal}\n` : '';
+}
+
 export const defaultCommandRunner: CommandRunner = async (
   command: string,
   args: string[],
   options: ExecOptions = {},
 ): Promise<ExecResult> => {
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  const { interruptGraceMs } = options;
+  let killTimer: NodeJS.Timeout | undefined;
   try {
     const running = execFileAsync(command, args, {
       cwd: options.cwd,
       env: buildRuntimeEnv(options.env),
-      timeout: options.timeoutMs ?? 30_000,
+      timeout: timeoutMs,
+      killSignal: interruptGraceMs === undefined ? 'SIGTERM' : 'SIGINT',
       maxBuffer: options.maxBuffer ?? 16 * 1024 * 1024,
       encoding: 'utf8',
     });
+    if (interruptGraceMs !== undefined && timeoutMs > 0) {
+      killTimer = setTimeout(() => running.child.kill('SIGKILL'), timeoutMs + interruptGraceMs);
+    }
     if (options.input !== undefined) {
       // A command that exits early closes the pipe. Its exit code reports the failure.
       running.child.stdin?.on('error', () => {});
@@ -109,6 +133,8 @@ export const defaultCommandRunner: CommandRunner = async (
       stderr?: string | Buffer;
       code?: number | string;
       message?: string;
+      killed?: boolean;
+      signal?: string | null;
     };
     const stdout = typeof err.stdout === 'string'
       ? err.stdout
@@ -121,7 +147,9 @@ export const defaultCommandRunner: CommandRunner = async (
         ? err.stderr.toString('utf8')
         : (err.message ?? 'Command failed');
     const exitCode = typeof err.code === 'number' ? err.code : 1;
-    return { stdout, stderr, exitCode };
+    return { stdout, stderr: failureReason(err, timeoutMs) + stderr, exitCode };
+  } finally {
+    clearTimeout(killTimer);
   }
 };
 

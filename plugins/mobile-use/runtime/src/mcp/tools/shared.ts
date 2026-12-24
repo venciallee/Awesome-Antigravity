@@ -44,7 +44,7 @@ export const assertionSchema = {
     baselineScreenshotPath: { type: 'string' },
     minPixelDiffRatio: { type: 'number' },
     packageOrBundleId: { type: 'string' },
-    sinceSec: { type: 'number' },
+    sinceSec: { type: 'number', description: 'For no_crash_logs: how many seconds to look back. Default: 60.' },
   },
 };
 

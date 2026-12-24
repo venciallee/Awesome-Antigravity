@@ -187,6 +187,7 @@ export interface MobileDriver {
   getScreenSize(deviceId: string): Promise<ScreenSize>;
 
   appAction(deviceId: string, request: AppActionRequest): Promise<AppActionResult>;
+  /** Throws if the device gave no answer. */
   isAppRunning(deviceId: string, packageOrBundleId: string): Promise<boolean>;
 
   observePreviewFrame?(deviceId: string, frame: Buffer): void;
@@ -223,6 +224,7 @@ export interface MobileDriver {
   /** Moves the hinge of a foldable, or flips it when no posture is given. False when it cannot. */
   setDuoPosture?(deviceId: string, posture?: DuoPosture): Promise<boolean>;
 
+  /** Throws if the logs could not be read. */
   getRawLogs(deviceId: string, options: LogQueryOptions): Promise<string>;
   injectFault(deviceId: string, request: FaultInjectRequest): Promise<FaultInjectResult>;
 
