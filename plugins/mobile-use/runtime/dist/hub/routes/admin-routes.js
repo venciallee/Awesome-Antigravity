@@ -175,6 +175,7 @@ export async function handleAdminRoutes(
 
   if (pathname === '/api/setup/action' && req.method === 'POST') {
     const body = await readJsonBody  
+                        
                              
                           
                         
@@ -183,7 +184,9 @@ export async function handleAdminRoutes(
       sendJson(res, 400, { ok: false, error: 'Unsupported setup action.' });
       return true;
     }
-    const job = ctx.setupRunner.launch(body.action, body.platform, body.deviceId);
+    const job = ctx.setupRunner.launch(body.action, body.platform, body.deviceId, {
+      agent: 'Preview', windowId: body.windowId, project: ctx.leases.projectRoot(body.windowId ?? null),
+    });
     sendJson(res, 202, { ok: true, job });
     return true;
   }

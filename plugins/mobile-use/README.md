@@ -58,7 +58,13 @@ Or invoke `mobile_doctor` from inside an Antigravity conversation to inspect `xc
 
 ## Preview tabs
 
-**Simulator resources** — Open **CPU** in the preview toolbar for running device counts, CPU, summed host RSS and expandable process lists. The panel refreshes every five seconds. Shared pages can inflate RSS. Shutdown applies only to listed simulators marked **This window** and skips devices shared with other preview groups. Open previews through the host so it can group tabs. Opening a copied live page URL starts a separate group.
+**Simulator resources** — Open **… → Simulator resources**. The panel refreshes every five seconds. Each row shows the launch source, uptime, last observed activity, host CPU and RSS, and an estimated shutdown time or reason the timer is paused. Expand a row for processes and **Keep running**. **Resume auto shutdown** starts a fresh idle period. Bulk shutdown skips external, unverified, kept and shared devices. A manual single-device shutdown remains available. Shared memory may count more than once.
+
+**Automatic shutdown.** The shared Hub checks once a minute. After 30 idle minutes it shuts down only simulators or emulators it can verify it started through `mobile_boot`, setup or the preview. It keeps their data. Set `MOBILE_USE_SIMULATOR_IDLE_MS` on the process that starts the Hub to change that timeout or use `0` to disable it. Restart the Hub to pick up a new value. This is separate from the Hub’s own exit timer.
+
+- The Hub checks the process and its start time again before shutdown. Attaching to an existing device never transfers ownership. Physical devices are excluded. If verification fails the Hub skips shutdown.
+- Live previews, input, active test tools in other windows, SkyDive and detected host tests or recordings protect the device. The timer uses observed activity. For an external task with no detectable test or recording process, choose **Keep running** first.
+- The Hub keeps launch details in memory. The MCP client name, window ID, project folder name and task label are visible to authenticated local previews. Supply `projectRoot` and a short, non-sensitive `task` on `mobile_boot` or `mobile_setup` for useful labels. Without them, the panel uses the window folder and tool or setup job. A Hub restart forgets ownership and leaves running devices unmanaged.
 
 **Where does the preview appear?** The foreground agent opens the browser panel in the requesting window. Some hosts expose only the current conversation's tabs. In that case each conversation manages its own previews, even when other tasks are using the same local Hub. If the panel is collapsed, open the browser panel in the current conversation and select the Mobile Use tab. Check the device picker and wait for the device screen to replace the loading message.
 
@@ -85,7 +91,7 @@ Hidden pages release their streams when the host reports them hidden. To keep na
 
 The Preview Hub is a process of its own. Opening the side pane or running a tool that needs the Hub starts it. Other windows join the same Hub. Closing or restarting one window leaves the other windows' tools and previews working.
 
-- **Stopping.** `mobile_stop_preview` ends the preview of the calling window. A device stream stops when no other window previews that device. The Hub exits when the last window stops its preview, or after five minutes without windows, pages or running work. Set `MOBILE_USE_HUB_IDLE_MS` to change the five minutes, or to `0` to keep an idle Hub running.
+- **Stopping.** `mobile_stop_preview` ends the preview of the calling window. A device stream stops when no other window previews that device. The Hub stays alive while it has devices to check for idle shutdown. Otherwise it exits when the last window stops its preview, or after five minutes without windows, pages or running work. Set `MOBILE_USE_HUB_IDLE_MS` to change the five minutes, or to `0` to keep an idle Hub running.
 - **Input.** Taps, swipes, typing, key presses, folding, app actions and faults go through one queue per device in the Hub, whichever window or preview page sends them. A finger or key that is down keeps its turn until it goes up. The Hub lifts it if its page is silent for three seconds. If the Hub cannot start, these tools fail and say why.
 - **Port.** The Hub uses `MOBILE_USE_HUB_PORT` (default `3847`). A window that still runs an older version may have a Hub inside its MCP server on that port. New windows leave it alone and share a Hub on the next port. Restart the older window to bring it into the shared queue.
 - **Preview links.** Open the preview with the whole link that `mobile_ensure_preview` returns, including the part after `#`. Without it, the page says **No Access to This Preview** and shows nothing of the device. Ask your agent to open the preview again. Pages from before an upgrade need this too. A window that still runs an older version returns links without it, and cannot use SkyDive until you restart it.
@@ -93,7 +99,13 @@ The Preview Hub is a process of its own. Opening the side pane or running a tool
 
 ## 多窗口与多任务预览
 
-**模拟器资源**　点击预览工具栏的 **CPU**，查看本机和当前窗口的模拟器数量、CPU、内存与进程数。展开设备可查看 PID 和各进程占用，面板每 5 秒刷新。内存为宿主机进程 RSS 之和，共享页可能重复计算。批量关闭仅处理标有「本窗口」的模拟器，跳过其他预览组也在使用的设备。请通过宿主打开预览，复制已加载页面的地址另开预览会创建独立分组。
+**模拟器资源**　在预览中打开 **「…」→「模拟器资源」**。面板每 5 秒刷新，显示启动来源、运行时长、最近观察到的活动、宿主机 CPU 和内存 RSS，以及预计关机时间或暂停原因。展开设备可查看进程并选择「保留开机」。「恢复自动关机」会重新开始计时。批量关闭会跳过外部、来源未确认、已保留和跨窗口共享的设备，仍可手动单独关闭。RSS 可能重复计算共享内存。
+
+**自动关机**　共享 Hub 每分钟检查一次，默认空闲 30 分钟后关机，保留设备数据。只有经 `mobile_boot`、安装流程或预览启动且能确认归属的模拟器才会自动关机。可在启动 Hub 的进程中设置 `MOBILE_USE_SIMULATOR_IDLE_MS` 更改空闲毫秒数，设为 `0` 关闭此功能。重启 Hub 后新值生效。Hub 自身的退出时间另行设置。
+
+- 关机前会再次核实进程及启动时间。连接已开机的设备不会接管它。真机不参与回收，无法核实时跳过关机。
+- 实时预览、输入、其他窗口正在运行的测试工具、SkyDive 以及能识别的本机测试或录屏会保护设备。空闲时间只依据能观察到的活动计算。外部任务如果没有可识别的测试或录屏进程，请提前选择「保留开机」。
+- 启动信息仅保存在 Hub 内存中。已授权的本机预览可看到 MCP 客户端名、窗口 ID、项目目录名和任务标签。建议调用 `mobile_boot` 或 `mobile_setup` 时传入 `projectRoot` 和简短、不含敏感信息的 `task`，否则使用窗口目录和工具名或安装任务编号。Hub 重启后会忘记归属，已开机设备不再自动关机。
 
 **先看发起任务的窗口。** 如果看不到 Mobile Use，展开当前对话的浏览器面板，选中预览页，核对设备名，等加载提示变成设备画面。其他窗口已经出图，当前窗口仍可能没有预览页。即使能截到设备画面，面板也可能处于收起状态。
 
@@ -110,7 +122,7 @@ The Preview Hub is a process of its own. Opening the side pane or running a tool
 
 Preview Hub 是独立进程。打开侧栏预览或首次运行需要它的工具时会启动服务，其他窗口直接加入。关闭或重启一个窗口，不影响其他窗口的工具和预览。
 
-- **停止预览**：`mobile_stop_preview` 只结束当前窗口的预览。没有其他窗口在看某台设备时，这台设备的画面流才会停止。最后一个窗口停止预览后，Hub 退出。没有窗口、预览页和运行中的任务时，Hub 在 5 分钟后退出。用 `MOBILE_USE_HUB_IDLE_MS` 调整这个时间，设为 `0` 则空闲时也不退出。
+- **停止预览**：`mobile_stop_preview` 只结束当前窗口的预览。没有其他窗口在看某台设备时，这台设备的画面流才会停止。有设备待自动关机时，Hub 保持运行。否则，最后一个窗口停止预览后 Hub 退出，或在没有窗口、预览页和运行中的任务 5 分钟后退出。用 `MOBILE_USE_HUB_IDLE_MS` 调整这个时间，设为 `0` 则空闲时也不退出。
 - **设备输入**：点击、滑动、输入文字、按键、折叠、应用操作和故障注入，不论来自哪个窗口或预览页，都在 Hub 里按设备排队，逐个执行。手指或按键按下后一直占着设备，松开才轮到别的输入。页面 3 秒没有消息时，Hub 会自动松开。Hub 无法启动时，这些工具会报错并说明原因。
 - **端口**：Hub 使用 `MOBILE_USE_HUB_PORT`，默认 `3847`。仍在运行旧版本的窗口，可能在自己的 MCP 服务里占用这个端口。新窗口不会动它，改为共用下一个端口上的 Hub。重启旧窗口后，它才会加入同一个队列。
 - **预览链接**：打开预览时，请使用 `mobile_ensure_preview` 返回的完整链接，包括 `#` 后面的部分。缺少这部分时，页面提示**无法查看此预览**，不显示设备的任何内容。让 Agent 重新打开预览即可。升级前打开的页面也需要重新打开。仍在运行旧版本的窗口返回的链接没有这部分，也不能使用 SkyDive，重启后恢复。

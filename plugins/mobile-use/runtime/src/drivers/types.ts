@@ -169,6 +169,14 @@ export interface DriverCapabilities {
   appearanceToggle: boolean;
 }
 
+/** Called only by a driver that actually started a new simulator, never on attach. */
+export interface SimulatorLaunch {
+  at: number;
+  pid?: number;
+  readyBy?: number;
+}
+export type StartedSimulator = (device: DeviceInfo, launch: SimulatorLaunch) => Promise<void>;
+
 export interface MobileDriver {
   dispose?(): void;
   /** The same driver, except that input still waiting for its turn is dropped when the signal aborts. */
@@ -183,7 +191,7 @@ export interface MobileDriver {
 
   shutdownDevice?(id: string): Promise<void>;
   listDevices(): Promise<DeviceInfo[]>;
-  bootDevice(deviceId?: string, waitReadySec?: number): Promise<DeviceInfo>;
+  bootDevice(deviceId?: string, waitReadySec?: number, started?: StartedSimulator): Promise<DeviceInfo>;
   getScreenSize(deviceId: string): Promise<ScreenSize>;
 
   appAction(deviceId: string, request: AppActionRequest): Promise<AppActionResult>;

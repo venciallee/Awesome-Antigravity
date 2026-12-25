@@ -169,6 +169,14 @@
                             
  
 
+/** Called only by a driver that actually started a new simulator, never on attach. */
+                                  
+             
+               
+                   
+ 
+                                                                                              
+
                                
                    
                                                                                                          
@@ -183,7 +191,7 @@
 
                                              
                                        
-                                                                            
+                                                                                                        
                                                        
 
                                                                                    

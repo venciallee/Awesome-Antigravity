@@ -108,6 +108,7 @@ async function serveVideo(
     sendJson(res, 429, { ok: false, error: 'Preview streams busy. Use snapshot polling.' });
     return;
   }
+  ctx.lifecycle?.touch(deviceId, true);
   void ctx.skydiveEngine.warmUiTree(platform, deviceId);
   ctx.incrementVideoClients();
   res.once('close', () => ctx.decrementVideoClients());
@@ -172,6 +173,7 @@ export async function handlePreviewRoutes(
       sendJson(res, 429, { ok: false, error: 'Preview streams busy. Use snapshot polling.' });
       return true;
     }
+    ctx.lifecycle?.touch(deviceId, true);
     void ctx.skydiveEngine.warmUiTree(platform, deviceId);
     ctx.incrementVideoClients();
     res.once('close', () => {
@@ -253,6 +255,7 @@ export async function handlePreviewRoutes(
       sendJson(res, 400, { ok: false, error: 'Missing platform or device query parameter.' });
       return true;
     }
+    ctx.lifecycle?.touch(deviceId, true);
     await serveSnapshotHttp(ctx.streamHub, ctx.drivers, platform, deviceId, url, res);
     return true;
   }

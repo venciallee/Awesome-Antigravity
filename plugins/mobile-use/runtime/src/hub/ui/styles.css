@@ -655,6 +655,10 @@ body {
 .shutdown-one:disabled { opacity:.45; cursor:default }
 #monitor summary { cursor:pointer; overflow:auto }
 #monitor strong { float:right; white-space:nowrap }
+#monitor summary span { display:block; font-size:12px; line-height:1.6; overflow-wrap:anywhere }
+#monitor .resource-origin, #monitor .resource-time { color:var(--muted) }
+#monitor .resource-plan { color:var(--accent); font-weight:550 }
+.resource-keep { margin:8px 0; padding:5px 10px; border:0; border-radius:7px; background:var(--accent-soft); color:var(--accent); cursor:pointer; font:inherit }
 #monitor pre { max-height:220px; overflow:auto; line-height:1.65 }
 #monitor small { display:block; margin:12px 0; opacity:.75 }
 #shutdown { color:white; background:#bd3434; border:0; padding:10px; border-radius:8px; cursor:pointer }

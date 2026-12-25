@@ -14,6 +14,8 @@ import { withAgentActivity } from '../drivers/activity.js';
 import { AgentActivityFeed,                         } from './agent-activity.js';
 import { isSameOriginRequest, isSignedRead, isUserRequest } from './access.js';
 import { DEFAULT_HUB_HOST, HUB_API_VERSION, resolveHubPort } from './discovery.js';
+import { SimulatorLifecycle } from './simulator-lifecycle.js';
+import { simulatorKey,                     } from './simulator-probe.js';
 import { InputQueue } from './input-queue.js';
 import { runInputSteps } from './input-steps.js';
 import { KeyHolds } from './key-holds.js';
@@ -59,6 +61,8 @@ const MAX_IDLE_CHECK_MS = 15_000;
                                  
                                                                                         
                         
+                           
+                                  
                                                                                                  
                         
                                                                                                                    
@@ -113,7 +117,6 @@ export async function startPreviewHub(options                    = {})          
   const upstreams                                                            = {
     ...(options.upstreams ?? {}),
   };
-  const setupRunner = options.setup ?? new SetupRunner(options.drivers);
   const inputQueue = new InputQueue();
   const keyHolds = new KeyHolds(inputQueue);
   const leases = new WindowLeases();
@@ -134,6 +137,22 @@ export async function startPreviewHub(options                    = {})          
     const active = status === 'running' || status === 'connecting';
     reportActivity({ platform, deviceId, id: 'skydive', action: active ? 'think' : 'done', state: 'start' });
   });
+  const lifecycle                                 = options.drivers && new SimulatorLifecycle({
+    drivers: options.drivers, idleMs: options.simulatorIdleMs, probe: options.simulatorProbe,
+    busy: device => {
+      if (starting || stopping || hasActiveSetup()) return 'setup';
+      const key = simulatorKey(device);
+      const session = skydiveEngine.getSnapshot();
+      if (inputQueue.inUse(device.id) || leases.isWorking(device.platform, device.id) ||
+          (session.platform === device.platform && session.deviceId === device.id &&
+            ['running', 'connecting', 'paused'].includes(session.status))) return 'agent';
+      if (streamHub.getActiveStreamKeys().includes(key) || videoHub.getActiveStreamKeys().includes(key)) return 'preview';
+      return undefined;
+    },
+  });
+  const setupRunner              = options.setup ?? new SetupRunner(options.drivers, lifecycle?.boot);
+  inputQueue.onUse = id => lifecycle?.touch(id);
+  activityFeed.subscribe(activity => lifecycle?.touch(activity.deviceId));
   const credentials = new HubCredentials(options.keyStore);
   const publicSettings = async (cfg                      ) =>
     maskLocalConfigForClient(cfg, await credentials.status());
@@ -161,12 +180,12 @@ export async function startPreviewHub(options                    = {})          
     }
   };
 
-  const hasActiveSetup = ()          => setupRunner.listJobs().some((job) => job.status === 'running');
+  const hasActiveSetup = ()          => Boolean(lifecycle?.working) || setupRunner.listJobs().some((job) => job.status === 'running');
   const hasActiveWork = ()          =>
     hasActiveSetup() || ['running', 'connecting', 'paused'].includes(skydiveEngine.getSnapshot().status);
 
   const isInUse = ()          =>
-    leases.size > 0 || inputQueue.busy || videoClients > 0 || eventClients > 0 ||
+    lifecycle?.pending || leases.size > 0 || inputQueue.busy || videoClients > 0 || eventClients > 0 ||
     streamHub.getActiveStreamCount() > 0 || hasActiveWork();
 
   const stopWhenIdle = (idleMs        )       => {
@@ -210,7 +229,7 @@ export async function startPreviewHub(options                    = {})          
       const bootedByPlatform = new Map                       ();
       const platforms = options.drivers.listPlatforms();
       const shouldQueryDevices =
-        Boolean(options.reapOrphans) ||
+        Boolean(lifecycle?.pending) || Boolean(options.reapOrphans) ||
         platforms.some((p) => typeof options.drivers .get(p).reapIdleHelpers === 'function');
       if (shouldQueryDevices) {
         await Promise.all(
@@ -247,6 +266,7 @@ export async function startPreviewHub(options                    = {})          
         maintenanceDiag.reapedOrphanCompanions += reaped.length;
       }
 
+      if (!stopping && !starting) await lifecycle?.sweep(bootedByPlatform);
       maintenanceDiag.lastSweepAt = new Date().toISOString();
     } finally {
       sweeping = false;
@@ -299,6 +319,7 @@ export async function startPreviewHub(options                    = {})          
     uiHtmlPath,
     server,
     drivers,
+    lifecycle,
     inputQueue,
     leases,
     touches: new TouchGestures(inputQueue),
@@ -395,7 +416,7 @@ export async function startPreviewHub(options                    = {})          
   const maintenanceTimer =
     maintenanceIntervalMs > 0 && options.drivers
       ? setInterval(() => {
-          void runMaintenanceSweep();
+          void runMaintenanceSweep().catch(() => console.warn('Simulator maintenance did not complete.'));
         }, maintenanceIntervalMs)
       : null;
   maintenanceTimer?.unref();
@@ -418,6 +439,7 @@ export async function startPreviewHub(options                    = {})          
       starting = false;
     },
     async close() {
+      stopping = true;
       if (maintenanceTimer) clearInterval(maintenanceTimer);
       if (idleTimer) clearInterval(idleTimer);
       inputQueue.close();

@@ -1,6 +1,7 @@
 import { runDoctor,                     } from '../../cli/doctor.js';
 import { SETUP_ALLOWED_ACTIONS,                    } from '../../cli/setup.js';
                                                                       
+import { label } from '../../hub/simulator-lifecycle.js';
 import { pageUrl } from '../../hub/access.js';
 import { DEFAULT_HUB_HOST } from '../../hub/discovery.js';
 import { appIdInput, planPreview, previewAddress } from '../preview-tabs.js';
@@ -19,7 +20,15 @@ import {
                         
 } from './shared.js';
 
+const bootLabels = {
+  projectRoot: { type: 'string', description: 'Project folder. Only its last component appears in the local resource panel.' },
+  task: { type: 'string', description: 'Short non-sensitive task label for the local resource panel.' },
+};
+
 export function registerDeviceTools(server                , context                  )       {
+  const source = (args                         ) => ({
+    agent: label(server.clientName) || 'MCP', project: label(args.projectRoot), task: label(args.task),
+  });
   // 1. mobile_doctor
   server.registerTool(
     {
@@ -64,6 +73,7 @@ export function registerDeviceTools(server                , context             
           },
           deviceId: { type: 'string' },
           wait: { type: 'boolean' },
+          ...bootLabels,
         },
       },
     },
@@ -81,8 +91,8 @@ export function registerDeviceTools(server                , context             
       const previewFallbackUrl = `${hubUrl}/?platform=${encodeURIComponent(platform)}`;
 
       const job = wait
-        ? await context.setup.runAndWait(action, platform, deviceId)
-        : context.setup.launch(action, platform, deviceId);
+        ? await context.setup.runAndWait(action, platform, deviceId, source(args))
+        : context.setup.launch(action, platform, deviceId, source(args));
       const doctor = wait ? await runDoctor(platform) : undefined;
 
       return jsonToolResult({
@@ -137,17 +147,17 @@ export function registerDeviceTools(server                , context             
           platform: { type: 'string', enum: ['ios', 'watchos', 'android'] },
           deviceId: { type: 'string' },
           waitReadySec: { type: 'number' },
+          ...bootLabels,
         },
       },
     },
     async (args) => {
       const platform = asPlatform(args.platform);
-      const device = await context.drivers
-        .get(platform)
-        .bootDevice(
-          typeof args.deviceId === 'string' ? args.deviceId : undefined,
-          typeof args.waitReadySec === 'number' ? args.waitReadySec : undefined,
-        );
+      const device = await context.boot(platform,
+        typeof args.deviceId === 'string' ? args.deviceId : undefined,
+        typeof args.waitReadySec === 'number' ? args.waitReadySec : undefined,
+        { ...source(args), task: label(args.task) || 'mobile_boot' },
+      );
       return jsonToolResult({ ok: true, device });
     },
   );

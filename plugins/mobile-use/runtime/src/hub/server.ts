@@ -14,6 +14,8 @@ import { withAgentActivity } from '../drivers/activity.ts';
 import { AgentActivityFeed, type AgentActivityInput } from './agent-activity.ts';
 import { isSameOriginRequest, isSignedRead, isUserRequest } from './access.ts';
 import { DEFAULT_HUB_HOST, HUB_API_VERSION, resolveHubPort } from './discovery.ts';
+import { SimulatorLifecycle } from './simulator-lifecycle.ts';
+import { simulatorKey, type SimulatorProbe } from './simulator-probe.ts';
 import { InputQueue } from './input-queue.ts';
 import { runInputSteps } from './input-steps.ts';
 import { KeyHolds } from './key-holds.ts';
@@ -59,6 +61,8 @@ export interface PreviewHubOptions {
   maintenanceIntervalMs?: number;
   /** Reap idle per-device driver helpers after this much inactivity (default 5 min). */
   helperIdleMs?: number;
+  simulatorIdleMs?: number;
+  simulatorProbe?: SimulatorProbe;
   /** Whether to sweep detached PID-1 orphan idb_companion processes on macOS (default false). */
   reapOrphans?: boolean;
   /** Stop after this long without windows, streams, open pages, SkyDive, input or requests (0 or unset: never). */
@@ -113,7 +117,6 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
   const upstreams: Partial<Record<Platform, { host: string; port: number }>> = {
     ...(options.upstreams ?? {}),
   };
-  const setupRunner = options.setup ?? new SetupRunner(options.drivers);
   const inputQueue = new InputQueue();
   const keyHolds = new KeyHolds(inputQueue);
   const leases = new WindowLeases();
@@ -134,6 +137,22 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
     const active = status === 'running' || status === 'connecting';
     reportActivity({ platform, deviceId, id: 'skydive', action: active ? 'think' : 'done', state: 'start' });
   });
+  const lifecycle: SimulatorLifecycle | undefined = options.drivers && new SimulatorLifecycle({
+    drivers: options.drivers, idleMs: options.simulatorIdleMs, probe: options.simulatorProbe,
+    busy: device => {
+      if (starting || stopping || hasActiveSetup()) return 'setup';
+      const key = simulatorKey(device);
+      const session = skydiveEngine.getSnapshot();
+      if (inputQueue.inUse(device.id) || leases.isWorking(device.platform, device.id) ||
+          (session.platform === device.platform && session.deviceId === device.id &&
+            ['running', 'connecting', 'paused'].includes(session.status))) return 'agent';
+      if (streamHub.getActiveStreamKeys().includes(key) || videoHub.getActiveStreamKeys().includes(key)) return 'preview';
+      return undefined;
+    },
+  });
+  const setupRunner: SetupRunner = options.setup ?? new SetupRunner(options.drivers, lifecycle?.boot);
+  inputQueue.onUse = id => lifecycle?.touch(id);
+  activityFeed.subscribe(activity => lifecycle?.touch(activity.deviceId));
   const credentials = new HubCredentials(options.keyStore);
   const publicSettings = async (cfg: MobileUseLocalConfig) =>
     maskLocalConfigForClient(cfg, await credentials.status());
@@ -161,12 +180,12 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
     }
   };
 
-  const hasActiveSetup = (): boolean => setupRunner.listJobs().some((job) => job.status === 'running');
+  const hasActiveSetup = (): boolean => Boolean(lifecycle?.working) || setupRunner.listJobs().some((job) => job.status === 'running');
   const hasActiveWork = (): boolean =>
     hasActiveSetup() || ['running', 'connecting', 'paused'].includes(skydiveEngine.getSnapshot().status);
 
   const isInUse = (): boolean =>
-    leases.size > 0 || inputQueue.busy || videoClients > 0 || eventClients > 0 ||
+    lifecycle?.pending || leases.size > 0 || inputQueue.busy || videoClients > 0 || eventClients > 0 ||
     streamHub.getActiveStreamCount() > 0 || hasActiveWork();
 
   const stopWhenIdle = (idleMs: number): void => {
@@ -210,7 +229,7 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
       const bootedByPlatform = new Map<Platform, Set<string>>();
       const platforms = options.drivers.listPlatforms();
       const shouldQueryDevices =
-        Boolean(options.reapOrphans) ||
+        Boolean(lifecycle?.pending) || Boolean(options.reapOrphans) ||
         platforms.some((p) => typeof options.drivers!.get(p).reapIdleHelpers === 'function');
       if (shouldQueryDevices) {
         await Promise.all(
@@ -247,6 +266,7 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
         maintenanceDiag.reapedOrphanCompanions += reaped.length;
       }
 
+      if (!stopping && !starting) await lifecycle?.sweep(bootedByPlatform);
       maintenanceDiag.lastSweepAt = new Date().toISOString();
     } finally {
       sweeping = false;
@@ -299,6 +319,7 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
     uiHtmlPath,
     server,
     drivers,
+    lifecycle,
     inputQueue,
     leases,
     touches: new TouchGestures(inputQueue),
@@ -395,7 +416,7 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
   const maintenanceTimer =
     maintenanceIntervalMs > 0 && options.drivers
       ? setInterval(() => {
-          void runMaintenanceSweep();
+          void runMaintenanceSweep().catch(() => console.warn('Simulator maintenance did not complete.'));
         }, maintenanceIntervalMs)
       : null;
   maintenanceTimer?.unref();
@@ -418,6 +439,7 @@ export async function startPreviewHub(options: PreviewHubOptions = {}): Promise<
       starting = false;
     },
     async close() {
+      stopping = true;
       if (maintenanceTimer) clearInterval(maintenanceTimer);
       if (idleTimer) clearInterval(idleTimer);
       inputQueue.close();

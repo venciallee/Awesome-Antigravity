@@ -33,6 +33,7 @@ const ACTIONS = [
   `activePlatform = 'ios', document.getElementById('keyboard-sink').emit('keydown', { code: 'KeyA', key: 'a' }), activePlatform = 'android'`,
   `refreshCredential()`,
   `currentScope = 'example', removeKey('session')`,
+  `retainSimulator({ platform: 'android', id: activeDevice, lifecycle: { held: false } }, {})`,
   `shutdownDevices({ platform: 'android', id: activeDevice, name: 'Pixel' })`,
   `restartMobileUse(), 0`,
 ];
@@ -56,7 +57,7 @@ test('the page sends its key with every change, and nowhere else', async () => {
   await page.settled(({ path }) => path === '/api/swipe');
   const changes = page.requests.filter(({ method }) => method !== 'GET');
   assert.deepEqual([...new Set(changes.map(({ path }) => path))].sort(), [
-    'config', 'duo/posture', 'key', 'keys', 'restart', 'scenario', 'serve-sim/ensure', 'setup/action', 'simulators/shutdown',
+    'config', 'duo/posture', 'key', 'keys', 'restart', 'scenario', 'serve-sim/ensure', 'setup/action', 'simulators/retain', 'simulators/shutdown',
     'skydive/config', 'skydive/credential-status', 'skydive/pause', 'skydive/probe', 'skydive/resume', 'skydive/start',
     'skydive/steer', 'skydive/stop', 'swipe', 'tap', 'text', 'touch', 'webrtc/close',
   ].map((path) => `/api/${path}`));
@@ -279,4 +280,27 @@ test('a project file cannot choose a platform that the page does not know', asyn
     '/api/status': { ok: true, upstreams: {}, defaultPlatform: 'x"><img src=x>' },
   });
   assert.equal(await page.run('activePlatform'), 'ios');
+});
+
+test('the monitor displays launch labels as text and leaves unknown devices out of bulk shutdown', async () => {
+  const task = '<img src=invalid onerror=invalid>';
+  const lifecycle = { source: { agent: 'Example', project: 'demo', task }, managed: true, idleMs: 1800000,
+    startedAt: Date.now() - 3600000, lastActiveAt: Date.now() - 900000, shutdownAt: Date.now() + 900000 };
+  const page = await openPreviewPage(PAGE + '&lang=en#page=' + KEY, {
+    ...REPLIES, '/api/simulators': { devices: [
+      { ...DEVICE, lifecycle },
+      { ...DEVICE, id: 'emulator-5556', lifecycle: { managed: false, reason: 'recording' } },
+      { ...DEVICE, id: 'emulator-5558', lifecycle: { ...lifecycle, held: true, reason: 'held', shutdownAt: null } },
+    ], unavailable: [] },
+  });
+  await page.run(`windowDevices = async () => ({ own: new Set(['android:emulator-5554', 'android:emulator-5556', 'android:emulator-5558']), other: new Set() });
+    monitor.open = true; sample()`);
+  const panel = page.text('usage');
+  assert.ok(panel.includes(task));
+  assert.match(panel, /Last active/);
+  assert.match(panel, /Shutdown around/);
+  assert.match(panel, /Recording · No auto shutdown/);
+  assert.match(panel, /Resume auto shutdown/);
+  assert.equal(page.markup.some(html => html.includes(task)), false);
+  assert.equal(await page.run("targets.map(d => d.id).join(',')"), DEVICE.id);
 });

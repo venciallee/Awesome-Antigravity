@@ -16,6 +16,7 @@ import {
                        
                       
                   
+                        
                           
                           
                          
@@ -144,7 +145,7 @@ export class AndroidDriver                         {
     return devices;
   }
 
-  async bootDevice(deviceId         , waitReadySec = 90)                      {
+  async bootDevice(deviceId         , waitReadySec = 90, started                   )                      {
     const existing = await this.listDevices();
     const named = deviceId
       ? (existing.find((d) => d.id === deviceId || d.name.toLowerCase() === deviceId.toLowerCase()) ??
@@ -175,18 +176,26 @@ export class AndroidDriver                         {
     }
 
     // Start emulator detached via sh so it does not block
-    await this.runner('sh', [
+    const at = Date.now();
+    const launch = await this.runner('sh', [
       '-c',
-      'nohup emulator -avd "$1" -no-snapshot-save >/dev/null 2>&1 &',
+      'nohup emulator -avd "$1" -no-snapshot-save >/dev/null 2>&1 & echo $!',
       '--',
       avdName,
     ]);
 
     const known = new Set(existing.map((d) => d.id));
+    const pid = Number(launch.stdout.trim());
+    let reported = false;
     return this.waitForBoot(avdName, waitReadySec, async (d) => {
       const running = await this.runningAvdName(d.id);
       // Emulators that cannot report their name are recognized by their new serial.
-      return running ? running === avdName : d.isSimulator && !known.has(d.id);
+      const match = running ? running === avdName : d.isSimulator && !known.has(d.id);
+      if (match && !reported && !launch.exitCode && !known.has(d.id) && d.isSimulator && Number.isSafeInteger(pid) && pid > 1) {
+        await started?.(d, { at, pid });
+        reported = true;
+      }
+      return match;
     });
   }
 

@@ -37,6 +37,12 @@ export class InputQueue {
     this.maxWaitMs = options.maxWaitMs ?? MAX_WAIT_MS;
   }
 
+  onUse?: (deviceId: string) => void;
+
+  inUse(deviceId: string): boolean {
+    return this.lanes.has(deviceId);
+  }
+
   get busy(): boolean {
     return this.lanes.size > 0;
   }
@@ -54,6 +60,7 @@ export class InputQueue {
   async acquire(deviceId: string, signal?: AbortSignal): Promise<ReleaseTurn> {
     signal?.throwIfAborted();
     if (this.closed) throw this.replaced();
+    this.onUse?.(deviceId);
     const lane = this.lanes.get(deviceId) ?? { held: false, waiting: [] };
     this.lanes.set(deviceId, lane);
     if (lane.held || this.paused) await this.wait(lane, deviceId, signal);
@@ -118,6 +125,7 @@ export class InputQueue {
     return () => {
       if (released) return;
       released = true;
+      this.onUse?.(deviceId);
       lane.held = false;
       this.advance(deviceId, lane);
       if (!this.anyHeld()) for (const notify of [...this.drained]) notify();

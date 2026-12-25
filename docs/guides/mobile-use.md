@@ -34,6 +34,8 @@ Say what you want checked:
 
 **Use several windows.** Antigravity windows share one preview service. Stopping the preview in one leaves the others running, and actions on the same device run one at a time.
 
+**Manage idle simulators.** Open **… → Simulator resources** to see which agent and project started a device and when it may shut down. Mobile Use checks every minute and shuts down verified iOS simulators and Android emulators it started after 30 idle minutes, keeping their data. Existing devices and physical phones are left alone. Live previews and detected tests and recordings pause the timer. For an external task the Hub cannot see, expand the row and choose **Keep running**. [Settings and limits](../../plugins/mobile-use/README.md#preview-tabs)
+
 **Network tests.** Turning the network off works only on Android emulators. Apple simulators share your Mac's connection.
 
 **Hand over a whole flow.** Mobile SkyDive runs several steps from one request, in one of two modes:
@@ -83,6 +85,8 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/mobile-use" ~/.gemi
 **直接打开预览。** 在 Antigravity 侧栏选择 **「+」→ Plugins → Mobile Use**，插件会启动或连接本机的预览服务。旧标签页提示「无法查看此预览」时，从「+」重新打开。在浏览器里打开时，请保留链接中 `#` 和后面的内容。
 
 **同时开几个窗口。** 各个 Antigravity 窗口共用一个预览服务。在一个窗口停止预览，不影响其他窗口。对同一台设备的操作会排队，逐个执行。
+
+**管理闲置模拟器。** 在「… → 模拟器资源」查看启动设备的 Agent、项目和预计关机时间。Mobile Use 每分钟检查一次，自己启动且能核实归属的 iOS 和 Android 模拟器默认空闲 30 分钟后关机，保留数据。已在运行的外部设备和真机不受影响。实时预览和能检测到的测试、录屏会暂停计时。运行 Hub 看不到的外部任务前，请展开设备，选择「保留开机」。[设置与限制](../../plugins/mobile-use/README.md#多窗口与多任务预览)
 
 **断网测试。** 断网只支持 Android 模拟器。苹果模拟器和你的 Mac 共用网络，没法单独断开。
 

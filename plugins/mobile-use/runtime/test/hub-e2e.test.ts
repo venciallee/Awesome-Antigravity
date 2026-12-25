@@ -373,6 +373,7 @@ test('Preview Hub UI HTML has valid split script syntax, Auto layout, and runtim
     'other:watchos:SIM-2', 'other:ios:SIM-3', group + ':android:SIM-4'];
   sandbox.navigator = { locks: { query: async () => ({ held: held.map(name => ({ name: 'mobile:' + name })) }) } };
   const requests: string[] = [];
+  let managed: boolean | undefined = true;
   sandbox.fetch = async (url: string, opts: { body: string }) => {
     if (url.endsWith('/shutdown')) {
       const { id } = JSON.parse(opts.body);
@@ -380,7 +381,8 @@ test('Preview Hub UI HTML has valid split script syntax, Auto layout, and runtim
       return { ok: id !== 'SIM-4', json: async () => ({ ok: true }) };
     }
     return { json: async () => ({ unavailable: [], devices: ['ios','watchos','ios','android'].map((platform,i) =>
-      ({ platform, id: 'SIM-' + (i + 1), name: 'Device ' + (i + 1), usage: null })) }) };
+      ({ platform, id: 'SIM-' + (i + 1), name: 'Device ' + (i + 1), usage: null,
+        lifecycle: i === 0 && managed === undefined ? undefined : { managed: i === 0 ? managed : true, idleMs: 1800000 } })) }) };
   };
   const pickerRows = () => (elements.get('picker-menu')!.children as any[]).filter(row => row.className === 'picker-running');
   const pickerBrowser = sandbox.window as { confirm: (text: string) => boolean };
@@ -423,6 +425,22 @@ test('Preview Hub UI HTML has valid split script syntax, Auto layout, and runtim
   await (shutdown.onclick as Function)();
   assert.deepEqual(requests, ['SIM-1', 'SIM-4']);
   assert.match(String(elements.get('resource-message')!.textContent), /Device 4/);
+  managed = false;
+  requests.length = 0;
+  await vm.runInContext('sample()', vmContext);
+  assert.match(String(shutdown.textContent), /\(1\)/);
+  let confirmed = false;
+  browser.confirm = () => { confirmed = true; return false; };
+  await shutOne(0);
+  assert.equal(confirmed, true, 'an external device in this window requires confirmation');
+  assert.deepEqual(requests, [], 'cancelling never shuts down the external device');
+  managed = undefined;
+  await vm.runInContext('sample()', vmContext);
+  assert.match(String(shutdown.textContent), /\(1\)/, 'a missing lifecycle record cannot authorize a bulk shutdown');
+  confirmed = false;
+  await shutOne(0);
+  assert.equal(confirmed, true);
+  assert.deepEqual(requests, []);
   for (const id of timers) clearTimeout(id);
 });
 
