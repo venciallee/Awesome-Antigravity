@@ -12,8 +12,9 @@ import { inProcessHub } from './support/in-process-hub.ts';
 const baseUrl = hubUrl(resolveHubPort());
 
 /** Runs the script of the MCP App page, which hosts show in their own frame around the preview. */
-async function openApp(windowId: string, runningHub: string | null = baseUrl) {
-  const hub = { ...inProcessHub(new DriverRegistry([]), baseUrl), locate: async () => runningHub };
+async function openApp(windowId: string, ensure = async () => baseUrl) {
+  // A cold launch has no Hub to locate. Only ensure can start and verify one.
+  const hub = { ...inProcessHub(new DriverRegistry([])), ensure };
   const { server } = createMobileUseServer({ hub, windowId });
   const reply = await server.handleMessage({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: PREVIEW_APP_URI } });
   const html = (reply?.result as { contents: Array<{ text: string }> }).contents[0]!.text;
@@ -40,11 +41,11 @@ async function openApp(windowId: string, runningHub: string | null = baseUrl) {
   });
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script!, context);
   return {
-    html,
     frame: getElementById('hub-frame') as { src: string },
     hint: getElementById('status-hint') as { textContent: string },
     reload: () => getElementById('reload-btn').click() as void,
-    result: (previewUrl: string) => listeners.get('message')!({
+    result: (previewUrl: string, source: object = window.parent) => listeners.get('message')!({
+      source,
       data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { previewUrl } } },
     }),
     wait: () => timers.forEach((run) => run()),
@@ -80,16 +81,41 @@ test('the reload button of the MCP App loads the page again and keeps the key', 
   assert.equal(reloaded.hash, link.hash);
 });
 
-test('the MCP App has no page key while no Hub of this user runs, because another program could be on the port', async (t) => {
+test('cold launch waits for the verified Hub even if it uses the alternate port and no result arrives', async (t) => {
   isolateState(t);
-  const app = await openApp('window 1', null);
-  assert.doesNotMatch(app.html, /page=[a-f0-9]/);
+  const alternate = hubUrl(resolveHubPort() + 1);
+  const app = await openApp('cold', async () => alternate);
   app.wait();
-  assert.equal(app.frame.src, `${baseUrl}/?window=window+1`);
-  // The tool result comes from a Hub that this window has checked.
-  const link = pageUrl(baseUrl, { window: 'window 1' });
+  assert.equal(app.frame.src, pageUrl(alternate, { window: 'cold' }).href);
+});
+
+test('a failed Hub start cannot produce a preview page for an unverified port', async (t) => {
+  isolateState(t);
+  await assert.rejects(openApp('cold', async () => { throw new Error('port occupied'); }), /port occupied/);
+});
+
+test('a host that drops fragments keeps the device and uses only its verified origin’s key', async (t) => {
+  isolateState(t);
+  const app = await openApp('cold');
+  const link = pageUrl(baseUrl, { platform: 'ios', device: 'SIM-1', window: 'cold', app: 'example.app' });
+  app.result(link.href, {});
+  assert.equal(app.frame.src, '', 'only the parent host can send results');
+  app.result(link.href.split('#')[0]!);
+  assert.equal(app.frame.src, link.href);
+  app.result(hubUrl(resolveHubPort() + 1));
+  assert.equal(app.frame.src, link.href);
+  app.result(baseUrl + '/other');
+  assert.equal(app.frame.src, link.href);
+});
+
+test('a new page key for the same address reloads the iframe instead of scrolling', async (t) => {
+  isolateState(t);
+  const app = await openApp('w');
+  const link = pageUrl(baseUrl, { window: 'w' });
+  app.wait();
+  link.hash = 'page=' + '0'.repeat(32);
   app.result(link.href);
-  const opened = new URL(app.frame.src);
-  assert.equal(opened.hash, link.hash);
-  assert.ok(opened.searchParams.has('reload'), 'a frame that found no Hub before must load again');
+  const next = new URL(app.frame.src);
+  assert.equal(next.hash, link.hash);
+  assert.ok(next.searchParams.has('reload'));
 });

@@ -40,11 +40,10 @@ export function previewToolMeta(): Record<string, unknown> {
   };
 }
 
-/** `hub` is the address of a Hub that proved to be this user's, or null if none runs. */
-export function renderPreviewAppHtml(windowId: string, hub: string | null): string {
-  const origins = [...new Set([...(hub ? [hub] : []), ...hubOrigins()])];
-  // Without a Hub, a program of another user could be on the port, so the link has no page key.
-  const fallback = hub ? pageUrl(hub, { window: windowId }) : new URL(`/?${new URLSearchParams({ window: windowId })}`, origins[0]);
+/** `hub` is the address of a Hub that proved to be this user's. */
+export function renderPreviewAppHtml(windowId: string, hub: string): string {
+  const origins = [...new Set([hub, ...hubOrigins()])];
+  const fallback = pageUrl(hub, { window: windowId });
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -169,7 +168,11 @@ export function renderPreviewAppHtml(windowId: string, hub: string | null): stri
         if (typeof raw !== 'string' || !raw.trim()) return '';
         try {
           const u = new URL(raw);
-          if (!ALLOWED_ORIGINS.includes(u.origin)) return '';
+          if (!ALLOWED_ORIGINS.includes(u.origin) || u.pathname !== '/' || u.username || u.password) return '';
+          // Some hosts return only the address before '#'. Never transfer a key between ports.
+          const fallback = new URL(FALLBACK_URL);
+          if (!u.hash && u.origin === fallback.origin) u.hash = fallback.hash;
+          if (!/^#page=[a-f0-9]{32}$/.test(u.hash)) return '';
           return u.href;
         } catch {
           return '';
@@ -177,7 +180,7 @@ export function renderPreviewAppHtml(windowId: string, hub: string | null): stri
       }
 
       function loadPreview(url, force) {
-        const safeUrl = normalizeLoopbackUrl(url) || FALLBACK_URL;
+        const safeUrl = normalizeLoopbackUrl(url) || currentUrl || FALLBACK_URL;
         if (!force && safeUrl === currentUrl) return;
         const next = new URL(safeUrl);
         const [address] = safeUrl.split('#');
@@ -220,6 +223,7 @@ export function renderPreviewAppHtml(windowId: string, hub: string | null): stri
       });
 
       window.addEventListener('message', (event) => {
+        if (event.source !== window.parent) return;
         const msg = event.data;
         if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') return;
 

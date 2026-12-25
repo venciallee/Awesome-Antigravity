@@ -27,8 +27,10 @@
   --sl: 62; --sr: 62; --ol: 80; --or: 80; --corner: 25deg; --max-scale: 1.04px;
   --cw: 0; --ch: 0; --ct: 0;
   /* Room above for the status pill, and around for the glow. */
-  --air-x: 44px; --air-top: 46px; --air-bottom: 18px;
-  --chamfer: 1.5; --rail: 5;
+  --air-x: 36px; --air-top: 44px; --air-bottom: 24px;
+  --chamfer: 1.35; --rail: 5.25;
+  --warm: #f5ce8c; --cool: #75b8ff;
+  --edge: max(.7px, calc(1.05 * var(--u)));
   --u: calc(min((100cqh - var(--air-top) - var(--air-bottom)) / var(--oh), (100cqw - var(--air-x)) / var(--ow), var(--max-scale)) * var(--zoom, 1));
   position: relative;
   width: calc(var(--ow) * var(--u));
@@ -38,7 +40,7 @@
 }
 
 /* A layer inset by --d points keeps its corners concentric with the body. */
-.frame-body, .frame-body::before, .frame-body::after, .frame-glow, .frame-glow > i {
+#frame-hardware, .frame-body, .frame-body::before, .frame-body::after, .frame-glow, .frame-glow > i {
   --d: 0;
   position: absolute;
   inset: calc(var(--d) * var(--u));
@@ -51,8 +53,10 @@
 
 /* Polished chamfer: a thin mirror edge, brightest where it faces the light. */
 .frame-body {
-  background: linear-gradient(145deg, #fff 0%, var(--hi) 12%, var(--chamfer-dim) 38%, var(--lit) 55%, var(--hi) 78%, #fff 100%);
-  box-shadow: 0 0 0 max(.5px, calc(.9 * var(--u))) var(--outline), var(--drop);
+  background: linear-gradient(138deg,
+    var(--warm) 2%, #fff8e5 9%, var(--warm) 17%, var(--chamfer-dim) 32%,
+    var(--lit) 46%, var(--hi) 55%, var(--cool) 76%, #e4f5ff 91%, var(--cool));
+  box-shadow: 0 0 0 var(--edge) var(--outline);
 }
 .phone-frame, .fold-stage {
   --drop:
@@ -65,24 +69,28 @@
   content: "";
   --d: var(--chamfer);
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, .2), transparent 9%, transparent 91%, rgba(0, 0, 0, .3)),
-    conic-gradient(from 0deg,
-      var(--mid) 0deg, var(--mid) calc(var(--corner) - 12deg),
-      var(--lit) var(--corner), var(--mid) calc(var(--corner) + 9deg),
-      var(--low) 90deg,
-      var(--mid) calc(171deg - var(--corner)), var(--hi) calc(180deg - var(--corner)), var(--mid) calc(192deg - var(--corner)),
+    linear-gradient(135deg, #ffdb995c, transparent 30% 65%, #6aaeff66),
+    linear-gradient(180deg, #ffffff42, transparent 7% 91%, #0003),
+    conic-gradient(
+      var(--mid), var(--lit) calc(var(--corner) - 10deg),
+      var(--hi) var(--corner), var(--mid) calc(var(--corner) + 6deg),
+      var(--low) 65deg, var(--lit) 106deg,
+      var(--mid) calc(172deg - var(--corner)), var(--hi) calc(180deg - var(--corner)), var(--mid) calc(187deg - var(--corner)),
       var(--low) 180deg,
-      var(--mid) calc(168deg + var(--corner)), var(--lit) calc(180deg + var(--corner)), var(--mid) calc(189deg + var(--corner)),
-      var(--low) 270deg,
-      var(--mid) calc(351deg - var(--corner)), var(--hi) calc(360deg - var(--corner)), var(--mid) calc(372deg - var(--corner)));
-  box-shadow: inset 0 0 calc(1.6 * var(--u)) rgba(0, 0, 0, .55);
+      var(--mid) calc(173deg + var(--corner)), var(--lit) calc(180deg + var(--corner)), var(--mid) calc(188deg + var(--corner)),
+      var(--low) 247deg, var(--lit) 286deg,
+      var(--mid) calc(352deg - var(--corner)), var(--hi) calc(360deg - var(--corner)), var(--mid) calc(367deg - var(--corner)), var(--mid));
+  box-shadow:
+    inset 0 0 0 calc(.85 * var(--u)) #0006,
+    inset 0 0 0 calc(1.55 * var(--u)) #fff3,
+    inset 0 0 calc(2.5 * var(--u)) #0008;
 }
 /* Cover glass: pure black with one soft reflection. */
 .frame-body::after {
   content: "";
   --d: calc(var(--chamfer) + var(--rail));
   background:
-    linear-gradient(128deg, rgba(255, 255, 255, .13) 0%, rgba(255, 255, 255, .03) 9%, transparent 17%, transparent 86%, rgba(255, 255, 255, .06) 100%),
+    linear-gradient(128deg, rgba(255, 255, 255, .08) 0%, rgba(255, 255, 255, .018) 9%, transparent 17%, transparent 86%, rgba(255, 255, 255, .06) 100%),
     #020203;
   box-shadow:
     0 0 0 max(.5px, calc(.8 * var(--u))) rgba(0, 0, 0, .86),
@@ -100,16 +108,26 @@
 .phone-frame.has-live .phone-screen { background: #000; }
 .screen-layer { pointer-events: none; z-index: 3; }
 
-/* Hardware keys sit behind the body and stand out from its edge. */
-#frame-hardware { position: absolute; inset: 0; }
+/* Paint static gold and blue reflections behind the keys, so their edges stay sharp. */
+#frame-hardware {
+  box-shadow:
+    -1px -1px 0 var(--edge) var(--warm),
+    1px 1px 0 var(--edge) var(--cool),
+    -5px -6px 16px -4px #ffc16870,
+    5px 7px 18px -4px #489aff85,
+    -12px -13px 42px -12px #ffbb5536,
+    12px 16px 48px -12px #358aff52,
+    var(--drop);
+}
+
 .hw {
-  --out: 4.4;
+  --out: 5.2;
   position: absolute;
   padding: 0;
   border: 0;
   background:
     linear-gradient(var(--along, 180deg), rgba(255, 255, 255, .55), transparent 7%, transparent 93%, rgba(0, 0, 0, .55)),
-    linear-gradient(var(--across, 90deg), var(--hi), var(--lit) 22%, var(--mid) 60%, var(--low));
+    linear-gradient(var(--across, 90deg), var(--mid), var(--hi) 9%, var(--lit) 19%, var(--mid) 34%, var(--low) 50%);
   box-shadow: 0 0 0 max(.5px, calc(.7 * var(--u))) var(--outline);
   transition: transform 110ms ease-out;
 }
@@ -141,6 +159,34 @@ button.hw[data-side="bottom"]:active { transform: translateY(calc(-2 * var(--u))
 }
 .frame-body { z-index: 0; }
 
+/* The antenna breaks sit on the rail, outside the picture and clear of the keys. */
+.phone-frame[data-orientation="portrait"]:is([data-form-factor="phone"], [data-form-factor="tablet"])::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  --seam: linear-gradient(#0005, #0009 62%, #fff6);
+  --joint: calc((var(--chamfer) + var(--rail)) * var(--u)) max(1px, calc(2.4 * var(--u)));
+  background:
+    var(--seam) left 15% / var(--joint), var(--seam) right 15% / var(--joint),
+    var(--seam) left 85% / var(--joint), var(--seam) right 85% / var(--joint);
+  background-repeat: no-repeat;
+}
+.phone-frame[data-cutout="island"]::after {
+  content: "";
+  position: absolute;
+  top: calc(7.4 * var(--u));
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(55 * var(--u));
+  height: max(1px, calc(2.4 * var(--u)));
+  border-radius: 99px;
+  background: repeating-linear-gradient(90deg, #111214 0 1px, #292a2c 1px 2px);
+  box-shadow: inset 0 1px 1px #000a, 0 .5px .5px #fff2;
+  pointer-events: none;
+}
+
 /* Display cutouts. The simulator's picture has none, so the frame draws them. */
 .bezel-notch {
   display: none;
@@ -166,7 +212,7 @@ button.hw[data-side="bottom"]:active { transform: translateY(calc(-2 * var(--u))
   border-radius: 50%;
   transform: translateY(-50%);
   background: radial-gradient(circle at 36% 34%, #2b3560 0%, #10142a 42%, #05060b 72%);
-  opacity: .75;
+  opacity: .48;
 }
 .phone-frame[data-cutout="hole"]:not(.has-live) .bezel-notch { display: block; border-radius: 50%; }
 .phone-frame[data-cutout="notch"] .bezel-notch { display: block; border-radius: 0 0 calc(20 * var(--u)) calc(20 * var(--u)); }
@@ -221,7 +267,7 @@ button.hw[data-side="bottom"]:active { transform: translateY(calc(-2 * var(--u))
 
 /* iPhone Duo: a machined hinge spine when closed, a faint crease when open. */
 .frame-spine, .frame-crease { display: none; pointer-events: none; }
-.phone-frame[data-duo-state="folded"] .frame-spine {
+.phone-frame[data-duo-state="folded"] .frame-spine, .fold-spine {
   display: block;
   position: absolute;
   z-index: 2;
@@ -230,7 +276,8 @@ button.hw[data-side="bottom"]:active { transform: translateY(calc(-2 * var(--u))
   border-radius: calc(6 * var(--u)) 0 0 calc(6 * var(--u));
   background:
     linear-gradient(180deg, rgba(255, 255, 255, .5), transparent 2%, transparent 98%, rgba(0, 0, 0, .5)),
-    linear-gradient(90deg, var(--low) 0%, var(--lit) 16%, var(--hi) 34%, var(--lit) 48%, var(--mid) 72%, var(--low) 92%, #0b0b0c 100%);
+    linear-gradient(180deg, #ffcf864d, transparent 35% 65%, #589cff55),
+    linear-gradient(90deg, var(--low), var(--hi) 8%, var(--mid) 14%, var(--lit) 28%, var(--hi) 39%, var(--mid) 68%, var(--low) 77%, var(--lit) 86%, #101015 98%);
   box-shadow: 0 0 0 max(.5px, calc(.9 * var(--u))) var(--outline), calc(1.5 * var(--u)) 0 calc(3 * var(--u)) rgba(0, 0, 0, .55);
 }
 .phone-frame[data-crease="true"] .frame-crease {
@@ -245,7 +292,7 @@ button.hw[data-side="bottom"]:active { transform: translateY(calc(-2 * var(--u))
 }
 
 /* Apple Watch: a deep curved case under domed glass, on its band. */
-.phone-frame[data-form-factor^="watch"] { --chamfer: 1.6; --rail: 6.4; --air-top: 92px; --air-bottom: 70px; --air-x: 72px; }
+.phone-frame[data-form-factor^="watch"] { --chamfer: 1.6; --rail: 8; --air-top: 92px; --air-bottom: 70px; --air-x: 72px; }
 .phone-frame[data-form-factor="watch-ultra"] { --rail: 13; }
 .phone-frame[data-form-factor^="watch"] .frame-body::before {
   box-shadow: inset 0 0 calc(4 * var(--u)) rgba(0, 0, 0, .6), inset 0 calc(1.4 * var(--u)) calc(2 * var(--u)) rgba(255, 255, 255, .28);
@@ -259,7 +306,7 @@ button.hw[data-side="bottom"]:active { transform: translateY(calc(-2 * var(--u))
 .phone-frame[data-form-factor="watch-ultra"] .frame-body::after { box-shadow: 0 0 0 calc(1.2 * var(--u)) rgba(0, 0, 0, .7), inset 0 0 0 calc(1.6 * var(--u)) #17181b, inset 0 0 0 calc(2.2 * var(--u)) rgba(255, 255, 255, .1); }
 /* A band emerges from under the case and fades out before it meets the interface. */
 .hw-strap {
-  --strap: #3b3e45;
+  --strap: #303b4a;
   position: absolute;
   left: 14%;
   right: 14%;
@@ -267,6 +314,8 @@ button.hw[data-side="bottom"]:active { transform: translateY(calc(-2 * var(--u))
   background:
     linear-gradient(0deg, rgba(0, 0, 0, .62), transparent 34%),
     linear-gradient(90deg, rgba(0, 0, 0, .5), rgba(255, 255, 255, .13) 5%, transparent 22%, transparent 78%, rgba(255, 255, 255, .07) 95%, rgba(0, 0, 0, .55)),
+    repeating-linear-gradient(115deg, #0002 0 1px, #fff1 1px 2px, transparent 2px 4px),
+    repeating-linear-gradient(65deg, #0002 0 1px, transparent 1px 4px),
     var(--strap);
   transform: translateY(-60%);
   clip-path: polygon(5% 0, 95% 0, 100% 100%, 0 100%);
@@ -312,7 +361,9 @@ button.hw[data-side="bottom"]:active { transform: translateY(calc(-2 * var(--u))
   height: 66%;
   width: calc(46 * var(--u));
   border-radius: calc(9 * var(--u));
-  background: linear-gradient(180deg, var(--hi), var(--lit) 8%, var(--mid) 46%, var(--lit) 88%, var(--low));
+  background:
+    linear-gradient(90deg, transparent 75%, #0006 79%, #fff6 94%, #0005),
+    linear-gradient(180deg, var(--hi), var(--lit) 8%, var(--mid) 46%, var(--lit) 88%, var(--low));
   box-shadow: 0 0 0 max(.5px, calc(.9 * var(--u))) var(--outline), inset calc(-1.4 * var(--u)) 0 0 rgba(255, 255, 255, .45);
 }
 .phone-frame[data-form-factor="watch-ultra"] .hw-action {
@@ -326,8 +377,15 @@ button.hw[data-side="bottom"]:active { transform: translateY(calc(-2 * var(--u))
   background: linear-gradient(180deg, #ffa56b, #ff7a2e 12%, #f75f12 70%, #b83c02);
   box-shadow: 0 0 0 max(.5px, calc(.7 * var(--u))) #4a1a03;
 }
-.phone-frame[data-form-factor="tablet"] { --chamfer: 1.7; --rail: 5.4; --air-x: 40px; }
-.phone-frame[data-form-factor="foldable"] { --rail: 4; }
+/* A wider satin edge keeps the tablet rim readable at small scales. */
+.phone-frame[data-form-factor="tablet"] .hw { --out: 7; }
+.phone-frame[data-form-factor="tablet"] { --chamfer: 2.6; --rail: 9; --air-x: 40px; }
+.phone-frame[data-platform="android"][data-finish="obsidian"] {
+  --hi: #e2f1ff; --lit: #90a9bf; --mid: #455d75; --low: #18232e;
+  --chamfer: 1.7; --rail: 5.7;
+}
+.phone-frame[data-platform="android"] .hw { --out: 5.4; }
+.phone-frame[data-form-factor="foldable"][data-finish="obsidian"] { --rail: 4; }
 
 @media (prefers-reduced-motion: reduce) {
   .phone-frame { animation: none !important; }

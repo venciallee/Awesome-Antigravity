@@ -1,5 +1,5 @@
 /* Design tokens. The interface is neutral graphite so the device stands out.
-   Gold and blue light are reserved for the agent (agent.css). */
+   The frame and agent activity share gold and blue reflections (agent.css). */
 :root {
   color-scheme: dark light;
   --bg: #0b0c0e;
