@@ -520,7 +520,7 @@ async function sample() {
     if (busy || !monitor.open) return;
     targets = devices.filter(d => {
       const state = d.lifecycle;
-      const allowed = !state || (state.managed && !state.held && (!state.reason || state.reason === 'preview'));
+      const allowed = state?.managed && !state.held && (!state.reason || state.reason === 'preview');
       return allowed && own.has(resourceKey(d)) && !other.has(resourceKey(d));
     });
     const expanded = new Set([...report.querySelectorAll('details[open]')].map(el => el.dataset.key));
