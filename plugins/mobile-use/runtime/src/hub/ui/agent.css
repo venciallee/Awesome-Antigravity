@@ -1,4 +1,4 @@
-/* Agent presence. Gold and blue belong to the agent and appear nowhere else. */
+/* The outer light stays still until an agent acts. */
 :root {
   --agent-gold: #ecc67c;
   --agent-gold-deep: #c99440;
@@ -6,7 +6,7 @@
   --agent-ice: #a8dcff;
 }
 
-/* A thin moving rim of light, and two still halos that breathe in turn. */
+/* A moving rim and two halos that breathe in turn. */
 .frame-glow { --d: -3; opacity: 0; transition: opacity 700ms ease; pointer-events: none; z-index: -1; }
 .phone-frame[data-agent="active"] .frame-glow { opacity: 1; transition-duration: 260ms; }
 .phone-frame[data-agent="resting"] .frame-glow { opacity: .5; }
@@ -27,7 +27,7 @@
 .phone-frame[data-agent="active"] .glow-blue { animation: glow-breathe 3.4s ease-in-out -1.7s infinite; }
 .glow-rim {
   overflow: hidden;
-  padding: 2px;
+  padding: max(1.5px, calc(2 * var(--u)));
   -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
@@ -36,7 +36,7 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 240%;
+  width: max(120%, calc((var(--oh) + var(--ow)) * var(--u)));
   aspect-ratio: 1;
   translate: -50% -50%;
   background: conic-gradient(

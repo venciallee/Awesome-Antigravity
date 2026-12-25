@@ -204,7 +204,9 @@ export function registerDeviceTools(server: McpStdioServer, context: MobileUseCo
     async () => ({
       uri: PREVIEW_APP_URI,
       mimeType: PREVIEW_APP_MIME_TYPE,
-      text: renderPreviewAppHtml(context.windowId, await context.hub.locate()),
+      // Hosts can read the pane before calling the tool, or restore it without replaying the result.
+      // Join and verify the Hub here too, so neither path ever opens a keyless page.
+      text: renderPreviewAppHtml(context.windowId, await context.hub.ensure()),
       _meta: previewAppResourceMeta(),
     }),
   );
