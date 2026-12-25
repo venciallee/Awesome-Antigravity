@@ -110,7 +110,7 @@ async function triggerSetupAction(action, platform = activePlatform, deviceId) {
     const res = await hubFetch('/api/setup/action', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ action, platform, deviceId }),
+      body: JSON.stringify({ action, platform, deviceId, windowId: params.get('window') }),
     });
     const data = await res.json();
     if (!res.ok) {

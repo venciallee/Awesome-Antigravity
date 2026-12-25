@@ -11,6 +11,7 @@
                                                                             
                        
                                      
+                                  
  
 
                                                 
@@ -41,10 +42,11 @@ export function parseWindowId(value         )         {
 }
 
 export function parseWindowInfo(value         )             {
-  const { windowId, projectRoot, previews = [] } = (value ?? {})                           ;
+  const { windowId, projectRoot, previews = [], work = [] } = (value ?? {})                           ;
   if (projectRoot !== undefined && typeof projectRoot !== 'string') throw new Error('projectRoot must be a string.');
   if (!Array.isArray(previews)) throw new Error('previews must be a list.');
-  return { windowId: parseWindowId(windowId), projectRoot, previews: previews.map(parseTarget) };
+  if (!Array.isArray(work)) throw new Error('work must be a list.');
+  return { windowId: parseWindowId(windowId), projectRoot, previews: previews.map(parseTarget), work: work.map(parseTarget) };
 }
 
 /**
@@ -53,6 +55,13 @@ export function parseWindowInfo(value         )             {
  */
 export class WindowLeases {
                    leases = new Map               ();
+
+  has(windowId        ) { return this.leases.has(windowId); }
+
+  isWorking(platform          , deviceId        )          {
+    return [...this.leases.values()].some(({ info }) =>
+      info.work?.some(target => matchesTarget(target, { platform, deviceId })));
+  }
 
   get size()         {
     return this.leases.size;
@@ -91,6 +100,10 @@ export class WindowLeases {
 
   projectRoot(windowId               )                     {
     return windowId ? this.leases.get(windowId)?.info.projectRoot : undefined;
+  }
+
+  work(windowId        )                           {
+    return this.leases.get(windowId)?.info.work ?? [];
   }
 
   previews(windowId        )                           {

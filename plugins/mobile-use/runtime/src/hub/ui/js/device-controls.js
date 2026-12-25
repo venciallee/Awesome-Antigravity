@@ -463,6 +463,53 @@ document.getElementById('btn-refresh').addEventListener('click', () => {
 });
 document.getElementById('btn-restart').addEventListener('click', () => restartMobileUse());
 
+function lifecycleText(state, now = Date.now()) {
+  const reasons = {
+    held: sdText('已保留', 'Kept on'), preview: sdText('预览中', 'Previewing'),
+    recording: sdText('录屏中', 'Recording'), test: sdText('测试中', 'Testing'),
+    setup: sdText('正在设置', 'Setting up'), agent: sdText('任务进行中', 'In use'),
+    unknown: sdText('无法核实状态', 'Status unknown'), stopping: sdText('正在关机', 'Stopping'),
+    failed: sdText('关机未确认', 'Shutdown unconfirmed'),
+  };
+  const duration = ms => {
+    const minutes = Math.max(0, Math.floor(ms / 60000));
+    if (minutes < 1) return sdText('不足 1 分钟', '<1 min');
+    const hours = Math.floor(minutes / 60);
+    return (hours ? hours + sdText(' 小时 ', 'h ') : '') + minutes % 60 + sdText(' 分钟', ' min');
+  };
+  const clock = time => new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const source = state.source;
+  const owner = source ? [source.agent, source.project, source.task, source.windowId && '#' + source.windowId].filter(Boolean).join(' · ')
+    : sdText('外部或来源未确认', 'External or unverified');
+  const timing = [
+    sdText('已运行 ', 'Uptime ') + (state.startedAt ? duration(now - state.startedAt) : '—'),
+    sdText('最近活动 ', 'Last active ') + (state.lastActiveAt ? clock(state.lastActiveAt) : '—'),
+  ].join(' · ');
+  const plan = !state.managed || !state.idleMs ? sdText('不自动关机', 'No auto shutdown')
+    : state.shutdownAt ? (state.shutdownAt > now
+      ? sdText('预计关机 ', 'Shutdown around ') + clock(state.shutdownAt)
+      : sdText('等待空闲复查', 'Rechecking idle state'))
+    : sdText('暂停计时', 'Timer paused');
+  return { owner, timing, plan: [reasons[state.reason], plan].filter(Boolean).join(' · ') };
+}
+
+async function retainSimulator(device, button) {
+  button.disabled = true;
+  try {
+    const response = await fetchWithTimeout('/api/simulators/retain', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Mobile-Use': 'retain' },
+      body: JSON.stringify({ platform: device.platform, id: device.id, held: !device.lifecycle.held }),
+    });
+    if (!response.ok) throw new Error('Device changed');
+    message.textContent = '';
+  } catch {
+    message.textContent = sdText('未能更改保留状态，请刷新后重试。', 'Could not update this device. Refresh and try again.');
+  } finally {
+    button.disabled = false;
+    await sample();
+  }
+}
+
 async function sample() {
   if (sampling || busy || !monitor.open) return;
   sampling = true;
@@ -471,7 +518,11 @@ async function sample() {
     const { devices, unavailable } = await response.json();
     const { own, other } = await windowDevices();
     if (busy || !monitor.open) return;
-    targets = devices.filter(d => own.has(resourceKey(d)) && !other.has(resourceKey(d)));
+    targets = devices.filter(d => {
+      const state = d.lifecycle;
+      const allowed = !state || (state.managed && !state.held && (!state.reason || state.reason === 'preview'));
+      return allowed && own.has(resourceKey(d)) && !other.has(resourceKey(d));
+    });
     const expanded = new Set([...report.querySelectorAll('details[open]')].map(el => el.dataset.key));
     report.replaceChildren();
     const add = (parent, tag, text) => {
@@ -503,14 +554,28 @@ async function sample() {
       item.dataset.key = key;
       item.open = expanded.has(key);
       const label = own.has(key) ? other.has(key) ? sdText('共享', 'Shared') : sdText('本窗口', 'This window') : other.has(key) ? sdText('其他窗口', 'Other window') : '';
-      const summary = add(item, 'summary', d.name + ' · ' + d.id.slice(-6) + ' ' + label);
+      const suffix = d.platform === 'android' ? d.id.replace(/^emulator-/, '') : d.id.slice(-6);
+      const summary = add(item, 'summary', d.name + ' · ' + suffix + ' ' + label);
       add(summary, 'strong', metrics(d.usage));
+      if (d.lifecycle) {
+        const { owner, timing, plan } = lifecycleText(d.lifecycle);
+        add(summary, 'span', owner).className = 'resource-origin';
+        add(summary, 'span', timing).className = 'resource-time';
+        add(summary, 'span', plan).className = 'resource-plan';
+        if (d.lifecycle.managed && d.lifecycle.idleMs) {
+          const keep = add(item, 'button', d.lifecycle.held ? sdText('恢复自动关机', 'Resume auto shutdown') : sdText('保留开机', 'Keep running'));
+          keep.type = 'button';
+          keep.className = 'resource-keep';
+          keep.onclick = () => retainSimulator(d, keep);
+        }
+      }
       if (d.usage) add(item, 'pre', 'PID     CPU       RSS       ' + sdText('进程', 'Process') + '\n' +
         d.usage.processes.map(p => String(p.pid).padEnd(8) + (p.cpu.toFixed(1) + '%').padEnd(10) +
           ((p.rssKiB / 1024).toFixed(1) + ' MiB').padEnd(12) + p.name).join('\n'));
       else add(item, 'p', sdText('进程数据不可用', 'Process data unavailable'));
     }
-    add(report, 'small', sdText('按宿主机进程树统计，RSS 可能重复计算共享内存。', 'Host process trees. RSS may count shared pages more than once.'));
+    add(report, 'small', sdText('展开设备可查看进程或保留开机。批量关闭跳过外部和已保留的设备。RSS 可能重复计算共享内存。',
+      'Expand a device for processes and keep-on controls. Bulk shutdown skips external and kept devices. RSS may double-count shared memory.'));
     closeDevices.textContent = (navigator.locks ? sdText('关闭本窗口模拟器', 'Shut down window simulators') : sdText('关闭当前设备', 'Shut down this device')) + ' (' + targets.length + ')';
     closeDevices.disabled = !targets.length;
   } catch {
@@ -551,17 +616,21 @@ async function shutdownDevices(single) {
   const results = await Promise.allSettled(selected.map(async ({ platform, id, name }) => {
     const key = platform + ':' + id;
     const { own, other } = await windowDevices();
-    if (!own.has(key) || other.has(key)) {
+    const state = single?.lifecycle;
+    // The compact picker has no process snapshot. Confirm there even for the selected device.
+    const needsConfirmation = single && (!state?.managed || state.held || (state.reason && state.reason !== 'preview'));
+    if (!own.has(key) || other.has(key) || needsConfirmation) {
       if (!single) throw new Error('Scope changed');
       const device = name + ' · ' + id.slice(-6);
       const warning = other.has(key)
         ? sdText('其他窗口正在使用这台模拟器。', 'Another window is using this simulator. ')
-        : sdText('这台模拟器不在当前窗口中。', 'This simulator is outside this window. ');
+        : own.has(key) ? sdText('关机会中断设备上的任务。', 'Shutdown will interrupt work on this device. ')
+          : sdText('这台模拟器不在当前窗口中。', 'This simulator is outside this window. ');
       if (!window.confirm(warning + sdText('确认关闭 ', 'Shut down ') + device + '?')) return false;
     }
     const response = await fetchWithTimeout('/api/simulators/shutdown', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Mobile-Use': 'shutdown' },
-      body: JSON.stringify({ platform, id })
+      body: JSON.stringify({ platform, id, bulk: !single })
     }, 45000);
     const result = await response.json();
     if (!response.ok || !result.ok) throw new Error('Shutdown failed');

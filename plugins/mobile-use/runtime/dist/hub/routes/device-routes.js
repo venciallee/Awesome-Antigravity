@@ -15,6 +15,17 @@ export async function handleDeviceRoutes(
   if (!ctx.drivers) return false;
   const { pathname } = url;
 
+  if (pathname === '/api/simulators/retain') {
+    if (req.method !== 'POST' || req.headers.origin !== ctx.getBaseUrl() || req.headers['x-mobile-use'] !== 'retain') {
+      sendJson(res, 403, { ok: false });
+      return true;
+    }
+    const body = await readJsonBody                                                   (req);
+    const ok = typeof body.held === 'boolean' && ctx.lifecycle?.retain(body.platform + ':' + body.id, body.held);
+    sendJson(res, ok ? 200 : 409, { ok: Boolean(ok) });
+    return true;
+  }
+
   if (pathname === '/api/simulators/shutdown') {
     if (
       req.method !== 'POST' ||
@@ -24,7 +35,7 @@ export async function handleDeviceRoutes(
       sendJson(res, 403, { ok: false });
       return true;
     }
-    const { platform, id } = await readJsonBody                                    (req);
+    const { platform, id, bulk } = await readJsonBody                                                    (req);
     const driver = ctx.drivers.listPlatforms().includes(platform) && ctx.drivers.get(platform);
     const device =
       driver &&
@@ -36,6 +47,10 @@ export async function handleDeviceRoutes(
       return true;
     }
     const processes = (await sampleResources([device]))[0]?.usage?.processes;
+    if (bulk && !(await ctx.lifecycle?.canBulkStop(device))) {
+      sendJson(res, 409, { ok: false, error: 'Device is protected or its ownership changed.' });
+      return true;
+    }
     const session = ctx.skydiveEngine.getSnapshot();
     if (session.platform === platform && session.deviceId === id) ctx.skydiveEngine.stop();
     ctx.webrtcManager.stopDevice(platform, id);
@@ -45,6 +60,7 @@ export async function handleDeviceRoutes(
     for (let i = 0; i < 12; i++) {
       const current = (await driver.listDevices()).find((d) => d.id === id);
       if ((!current || current.state === 'shutdown') && !processes?.some((p) => isProcessAlive(p.pid))) {
+        ctx.lifecycle?.forget(device);
         sendJson(res, 200, { ok: true, processesVerified: Boolean(processes) });
         return true;
       }
@@ -60,9 +76,11 @@ export async function handleDeviceRoutes(
     );
     const devices = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
     if (pathname === '/api/simulators') {
+      const running = devices.filter(d => d.isSimulator && d.state === 'booted');
+      const [rows, states] = await Promise.all([sampleResources(running), ctx.lifecycle?.describe(running)]);
       sendJson(res, 200, {
         ok: true,
-        devices: await sampleResources(devices),
+        devices: rows.map(d => ({ ...d, lifecycle: states?.get(d.platform + ':' + d.id) })),
         unavailable: ctx.drivers.listPlatforms().filter((_, i) => results[i]?.status === 'rejected'),
       });
       return true;

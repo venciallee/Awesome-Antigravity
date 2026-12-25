@@ -53,6 +53,8 @@ function isRequestObject(value: unknown): value is JsonRpcRequest {
 }
 
 export class McpStdioServer {
+  clientName?: string;
+  runTool?: (name: string, args: Record<string, unknown>, run: () => Promise<McpToolResult>) => Promise<McpToolResult>;
   private readonly serverInfo: { name: string; version: string };
   private readonly tools = new Map<string, { def: McpToolDefinition; handler: McpToolHandler }>();
   private readonly resources = new Map<string, { def: McpResourceDefinition; handler: McpResourceHandler }>();
@@ -89,6 +91,8 @@ export class McpStdioServer {
     }
 
     if (method === 'initialize') {
+      const client = params?.clientInfo as { name?: unknown } | undefined;
+      if (typeof client?.name === 'string') this.clientName = client.name;
       const requestedVersion =
         typeof params?.protocolVersion === 'string' ? params.protocolVersion : '2025-03-26';
       return {
@@ -168,7 +172,8 @@ export class McpStdioServer {
       }
 
       try {
-        const result = await entry.handler(toolArgs);
+        const run = () => entry.handler(toolArgs);
+        const result = await (this.runTool ? this.runTool(toolName, toolArgs, run) : run());
         return {
           jsonrpc: '2.0',
           id,
