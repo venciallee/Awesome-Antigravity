@@ -43,6 +43,7 @@ interface RawDomAuditPayload {
   readonly textColorSamples: Array<{ ueId?: string; fg: string; bg: string; fontSize: number; fontWeight: number; dynamicBg: boolean }>;
   readonly packFindings: Array<{ id: string; severity: 'P0' | 'P1' | 'P2'; ueId?: string; message: string; fixHint?: string; layer: 1 | 3; category?: string }>;
   readonly hierarchyFindings: Array<{ id: string; severity: 'P0' | 'P1' | 'P2'; ueId?: string; message: string; fixHint?: string; layer: 1 | 3; category?: string }>;
+  readonly tableFindings: Array<{ id: string; severity: 'P0' | 'P1' | 'P2'; ueId?: string; message: string; fixHint?: string; layer: 1 | 3; category?: string }>;
   readonly deadFlowTriggers: Array<{ edgeId: string; ueId: string; reason: string }>;
 }
 
@@ -107,6 +108,7 @@ export function buildDomAuditScript(
   });
   const boardEdges = edges.filter((e) => e.sourceBoardId === board.id && e.sourceUeId);
   const guardrails = ueSpec?.layoutAndTypographyGuardrails ?? {};
+  const tableGuardrails = ueSpec?.tableGuardrails ?? {};
   const isSpecSheet = board.id === '00-ue-spec-sheet' || board.file.endsWith('00-ue-spec-sheet.html');
 
   return `(() => {
@@ -116,6 +118,7 @@ export function buildDomAuditScript(
     const cdpRules = ${JSON.stringify(cdpRules)};
     const boardEdges = ${JSON.stringify(boardEdges)};
     const guardrails = ${JSON.stringify(guardrails)};
+    const tableGuardrails = ${JSON.stringify(tableGuardrails)};
     const isSpecSheet = ${JSON.stringify(isSpecSheet)};
 
     const isVisible = (el) => {
@@ -677,15 +680,19 @@ export function buildDomAuditScript(
         });
       }
 
-      // 8g. HIER-TABLE-01: numeric <td> right-aligned + tabular-nums
-      const numCellRe = /^[$€£¥+\-]?\d[\d,.]*(?:%|ms|s|px|KB|MB|GB)?$/;
+      // 8g. HIER-TABLE-01: numeric <td> right-aligned + tabular-nums (exempt editorial-open tables)
+      const numCellRe = /^[$€£¥+\\-−]?\\d[\\d,.]*(?:%|ms|s|px|KB|MB|GB)?$/;
       for (const td of document.querySelectorAll('table td')) {
         if (!isVisible(td)) continue;
+        const tblParent = td.closest('table');
+        if (tblParent && (tblParent.getAttribute('data-table-variant') === 'editorial-open' || tblParent.classList.contains('ag-table-open'))) {
+          continue;
+        }
         const txt = (td.textContent || '').trim();
         if (!txt || !numCellRe.test(txt)) continue;
         const cs = getComputedStyle(td);
         const alignedRight = cs.textAlign === 'right' || cs.textAlign === 'end';
-        const hasTabular = (cs.fontVariantNumeric || '').includes('tabular-nums');
+        const hasTabular = (cs.fontVariantNumeric || '').includes('tabular-nums') || (cs.fontFeatureSettings || '').includes('tnum');
         if (!alignedRight || !hasTabular) {
           hierarchyFindings.push({
             id: 'HIER-TABLE-01',
@@ -697,6 +704,335 @@ export function buildDomAuditScript(
             fixHint: 'Apply text-align: right; font-variant-numeric: tabular-nums lining-nums to numeric <th>/<td> columns.',
           });
           break;
+        }
+      }
+    }
+
+    // 9. Enterprise 8-Rule Table Audit (TABLE-01..08) + Variant-Aware TABLE-OPEN-01
+    const tableFindings = [];
+    const pushTableFinding = (id, severity, ueId, message, fixHint) => {
+      if (tableFindings.some((f) => f.id === id)) return;
+      tableFindings.push({ id, severity, ueId, layer: 1, category: 'table', message, fixHint });
+    };
+
+    if (!isSpecSheet) {
+      const numColRe = /^[$€£¥+\\-−]?\\d[\\d,.]*(?:%|ms|s|px|KB|MB|GB)?$/;
+      const openRules = tableGuardrails.editorialOpenTableRules || {};
+      const densityMap = tableGuardrails.densityRowHeightsPx || {
+        compact: [30, 38],
+        default: [42, 50],
+        comfortable: [54, 68],
+      };
+
+      for (const table of document.querySelectorAll('table')) {
+        if (!isVisible(table) || isIgnored(table, 'table')) continue;
+        const tblUeId = getUeId(table);
+        const rawVar = (table.getAttribute('data-table-variant') || '').toLowerCase();
+        const variant =
+          rawVar === 'editorial-open' || table.classList.contains('ag-table-open')
+            ? 'editorial-open'
+            : rawVar === 'editable-grid' || table.classList.contains('ag-table-grid')
+              ? 'editable-grid'
+              : 'saas-operational';
+
+        // Variant A: Claude-style editorial-open borderless table (EXEMPT from enterprise sticky/numeric-right/zebra rules)
+        if (variant === 'editorial-open') {
+          const openIssues = [];
+          const ths = Array.from(table.querySelectorAll('thead th, tr:first-child th')).filter(isVisible);
+          if (openRules.forbidHeaderBg !== false) {
+            for (const th of ths) {
+              const bg = parseRgbSat(getComputedStyle(th).backgroundColor);
+              if (bg.alpha > 0.02) {
+                openIssues.push('th has non-transparent background (alpha=' + bg.alpha + ')');
+                break;
+              }
+            }
+          }
+          if (openRules.forbidVerticalBorders !== false) {
+            for (const cell of table.querySelectorAll('th, td')) {
+              if (!isVisible(cell)) continue;
+              const cs = getComputedStyle(cell);
+              if ((parseFloat(cs.borderLeftWidth) || 0) > 0 || (parseFloat(cs.borderRightWidth) || 0) > 0) {
+                openIssues.push('vertical cell borders found on editorial-open table');
+                break;
+              }
+            }
+          }
+          if (openRules.requireVerticalAlignTop !== false) {
+            for (const td of table.querySelectorAll('tbody td')) {
+              if (!isVisible(td)) continue;
+              const va = getComputedStyle(td).verticalAlign;
+              if (va && va !== 'top') {
+                openIssues.push('tbody td vertical-align is "' + va + '" (expected "top")');
+                break;
+              }
+            }
+          }
+          if (openRules.forbidLastRowBottomBorder !== false) {
+            const bodyRows = Array.from(table.querySelectorAll('tbody tr')).filter(isVisible);
+            const lastRow = bodyRows[bodyRows.length - 1];
+            if (lastRow) {
+              for (const td of lastRow.querySelectorAll('td')) {
+                if ((parseFloat(getComputedStyle(td).borderBottomWidth) || 0) > 0) {
+                  openIssues.push('last tbody row retains a bottom border');
+                  break;
+                }
+              }
+            }
+          }
+          if (openIssues.length > 0) {
+            pushTableFinding(
+              'TABLE-OPEN-01',
+              'P1',
+              tblUeId,
+              'Editorial-open table craft violation: ' + openIssues.join('; ') + '.',
+              'Keep editorial-open tables chromeless: transparent header, zero vertical borders, vertical-align: top, and no bottom border on the last row.',
+            );
+          }
+          continue;
+        }
+
+        // Variant B: Enterprise saas-operational / editable-grid (TABLE-01..TABLE-08)
+        const theadRow = table.querySelector('thead tr');
+        const thCells = theadRow ? Array.from(theadRow.children).filter((el) => el.tagName === 'TH' && isVisible(el)) : [];
+        const tbody = table.querySelector('tbody');
+        const bodyRows = tbody
+          ? Array.from(tbody.querySelectorAll(':scope > tr')).filter(
+              (tr) => isVisible(tr) && !tr.querySelector('[data-role="table-empty"]'),
+            )
+          : [];
+
+        // TABLE-01 (TABLE-ALIGN-01): th === td alignment & >=70% numeric column right-aligned
+        if (tableGuardrails.headerMatchesCellAlignment !== false || tableGuardrails.rightAlignNumericColumns !== false) {
+          const normAlign = (a) => (a === 'start' ? 'left' : a === 'end' ? 'right' : a);
+          const colCount = thCells.length;
+          for (let col = 0; col < colCount; col++) {
+            const th = thCells[col];
+            const thAlign = normAlign(getComputedStyle(th).textAlign);
+            const colTds = [];
+            for (const tr of bodyRows) {
+              const td = tr.children[col];
+              if (td && isVisible(td)) colTds.push(td);
+            }
+            if (colTds.length === 0) continue;
+            if (tableGuardrails.headerMatchesCellAlignment !== false) {
+              const tdAlign = normAlign(getComputedStyle(colTds[0]).textAlign);
+              if (thAlign !== tdAlign) {
+                pushTableFinding(
+                  'TABLE-ALIGN-01',
+                  'P1',
+                  getUeId(th) || tblUeId,
+                  'Column ' + (col + 1) + ' header text-align (' + thAlign + ') mismatches cell text-align (' + tdAlign + ').',
+                  'Ensure <th> text-align matches <td> text-align 100% on every column.',
+                );
+              }
+            }
+            if (tableGuardrails.rightAlignNumericColumns !== false) {
+              const nonEmpty = colTds.map((td) => (td.textContent || '').trim()).filter(Boolean);
+              const numericCount = nonEmpty.filter((txt) => numColRe.test(txt)).length;
+              if (nonEmpty.length > 0 && numericCount / nonEmpty.length >= 0.7) {
+                if (thAlign !== 'right' || normAlign(getComputedStyle(colTds[0]).textAlign) !== 'right') {
+                  pushTableFinding(
+                    'TABLE-ALIGN-01',
+                    'P1',
+                    getUeId(th) || tblUeId,
+                    'Numeric column ' + (col + 1) + ' (' + Math.round((numericCount / nonEmpty.length) * 100) + '% numeric) is not right-aligned.',
+                    'Set text-align: right on both <th> and <td> for quantitative numeric/currency/percentage columns.',
+                  );
+                }
+              }
+            }
+          }
+        }
+
+        // TABLE-02 (TABLE-TABULAR-01): numeric cells + .tbl-count require tabular-nums / tnum
+        if (tableGuardrails.requireTabularNums !== false) {
+          for (const td of table.querySelectorAll('tbody td')) {
+            if (!isVisible(td)) continue;
+            const txt = (td.textContent || '').trim();
+            if (!txt || !numColRe.test(txt)) continue;
+            const cs = getComputedStyle(td);
+            if (!(cs.fontVariantNumeric || '').includes('tabular-nums') && !(cs.fontFeatureSettings || '').includes('tnum')) {
+              pushTableFinding(
+                'TABLE-TABULAR-01',
+                'P1',
+                getUeId(td) || tblUeId,
+                'Numeric table cell "' + txt + '" lacks font-variant-numeric: tabular-nums.',
+                'Apply font-variant-numeric: tabular-nums lining-nums on numeric columns and pagination counters.',
+              );
+              break;
+            }
+          }
+        }
+
+        // TABLE-03 (TABLE-ZEBRA-01): forbid zebra striping + vertical borders on non-grid tables
+        if (variant !== 'editable-grid' && tableGuardrails.forbidVerticalCageWithZebra !== false && bodyRows.length >= 2) {
+          const bg0 = getComputedStyle(bodyRows[0].children[0] || bodyRows[0]).backgroundColor;
+          const bg1 = getComputedStyle(bodyRows[1].children[0] || bodyRows[1]).backgroundColor;
+          const hasZebra = bg0 !== bg1;
+          let hasVert = false;
+          for (const td of bodyRows[0].querySelectorAll('td')) {
+            const cs = getComputedStyle(td);
+            if (cs.position === 'sticky') continue;
+            if ((parseFloat(cs.borderLeftWidth) || 0) > 0 || (parseFloat(cs.borderRightWidth) || 0) > 0) {
+              hasVert = true;
+              break;
+            }
+          }
+          if (hasZebra && hasVert) {
+            pushTableFinding(
+              'TABLE-ZEBRA-01',
+              'P2',
+              tblUeId,
+              'Non-spreadsheet table combines zebra row striping with vertical cell borders.',
+              'Remove zebra striping and vertical cell borders in favor of 1px horizontal hairlines.',
+            );
+          }
+        }
+
+        // TABLE-04 (TABLE-STICKY-01): sticky opaque alpha===1, borderCollapse==='separate', z(corner) > z(thead) > z(stickyCol)
+        const stickyCells = Array.from(table.querySelectorAll('th, td')).filter(
+          (c) => isVisible(c) && getComputedStyle(c).position === 'sticky',
+        );
+        if (stickyCells.length > 0) {
+          const stickyIssues = [];
+          if (tableGuardrails.requireSeparateBorderCollapse !== false && getComputedStyle(table).borderCollapse !== 'separate') {
+            stickyIssues.push('border-collapse is "' + getComputedStyle(table).borderCollapse + '" (must be "separate")');
+          }
+          let maxCornerZ = -1;
+          let minTheadZ = Infinity;
+          let maxTheadZ = -1;
+          let maxStickyColZ = -1;
+          for (const cell of stickyCells) {
+            const cs = getComputedStyle(cell);
+            const bg = parseRgbSat(cs.backgroundColor);
+            if (tableGuardrails.requireOpaqueStickySurfaces !== false && bg.alpha < 0.99) {
+              stickyIssues.push('sticky cell background alpha=' + bg.alpha + ' (< 1.0 opaque)');
+              break;
+            }
+            const z = parseInt(cs.zIndex, 10) || 0;
+            const inHead = Boolean(cell.closest('thead, tfoot'));
+            const isSide = (cs.left !== 'auto' && cs.left !== '') || (cs.right !== 'auto' && cs.right !== '');
+            if (inHead && isSide) maxCornerZ = Math.max(maxCornerZ, z);
+            else if (inHead) {
+              minTheadZ = Math.min(minTheadZ, z);
+              maxTheadZ = Math.max(maxTheadZ, z);
+            } else if (isSide) {
+              maxStickyColZ = Math.max(maxStickyColZ, z);
+            }
+          }
+          if (maxStickyColZ >= 0 && minTheadZ < Infinity && minTheadZ <= maxStickyColZ) {
+            stickyIssues.push('thead z-index (' + minTheadZ + ') must exceed sticky column z-index (' + maxStickyColZ + ')');
+          }
+          if (maxCornerZ >= 0 && maxTheadZ >= 0 && maxCornerZ <= maxTheadZ) {
+            stickyIssues.push('corner sticky cell z-index (' + maxCornerZ + ') must exceed thead z-index (' + maxTheadZ + ')');
+          }
+          if (stickyIssues.length > 0) {
+            pushTableFinding(
+              'TABLE-STICKY-01',
+              'P0',
+              tblUeId,
+              'Sticky table contract failed: ' + stickyIssues.join('; ') + '.',
+              'Use border-collapse: separate, 100% opaque sticky cell backgrounds, and z(corner) > z(thead) > z(stickyCol).',
+            );
+          }
+        }
+
+        // TABLE-05 (TABLE-TOUCH-01): narrow/touch hit targets >= 44px & no opacity:0 row actions
+        const isNarrowOrTouch = boardW < 768 || platform === 'ios' || platform === 'android' || platform === 'miniprogram';
+        if (isNarrowOrTouch) {
+          const minTarget = platform === 'android' ? 48 : (tableGuardrails.minTouchTargetPx ?? 44);
+          for (const ctrl of table.querySelectorAll('button, input[type="checkbox"], a[href], .tbl-row-btn')) {
+            if (!isVisible(ctrl)) continue;
+            const cs = getComputedStyle(ctrl);
+            if (tableGuardrails.forbidHoverOnlyCriticalActionsOnTouch !== false && ctrl.classList.contains('tbl-row-btn') && parseFloat(cs.opacity) === 0) {
+              pushTableFinding(
+                'TABLE-TOUCH-01',
+                'P0',
+                getUeId(ctrl) || tblUeId,
+                'Row action button is hidden at opacity: 0 on touch/narrow viewport.',
+                'Add @media (hover: none), (pointer: coarse) { .tbl-row-btn { opacity: 1; min-width: 44px; min-height: 44px; } }.',
+              );
+              break;
+            }
+            const r = ctrl.getBoundingClientRect();
+            if (r.width < minTarget - 0.5 || r.height < minTarget - 0.5) {
+              pushTableFinding(
+                'TABLE-TOUCH-01',
+                'P0',
+                getUeId(ctrl) || tblUeId,
+                'Table interactive control ' + Math.round(r.width) + 'x' + Math.round(r.height) + 'px < ' + minTarget + 'px touch minimum.',
+                'Ensure table buttons and checkboxes meet >= ' + minTarget + 'px hit area on touch/mobile viewports.',
+              );
+              break;
+            }
+          }
+        }
+
+        // TABLE-06 (TABLE-SCROLL-01): overflow isolated in scroll wrapper & narrow sticky col <= 45%
+        const scrollWrap = table.closest('.tbl-scroll, [data-role="table-scroll"]') || table.parentElement;
+        if (scrollWrap) {
+          const wrapW = scrollWrap.clientWidth || boardW;
+          if (table.scrollWidth > wrapW + 2 && document.documentElement.scrollWidth > boardW + 1) {
+            pushTableFinding(
+              'TABLE-SCROLL-01',
+              'P0',
+              tblUeId,
+              'Wide table leaks horizontal overflow to documentElement instead of isolating inside .tbl-scroll.',
+              'Wrap <table> in a scroll container with overflow-x: auto; min-width: 0; max-width: 100%;.',
+            );
+          }
+          if (boardW < 640) {
+            const maxPct = (tableGuardrails.maxMobileStickyColPct ?? 45) / 100;
+            for (const sc of stickyCells) {
+              const cs = getComputedStyle(sc);
+              if (cs.left !== 'auto' && cs.left !== '') {
+                const w = sc.getBoundingClientRect().width;
+                if (w > wrapW * maxPct + 1) {
+                  pushTableFinding(
+                    'TABLE-SCROLL-01',
+                    'P0',
+                    getUeId(sc) || tblUeId,
+                    'Mobile sticky-left column occupies ' + Math.round((w / Math.max(1, wrapW)) * 100) + '% (> ' + Math.round(maxPct * 100) + '% cap).',
+                    'Constrain mobile sticky column to max-width: 42cqw with text-overflow: ellipsis.',
+                  );
+                  break;
+                }
+              }
+            }
+          }
+        }
+
+        // TABLE-07 (TABLE-DENSITY-01): density row height range + no clipped cell text
+        const shell = table.closest('[data-density]') || table;
+        const density = shell.getAttribute('data-density');
+        if (density && densityMap[density] && bodyRows.length > 0) {
+          const [minH, maxH] = densityMap[density];
+          const rowH = bodyRows[0].getBoundingClientRect().height;
+          if (rowH > 0 && (rowH < minH - 1 || rowH > maxH + 1)) {
+            pushTableFinding(
+              'TABLE-DENSITY-01',
+              'P2',
+              tblUeId,
+              'Table row height ' + Math.round(rowH) + 'px falls outside "' + density + '" tier [' + minH + ', ' + maxH + ']px.',
+              'Align --tbl-row-h to compact (36px), default (44px), or comfortable (60px).',
+            );
+          }
+        }
+
+        // TABLE-08 (TABLE-EMPTY-01): empty tbody must render visible [data-role="table-empty"] with recovery <button>
+        if (tableGuardrails.requireEmptyOrFilterResetAction !== false && tbody && bodyRows.length === 0) {
+          const emptyHost = (table.closest('.tbl-shell') || table.parentElement || document).querySelector('[data-role="table-empty"]');
+          const hasBtn = emptyHost && isVisible(emptyHost) && emptyHost.querySelector('button');
+          if (!hasBtn) {
+            pushTableFinding(
+              'TABLE-EMPTY-01',
+              'P1',
+              tblUeId,
+              'Empty table tbody lacks a visible [data-role="table-empty"] state with a recovery/create <button>.',
+              'Render a distinct empty or no-filter-results panel with [data-role="table-empty"] and a primary action or Reset filters button.',
+            );
+          }
         }
       }
     }
@@ -713,6 +1049,7 @@ export function buildDomAuditScript(
       textColorSamples,
       packFindings,
       hierarchyFindings,
+      tableFindings,
       deadFlowTriggers,
     };
   })()`;
@@ -991,6 +1328,19 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
               category: hf.category,
               message: hf.message,
               fixHint: hf.fixHint,
+            });
+          }
+
+          for (const tf of audit.tableFindings ?? []) {
+            boardFindings.push({
+              id: tf.id,
+              severity: tf.severity,
+              boardId: board.id,
+              ueId: tf.ueId,
+              layer: tf.layer,
+              category: tf.category,
+              message: tf.message,
+              fixHint: tf.fixHint,
             });
           }
 

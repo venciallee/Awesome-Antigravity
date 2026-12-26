@@ -59,6 +59,14 @@ Run visual inspection ONLY for: newly created boards, major layout rewrites, Lay
     8. `HIER-TABLE-01` & `HIER-DENSE-01` (`P1`): Numeric table columns 100% right-aligned + `tabular-nums`; zero `grid-auto-flow: dense`.
     9. `TYPE-CJK-01/02` (`P1`): Latin fonts precede CJK fonts; CJK prose `line-height >= 1.55` (`1.65–1.75` target), `<= 14px` CJK weight `<= 600`, zero `word-break: break-all`.
     10. `TYPE-CLAMP-01` (`P0`/`P1`): Zero rigid `height:` on `-webkit-line-clamp` and zero clipping/overflow at `1.35×` Dynamic Type scale.
+- **3-Archetype Table Spectrum (`TABLE-01`..`TABLE-08` + `TABLE-OPEN-01`)**:
+  - Pick the right archetype first, then enforce its matching rules (NEVER mix archetypes!):
+    1. **`editorial-open`** (`data-table-variant="editorial-open"`, 2–3 col chat/doc/status tables): Chromeless & flush-left with surrounding prose — transparent `th` background, zero vertical cell borders, zero outer card wrapper, `vertical-align: top` natural wrapping, `16–24px` gutter, `12–16px` row padding, no bottom border on last row (`TABLE-OPEN-01`, **exempt** from enterprise sticky/right-align/zebra probes!).
+    2. **`saas-operational`** (`data-table-variant="saas-operational"`, 4–8 col Stripe/Linear operational tables): `TABLE-ALIGN-01` (`th===td` & `>=70%` numeric right-aligned), `TABLE-TABULAR-01` (`tabular-nums`/`tnum`), `TABLE-ZEBRA-01` (no zebra + vertical cage), `TABLE-STICKY-01` (`border-collapse: separate`, opaque `alpha===1`, `z(corner) > z(thead) > z(stickyCol)`), `TABLE-TOUCH-01` (`>=44px` targets & touch-visible row actions), `TABLE-SCROLL-01` (overflow isolated in `.tbl-scroll`, mobile sticky col `<=45%`), `TABLE-DENSITY-01` (`36/44/60px` density tiers), `TABLE-EMPTY-01` (visible `[data-role="table-empty"]` with recovery `<button>`).
+    3. **`editable-grid`** (`data-table-variant="editable-grid"`, 8+ col spreadsheets): `32–36px` compact rows, subtle vertical cell borders allowed, `2px` cell focus ring, floating validation popover.
+- **Dribbble Anti-Dribbblisation Craft Filter**:
+  - **Keep**: 60–80% focal stage framing, shadowless 4-tier neutral surface ladder + `1px` specular lip, `subgrid` alignment, `2–4` shared vertical axes, `cap`-height icons, zero-shift hover, touch-safe progressive chrome.
+  - **Reject**: ultra-low contrast gray-on-gray (`<4.5:1`), `9–11px` hairline `100/200` text, rigid `height:` + `overflow: hidden` happy-path cards, stacked glassmorphism over photos, hover-only critical actions on touchscreens, and tilted 3D mockups hiding clipped UI.
 - Every visual finding MUST name a concrete `boardId`, `ueId` (or screen region), observed defect, and minimal CSS/layout fix. Never emit vague advice ("make it pop").
 
 ### 4. False-Positive Guardrails

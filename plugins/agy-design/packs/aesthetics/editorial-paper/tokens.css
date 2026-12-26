@@ -2,13 +2,14 @@
   :root,
   :host,
   [data-aesthetic="editorial-paper"] {
-    /* Warm Paper Canvas & Deep Slate Ink Anchor (80/20 Restraint) */
+    /* Warm Paper Canvas, Warm-Stone Sidebar & Deep Slate Ink Anchor (80/20 Restraint) */
     --ep-paper: #faf9f5;
+    --ep-sidebar: #f0efea;
     --ep-paper-alt: #f2efe8;
     --ep-paper-elevated: #ffffff;
     --ep-ink: #141413;
     --ep-ink-secondary: #52504a;
-    --ep-ink-muted: #7c786e;
+    --ep-ink-muted: #656259; /* >= 5.7:1 on #FAF9F5 */
     --ep-hairline: rgba(20, 20, 19, 0.12);
     --ep-hairline-strong: rgba(20, 20, 19, 0.24);
 
@@ -21,7 +22,12 @@
     --ep-morandi-ochre: #a67c2e;
     --ep-morandi-clay: #a84e4e;
 
-    /* 3-Voice Editorial Typography Stack (Offline System Fonts) */
+    /* Duotone Stationery & Monoline Spot Illustration Tokens */
+    --ep-icon-stroke: var(--ep-ink);
+    --ep-icon-stroke-w: 1.5px;
+    --ep-icon-duotone-fill: var(--ep-accent-soft);
+
+    /* 3-Voice Editorial Typography Stack (Offline System Fonts, Latin First) */
     --font-display: "New York", "Iowan Old Style", Georgia, "Songti SC", Cambria, serif;
     --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
     --font-entity: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -34,7 +40,7 @@
     /* Semantic Surface Bindings */
     --bg-canvas: var(--ep-paper);
     --bg-primary: var(--ep-paper);
-    --bg-secondary: var(--ep-paper-alt);
+    --bg-secondary: var(--ep-sidebar);
     --bg-subtle: var(--ep-paper-alt);
     --text-primary: var(--ep-ink);
     --label-primary: var(--ep-ink);
@@ -48,11 +54,12 @@
   :host([data-surface-mode="dark"]),
   [data-aesthetic="editorial-paper"][data-surface-mode="dark"] {
     --ep-paper: #141413;
+    --ep-sidebar: #191816;
     --ep-paper-alt: #1d1c1a;
     --ep-paper-elevated: #262522;
     --ep-ink: #f5f3ec;
     --ep-ink-secondary: #b8b3a6;
-    --ep-ink-muted: #8a8579;
+    --ep-ink-muted: #989386;
     --ep-hairline: rgba(245, 243, 236, 0.12);
     --ep-hairline-strong: rgba(245, 243, 236, 0.24);
     --ep-accent: #e48b6d;
@@ -78,10 +85,160 @@
     letter-spacing: -0.01em;
   }
 
+  .ag-ep-sidebar {
+    background: var(--ep-sidebar);
+    border-right: 1px solid var(--ep-hairline);
+  }
+
   .ag-ep-card {
     background: var(--ep-paper-elevated);
     border: 1px solid var(--ep-hairline);
     border-radius: var(--ep-radius-md);
     box-shadow: none;
+  }
+
+  /* Container Split A: Inset Grouped White Card with Text-Aligned Inset Hairline (Quick-Switch Lists) */
+  .ag-ep-inset-list {
+    background: var(--ep-paper-elevated);
+    border: 1px solid var(--ep-hairline);
+    border-radius: var(--ep-radius-lg);
+    overflow: hidden;
+  }
+
+  .ag-ep-inset-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 48px;
+    padding: 10px 16px;
+  }
+
+  .ag-ep-inset-row + .ag-ep-inset-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 52px;
+    right: 16px;
+    height: 1px;
+    background: var(--ep-hairline);
+  }
+
+  /* Container Split B: Chromeless Open Warm-Paper List (Creation & Task Flows — Zero Borders/Dividers) */
+  .ag-ep-open-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    background: transparent;
+    border: 0;
+    padding: 0;
+  }
+
+  /* Middle Truncation for Long Filenames (Preserves Extension / Trailing Suffix) */
+  .ag-ep-mid-truncate {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+    white-space: nowrap;
+  }
+
+  .ag-ep-mid-truncate__start {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .ag-ep-mid-truncate__end {
+    flex-shrink: 0;
+  }
+
+  /* Rounded Tree Connectors Hanging Live Micro-Thumbnail Document Cards */
+  .ag-ep-tree-branch {
+    position: relative;
+    padding-left: 24px;
+    margin-top: 8px;
+  }
+
+  .ag-ep-tree-branch::before {
+    content: "";
+    position: absolute;
+    left: 8px;
+    top: -6px;
+    width: 12px;
+    height: 22px;
+    border-left: 1px solid var(--ep-hairline-strong);
+    border-bottom: 1px solid var(--ep-hairline-strong);
+    border-bottom-left-radius: 8px;
+  }
+
+  .ag-ep-micro-thumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: var(--ep-radius-md);
+    background: var(--ep-paper-elevated);
+    border: 1px solid var(--ep-hairline);
+    box-shadow: none;
+  }
+
+  /* Dashed-Border Quiet Box Empty State (Transparent Fill, Zero Clipart) */
+  .ag-ep-quiet-empty {
+    background: transparent;
+    border: 1px dashed var(--ep-hairline-strong);
+    border-radius: var(--ep-radius-lg);
+    padding: 28px 24px;
+    text-align: center;
+    color: var(--ep-ink-secondary);
+  }
+
+  /* Editorial Borderless / Open Table (Chromeless, Flush-Left With Prose, No Header Bg, No Last-Row Border) */
+  .ag-ep-open-table,
+  table[data-table-variant="editorial-open"] {
+    width: 100%;
+    border-collapse: collapse;
+    background: transparent;
+    border: 0;
+    margin-block: 16px;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+
+  .ag-ep-open-table th,
+  .ag-ep-open-table td,
+  table[data-table-variant="editorial-open"] th,
+  table[data-table-variant="editorial-open"] td {
+    text-align: left;
+    vertical-align: top;
+    background: transparent;
+    border-left: 0;
+    border-right: 0;
+    padding: 12px 20px 12px 0;
+  }
+
+  .ag-ep-open-table th:last-child,
+  .ag-ep-open-table td:last-child,
+  table[data-table-variant="editorial-open"] th:last-child,
+  table[data-table-variant="editorial-open"] td:last-child {
+    padding-right: 0;
+  }
+
+  .ag-ep-open-table thead th,
+  table[data-table-variant="editorial-open"] thead th {
+    font-weight: 600;
+    color: var(--ep-ink);
+    border-top: 0;
+    border-bottom: 1px solid var(--ep-hairline-strong);
+  }
+
+  .ag-ep-open-table tbody td,
+  table[data-table-variant="editorial-open"] tbody td {
+    color: var(--ep-ink);
+    border-bottom: 0.5px solid var(--ep-hairline);
+  }
+
+  .ag-ep-open-table tbody tr:last-child td,
+  table[data-table-variant="editorial-open"] tbody tr:last-child td {
+    border-bottom: 0;
   }
 }

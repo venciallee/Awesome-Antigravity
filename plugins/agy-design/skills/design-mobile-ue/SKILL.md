@@ -35,8 +35,8 @@ Read the active pack's `packs/<id>/guidance.md` for current era rules before aut
 4. **Hard Mobile Guardrails**:
    - Respect `--safe-top` / `--safe-bottom` (`--ag-safe-*`) and exclusion rects (`getExclusionRects()`).
    - Enforce `>= 44×44pt` touch targets on iOS/MiniProgram and `>= 48×48dp` on Android.
-   - Start from Mobile Archetypes #1–#4 in `templates/ue-spec/layout-archetypes-12.json` (Inset Grouped, Floating Glass Dock, Hero + 2-Col Glance + 80% Peek Shelf, Sheet Detent `scale(0.94)`) and obey `layoutAndTypographyGuardrails` (nested bordered cards `<= 1`, `<= 1` badge and `<= 4` data points per list row, `30–40%` negative space).
-   - Apply Latin-first CJK typography (`templates/ue-spec/typography-scales-cjk.css`, `balanced-1200` scale, `:lang(zh)` `1.72` leading, `<= 600` small-text weight, `1.35×` Dynamic Type `min-height` resilience).
+   - Start from Mobile Archetypes #1–#4 in `templates/ue-spec/layout-archetypes-12.json` (Inset Grouped, Floating Glass Dock, Hero + 2-Col Glance + 80% Peek Shelf, Sheet Detent `scale(0.94)`) and obey `layoutAndTypographyGuardrails` (nested bordered cards `<= 1`, `<= 1` badge and `<= 4` data points per list row, `30–40%` negative space). For stationery/editorial mobile flows (`aesthetics/editorial-paper`), separate Inset Grouped `#FFFFFF` switch lists from chromeless open task lists, use **Middle Truncation** on long filenames, `└/╰` tree connectors for nested doc thumbnails, **Dashed Quiet Box** empty states, and `editorial-open` borderless tables (`templates/ue-spec/tables-3-archetypes.css`).
+   - Apply Latin-first CJK typography (`templates/ue-spec/typography-scales-cjk.css`, `balanced-1200` scale, `:lang(zh)` `1.72` leading, `<= 600` small-text weight, `1.35×` Dynamic Type `min-height` resilience). For mobile data tables (`<640px`), degrade cleanly to sticky-first-col scroll (`<=42cqw`), structured cards, or HIG master-detail lists—never hover-only actions.
    - Never use desktop top navbars, hover-only tooltips, `< 12px` micro-copy, or full-bleed web footers.
 
 ## 3. On-Demand Platform References
@@ -46,6 +46,6 @@ Load only the platform playbook matching the user's target:
 - Apple Design Philosophy, Liquid Glass & Concentricity craft: [apple-hig-craft.md](./references/apple-hig-craft.md)
 - Android Material Design 3 & M3 Expressive: [android-m3.md](./references/android-m3.md)
 - WeChat / Alipay MiniProgram Capsule & `rpx` rules: [miniprogram.md](./references/miniprogram.md)
-- Layout grids, CJK+Latin typography & 10 craft guardrails: [layout-grids-typography.md](../design-web-proto/references/layout-grids-typography.md)
+- Layout grids, Dribbble craft levers, 3-archetype tables, CJK+Latin typography & guardrails: [layout-grids-typography.md](../design-web-proto/references/layout-grids-typography.md)
 
 Always run `design_probe` with the active platform pack before handing off.

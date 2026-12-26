@@ -46,6 +46,14 @@ export interface ToolCallResult {
   _meta?: Record<string, unknown>;
 }
 
+export interface PromptAgentResult {
+  dispatched: boolean;
+  mode: string;
+  conversationId?: string | null;
+  prompt: string;
+  reason?: string;
+}
+
 export interface ModelContextBlock {
   type: 'text' | 'resource_link';
   text?: string;
@@ -138,6 +146,14 @@ export class McpAppBridge {
     return { ...this.hostCapabilities };
   }
 
+  public canSendMessage(): boolean {
+    return Boolean(this.hostCapabilities.message);
+  }
+
+  public canUpdateModelContext(): boolean {
+    return Boolean(this.hostCapabilities.updateModelContext);
+  }
+
   public getHostContext(): HostContext {
     return { ...this.hostContext };
   }
@@ -193,6 +209,59 @@ export class McpAppBridge {
       arguments: args,
     });
     return (result ?? {}) as ToolCallResult;
+  }
+
+  public async promptAgent(
+    prompt: string,
+    title?: string,
+    projectDir?: string,
+  ): Promise<PromptAgentResult> {
+    try {
+      const res = await this.callServerTool('design_app_prompt_agent', {
+        prompt,
+        ...(title ? { title } : {}),
+        ...(projectDir ? { projectDir } : {}),
+      });
+      const sc = res?.structuredContent;
+      if (sc && typeof sc === 'object') {
+        return {
+          dispatched: Boolean(sc.dispatched),
+          mode: typeof sc.mode === 'string' ? sc.mode : 'clipboard_fallback',
+          conversationId:
+            typeof sc.conversationId === 'string' || sc.conversationId === null
+              ? (sc.conversationId as string | null)
+              : null,
+          prompt: typeof sc.prompt === 'string' ? sc.prompt : prompt,
+          ...(typeof sc.reason === 'string' ? { reason: sc.reason } : {}),
+        };
+      }
+      return {
+        dispatched: false,
+        mode: 'clipboard_fallback',
+        prompt,
+        reason: 'Empty response from design_app_prompt_agent.',
+      };
+    } catch (err) {
+      return {
+        dispatched: false,
+        mode: 'clipboard_fallback',
+        prompt,
+        reason: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
+  public async initStarterSpec(
+    templateId: string,
+    projectName?: string,
+    workspaceRoot?: string,
+  ): Promise<ToolCallResult> {
+    return this.callServerTool('design_init_spec_from_template', {
+      templateId,
+      ...(projectName ? { brandName: projectName } : {}),
+      ...(workspaceRoot ? { workspaceRoot } : {}),
+      createSpecBoard: true,
+    });
   }
 
   public async updateModelContext(content: ModelContextBlock[]): Promise<void> {

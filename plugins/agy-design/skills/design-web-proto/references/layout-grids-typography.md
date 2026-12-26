@@ -1,6 +1,6 @@
 # Layout Grids, Modular Type Scales & CJK/Latin Typography Craft
 
-Concise engineering reference for building high-craft responsive layouts, mixed Chinese/English typography, and clutter-free components inside AGY Design. Machine-readable catalogs live at `templates/ue-spec/layout-archetypes-12.json` and `templates/ue-spec/typography-scales-cjk.css`.
+Concise engineering reference for building high-craft responsive layouts, mixed Chinese/English typography, enterprise & editorial data tables, and clutter-free components inside AGY Design. Machine-readable catalogs live at `templates/ue-spec/layout-archetypes-12.json`, `templates/ue-spec/typography-scales-cjk.css`, and `templates/ue-spec/tables-3-archetypes.css`.
 
 ---
 
@@ -85,3 +85,62 @@ All 10 rules map directly to `layoutAndTypographyGuardrails` in `.design/ue-spec
 8. `HIER-TABLE-01` & `HIER-DENSE-01` (P1): 100% numeric table cells right-aligned + `tabular-nums`; `grid-auto-flow: dense` forbidden.
 9. `TYPE-CJK-01/02` (P1): Latin font precedes CJK font; CJK body `line-height >= 1.55`, small CJK (`<=14px`) `font-weight < 700`, no `word-break: break-all`.
 10. `TYPE-CLAMP-01` (P0): Zero text clipping or overlap at `1.35×` root font scale (`rem` + unitless `line-height` + `min-height`).
+
+---
+
+## 5. Dribbble Top-1% 10 Advanced Craft Levers & Anti-Dribbblisation Filter
+
+1. **Swiss Asymmetric Hanging Rails**: Use `minmax(180px, 240px) minmax(0, 1fr)` sticky section index rails (`top: 64px`) or `2:3` / `5:7` / `1:1.618` directional splits instead of monotonous 50/50 stacks.
+2. **Cross-Column `subgrid` Lock**: Set `grid-row: span 4; grid-template-rows: subgrid;` on multi-column cards so eyebrows, titles, bodies, and footer CTAs align horizontally across columns with zero fixed heights.
+3. **Controlled Focal Breakouts**: When `85%+` of the page locks to strict vertical axes, let one hero stage right-bleed (`width: 118%` + `overflow-x: clip` + soft edge mask) or bottom-crop a mobile frame at `72%` for larger UI legibility.
+4. **6-Beat Density Choreography**: Alternate vertical density beats (`taut 48–56px nav → airy 45–50% hero → dense 22–28% metric strip → asymmetric 35% stage → tonal dark/warm break → focused 45% CTA`) rather than repeating equal card grids.
+5. **3-Tempo Editorial × Technical Tension**: Pair compressed display type (`-0.035em ~ -0.045em`, `1.04–1.10`) with wide micro-eyebrows (`12px`, `+0.07em ~ +0.09em`, `600`) and tabular mono indices (`01 / 04`, `⌘K`).
+6. **`cap`-Height Icon Lockup & `text-box-trim`**: Size inline icons to `1.15cap` (`1em` fallback) with `translateY(-0.5px)` and use `text-box-trim: trim-both; text-box-edge: cap alphabetic;` on pills to prevent vertical drift.
+7. **Zero-Shift Weight Hover**: Animate variable-font `'GRAD'` (`0 → 120`) or reserve bold width via `display: inline-grid` + hidden `0px`-height `::after { content: attr(data-label); font-weight: 600; }` so tabs never jitter on hover.
+8. **Shadowless 4-Tier OKLCH Surface Ladder + Top Lip**: Step dark surfaces `+4.2–4.5% L` with `0 0 0 1px rgba(255,255,255,0.07–0.12)` rings + `inset 0 1px 0 rgba(255,255,255,0.08–0.14)` specular highlights; tint light-mode CTA ambient shadows with the CTA's own hue (`18–24%` alpha).
+9. **Border-less Grouping (`2–4` Shared Axes) + `0.5s → 2s → 5s` Contrast Budget**: Collapse stray X-coordinates onto `2–4` vertical guide rails; allocate `~15%` visual salience to `0.5s` focal anchor + 1 CTA (`16–18:1`), `~50%` to `2s` structure (`8–12:1`), and `~35%` to `5s` metadata (`5.2–6.5:1`).
+10. **Touch-Safe Progressive Chrome**: Keep secondary row controls `opacity: 0; pointer-events: none` (preserving width) until `:hover`/`:focus-within`, and pin `opacity: 1; pointer-events: auto` under `@media (hover: none), (pointer: coarse)`.
+
+### 8-vs-8 Steal vs. Reject Filter
+
+| # | Steal (Top-1% Craft) | Reject (Dribbblisation Trap) |
+| :-: | :--- | :--- |
+| 1 | `60–80%` clean focal staging + `1px` ring | Tilted 3D floating mockups with tiny unreadable UI |
+| 2 | Tinted OKLCH surface ladder + `1px` top specular lip | Neon glow meshes & stacked double `backdrop-filter` glass |
+| 3 | 60-30-10 single accent & high-contrast ink | Low-contrast pale gray copy (`#A3A3A3` on `#FFF`, `<4.5:1`) |
+| 4 | `±1px` optical nudges, `cap` icons, concentric radii | Pixel-locked fixed `height` clipping `+35%` copy / `1.35×` zoom |
+| 5 | `subgrid` alignment + `2–4` shared guide rails | 1-word happy-path dummy labels hiding real wrapping |
+| 6 | Tight display × wide eyebrow × `tabular-nums` mono | `9–11px` micro-text or hairline `100–200` weights |
+| 7 | Tactile zero-shift hover, springs, `:focus-visible` | Dead-end static cards lacking hover/empty/loading/error states |
+| 8 | Progressive row chrome pinned on touch devices | Hover-only critical actions or `<44pt` safe-area collisions |
+
+---
+
+## 6. Three-Archetype Data Table Spectrum (`templates/ue-spec/tables-3-archetypes.css`)
+
+Choose the table variant matching the surface and data density (`data-table-variant`):
+
+| Variant | Best Fit & Col Budget | Visual Grammar & Interaction Rules |
+| :--- | :--- | :--- |
+| **`editorial-open`** *(Claude booktabs / chat & doc summary)* | **2–3 cols** inside chat prose, docs, or status recaps | **Chromeless**: NO outer bordered card, NO `<th>` background fill, NO vertical borders, NO zebra striping, NO bottom border on the last row. Flush-left with surrounding prose (`padding-inline-start: 0`), `0.5px`/`1px` hairline row dividers, `16–24px` column gutter, `text-align: left` + `vertical-align: top` natural wrapping, `12–16px` vertical row padding, bold-only header (`font-weight: 600`). Exempt from enterprise sticky/numeric-right probes. |
+| **`saas-operational`** *(Stripe / Linear / Carbon)* | **4–8 cols** desktop (`4–6` laptop, `<=3` mobile via 2-line primary cell) | **Strict Alignment Law**: `<th> === <td>`; text/nominal IDs/status left, quantitative metrics/fixed dates right + `tabular-nums lining-nums` (`24px` opposing buffer, left-side sort chevron on numeric `<th>`); true minus `−` (`U+2212`), `0.85em` muted units, 3-tier Null (`—` `opacity: 0.55`) / Zero (muted) / Active Value; horizontal `1px` hairlines ONLY (no zebra striping); `7px` status dots + shared-Y sparklines; 3 densities (`compact 36px` / `default 44px` / `comfortable 60px` 2-line only); 4-layer sticky Z-index (`Toolbar/Bulk 40 > Corner 30 > Head/Foot 20 > Sticky Col 10 > Body 0`), mandatory `border-collapse: separate` + 100% opaque `color-mix()` sticky hover/selected fills + zero-JS `local/scroll` & `animation-timeline: scroll()` shadows; `<640px` 3 modes (Mode A Sticky-Col `<=42cqw`, Mode B Card Stack, Mode C HIG Master-Detail List). |
+| **`editable-grid`** *(Airtable / spreadsheet)* | **8+ cols** batch inline editing | Compact `32–36px` rows, subtle vertical cell borders permitted for edit boundaries, `2px` active cell focus ring, `Enter`/`Tab`/`Esc` loop, floating validation popover below cell (zero row-height jump). |
+
+**Machine-Checkable Table Guardrails (`tableGuardrails` in `ue-spec.json` & `design_probe`)**:
+- `TABLE-01` (`TABLE-ALIGN-01`, P1): `<th>` alignment matches `<td>`; `>=70%` numeric columns right-aligned.
+- `TABLE-02` (`TABLE-TABULAR-01`, P1): Operational numeric/date/ID columns & counters use `tabular-nums`.
+- `TABLE-03` (`TABLE-ZEBRA-01`, P2): Forbid combining zebra striping with vertical cell borders on non-spreadsheet tables.
+- `TABLE-04` (`TABLE-STICKY-01`, P0): Sticky `th`/`td` require opaque background (`alpha === 1`), `border-collapse: separate`, and strict Z-order (`corner > thead > stickyCol > 0`).
+- `TABLE-05` (`TABLE-TOUCH-01`, P0): Touch/narrow targets `>=44px` (`48px` Android) and zero `opacity: 0` hover-only row actions.
+- `TABLE-06` (`TABLE-SCROLL-01`, P0): Horizontal overflow isolated inside `.tbl-scroll` (never page body); mobile sticky col `<=45%` width.
+- `TABLE-07` (`TABLE-DENSITY-01`, P2): Row height matches declared density tier (`30–38` / `42–50` / `54–68px`) with zero single-line clipping.
+- `TABLE-08` (`TABLE-EMPTY-01`, P1): Empty `<tbody>` renders `[data-role="table-empty"]` with explicit CTA (`Reset`/`Clear` when filtered).
+- `TABLE-OPEN-01` (P1): `data-table-variant="editorial-open"` enforces transparent `<th>` background, zero vertical borders, zero bordered card wrapper, `vertical-align: top`, and no bottom border on the last row.
+
+---
+
+## 7. Multi-Surface Editorial & Workspace Patterns (3 Aesthetic Packs)
+
+1. **Mobile Stationery × Liquid Glass (`aesthetics/editorial-paper`)**: Warm-paper canvas (`#FAF9F5`) + warm-stone sidebar (`#F0EFEA`); strictly separate **Inset Grouped `#FFFFFF` cards** (text-aligned inset hairlines for quick-switch lists) from **Chromeless open lists** (zero borders/dividers for creation & task flows); use **Middle Truncation** for long filenames (`Quarterly-Report…2026.pdf`), rounded tree connectors (`└` / `╰`) hanging live micro-thumbnail doc cards, **Dashed-Border Quiet Box** (`1px dashed`, transparent fill) empty states, and `editorial-open` borderless tables.
+2. **Zero-Decoration Native Editorial Workbench (`aesthetics/minimal-workbench`)**: 95/5 5-level neutral gray ladder (`#FFFFFF` canvas → `#F7F7F7` artifact card → `#F2F2F2` user bubble → `#ECEAEB` sidebar → `#D4D2D3` active rail item + dark equivalents), `49px` top bar + `19.8%` fixed left rail + adaptive right pane (`17.8% ↔ 28.5%`), locked reading measure `~750px` (`38–42` CJK chars) with centered `~860px` bottom input capsule, unboxed AI prose, collapsed `#595959` single-line tool traces, and `editorial-open` tables.
+3. **Warm Async Channel Workspace (`aesthetics/warm-async-workspace`)**: Fixed `17.4%` slim channel rail driving 3 layout morphs — Channel Chat (`17.4 | 51.7 | 30.9`), Master-Detail Task Inbox (`17.4 | 26.6 | 56.0`), and Creation Gallery (`17.4 | 82.5` with `#FDF5E0` cream hero + 4-col thumbnail grid) — paired with `#F3F3F3` sequential short bubbles, stacked-paper artifact cards, contextual pastel accent tinting (`#F2D0DE` / `#DBC8D2` / `#F9D8C9` + dark equivalents), terracotta wavy dividers, and vertical step timelines.

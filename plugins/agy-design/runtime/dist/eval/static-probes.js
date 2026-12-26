@@ -54,6 +54,35 @@
                                                
  
 
+                                                
+                                    
+                                           
+                                               
+                                             
+                                        
+                                      
+ 
+
+                                        
+                                                
+                                              
+                                        
+                                                 
+                                                 
+                                                   
+                                             
+                                          
+                                     
+                                                           
+                                  
+                                                 
+                                                 
+                                                     
+    
+                                                     
+                                                                   
+ 
+
                              
                          
                                                                                          
@@ -67,6 +96,7 @@
                                               
     
                                                                                
+                                                   
  
 
                                      
@@ -1148,6 +1178,308 @@ function checkLayoutAndTypographyStatic(
   return findings;
 }
 
+function isTranslucentCssBg(body        )          {
+  if (/background(?:-color)?\s*:\s*transparent\b/i.test(body)) return true;
+  const rgbaRe = /background(?:-color)?\s*:[^;{}]*rgba\(\s*[0-9.]+\s*[,\s]\s*[0-9.]+\s*[,\s]\s*[0-9.]+\s*[,/]\s*([0-9.]+%?)\s*\)/gi;
+  let m                        ;
+  while ((m = rgbaRe.exec(body)) !== null) {
+    const raw = m[1] ?? '1';
+    const alpha = raw.endsWith('%') ? parseFloat(raw) / 100 : parseFloat(raw);
+    if (!Number.isNaN(alpha) && alpha < 0.99) return true;
+  }
+  const hslaRe = /background(?:-color)?\s*:[^;{}]*hsla\([^,)]+,[^,)]+,[^,)]+[,/]\s*([0-9.]+%?)\s*\)/gi;
+  while ((m = hslaRe.exec(body)) !== null) {
+    const raw = m[1] ?? '1';
+    const alpha = raw.endsWith('%') ? parseFloat(raw) / 100 : parseFloat(raw);
+    if (!Number.isNaN(alpha) && alpha < 0.99) return true;
+  }
+  return false;
+}
+
+function hasExplicitSolidBg(body        )          {
+  const bgMatch = /background(?:-color)?\s*:\s*([^;{}]+?)(?:;|(?=\s*\}|$))/i.exec(body);
+  if (!bgMatch?.[1]) return false;
+  const val = bgMatch[1].trim().toLowerCase();
+  if (!val || val === 'none' || val === 'transparent' || val === 'inherit' || val === 'initial') return false;
+  if (/^rgba\(\s*0\s*[,\s]\s*0\s*[,\s]\s*0\s*[,/]\s*0\s*\)$/.test(val)) return false;
+  return true;
+}
+
+function hasVerticalCellBorderCss(body        )          {
+  if (/border-(?:left|right)(?:-width)?\s*:\s*(?!none\b|0\b|0px\b)[^;{}]*(?:[1-9]\d*(?:\.\d+)?px|solid|dashed)/i.test(body)) {
+    return true;
+  }
+  if (/(?:^|[;\s])border\s*:\s*(?!none\b|0\b|0px\b)[^;{}]*(?:[1-9]\d*(?:\.\d+)?px|solid|dashed)/i.test(body)) {
+    return true;
+  }
+  return false;
+}
+
+function checkTableStaticGuardrails(
+  board            ,
+  html        ,
+  css        ,
+  ueSpec                    ,
+)                {
+  const findings                = [];
+  if (board.id === '00-ue-spec-sheet' || board.file.endsWith('00-ue-spec-sheet.html')) {
+    return findings;
+  }
+
+  const markup = stripScriptAndStyle(html);
+  const tableRe = /<table\b([^>]*)>([\s\S]*?)<\/table>/gi;
+  const tables         
+                  
+                  
+                                                                     
+                  
+                       
+     = [];
+
+  let tm                        ;
+  while ((tm = tableRe.exec(markup)) !== null) {
+    const attrs = tm[1] ?? '';
+    const inner = tm[2] ?? '';
+    const rawVariant = /\bdata-table-variant\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1]?.toLowerCase().trim();
+    const classAttr = /\bclass\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1] ?? '';
+    let variant                                                          = 'saas-operational';
+    if (rawVariant === 'editorial-open' || /\bag-table-open\b/.test(classAttr)) {
+      variant = 'editorial-open';
+    } else if (rawVariant === 'editable-grid' || /\bag-table-grid\b/.test(classAttr)) {
+      variant = 'editable-grid';
+    }
+    const ueId = /\bdata-ue-id\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
+    tables.push({ attrs, inner, variant, ueId, startIndex: tm.index });
+  }
+
+  if (tables.length === 0) return findings;
+
+  const tg = ueSpec?.tableGuardrails;
+  const openRules = tg?.editorialOpenTableRules;
+  const requireSeparate = tg?.requireSeparateBorderCollapse ?? true;
+  const requireOpaqueSticky = tg?.requireOpaqueStickySurfaces ?? true;
+  const requireTabular = tg?.requireTabularNums ?? true;
+  const forbidZebraCage = tg?.forbidVerticalCageWithZebra ?? true;
+
+  const cleanedCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const cssBlocks = parseSimpleCssRuleBlocks(cleanedCss);
+
+  const hasOperationalTable = tables.some((t) => t.variant !== 'editorial-open');
+  const hasNonGridOperationalTable = tables.some((t) => t.variant === 'saas-operational');
+  const openTables = tables.filter((t) => t.variant === 'editorial-open');
+
+  // 1. TABLE-STICKY-01 (P0): sticky th/td requires border-collapse: separate & opaque background
+  if (hasOperationalTable) {
+    const stickyCellBlocks = cssBlocks.filter(
+      (b) =>
+        /position\s*:\s*sticky\b/i.test(b.body) &&
+        /\b(?:th|td|thead|tfoot)\b|is-sticky/i.test(b.selector),
+    );
+    const hasInlineStickyCell = /<(?:th|td|thead)\b[^>]*style\s*=\s*["'][^"']*position\s*:\s*sticky/i.test(markup);
+
+    if (stickyCellBlocks.length > 0 || hasInlineStickyCell) {
+      const reasons           = [];
+      if (requireSeparate && /border-collapse\s*:\s*collapse\b/i.test(cleanedCss)) {
+        reasons.push('border-collapse: collapse breaks sticky header/column borders');
+      }
+      if (requireOpaqueSticky) {
+        const hasTranslucentStickyBlock = stickyCellBlocks.some((b) => isTranslucentCssBg(b.body));
+        const hasTranslucentInlineSticky =
+          /<(?:th|td|thead)\b[^>]*style\s*=\s*["'][^"']*position\s*:\s*sticky[^"']*background(?:-color)?\s*:\s*(?:transparent|rgba\([^)]*,\s*0?\.[0-9]+\s*\))/i.test(
+            markup,
+          );
+        if (hasTranslucentStickyBlock || hasTranslucentInlineSticky) {
+          reasons.push('sticky th/td uses translucent or transparent background (scrolling rows bleed through)');
+        }
+      }
+      if (reasons.length > 0) {
+        const opTable = tables.find((t) => t.variant !== 'editorial-open');
+        findings.push({
+          id: 'TABLE-STICKY-01',
+          severity: 'P0',
+          boardId: board.id,
+          ...(opTable?.ueId ? { ueId: opTable.ueId } : {}),
+          layer: 0,
+          category: 'table',
+          message: `Sticky table defect: ${reasons.join('; ')}.`,
+          fixHint: 'Set border-collapse: separate; border-spacing: 0; and use 100% opaque backgrounds (or color-mix) on sticky cells.',
+        });
+      }
+    }
+  }
+
+  // 2. TABLE-TABULAR-01 (P1): operational tables with numeric/currency cells require tabular-nums / tnum
+  if (hasOperationalTable && requireTabular) {
+    const numericCellRe = /(?:[$€£¥]\s*[0-9]|[0-9][\d,.]*%|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+\.[0-9]+)/;
+    let numericTable                                     ;
+    for (const tbl of tables) {
+      if (tbl.variant === 'editorial-open') continue;
+      const tdRe = /<td\b[^>]*>([\s\S]*?)<\/td>/gi;
+      let dm                        ;
+      while ((dm = tdRe.exec(tbl.inner)) !== null) {
+        const text = (dm[1] ?? '').replace(/<[^>]+>/g, ' ').trim();
+        if (numericCellRe.test(text)) {
+          numericTable = tbl;
+          break;
+        }
+      }
+      if (numericTable) break;
+    }
+
+    if (numericTable) {
+      const hasTabularInCss =
+        /tabular-nums/i.test(cleanedCss) ||
+        /font-feature-settings\s*:[^;{}]*["']tnum["']/i.test(cleanedCss);
+      const hasTabularClass = /\b(?:tabular-nums|ag-table-saas|drb-kpi|ag-tabular)\b/.test(markup);
+      if (!hasTabularInCss && !hasTabularClass) {
+        findings.push({
+          id: 'TABLE-TABULAR-01',
+          severity: 'P1',
+          boardId: board.id,
+          ...(numericTable.ueId ? { ueId: numericTable.ueId } : {}),
+          layer: 0,
+          category: 'table',
+          message: 'Operational table contains numeric/currency cells without font-variant-numeric: tabular-nums (or "tnum").',
+          fixHint: 'Apply font-variant-numeric: tabular-nums lining-nums and text-align: right on numeric table columns.',
+        });
+      }
+    }
+  }
+
+  // 3. TABLE-ZEBRA-01 (P2): forbid combining zebra striping + vertical cell borders on non-grid tables
+  if (hasNonGridOperationalTable && forbidZebraCage) {
+    const hasZebra = cssBlocks.some(
+      (b) =>
+        /tr\s*:nth-child\(\s*(?:even|odd|2n(?:\+1)?)\s*\)/i.test(b.selector) &&
+        hasExplicitSolidBg(b.body),
+    );
+    const hasVerticalCellBorders = cssBlocks.some(
+      (b) =>
+        /\b(?:td|th)\b/i.test(b.selector) &&
+        !/is-sticky/i.test(b.selector) &&
+        hasVerticalCellBorderCss(b.body),
+    );
+    if (hasZebra && hasVerticalCellBorders) {
+      const tbl = tables.find((t) => t.variant === 'saas-operational');
+      findings.push({
+        id: 'TABLE-ZEBRA-01',
+        severity: 'P2',
+        boardId: board.id,
+        ...(tbl?.ueId ? { ueId: tbl.ueId } : {}),
+        layer: 0,
+        category: 'table',
+        message: 'Non-spreadsheet table combines zebra striping with vertical cell borders (high visual grid-cage noise).',
+        fixHint: 'Remove zebra striping and vertical borders; rely on 1px horizontal hairlines and subtle hover tint.',
+      });
+    }
+  }
+
+  // 4. TABLE-OPEN-01 (P1): Claude-style editorial-open borderless table craft checks
+  if (openTables.length > 0) {
+    const forbidHeaderBg = openRules?.forbidHeaderBg ?? true;
+    const forbidVertical = openRules?.forbidVerticalBorders ?? true;
+    const borderedCardClasses = new Set        ();
+    for (const blk of cssBlocks) {
+      if (!/(?:^|[;\s])border\s*:\s*(?!none\b|0\b|0px\b)[^;{}]*(?:[1-9]\d*(?:\.\d+)?px|solid)/i.test(blk.body)) {
+        continue;
+      }
+      for (const sel of blk.selector.split(',')) {
+        const cls = sel.match(/\.([a-zA-Z0-9_-]*card[a-zA-Z0-9_-]*)/gi);
+        if (cls) {
+          for (const c of cls) borderedCardClasses.add(c.slice(1).toLowerCase());
+        }
+      }
+    }
+
+    for (const tbl of openTables) {
+      const reasons           = [];
+
+      // (a) Header solid background fill
+      if (forbidHeaderBg) {
+        const inlineHeaderBg =
+          /<(?:thead|th)\b[^>]*style\s*=\s*["']([^"']+)["']/gi;
+        let hm                        ;
+        while ((hm = inlineHeaderBg.exec(tbl.inner)) !== null) {
+          if (hasExplicitSolidBg(hm[1] ?? '')) {
+            reasons.push('thead/th sets a solid background fill (editorial-open headers must be transparent)');
+            break;
+          }
+        }
+        if (reasons.length === 0) {
+          const cssHeaderBg = cssBlocks.some((b) => {
+            const sel = b.selector.toLowerCase();
+            const targetsOpenHeader =
+              (/(?:editorial-open|ag-table-open)/.test(sel) && /\b(?:thead|th)\b/.test(sel)) ||
+              (!hasOperationalTable && /\b(?:thead|th)\b/.test(sel));
+            return targetsOpenHeader && hasExplicitSolidBg(b.body);
+          });
+          if (cssHeaderBg) {
+            reasons.push('thead/th sets a solid background fill (editorial-open headers must be transparent)');
+          }
+        }
+      }
+
+      // (b) Vertical cell borders
+      if (forbidVertical) {
+        const inlineVert = /<(?:table|th|td)\b[^>]*style\s*=\s*["']([^"']+)["']/gi;
+        let vm                        ;
+        const fullTbl = `<table ${tbl.attrs}>${tbl.inner}`;
+        while ((vm = inlineVert.exec(fullTbl)) !== null) {
+          if (hasVerticalCellBorderCss(vm[1] ?? '')) {
+            reasons.push('vertical cell borders detected on editorial-open table');
+            break;
+          }
+        }
+        if (!reasons.some((r) => r.includes('vertical'))) {
+          const cssVert = cssBlocks.some((b) => {
+            const sel = b.selector.toLowerCase();
+            const targetsOpenCells =
+              (/(?:editorial-open|ag-table-open)/.test(sel) && /\b(?:table|th|td)\b/.test(sel)) ||
+              (!hasOperationalTable && /\b(?:table|th|td)\b/.test(sel));
+            return targetsOpenCells && hasVerticalCellBorderCss(b.body);
+          });
+          if (cssVert) {
+            reasons.push('vertical cell borders detected on editorial-open table');
+          }
+        }
+      }
+
+      // (c) Wrapped in a bordered card container
+      const beforeTable = markup.slice(Math.max(0, tbl.startIndex - 320), tbl.startIndex);
+      const openTags = [...beforeTable.matchAll(/<([a-zA-Z][a-zA-Z0-9-]*)([^>]*)>/g)];
+      const closeCount = (beforeTable.match(/<\/[a-zA-Z][a-zA-Z0-9-]*>/g) ?? []).length;
+      const nearestAncestor = openTags[openTags.length - 1];
+      if (nearestAncestor && openTags.length > closeCount) {
+        const ancAttrs = nearestAncestor[2] ?? '';
+        const ancClass = (/\bclass\s*=\s*["']([^"']+)["']/i.exec(ancAttrs)?.[1] ?? '').toLowerCase();
+        const ancInline = /\bstyle\s*=\s*["']([^"']+)["']/i.exec(ancAttrs)?.[1] ?? '';
+        const hasCardClassWithBorder = ancClass
+          .split(/\s+/)
+          .some((c) => c.includes('card') && (borderedCardClasses.has(c) || hasVerticalCellBorderCss(ancInline)));
+        if (hasCardClassWithBorder) {
+          reasons.push('editorial-open table is wrapped inside a bordered card container');
+        }
+      }
+
+      if (reasons.length > 0) {
+        findings.push({
+          id: 'TABLE-OPEN-01',
+          severity: 'P1',
+          boardId: board.id,
+          ...(tbl.ueId ? { ueId: tbl.ueId } : {}),
+          layer: 0,
+          category: 'table',
+          message: `Editorial borderless table violation: ${reasons.join('; ')}.`,
+          fixHint: 'Keep editorial-open tables chromeless: transparent header, zero vertical borders, flush-left with prose, and no outer card frame.',
+        });
+        break;
+      }
+    }
+  }
+
+  return findings;
+}
+
 export function runStaticProbesForBoard(ctx                    )                         {
   const { board, html, rawSource, tokenValues, activeRules, ueSpec, allowEmoji, isWireframe } = ctx;
   const css = extractCssFromHtml(html);
@@ -1170,6 +1502,7 @@ export function runStaticProbesForBoard(ctx                    )                
   findings.push(...checkDeckCanonicalRules(board, css));
   findings.push(...checkUeSpecCompliance(board, css, ueSpec));
   findings.push(...checkLayoutAndTypographyStatic(board, html, css, ueSpec));
+  findings.push(...checkTableStaticGuardrails(board, html, css, ueSpec));
 
   const emittedRuleIds = new Set        (findings.map((f) => f.id));
   if (activeRules && activeRules.length > 0) {

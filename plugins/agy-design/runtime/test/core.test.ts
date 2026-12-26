@@ -411,9 +411,33 @@ describe('Build Bundler, Doctor & MCP JSON-RPC Server', () => {
     assert.equal(agUi.entrypoints[1]?.type, 'global');
 
     const appOnlyTools = toolsRes.result.tools.filter((t) => t.name.startsWith('design_app_'));
-    assert.equal(appOnlyTools.length, 7);
+    assert.equal(appOnlyTools.length, 8);
     for (const tool of appOnlyTools) {
       assert.deepEqual((tool._meta?.ui as { visibility: string[] }).visibility, ['app']);
+    }
+
+    const initSpecTool = toolsRes.result.tools.find((t) => t.name === 'design_init_spec_from_template');
+    assert.ok(initSpecTool);
+    assert.deepEqual((initSpecTool._meta?.ui as { visibility: string[] }).visibility, ['model', 'app']);
+
+    // Verify design_app_prompt_agent gracefully falls back when LS env vars are absent
+    const prevLs = process.env.ANTIGRAVITY_LS_ADDRESS;
+    const prevCsrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
+    delete process.env.ANTIGRAVITY_LS_ADDRESS;
+    delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+    try {
+      const promptRes = (await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 299,
+        method: 'tools/call',
+        params: { name: 'design_app_prompt_agent', arguments: { prompt: 'Design an iOS onboarding flow' } },
+      })) as { result: { structuredContent: { dispatched: boolean; mode: string; prompt: string } } };
+      assert.equal(promptRes.result.structuredContent.dispatched, false);
+      assert.equal(promptRes.result.structuredContent.mode, 'clipboard_fallback');
+      assert.equal(promptRes.result.structuredContent.prompt, 'Design an iOS onboarding flow');
+    } finally {
+      if (prevLs !== undefined) process.env.ANTIGRAVITY_LS_ADDRESS = prevLs;
+      if (prevCsrf !== undefined) process.env.ANTIGRAVITY_CSRF_TOKEN = prevCsrf;
     }
 
     const resRead = (await server.handleMessage({
@@ -723,6 +747,83 @@ describe('UE Spec Template Compiler & MCP Tool', () => {
     assert.match(specHtml, /@media\s*\(prefers-reduced-motion:\s*reduce\)/i);
     assert.match(specHtml, /data-ue-id="spec-section-guardrails"/);
     assert.match(specHtml, /lang="zh"/);
+  });
+
+  it('deep-merges tableGuardrails, emits .ag-table-open & .ag-table-saas CSS, and lists all built-in packs', async () => {
+    const ws = makeTempDir('ag-spec-tables-');
+    const res = await initUeSpecFromTemplate(PLUGIN_ROOT, ws, {
+      templateId: 'custom-blank',
+      brandName: 'Ledger Studio',
+      customSpec: {
+        tableGuardrails: {
+          maxDesktopVisibleColumns: 6,
+          densityRowHeightsPx: { compact: [32, 36] },
+          editorialOpenTableRules: { minColumnGutterPx: 20 },
+        },
+      },
+    });
+
+    const spec = JSON.parse(readFileSync(res.specPath, 'utf8')) as {
+      tableGuardrails: {
+        headerMatchesCellAlignment: boolean;
+        rightAlignNumericColumns: boolean;
+        requireTabularNums: boolean;
+        requireOpaqueStickySurfaces: boolean;
+        requireSeparateBorderCollapse: boolean;
+        maxDesktopVisibleColumns: number;
+        maxMobileStickyColPct: number;
+        minTouchTargetPx: number;
+        densityRowHeightsPx: { compact: [number, number]; default: [number, number]; comfortable: [number, number] };
+        editorialOpenTableRules: {
+          forbidHeaderBg: boolean;
+          forbidVerticalBorders: boolean;
+          forbidLastRowBottomBorder: boolean;
+          requireVerticalAlignTop: boolean;
+          flushLeftWithProse: boolean;
+          minColumnGutterPx: number;
+        };
+      };
+    };
+
+    assert.equal(spec.tableGuardrails.maxDesktopVisibleColumns, 6);
+    assert.equal(spec.tableGuardrails.requireOpaqueStickySurfaces, true);
+    assert.equal(spec.tableGuardrails.requireSeparateBorderCollapse, true);
+    assert.deepEqual(spec.tableGuardrails.densityRowHeightsPx.compact, [32, 36]);
+    assert.deepEqual(spec.tableGuardrails.densityRowHeightsPx.default, [42, 50]);
+    assert.equal(spec.tableGuardrails.editorialOpenTableRules.minColumnGutterPx, 20);
+    assert.equal(spec.tableGuardrails.editorialOpenTableRules.forbidHeaderBg, true);
+    assert.equal(spec.tableGuardrails.editorialOpenTableRules.forbidLastRowBottomBorder, true);
+    assert.equal(spec.tableGuardrails.editorialOpenTableRules.flushLeftWithProse, true);
+
+    const tokensCss = readFileSync(res.tokensCssPath, 'utf8');
+    assert.match(tokensCss, /\.ag-table-open/);
+    assert.match(tokensCss, /padding: 12px 20px 12px 0;/);
+    assert.match(tokensCss, /tbody tr:last-child td[\s\S]*border-bottom: 0;/);
+    assert.match(tokensCss, /\.ag-table-saas/);
+    assert.match(tokensCss, /border-collapse: separate;/);
+    assert.match(tokensCss, /\.col-num \+ :not\(\.col-num\)/);
+    assert.match(tokensCss, /\.status-dot/);
+    assert.match(tokensCss, /\.val-null/);
+    assert.match(tokensCss, /\.val-zero/);
+
+    const designMd = readFileSync(res.designMdPath, 'utf8');
+    assert.match(designMd, /Table Spectrum & Guardrails/);
+    assert.match(designMd, /\.ag-table-open/);
+    assert.match(designMd, /\.ag-table-saas/);
+
+    // Built-in packs inventory (asserts all 10 packs including minimal-workbench & warm-async-workspace)
+    const prevEnv = process.env.AGY_DESIGN_PACKS_DIR;
+    process.env.AGY_DESIGN_PACKS_DIR = join(ws, '.no-user-packs');
+    try {
+      const packs = listAvailablePacks(PLUGIN_ROOT, ws);
+      const packIds = packs.map((p) => p.id);
+      assert.ok(packIds.length >= 10, `Expected >= 10 built-in packs, got ${packIds.length}: ${packIds.join(', ')}`);
+      assert.ok(packIds.includes('minimal-workbench'), 'Expected minimal-workbench pack');
+      assert.ok(packIds.includes('warm-async-workspace'), 'Expected warm-async-workspace pack');
+    } finally {
+      if (prevEnv === undefined) delete process.env.AGY_DESIGN_PACKS_DIR;
+      else process.env.AGY_DESIGN_PACKS_DIR = prevEnv;
+    }
   });
 });
 

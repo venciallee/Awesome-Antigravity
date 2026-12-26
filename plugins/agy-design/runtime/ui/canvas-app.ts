@@ -614,20 +614,26 @@ export class AntigravityCanvasApp {
             }
           },
           onSwitchToCanvas: () => this.toggleLibraryView(false),
+          onOpenCanvas: () => this.toggleLibraryView(false),
           onSelectProject: (project) => void this.switchToProject(project),
-          onCompareBoards: (leftId, rightId) => void this.openDiffModal({ mode: 'boards', boardId: leftId, compareBoardId: rightId }),
+          onCompareBoards: (leftId, rightId) =>
+            void this.openDiffModal({ mode: 'boards', boardId: leftId, compareBoardId: rightId }),
           onBulkSetStatus: (boardIds, status) => void this.bulkSetBoardStatus(boardIds, status),
           onBulkExport: (boardIds, format) => this.requestBulkExport(boardIds, format),
           getSnapshotBitmap: (boardId, hash) => this.bitmapCache.get(boardId, hash),
           requestSnapshots: (boardIds) => void this.fetchSnapshotsBatch(boardIds),
+          onPromptAgent: (prompt) => this.handlePromptAgent(prompt),
+          onStartTemplate: (templateId, prompt) => this.handleStartTemplate(templateId, prompt),
+          canMessageHost: this.bridge.canSendMessage(),
         })
       : null;
 
     const diffRoot = document.getElementById('diff-overlay');
     this.diffView = diffRoot
       ? new DiffViewController(diffRoot, {
-          canAttachToChat: () => Boolean(this.bridge.getHostCapabilities().updateModelContext),
+          canAttachToChat: () => this.bridge.canUpdateModelContext(),
           onAttachDiscrepancies: async (block) => {
+            if (!this.bridge.canUpdateModelContext()) return;
             await this.bridge.updateModelContext([block]);
             this.showToast('Diff discrepancies attached to chat');
           },
@@ -637,6 +643,7 @@ export class AntigravityCanvasApp {
         })
       : null;
 
+    this.applyTheme('light');
     this.bindToolbarAndShortcuts();
     this.bindCanvasEvents();
     this.bindResizeObserver();
@@ -657,31 +664,36 @@ export class AntigravityCanvasApp {
       this.ingestToolResult(result);
     };
     this.bridge.onhostcontextchanged = (ctx) => {
-      if (ctx.theme) {
-        this.surfaceMode = ctx.theme;
-        this.syncSurfaceModeButton();
+      if (ctx.theme === 'dark' || ctx.theme === 'light') {
+        this.applyTheme(ctx.theme);
       }
       this.needsRender = true;
     };
 
     try {
       const { capabilities, hostContext } = await this.bridge.connect();
-      if (hostContext.theme) {
-        this.surfaceMode = hostContext.theme;
-        this.syncSurfaceModeButton();
-      }
-      this.gateCapabilityButtons(Boolean(capabilities.updateModelContext), Boolean(capabilities.message));
+      this.applyTheme(hostContext.theme === 'dark' ? 'dark' : 'light');
+
+      const canMessage = this.bridge.canSendMessage();
+      const canUpdateContext = this.bridge.canUpdateModelContext();
+      this.gateCapabilityButtons(canUpdateContext, canMessage);
+      this.syncBridgeStatus(canMessage);
+      this.libraryView?.setCanMessageHost(canMessage);
 
       // Capability-aware surface routing: `global` view (no chat capabilities) opens Full-Page Library
       const initialView = resolveInitialSurfaceView(capabilities);
+      this.toggleLibraryView(initialView === 'library');
       if (initialView === 'library') {
-        this.toggleLibraryView(true);
         void this.refreshProjectsList();
       }
       this.startRevisionPoller();
     } catch {
       // Standalone browser preview mode without MCP parent host
+      this.applyTheme('light');
       this.gateCapabilityButtons(false, false);
+      this.syncBridgeStatus(false);
+      this.libraryView?.setCanMessageHost(false);
+      this.toggleLibraryView(true);
       this.updateSyncPill('saved', 'Offline Preview');
     }
   }
@@ -691,6 +703,108 @@ export class AntigravityCanvasApp {
     if (sendBtn) {
       sendBtn.style.display = canMessage || canUpdateContext ? 'inline-flex' : 'none';
     }
+  }
+
+  private syncBridgeStatus(isLiveChat: boolean): void {
+    const statusEl = document.getElementById('bridge-status');
+    const labelEl = document.getElementById('bridge-status-label');
+    if (statusEl) {
+      statusEl.dataset.mode = isLiveChat ? 'live' : 'standalone';
+    }
+    if (labelEl) {
+      labelEl.textContent = isLiveChat ? 'Live Chat' : 'Standalone';
+    }
+  }
+
+  private applyTheme(theme: 'light' | 'dark'): void {
+    this.surfaceMode = theme;
+    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.setAttribute('data-surface-mode', theme);
+    const appEl = document.getElementById('app');
+    if (appEl) {
+      appEl.dataset.theme = theme;
+    }
+    for (const m of this.mountedBoards.values()) {
+      m.hostEl.setAttribute('data-surface-mode', theme);
+    }
+    this.syncSurfaceModeButton();
+    this.needsRender = true;
+  }
+
+  private async copyTextToClipboard(text: string): Promise<boolean> {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fallback below
+    }
+    try {
+      if (typeof document !== 'undefined') {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none;';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
+  private async handlePromptAgent(rawPrompt: string): Promise<void> {
+    const prompt = rawPrompt.trim();
+    if (!prompt) return;
+
+    if (this.bridge.canSendMessage()) {
+      await this.bridge.sendMessage(prompt);
+      this.showToast('Sent to Antigravity — generating in chat…');
+      return;
+    }
+
+    const res = await this.bridge.promptAgent(prompt, 'AGY Design Session', this.activeWorkspaceRoot);
+    if (res.dispatched) {
+      this.showToast('Started Antigravity conversation');
+      return;
+    }
+
+    await this.copyTextToClipboard(res.prompt || prompt);
+    this.showToast("Prompt copied — paste in Antigravity chat or open from '+' panel for live sync");
+  }
+
+  private async handleStartTemplate(templateId: string, prompt: string): Promise<void> {
+    if (this.bridge.canSendMessage()) {
+      await this.bridge.sendMessage(prompt);
+      this.showToast('Sent to Antigravity — generating in chat…');
+      return;
+    }
+
+    const scaffoldable = templateId === 'mobile-ios' || templateId === 'web-saas' || templateId === 'custom-blank';
+    if (scaffoldable && this.bridge.isConnected()) {
+      try {
+        const initRes = await this.scheduler.schedule('write', () =>
+          this.bridge.initStarterSpec(templateId, undefined, this.activeWorkspaceRoot),
+        );
+        if (!initRes.isError) {
+          const refreshed = await this.scheduler.schedule('inspect', () =>
+            this.bridge.callServerTool('design_open_canvas', {
+              ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+            }),
+          );
+          this.ingestToolResult(refreshed);
+          this.toggleLibraryView(false);
+        }
+      } catch {
+        // Non-fatal: still dispatch/copy prompt below
+      }
+    }
+
+    await this.handlePromptAgent(prompt);
   }
 
   private ingestToolResult(result: ToolCallResult): void {
@@ -777,11 +891,17 @@ export class AntigravityCanvasApp {
 
   private toggleLibraryView(open: boolean): void {
     this.libraryView?.setVisible(open);
-    const btn = document.getElementById('btn-toggle-library');
-    if (btn) btn.dataset.active = String(open);
+    const appEl = document.getElementById('app');
+    if (appEl) appEl.dataset.view = open ? 'library' : 'canvas';
+    const libBtn = document.getElementById('btn-toggle-library');
+    if (libBtn) libBtn.dataset.active = String(open);
+    const canvasBtn = document.getElementById('btn-canvas-tab');
+    if (canvasBtn) canvasBtn.dataset.active = String(!open);
     if (open) {
       this.syncLibraryData();
       void this.refreshProjectsList();
+    } else {
+      this.handleResize();
     }
   }
 
@@ -2713,7 +2833,16 @@ export class AntigravityCanvasApp {
     const byId = (id: string) => document.getElementById(id);
 
     byId('btn-toggle-library')?.addEventListener('click', () => {
-      this.toggleLibraryView(!this.libraryView?.isVisible());
+      this.toggleLibraryView(true);
+    });
+
+    byId('btn-canvas-tab')?.addEventListener('click', () => {
+      this.toggleLibraryView(false);
+    });
+
+    byId('btn-new-design')?.addEventListener('click', () => {
+      this.toggleLibraryView(true);
+      this.libraryView?.focusComposer();
     });
 
     byId('btn-open-diff')?.addEventListener('click', () => {
@@ -2797,14 +2926,7 @@ export class AntigravityCanvasApp {
     });
 
     byId('btn-surface-mode')?.addEventListener('click', () => {
-      this.surfaceMode = this.surfaceMode === 'light' ? 'dark' : 'light';
-      document.documentElement.setAttribute('data-theme', this.surfaceMode);
-      document.documentElement.setAttribute('data-surface-mode', this.surfaceMode);
-      for (const m of this.mountedBoards.values()) {
-        m.hostEl.setAttribute('data-surface-mode', this.surfaceMode);
-      }
-      this.syncSurfaceModeButton();
-      this.needsRender = true;
+      this.applyTheme(this.surfaceMode === 'light' ? 'dark' : 'light');
     });
 
     byId('btn-undo')?.addEventListener('click', () => this.performUndo());
@@ -2925,6 +3047,40 @@ export class AntigravityCanvasApp {
     this.renderDesignInspector();
     this.needsSpatialSync = true;
     this.needsRender = true;
+
+    // Update Antigravity conversation context ONLY when host supports updateModelContext (aux_pane)
+    if (boardId && this.bridge.canUpdateModelContext()) {
+      const board = this.manifest.boards[boardId];
+      if (board) {
+        const mounted = this.mountedBoards.get(boardId);
+        const layer = ueId ? mounted?.layers.find((l) => l.ueId === ueId) : undefined;
+        const rect: Rect2D = layer?.localRect ?? { x: 0, y: 0, w: board.w, h: board.h };
+        const block = buildMentionedElementContextBlock({
+          board,
+          anchor: {
+            boardId: board.id,
+            screenLabel: board.label,
+            ueId: ueId ?? `board_${board.id}`,
+            astPath: layer?.astPath ?? 'root[0]',
+            fingerprint: {
+              tag: layer?.tag ?? 'section',
+              relRect: [
+                rect.x / Math.max(1, board.w),
+                rect.y / Math.max(1, board.h),
+                rect.w / Math.max(1, board.w),
+                rect.h / Math.max(1, board.h),
+              ],
+            },
+          },
+          layerName: layer?.name ?? board.label,
+          rect,
+          styleSummary: `board=${board.w}x${board.h}; platform=${board.platform}`,
+        });
+        void this.bridge.updateModelContext([block]).catch(() => {
+          // Non-fatal selection sync failure
+        });
+      }
+    }
   }
 
   private panToBoard(board: BoardManifestItem): void {
@@ -2962,7 +3118,7 @@ export class AntigravityCanvasApp {
 
   private syncSurfaceModeButton(): void {
     const btn = document.getElementById('btn-surface-mode');
-    if (btn) btn.textContent = this.surfaceMode === 'dark' ? 'Dark' : 'Light';
+    if (btn) btn.textContent = this.surfaceMode === 'dark' ? '☾' : '☀';
   }
 
   private syncPackSelect(): void {

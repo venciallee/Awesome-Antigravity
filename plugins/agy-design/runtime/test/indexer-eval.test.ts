@@ -837,6 +837,134 @@ describe('Static Probes, Anti-Slop, Pack Rules, and Graceful Degraded Design Pro
     assert.ok(webRules.rules.some((r) => r.id === 'WEB-GRID-DENSE-01'));
     assert.ok(webRules.rules.some((r) => r.id === 'WEB-CJK-STACK-01'));
   });
+
+  it('enforces TABLE-STICKY-01, TABLE-TABULAR-01, TABLE-ZEBRA-01 on operational tables, enforces variant-aware TABLE-OPEN-01 on editorial-open tables with 0 enterprise false positives, honors tableGuardrails overrides, and parses extended CDP script', () => {
+    const webBoard: BoardEntry = {
+      id: 'orders-table',
+      label: '01 Orders',
+      file: 'boards/orders-table.html',
+      platform: 'web',
+      renderMode: 'shadow-static',
+      x: 0,
+      y: 0,
+      w: 1280,
+      h: 800,
+      contentHash: 't1',
+    };
+
+    // 1. Bad saas-operational table: collapse + translucent sticky + missing tabular-nums + zebra + vertical cage
+    const badSaasTableHtml = `
+      <style>
+        .bad-table { border-collapse: collapse; width: 100%; }
+        .bad-table thead th { position: sticky; top: 0; background: rgba(255, 255, 255, 0.8); border-right: 1px solid #d1d5db; }
+        .bad-table td { border-right: 1px solid #d1d5db; padding: 10px 12px; }
+        .bad-table tbody tr:nth-child(even) { background: #f3f4f6; }
+      </style>
+      <main data-ue-id="orders-root">
+        <table class="bad-table" data-ue-id="tbl-bad" data-table-variant="saas-operational">
+          <thead><tr><th>Invoice</th><th>Amount</th></tr></thead>
+          <tbody>
+            <tr><td>INV-001</td><td>$1,240.00</td></tr>
+            <tr><td>INV-002</td><td>$98.50</td></tr>
+          </tbody>
+        </table>
+      </main>
+    `;
+    const badSaasRes = runStaticProbesForBoard({ board: webBoard, html: badSaasTableHtml });
+    const badSaasIds = new Set(badSaasRes.findings.map((f) => f.id));
+    assert.ok(badSaasIds.has('TABLE-STICKY-01'), 'must flag border-collapse: collapse + translucent sticky th');
+    assert.ok(badSaasIds.has('TABLE-TABULAR-01'), 'must flag missing tabular-nums on numeric saas-operational table');
+    assert.ok(badSaasIds.has('TABLE-ZEBRA-01'), 'must flag zebra striping combined with vertical cell borders');
+
+    // 2. Clean saas-operational table: separate border-collapse, opaque sticky bg, tabular-nums, hairline horizontal rows only
+    const cleanSaasTableHtml = `
+      <style>
+        .tbl-table { border-collapse: separate; border-spacing: 0; width: 100%; }
+        .tbl-table thead th { position: sticky; top: 0; background: #f7f7f5; border-bottom: 1px solid #d1cfc5; }
+        .tbl-table td { border-bottom: 1px solid #e4e1d7; padding: 10px 14px; }
+        .col-num { text-align: right; font-variant-numeric: tabular-nums lining-nums; }
+      </style>
+      <main data-ue-id="orders-root">
+        <table class="tbl-table" data-ue-id="tbl-good" data-table-variant="saas-operational">
+          <thead><tr><th>Invoice</th><th class="col-num">Amount</th></tr></thead>
+          <tbody>
+            <tr><td>INV-001</td><td class="col-num">$1,240.00</td></tr>
+          </tbody>
+        </table>
+      </main>
+    `;
+    const cleanSaasRes = runStaticProbesForBoard({ board: webBoard, html: cleanSaasTableHtml });
+    const cleanSaasTableFindings = cleanSaasRes.findings.filter((f) => f.id.startsWith('TABLE-'));
+    assert.equal(cleanSaasTableFindings.length, 0, `Expected 0 TABLE-* findings on clean saas table, got ${JSON.stringify(cleanSaasTableFindings)}`);
+
+    // 3. Clean Claude-style editorial-open borderless table (contains numbers + no tabular-nums + no sticky -> 0 false positives!)
+    const cleanOpenTableHtml = `
+      <style>
+        .ag-table-open { width: 100%; border-collapse: collapse; }
+        .ag-table-open th { background: transparent; font-weight: 600; text-align: left; padding: 12px 16px 12px 0; border-bottom: 1px solid #e8e8e8; }
+        .ag-table-open td { text-align: left; vertical-align: top; padding: 14px 16px 14px 0; border-bottom: 1px solid #efefef; }
+        .ag-table-open tbody tr:last-child td { border-bottom: 0; }
+      </style>
+      <main data-ue-id="doc-root">
+        <table class="ag-table-open" data-ue-id="tbl-open-clean" data-table-variant="editorial-open">
+          <thead><tr><th>Metric</th><th>Current</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td>Latency P95</td><td>142.5 ms</td><td>Measured across regional edge nodes</td></tr>
+            <tr><td>Availability</td><td>99.94%</td><td>Last 30 days rolling window</td></tr>
+          </tbody>
+        </table>
+      </main>
+    `;
+    const cleanOpenRes = runStaticProbesForBoard({ board: webBoard, html: cleanOpenTableHtml });
+    const cleanOpenFindings = cleanOpenRes.findings.filter((f) => f.id.startsWith('TABLE-') || f.id === 'HIER-TABLE-01');
+    assert.equal(cleanOpenFindings.length, 0, `Clean editorial-open table must trigger 0 TABLE-* findings, got ${JSON.stringify(cleanOpenFindings)}`);
+
+    // 4. Bad editorial-open table: solid header bg + vertical borders + wrapped in bordered card -> catches TABLE-OPEN-01
+    const badOpenTableHtml = `
+      <style>
+        .table-card { border: 1px solid #d4d4d8; border-radius: 12px; padding: 12px; }
+        table[data-table-variant="editorial-open"] th { background: #f4f4f5; border-right: 1px solid #e4e4e7; }
+        table[data-table-variant="editorial-open"] td { border-right: 1px solid #e4e4e7; }
+      </style>
+      <main data-ue-id="doc-root">
+        <div class="table-card" data-ue-id="bad-open-wrap">
+          <table data-ue-id="tbl-open-bad" data-table-variant="editorial-open">
+            <thead><tr><th>Step</th><th>Status</th></tr></thead>
+            <tbody><tr><td>Audit</td><td>Ready</td></tr></tbody>
+          </table>
+        </div>
+      </main>
+    `;
+    const badOpenRes = runStaticProbesForBoard({ board: webBoard, html: badOpenTableHtml });
+    assert.ok(
+      badOpenRes.findings.some((f) => f.id === 'TABLE-OPEN-01' && f.severity === 'P1'),
+      'must catch TABLE-OPEN-01 when editorial-open table uses header bg, vertical borders, or bordered card wrapper',
+    );
+
+    // 5. ue-spec.json tableGuardrails override disables TABLE-TABULAR-01 when requireTabularNums: false
+    const overrideRes = runStaticProbesForBoard({
+      board: webBoard,
+      html: badSaasTableHtml,
+      ueSpec: { tableGuardrails: { requireTabularNums: false, forbidVerticalCageWithZebra: false } },
+    });
+    const overrideIds = new Set(overrideRes.findings.map((f) => f.id));
+    assert.equal(overrideIds.has('TABLE-TABULAR-01'), false, 'must honor tableGuardrails.requireTabularNums: false');
+    assert.equal(overrideIds.has('TABLE-ZEBRA-01'), false, 'must honor tableGuardrails.forbidVerticalCageWithZebra: false');
+    assert.equal(overrideIds.has('TABLE-STICKY-01'), true, 'TABLE-STICKY-01 remains active by default');
+
+    // 6. Extended buildDomAuditScript with tableGuardrails parses cleanly as JS via new Function
+    const tableAuditJs = buildDomAuditScript(webBoard, [], [], {
+      tableGuardrails: {
+        headerMatchesCellAlignment: true,
+        rightAlignNumericColumns: true,
+        requireTabularNums: true,
+        requireOpaqueStickySurfaces: true,
+        maxMobileStickyColPct: 45,
+        editorialOpenTableRules: { forbidHeaderBg: true, forbidVerticalBorders: true },
+      },
+    });
+    assert.doesNotThrow(() => new Function(`return ${tableAuditJs};`), 'extended buildDomAuditScript must be valid JS');
+  });
 });
 
 describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {

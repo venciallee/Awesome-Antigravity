@@ -1,10 +1,12 @@
 /**
- * Full-Page Design Library UI for Antigravity's `global` surface (also switchable from `aux_pane`).
+ * Full-Page Design Library & Starter Studio UI for Antigravity's `global` and `aux_pane` surfaces.
  * Features:
+ * - Calm Warm Paper / Precision Dark studio layout (220px left rail + 960px centered stage)
+ * - Inviting Warm Cream starter composer + 4 curated starter cards when workspace has 0 screens
  * - Multi-project switcher via `design_app_list_projects`
  * - Zero-dep <0.4ms fuzzy & faceted search (`status:`, `platform:`, `tag:`, `has:comments`, `has:drift`)
- * - Virtualized gallery grid (`<= 30` rendered cards at once) + Journey Swimlane grouping
- * - Lifecycle status pills & bulk actions (Compare Diff, Approve, Archive, Export Selected)
+ * - Virtualized 3-column gallery grid (`<= 30` rendered cards at once) + Journey Swimlanes
+ * - Lifecycle status indicators & floating bulk actions (Compare Diff, Approve, Archive, Export)
  */
 
 import type { FlowEdge } from './flow-layer.ts';
@@ -71,6 +73,53 @@ export interface JourneySwimlane {
   boards: LibraryBoardCard[];
 }
 
+export interface LibraryStarterTemplate {
+  id: string;
+  title: string;
+  subtitle: string;
+  defaultPrompt: string;
+  iconSvg: string;
+}
+
+export const LIBRARY_STARTER_TEMPLATES: readonly LibraryStarterTemplate[] = [
+  {
+    id: 'mobile-ios',
+    title: 'iOS Mobile UE',
+    subtitle: 'Warm paper + Liquid Glass 3-screen flow',
+    defaultPrompt:
+      'Design a 3-screen iOS 26 mobile app flow (Home, Detail Sheet, Settings) using warm paper editorial craft and Liquid Glass floating controls. Initialize the mobile-ios UE Spec first.',
+    iconSvg:
+      '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="1.75" width="9" height="14.5" rx="2.2"/><line x1="7.75" y1="4.25" x2="10.25" y2="4.25"/><line x1="7.25" y1="14" x2="10.75" y2="14"/></svg>',
+  },
+  {
+    id: 'web-saas',
+    title: 'Web & SaaS',
+    subtitle: 'Bento 2.0 + Enterprise data table',
+    defaultPrompt:
+      'Design a responsive Web & SaaS workspace with a Bento 2.0 KPI overview and a sticky hairline enterprise data table. Initialize the web-saas UE Spec first.',
+    iconSvg:
+      '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="14" height="13" rx="2.2"/><line x1="2" y1="6.5" x2="16" y2="6.5"/><line x1="7.5" y1="6.5" x2="7.5" y2="15.5"/></svg>',
+  },
+  {
+    id: 'custom-blank',
+    title: '16:9 Pitch Deck',
+    subtitle: '1280×720 editable PPTX slides',
+    defaultPrompt:
+      'Create a 5-slide 16:9 executive pitch deck (1280×720, exportable to editable PPTX) using editorial paper craft with Title, Key Metrics, Architecture, Roadmap, and Closing slides.',
+    iconSvg:
+      '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3.5" width="14" height="9.5" rx="1.8"/><line x1="6" y1="15.5" x2="12" y2="15.5"/><line x1="9" y1="13" x2="9" y2="15.5"/><line x1="5" y1="7" x2="10" y2="7"/><line x1="5" y1="9.75" x2="8.5" y2="9.75"/></svg>',
+  },
+  {
+    id: 'sync-codebase',
+    title: 'Sync Codebase',
+    subtitle: 'Extract project tokens into UE Spec',
+    defaultPrompt:
+      'Index this workspace design system with design_index_system, extract existing color/type tokens and components into .design/tokens.json and DESIGN.md, and scaffold a matching starter UE Spec sheet.',
+    iconSvg:
+      '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6.25 6 3 9 6.25 12"/><polyline points="11.75 6 15 9 11.75 12"/><line x1="10.2" y1="4.2" x2="7.8" y2="13.8"/></svg>',
+  },
+];
+
 const VALID_STATUSES = new Set<string>(['draft', 'in-review', 'approved', 'implemented', 'archived']);
 
 export function normalizeBoardStatus(raw: unknown): BoardLifecycleStatus {
@@ -82,6 +131,10 @@ export function normalizeBoardStatus(raw: unknown): BoardLifecycleStatus {
 
 export function isFrozenBoardStatus(status: BoardLifecycleStatus | undefined): boolean {
   return status === 'approved' || status === 'implemented' || status === 'archived';
+}
+
+export function shouldShowLibraryEmptyStarter(totalBoards: number, rawQuery: string): boolean {
+  return totalBoards === 0 && rawQuery.trim().length === 0;
 }
 
 /** Parse faceted search syntax (`status:approved platform:ios tag:pay has:comments query`). */
@@ -144,7 +197,6 @@ export function fuzzySubsequenceScore(queryLower: string, targetLower: string): 
     return wordBoundary ? 75 : 60;
   }
 
-  // Ordered subsequence scan
   let qi = 0;
   let boundaryHits = 0;
   const qLen = queryLower.length;
@@ -257,9 +309,9 @@ export function computeVirtualGridWindow(params: {
     containerWidth,
     containerHeight,
     scrollTop,
-    cardMinWidth = 220,
-    gapPx = 14,
-    rowHeight = 252,
+    cardMinWidth = 260,
+    gapPx = 16,
+    rowHeight = 264,
     maxRendered = 30,
   } = params;
 
@@ -308,7 +360,6 @@ export function groupBoardsIntoSwimlanes(
     else byLane.set(laneId, { title: laneTitle, boards: [b] });
   }
 
-  // Build adjacency for lightweight flow-order sorting inside each lane
   const outgoing = new Map<string, string[]>();
   const incomingCount = new Map<string, number>();
   for (let i = 0; i < edges.length; i++) {
@@ -329,7 +380,6 @@ export function groupBoardsIntoSwimlanes(
     const ordered: LibraryBoardCard[] = [];
     const visited = new Set<string>();
 
-    // Start BFS from flow entry boards (0 incoming edges) in label order
     const roots = group.boards
       .filter((b) => (incomingCount.get(b.id) ?? 0) === 0)
       .sort((a, b) => a.label.localeCompare(b.label));
@@ -347,7 +397,6 @@ export function groupBoardsIntoSwimlanes(
       }
     }
 
-    // Append any remaining cyclic/unconnected boards deterministically
     for (const b of group.boards) {
       if (!visited.has(b.id)) ordered.push(b);
     }
@@ -361,12 +410,16 @@ export function groupBoardsIntoSwimlanes(
 export interface LibraryViewCallbacks {
   onOpenBoardInCanvas: (boardId: string) => void;
   onSwitchToCanvas: () => void;
+  onOpenCanvas?: () => void;
   onSelectProject: (project: ProjectSummaryItem) => void;
   onCompareBoards: (leftBoardId: string, rightBoardId: string) => void;
   onBulkSetStatus: (boardIds: string[], status: BoardLifecycleStatus) => void;
   onBulkExport: (boardIds: string[], format: string) => void;
   getSnapshotBitmap: (boardId: string, contentHash: string) => ImageBitmap | undefined;
   requestSnapshots: (boardIds: string[]) => void;
+  onPromptAgent?: (prompt: string) => void | Promise<void>;
+  onStartTemplate?: (templateId: string, prompt: string) => void | Promise<void>;
+  canMessageHost?: boolean;
 }
 
 export class LibraryViewController {
@@ -380,16 +433,21 @@ export class LibraryViewController {
   private layoutMode: 'grid' | 'swimlanes' = 'grid';
   private selectedIds: Set<string> = new Set();
   private visible = false;
+  private canMessageHost = false;
+  private quickComposerOpen = false;
 
   private searchInput: HTMLInputElement | null = null;
   private scrollEl: HTMLDivElement | null = null;
   private canvasAreaEl: HTMLDivElement | null = null;
   private projectsRailEl: HTMLDivElement | null = null;
+  private projectTitleEl: HTMLHeadingElement | null = null;
   private bulkBarEl: HTMLDivElement | null = null;
+  private quickComposerEl: HTMLDivElement | null = null;
 
   constructor(rootEl: HTMLElement, callbacks: LibraryViewCallbacks) {
     this.rootEl = rootEl;
     this.cb = callbacks;
+    this.canMessageHost = Boolean(callbacks.canMessageHost);
     this.mountSkeleton();
   }
 
@@ -403,10 +461,28 @@ export class LibraryViewController {
     if (show) this.render();
   }
 
+  public setCanMessageHost(canMessage: boolean): void {
+    this.canMessageHost = canMessage;
+    if (this.visible) this.renderBoardArea();
+  }
+
+  public focusComposer(): void {
+    if (this.boards.length > 0) {
+      this.quickComposerOpen = true;
+      this.renderQuickComposer();
+    }
+    const input = (this.rootEl.querySelector('#lib-prompt-input') ??
+      this.rootEl.querySelector('#lib-quick-prompt-input')) as HTMLInputElement | null;
+    input?.focus();
+  }
+
   public setProjects(projects: ProjectSummaryItem[], activeProjectId?: string): void {
     this.projects = projects;
     if (activeProjectId) this.activeProjectId = activeProjectId;
-    if (this.visible) this.renderProjectsRail();
+    if (this.visible) {
+      this.renderProjectsRail();
+      this.renderProjectTitle();
+    }
   }
 
   public setData(boards: LibraryBoardCard[], edges: FlowEdge[]): void {
@@ -420,37 +496,62 @@ export class LibraryViewController {
 
   public render(): void {
     this.renderProjectsRail();
+    this.renderProjectTitle();
+    this.syncQuickFilterButtons();
+    this.renderQuickComposer();
     this.renderBoardArea();
     this.renderBulkBar();
+  }
+
+  private openCanvas(): void {
+    if (this.cb.onOpenCanvas) this.cb.onOpenCanvas();
+    else this.cb.onSwitchToCanvas();
+  }
+
+  private getHintText(): string {
+    return this.canMessageHost
+      ? 'Connected to your live Antigravity chat — generated screens appear here automatically.'
+      : 'Starts a new Antigravity design session (or copies the prompt if standalone).';
   }
 
   private mountSkeleton(): void {
     this.rootEl.innerHTML = `
       <div class="lib-shell">
         <aside class="lib-rail">
-          <div class="panel-header"><span>Projects</span></div>
-          <div class="lib-rail-list" id="lib-projects-list"></div>
-          <div class="panel-header" style="margin-top:8px;"><span>Quick Filters</span></div>
-          <div class="lib-rail-list" id="lib-quick-filters">
-            <button class="lib-filter-btn" data-q="">All Active Screens</button>
-            <button class="lib-filter-btn" data-q="status:in-review">Needs Review</button>
-            <button class="lib-filter-btn" data-q="status:approved">Approved Specs</button>
-            <button class="lib-filter-btn" data-q="has:comments">Has Comments</button>
-            <button class="lib-filter-btn" data-q="status:archived">Archived</button>
+          <div class="lib-rail-section">
+            <div class="lib-rail-heading">Projects</div>
+            <div class="lib-rail-list" id="lib-projects-list"></div>
+          </div>
+          <div class="lib-rail-section">
+            <div class="lib-rail-heading">Views</div>
+            <div class="lib-rail-list" id="lib-quick-filters">
+              <button class="lib-filter-btn" data-q="" data-active="true"><span>All Screens</span></button>
+              <button class="lib-filter-btn" data-q="status:in-review" data-active="false"><span>Needs Review</span></button>
+              <button class="lib-filter-btn" data-q="status:approved" data-active="false"><span>Approved</span></button>
+              <button class="lib-filter-btn" data-q="has:comments" data-active="false"><span>Has Comments</span></button>
+              <button class="lib-filter-btn" data-q="status:archived" data-active="false"><span>Archived</span></button>
+            </div>
           </div>
         </aside>
         <section class="lib-main">
-          <div class="lib-toolbar">
-            <input id="lib-search-input" class="prop-input" style="max-width:420px;height:30px;"
-              placeholder="Filter: status:approved platform:ios tag:checkout has:comments…" />
-            <div class="tb-group">
-              <button class="tb-btn" id="lib-mode-grid" data-active="true">Grid</button>
-              <button class="tb-btn" id="lib-mode-swim" data-active="false">Swimlanes</button>
-              <button class="tb-btn" id="lib-open-canvas" data-active="true">Open Canvas →</button>
-            </div>
-          </div>
           <div class="lib-scroll" id="lib-scroll-area">
-            <div id="lib-cards-host" style="position:relative;width:100%;"></div>
+            <div class="lib-stage">
+              <div class="lib-header-row">
+                <h1 class="lib-project-title" id="lib-project-title">Design Workspace</h1>
+                <div class="lib-header-controls">
+                  <div class="lib-search-wrap">
+                    <input id="lib-search-input" class="lib-search-input" type="search"
+                      placeholder="Search screens, platforms, tags…" />
+                  </div>
+                  <div class="tb-segmented" role="group" aria-label="Library Layout">
+                    <button class="tb-seg-btn" id="lib-mode-grid" data-active="true">Grid</button>
+                    <button class="tb-seg-btn" id="lib-mode-swim" data-active="false">Lanes</button>
+                  </div>
+                </div>
+              </div>
+              <div class="lib-quick-composer" id="lib-quick-composer" data-open="false"></div>
+              <div id="lib-cards-host" style="position:relative;width:100%;"></div>
+            </div>
           </div>
           <div class="lib-bulk-bar" id="lib-bulk-bar" data-visible="false"></div>
         </section>
@@ -458,19 +559,22 @@ export class LibraryViewController {
     `;
 
     this.projectsRailEl = this.rootEl.querySelector('#lib-projects-list');
+    this.projectTitleEl = this.rootEl.querySelector('#lib-project-title');
     this.searchInput = this.rootEl.querySelector('#lib-search-input');
     this.scrollEl = this.rootEl.querySelector('#lib-scroll-area');
     this.canvasAreaEl = this.rootEl.querySelector('#lib-cards-host');
     this.bulkBarEl = this.rootEl.querySelector('#lib-bulk-bar');
+    this.quickComposerEl = this.rootEl.querySelector('#lib-quick-composer');
 
     this.searchInput?.addEventListener('input', () => {
       this.query = this.searchInput?.value ?? '';
       if (this.scrollEl) this.scrollEl.scrollTop = 0;
+      this.syncQuickFilterButtons();
       this.renderBoardArea();
     });
 
     this.scrollEl?.addEventListener('scroll', () => {
-      if (this.layoutMode === 'grid') this.renderBoardArea();
+      if (this.layoutMode === 'grid' && this.boards.length > 0) this.renderBoardArea();
     });
 
     this.rootEl.querySelector('#lib-mode-grid')?.addEventListener('click', () => {
@@ -485,16 +589,13 @@ export class LibraryViewController {
       this.renderBoardArea();
     });
 
-    this.rootEl.querySelector('#lib-open-canvas')?.addEventListener('click', () => {
-      this.cb.onSwitchToCanvas();
-    });
-
-    const quickBtns = this.rootEl.querySelectorAll('.lib-filter-btn');
+    const quickBtns = this.rootEl.querySelectorAll('#lib-quick-filters .lib-filter-btn');
     for (let i = 0; i < quickBtns.length; i++) {
       const btn = quickBtns[i] as HTMLElement;
       btn.addEventListener('click', () => {
         this.query = btn.dataset.q ?? '';
         if (this.searchInput) this.searchInput.value = this.query;
+        this.syncQuickFilterButtons();
         this.renderBoardArea();
       });
     }
@@ -505,6 +606,21 @@ export class LibraryViewController {
     const s = this.rootEl.querySelector('#lib-mode-swim') as HTMLElement | null;
     if (g) g.dataset.active = String(this.layoutMode === 'grid');
     if (s) s.dataset.active = String(this.layoutMode === 'swimlanes');
+  }
+
+  private syncQuickFilterButtons(): void {
+    const quickBtns = this.rootEl.querySelectorAll('#lib-quick-filters .lib-filter-btn');
+    const normalized = this.query.trim().toLowerCase();
+    for (let i = 0; i < quickBtns.length; i++) {
+      const btn = quickBtns[i] as HTMLElement;
+      btn.dataset.active = String((btn.dataset.q ?? '') === normalized);
+    }
+  }
+
+  private renderProjectTitle(): void {
+    if (!this.projectTitleEl) return;
+    const active = this.projects.find((p) => p.id === this.activeProjectId) ?? this.projects[0];
+    this.projectTitleEl.textContent = active?.title || 'Design Workspace';
   }
 
   private renderProjectsRail(): void {
@@ -519,9 +635,11 @@ export class LibraryViewController {
       const btn = document.createElement('button');
       btn.className = 'lib-filter-btn';
       btn.dataset.active = String(p.id === this.activeProjectId || list.length === 1);
-      btn.innerHTML = `<span>${escapeLibHtml(p.title)}</span><span class="layer-kind">${p.boardCount}</span>`;
+      btn.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeLibHtml(p.title)}</span><span class="lib-rail-count">${p.boardCount}</span>`;
       btn.addEventListener('click', () => {
         this.activeProjectId = p.id;
+        this.renderProjectTitle();
+        this.renderProjectsRail();
         this.cb.onSelectProject(p);
       });
       frag.appendChild(btn);
@@ -529,14 +647,148 @@ export class LibraryViewController {
     this.projectsRailEl.replaceChildren(frag);
   }
 
+  private renderQuickComposer(): void {
+    if (!this.quickComposerEl) return;
+    const show = this.quickComposerOpen && this.boards.length > 0;
+    this.quickComposerEl.dataset.open = String(show);
+    if (!show) {
+      this.quickComposerEl.innerHTML = '';
+      return;
+    }
+
+    this.quickComposerEl.innerHTML = `
+      <div class="lib-starter-hero" style="padding:18px 20px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span style="font-family:var(--ag-serif);font-size:16px;font-weight:600;">Prompt Antigravity for a new screen</span>
+          <button class="tb-btn" id="lib-quick-close" style="height:24px;padding:0 8px;">Close</button>
+        </div>
+        <div class="lib-prompt-bar">
+          <input id="lib-quick-prompt-input" class="lib-prompt-input" type="text"
+            placeholder="Describe a screen, flow, deck, or component change…" />
+          <button class="lib-prompt-submit" id="lib-quick-prompt-submit">Send to Antigravity →</button>
+        </div>
+        <p class="lib-starter-hint">${escapeLibHtml(this.getHintText())}</p>
+      </div>
+    `;
+
+    const input = this.quickComposerEl.querySelector('#lib-quick-prompt-input') as HTMLInputElement | null;
+    const submit = () => {
+      const text = (input?.value ?? '').trim();
+      if (!text) return;
+      void this.cb.onPromptAgent?.(text);
+      if (input) input.value = '';
+      this.quickComposerOpen = false;
+      this.renderQuickComposer();
+    };
+    this.quickComposerEl.querySelector('#lib-quick-prompt-submit')?.addEventListener('click', submit);
+    input?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        submit();
+      } else if (ev.key === 'Escape') {
+        this.quickComposerOpen = false;
+        this.renderQuickComposer();
+      }
+    });
+    this.quickComposerEl.querySelector('#lib-quick-close')?.addEventListener('click', () => {
+      this.quickComposerOpen = false;
+      this.renderQuickComposer();
+    });
+  }
+
+  private renderEmptyStarter(): void {
+    if (!this.canvasAreaEl) return;
+    this.canvasAreaEl.style.height = 'auto';
+
+    const starterCardsHtml = LIBRARY_STARTER_TEMPLATES.map(
+      (tpl) => `
+        <button class="lib-starter-card" data-starter-id="${escapeLibHtml(tpl.id)}">
+          <span class="lib-starter-icon" aria-hidden="true">${tpl.iconSvg}</span>
+          <span class="lib-starter-title">${escapeLibHtml(tpl.title)}</span>
+          <span class="lib-starter-desc">${escapeLibHtml(tpl.subtitle)}</span>
+        </button>
+      `,
+    ).join('');
+
+    this.canvasAreaEl.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:20px;">
+        <div class="lib-starter-hero">
+          <h2 class="lib-starter-heading">What would you like to design?</h2>
+          <div class="lib-prompt-bar">
+            <input id="lib-prompt-input" class="lib-prompt-input" type="text"
+              placeholder="e.g. An iOS wealth dashboard with calm cream cards and emerald metrics…" />
+            <button class="lib-prompt-submit" id="lib-prompt-submit">Send to Antigravity →</button>
+          </div>
+          <p class="lib-starter-hint" id="lib-starter-hint">${escapeLibHtml(this.getHintText())}</p>
+        </div>
+        <div class="lib-starter-grid">
+          ${starterCardsHtml}
+        </div>
+        <div class="lib-empty-link-row">
+          <button class="lib-quiet-link" id="lib-open-empty-canvas">Or open an empty infinite canvas →</button>
+        </div>
+      </div>
+    `;
+
+    const promptInput = this.canvasAreaEl.querySelector('#lib-prompt-input') as HTMLInputElement | null;
+    const submitPrompt = () => {
+      const text = (promptInput?.value ?? '').trim();
+      if (!text) {
+        promptInput?.focus();
+        return;
+      }
+      void this.cb.onPromptAgent?.(text);
+    };
+
+    this.canvasAreaEl.querySelector('#lib-prompt-submit')?.addEventListener('click', submitPrompt);
+    promptInput?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        submitPrompt();
+      }
+    });
+
+    const cards = this.canvasAreaEl.querySelectorAll('.lib-starter-card');
+    for (let i = 0; i < cards.length; i++) {
+      const cardBtn = cards[i] as HTMLElement;
+      const starterId = cardBtn.dataset.starterId ?? '';
+      const tpl = LIBRARY_STARTER_TEMPLATES.find((t) => t.id === starterId);
+      if (!tpl) continue;
+      cardBtn.addEventListener('click', () => {
+        void this.cb.onStartTemplate?.(tpl.id, tpl.defaultPrompt);
+      });
+    }
+
+    this.canvasAreaEl.querySelector('#lib-open-empty-canvas')?.addEventListener('click', () => {
+      this.openCanvas();
+    });
+  }
+
   private renderBoardArea(): void {
     if (!this.canvasAreaEl || !this.scrollEl) return;
+
+    if (shouldShowLibraryEmptyStarter(this.boards.length, this.query)) {
+      this.renderEmptyStarter();
+      return;
+    }
+
     const filtered = filterAndScoreLibraryBoards(this.boards, this.query);
 
     if (filtered.length === 0) {
       this.canvasAreaEl.style.height = 'auto';
-      this.canvasAreaEl.innerHTML =
-        '<div style="padding:36px;color:var(--ag-ink-muted);text-align:center;">No matching screens found. Clear filters or create a board in Infinite Canvas.</div>';
+      this.canvasAreaEl.innerHTML = `
+        <div class="lib-filtered-empty">
+          <div style="font-weight:600;color:var(--ag-ink);">No screens match "${escapeLibHtml(this.query.trim())}"</div>
+          <div style="font-size:12px;">Try clearing your search or switching back to all screens.</div>
+          <button class="tb-btn" id="lib-clear-search" style="border-color:var(--ag-border-strong);background:var(--ag-bg-panel);color:var(--ag-ink);">Clear filters</button>
+        </div>
+      `;
+      this.canvasAreaEl.querySelector('#lib-clear-search')?.addEventListener('click', () => {
+        this.query = '';
+        if (this.searchInput) this.searchInput.value = '';
+        this.syncQuickFilterButtons();
+        this.renderBoardArea();
+      });
       return;
     }
 
@@ -549,7 +801,7 @@ export class LibraryViewController {
       for (const lane of lanes) {
         const sec = document.createElement('div');
         sec.className = 'lib-swimlane';
-        sec.innerHTML = `<div class="lib-lane-title">${escapeLibHtml(lane.title)} <span class="layer-kind">${lane.boards.length}</span></div>`;
+        sec.innerHTML = `<div class="lib-lane-title">${escapeLibHtml(lane.title)} <span class="lib-rail-count">${lane.boards.length}</span></div>`;
         const row = document.createElement('div');
         row.className = 'lib-lane-row';
         for (const card of lane.boards.slice(0, 30)) {
@@ -565,13 +817,16 @@ export class LibraryViewController {
       return;
     }
 
-    // Virtualized grid (`<= 30` DOM cards mounted at once)
-    const rect = this.scrollEl.getBoundingClientRect();
+    // Virtualized 3-column gallery (`<= 30` DOM cards mounted at once)
+    const stageWidth = Math.min(960, Math.max(320, this.scrollEl.getBoundingClientRect().width - 72));
     const win = computeVirtualGridWindow({
       totalItems: filtered.length,
-      containerWidth: Math.max(320, rect.width - 28),
-      containerHeight: Math.max(400, rect.height),
+      containerWidth: stageWidth,
+      containerHeight: Math.max(400, this.scrollEl.getBoundingClientRect().height),
       scrollTop: this.scrollEl.scrollTop,
+      cardMinWidth: 260,
+      gapPx: 16,
+      rowHeight: 264,
       maxRendered: 30,
     });
 
@@ -586,10 +841,10 @@ export class LibraryViewController {
       const col = idx % win.cols;
       const el = this.createCardElement(card);
       el.style.position = 'absolute';
-      el.style.left = `${col * (win.itemWidth + 14)}px`;
+      el.style.left = `${col * (win.itemWidth + 16)}px`;
       el.style.top = `${row * win.rowHeight}px`;
       el.style.width = `${win.itemWidth}px`;
-      el.style.height = `${win.rowHeight - 14}px`;
+      el.style.height = `${win.rowHeight - 16}px`;
       if (!this.cb.getSnapshotBitmap(card.id, card.contentHash)) missingSnaps.push(card.id);
       frag.appendChild(el);
     }
@@ -603,20 +858,25 @@ export class LibraryViewController {
     el.className = 'lib-card';
     el.dataset.selected = String(this.selectedIds.has(card.id));
 
-    const statusBadge = formatStatusBadgeHtml(card.status, card.approvedModified);
-    const commentBadge = card.commentCount > 0 ? `<span class="layer-kind">💬 ${card.commentCount}</span>` : '';
+    const statusLabel =
+      card.status === 'approved' && card.approvedModified
+        ? 'Modified'
+        : card.status === 'in-review'
+          ? 'In Review'
+          : card.status.charAt(0).toUpperCase() + card.status.slice(1);
+    const metaParts = [escapeLibHtml(card.platform), escapeLibHtml(statusLabel)];
+    if (card.commentCount > 0) metaParts.push(`${card.commentCount} comments`);
 
     el.innerHTML = `
       <div class="lib-card-thumb" style="background:${escapeLibHtml(card.dominantBg)};">
-        <canvas class="lib-thumb-canvas" width="220" height="150"></canvas>
-        <input type="checkbox" class="lib-card-chk" ${this.selectedIds.has(card.id) ? 'checked' : ''} />
+        <canvas class="lib-thumb-canvas" width="280" height="175"></canvas>
+        <input type="checkbox" class="lib-card-chk" aria-label="Select ${escapeLibHtml(card.label)}" ${this.selectedIds.has(card.id) ? 'checked' : ''} />
       </div>
       <div class="lib-card-meta">
         <div class="lib-card-title">${escapeLibHtml(card.label)}</div>
         <div class="lib-card-sub">
-          ${statusBadge}
-          <span class="layer-kind">${escapeLibHtml(card.platform)}</span>
-          ${commentBadge}
+          <span class="lib-status-dot" data-status="${escapeLibHtml(card.status)}"></span>
+          <span>${metaParts.join(' · ')}</span>
         </div>
       </div>
     `;
@@ -661,11 +921,11 @@ export class LibraryViewController {
         : '';
 
     this.bulkBarEl.innerHTML = `
-      <span style="font-weight:600;">${ids.length} selected</span>
+      <span style="font-weight:600;font-size:12px;">${ids.length} selected</span>
       ${compareBtn}
       <button class="tb-btn" id="lib-bulk-approve">Approve</button>
       <button class="tb-btn" id="lib-bulk-archive">Archive</button>
-      <button class="tb-btn" id="lib-bulk-export">Export Handoff</button>
+      <button class="tb-btn" id="lib-bulk-export">Export</button>
       <button class="tb-btn" id="lib-bulk-clear">Clear</button>
     `;
 
@@ -699,7 +959,7 @@ export function formatStatusBadgeHtml(status: BoardLifecycleStatus, approvedModi
       : status === 'in-review'
         ? 'In Review'
         : status === 'approved'
-          ? 'Approved 🔒'
+          ? 'Approved'
           : status.charAt(0).toUpperCase() + status.slice(1);
   const cls = approvedModified ? 'status-pill status-warn' : `status-pill status-${status}`;
   return `<span class="${cls}">${label}</span>`;

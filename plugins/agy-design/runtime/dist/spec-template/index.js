@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
              
                 
                                 
+                  
                
                
                      
@@ -85,7 +86,81 @@ import {
                      
     
                                                                 
+                                    
  
+
+export const DEFAULT_TABLE_GUARDRAILS                            = {
+  headerMatchesCellAlignment: true,
+  rightAlignNumericColumns: true,
+  requireTabularNums: true,
+  forbidVerticalCageWithZebra: true,
+  requireOpaqueStickySurfaces: true,
+  requireSeparateBorderCollapse: true,
+  maxDesktopVisibleColumns: 8,
+  maxMobileStickyColPct: 45,
+  minTouchTargetPx: 44,
+  forbidHoverOnlyCriticalActionsOnTouch: true,
+  densityRowHeightsPx: {
+    compact: [30, 38],
+    default: [42, 50],
+    comfortable: [54, 68],
+  },
+  requireEmptyOrFilterResetAction: true,
+  editorialOpenTableRules: {
+    forbidHeaderBg: true,
+    forbidVerticalBorders: true,
+    forbidLastRowBottomBorder: true,
+    requireVerticalAlignTop: true,
+    flushLeftWithProse: true,
+    minColumnGutterPx: 16,
+  },
+};
+
+export function mergeTableGuardrails(
+  base                  ,
+  override                  ,
+)                            {
+  const def = DEFAULT_TABLE_GUARDRAILS;
+  return {
+    headerMatchesCellAlignment:
+      override?.headerMatchesCellAlignment ?? base?.headerMatchesCellAlignment ?? def.headerMatchesCellAlignment,
+    rightAlignNumericColumns:
+      override?.rightAlignNumericColumns ?? base?.rightAlignNumericColumns ?? def.rightAlignNumericColumns,
+    requireTabularNums:
+      override?.requireTabularNums ?? base?.requireTabularNums ?? def.requireTabularNums,
+    forbidVerticalCageWithZebra:
+      override?.forbidVerticalCageWithZebra ?? base?.forbidVerticalCageWithZebra ?? def.forbidVerticalCageWithZebra,
+    requireOpaqueStickySurfaces:
+      override?.requireOpaqueStickySurfaces ?? base?.requireOpaqueStickySurfaces ?? def.requireOpaqueStickySurfaces,
+    requireSeparateBorderCollapse:
+      override?.requireSeparateBorderCollapse ??
+      base?.requireSeparateBorderCollapse ??
+      def.requireSeparateBorderCollapse,
+    maxDesktopVisibleColumns:
+      override?.maxDesktopVisibleColumns ?? base?.maxDesktopVisibleColumns ?? def.maxDesktopVisibleColumns,
+    maxMobileStickyColPct:
+      override?.maxMobileStickyColPct ?? base?.maxMobileStickyColPct ?? def.maxMobileStickyColPct,
+    minTouchTargetPx: override?.minTouchTargetPx ?? base?.minTouchTargetPx ?? def.minTouchTargetPx,
+    forbidHoverOnlyCriticalActionsOnTouch:
+      override?.forbidHoverOnlyCriticalActionsOnTouch ??
+      base?.forbidHoverOnlyCriticalActionsOnTouch ??
+      def.forbidHoverOnlyCriticalActionsOnTouch,
+    densityRowHeightsPx: {
+      ...def.densityRowHeightsPx,
+      ...(base?.densityRowHeightsPx ?? {}),
+      ...(override?.densityRowHeightsPx ?? {}),
+    },
+    requireEmptyOrFilterResetAction:
+      override?.requireEmptyOrFilterResetAction ??
+      base?.requireEmptyOrFilterResetAction ??
+      def.requireEmptyOrFilterResetAction,
+    editorialOpenTableRules: {
+      ...def.editorialOpenTableRules,
+      ...(base?.editorialOpenTableRules ?? {}),
+      ...(override?.editorialOpenTableRules ?? {}),
+    },
+  };
+}
 
 export const DEFAULT_LAYOUT_AND_TYPOGRAPHY_GUARDRAILS                                          = {
   maxDistinctFontSizes: 6,
@@ -237,6 +312,7 @@ function ensureLatinFirstCjkStack(rawStack        , kind                        
     
                                                        
                                                                 
+                                    
  
 
                                     
@@ -403,6 +479,7 @@ function builtInCustomBlankScaffold()                 {
       states: ['default', 'hover', 'focus-visible', 'active', 'disabled', 'loading', 'empty-error'],
     },
     layoutAndTypographyGuardrails: mergeLayoutAndTypographyGuardrails(),
+    tableGuardrails: mergeTableGuardrails(),
   };
 }
 
@@ -723,6 +800,9 @@ export function compileUeSpecToTokensCss(spec                )         {
     }
   }
 
+  const tableGuardrails = mergeTableGuardrails(spec.tableGuardrails);
+  const openGutterPx = tableGuardrails.editorialOpenTableRules.minColumnGutterPx ?? 16;
+
   return [
     '@layer tokens {',
     '  :host, :root {',
@@ -770,6 +850,80 @@ export function compileUeSpecToTokensCss(spec                )         {
     '    line-height: 1.5;',
     '    padding-bottom: 0.08em;',
     '    overflow-wrap: anywhere;',
+    '  }',
+    '  /* 3-Archetype Table Base Utilities (Zero-CDN, CSP-safe) */',
+    '  .ag-table-open, table[data-table-variant="editorial-open"] {',
+    '    width: 100%;',
+    '    border-collapse: separate;',
+    '    border-spacing: 0;',
+    '    background: transparent;',
+    '  }',
+    '  :is(.ag-table-open, table[data-table-variant="editorial-open"]) :is(th, td) {',
+    '    text-align: left;',
+    '    vertical-align: top;',
+    `    padding: 12px ${openGutterPx}px 12px 0;`,
+    '    border-inline: 0;',
+    '    border-bottom: 1px solid var(--color-border-subtle, #E4E2DA);',
+    '    background: transparent;',
+    '  }',
+    '  :is(.ag-table-open, table[data-table-variant="editorial-open"]) th {',
+    '    font-weight: 600;',
+    '    color: var(--color-text-primary, #141413);',
+    '  }',
+    '  :is(.ag-table-open, table[data-table-variant="editorial-open"]) :is(th, td):first-child {',
+    '    padding-inline-start: 0;',
+    '  }',
+    '  :is(.ag-table-open, table[data-table-variant="editorial-open"]) :is(th, td):last-child {',
+    '    padding-inline-end: 0;',
+    '  }',
+    '  :is(.ag-table-open, table[data-table-variant="editorial-open"]) tbody tr:last-child td {',
+    '    border-bottom: 0;',
+    '  }',
+    '  .ag-table-saas, table[data-table-variant="saas-operational"] {',
+    '    width: 100%;',
+    '    border-collapse: separate;',
+    '    border-spacing: 0;',
+    '    table-layout: fixed;',
+    '    background: var(--color-bg-surface, #FFFFFF);',
+    '  }',
+    '  :is(.ag-table-saas, table[data-table-variant="saas-operational"]) thead th {',
+    '    position: sticky;',
+    '    top: 0;',
+    '    z-index: 20;',
+    '    background: var(--color-bg-subtle, #F4F4F5);',
+    '    color: var(--color-text-muted, #6B6A64);',
+    '    font-weight: 600;',
+    '    border-bottom: 1px solid var(--color-border-strong, #D1CFC5);',
+    '  }',
+    '  :is(.ag-table-saas, table[data-table-variant="saas-operational"]) tbody td {',
+    '    background: var(--color-bg-surface, #FFFFFF);',
+    '    border-bottom: 1px solid var(--color-border-subtle, #E4E2DA);',
+    '  }',
+    '  :is(.ag-table-saas, table[data-table-variant="saas-operational"]) .col-num {',
+    '    text-align: right;',
+    '    font-variant-numeric: tabular-nums lining-nums;',
+    '  }',
+    '  :is(.ag-table-saas, table[data-table-variant="saas-operational"]) .col-num + :not(.col-num) {',
+    '    padding-left: 24px;',
+    '  }',
+    '  .status-dot {',
+    '    display: inline-flex;',
+    '    align-items: center;',
+    '    gap: 7px;',
+    '  }',
+    '  .status-dot::before {',
+    '    content: "";',
+    '    width: 7px;',
+    '    height: 7px;',
+    '    border-radius: 9999px;',
+    '    background: var(--dot-tone, var(--color-success, #15803D));',
+    '  }',
+    '  .val-null {',
+    '    color: var(--color-text-muted, #6B6A64);',
+    '    opacity: 0.55;',
+    '  }',
+    '  .val-zero {',
+    '    color: var(--color-text-muted, #6B6A64);',
     '  }',
     '  @media (prefers-reduced-motion: reduce) {',
     '    :host, :root {',
@@ -860,6 +1014,17 @@ function buildDesignMdFromSpec(spec                )         {
         `- **Density & Proximity**: \`<=${g.maxBadgesPerCard}\` badges/card, \`<=${g.maxBadgesPerListRow}\` badge/row, \`<=${g.maxDataPointsPerListRow}\` data points/row, section/item gap \`>=${g.minSectionToItemGapRatio}x\`, \`grid-auto-flow: dense\` ${g.forbidGridAutoFlowDense ? 'FORBIDDEN' : 'allowed'}.`,
         `- **Negative Space Floors**: editorial \`>=${g.minNegativeSpacePct.editorial}%\`, mobile \`>=${g.minNegativeSpacePct.mobile}%\`, SaaS Bento \`>=${g.minNegativeSpacePct.saasBento}%\`, Pro Telemetry \`>=${g.minNegativeSpacePct.proTelemetry}%\`.`,
         `- **CJK/Latin & Dynamic Type**: Latin-first font stack (\`${g.cjkMixedRules.latinFirstFontStack}\`), CJK body line-height \`>=${g.cjkMixedRules.minBodyLineHeight}\`, \`<=14px\` CJK weight \`<=${g.cjkMixedRules.maxSmallTextWeightPx14}\`, prose measure \`<=${g.cjkMixedRules.maxProseMeasureEm}em\`, numeric tables \`${g.tableNumericRules.align}\` + \`tabular-nums\`, \`${g.dynamicTypeScaleResilience}x\` Dynamic Type zero-clipping resilience.`,
+      ].join('\n');
+    })(),
+    '',
+    '### Table Spectrum & Guardrails (`tableGuardrails`)',
+    (() => {
+      const tg = mergeTableGuardrails(spec.tableGuardrails);
+      const open = tg.editorialOpenTableRules;
+      return [
+        `- **Editorial Borderless Open Table (\`.ag-table-open\` / \`data-table-variant="editorial-open"\`)**: 2–3 col reading/chat tables — flush-left with prose (\`${open.flushLeftWithProse}\`), no header fill (\`${open.forbidHeaderBg}\`), no vertical borders (\`${open.forbidVerticalBorders}\`), no last-row bottom border (\`${open.forbidLastRowBottomBorder}\`), \`vertical-align: top\`, gutter \`>=${open.minColumnGutterPx}px\`.`,
+        `- **SaaS Operational Table (\`.ag-table-saas\` / \`data-table-variant="saas-operational"\`)**: 4–${tg.maxDesktopVisibleColumns} col sticky hairline tables — \`border-collapse: separate\`, 100% opaque sticky surfaces, right-aligned \`.col-num\` + \`tabular-nums\` + \`24px\` opposing buffer, \`.status-dot\` (7px), \`.val-null\` (\`—\`) / \`.val-zero\`, touch targets \`>=${tg.minTouchTargetPx}px\`, mobile sticky col \`<=${tg.maxMobileStickyColPct}%\`.`,
+        `- **Editable Grid (\`data-table-variant="editable-grid"\`)**: 8+ col spreadsheet mode — \`${tg.densityRowHeightsPx.compact?.[0] ?? 30}–${tg.densityRowHeightsPx.compact?.[1] ?? 38}px\` compact rows, subtle cell gridlines allowed.`,
       ].join('\n');
     })(),
     '',
@@ -1315,6 +1480,10 @@ export async function initUeSpecFromTemplate(
     baseTemplate.layoutAndTypographyGuardrails,
     custom?.layoutAndTypographyGuardrails,
   );
+  const mergedTableGuardrails = mergeTableGuardrails(
+    baseTemplate.tableGuardrails,
+    custom?.tableGuardrails,
+  );
 
   const mergedInteraction                                = {
     minTouchTargetPx: custom?.interaction?.minTouchTargetPx ?? baseTemplate.interaction.minTouchTargetPx,
@@ -1374,6 +1543,7 @@ export async function initUeSpecFromTemplate(
     motion: mergedMotion,
     interaction: mergedInteraction,
     layoutAndTypographyGuardrails: mergedGuardrails,
+    tableGuardrails: mergedTableGuardrails,
   };
 
   ensureDesignWorkspace(workspaceRoot, {

@@ -292,6 +292,35 @@
       "breakpoints": {
         "all": "Scoped horizontal overflow inside .arch-table-scroll; sticky thead + sticky leading column; numeric cells right-aligned + tabular-nums"
       },
+      "tableArchetypes": {
+        "editorial-open": {
+          "columns": "2-3",
+          "bestFor": ["Chat prose summaries", "Documentation comparisons", "Release status tables"],
+          "rules": [
+            "Chromeless: no outer card, no vertical borders, no header background, no zebra striping, no bottom border on last row",
+            "Flush-left (padding-inline-start: 0) aligned with surrounding prose",
+            "0.5px/1px hairline row dividers, 16-24px column gutter, vertical-align: top, 12-16px row padding, bold-only header"
+          ]
+        },
+        "saas-operational": {
+          "columns": "4-8",
+          "bestFor": ["Stripe/Linear dashboards", "Order & invoice lists", "Audit & telemetry tables"],
+          "rules": [
+            "3 density tiers (compact 36px / default 44px / comfortable 60px) and 4-layer sticky Z-index (Z40>Z30>Z20>Z10>Z0)",
+            "border-collapse: separate with 100% opaque color-mix() sticky hover/selected surfaces and zero-JS CSS scroll shadows",
+            "Right-aligned tabular-nums + 24px opposing buffer, 0.85em muted units, 3-tier Null em-dash/Zero/Active hierarchy, 7px status dots",
+            "Touch-safe row actions (>=44px) and <640px Mode A (<=42cqw sticky col) or Mode B card stack"
+          ]
+        },
+        "editable-grid": {
+          "columns": "8+",
+          "bestFor": ["Batch spreadsheet editing", "Financial modeling grids", "Multi-field data entry"],
+          "rules": [
+            "Compact 32-36px rows with subtle vertical cell borders permitted",
+            "2px cell focus ring and floating validation popover anchor preventing row height jitter"
+          ]
+        }
+      },
       "cssSkeleton": ".arch-table-shell{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%;border:1px solid var(--color-border-subtle);border-radius:8px;overflow:hidden}.arch-table-toolbar{padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--color-border-subtle)}.arch-table-scroll{overflow:auto;min-height:0}.arch-table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;line-height:1.4}.arch-table th{position:sticky;top:0;z-index:2;text-align:left;font-weight:600;padding:10px 14px;border-bottom:1px solid var(--color-border-subtle);white-space:nowrap}.arch-table td{height:var(--row-h,44px);padding:0 14px;border-bottom:1px solid var(--color-border-subtle);vertical-align:middle}.arch-table th:first-child,.arch-table td:first-child{position:sticky;left:0;z-index:1;background:inherit}.arch-table th:first-child{z-index:3}.arch-table .col-num{text-align:right;font-variant-numeric:tabular-nums lining-nums}"
     },
     {
@@ -327,5 +356,46 @@
       },
       "cssSkeleton": ".arch-slide{width:1280px;height:720px;padding:48px 64px;display:grid;grid-template-rows:auto minmax(0,1fr) 28px;gap:24px;overflow:hidden;box-sizing:border-box}.arch-slide-stage[data-layout=\"split-45-55\"]{display:grid;grid-template-columns:45fr 55fr;gap:40px;align-items:center}.arch-slide-stage[data-layout=\"three-col\"]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;align-items:stretch}.arch-slide-stage[data-layout=\"big-kpi\"]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;align-items:center}.arch-slide-stage[data-layout=\"diagram\"]{display:grid;place-items:center;min-height:0}.arch-slide-stage[data-layout=\"quote\"]{display:grid;place-content:center;max-width:880px;margin-inline:auto;gap:24px}"
     }
-  ]
+  ],
+  "claudeSurfacePatterns": {
+    "mobileStationeryLiquidGlass": {
+      "aestheticPack": "editorial-paper",
+      "surfaceSplit": {
+        "quickSwitchLists": "Inset Grouped #FFFFFF card with text-aligned inset hairline divider",
+        "creationAndTaskFlows": "Chromeless open warm-paper list with zero borders or dividers"
+      },
+      "microPatterns": [
+        "Middle truncation for long filenames (preserving leading context and trailing extension)",
+        "Rounded tree connectors (└ / ╰) hanging live micro-thumbnail document cards",
+        "Dashed-border quiet box (1px dashed, transparent fill) for empty/drop states",
+        "Editorial borderless/open tables flush-left with prose"
+      ]
+    },
+    "pcMinimalWorkbench": {
+      "aestheticPack": "minimal-workbench",
+      "geometry": {
+        "topBarHeightPx": 49,
+        "leftRailPct": 19.8,
+        "rightPaneAdaptivePct": [17.8, 28.5],
+        "lockedReadingMeasurePx": 750,
+        "cjkCharsPerLine": [38, 42],
+        "centeredInputCapsulePx": 860
+      },
+      "microPatterns": [
+        "95/5 5-level neutral gray surface ladder (#FFFFFF -> #F7F7F7 -> #F2F2F2 -> #ECEAEB -> #D4D2D3) with 1px hairlines",
+        "Bubbleless unboxed AI prose paired with #F2F2F2 user bubbles and collapsed #595959 single-line process traces",
+        "Materialized #F7F7F7 artifact cards and editorial-open booktabs tables"
+      ]
+    },
+    "warmAsyncWorkspace": {
+      "aestheticPack": "warm-async-workspace",
+      "fixedChannelRailPct": 17.4,
+      "threeStateMorphLayouts": {
+        "channelChat": { "columnsPct": [17.4, 51.7, 30.9], "pattern": "Short sequential #F3F3F3 IM bubbles + stacked-paper artifact cards" },
+        "taskInbox": { "columnsPct": [17.4, 26.6, 56.0], "pattern": "Master-detail async task inbox with vertical thin-gray step timeline" },
+        "creationGallery": { "columnsPct": [17.4, 82.5], "pattern": "#FDF5E0 warm cream hero banner + 4-column thumbnail grid" }
+      },
+      "contextualTinting": ["#F2D0DE", "#DBC8D2", "#F9D8C9"]
+    }
+  }
 }

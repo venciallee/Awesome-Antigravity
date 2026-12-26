@@ -1,0 +1,16 @@
+{
+  "id": "minimal-workbench",
+  "name": "Minimal Workbench — Zero-Decoration Native Editorial",
+  "kind": "aesthetic",
+  "platform": "any",
+  "era": "2026",
+  "version": "1.0.0",
+  "description": "Zero-decoration native editorial workbench (macOS Split View x Linear/Apple Notes): 95/5 5-level neutral gray ladder, 49px top bar, 19.8% fixed left rail, locked 750px reading measure with centered 860px input capsule, bubbleless prose, materialized artifact cards, and booktabs borderless tables.",
+  "surfaceModes": ["light", "dark"],
+  "files": {
+    "tokensCss": "tokens.css",
+    "tokensJson": "tokens.json",
+    "guidance": "guidance.md",
+    "rules": "rules.json"
+  }
+}

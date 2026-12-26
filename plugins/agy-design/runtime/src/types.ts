@@ -540,6 +540,35 @@ export interface LayoutAndTypographyGuardrails {
   dynamicTypeScaleResilience?: number;
 }
 
+export interface EditorialOpenTableRules {
+  forbidHeaderBg?: boolean;
+  forbidVerticalBorders?: boolean;
+  forbidLastRowBottomBorder?: boolean;
+  requireVerticalAlignTop?: boolean;
+  flushLeftWithProse?: boolean;
+  minColumnGutterPx?: number;
+}
+
+export interface TableGuardrails {
+  headerMatchesCellAlignment?: boolean;
+  rightAlignNumericColumns?: boolean;
+  requireTabularNums?: boolean;
+  forbidVerticalCageWithZebra?: boolean;
+  requireOpaqueStickySurfaces?: boolean;
+  requireSeparateBorderCollapse?: boolean;
+  maxDesktopVisibleColumns?: number;
+  maxMobileStickyColPct?: number;
+  minTouchTargetPx?: number;
+  forbidHoverOnlyCriticalActionsOnTouch?: boolean;
+  densityRowHeightsPx?: {
+    compact?: [number, number];
+    default?: [number, number];
+    comfortable?: [number, number];
+  };
+  requireEmptyOrFilterResetAction?: boolean;
+  editorialOpenTableRules?: EditorialOpenTableRules;
+}
+
 export interface DoctorToolCheck {
   available: boolean;
   path: string | null;

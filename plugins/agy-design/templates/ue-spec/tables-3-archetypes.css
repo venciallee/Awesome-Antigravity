@@ -1,0 +1,487 @@
+/*
+ * Agy Design — Zero-CDN 3-Archetype Data Table Golden CSS
+ * Covers [data-table-variant="editorial-open" | "saas-operational" | "editable-grid"]
+ * CSP-safe (zero external CDNs), @container-aware, Latin-first CJK typography, opaque sticky surfaces.
+ */
+
+/* ============================================================================
+ * Shared Base Typography & Micro-Data Primitives
+ * ============================================================================ */
+[data-table-variant] {
+  --tbl-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+                   "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei",
+                   system-ui, sans-serif;
+  --tbl-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "PingFang SC", monospace;
+  --tbl-bg: var(--color-bg-surface, #ffffff);
+  --tbl-head-bg: var(--color-bg-subtle, #f7f7f5);
+  --tbl-ink: var(--color-text-primary, #141413);
+  --tbl-ink-muted: var(--color-text-muted, #65645e);
+  --tbl-border: var(--color-border-subtle, #e4e1d7);
+  --tbl-border-strong: var(--color-border-strong, #d1cfc5);
+  --tbl-accent: var(--color-accent, #2563eb);
+  --tbl-danger: var(--color-danger, #b04a3f);
+  --tbl-success: var(--color-success, #236b43);
+  --tbl-warning: var(--color-warning, #8c5a16);
+  font-family: var(--tbl-font-sans);
+  color: var(--tbl-ink);
+  line-break: strict;
+}
+
+[data-table-variant] .col-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+  white-space: nowrap;
+}
+[data-table-variant] .col-code {
+  text-align: left;
+  font-family: var(--tbl-font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+}
+[data-table-variant] .col-center { text-align: center; }
+[data-table-variant] .col-actions { text-align: right; white-space: nowrap; }
+[data-table-variant] .col-num + :not(.col-num) { padding-left: 24px; }
+
+/* Micro-Data: 0.85em Muted Units + 3-Tier Null / Zero / Active Value Hierarchy */
+[data-table-variant] .num-unit { font-size: 0.85em; color: var(--tbl-ink-muted); font-weight: 400; }
+[data-table-variant] .num-unit-tail { margin-left: 2px; }
+[data-table-variant] .val-null { color: var(--tbl-ink-muted); opacity: 0.55; user-select: none; }
+[data-table-variant] .val-zero { color: var(--tbl-ink-muted); }
+[data-table-variant] .val-pos  { color: var(--tbl-success); }
+[data-table-variant] .val-neg  { color: var(--tbl-danger); }
+
+/* Quiet 7px Semantic Status Dot + Neutral Label */
+[data-table-variant] .status-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  color: var(--tbl-ink);
+}
+[data-table-variant] .status-dot::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  background: var(--dot-tone, var(--tbl-success));
+}
+[data-table-variant] .status-dot[data-tone="ok"]   { --dot-tone: var(--tbl-success); }
+[data-table-variant] .status-dot[data-tone="warn"] { --dot-tone: var(--tbl-warning); }
+[data-table-variant] .status-dot[data-tone="err"]  { --dot-tone: var(--tbl-danger); }
+[data-table-variant] .status-dot[data-tone="idle"] { --dot-tone: var(--tbl-ink-muted); }
+
+/* ============================================================================
+ * ARCHETYPE 1: editorial-open (2-3 col Chat / Doc / Status Summary — Claude Booktabs)
+ * Chromeless: no outer card, no vertical borders, no header bg, no zebra,
+ * no bottom border on last row, flush-left with prose, vertical-align: top.
+ * ============================================================================ */
+[data-table-variant="editorial-open"] {
+  display: block;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+[data-table-variant="editorial-open"] table,
+table[data-table-variant="editorial-open"] {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: transparent;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+:lang(zh) [data-table-variant="editorial-open"] table,
+:lang(zh) table[data-table-variant="editorial-open"] {
+  line-height: 1.65;
+  letter-spacing: 0.01em;
+}
+
+[data-table-variant="editorial-open"] :is(th, td) {
+  padding: 14px 20px 14px 0;
+  border: 0;
+  border-bottom: 0.5px solid var(--tbl-border);
+  background: transparent;
+  text-align: left;
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+[data-table-variant="editorial-open"] :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+[data-table-variant="editorial-open"] :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+[data-table-variant="editorial-open"] th {
+  padding-top: 0;
+  padding-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tbl-ink);
+  border-bottom: 1px solid var(--tbl-border-strong);
+  background: transparent;
+}
+
+:lang(zh) [data-table-variant="editorial-open"] th {
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+[data-table-variant="editorial-open"] tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* ============================================================================
+ * ARCHETYPE 2: saas-operational (4-8 col Stripe / Linear Enterprise Table)
+ * 3 Density Tiers + 4-Layer Sticky Z-Index + Opaque color-mix() + Zero-JS Scroll Shadows
+ * + Touch-Safe Row Actions + <640px Mode A (<=42cqw sticky) & Mode B Card Stack
+ * ============================================================================ */
+[data-table-variant="saas-operational"] {
+  container-type: inline-size;
+  container-name: tbl;
+  --tbl-hover-bg: color-mix(in srgb, var(--tbl-ink) 4%, var(--tbl-bg));
+  --tbl-selected-bg: color-mix(in srgb, var(--tbl-accent) 8%, var(--tbl-bg));
+  --tbl-chk-w: 44px;
+  --tbl-row-h: 44px;
+  --tbl-head-h: 40px;
+  --tbl-px: 14px;
+  --tbl-fs: 13px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--tbl-bg);
+  border: 1px solid var(--tbl-border);
+  border-radius: 10px;
+  overflow: hidden;
+  position: relative;
+}
+
+[data-table-variant="saas-operational"][data-density="compact"] {
+  --tbl-row-h: 36px;
+  --tbl-head-h: 34px;
+  --tbl-px: 10px;
+  --tbl-fs: 12px;
+}
+
+[data-table-variant="saas-operational"][data-density="comfortable"] {
+  --tbl-row-h: 60px;
+  --tbl-head-h: 44px;
+  --tbl-px: 16px;
+  --tbl-fs: 14px;
+}
+
+/* Layer 40: Sticky Toolbar / Floating Bulk Action Bar */
+[data-table-variant="saas-operational"] .tbl-toolbar,
+[data-table-variant="saas-operational"] .tbl-bulk-bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--tbl-bg);
+}
+
+/* Isolated Horizontal Scroll + Zero-JS Local/Scroll Edge Shadows */
+[data-table-variant="saas-operational"] .tbl-scroll {
+  overflow: auto;
+  min-height: 0;
+  position: relative;
+  background:
+    linear-gradient(to right, var(--tbl-bg) 30%, transparent) left / 28px 100% no-repeat local,
+    linear-gradient(to left,  var(--tbl-bg) 30%, transparent) right / 28px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, 0.10), transparent) left / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.10), transparent) right / 12px 100% no-repeat scroll;
+}
+
+[data-table-variant="saas-operational"] table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: var(--tbl-fs);
+  line-height: 1.45;
+}
+
+:lang(zh) [data-table-variant="saas-operational"] table {
+  line-height: 1.55;
+  letter-spacing: 0.01em;
+}
+
+[data-table-variant="saas-operational"] :is(th, td) {
+  padding: 0 var(--tbl-px);
+  border-bottom: 1px solid var(--tbl-border);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+[data-table-variant="saas-operational"] table[data-multiline="true"] td {
+  vertical-align: top;
+  padding-block: 10px;
+  white-space: normal;
+}
+
+/* Layer 20: Sticky Thead & Tfoot (100% Opaque) */
+[data-table-variant="saas-operational"] thead th {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  height: var(--tbl-head-h);
+  background: var(--tbl-head-bg);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.33;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--tbl-ink-muted);
+  border-bottom-color: var(--tbl-border-strong);
+  user-select: none;
+}
+
+:lang(zh) [data-table-variant="saas-operational"] thead th {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.015em;
+  text-transform: none;
+}
+
+[data-table-variant="saas-operational"] tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  height: 42px;
+  font-weight: 600;
+  background: var(--tbl-head-bg);
+  border-top: 1.5px solid var(--tbl-border-strong);
+  border-bottom: 0;
+}
+
+/* Layer 0: Body Cells with 100% Opaque Hover & Selection Surfaces */
+[data-table-variant="saas-operational"] tbody td {
+  height: var(--tbl-row-h);
+  background: var(--tbl-bg);
+}
+
+[data-table-variant="saas-operational"] tbody tr:hover td {
+  background: var(--tbl-hover-bg);
+}
+
+[data-table-variant="saas-operational"] tbody tr[aria-selected="true"] td {
+  background: var(--tbl-selected-bg);
+}
+
+[data-table-variant="saas-operational"] tbody tr[aria-selected="true"] td:first-child {
+  box-shadow: inset 2px 0 0 var(--tbl-accent);
+}
+
+/* Layer 10: Sticky Left / Right Columns; Layer 30: Corner Intersections */
+[data-table-variant="saas-operational"] .is-sticky-left {
+  position: sticky;
+  left: 0;
+  width: var(--tbl-chk-w);
+  z-index: 10;
+}
+
+[data-table-variant="saas-operational"] .is-sticky-left-2 {
+  position: sticky;
+  left: var(--tbl-chk-w);
+  z-index: 10;
+  max-width: 42cqw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-table-variant="saas-operational"] .is-sticky-right {
+  position: sticky;
+  right: 0;
+  z-index: 10;
+  text-align: right;
+}
+
+[data-table-variant="saas-operational"] :is(thead, tfoot) :is(.is-sticky-left, .is-sticky-left-2, .is-sticky-right) {
+  z-index: 30;
+}
+
+/* Progressive CSS Scroll-Driven Sticky Edge Shadow (Zero-JS) */
+@supports (animation-timeline: scroll()) {
+  @keyframes tbl-sticky-shadow-in {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+  [data-table-variant="saas-operational"] .tbl-scroll {
+    scroll-timeline: --tbl-x inline;
+  }
+  [data-table-variant="saas-operational"] .is-sticky-left-2::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: -10px;
+    bottom: 0;
+    width: 10px;
+    pointer-events: none;
+    background: linear-gradient(to right, rgba(0, 0, 0, 0.08), transparent);
+    animation: tbl-sticky-shadow-in linear both;
+    animation-timeline: --tbl-x;
+    animation-range: 0% 4%;
+  }
+}
+
+/* Touch-Safe Progressive Row Actions */
+@media (hover: hover) and (pointer: fine) {
+  [data-table-variant="saas-operational"] .tbl-row-btn {
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+  [data-table-variant="saas-operational"] tbody tr:is(:hover, :focus-within) .tbl-row-btn {
+    opacity: 1;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  [data-table-variant="saas-operational"] .tbl-row-btn {
+    opacity: 1;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* Mobile <640px Mode A (Sticky First Col <= 42cqw) & Mode B (Structured Card Stack) */
+@container tbl (max-width: 639px) {
+  [data-table-variant="saas-operational"] .is-sticky-left,
+  [data-table-variant="saas-operational"] .is-sticky-left-2 {
+    max-width: 42cqw;
+  }
+  [data-table-variant="saas-operational"] .tbl-row-btn {
+    opacity: 1;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  [data-table-variant="saas-operational"][data-responsive="card"] :is(thead, tfoot) {
+    display: none;
+  }
+  [data-table-variant="saas-operational"][data-responsive="card"] :is(table, tbody) {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+  }
+  [data-table-variant="saas-operational"][data-responsive="card"] tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 12px;
+    padding: 14px;
+    border: 1px solid var(--tbl-border);
+    border-radius: 12px;
+    background: var(--tbl-bg);
+  }
+  [data-table-variant="saas-operational"][data-responsive="card"] td {
+    position: static;
+    height: auto;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    text-align: left;
+    background: transparent;
+  }
+  [data-table-variant="saas-operational"][data-responsive="card"] td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    color: var(--tbl-ink-muted);
+    margin-bottom: 2px;
+  }
+}
+
+/* ============================================================================
+ * ARCHETYPE 3: editable-grid (8+ col Spreadsheet / Batch-Edit Grid)
+ * Compact 32-36px rows, subtle vertical cell boundaries permitted, 2px cell focus ring,
+ * floating validation popover anchor (prevents row height jitter).
+ * ============================================================================ */
+[data-table-variant="editable-grid"] {
+  container-type: inline-size;
+  container-name: grid;
+  --grid-row-h: 34px;
+  background: var(--tbl-bg);
+  border: 1px solid var(--tbl-border-strong);
+  border-radius: 8px;
+  overflow: auto;
+}
+
+[data-table-variant="editable-grid"] table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+[data-table-variant="editable-grid"] th {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  height: 32px;
+  padding: 0 10px;
+  background: var(--tbl-head-bg);
+  color: var(--tbl-ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+  border-right: 1px solid var(--tbl-border);
+  border-bottom: 1px solid var(--tbl-border-strong);
+  white-space: nowrap;
+}
+
+[data-table-variant="editable-grid"] td {
+  position: relative;
+  height: var(--grid-row-h);
+  padding: 0 10px;
+  background: var(--tbl-bg);
+  border-right: 1px solid var(--tbl-border);
+  border-bottom: 1px solid var(--tbl-border);
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-table-variant="editable-grid"] :is(th, td):last-child {
+  border-right: 0;
+}
+
+[data-table-variant="editable-grid"] td:focus-within,
+[data-table-variant="editable-grid"] td[data-active-cell="true"] {
+  outline: 2px solid var(--tbl-accent);
+  outline-offset: -2px;
+  z-index: 15;
+  overflow: visible;
+}
+
+[data-table-variant="editable-grid"] td[aria-invalid="true"] {
+  outline: 2px solid var(--tbl-danger);
+  outline-offset: -2px;
+  overflow: visible;
+}
+
+[data-table-variant="editable-grid"] [data-role="cell-error"] {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 40;
+  min-width: 180px;
+  max-width: 280px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--tbl-danger);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+}

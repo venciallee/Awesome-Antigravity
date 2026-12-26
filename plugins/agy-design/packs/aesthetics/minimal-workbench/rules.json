@@ -1,0 +1,95 @@
+{
+  "packId": "minimal-workbench",
+  "rules": [
+    {
+      "id": "MW-SHADOW-01",
+      "category": "surface-craft",
+      "layer": 1,
+      "severity": "P1",
+      "title": "Zero drop-shadow clutter on Minimal Workbench cards and panes",
+      "check": {
+        "type": "cdp-forbid-heavy-shadow",
+        "selector": ".ag-mw-artifact, .ag-mw-sidebar, article, section, [data-role='card']",
+        "maxAlpha": 0.08,
+        "maxBlurPx": 8
+      },
+      "message": "Drop shadow violates Minimal Workbench's zero-decoration flat hairline craft.",
+      "fixHint": "Remove box-shadow and separate surfaces using the 5-level neutral ladder (--mw-canvas, --mw-artifact, --mw-sidebar) and 1px --mw-border hairlines."
+    },
+    {
+      "id": "MW-GRADIENT-01",
+      "category": "surface-craft",
+      "layer": 0,
+      "severity": "P1",
+      "title": "Forbid decorative neon or multi-stop gradients on workbench surfaces",
+      "check": {
+        "type": "static-css-forbid-regex",
+        "pattern": "(linear|radial)-gradient\\s*\\([^)]*(#6366f1|#8b5cf6|#a855f7|#ec4899|#06b6d4|magenta|cyan)",
+        "flags": "i"
+      },
+      "message": "Decorative gradient clashes with the 95/5 monochrome Minimal Workbench palette.",
+      "fixHint": "Use flat neutral tokens (--mw-canvas, --mw-artifact, --mw-sidebar) exclusively."
+    },
+    {
+      "id": "MW-CONTRAST-01",
+      "category": "accessibility",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Neutral ink and collapsed trace legibility (WCAG 2.2 AA)",
+      "check": {
+        "type": "cdp-contrast",
+        "normalTextMin": 4.5,
+        "largeTextMin": 3.0,
+        "nonTextMin": 3.0
+      },
+      "message": "Text or collapsed trace label fails WCAG 4.5:1 contrast on neutral workbench surface.",
+      "fixHint": "Use --mw-ink (#171717 / #F3F3F2), --mw-ink-secondary (#595959 / #A8A6A8), or --mw-ink-muted (#6E6E6E / #8F8D8F)."
+    },
+    {
+      "id": "MW-ACCENT-01",
+      "category": "color-restraint",
+      "layer": 1,
+      "severity": "P2",
+      "title": "Enforce 95/5 neutral restraint (single quiet accent)",
+      "check": {
+        "type": "cdp-accent-hue-count",
+        "selector": "button, a, [data-role='badge']",
+        "maxDistinctHues": 1,
+        "minSaturationPct": 45
+      },
+      "message": "Multiple saturated hues break Minimal Workbench's 95/5 neutral restraint.",
+      "fixHint": "Restrict saturated color to a single focus/primary accent (--mw-accent) and keep chrome monochrome."
+    },
+    {
+      "id": "MW-MEASURE-01",
+      "category": "typography",
+      "layer": 1,
+      "severity": "P1",
+      "title": "Lock central reading prose measure (~750px / <= 76ch)",
+      "check": {
+        "type": "cdp-prose-measure",
+        "selector": ".ag-mw-prose p, main article p",
+        "minChars": 30,
+        "maxCh": 76
+      },
+      "message": "Unbounded prose line exceeds optimal workbench reading measure (~750px / 38-42 CJK chars).",
+      "fixHint": "Wrap editorial prose in .ag-mw-prose (max-width: var(--mw-reading-max, 750px); margin-inline: auto)."
+    }
+  ],
+  "vlmRubricExtensions": [
+    {
+      "id": "VLM-MW-01",
+      "title": "95/5 Zero-Decoration Native Workbench Calm",
+      "weight": 1.3,
+      "criteria": "Clean 5-level neutral gray hierarchy (#FFFFFF / #F7F7F7 / #F2F2F2 / #ECEAEB / #D4D2D3), crisp 1px hairlines, 49px top bar, 19.8% left rail, locked ~750px reading column over centered ~860px input capsule, zero decorative shadows or gradients.",
+      "failSignals": ["Heavy drop shadows around chat or artifact cards", "Boxing AI prose inside speech bubbles", "Unbounded full-width text lines", "Competing bright sidebar badges"]
+    },
+    {
+      "id": "VLM-MW-02",
+      "title": "Editorial Artifact & Booktabs Table Clarity",
+      "weight": 1.1,
+      "criteria": "Tool traces collapse quietly to single-line #595959 summaries, artifacts materialize cleanly as #F7F7F7 flat cards, and inline tables render as borderless booktabs aligned flush-left with prose.",
+      "failSignals": ["Verbose multi-box debug traces dominating chat", "Boxed spreadsheets with vertical cages and shaded headers inside prose"]
+    }
+  ]
+}

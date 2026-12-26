@@ -1,5 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { STRTree, intersectsAABB } from '../ui/rtree.ts';
 import type { SpatialItem } from '../ui/rtree.ts';
@@ -51,7 +54,9 @@ import {
   filterAndScoreLibraryBoards,
   groupBoardsIntoSwimlanes,
   isFrozenBoardStatus,
+  LIBRARY_STARTER_TEMPLATES,
   parseLibraryQuery,
+  shouldShowLibraryEmptyStarter,
 } from '../ui/library-view.ts';
 import type { LibraryBoardCard } from '../ui/library-view.ts';
 import {
@@ -782,5 +787,162 @@ describe('Visual YIQ Pixel-Diff, Structural data-ue-id Diff & Capability-Aware S
     );
     assert.equal(livePair.rightImageDataUri, 'data:image/png;base64,AA==');
     assert.equal(livePair.rightHtml, undefined);
+  });
+});
+
+describe('Redesigned Design Studio Shell, Starter Empty State & Antigravity Agent Bridge', () => {
+  it('enforces index.html warm-paper light/dark palette, context-aware library chrome, floating dock, and offline CSP invariants', () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const html = readFileSync(resolve(here, '../ui/index.html'), 'utf8');
+
+    // Context-aware Library view hides all .canvas-only controls
+    assert.match(html, /#app\[data-view="library"\]\s+\.canvas-only/);
+    assert.ok(html.includes('id="app" data-view="library" data-theme="light"'));
+    assert.ok(html.includes('id="btn-canvas-tab"'));
+    assert.ok(html.includes('id="bridge-status"'));
+    assert.ok(html.includes('id="btn-new-design"'));
+    assert.ok(html.includes('id="canvas-dock" class="canvas-only"'));
+
+    // Warm paper light (#FAF9F5) + Precision dark (#141413) + single terracotta primary CTA (#D97757)
+    assert.ok(html.includes('--ag-bg: #FAF9F5;'));
+    assert.ok(html.includes('--ag-bg: #141413;'));
+    assert.ok(html.includes('--ag-accent: #D97757;'));
+    assert.ok(html.includes('.tb-primary-cta'));
+
+    // Single-line brand discipline
+    assert.match(html, /\.tb-brand\s*\{[^}]*white-space:\s*nowrap/s);
+
+    // Offline CSP & privacy invariants
+    assert.equal(/<(?:script|link)\b[^>]*\b(?:src|href)\s*=\s*['"]https?:\/\//i.test(html), false);
+    assert.equal(/\blocalStorage\b|\bindexedDB\b/i.test(html), false);
+    assert.equal(/\beval\s*\(|new\s+Function\s*\(/i.test(html), false);
+  });
+
+  it('provides 4 curated starter cards and accurate empty-state gating in library-view.ts', () => {
+    assert.deepEqual(
+      LIBRARY_STARTER_TEMPLATES.map((t) => t.id),
+      ['mobile-ios', 'web-saas', 'custom-blank', 'sync-codebase'],
+    );
+    for (const tpl of LIBRARY_STARTER_TEMPLATES) {
+      assert.ok(tpl.iconSvg.includes('<svg'), `Starter ${tpl.id} must use crisp inline SVG`);
+      assert.ok(tpl.defaultPrompt.length > 20, `Starter ${tpl.id} must supply a rich default prompt`);
+    }
+
+    assert.equal(shouldShowLibraryEmptyStarter(0, ''), true);
+    assert.equal(shouldShowLibraryEmptyStarter(0, '   '), true);
+    assert.equal(shouldShowLibraryEmptyStarter(0, 'status:approved'), false);
+    assert.equal(shouldShowLibraryEmptyStarter(3, ''), false);
+  });
+
+  it('wires rpc-client canSendMessage/canUpdateModelContext, promptAgent (live + fallback), and initStarterSpec', async () => {
+    let listener: ((ev: { data: unknown }) => void) | null = null;
+    const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+    let simulatePromptFailure = false;
+
+    const transport: PostMessageTransport = {
+      postMessage: (msg) => {
+        const rec = msg as { id?: number; method?: string; params?: Record<string, unknown> };
+        if (rec.method) calls.push({ method: rec.method, params: rec.params ?? {} });
+
+        if (rec.method === 'ui/initialize' && typeof rec.id === 'number') {
+          listener?.({
+            data: {
+              jsonrpc: '2.0',
+              id: rec.id,
+              result: {
+                hostCapabilities: { serverTools: true },
+                hostContext: { theme: 'light' },
+              },
+            },
+          });
+          return;
+        }
+
+        if (rec.method === 'tools/call' && typeof rec.id === 'number') {
+          const toolName = String(rec.params?.name ?? '');
+          const toolArgs = (rec.params?.arguments ?? {}) as Record<string, unknown>;
+          if (toolName === 'design_app_prompt_agent') {
+            if (simulatePromptFailure) {
+              listener?.({
+                data: {
+                  jsonrpc: '2.0',
+                  id: rec.id,
+                  error: { code: -32000, message: 'Host offline' },
+                },
+              });
+            } else {
+              listener?.({
+                data: {
+                  jsonrpc: '2.0',
+                  id: rec.id,
+                  result: {
+                    structuredContent: {
+                      dispatched: true,
+                      mode: 'conversation_service',
+                      conversationId: 'conv_123',
+                      prompt: String(toolArgs.prompt ?? ''),
+                    },
+                  },
+                },
+              });
+            }
+            return;
+          }
+          if (toolName === 'design_init_spec_from_template') {
+            listener?.({
+              data: {
+                jsonrpc: '2.0',
+                id: rec.id,
+                result: {
+                  structuredContent: {
+                    ok: true,
+                    templateId: toolArgs.templateId,
+                    specBoardId: '00-ue-spec-sheet',
+                  },
+                },
+              },
+            });
+          }
+        }
+      },
+      addMessageListener: (handler) => {
+        listener = handler;
+        return () => {
+          listener = null;
+        };
+      },
+    };
+
+    const bridge = new McpAppBridge({ name: 'AGY Design', version: '0.1.0' }, transport);
+    await bridge.connect();
+
+    // Global surface capabilities (no message/updateModelContext)
+    assert.equal(bridge.canSendMessage(), false);
+    assert.equal(bridge.canUpdateModelContext(), false);
+
+    // promptAgent live dispatch
+    const okRes = await bridge.promptAgent('Design a fintech wallet', 'Wallet Session');
+    assert.equal(okRes.dispatched, true);
+    assert.equal(okRes.mode, 'conversation_service');
+    assert.equal(okRes.conversationId, 'conv_123');
+
+    // promptAgent error degrades cleanly to clipboard_fallback without throwing
+    simulatePromptFailure = true;
+    const fallbackRes = await bridge.promptAgent('Design a pitch deck');
+    assert.equal(fallbackRes.dispatched, false);
+    assert.equal(fallbackRes.mode, 'clipboard_fallback');
+    assert.equal(fallbackRes.prompt, 'Design a pitch deck');
+
+    // initStarterSpec forwards templateId & createSpecBoard: true
+    const specRes = await bridge.initStarterSpec('mobile-ios', 'Acme Pay', '/tmp/workspace');
+    assert.equal(specRes.structuredContent?.templateId, 'mobile-ios');
+    const initCall = calls.find(
+      (c) => c.method === 'tools/call' && c.params.name === 'design_init_spec_from_template',
+    );
+    assert.ok(initCall);
+    assert.equal((initCall.params.arguments as Record<string, unknown>).createSpecBoard, true);
+    assert.equal((initCall.params.arguments as Record<string, unknown>).brandName, 'Acme Pay');
+
+    bridge.dispose();
   });
 });

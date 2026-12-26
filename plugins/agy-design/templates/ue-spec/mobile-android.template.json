@@ -156,5 +156,31 @@
       }
     },
     "dynamicTypeScaleResilience": 1.35
+  },
+  "tableGuardrails": {
+    "headerMatchesCellAlignment": true,
+    "rightAlignNumericColumns": true,
+    "requireTabularNums": true,
+    "forbidVerticalCageWithZebra": true,
+    "requireOpaqueStickySurfaces": true,
+    "requireSeparateBorderCollapse": true,
+    "maxDesktopVisibleColumns": 8,
+    "maxMobileStickyColPct": 45,
+    "minTouchTargetPx": 48,
+    "forbidHoverOnlyCriticalActionsOnTouch": true,
+    "densityRowHeightsPx": {
+      "compact": [30, 38],
+      "default": [42, 50],
+      "comfortable": [54, 68]
+    },
+    "requireEmptyOrFilterResetAction": true,
+    "editorialOpenTableRules": {
+      "forbidHeaderBg": true,
+      "forbidVerticalBorders": true,
+      "forbidLastRowBottomBorder": true,
+      "requireVerticalAlignTop": true,
+      "flushLeftWithProse": true,
+      "minColumnGutterPx": 16
+    }
   }
 }

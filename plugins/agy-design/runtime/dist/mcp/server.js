@@ -830,13 +830,14 @@ export function createDesignMcpServer(opts
     },
   );
 
-  // 14. Initialize UE Spec from Template (supports custom-blank + customSpec collaborative authoring)
+  // 14. Initialize UE Spec from Template (supports custom-blank + customSpec collaborative authoring; callable by model & app)
   server.registerTool(
     {
       name: 'design_init_spec_from_template',
       title: 'Initialize Project UE Spec',
       description:
         'Lock a user+LLM co-authored project UE spec (defaulting to custom-blank with customSpec overrides, or starting from a platform geometry scaffold) into .design/ue-spec.json, DTCG tokens.json, @layer tokens tokens.css, DESIGN.md, live Tweaks controls, and 00-ue-spec-sheet.html.',
+      _meta: { ui: { visibility: ['model', 'app'] } },
       inputSchema: {
         type: 'object',
         properties: {
@@ -1493,6 +1494,110 @@ export function createDesignMcpServer(opts
           typeof args.liveScreenshotPath === 'string' ? args.liveScreenshotPath : undefined,
       });
       return okResult(`Prepared ${mode} diff pair for "${String(args.boardId)}"`, res);
+    },
+  );
+
+  server.registerTool(
+    {
+      name: 'design_app_prompt_agent',
+      description:
+        'App-only: dispatch a design prompt to the local Antigravity ConversationService when available, falling back cleanly to clipboard mode without throwing.',
+      inputSchema: {
+        type: 'object',
+        required: ['prompt'],
+        properties: {
+          prompt: { type: 'string', description: 'Prompt text to send to Antigravity Agent' },
+          title: { type: 'string', description: 'Optional conversation title' },
+          projectDir: { type: 'string', description: 'Optional workspace/project directory' },
+        },
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
+      const title =
+        typeof args.title === 'string' && args.title.trim() ? args.title.trim() : 'AGY Design Session';
+      const lsAddress = process.env.ANTIGRAVITY_LS_ADDRESS?.trim();
+      const csrfToken = process.env.ANTIGRAVITY_CSRF_TOKEN?.trim();
+
+      if (!prompt) {
+        const payload = {
+          dispatched: false,
+          mode: 'clipboard_fallback',
+          prompt: '',
+          reason: 'Prompt text is empty.',
+        };
+        return okResult('Prompt is empty; clipboard fallback.', payload);
+      }
+
+      if (!lsAddress || !csrfToken) {
+        const payload = {
+          dispatched: false,
+          mode: 'clipboard_fallback',
+          prompt,
+          reason: 'Local Antigravity ConversationService environment variables are not set.',
+        };
+        return okResult('ConversationService unavailable; clipboard fallback.', payload);
+      }
+
+      const url = `http://${lsAddress}/product.v1.ConversationService/CreateConversation`;
+      const body                          = {
+        title,
+        ...(process.env.ANTIGRAVITY_PROJECT_ID
+          ? { projectId: process.env.ANTIGRAVITY_PROJECT_ID }
+          : {}),
+        tags: ['agy-design'],
+        prompt: [{ text: prompt }],
+      };
+
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Connect-Protocol-Version': '1',
+            'x-antigravity-csrf-token': csrfToken,
+          },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(4000),
+        });
+
+        if (res.ok) {
+          let conversationId                = null;
+          try {
+            const data = (await res.json())                                      ;
+            conversationId = typeof data?.conversation?.id === 'string' ? data.conversation.id : null;
+          } catch {
+            conversationId = null;
+          }
+          const payload = {
+            dispatched: true,
+            mode: 'conversation_service',
+            conversationId,
+            prompt,
+          };
+          return okResult(
+            `Dispatched design prompt to Antigravity ConversationService${conversationId ? ` (${conversationId})` : ''}.`,
+            payload,
+          );
+        }
+
+        const payload = {
+          dispatched: false,
+          mode: 'clipboard_fallback',
+          prompt,
+          reason: `ConversationService returned HTTP ${res.status}.`,
+        };
+        return okResult(`ConversationService HTTP ${res.status}; clipboard fallback.`, payload);
+      } catch (err) {
+        const payload = {
+          dispatched: false,
+          mode: 'clipboard_fallback',
+          prompt,
+          reason: err instanceof Error ? err.message : String(err),
+        };
+        return okResult('ConversationService request failed; clipboard fallback.', payload);
+      }
     },
   );
 

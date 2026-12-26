@@ -17,11 +17,28 @@ Aesthetic pack encoding top-1% studio visual craft across Mobile, Web/Product, T
    - **Empty States & Heroes:** Purposeful `<= 360px` empty states (Zero Data / Zero Search Results / Error) with 1 CTA; heroes with `<= 8`-word headline, `<= 52ch` subhead, and 1 solid CTA + 1 quiet secondary action.
 7. **Tactile Springs & Clean Staging:** Use fast physics-based springs (`180–320ms`, `--drb-ease-snappy` / `--drb-ease-smooth`) with `prefers-reduced-motion: reduce` support and crisp `:focus-visible` rings. Frame showcases cleanly (`60–80%` viewport prominence, zero floating sticker clutter).
 
-## Hard Anti-Dribbblisation Prohibitions (Never Ship)
+## 10 Advanced Top-1% Craft Levers (Beyond Core Layouts)
 
-- **NO Card-in-Card Border Soup or Badge Clutter:** Keep nested bordered card depth `<= 1`, badges per card `<= 2`, badges per mobile list row `<= 1`, distinct `font-size` tiers `<= 6`, and font families `<= 3`.
+1. **Cross-Column `subgrid` Alignment:** Apply `grid-row: span 4; grid-template-rows: subgrid;` on multi-column cards so eyebrows, titles, bodies, and footer CTAs lock onto shared horizontal tracks across uneven copy lengths.
+2. **Swiss Asymmetric Hanging Rails:** Break 50/50 monotony with `minmax(180px, 240px) minmax(0, 1fr)` sticky left index rails (`01 / Architecture`), `2:3`, `5:7`, or golden `1:1.618` splits.
+3. **Controlled Focal Breakouts:** When `85%+` of the page locks to strict guide rails, allow 1 right-bleed product stage (`width: 118%`, `overflow-x: clip`, right fade mask) or cropped bottom-peek device frame (`72%` visible).
+4. **6-Beat Alternating Density Choreography:** Alternate long-page rhythm (`Taut 52px Nav → Airy 48% Hero → Dense 25% Metric Strip → Hanging Rail Stage → Inverted Tonal Break → Quiet Single-CTA Close`) instead of consecutive equal card grids.
+5. **`cap`-Height Icon Lockup & `text-box-trim`:** Size inline icons to `1.15cap` (`1em` fallback) with `translateY(-0.5px)` and apply `text-box-trim: trim-both; text-box-edge: cap alphabetic;` on pills for true optical centering.
+6. **Zero-Shift Weight Hover (`GRAD` / `attr(data-label)`):** Animate variable-font `'GRAD'` (`0 → 120`) or stack a `0px`-height `visibility: hidden; font-weight: 600` pseudo-element via `display: inline-grid` so bolding tabs never shifts neighbors.
+7. **4-Tier OKLCH Shadowless Surface Ladder:** Step dark surfaces `+4.2–4.5%` OKLCH Lightness per tier (`canvas → surface → elevated → floating`) with `box-shadow: 0 0 0 1px` hairline rings + `inset 0 1px 0 rgba(255,255,255,0.08–0.14)` top specular lips (and hue-tinted light-mode shadows on primary CTAs).
+8. **`2–4` Shared Alignment Axes:** Collapse scattered X-coordinates onto `2–4` imaginary vertical guide rails so `60%` of decorative box borders can be deleted while increasing perceived order.
+9. **`0.5s → 2s → 5s` Contrast Budget:** Allocate salience chronologically: `0.5s` (~15% area: 1 hero + 1 CTA, `16–18:1`), `2s` (~50%: subheads/metrics, `8–12:1`), `5s` (~35%: timestamps/shortcuts/hairlines, `5.2–6.5:1`).
+10. **Touch-Safe Progressive Chrome:** Keep secondary row utilities at `opacity: 0; pointer-events: none` (preserving reserved width for zero jitter), reveal on `:hover` / `:focus-within`, and pin visible under `@media (hover: none), (pointer: coarse)` with `>= 44×44px` hit areas.
 
-- **NO Low-Contrast Gray-on-Gray:** All body/secondary/muted labels MUST clear WCAG 2.2 AA (`>= 4.5:1`; `APCA Lc >= 60`). Never use `#999`/`#BBB` on white or dark charcoal on obsidian.
-- **NO Micro-Typography or Hairline Weights:** Hard floor `>= 12px` (`>= 14–15px` body); never use `9–11px` labels or `font-weight < 400` below `24px`.
-- **NO Glassmorphism Soup or Neon Gradients:** Never stack `backdrop-filter` on `backdrop-filter`; cap translucent chrome to `<= 2` surfaces per screen; ban multi-stop neon meshes behind body copy.
-- **NO Fake Happy-Path Rigidity:** Never use `"Lorem ipsum"`, `"Sample Text"`, or fixed pixel `height` containers that clip text. Ensure `min-width: 0` flex/grid children survive `+35%` localized strings and `1.35×` Dynamic Type without overflow, and maintain `>= 44×44px` touch targets (`>= 32×32px` desktop pointer).
+## 8-vs-8 Steal vs. Reject Anti-Dribbblisation Filter
+
+| ✅ Steal (Top-1% Craft) | ❌ Reject (Dribbblisation Trap) |
+| :--- | :--- |
+| Clean `60–80%` focal framing + `1px` hairline ring | Tilted 3D floating mockups with unreadable tiny UI |
+| 4-tier OKLCH neutral ladder + `1px` top specular lip | Stacked double `backdrop-filter` glass + neon glow soup |
+| 60-30-10 restraint + single purposeful accent | Ultra-low-contrast pale gray text (`< 4.5:1` WCAG fail) |
+| `±1px` optical nudges, `cap` icons, concentric radii | Fixed pixel heights (`height: 160px; overflow: hidden`) |
+| `subgrid` alignment + `2–4` shared vertical guide rails | 1-word happy-path dummy data (`"Alex"`, `"Lorem ipsum"`) |
+| `-0.04em` display × `+0.08em` eyebrow × `tabular-nums` | `9–11px` micro-labels and fragile `100–200` hairline weights |
+| Zero-shift `GRAD` hover, fast springs, `:focus-visible` | Dead-end static cards missing empty/loading/error states |
+| Touch-safe progressive chrome + authentic safe areas | Hover-only critical actions or `< 44pt` touch targets |

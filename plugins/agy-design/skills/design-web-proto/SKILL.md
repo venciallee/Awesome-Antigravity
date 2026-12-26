@@ -2,7 +2,7 @@
 name: design-web-proto
 description: >-
   Design responsive web frontends, SaaS dashboards, landing pages, low-fi
-  wireframes, storyboards, and clickable interactive prototypes in Antigravity
+  wireframes, storyboards, and clickable interactive prototypes in AGY
   Design. Use when creating desktop or responsive browser UIs, multi-state web
   apps, component explorations, or structural wireframes. Do NOT use for native
   phone UE flows (use design-mobile-ue), slide decks or print docs (use
@@ -17,7 +17,7 @@ Build crisp, accessible, CSP-safe web interfaces and clickable prototypes inside
 
 - Always bind `web@wcag2.2` in `.design/canvas.json` (`activePacks`).
 - For an existing codebase, run `design_index_system` first and bind every surface, border, spacing, radius, and type style to `.design/tokens.css`.
-- For net-new creative direction without an existing brand, pair `web@wcag2.2` with an aesthetic pack (`aesthetics/editorial-paper`, `aesthetics/swiss-technical`, or `aesthetics/dribbble-craft`) and read [frontend-aesthetics.md](./references/frontend-aesthetics.md).
+- For net-new creative direction without an existing brand, pair `web@wcag2.2` with an aesthetic pack (`aesthetics/editorial-paper`, `aesthetics/swiss-technical`, `aesthetics/dribbble-craft`, `aesthetics/minimal-workbench`, or `aesthetics/warm-async-workspace`) and read [frontend-aesthetics.md](./references/frontend-aesthetics.md).
 
 ## 2. Choose the Right Fidelity & Starter
 
@@ -32,7 +32,7 @@ Build crisp, accessible, CSP-safe web interfaces and clickable prototypes inside
 
 - **Container Queries Over Raw Viewport Media**: Wrap responsive rules in `@container` (supported by `<ag-web-shell>` and auto-transformed by the 6-stage compiler) so boards reflow faithfully on the infinite canvas.
 - **Layout Archetypes & Hierarchy Ceilings**: Pick one of the 12 production archetypes in `templates/ue-spec/layout-archetypes-12.json` (Bento 2.0, `38/62` AI split, 3-pane workbench, 3-col docs, `5fr/7fr` hero, single-col form, sticky table) and enforce `layoutAndTypographyGuardrails` — **never use `grid-auto-flow: dense`**, keep nested bordered cards `<= 1`, solid primary CTAs `<= 1`, and badges/card `<= 2`.
-- **Modular Type & CJK/Latin Craft**: Load a 4px-snapped modular scale from `templates/ue-spec/typography-scales-cjk.css` with **Latin-first font stacks**, `:lang(zh)` `1.65–1.80` line-height and `38em` measure, right-aligned `tabular-nums` table numbers, and `1.35×` `rem` zoom resilience.
+- **Modular Type, Tables & CJK/Latin Craft**: Load a 4px-snapped modular scale from `templates/ue-spec/typography-scales-cjk.css` with **Latin-first font stacks**, `:lang(zh)` `1.65–1.80` line-height and `38em` measure, and `1.35×` `rem` zoom resilience. For tables, pick the matching variant in `templates/ue-spec/tables-3-archetypes.css`: `editorial-open` (chromeless 2–3 col booktabs tables flush-left with prose), `saas-operational` (4–8 col sticky hairline tables with opaque `color-mix()` sticky fills, right-aligned `tabular-nums`, `7px` status dots, zero zebra stripes), or `editable-grid`. Use **Middle Truncation**, `└/╰` tree connectors, and **Dashed Quiet Box** empty states in editorial/workbench flows.
 - **Zero Raw `100vh`**: Use `100%`, `100cqh`, or `100dvh`/`100svh` so mobile/desktop browser toolbars never clip bottom actions.
 - **No Title Splash Screens**: Prototypes land directly on the product UI centered/filled cleanly in the viewport.
 - **Accessibility & Contrast**: Enforce WCAG 2.2 AA (`4.5:1` body, `3:1` large text & UI controls), visible `:focus-visible` rings, semantic `<button>`/`<nav>`/`<main>` landmarks, and `>= 16px` mobile form inputs.
@@ -45,6 +45,6 @@ Build crisp, accessible, CSP-safe web interfaces and clickable prototypes inside
 - Stateful clickable prototypes: [interactive-prototype.md](./references/interactive-prototype.md)
 - Local deterministic AI UX simulation: [ai-api-in-prototypes.md](./references/ai-api-in-prototypes.md)
 - Responsive grid & WCAG 2.2 checklist: [web-wcag.md](./references/web-wcag.md)
-- 12 layout archetypes, 4 modular type scales, CJK+Latin golden CSS & 10 craft guardrails: [layout-grids-typography.md](./references/layout-grids-typography.md)
+- 12 layout archetypes, Dribbble 10 craft levers, 3 table archetypes, CJK+Latin CSS & guardrails: [layout-grids-typography.md](./references/layout-grids-typography.md)
 
 Run `design_probe` before finishing and fix all `P0` defects.
