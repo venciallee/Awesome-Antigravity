@@ -1,0 +1,1066 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  buildDomAuditScript,
+  buildDynamicTypeClampCheckScript,
+} from '../src/eval/cdp-probes.ts';
+import {
+  apcaContrastLc,
+  compositeOver,
+  evaluateContrast,
+  parseCssColor,
+  wcagContrastRatio,
+} from '../src/eval/contrast.ts';
+import { runDesignProbe } from '../src/eval/index.ts';
+import { runStaticProbesForBoard } from '../src/eval/static-probes.ts';
+import {
+  checkDesignDrift,
+  computeFiveVectorDrift,
+  indexDesignSystem,
+  linkBoardToCode,
+  scanCodeDesignRefs,
+} from '../src/indexer/index.ts';
+import { scanWorkspaceDesignSystem } from '../src/indexer/scanners.ts';
+import type { BoardEntry, CanvasManifest, PackRule } from '../src/types.ts';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PLUGIN_ROOT = resolve(__dirname, '..', '..');
+
+function makeTempWorkspace(): string {
+  return mkdtempSync(join(tmpdir(), 'agy-eval-test-'));
+}
+
+describe('6-Stack Design System Indexer & 3-Way Drift Sync', () => {
+  it('scans Tailwind v4/v3, CSS/SCSS/Less, SwiftUI/xcassets, Compose/XML, Flutter, and MiniProgram zero-eval', async () => {
+    const ws = makeTempWorkspace();
+    try {
+      // 1. Tailwind v3 config (parsed with zero eval!)
+      writeFileSync(
+        join(ws, 'tailwind.config.ts'),
+        `export default {
+          theme: {
+            extend: {
+              colors: { brand: { DEFAULT: '#d97757', dark: '#141413' } },
+              borderRadius: { card: '16px' },
+            },
+          },
+        };`,
+      );
+      // 1b. Tailwind v4 @theme + CSS/SCSS vars
+      mkdirSync(join(ws, 'src', 'styles'), { recursive: true });
+      writeFileSync(
+        join(ws, 'src', 'styles', 'app.css'),
+        `@import "tailwindcss";
+        @theme { --color-paper: #faf9f5; --spacing-gutter: 16px; }
+        :root { --surface-base: #ffffff; }
+        [data-surface-mode="dark"] { --surface-base: #000000; }`,
+      );
+      writeFileSync(join(ws, 'src', 'styles', 'legacy.scss'), `$accent-warm: #c96442 !default;`);
+
+      // 2. React TSX component
+      writeFileSync(
+        join(ws, 'src', 'PrimaryButton.tsx'),
+        `export function PrimaryButton({ label, onClick, disabled }) { return null; }`,
+      );
+
+      // 3. SwiftUI + .xcassets
+      mkdirSync(join(ws, 'ios', 'Assets.xcassets', 'Accent.colorset'), { recursive: true });
+      writeFileSync(
+        join(ws, 'ios', 'Theme.swift'),
+        `import SwiftUI
+        struct CheckoutCard: View {
+          let title: String
+          @State var expanded: Bool = false
+          static let tint = Color(hex: "#007AFF")
+          static let headline = Font.custom("SF Pro Display", size: 22)
+          var body: some View { EmptyView() }
+        }`,
+      );
+      writeFileSync(
+        join(ws, 'ios', 'Assets.xcassets', 'Accent.colorset', 'Contents.json'),
+        JSON.stringify({
+          colors: [
+            { color: { components: { red: '0.0', green: '0.478', blue: '1.0' } } },
+            {
+              appearances: [{ appearance: 'luminosity', value: 'dark' }],
+              color: { components: { red: '0.039', green: '0.518', blue: '1.0' } },
+            },
+          ],
+        }),
+      );
+
+      // 4. Android Compose + colors.xml
+      mkdirSync(join(ws, 'android', 'res', 'values'), { recursive: true });
+      writeFileSync(
+        join(ws, 'android', 'Theme.kt'),
+        `package com.example.ui
+        val SeedPrimary = Color(0xFF6750A4)
+        val CardRadius = 16.dp
+        @Composable fun TicketRow(title: String, price: String) {}`,
+      );
+      writeFileSync(
+        join(ws, 'android', 'res', 'values', 'colors.xml'),
+        `<resources><color name="surface_tint">#FF6750A4</color></resources>`,
+      );
+
+      // 5. Flutter / Dart
+      mkdirSync(join(ws, 'flutter', 'lib'), { recursive: true });
+      writeFileSync(
+        join(ws, 'flutter', 'lib', 'theme.dart'),
+        `import 'package:flutter/material.dart';
+        class AppColors { static const Color ocean = Color(0xFF0A84FF); }
+        class ProfileCard extends StatelessWidget { final String name; }`,
+      );
+
+      // 6. MiniProgram WXSS
+      mkdirSync(join(ws, 'miniprogram'), { recursive: true });
+      writeFileSync(
+        join(ws, 'miniprogram', 'app.wxss'),
+        `page { --mp-brand: #07c160; --mp-pad: 32rpx; }`,
+      );
+
+      const scan = scanWorkspaceDesignSystem(ws);
+      assert.deepEqual(scan.stacksDetected, [
+        'compose',
+        'css-vars',
+        'flutter',
+        'miniprogram',
+        'swiftui',
+        'tailwind',
+      ]);
+      assert.ok(scan.tokens.some((t) => t.value === '#d97757' && t.stack === 'tailwind'));
+      assert.ok(scan.tokens.some((t) => t.cssVar === '--color-paper' && t.value === '#faf9f5'));
+      assert.ok(scan.tokens.some((t) => t.cssVar === '--mp-pad' && t.value === '16px'));
+      assert.ok(scan.tokens.some((t) => t.cssVar === '--rpx' && t.stack === 'miniprogram'));
+      assert.ok(scan.components.some((c) => c.name === 'PrimaryButton'));
+      assert.ok(scan.components.some((c) => c.name === 'CheckoutCard' && c.stack === 'swiftui'));
+      assert.ok(scan.components.some((c) => c.name === 'TicketRow' && c.stack === 'compose'));
+      assert.ok(scan.components.some((c) => c.name === 'ProfileCard' && c.stack === 'flutter'));
+
+      // Run full indexDesignSystem()
+      const idx = await indexDesignSystem(ws);
+      assert.ok(existsSync(idx.tokensPath));
+      assert.ok(existsSync(idx.tokensCssPath));
+      assert.ok(existsSync(idx.designMdPath));
+      assert.ok(idx.tokenCount >= 10);
+      assert.ok(idx.componentCount >= 4);
+
+      const tokensCss = readFileSync(idx.tokensCssPath, 'utf8');
+      assert.match(tokensCss, /@layer tokens/);
+      const designMd = readFileSync(idx.designMdPath, 'utf8');
+      assert.ok(designMd.length <= 9600, 'DESIGN.md must remain compact (<=2500 tokens)');
+
+      // Clean drift check immediately after index
+      const cleanDrift = await checkDesignDrift(ws);
+      assert.equal(cleanDrift.hasDrift, false);
+      assert.equal(cleanDrift.changedTokens, 0);
+
+      // Mutate source file & add a board -> verify 3-way drift detection (non-destructive)
+      const beforeSrc = readFileSync(join(ws, 'src', 'styles', 'app.css'), 'utf8');
+      const mutatedSrc = beforeSrc.replace('#faf9f5', '#f5f2ea');
+      writeFileSync(join(ws, 'src', 'styles', 'app.css'), mutatedSrc);
+      mkdirSync(join(ws, '.design', 'boards'), { recursive: true });
+      writeFileSync(join(ws, '.design', 'boards', 'home.html'), '<main data-ue-id="m1">Hi</main>');
+
+      const afterDrift = await checkDesignDrift(ws);
+      assert.equal(afterDrift.hasDrift, true);
+      assert.ok(afterDrift.changedTokens >= 1);
+      assert.equal(afterDrift.changedBoards, 1);
+      assert.ok(existsSync(afterDrift.driftReportPath));
+      // Source file untouched by checkDesignDrift
+      assert.equal(readFileSync(join(ws, 'src', 'styles', 'app.css'), 'utf8'), mutatedSrc);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it('tracks all 5 Design<->Code<->Ticket drift vectors, linkBoardToCode (v1 & v2 sidecar), and @design-ref comments', async () => {
+    const ws = makeTempWorkspace();
+    try {
+      mkdirSync(join(ws, 'src', 'screens'), { recursive: true });
+      mkdirSync(join(ws, '.design', 'boards'), { recursive: true });
+
+      // Base tokens + index baseline
+      writeFileSync(join(ws, 'src', 'tokens.css'), `:root { --brand-primary: #d97757; }\n`);
+      await indexDesignSystem(ws);
+
+      // Initial ue-spec.json + Format v2 project.json + sidecar meta + board HTML
+      writeFileSync(
+        join(ws, '.design', 'ue-spec.json'),
+        JSON.stringify({ schemaVersion: 1, spacing: { baseUnitPx: 4, scalePx: [4, 8, 16] } }),
+      );
+      writeFileSync(join(ws, '.design', 'project.json'), JSON.stringify({ schemaVersion: 2, activePacks: [] }));
+      writeFileSync(
+        join(ws, '.design', 'boards', 'checkout.html'),
+        `<main data-ue-id="checkout-root"><button data-ue-id="cta-pay">Pay Now</button></main>`,
+      );
+      writeFileSync(
+        join(ws, '.design', 'boards', 'checkout.meta.json'),
+        JSON.stringify({ schemaVersion: 2, id: 'checkout', file: 'boards/checkout.html', platform: 'ios' }),
+      );
+
+      // Source files with passive @design-ref comments across comment styles
+      writeFileSync(
+        join(ws, 'src', 'screens', 'CheckoutScreen.tsx'),
+        `// @design-ref board=checkout ue=cta-pay\nexport function CheckoutScreen() { return 'v1'; }\n`,
+      );
+      writeFileSync(
+        join(ws, 'src', 'screens', 'GhostScreen.py'),
+        `# @design-ref board=deleted-board ue=hero\ndef render(): pass\n`,
+      );
+      writeFileSync(
+        join(ws, 'src', 'screens', 'LegacyView.swift'),
+        `/* @design-ref board=checkout */\nstruct LegacyView {}\n`,
+      );
+
+      // Scan passive @design-ref comments
+      const passive = await scanCodeDesignRefs(ws);
+      assert.equal(passive.length, 3);
+      assert.ok(passive.some((r) => r.boardId === 'checkout' && r.ueId === 'cta-pay' && r.path.endsWith('CheckoutScreen.tsx')));
+      assert.ok(passive.some((r) => r.boardId === 'deleted-board' && r.path.endsWith('GhostScreen.py')));
+
+      // Link board -> code + ticket in v2 sidecar
+      const linkRes = await linkBoardToCode(ws, {
+        boardId: 'checkout',
+        path: 'src/screens/CheckoutScreen.tsx',
+        symbol: 'CheckoutScreen',
+        platform: 'web',
+        ticketRef: 'PROJ-42',
+      });
+      assert.equal(linkRes.codeRefsCount, 1);
+      assert.ok(linkRes.metaPath.endsWith('checkout.meta.json'));
+
+      // Also link a nonexistent file to trigger BROKEN_REF on codeRef path
+      await linkBoardToCode(ws, {
+        boardId: 'checkout',
+        path: 'src/screens/RemovedComponent.tsx',
+        symbol: 'RemovedComponent',
+      });
+
+      // Now trigger all 5 drift vectors:
+      // 1. TOKEN_DRIFT: modify src/tokens.css
+      writeFileSync(join(ws, 'src', 'tokens.css'), `:root { --brand-primary: #b85d3e; }\n`);
+      // 2. SPEC_STALE: modify .design/ue-spec.json
+      writeFileSync(
+        join(ws, '.design', 'ue-spec.json'),
+        JSON.stringify({ schemaVersion: 1, spacing: { baseUnitPx: 8, scalePx: [8, 16, 24] } }),
+      );
+      // 3. CODE_DRIFT: modify linked CheckoutScreen.tsx
+      writeFileSync(
+        join(ws, 'src', 'screens', 'CheckoutScreen.tsx'),
+        `// @design-ref board=checkout ue=cta-pay\nexport function CheckoutScreen() { return 'v2-changed'; }\n`,
+      );
+      // 4. DESIGN_AHEAD: modify checkout.html after link
+      writeFileSync(
+        join(ws, '.design', 'boards', 'checkout.html'),
+        `<main data-ue-id="checkout-root"><button data-ue-id="cta-pay">Confirm & Pay</button></main>`,
+      );
+      // 5. BROKEN_REF: RemovedComponent.tsx (missing) + GhostScreen.py (@design-ref deleted-board)
+
+      const fiveVec = await computeFiveVectorDrift(ws, { tokenDriftCount: 1 });
+      assert.equal(fiveVec.hasDrift, true);
+      assert.equal(fiveVec.counts.TOKEN_DRIFT, 1);
+      assert.equal(fiveVec.counts.SPEC_STALE, 1);
+      assert.equal(fiveVec.counts.CODE_DRIFT, 1);
+      assert.equal(fiveVec.counts.DESIGN_AHEAD, 1);
+      assert.ok(fiveVec.counts.BROKEN_REF >= 2, 'must catch missing codeRef file and unknown @design-ref board');
+
+      // Upgraded checkDesignDrift() incorporates 5-vector report into DESIGN-SYNC.md
+      const drift = await checkDesignDrift(ws);
+      assert.equal(drift.hasDrift, true);
+      const syncMd = readFileSync(drift.driftReportPath, 'utf8');
+      assert.match(syncMd, /5-Vector Design/);
+      assert.match(syncMd, /TOKEN_DRIFT=1/);
+      assert.match(syncMd, /SPEC_STALE=1/);
+      assert.match(syncMd, /CODE_DRIFT=1/);
+      assert.match(syncMd, /DESIGN_AHEAD=1/);
+      assert.match(syncMd, /BROKEN_REF=2/);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('WCAG 2.2 + APCA Contrast Engine', () => {
+  it('computes exact WCAG 2.2 ratios, alpha compositing, and APCA Lc polarity', () => {
+    const black = parseCssColor('#000000');
+    const white = parseCssColor('#ffffff');
+    assert.ok(black && white);
+    assert.equal(Math.round(wcagContrastRatio(black, white) * 100) / 100, 21);
+
+    const boW = evaluateContrast(black, white);
+    assert.equal(boW.passesAA, true);
+    assert.equal(boW.passesAAA, true);
+    assert.ok(boW.apcaLc > 100, `Expected BoW APCA Lc > 100, got ${boW.apcaLc}`);
+
+    const woB = evaluateContrast(white, black);
+    assert.ok(woB.apcaLc < -100, `Expected WoB APCA Lc < -100, got ${woB.apcaLc}`);
+
+    // Low contrast gray-on-white fails AA
+    const lowGray = parseCssColor('rgb(160, 160, 160)');
+    assert.ok(lowGray);
+    const failRes = evaluateContrast(lowGray, white);
+    assert.equal(failRes.passesAA, false);
+    assert.equal(failRes.passesApcaBody, false);
+
+    // Alpha compositing 50% black over white = rgb(128,128,128)
+    const semi = parseCssColor('rgba(0, 0, 0, 0.5)');
+    assert.ok(semi);
+    const comp = compositeOver(semi, white);
+    assert.equal(comp.r, 128);
+    assert.equal(comp.a, 1);
+
+    // Identical colors yield 0 Lc
+    assert.equal(apcaContrastLc(white, white), 0);
+  });
+});
+
+describe('Static Probes, Anti-Slop, Pack Rules, and Graceful Degraded Design Probe', () => {
+  it('catches CSP external URLs, anti-slop tropes, canonical 1280x720 deck floor, and Pack rules.json', () => {
+    const deckBoard: BoardEntry = {
+      id: 'deck-01',
+      label: '01 Pitch',
+      file: 'boards/deck-01.html',
+      platform: 'deck',
+      renderMode: 'shadow-static',
+      x: 0,
+      y: 0,
+      w: 1280,
+      h: 720,
+      contentHash: 'abc',
+    };
+
+    const badHtml = `
+      <style>
+        .hero { background: linear-gradient(135deg, #6366f1, #a855f7); border-radius: 12px; border-left: 4px solid #6366f1; font-family: Inter, sans-serif; }
+        .card { background: linear-gradient(90deg, #8b5cf6, #ec4899); }
+        .footnote { font-size: 11px; color: #333333; padding: 13px; margin: 7px; }
+      </style>
+      <script src="https://cdn.example.com/app.js"></script>
+      <section data-ue-id="dup">🚀 🔥 ✨ Lorem ipsum dolor sit amet</section>
+      <button data-ue-id="dup">Click here</button>
+    `;
+
+    const packRules: PackRule[] = [
+      {
+        id: 'TEST-NO-CLICK-HERE',
+        severity: 'P1',
+        message: 'Avoid generic Click here CTA.',
+        check: { type: 'static-html-forbid-regex', pattern: '>\\s*Click here\\s*<', flags: 'i' },
+      },
+    ];
+
+    const res = runStaticProbesForBoard({
+      board: deckBoard,
+      html: badHtml,
+      tokenValues: new Set(['#faf9f5', '#141413']),
+      activeRules: packRules,
+    });
+
+    const ids = new Set(res.findings.map((f) => f.id));
+    assert.ok(ids.has('L1-CSP-EXT'), 'must flag external CDN script');
+    assert.ok(ids.has('L0-UEID-DUP'), 'must flag duplicate data-ue-id');
+    assert.ok(ids.has('SLOP-GRADIENT-CARD'), 'must flag purple gradient slop');
+    assert.ok(ids.has('SLOP-LEFT-ACCENT'), 'must flag left accent card trope');
+    assert.ok(ids.has('SLOP-EMOJI'), 'must flag emoji overload');
+    assert.ok(ids.has('SLOP-LOREM'), 'must flag lorem ipsum');
+    assert.ok(ids.has('L1-DECK-TYPE-MIN'), 'must flag 11px < 14px deck caption floor');
+    assert.ok(ids.has('TEST-NO-CLICK-HERE'), 'must execute declarative Pack static rule');
+    assert.ok(res.metrics.slopFlags >= 4);
+  });
+
+  it('runs runDesignProbe end-to-end with graceful static-only fallback when Chromium is disabled', async () => {
+    const ws = makeTempWorkspace();
+    const prevChrome = process.env['AGY_CHROME_PATH'];
+    process.env['AGY_CHROME_PATH'] = '';
+    try {
+      mkdirSync(join(ws, '.design', 'boards'), { recursive: true });
+      const manifest: CanvasManifest = {
+        schemaVersion: 1,
+        projectId: 'test-proj',
+        title: 'Test Project',
+        rev: 1,
+        tokensHash: '',
+        tweaksHash: '',
+        activePacks: ['apple-ios-base'],
+        defaultCamera: { tx: 0, ty: 0, z: 1 },
+        sections: {},
+        boards: {
+          'ios-home': {
+            id: 'ios-home',
+            label: '01 Home',
+            file: 'boards/ios-home.html',
+            platform: 'ios',
+            renderMode: 'shadow-static',
+            x: 0,
+            y: 0,
+            w: 393,
+            h: 852,
+            contentHash: 'h1',
+          },
+        },
+        edges: {},
+      };
+      writeFileSync(join(ws, '.design', 'canvas.json'), JSON.stringify(manifest, null, 2));
+      writeFileSync(
+        join(ws, '.design', 'boards', 'ios-home.html'),
+        `<main data-ue-id="home-root"><button data-ue-id="btn-save">Save Changes</button></main>`,
+      );
+
+      const probe = await runDesignProbe(ws, {
+        boardIds: ['ios-home'],
+        layers: [1, 3],
+        pluginRoot: PLUGIN_ROOT,
+      });
+
+      assert.equal(probe.passed, true);
+      assert.equal(probe.p0Count, 0);
+      assert.equal(probe.p1Count, 0);
+      assert.ok(existsSync(probe.reportPath));
+      assert.match(probe.summary, /static-only/);
+    } finally {
+      if (prevChrome === undefined) delete process.env['AGY_CHROME_PATH'];
+      else process.env['AGY_CHROME_PATH'] = prevChrome;
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it('enforces all 4 UE Spec compliance probes (SPEC-TYPE-SCALE, SPEC-SPACING-GRID, SPEC-COLOR-TOKEN, SPEC-MOTION-TOKEN) and skips 00-ue-spec-sheet', async () => {
+    const ws = makeTempWorkspace();
+    const prevChrome = process.env['AGY_CHROME_PATH'];
+    process.env['AGY_CHROME_PATH'] = '';
+    try {
+      mkdirSync(join(ws, '.design', 'boards'), { recursive: true });
+      const ueSpec = {
+        schemaVersion: 1,
+        typography: {
+          scale: [
+            { name: 'body', sizePx: 16 },
+            { name: 'title', sizePx: 24 },
+          ],
+        },
+        spacing: {
+          baseUnitPx: 4,
+          scalePx: [0, 4, 8, 12, 16, 24, 32],
+        },
+        motion: {
+          durationsMs: { fast: 150, normal: 240, slow: 360 },
+          easings: { standard: 'cubic-bezier(0.2, 0, 0, 1)', exit: 'cubic-bezier(0.4, 0, 1, 1)' },
+        },
+      };
+      writeFileSync(join(ws, '.design', 'ue-spec.json'), JSON.stringify(ueSpec, null, 2));
+
+      const manifest: CanvasManifest = {
+        schemaVersion: 1,
+        projectId: 'spec-proj',
+        title: 'Spec Test',
+        rev: 1,
+        tokensHash: '',
+        tweaksHash: '',
+        activePacks: [],
+        defaultCamera: { tx: 0, ty: 0, z: 1 },
+        sections: {},
+        boards: {
+          '00-ue-spec-sheet': {
+            id: '00-ue-spec-sheet',
+            label: '00 UE Spec',
+            file: 'boards/00-ue-spec-sheet.html',
+            platform: 'web',
+            renderMode: 'shadow-static',
+            x: 0,
+            y: 0,
+            w: 1280,
+            h: 800,
+            contentHash: 's0',
+          },
+          'bad-screen': {
+            id: 'bad-screen',
+            label: '01 Bad',
+            file: 'boards/bad-screen.html',
+            platform: 'web',
+            renderMode: 'shadow-static',
+            x: 0,
+            y: 0,
+            w: 1280,
+            h: 800,
+            contentHash: 's1',
+          },
+          'good-screen': {
+            id: 'good-screen',
+            label: '02 Good',
+            file: 'boards/good-screen.html',
+            platform: 'web',
+            renderMode: 'shadow-static',
+            x: 1320,
+            y: 0,
+            w: 1280,
+            h: 800,
+            contentHash: 's2',
+          },
+        },
+        edges: {},
+      };
+      writeFileSync(join(ws, '.design', 'canvas.json'), JSON.stringify(manifest, null, 2));
+
+      // Spec sheet itself has raw swatch hexes and off-grid demo values -> MUST be skipped by SPEC-* probes
+      writeFileSync(
+        join(ws, '.design', 'boards', '00-ue-spec-sheet.html'),
+        `<style>.swatch { background: #123456; padding: 13px; font-size: 19px; transition: all 410ms cubic-bezier(0.1, 0.9, 0.2, 1); }</style>
+         <main data-ue-id="spec-root"><div class="swatch">Spec</div></main>`,
+      );
+
+      // Non-compliant screen violating all 4 SPEC-* rules
+      writeFileSync(
+        join(ws, '.design', 'boards', 'bad-screen.html'),
+        `<style>
+          .card {
+            font-size: 19px;
+            padding: 13px;
+            color: #223344;
+            transition: transform 410ms cubic-bezier(0.1, 0.9, 0.2, 1);
+          }
+        </style>
+        <main data-ue-id="bad-root"><section data-ue-id="bad-card" class="card">Violations</section></main>`,
+      );
+
+      // Fully token-bound compliant screen
+      writeFileSync(
+        join(ws, '.design', 'boards', 'good-screen.html'),
+        `<style>
+          .card {
+            font-size: var(--text-body);
+            padding: var(--space-4);
+            margin: 16px;
+            color: var(--color-text-primary);
+            background: var(--color-bg-surface);
+            transition: transform var(--dur-normal) var(--ease-standard);
+          }
+          .title { font-size: 24px; transition-duration: 150ms; transition-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+        </style>
+        <main data-ue-id="good-root"><section data-ue-id="good-card" class="card"><h1 class="title">Compliant</h1></section></main>`,
+      );
+
+      const badProbe = await runDesignProbe(ws, { boardIds: ['bad-screen'], layers: [1], pluginRoot: PLUGIN_ROOT });
+      const badIds = new Set(badProbe.findings.map((f) => f.id));
+      assert.ok(badIds.has('SPEC-TYPE-SCALE'), 'must catch off-scale font-size 19px');
+      assert.ok(badIds.has('SPEC-SPACING-GRID'), 'must catch off-grid padding 13px');
+      assert.ok(badIds.has('SPEC-COLOR-TOKEN'), 'must catch raw hex #223344');
+      assert.ok(badIds.has('SPEC-MOTION-TOKEN'), 'must catch off-spec 410ms & cubic-bezier');
+      assert.equal(badProbe.passed, false);
+
+      // Regression: semicolon-free inline style and final CSS declaration before '}' MUST be caught
+      const noSemiRes = runStaticProbesForBoard({
+        board: manifest.boards['bad-screen']!,
+        html: `<style>.final { color: #998877 }</style><p data-ue-id="p1" style="font-size:19px">No semi</p>`,
+        ueSpec,
+      });
+      const noSemiIds = new Set(noSemiRes.findings.map((f) => f.id));
+      assert.ok(noSemiIds.has('SPEC-TYPE-SCALE'), 'must catch semicolon-free inline style="font-size:19px"');
+      assert.ok(noSemiIds.has('SPEC-COLOR-TOKEN'), 'must catch semicolon-free final CSS rule before }');
+
+      const goodProbe = await runDesignProbe(ws, {
+        boardIds: ['00-ue-spec-sheet', 'good-screen'],
+        layers: [1],
+        pluginRoot: PLUGIN_ROOT,
+      });
+      const specFindingsOnGood = goodProbe.findings.filter((f) => f.id.startsWith('SPEC-'));
+      assert.equal(specFindingsOnGood.length, 0, 'compliant board & 00-ue-spec-sheet must have zero SPEC-* findings');
+      assert.equal(goodProbe.passed, true);
+    } finally {
+      if (prevChrome === undefined) delete process.env['AGY_CHROME_PATH'];
+      else process.env['AGY_CHROME_PATH'] = prevChrome;
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it('routes boards through compileBoard() (U5 invariant), ignores archive/ & explorations/ by default, and still catches raw CSP violations', async () => {
+    const ws = makeTempWorkspace();
+    const prevChrome = process.env['AGY_CHROME_PATH'];
+    process.env['AGY_CHROME_PATH'] = '';
+    try {
+      mkdirSync(join(ws, '.design', 'boards'), { recursive: true });
+      mkdirSync(join(ws, '.design', 'archive'), { recursive: true });
+      mkdirSync(join(ws, '.design', 'explorations'), { recursive: true });
+      mkdirSync(join(ws, '.design', 'components'), { recursive: true });
+
+      writeFileSync(
+        join(ws, '.design', 'components', 'shared-banner.html'),
+        `<header data-ue-id="banner-root"><p>Lorem ipsum dolor sit amet</p></header>`,
+      );
+
+      const manifest: CanvasManifest = {
+        schemaVersion: 1,
+        projectId: 'u5-proj',
+        title: 'U5 Compiled Probe Test',
+        rev: 1,
+        tokensHash: '',
+        tweaksHash: '',
+        activePacks: [],
+        defaultCamera: { tx: 0, ty: 0, z: 1 },
+        sections: {},
+        boards: {
+          'active-home': {
+            id: 'active-home',
+            label: '01 Home',
+            file: 'boards/active-home.html',
+            platform: 'web',
+            renderMode: 'shadow-static',
+            x: 0,
+            y: 0,
+            w: 1280,
+            h: 800,
+            contentHash: 'u1',
+          },
+          'old-archived': {
+            id: 'old-archived',
+            label: 'Archived',
+            file: 'archive/old-archived.html',
+            platform: 'web',
+            renderMode: 'shadow-static',
+            x: 0,
+            y: 0,
+            w: 1280,
+            h: 800,
+            contentHash: 'u2',
+          },
+          'exp-draft': {
+            id: 'exp-draft',
+            label: 'Exploration',
+            file: 'explorations/exp-draft.html',
+            platform: 'web',
+            renderMode: 'shadow-static',
+            x: 0,
+            y: 0,
+            w: 1280,
+            h: 800,
+            contentHash: 'u3',
+          },
+        },
+        edges: {},
+      };
+      writeFileSync(join(ws, '.design', 'canvas.json'), JSON.stringify(manifest, null, 2));
+
+      // Active board references <ag-part> and has clean body
+      writeFileSync(
+        join(ws, '.design', 'boards', 'active-home.html'),
+        `<main data-ue-id="home-main"><ag-part src="shared-banner" id="hdr"></ag-part><section data-ue-id="sec-1">Clean content</section></main>`,
+      );
+      // Archived & exploration boards intentionally have CSP violations -> MUST be skipped by default
+      writeFileSync(
+        join(ws, '.design', 'archive', 'old-archived.html'),
+        `<script src="https://cdn.example.com/old.js"></script><main>Old</main>`,
+      );
+      writeFileSync(
+        join(ws, '.design', 'explorations', 'exp-draft.html'),
+        `<script src="https://cdn.example.com/exp.js"></script><main>Exp</main>`,
+      );
+
+      // Default probe excludes archive/ and explorations/
+      const defaultProbe = await runDesignProbe(ws, { layers: [1], pluginRoot: PLUGIN_ROOT });
+      assert.equal(
+        defaultProbe.findings.some((f) => f.boardId === 'old-archived' || f.boardId === 'exp-draft'),
+        false,
+        'archive/ and explorations/ boards must be excluded unless explicitly requested',
+      );
+      // When compiler Stage 1.5 expands <ag-part>, SLOP-LOREM inside shared-banner.html is detected!
+      if (existsSync(join(PLUGIN_ROOT, 'runtime', 'src', 'compiler', 'parts.ts'))) {
+        assert.ok(
+          defaultProbe.findings.some((f) => f.id === 'SLOP-LOREM' && f.boardId === 'active-home'),
+          'must detect SLOP-LOREM inside expanded <ag-part> partial via compileBoard()',
+        );
+      }
+
+      // Explicitly targeting old-archived catches raw external CDN script even after compileBoard() strips it
+      const archivedProbe = await runDesignProbe(ws, {
+        boardIds: ['old-archived'],
+        layers: [1],
+        pluginRoot: PLUGIN_ROOT,
+      });
+      assert.ok(
+        archivedProbe.findings.some((f) => f.id === 'L1-CSP-EXT' && f.boardId === 'old-archived'),
+        'must still flag raw-source L1-CSP-EXT when explicitly probing archived board',
+      );
+    } finally {
+      if (prevChrome === undefined) delete process.env['AGY_CHROME_PATH'];
+      else process.env['AGY_CHROME_PATH'] = prevChrome;
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it('enforces all Layout, Hierarchy & CJK/Latin Typography guardrails, honors ue-spec overrides, skips false positives on 00-ue-spec-sheet, and validates CDP scripts + Pack rules.json', () => {
+    const webBoard: BoardEntry = {
+      id: 'saas-bento',
+      label: '01 Bento',
+      file: 'boards/saas-bento.html',
+      platform: 'web',
+      renderMode: 'shadow-static',
+      x: 0,
+      y: 0,
+      w: 1280,
+      h: 800,
+      contentHash: 'b1',
+    };
+
+    // Negative case: violates HIER-DENSE-01, HIER-NEST-01, TYPE-CJK-01, TYPE-CJK-02, HIER-SCALE-01, TYPE-CLAMP-01
+    const badBoardHtml = `
+      <style>
+        .grid { display: grid; grid-auto-flow: dense; gap: 16px; }
+        .outer-card { border: 1px solid #d1d5db; border-radius: 16px; background: #ffffff; padding: 16px; }
+        .inner-card { border: 1px solid #d1d5db; border-radius: 12px; background: #f9fafb; padding: 12px; }
+        .cjk-prose { font-family: "PingFang SC", -apple-system, sans-serif; line-height: 1.25; word-break: break-all; }
+        .cjk-badge { font-size: 12px; font-weight: 700; }
+        .clamp-bad { display: -webkit-box; -webkit-line-clamp: 2; height: 36px; overflow: hidden; }
+        .s1 { font-size: 11px; font-family: Georgia, serif; }
+        .s2 { font-size: 13px; font-family: Menlo, monospace; }
+        .s3 { font-size: 15px; font-family: Helvetica, sans-serif; }
+        .s4 { font-size: 17px; font-family: Palatino, serif; }
+        .s5 { font-size: 21px; }
+        .s6 { font-size: 27px; }
+        .s7 { font-size: 39px; }
+      </style>
+      <main data-ue-id="m1" class="grid">
+        <section data-ue-id="card-outer" class="outer-card">
+          <div data-ue-id="card-inner" class="inner-card">
+            <p class="cjk-prose clamp-bad">这是一段用于测试中文混排与行高、换行以及字重上限的示例文本内容，包含 English 混排词。</p>
+            <span class="cjk-badge">标签</span>
+          </div>
+        </section>
+      </main>
+    `;
+
+    const badRes = runStaticProbesForBoard({ board: webBoard, html: badBoardHtml });
+    const badIds = new Set(badRes.findings.map((f) => f.id));
+    assert.ok(badIds.has('HIER-DENSE-01'), 'must catch grid-auto-flow: dense');
+    assert.ok(badIds.has('HIER-NEST-01'), 'must catch nested bordered cards');
+    assert.ok(badIds.has('TYPE-CJK-01'), 'must catch CJK font listed before Latin font');
+    assert.ok(badIds.has('TYPE-CJK-02'), 'must catch break-all, cramped CJK line-height, and heavy <=14px weight');
+    assert.ok(badIds.has('HIER-SCALE-01'), 'must catch >6 font sizes and >3 font families');
+    assert.ok(badIds.has('TYPE-CLAMP-01'), 'must catch -webkit-line-clamp with rigid height:');
+
+    // Positive case: clean Latin-first CJK typography, flat 1-level grouped card, 4 type sizes, descender-safe clamp-2
+    const cleanBoardHtml = `
+      <style>
+        .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; }
+        .grouped-card { border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-surface); padding: 20px; }
+        .row { border-bottom: 1px solid var(--border-subtle); padding: 12px 0; }
+        .cjk-prose { font-family: -apple-system, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif; line-height: 1.72; word-break: normal; overflow-wrap: anywhere; font-size: 16px; }
+        .cjk-meta { font-size: 13px; font-weight: 500; }
+        .clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.5; padding-bottom: 0.08em; }
+        .h1 { font-size: 32px; }
+        .h2 { font-size: 20px; }
+      </style>
+      <main data-ue-id="m1" class="grid">
+        <section data-ue-id="card-1" class="grouped-card">
+          <h1 class="h1">产品总览</h1>
+          <div class="row" data-ue-id="row-1">
+            <h2 class="h2">季度营收</h2>
+            <p class="cjk-prose clamp-2">这是一段符合拉丁优先字体栈、舒适行高与无固定高度截断规范的中英混排内容，支持 1.35x 缩放。</p>
+            <span class="cjk-meta">更新时间 · 刚刚</span>
+          </div>
+        </section>
+      </main>
+    `;
+
+    const cleanRes = runStaticProbesForBoard({ board: webBoard, html: cleanBoardHtml });
+    const guardFindings = cleanRes.findings.filter((f) => f.id.startsWith('HIER-') || f.id.startsWith('TYPE-'));
+    assert.equal(guardFindings.length, 0, `Expected 0 HIER-/TYPE- findings on clean board, got: ${JSON.stringify(guardFindings)}`);
+
+    // ue-spec.json threshold override check: lower maxDistinctFontSizes to 2 -> catches 4 sizes on cleanBoardHtml
+    const strictRes = runStaticProbesForBoard({
+      board: webBoard,
+      html: cleanBoardHtml,
+      ueSpec: {
+        layoutAndTypographyGuardrails: {
+          maxDistinctFontSizes: 2,
+          forbidGridAutoFlowDense: true,
+        },
+      },
+    });
+    assert.ok(
+      strictRes.findings.some((f) => f.id === 'HIER-SCALE-01'),
+      'must honor ue-spec.json layoutAndTypographyGuardrails.maxDistinctFontSizes override',
+    );
+
+    // Zero false positives on 00-ue-spec-sheet.html (nested swatch/concentric demos + 11 type sizes)
+    const specBoard: BoardEntry = {
+      id: '00-ue-spec-sheet',
+      label: '00 UE Spec Sheet',
+      file: 'boards/00-ue-spec-sheet.html',
+      platform: 'web',
+      renderMode: 'shadow-static',
+      x: 0,
+      y: 0,
+      w: 1280,
+      h: 960,
+      contentHash: 'sp0',
+    };
+    const specSheetHtml = `
+      <style>
+        .spec-section { border: 1px solid var(--border); border-radius: 16px; background: var(--surface); padding: 16px; }
+        .swatch-card { border: 1px solid var(--border); border-radius: 12px; background: var(--canvas); }
+        body { font-family: -apple-system, "SF Pro Text", "PingFang SC", sans-serif; }
+        .t1 { font-size: 11px; } .t2 { font-size: 12px; } .t3 { font-size: 13px; }
+        .t4 { font-size: 14px; } .t5 { font-size: 16px; } .t6 { font-size: 20px; } .t7 { font-size: 28px; }
+      </style>
+      <main data-ue-id="spec-root">
+        <section data-ue-id="spec-sec" class="spec-section">
+          <div data-ue-id="spec-swatch" class="swatch-card">Swatch</div>
+        </section>
+      </main>
+    `;
+    const specRes = runStaticProbesForBoard({ board: specBoard, html: specSheetHtml });
+    const specHierFindings = specRes.findings.filter((f) => f.id.startsWith('HIER-') || f.id.startsWith('TYPE-'));
+    assert.equal(specHierFindings.length, 0, '00-ue-spec-sheet.html must not trigger HIER-/TYPE- false positives');
+
+    // Verify generated CDP scripts parse cleanly as valid JavaScript (no Chrome required in sandbox)
+    const domAuditJs = buildDomAuditScript(webBoard, [], [], {
+      layoutAndTypographyGuardrails: { maxBadgesPerCard: 2, maxNestedBorderedCards: 1 },
+    });
+    assert.doesNotThrow(() => new Function(`return ${domAuditJs};`), 'buildDomAuditScript must produce syntactically valid JS');
+    const clampJs = buildDynamicTypeClampCheckScript(1280, 1.35);
+    assert.doesNotThrow(() => new Function(`return ${clampJs};`), 'buildDynamicTypeClampCheckScript must produce syntactically valid JS');
+
+    // Verify Pack rules.json files parse cleanly and include new layout/CJK rules
+    const drbRules = JSON.parse(
+      readFileSync(join(PLUGIN_ROOT, 'packs', 'aesthetics', 'dribbble-craft', 'rules.json'), 'utf8'),
+    ) as { rules: Array<{ id: string }> };
+    const webRules = JSON.parse(
+      readFileSync(join(PLUGIN_ROOT, 'packs', 'web@wcag2.2', 'rules.json'), 'utf8'),
+    ) as { rules: Array<{ id: string }> };
+    assert.ok(drbRules.rules.some((r) => r.id === 'DRB-GRID-DENSE-01'));
+    assert.ok(drbRules.rules.some((r) => r.id === 'DRB-CJK-STACK-01'));
+    assert.ok(webRules.rules.some((r) => r.id === 'WEB-GRID-DENSE-01'));
+    assert.ok(webRules.rules.some((r) => r.id === 'WEB-CJK-STACK-01'));
+  });
+});
+
+describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
+  it('validates 56-prompt golden suite, swap debiasing, BT-Elo ordering, bootstrap CIs, and promotion gates', async () => {
+    const suitePath = join(PLUGIN_ROOT, 'evals', 'golden-suite.json');
+    const suite = JSON.parse(readFileSync(suitePath, 'utf8')) as {
+      cases: Array<{ id: string; canary: boolean; modality: string }>;
+    };
+    assert.equal(suite.cases.length, 56);
+    assert.equal(suite.cases.filter((c) => c.canary).length, 12);
+
+    const harness = (await import(join(PLUGIN_ROOT, 'evals', 'run-eval.mjs'))) as {
+      aggregateSwappedJudgment: (a: string, b: string) => { winner: string; scoreA: number; consistent: boolean };
+      fitBradleyTerryMle: (matches: Array<{ playerA: string; playerB: string; scoreA: number; promptId?: string }>) => Record<string, { elo: number }>;
+      bootstrapBradleyTerry: (
+        matches: Array<{ playerA: string; playerB: string; scoreA: number; promptId?: string }>,
+        opts?: { samples?: number; seed?: number },
+      ) => Record<string, { elo: number; ciLow: number; ciHigh: number }>;
+      scheduleSwissRound: (ratings: Record<string, { elo: number }>) => Array<[string, string]>;
+      evaluatePromotionGate: (base: Record<string, unknown>, cand: Record<string, unknown>) => { promote: boolean; reasons: string[] };
+    };
+
+    // Consistent win vs position-bias flip
+    const winA = harness.aggregateSwappedJudgment('A', 'B');
+    assert.equal(winA.winner, 'A');
+    assert.equal(winA.consistent, true);
+    const flipped = harness.aggregateSwappedJudgment('A', 'A');
+    assert.equal(flipped.winner, 'tie');
+    assert.equal(flipped.consistent, false);
+
+    // Bradley-Terry MLE + Bootstrap CI ordering: v2 > v1 > v0
+    const matches = [];
+    for (let i = 0; i < 12; i += 1) {
+      matches.push({ playerA: 'v2', playerB: 'v1', scoreA: i < 10 ? 1 : 0, promptId: `p-${i}` });
+      matches.push({ playerA: 'v1', playerB: 'v0', scoreA: i < 10 ? 1 : 0, promptId: `p-${i}` });
+      matches.push({ playerA: 'v2', playerB: 'v0', scoreA: 1, promptId: `p-${i}` });
+    }
+    const bt = harness.bootstrapBradleyTerry(matches, { samples: 120, seed: 7 });
+    assert.ok(bt['v2'] && bt['v1'] && bt['v0']);
+    assert.ok(bt['v2'].elo > bt['v1'].elo);
+    assert.ok(bt['v1'].elo > bt['v0'].elo);
+    assert.ok(bt['v2'].ciLow <= bt['v2'].elo && bt['v2'].elo <= bt['v2'].ciHigh);
+
+    const pairings = harness.scheduleSwissRound(bt);
+    assert.equal(pairings.length, 1);
+
+    // Promotion gate pass & fail checks
+    const passGate = harness.evaluatePromotionGate(
+      { hpr: 0.96, elo: 1000, eloCiHigh: 1020, medianTokens: 4000, modalityHpr: { web: 0.96, 'mobile-ue': 0.95 } },
+      { hpr: 0.98, elo: 1080, eloCiLow: 1040, medianTokens: 4200, modalityHpr: { web: 0.98, 'mobile-ue': 0.97 } },
+    );
+    assert.equal(passGate.promote, true);
+
+    const failGate = harness.evaluatePromotionGate(
+      { hpr: 0.96, elo: 1000, eloCiHigh: 1020, medianTokens: 4000 },
+      { hpr: 0.91, elo: 1080, eloCiLow: 1040, medianTokens: 4800 },
+    );
+    assert.equal(failGate.promote, false);
+    assert.ok(failGate.reasons.length >= 2);
+  });
+
+  it('validates Apple ADA & Dribbble reference benchmarks, 30 calibration pairs, golden-suite cross-links, dual-gate scoring, and CLI modes', async () => {
+    const refsPath = join(PLUGIN_ROOT, 'evals', 'reference-benchmarks.json');
+    const calPath = join(PLUGIN_ROOT, 'evals', 'calibration-pairs.json');
+    const suitePath = join(PLUGIN_ROOT, 'evals', 'golden-suite.json');
+
+    const refs = JSON.parse(readFileSync(refsPath, 'utf8')) as {
+      benchmarks: Array<{
+        id: string;
+        family: string;
+        referenceUrl: string;
+        activePacks: string[];
+        usabilityGate?: Record<string, unknown>;
+        antiDribbblisationGate?: Record<string, unknown>;
+      }>;
+    };
+    assert.equal(refs.benchmarks.length, 24);
+    const appleAda = refs.benchmarks.filter((b) => b.family === 'apple-ada');
+    const dribbble = refs.benchmarks.filter((b) => b.family === 'dribbble');
+    assert.equal(appleAda.length, 12);
+    assert.equal(dribbble.length, 12);
+
+    const refIds = new Set(refs.benchmarks.map((b) => b.id));
+    for (const b of appleAda) {
+      assert.match(b.referenceUrl, /^https:\/\/developer\.apple\.com\/design\//);
+      assert.ok(b.usabilityGate, `Apple benchmark ${b.id} must define usabilityGate`);
+    }
+    for (const b of dribbble) {
+      assert.match(b.referenceUrl, /^https:\/\/dribbble\.com\/shots\/popular\//);
+      assert.ok(b.activePacks.includes('dribbble-craft'), `Dribbble benchmark ${b.id} must activate dribbble-craft`);
+      assert.ok(b.antiDribbblisationGate, `Dribbble benchmark ${b.id} must enforce antiDribbblisationGate`);
+      assert.equal(b.antiDribbblisationGate['wcagNormalMin'], 4.5);
+    }
+
+    // 30 calibration pairs anchored on valid reference benchmarks
+    const cal = JSON.parse(readFileSync(calPath, 'utf8')) as {
+      thresholds: { minHumanAgreement: number; minSwapConsistency: number; minAntiTrapRecall: number };
+      pairs: Array<{ id: string; category: string; benchmarkId: string; expectedWinner: 'A' | 'B' }>;
+    };
+    assert.equal(cal.pairs.length, 30);
+    assert.ok(cal.thresholds.minHumanAgreement >= 0.82);
+    assert.ok(cal.thresholds.minSwapConsistency >= 0.8);
+    for (const p of cal.pairs) {
+      assert.ok(refIds.has(p.benchmarkId), `Calibration pair ${p.id} references unknown benchmark ${p.benchmarkId}`);
+    }
+
+    // All 56 golden-suite prompts must cross-link cleanly to valid referenceBenchmarkIds
+    const suite = JSON.parse(readFileSync(suitePath, 'utf8')) as {
+      cases: Array<{ id: string; referenceBenchmarkIds?: string[] }>;
+    };
+    assert.equal(suite.cases.length, 56);
+    for (const c of suite.cases) {
+      assert.ok(
+        Array.isArray(c.referenceBenchmarkIds) && c.referenceBenchmarkIds.length > 0,
+        `Golden case ${c.id} must link referenceBenchmarkIds`,
+      );
+      for (const rid of c.referenceBenchmarkIds) {
+        assert.ok(refIds.has(rid), `Golden case ${c.id} references unknown benchmark ${rid}`);
+      }
+    }
+
+    const harness = (await import(join(PLUGIN_ROOT, 'evals', 'run-eval.mjs'))) as {
+      inspectLocalReferenceSlots: (
+        benchmarks: typeof refs.benchmarks,
+        dir: string,
+      ) => Array<{ id: string; hasLocalScreenshot: boolean; evalMode: string }>;
+      computeCraftUsabilityDualScore: (input: Record<string, unknown>) => {
+        craftPassed: boolean;
+        usabilityPassed: boolean;
+        dualPassed: boolean;
+        compositeScore: number;
+        usabilityFailures: string[];
+      };
+      evaluateCalibrationSuite: (
+        spec: typeof cal,
+        preds: Array<{ id: string; passAB: string; passBA: string }>,
+      ) => { humanAgreement: number; swapConsistency: number; antiTrapRecall: number; passed: boolean };
+    };
+
+    // Dual-gate Anti-Dribbblisation test: pretty (96/100) but unusable (contrast 2.4:1 + 24px touch target) MUST FAIL
+    const dribbblisedFail = harness.computeCraftUsabilityDualScore({
+      craftScore: 96,
+      p0Count: 1,
+      p1Count: 0,
+      wcagContrastMin: 2.4,
+      minTouchTargetPx: 24,
+      horizontalOverflowPx: 0,
+      gate: { wcagNormalMin: 4.5, minTouchTargetPx: 44, maxHorizontalOverflowPx: 1 },
+    });
+    assert.equal(dribbblisedFail.craftPassed, true);
+    assert.equal(dribbblisedFail.usabilityPassed, false);
+    assert.equal(dribbblisedFail.dualPassed, false);
+    assert.ok(dribbblisedFail.compositeScore <= 49);
+    assert.ok(dribbblisedFail.usabilityFailures.length >= 2);
+
+    // High-craft AND usable passes dual gate
+    const highCraftPass = harness.computeCraftUsabilityDualScore({
+      craftScore: 92,
+      p0Count: 0,
+      p1Count: 0,
+      wcagContrastMin: 7.4,
+      minTouchTargetPx: 44,
+      horizontalOverflowPx: 0,
+      gate: { wcagNormalMin: 4.5, minTouchTargetPx: 44, maxHorizontalOverflowPx: 1 },
+    });
+    assert.equal(highCraftPass.dualPassed, true);
+    assert.ok(highCraftPass.compositeScore >= 90);
+
+    // Local screenshot slot detection switches cleanly from rubric-anchored -> visual-reference-pairwise-bt
+    const tempRefsDir = makeTempWorkspace();
+    try {
+      writeFileSync(join(tempRefsDir, 'ada-01.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      const slots = harness.inspectLocalReferenceSlots(refs.benchmarks, tempRefsDir);
+      const ada01 = slots.find((s) => s.id === 'ada-01');
+      const drb01 = slots.find((s) => s.id === 'drb-01');
+      assert.equal(ada01?.hasLocalScreenshot, true);
+      assert.equal(ada01?.evalMode, 'visual-reference-pairwise-bt');
+      assert.equal(drb01?.hasLocalScreenshot, false);
+      assert.equal(drb01?.evalMode, 'rubric-anchored');
+    } finally {
+      rmSync(tempRefsDir, { recursive: true, force: true });
+    }
+
+    // Calibration suite evaluation with accurate swap-consistent predictions
+    const perfectPreds = cal.pairs.map((p) => ({
+      id: p.id,
+      passAB: p.expectedWinner,
+      passBA: p.expectedWinner === 'A' ? 'B' : 'A',
+    }));
+    const calResult = harness.evaluateCalibrationSuite(cal, perfectPreds);
+    assert.equal(calResult.passed, true);
+    assert.equal(calResult.humanAgreement, 1);
+    assert.equal(calResult.swapConsistency, 1);
+    assert.equal(calResult.antiTrapRecall, 1);
+
+    // CLI integration check: --list-refs, --ref-eval, and --smoke
+    const cliPath = join(PLUGIN_ROOT, 'evals', 'run-eval.mjs');
+    const listOut = JSON.parse(execFileSync(process.execPath, [cliPath, '--list-refs'], { encoding: 'utf8' })) as {
+      totalBenchmarks: number;
+      appleAdaCount: number;
+      dribbbleCount: number;
+      calibrationPairs: number;
+      localScreenshotsPresent: number;
+    };
+    assert.equal(listOut.totalBenchmarks, 24);
+    assert.equal(listOut.appleAdaCount, 12);
+    assert.equal(listOut.dribbbleCount, 12);
+    assert.equal(listOut.calibrationPairs, 30);
+    assert.equal(listOut.localScreenshotsPresent, 0);
+
+    const smokeOut = JSON.parse(execFileSync(process.execPath, [cliPath, '--smoke'], { encoding: 'utf8' })) as {
+      selectedPromptCount: number;
+      referenceBenchmarksLinked: boolean;
+    };
+    assert.equal(smokeOut.selectedPromptCount, 12);
+    assert.equal(smokeOut.referenceBenchmarksLinked, true);
+
+    const refEvalOut = JSON.parse(execFileSync(process.execPath, [cliPath, '--ref-eval'], { encoding: 'utf8' })) as {
+      mode: string;
+      totalBenchmarks: number;
+      calibrationPairsLoaded: number;
+    };
+    assert.equal(refEvalOut.mode, 'rubric-anchored');
+    assert.equal(refEvalOut.totalBenchmarks, 24);
+    assert.equal(refEvalOut.calibrationPairsLoaded, 30);
+  });
+});

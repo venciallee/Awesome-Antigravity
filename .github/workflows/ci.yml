@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      antigravity-design: ${{ steps.areas.outputs.antigravity-design }}
+      agy-design: ${{ steps.areas.outputs.agy-design }}
       gemini-app: ${{ steps.areas.outputs.gemini-app }}
       mobile-use: ${{ steps.areas.outputs.mobile-use }}
       mobile-use-ios: ${{ steps.areas.outputs.mobile-use-ios }}
@@ -62,10 +62,10 @@ jobs:
         if: github.event_name == 'pull_request'
         run: python3 tools/check-private-info.py --range "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
 
-  antigravity-design:
+  agy-design:
     needs: changes
-    if: needs.changes.outputs.antigravity-design == 'true'
-    uses: ./.github/workflows/antigravity-design.yml
+    if: needs.changes.outputs.agy-design == 'true'
+    uses: ./.github/workflows/agy-design.yml
 
   # The jobs in the group `macos` take turns, in all pull requests. Each first waits for a free Mac.
   gemini-app:
@@ -91,7 +91,7 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [changes, repository, antigravity-design, gemini-app, mobile-use, mobile-use-ios]
+    needs: [changes, repository, agy-design, gemini-app, mobile-use, mobile-use-ios]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

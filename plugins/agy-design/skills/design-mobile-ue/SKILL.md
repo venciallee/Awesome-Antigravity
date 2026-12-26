@@ -1,0 +1,51 @@
+---
+name: design-mobile-ue
+description: >-
+  Design high-fidelity mobile UE screens, multi-screen user flows, and clickable
+  native-feeling prototypes for iOS (HIG / Liquid Glass), Android (Material 3
+  Expressive), and WeChat/Alipay MiniPrograms inside AGY Design. Use
+  when designing phone or tablet screens, mobile tab bars, navigation bars,
+  bottom sheets, onboarding/checkout flows, or mobile micro-interactions. Do NOT
+  use for desktop web pages (use design-web-proto), slide decks (use
+  design-deck-doc), or codebase token extraction (use design-system-sync).
+---
+
+# Mobile UE Design Workflow
+
+Build authentic, platform-idiomatic mobile UE screens that feel like real native apps—never shrunken desktop websites placed inside a phone bezel.
+
+## 1. Bind Platform Pack & Starter Frame First
+
+Always call `design_list_packs` and activate the matching platform pack in `.design/canvas.json` (`activePacks`) so live tokens, guidance, and `rules.json` checks govern the session:
+
+| Target Platform | Active Pack ID | Starter Web Component | Canonical Viewport |
+|---|---|---|---|
+| **iOS (modern / iOS 26)** | `apple-ios@26-liquid-glass` (extends `apple-ios-base`) | `<ag-ios-frame device="iphone-16">` | `393×852` (or `440×956` Pro Max) |
+| **iOS (classic / timeless)** | `apple-ios-base` | `<ag-ios-frame device="iphone-16">` | `393×852` |
+| **Android (Material 3)** | `android-m3@expressive` | `<ag-android-frame device="pixel-9">` | `412×915` Compact / `840×1180` Expanded |
+| **WeChat / Alipay MiniProgram** | `miniprogram@wechat` | `<ag-miniprogram-frame device="ios-390">` | `375×812` or `390×844` (`750rpx` scale) |
+
+Read the active pack's `packs/<id>/guidance.md` for current era rules before authoring boards.
+
+## 2. Multi-Screen Flow Architecture
+
+1. **One Screen = One Board File**: Store each screen in `.design/boards/<screen-id>.html` (`<= 500` lines), wrapped in its `<ag-*-frame>` starter with `appearance="light|dark"` (mirrored to `[data-surface-mode]`).
+2. **Complete State Coverage**: For core flows (onboarding, search, detail, checkout), model realistic happy-path plus key edge states (`empty`, `loading`, `error`, `sheet/modal`) either as sibling boards or interactive toggles.
+3. **Flow Wiring**: Annotate interactive hotspots with `data-flow-to="<target-board-id>"`, `data-flow-trigger="tap|swipe|submit"`, and declare corresponding `FlowEdge` objects (with `branches[]` for conditional paths like authenticated vs guest) in `.design/canvas.json`.
+4. **Hard Mobile Guardrails**:
+   - Respect `--safe-top` / `--safe-bottom` (`--ag-safe-*`) and exclusion rects (`getExclusionRects()`).
+   - Enforce `>= 44×44pt` touch targets on iOS/MiniProgram and `>= 48×48dp` on Android.
+   - Start from Mobile Archetypes #1–#4 in `templates/ue-spec/layout-archetypes-12.json` (Inset Grouped, Floating Glass Dock, Hero + 2-Col Glance + 80% Peek Shelf, Sheet Detent `scale(0.94)`) and obey `layoutAndTypographyGuardrails` (nested bordered cards `<= 1`, `<= 1` badge and `<= 4` data points per list row, `30–40%` negative space).
+   - Apply Latin-first CJK typography (`templates/ue-spec/typography-scales-cjk.css`, `balanced-1200` scale, `:lang(zh)` `1.72` leading, `<= 600` small-text weight, `1.35×` Dynamic Type `min-height` resilience).
+   - Never use desktop top navbars, hover-only tooltips, `< 12px` micro-copy, or full-bleed web footers.
+
+## 3. On-Demand Platform References
+
+Load only the platform playbook matching the user's target:
+- iOS Human Interface Guidelines geometry & navigation: [ios-hig.md](./references/ios-hig.md)
+- Apple Design Philosophy, Liquid Glass & Concentricity craft: [apple-hig-craft.md](./references/apple-hig-craft.md)
+- Android Material Design 3 & M3 Expressive: [android-m3.md](./references/android-m3.md)
+- WeChat / Alipay MiniProgram Capsule & `rpx` rules: [miniprogram.md](./references/miniprogram.md)
+- Layout grids, CJK+Latin typography & 10 craft guardrails: [layout-grids-typography.md](../design-web-proto/references/layout-grids-typography.md)
+
+Always run `design_probe` with the active platform pack before handing off.

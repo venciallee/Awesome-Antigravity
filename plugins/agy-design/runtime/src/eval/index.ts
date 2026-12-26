@@ -1,0 +1,456 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compileBoard, compileBoardSource } from '../compiler/index.ts';
+import { resolveActivePacks } from '../packs/index.ts';
+import type { BoardEntry, CanvasManifest, FlowEdge, PackRule, TweaksConfig } from '../types.ts';
+import { runCdpProbes } from './cdp-probes.ts';
+import { runStaticProbesForBoard } from './static-probes.ts';
+import type { EvalFinding, UeSpecData } from './static-probes.ts';
+
+export interface RunDesignProbeOptions {
+  readonly boardIds?: string[];
+  readonly layers?: Array<1 | 3>;
+  readonly activePacks?: string[];
+  readonly pluginRoot?: string;
+}
+
+export interface DesignProbeFinding {
+  readonly id: string;
+  readonly severity: 'P0' | 'P1' | 'P2';
+  readonly boardId: string;
+  readonly ueId?: string;
+  readonly message: string;
+  readonly fixHint?: string;
+}
+
+export interface RunDesignProbeResult {
+  readonly reportPath: string;
+  readonly contactSheetPath?: string;
+  readonly passed: boolean;
+  readonly p0Count: number;
+  readonly p1Count: number;
+  readonly summary: string;
+  readonly findings: DesignProbeFinding[];
+}
+
+function defaultPluginRoot(): string {
+  const here = dirname(fileURLToPath(import.meta.url));
+  // runtime/src/eval -> plugin root is ../../..
+  return resolve(here, '..', '..', '..');
+}
+
+function atomicWriteJson(targetPath: string, data: unknown): void {
+  mkdirSync(dirname(targetPath), { recursive: true });
+  const tmpPath = `${targetPath}.tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  renameSync(tmpPath, targetPath);
+}
+
+function extractTokenValues(tokensJsonPath: string): Set<string> {
+  const values = new Set<string>();
+  if (!existsSync(tokensJsonPath)) return values;
+  try {
+    const raw = JSON.parse(readFileSync(tokensJsonPath, 'utf8')) as unknown;
+    const visit = (node: unknown): void => {
+      if (!node || typeof node !== 'object') return;
+      const obj = node as Record<string, unknown>;
+      if (typeof obj['$value'] === 'string') {
+        values.add(obj['$value'].trim().toLowerCase());
+      }
+      for (const [k, v] of Object.entries(obj)) {
+        if (k.startsWith('$')) continue;
+        visit(v);
+      }
+    };
+    visit(raw);
+  } catch {
+    // Ignore malformed tokens.json
+  }
+  return values;
+}
+
+function validate3dSceneBoard(board: BoardEntry, rawJson: string, designDir: string): EvalFinding[] {
+  const findings: EvalFinding[] = [];
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(rawJson) as Record<string, unknown>;
+  } catch (err) {
+    findings.push({
+      id: 'L1-3D-SCENE-JSON',
+      severity: 'P0',
+      boardId: board.id,
+      layer: 0,
+      category: '3d',
+      message: `Invalid 3D scene JSON: ${err instanceof Error ? err.message : String(err)}`,
+      fixHint: 'Fix JSON syntax in .design/boards/<id>.scene.json.',
+    });
+    return findings;
+  }
+
+  // Verify no external CDN URLs inside scene.json
+  if (/https?:\/\//i.test(rawJson)) {
+    findings.push({
+      id: 'L1-CSP-EXT',
+      severity: 'P0',
+      boardId: board.id,
+      layer: 0,
+      category: 'csp',
+      message: 'External HTTP(S) asset URL found in 3D .scene.json (blocked by MCP App default-src none).',
+      fixHint: 'Store .glb / texture assets locally under .design/assets/3d/ and reference relative paths.',
+    });
+  }
+
+  const glbRel = parsed['glb'] ?? parsed['modelPath'];
+  if (typeof glbRel === 'string' && glbRel.trim()) {
+    const resolvedGlb = resolve(designDir, glbRel);
+    if (!existsSync(resolvedGlb)) {
+      findings.push({
+        id: 'L1-3D-GLB-MISSING',
+        severity: 'P1',
+        boardId: board.id,
+        layer: 0,
+        category: '3d',
+        message: `Referenced 3D asset '${glbRel}' does not exist under .design/.`,
+        fixHint: 'Run design_render_3d or embed procedural primitives in .scene.json.',
+      });
+    }
+  }
+
+  return findings;
+}
+
+interface LoadedProbeWorkspace {
+  readonly boards: BoardEntry[];
+  readonly edges: FlowEdge[];
+  readonly activePacks: string[];
+  readonly boardStatuses: Record<string, string>;
+}
+
+function loadProbeWorkspace(designDir: string): LoadedProbeWorkspace | null {
+  const canvasPath = join(designDir, 'canvas.json');
+  const projectPath = join(designDir, 'project.json');
+  const boardsDir = join(designDir, 'boards');
+
+  if (!existsSync(canvasPath) && !existsSync(projectPath)) {
+    return null;
+  }
+
+  const boardMap = new Map<string, BoardEntry>();
+  const edgeMap = new Map<string, FlowEdge>();
+  const boardStatuses: Record<string, string> = {};
+  let activePacks: string[] = [];
+
+  if (existsSync(canvasPath)) {
+    const manifest = JSON.parse(readFileSync(canvasPath, 'utf8')) as CanvasManifest;
+    activePacks = manifest.activePacks ?? [];
+    for (const board of Object.values(manifest.boards ?? {})) {
+      boardMap.set(board.id, board);
+      const status = (board as unknown as Record<string, unknown>)['status'];
+      if (typeof status === 'string') boardStatuses[board.id] = status;
+    }
+    for (const edge of Object.values(manifest.edges ?? {})) {
+      edgeMap.set(edge.id, edge);
+    }
+  }
+
+  if (existsSync(projectPath)) {
+    try {
+      const proj = JSON.parse(readFileSync(projectPath, 'utf8')) as Record<string, unknown>;
+      if (Array.isArray(proj['activePacks'])) {
+        activePacks = proj['activePacks'].filter((p): p is string => typeof p === 'string');
+      }
+    } catch {
+      // Ignore malformed project.json
+    }
+  }
+
+  // Format v2 sharded sidecars: boards/*.meta.json + flows/*.edges.json
+  if (existsSync(boardsDir)) {
+    try {
+      for (const entry of readdirSync(boardsDir).sort()) {
+        if (!entry.endsWith('.meta.json')) continue;
+        const meta = JSON.parse(readFileSync(join(boardsDir, entry), 'utf8')) as Record<string, unknown>;
+        const id = typeof meta['id'] === 'string' ? meta['id'] : entry.replace(/\.meta\.json$/, '');
+        const file =
+          typeof meta['file'] === 'string'
+            ? meta['file']
+            : `boards/${entry.replace(/\.meta\.json$/, '.html')}`;
+        if (typeof meta['status'] === 'string') {
+          boardStatuses[id] = meta['status'];
+        }
+        if (!boardMap.has(id)) {
+          boardMap.set(id, {
+            id,
+            label: typeof meta['label'] === 'string' ? meta['label'] : id,
+            file,
+            platform: (meta['platform'] as BoardEntry['platform']) ?? 'web',
+            renderMode: (meta['renderMode'] as BoardEntry['renderMode']) ?? 'shadow-static',
+            x: typeof meta['x'] === 'number' ? meta['x'] : 0,
+            y: typeof meta['y'] === 'number' ? meta['y'] : 0,
+            w: typeof meta['w'] === 'number' ? meta['w'] : 1280,
+            h: typeof meta['h'] === 'number' ? meta['h'] : 720,
+            contentHash: typeof meta['contentHash'] === 'string' ? meta['contentHash'] : '',
+          });
+        }
+      }
+    } catch {
+      // Ignore sidecar read error
+    }
+  }
+
+  const flowsDir = join(designDir, 'flows');
+  if (existsSync(flowsDir)) {
+    try {
+      for (const entry of readdirSync(flowsDir).sort()) {
+        if (!entry.endsWith('.edges.json')) continue;
+        const parsed = JSON.parse(readFileSync(join(flowsDir, entry), 'utf8')) as unknown;
+        const list = Array.isArray(parsed)
+          ? (parsed as FlowEdge[])
+          : parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>)['edges'])
+            ? ((parsed as Record<string, unknown>)['edges'] as FlowEdge[])
+            : [];
+        for (const edge of list) {
+          if (edge && typeof edge.id === 'string') edgeMap.set(edge.id, edge);
+        }
+      }
+    } catch {
+      // Ignore flows read error
+    }
+  }
+
+  return {
+    boards: Array.from(boardMap.values()),
+    edges: Array.from(edgeMap.values()),
+    activePacks,
+    boardStatuses,
+  };
+}
+
+function isExcludedByDefault(board: BoardEntry, status?: string): boolean {
+  const normFile = board.file.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (normFile.startsWith('archive/') || normFile.startsWith('explorations/')) return true;
+  if (status === 'archived' || status === 'deprecated') return true;
+  return false;
+}
+
+export async function runDesignProbe(
+  workspaceRoot: string,
+  opts?: RunDesignProbeOptions,
+): Promise<RunDesignProbeResult> {
+  const designDir = join(workspaceRoot, '.design');
+  const evalRoot = join(designDir, '.eval');
+  const runId = `run-${Date.now()}`;
+  const runDir = join(evalRoot, runId);
+  mkdirSync(runDir, { recursive: true });
+
+  const loaded = loadProbeWorkspace(designDir);
+  if (!loaded) {
+    const emptyReportPath = join(runDir, 'report.json');
+    const summary = 'No .design/canvas.json or .design/project.json found in workspace.';
+    atomicWriteJson(emptyReportPath, { runId, passed: false, summary, findings: [] });
+    return {
+      reportPath: emptyReportPath,
+      passed: false,
+      p0Count: 1,
+      p1Count: 0,
+      summary,
+      findings: [
+        {
+          id: 'L0-NO-MANIFEST',
+          severity: 'P0',
+          boardId: '_workspace',
+          message: summary,
+          fixHint: 'Create a board with design_upsert_board or initialize .design/ first.',
+        },
+      ],
+    };
+  }
+
+  const explicitBoardIds = opts?.boardIds && opts.boardIds.length > 0 ? new Set(opts.boardIds) : null;
+  const targetBoards = explicitBoardIds
+    ? loaded.boards.filter((b) => explicitBoardIds.has(b.id))
+    : loaded.boards.filter((b) => !isExcludedByDefault(b, loaded.boardStatuses[b.id]));
+
+  const packIds = opts?.activePacks ?? loaded.activePacks;
+  const pluginRoot = opts?.pluginRoot ?? defaultPluginRoot();
+  const resolvedPacks = resolveActivePacks(pluginRoot, workspaceRoot, packIds);
+  const packRules = resolvedPacks.mergedRules as unknown as PackRule[];
+
+  const tokensCssPath = join(designDir, 'tokens.css');
+  const tokensCss = existsSync(tokensCssPath) ? readFileSync(tokensCssPath, 'utf8') : '';
+  const tokenValues = extractTokenValues(join(designDir, 'tokens.json'));
+
+  const tweaksPath = join(designDir, 'tweaks.json');
+  let tweaks: TweaksConfig | null = null;
+  if (existsSync(tweaksPath)) {
+    try {
+      tweaks = JSON.parse(readFileSync(tweaksPath, 'utf8')) as TweaksConfig;
+    } catch {
+      tweaks = null;
+    }
+  }
+
+  const ueSpecPath = join(designDir, 'ue-spec.json');
+  let ueSpec: UeSpecData | null = null;
+  if (existsSync(ueSpecPath)) {
+    try {
+      ueSpec = JSON.parse(readFileSync(ueSpecPath, 'utf8')) as UeSpecData;
+    } catch {
+      ueSpec = null;
+    }
+  }
+
+  const allFindings: EvalFinding[] = [];
+  const htmlBoardsForCdp: Array<{ board: BoardEntry; html: string }> = [];
+  const perBoardMetrics: Record<string, unknown> = {};
+
+  for (const board of targetBoards) {
+    const boardPath = resolve(designDir, board.file);
+    if (!existsSync(boardPath)) {
+      allFindings.push({
+        id: 'L0-BOARD-MISSING',
+        severity: 'P0',
+        boardId: board.id,
+        layer: 0,
+        category: 'storage',
+        message: `Board file '${board.file}' is missing on disk.`,
+        fixHint: 'Recreate the board file or remove the stale board entry from canvas.json.',
+      });
+      continue;
+    }
+
+    const rawContent = readFileSync(boardPath, 'utf8');
+    if (board.renderMode === 'webgl-3d' || board.file.endsWith('.scene.json')) {
+      allFindings.push(...validate3dSceneBoard(board, rawContent, designDir));
+      continue;
+    }
+
+    // U5 Invariant: Route board HTML through compileBoard() so <ag-part> partials & <ag-icon> SVGs
+    // (and scoped instId::childId data-ue-id anchors) are expanded prior to static & CDP probes.
+    let compiledHtml = rawContent;
+    try {
+      let compiled;
+      try {
+        compiled = compileBoard(workspaceRoot, board.id, { bypassCache: true });
+      } catch {
+        compiled = compileBoardSource(rawContent, {
+          boardId: board.id,
+          renderMode: board.renderMode,
+          workspaceRoot,
+          boardRelFile: board.file,
+        });
+      }
+      const styleBlock = compiled.css.trim() ? `<style>\n${compiled.css}\n</style>\n` : '';
+      const scriptBlock = compiled.js.trim() ? `\n<script>\n${compiled.js}\n</script>` : '';
+      compiledHtml = `${styleBlock}${compiled.html}${scriptBlock}`;
+    } catch {
+      compiledHtml = rawContent;
+    }
+
+    const staticRes = runStaticProbesForBoard({
+      board,
+      html: compiledHtml,
+      rawSource: rawContent,
+      tokensCss,
+      tokenValues,
+      activeRules: packRules,
+      ueSpec,
+    });
+    allFindings.push(...staticRes.findings);
+    perBoardMetrics[board.id] = staticRes.metrics;
+    htmlBoardsForCdp.push({ board, html: compiledHtml });
+  }
+
+  const layers = opts?.layers ?? [1, 3];
+  const edges: FlowEdge[] = loaded.edges;
+  const cdpRes =
+    htmlBoardsForCdp.length > 0
+      ? await runCdpProbes({
+          boards: htmlBoardsForCdp,
+          edges,
+          tokensCss,
+          mergedPackCss: resolvedPacks.mergedTokensCss,
+          tweaks,
+          ueSpec,
+          activeRules: packRules,
+          layers,
+          outputDir: runDir,
+        })
+      : {
+          chromiumAvailable: false,
+          degradedReason: 'no-html-boards',
+          findings: [],
+          screenshots: {},
+          durationMs: 0,
+        };
+
+  allFindings.push(...cdpRes.findings);
+
+  // Deduplicate findings by (id + boardId + ueId)
+  const dedup = new Map<string, EvalFinding>();
+  for (const f of allFindings) {
+    const key = `${f.id}::${f.boardId}::${f.ueId ?? ''}`;
+    if (!dedup.has(key)) dedup.set(key, f);
+  }
+  const uniqueFindings = Array.from(dedup.values());
+
+  const p0Count = uniqueFindings.filter((f) => f.severity === 'P0').length;
+  const p1Count = uniqueFindings.filter((f) => f.severity === 'P1').length;
+  const p2Count = uniqueFindings.filter((f) => f.severity === 'P2').length;
+  const passed = p0Count === 0 && p1Count === 0;
+
+  const compactFindings: DesignProbeFinding[] = uniqueFindings.slice(0, 40).map((f) => ({
+    id: f.id,
+    severity: f.severity,
+    boardId: f.boardId,
+    ...(f.ueId ? { ueId: f.ueId } : {}),
+    message: f.message,
+    ...(f.fixHint ? { fixHint: f.fixHint } : {}),
+  }));
+
+  const modeTag = cdpRes.chromiumAvailable
+    ? `CDP(${cdpRes.durationMs}ms)`
+    : `static-only(${cdpRes.degradedReason ?? 'degraded'})`;
+  const summary = `${passed ? 'PASS' : 'FAIL'} [${modeTag}] — ${targetBoards.length} board(s): ${p0Count} P0, ${p1Count} P1, ${p2Count} P2.`;
+
+  const relToWs = (p: string): string => relative(workspaceRoot, p).replace(/\\/g, '/');
+  const relScreenshots: Record<string, string> = {};
+  for (const [k, v] of Object.entries(cdpRes.screenshots)) {
+    relScreenshots[k] = relToWs(v);
+  }
+
+  const reportPath = join(runDir, 'report.json');
+  const fullReport = {
+    runId,
+    checkedAt: new Date().toISOString(),
+    engine: {
+      chromiumAvailable: cdpRes.chromiumAvailable,
+      degradedReason: cdpRes.degradedReason ?? null,
+      durationMs: cdpRes.durationMs,
+    },
+    activePacks: resolvedPacks.packs.map((p) => p.id),
+    packWarnings: resolvedPacks.warnings,
+    passed,
+    p0Count,
+    p1Count,
+    p2Count,
+    summary,
+    metrics: perBoardMetrics,
+    screenshots: relScreenshots,
+    contactSheetPath: cdpRes.contactSheetPath ? relToWs(cdpRes.contactSheetPath) : null,
+    findings: uniqueFindings,
+  };
+  atomicWriteJson(reportPath, fullReport);
+  atomicWriteJson(join(evalRoot, 'latest.json'), fullReport);
+
+  return {
+    reportPath,
+    ...(cdpRes.contactSheetPath ? { contactSheetPath: cdpRes.contactSheetPath } : {}),
+    passed,
+    p0Count,
+    p1Count,
+    summary,
+    findings: compactFindings,
+  };
+}

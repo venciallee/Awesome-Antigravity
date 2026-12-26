@@ -1,0 +1,21 @@
+{
+  "name": "@awesome-antigravity/agy-design-runtime",
+  "version": "0.1.0",
+  "description": "Zero-dependency local-first TypeScript runtime for AGY Design (stdio MCP server, .design/ OCC storage, extensible Pack Resolver, 6-stage offline compiler, single-file MCP App bundler, and doctor CLI).",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "agy-design-mcp": "./dist/mcp-server.js",
+    "agy-design-doctor": "./dist/doctor.js"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "doctor": "node dist/doctor.js",
+    "mcp": "node dist/mcp-server.js"
+  },
+  "dependencies": {}
+}

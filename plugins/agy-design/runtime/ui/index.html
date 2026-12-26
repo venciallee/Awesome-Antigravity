@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AGY Design Canvas</title>
+  <style>
+    :root {
+      --ag-bg: var(--color-background-primary, #FAF9F5);
+      --ag-bg-elevated: var(--color-background-secondary, #F2F0E8);
+      --ag-bg-panel: var(--color-background-tertiary, #FFFFFF);
+      --ag-ink: var(--color-text-primary, #141413);
+      --ag-ink-muted: var(--color-text-secondary, #5C5B57);
+      --ag-border: var(--color-border-primary, rgba(20, 20, 19, 0.12));
+      --ag-accent: #D97757;
+      --ag-accent-soft: rgba(217, 119, 87, 0.14);
+      --ag-ok: #5B7A4B;
+      --ag-warn: #B45309;
+      --ag-danger: #C2413B;
+      --ag-font: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);
+      --ag-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    [data-theme="dark"] {
+      --ag-bg: var(--color-background-primary, #141413);
+      --ag-bg-elevated: var(--color-background-secondary, #1E1E1C);
+      --ag-bg-panel: var(--color-background-tertiary, #252522);
+      --ag-ink: var(--color-text-primary, #F5F4EF);
+      --ag-ink-muted: var(--color-text-secondary, #A3A19A);
+      --ag-border: var(--color-border-primary, rgba(255, 255, 255, 0.12));
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--ag-bg);
+      color: var(--ag-ink);
+      font-family: var(--ag-font);
+      font-size: 12px;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #app-shell {
+      display: grid;
+      grid-template-rows: 40px 1fr;
+      width: 100%;
+      height: 100%;
+    }
+
+    #topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0 10px;
+      background: var(--ag-bg-panel);
+      border-bottom: 1px solid var(--ag-border);
+      z-index: 40;
+    }
+
+    .tb-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .tb-brand {
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-right: 6px;
+    }
+
+    .tb-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      background: var(--ag-accent);
+      display: inline-block;
+    }
+
+    .tb-btn, .tb-select {
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 6px;
+      border: 1px solid var(--ag-border);
+      background: transparent;
+      color: var(--ag-ink);
+      font: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+
+    .tb-btn:hover, .tb-select:hover {
+      background: var(--ag-bg-elevated);
+    }
+
+    .tb-btn[data-active="true"] {
+      background: var(--ag-accent-soft);
+      border-color: var(--ag-accent);
+      color: var(--ag-accent);
+      font-weight: 600;
+    }
+
+    .tb-btn:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+
+    #sync-pill {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--ag-border);
+      color: var(--ag-ink-muted);
+    }
+    #sync-pill[data-status="saved"] { color: var(--ag-ok); }
+    #sync-pill[data-status="saving"] { color: var(--ag-accent); }
+    #sync-pill[data-status="conflict"], #sync-pill[data-status="error"] { color: var(--ag-danger); }
+
+    #workspace-main {
+      position: relative;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    .side-panel {
+      width: 248px;
+      background: var(--ag-bg-panel);
+      border-right: 1px solid var(--ag-border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 30;
+    }
+
+    .side-panel.right {
+      width: 268px;
+      border-right: none;
+      border-left: 1px solid var(--ag-border);
+    }
+
+    .side-panel[data-collapsed="true"] {
+      display: none;
+    }
+
+    .panel-header {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--ag-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 600;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ag-ink-muted);
+    }
+
+    .panel-tabs {
+      display: flex;
+      border-bottom: 1px solid var(--ag-border);
+    }
+
+    .panel-tab {
+      flex: 1;
+      height: 30px;
+      border: none;
+      background: transparent;
+      color: var(--ag-ink-muted);
+      font: inherit;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .panel-tab[data-active="true"] {
+      color: var(--ag-ink);
+      border-bottom: 2px solid var(--ag-accent);
+      font-weight: 600;
+    }
+
+    .panel-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+    }
+
+    .layer-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 6px;
+      border-radius: 5px;
+      cursor: pointer;
+      color: var(--ag-ink);
+      font-size: 11.5px;
+    }
+    .layer-row:hover { background: var(--ag-bg-elevated); }
+    .layer-row[data-selected="true"] {
+      background: var(--ag-accent-soft);
+      color: var(--ag-accent);
+      font-weight: 600;
+    }
+    .layer-kind {
+      font-family: var(--ag-mono);
+      font-size: 9.5px;
+      padding: 1px 4px;
+      border-radius: 3px;
+      background: var(--ag-bg-elevated);
+      color: var(--ag-ink-muted);
+    }
+
+    .prop-section {
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--ag-border);
+    }
+    .prop-title {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--ag-ink-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 6px;
+    }
+    .prop-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .prop-field {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .prop-field label {
+      font-size: 10.5px;
+      color: var(--ag-ink-muted);
+    }
+    .prop-input {
+      height: 26px;
+      padding: 0 6px;
+      border: 1px solid var(--ag-border);
+      border-radius: 5px;
+      background: var(--ag-bg);
+      color: var(--ag-ink);
+      font: inherit;
+      font-family: var(--ag-mono);
+      width: 100%;
+    }
+
+    .align-matrix {
+      display: grid;
+      grid-template-columns: repeat(3, 22px);
+      gap: 3px;
+      padding: 4px;
+      background: var(--ag-bg-elevated);
+      border-radius: 6px;
+      width: fit-content;
+    }
+    .align-cell {
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+      background: var(--ag-bg-panel);
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+    }
+    .align-cell[data-active="true"] {
+      border-color: var(--ag-accent);
+      background: var(--ag-accent-soft);
+    }
+
+    /* 4-Plane Infinite Canvas Viewport */
+    #viewport {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      touch-action: none;
+      contain: strict;
+      background: var(--ag-bg);
+      cursor: default;
+    }
+    #viewport[data-tool="hand"] { cursor: grab; }
+    #viewport[data-panning="true"] { cursor: grabbing; }
+    #viewport[data-tool="comment"] { cursor: crosshair; }
+
+    #grid-canvas,
+    #three-shared-canvas,
+    #flow-svg,
+    #overlay-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    #world-layer {
+      position: absolute;
+      left: 0;
+      top: 0;
+      transform-origin: 0 0;
+    }
+
+    .artboard-host {
+      position: absolute;
+      left: 0;
+      top: 0;
+      contain: layout style paint size;
+      border-radius: 4px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 8px 24px rgba(0, 0, 0, 0.08);
+      background: #FFFFFF;
+      overflow: hidden;
+    }
+
+    /* Screen-space selection & resize overlay */
+    .sel-box {
+      position: absolute;
+      border: 1.5px solid var(--ag-accent);
+      pointer-events: none;
+    }
+    .sel-label {
+      position: absolute;
+      left: 0;
+      top: -22px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ag-ink);
+      background: var(--ag-bg-panel);
+      border: 1px solid var(--ag-border);
+      padding: 1px 6px;
+      border-radius: 4px;
+      white-space: nowrap;
+      pointer-events: auto;
+      cursor: grab;
+    }
+    .resize-handle {
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      margin: -4px 0 0 -4px;
+      background: #FFFFFF;
+      border: 1.5px solid var(--ag-accent);
+      border-radius: 2px;
+      pointer-events: auto;
+    }
+    .resize-handle::after {
+      content: "";
+      position: absolute;
+      inset: -4px;
+    }
+
+    .comment-pin {
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      margin: -11px 0 0 -11px;
+      border-radius: 50% 50% 50% 2px;
+      background: var(--ag-accent);
+      color: #FFFFFF;
+      font-size: 10px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    #comment-popover {
+      position: absolute;
+      width: 260px;
+      background: var(--ag-bg-panel);
+      border: 1px solid var(--ag-border);
+      border-radius: 10px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+      padding: 10px;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 60;
+      pointer-events: auto;
+    }
+    #comment-popover[data-open="true"] { display: flex; }
+    #comment-popover textarea {
+      width: 100%;
+      min-height: 62px;
+      border: 1px solid var(--ag-border);
+      border-radius: 6px;
+      background: var(--ag-bg);
+      color: var(--ag-ink);
+      font: inherit;
+      padding: 6px;
+      resize: vertical;
+    }
+
+    #bottom-hud {
+      position: absolute;
+      left: 50%;
+      bottom: 12px;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 6px;
+      border-radius: 10px;
+      background: var(--ag-bg-panel);
+      border: 1px solid var(--ag-border);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+      z-index: 35;
+    }
+
+    #toast {
+      position: absolute;
+      right: 14px;
+      bottom: 14px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      background: var(--ag-ink);
+      color: var(--ag-bg);
+      font-size: 11.5px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 160ms ease;
+      z-index: 70;
+    }
+    #toast[data-visible="true"] { opacity: 1; }
+
+    /* Lifecycle Status Pills */
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 999px;
+      border: 1px solid var(--ag-border);
+      background: var(--ag-bg-elevated);
+      color: var(--ag-ink-muted);
+    }
+    .status-in-review { color: var(--ag-warn); border-color: rgba(180,83,9,0.35); background: rgba(180,83,9,0.1); }
+    .status-approved { color: var(--ag-ok); border-color: rgba(91,122,75,0.35); background: rgba(91,122,75,0.12); }
+    .status-implemented { color: #4338CA; border-color: rgba(67,56,202,0.35); background: rgba(67,56,202,0.1); }
+    .status-archived { opacity: 0.65; }
+    .status-warn { color: var(--ag-warn); border-color: var(--ag-warn); background: rgba(180,83,9,0.16); }
+
+    .frozen-banner {
+      padding: 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(91,122,75,0.35);
+      background: rgba(91,122,75,0.09);
+      margin-bottom: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 11px;
+    }
+
+    /* Full-Page Global Design Library Overlay */
+    #library-view, #diff-overlay {
+      position: fixed;
+      inset: 40px 0 0 0;
+      background: var(--ag-bg);
+      display: none;
+      z-index: 50;
+    }
+    #library-view[data-open="true"], #diff-overlay[data-open="true"] { display: block; }
+    #diff-overlay { z-index: 65; }
+
+    .lib-shell { display: grid; grid-template-columns: 220px 1fr; width: 100%; height: 100%; }
+    .lib-rail {
+      background: var(--ag-bg-panel);
+      border-right: 1px solid var(--ag-border);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+    .lib-rail-list { display: flex; flex-direction: column; gap: 2px; padding: 6px; }
+    .lib-filter-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--ag-ink);
+      font: inherit;
+      cursor: pointer;
+      text-align: left;
+    }
+    .lib-filter-btn:hover { background: var(--ag-bg-elevated); }
+    .lib-filter-btn[data-active="true"] { background: var(--ag-accent-soft); border-color: var(--ag-accent); font-weight: 600; }
+
+    .lib-main { position: relative; display: flex; flex-direction: column; overflow: hidden; }
+    .lib-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--ag-border);
+      background: var(--ag-bg-panel);
+    }
+    .lib-scroll { flex: 1; overflow-y: auto; padding: 14px; }
+    .lib-card {
+      background: var(--ag-bg-panel);
+      border: 1px solid var(--ag-border);
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+    }
+    .lib-card:hover { border-color: var(--ag-accent); }
+    .lib-card[data-selected="true"] { border: 2px solid var(--ag-accent); }
+    .lib-card-thumb { position: relative; height: 158px; overflow: hidden; border-bottom: 1px solid var(--ag-border); }
+    .lib-thumb-canvas { width: 100%; height: 100%; display: block; }
+    .lib-card-chk { position: absolute; top: 8px; left: 8px; width: 15px; height: 15px; cursor: pointer; }
+    .lib-card-meta { padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; }
+    .lib-card-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .lib-card-sub { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .lib-swimlane { margin-bottom: 20px; }
+    .lib-lane-title { font-weight: 600; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+    .lib-lane-row { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+    .lib-lane-row .lib-card { width: 224px; flex: 0 0 auto; }
+
+    .lib-bulk-bar {
+      position: absolute;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 10px;
+      background: var(--ag-bg-panel);
+      border: 1px solid var(--ag-accent);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.16);
+    }
+    .lib-bulk-bar[data-visible="true"] { display: flex; }
+
+    /* Visual & Structural Diff Overlay */
+    .diff-shell { display: grid; grid-template-rows: 42px 1fr; width: 100%; height: 100%; }
+    .diff-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--ag-border);
+      background: var(--ag-bg-panel);
+    }
+    .diff-body { display: grid; grid-template-columns: 1fr 290px; overflow: hidden; }
+    .diff-stage-wrap { display: flex; flex-direction: column; overflow: hidden; }
+    .diff-controls {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 6px 14px;
+      border-bottom: 1px solid var(--ag-border);
+      background: var(--ag-bg-elevated);
+    }
+    .diff-stage { flex: 1; overflow: auto; display: grid; place-items: center; padding: 16px; }
+    .diff-rail {
+      background: var(--ag-bg-panel);
+      border-left: 1px solid var(--ag-border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .diff-item {
+      padding: 8px;
+      border: 1px solid var(--ag-border);
+      border-radius: 7px;
+      margin-bottom: 8px;
+      background: var(--ag-bg);
+      font-size: 11px;
+    }
+    .diff-before { color: var(--ag-danger); font-family: var(--ag-mono); font-size: 10px; margin-top: 3px; word-break: break-all; }
+    .diff-after { color: var(--ag-ok); font-family: var(--ag-mono); font-size: 10px; margin-top: 2px; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <div id="app-shell">
+    <header id="topbar">
+      <div class="tb-group">
+        <span class="tb-brand"><span class="tb-dot"></span>AGY Design</span>
+        <button class="tb-btn" id="btn-toggle-library" data-active="false" title="Full-Page Design Library">Library</button>
+        <button class="tb-btn" id="btn-toggle-layers" data-active="true" title="Toggle Layer Inspector">Layers</button>
+        <select class="tb-select" id="select-pack" title="Active Design Pack">
+          <option value="apple-ios@26-liquid-glass">iOS 26 Liquid Glass</option>
+          <option value="android-m3@expressive">Android M3 Expressive</option>
+          <option value="miniprogram@wechat">MiniProgram</option>
+          <option value="web@wcag2.2">Web WCAG 2.2</option>
+        </select>
+        <button class="tb-btn" id="btn-surface-mode" title="Toggle Light/Dark Surface">Light</button>
+      </div>
+
+      <div class="tb-group">
+        <button class="tb-btn" id="btn-tool-select" data-active="true" title="Select (V)">Select</button>
+        <button class="tb-btn" id="btn-tool-hand" title="Hand Pan (H / Space)">Pan</button>
+        <button class="tb-btn" id="btn-tool-comment" title="Pin Comment (C)">Comment</button>
+        <select class="tb-select" id="select-flow-mode" title="Flow Connector Mode">
+          <option value="focus">Flow: Focus</option>
+          <option value="all">Flow: All</option>
+          <option value="journey">Flow: Journey</option>
+          <option value="off">Flow: Off</option>
+        </select>
+      </div>
+
+      <div class="tb-group">
+        <button class="tb-btn" id="btn-open-diff" title="Visual & Structural Diff">Diff</button>
+        <button class="tb-btn" id="btn-undo" disabled title="Undo (Cmd+Z)">Undo</button>
+        <button class="tb-btn" id="btn-redo" disabled title="Redo (Cmd+Shift+Z)">Redo</button>
+        <button class="tb-btn" id="btn-toggle-inspector" data-active="true" title="Toggle Inspector & Tweaks">Inspector</button>
+        <select class="tb-select" id="select-export" title="Export Design">
+          <option value="">Export…</option>
+          <option value="pptx-editable">PPTX (Editable)</option>
+          <option value="pptx-screenshots">PPTX (Screenshots)</option>
+          <option value="pdf">Vector PDF</option>
+          <option value="standalone-html">Standalone HTML</option>
+          <option value="handoff">Handoff Bundle</option>
+          <option value="figma-svg">Figma SVG</option>
+          <option value="figma-ir">Figma IR JSON</option>
+        </select>
+        <span id="sync-pill" data-status="saved">Saved</span>
+      </div>
+    </header>
+
+    <div id="workspace-main">
+      <aside class="side-panel" id="layers-panel" data-collapsed="false">
+        <div class="panel-header">
+          <span>Layers</span>
+          <button class="tb-btn" id="btn-raw-dom" style="height:20px;font-size:10px;">Semantic</button>
+        </div>
+        <div class="panel-body" id="layers-tree"></div>
+      </aside>
+
+      <main id="viewport" data-tool="select">
+        <!-- Plane 0: Screen-space Grid + LOD0 micro-cards + LOD1 snapshots + >120 edge fallback -->
+        <canvas id="grid-canvas"></canvas>
+        <!-- Plane 2: Single shared scissored THREE/WebGL canvas -->
+        <canvas id="three-shared-canvas"></canvas>
+        <!-- Plane 1: Single GPU-composited world layer hosting <= 16 Open Shadow DOM artboards -->
+        <div id="world-layer"></div>
+        <!-- Plane 3a: Screen-space crisp SVG flow connectors -->
+        <svg id="flow-svg"></svg>
+        <!-- Plane 3b: Screen-space selection boxes, 8px resize handles, redlines, comment pins -->
+        <div id="overlay-layer"></div>
+
+        <div id="comment-popover" data-open="false">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong id="comment-anchor-label" style="font-size:11px;">Comment</strong>
+            <button class="tb-btn" id="btn-comment-close" style="height:20px;padding:0 6px;">×</button>
+          </div>
+          <textarea id="comment-input" placeholder="Describe the change for this element…"></textarea>
+          <div style="display:flex;gap:6px;justify-content:flex-end;">
+            <button class="tb-btn" id="btn-comment-save">Pin</button>
+            <button class="tb-btn" id="btn-comment-send" data-active="true">Send to Agent</button>
+          </div>
+        </div>
+
+        <div id="bottom-hud">
+          <button class="tb-btn" id="btn-zoom-out" title="Zoom Out">-</button>
+          <button class="tb-btn" id="btn-zoom-reset" title="Reset 100%">100%</button>
+          <button class="tb-btn" id="btn-zoom-in" title="Zoom In">+</button>
+          <button class="tb-btn" id="btn-zoom-fit" title="Fit All (Shift+1)">Fit</button>
+          <span id="hud-stats" style="font-size:10.5px;color:var(--ag-ink-muted);padding:0 6px;font-family:var(--ag-mono);">0 boards</span>
+        </div>
+
+        <div id="toast"></div>
+      </main>
+
+      <aside class="side-panel right" id="inspector-panel" data-collapsed="false">
+        <div class="panel-tabs">
+          <button class="panel-tab" id="tab-design" data-active="true">Design</button>
+          <button class="panel-tab" id="tab-tweaks" data-active="false">Tweaks</button>
+        </div>
+        <div class="panel-body" id="inspector-design-body"></div>
+        <div class="panel-body" id="inspector-tweaks-body" style="display:none;"></div>
+      </aside>
+    </div>
+
+    <div id="library-view" data-open="false"></div>
+    <div id="diff-overlay" data-open="false"></div>
+  </div>
+
+  <!-- INJECT_STARTERS -->
+  <!-- INJECT_APP_JS -->
+</body>
+</html>

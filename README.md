@@ -38,10 +38,10 @@ It taps through your app on a simulator while you watch live.
 </td>
 </tr>
 <tr>
-<td width="420"><a href="docs/guides/antigravity-design.md#english"><img src="docs/showcase/antigravity-design.en.png" width="400" alt="Illustration: Antigravity opens a local multi-board canvas with connected iOS screens, live Tweaks sliders, passing WCAG checks, and PPTX, Figma and Handoff exports"></a></td>
+<td width="420"><a href="docs/guides/agy-design.md#english"><img src="docs/showcase/agy-design.en.png" width="400" alt="Illustration: Antigravity opens a local multi-board canvas with connected iOS screens, live Tweaks sliders, passing WCAG checks, and PPTX, Figma and Handoff exports"></a></td>
 <td>
 
-**[Design UI, mobile UE and decks locally](docs/guides/antigravity-design.md#english)**
+**[Design UI, mobile UE and decks locally](docs/guides/agy-design.md#english)**
 
 Co-author UE specs, draw on a local canvas, check WCAG contrast and export to PPTX, PDF or Figma.
 
@@ -118,7 +118,7 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/mobile-use" ~/.gemi
 **Design UI, mobile UE and decks locally.** Needs Node.js 22 or later.
 
 ```sh
-mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/antigravity-design" ~/.gemini/config/plugins/antigravity-design
+mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemini/config/plugins/agy-design
 ```
 
 **Use Xcode and Instruments.** Afterwards, [allow external agents in Xcode](docs/guides/xcode.md#set-up).
@@ -145,7 +145,7 @@ mkdir -p ~/.gemini/config/skills && cp -R skills/write-* ~/.gemini/config/skills
 |---|---|---|
 | Hand coding tasks to Gemini | [Examples](docs/guides/gemini-app.md#use-it) | [Read](docs/guides/gemini-app.md#how-it-works) |
 | Test mobile apps | [Examples](docs/guides/mobile-use.md#use-it) | [Read](docs/guides/mobile-use.md#how-it-works) |
-| Design UI, mobile UE and decks locally | [Examples](docs/guides/antigravity-design.md#use-it) | [Read](docs/guides/antigravity-design.md#how-it-works) |
+| Design UI, mobile UE and decks locally | [Examples](docs/guides/agy-design.md#use-it) | [Read](docs/guides/agy-design.md#how-it-works) |
 | Use Xcode and Instruments | [Examples](docs/guides/xcode.md#use-it) | [Read](docs/guides/xcode.md#how-it-works) |
 | Operate Mac apps | [Examples](docs/guides/codex-computer-use.md#use-it) | [Read](docs/guides/codex-computer-use.md#how-it-works) |
 | Write articles | [Examples](docs/guides/writing.md#use-it) | [Read](docs/guides/writing.md#how-it-works) |
@@ -192,10 +192,10 @@ Gemini 写代码，你的 Agent 负责验收，没过就发回去返工。
 </td>
 </tr>
 <tr>
-<td width="420"><a href="docs/guides/antigravity-design.md#中文"><img src="docs/showcase/antigravity-design.zh.png" width="400" alt="示意图：Antigravity 打开本地多画板画布，展示连线的 iOS 界面、实时 Tweaks 滑块、通过的 WCAG 检查以及 PPTX、Figma 和 Handoff 导出"></a></td>
+<td width="420"><a href="docs/guides/agy-design.md#中文"><img src="docs/showcase/agy-design.zh.png" width="400" alt="示意图：Antigravity 打开本地多画板画布，展示连线的 iOS 界面、实时 Tweaks 滑块、通过的 WCAG 检查以及 PPTX、Figma 和 Handoff 导出"></a></td>
 <td>
 
-**[本地画移动端 UE、前端与 PPT 设计稿](docs/guides/antigravity-design.md#中文)**
+**[本地画移动端 UE、前端与 PPT 设计稿](docs/guides/agy-design.md#中文)**
 
 在本地画布里共创 UE 规范、画多屏界面与演示文稿，自动检查对比度并导出 PPTX、PDF 或 Figma。
 
@@ -272,7 +272,7 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/mobile-use" ~/.gemi
 **本地画移动端 UE、前端与 PPT 设计稿。** 需要 Node.js 22 或更高版本。
 
 ```sh
-mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/antigravity-design" ~/.gemini/config/plugins/antigravity-design
+mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemini/config/plugins/agy-design
 ```
 
 **接入 Xcode 和 Instruments。** 运行后还要[在 Xcode 里允许外部 Agent](docs/guides/xcode.md#安装)。
@@ -299,7 +299,7 @@ mkdir -p ~/.gemini/config/skills && cp -R skills/write-* ~/.gemini/config/skills
 |---|---|---|
 | 把编码任务交给 Gemini | [看例子](docs/guides/gemini-app.md#使用) | [看原理](docs/guides/gemini-app.md#工作原理) |
 | 测试移动 App | [看例子](docs/guides/mobile-use.md#使用) | [看原理](docs/guides/mobile-use.md#工作原理) |
-| 本地画移动端 UE、前端与 PPT 设计稿 | [看例子](docs/guides/antigravity-design.md#使用) | [看原理](docs/guides/antigravity-design.md#工作原理) |
+| 本地画移动端 UE、前端与 PPT 设计稿 | [看例子](docs/guides/agy-design.md#使用) | [看原理](docs/guides/agy-design.md#工作原理) |
 | 接入 Xcode 和 Instruments | [看例子](docs/guides/xcode.md#使用) | [看原理](docs/guides/xcode.md#工作原理) |
 | 操作 Mac 上的 App | [看例子](docs/guides/codex-computer-use.md#使用) | [看原理](docs/guides/codex-computer-use.md#工作原理) |
 | 写文章 | [看例子](docs/guides/writing.md#使用) | [看原理](docs/guides/writing.md#工作原理) |

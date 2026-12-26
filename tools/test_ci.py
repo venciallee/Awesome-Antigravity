@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().with_name("ci.py")
-AREAS = {"antigravity-design", "gemini-app", "mobile-use", "mobile-use-ios"}
+AREAS = {"agy-design", "gemini-app", "mobile-use", "mobile-use-ios"}
 MOBILE_USE = {"mobile-use", "mobile-use-ios"}
 
 
@@ -64,8 +64,8 @@ def changed(root: Path, base: str = "HEAD^1", *options: str) -> set[str]:
 @pytest.mark.parametrize("files, expected", [
     (["README.md"], set()),
     (["skills/write-and-draw/SKILL.md"], set()),
-    (["plugins/antigravity-design/runtime/src/a.ts"], {"antigravity-design"}),
-    (["plugins/antigravity-design-extra/a.ts"], set()),
+    (["plugins/agy-design/runtime/src/a.ts"], {"agy-design"}),
+    (["plugins/agy-design-extra/a.ts"], set()),
     (["plugins/gemini-app/src/index.mjs"], {"gemini-app"}),
     (["skills/setup-gemini-app-mcp/scripts/setup.mjs"], {"gemini-app"}),
     (["plugins/mobile-use/runtime/src/a.ts"], MOBILE_USE),
@@ -103,7 +103,7 @@ def test_everything_is_tested_when_the_base_is_unknown(repo: Path, base: str):
 @pytest.mark.parametrize("base", ["HEAD^1", "no-such-ref"])
 def test_areas_that_need_a_mac_can_be_left_out(repo: Path, base: str):
     commit(repo, "tools/ci.py")
-    assert changed(repo, base, "--without-macos") == {"antigravity-design", "mobile-use"}
+    assert changed(repo, base, "--without-macos") == {"agy-design", "mobile-use"}
 
 
 # --- gate ----------------------------------------------------------------------------------------
@@ -148,7 +148,7 @@ def test_gate_never_accepts_a_skipped_common_job(job: str):
 def test_gate_refuses_a_skip_when_the_change_detection_itself_failed():
     jobs = needs(
         changes="failure",
-        antigravity_design="skipped",
+        agy_design="skipped",
         gemini_app="skipped",
         mobile_use="skipped",
         mobile_use_ios="skipped",
@@ -157,7 +157,7 @@ def test_gate_refuses_a_skip_when_the_change_detection_itself_failed():
     assert gate(jobs).returncode == 1
 
 
-@pytest.mark.parametrize("missing", ["changes", "repository", "antigravity-design", "gemini-app", "mobile-use", "mobile-use-ios"])
+@pytest.mark.parametrize("missing", ["changes", "repository", "agy-design", "gemini-app", "mobile-use", "mobile-use-ios"])
 def test_gate_refuses_when_a_job_is_missing(missing: str):
     jobs = {name: job for name, job in needs().items() if name != missing}
     outcome = gate(jobs)

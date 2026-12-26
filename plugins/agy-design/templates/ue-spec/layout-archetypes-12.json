@@ -1,0 +1,331 @@
+{
+  "schemaVersion": "1.0.0",
+  "description": "12 production layout archetypes grounded in 4pt/8pt spatial rhythm, Gestalt Proximity Law, container-query responsiveness, and WCAG-safe DOM order (forbidding grid-auto-flow: dense).",
+  "spatialLaws": {
+    "gestaltProximityInequality": "intra-group gap < card padding <= inter-section gap < page margin (or chapter rhythm)",
+    "forbidGridAutoFlowDense": true,
+    "concentricRadiusFormula": "r_inner = max(r_floor, r_outer - pad)",
+    "densityTiers": {
+      "proTelemetry": {
+        "intraGroupPx": 8,
+        "cardPaddingPx": 12,
+        "gutterPx": 12,
+        "sectionGapPx": 16,
+        "pageMarginPx": 16,
+        "negativeSpacePct": [18, 25]
+      },
+      "mobile": {
+        "intraGroupPx": 12,
+        "cardPaddingPx": 16,
+        "gutterPx": 12,
+        "sectionGapPx": 24,
+        "pageMarginPx": 16,
+        "negativeSpacePct": [30, 40]
+      },
+      "saasBento": {
+        "intraGroupPx": 12,
+        "cardPaddingPx": 20,
+        "gutterPx": 20,
+        "sectionGapPx": 36,
+        "pageMarginPx": 32,
+        "negativeSpacePct": [25, 35]
+      },
+      "editorial": {
+        "intraGroupPx": 16,
+        "cardPaddingPx": 32,
+        "gutterPx": 24,
+        "sectionGapPx": 96,
+        "pageMarginPx": 48,
+        "negativeSpacePct": [40, 50]
+      }
+    }
+  },
+  "archetypes": [
+    {
+      "id": "mobile-hero-grouped-list",
+      "num": 1,
+      "name": "Single-Hero Focal + Inset Grouped List",
+      "nameZh": "单主卡 + 内缩分组列表",
+      "category": "mobile",
+      "platforms": ["ios", "android", "miniprogram"],
+      "densityTier": "mobile",
+      "negativeSpacePct": [35, 40],
+      "bestFor": ["Mobile banking", "Wallet & account home", "Subscription overview", "Settings hub"],
+      "gestaltTokens": {
+        "intraGroupPx": 12,
+        "cardPaddingPx": 16,
+        "sectionGapPx": 24,
+        "pageMarginPx": 16,
+        "rowMinHeightPx": 48
+      },
+      "breakpoints": {
+        "compact": "< 414px: 16px margin, 1-col stack",
+        "largePhone": ">= 414px: 20px margin",
+        "tablet": ">= 640px: centered max-width 680px"
+      },
+      "cssSkeleton": ".arch-mobile-grouped{container-type:inline-size;min-height:100cqh;padding:calc(var(--safe-top,59px) + 8px) var(--margin-x,16px) calc(var(--safe-bottom,34px) + 84px);display:flex;flex-direction:column;gap:24px}.arch-hero-card{--r-outer:26px;--pad:20px;border-radius:var(--r-outer);padding:var(--pad);display:grid;gap:12px}.arch-grouped-section{border-radius:20px;overflow:hidden}.arch-grouped-row{min-height:48px;padding:12px 16px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;position:relative}.arch-grouped-row+.arch-grouped-row::before{content:\"\";position:absolute;top:0;left:56px;right:0;height:0.5px;background:var(--color-border-subtle)}"
+    },
+    {
+      "id": "mobile-feed-glass-capsule",
+      "num": 2,
+      "name": "Feed + Floating Glass Capsule Tab & Search Island",
+      "nameZh": "信息流 + 悬浮液态玻璃胶囊",
+      "category": "mobile",
+      "platforms": ["ios"],
+      "densityTier": "mobile",
+      "negativeSpacePct": [30, 38],
+      "bestFor": ["Social & content feeds", "Media libraries", "Podcasts", "Travel discovery"],
+      "gestaltTokens": {
+        "intraGroupPx": 10,
+        "cardPaddingPx": 16,
+        "sectionGapPx": 16,
+        "pageMarginPx": 16,
+        "bottomClearanceFormula": "calc(var(--safe-bottom, 34px) + 92px)"
+      },
+      "breakpoints": {
+        "compact": "< 640px: 1-col scroll feed under floating 56px capsule + detached search island",
+        "guardrail": "Single active backdrop-filter plane ONLY; use pure gradient fade on scroll edges (never glass-on-glass)"
+      },
+      "cssSkeleton": ".arch-mobile-glass-shell{position:relative;height:100cqh;display:grid;grid-template-rows:1fr;overflow:hidden}.arch-feed-scroll{overflow-y:auto;padding:calc(var(--safe-top,59px) + 64px) var(--margin-x,16px) calc(var(--safe-bottom,34px) + 92px);display:flex;flex-direction:column;gap:16px}.arch-floating-tab-dock{position:absolute;left:0;right:0;bottom:0;z-index:25;padding:8px var(--margin-x,16px) max(12px,calc(var(--safe-bottom,34px) - 10px));display:flex;align-items:center;gap:10px;pointer-events:none}.arch-tab-capsule{pointer-events:auto;flex:1;height:56px;padding:4px;border-radius:9999px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr}.arch-search-island{pointer-events:auto;width:56px;height:56px;flex-shrink:0;border-radius:9999px;display:grid;place-items:center}"
+    },
+    {
+      "id": "mobile-metric-glance-peek-shelf",
+      "num": 3,
+      "name": "Hero Metric + 2-Col Glance + 80% Peek Horizontal Shelf",
+      "nameZh": "主指标卡 + 2 列速览 + 80% 露边横滑",
+      "category": "mobile",
+      "platforms": ["ios", "android", "miniprogram"],
+      "densityTier": "mobile",
+      "negativeSpacePct": [30, 36],
+      "bestFor": ["Fitness & health telemetry", "Personal finance overview", "Weather", "Smart home dashboards"],
+      "gestaltTokens": {
+        "intraGroupPx": 8,
+        "cardPaddingPx": 16,
+        "gutterPx": 12,
+        "sectionGapPx": 20,
+        "pageMarginPx": 16
+      },
+      "breakpoints": {
+        "compact": "< 640px: 2-col glance grid + 80% full-bleed horizontal snap shelf",
+        "medium": ">= 640px: 4-col glance grid + 42% multi-card shelf"
+      },
+      "cssSkeleton": ".arch-telemetry-stack{container-type:inline-size;padding:16px var(--margin-x,16px) calc(var(--safe-bottom,34px) + 84px);display:flex;flex-direction:column;gap:20px}.arch-hero-metric{border-radius:24px;padding:18px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:16px}.arch-glance-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}@container (min-width:640px){.arch-glance-pair{grid-template-columns:repeat(4,minmax(0,1fr))}}.arch-peek-shelf{margin-inline:calc(var(--margin-x,16px) * -1);padding-inline:var(--margin-x,16px);scroll-padding-inline:var(--margin-x,16px);display:grid;grid-auto-flow:column;grid-auto-columns:80%;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.arch-peek-shelf>*{scroll-snap-align:start;border-radius:20px;padding:16px}"
+    },
+    {
+      "id": "mobile-sheet-detent-stack",
+      "num": 4,
+      "name": "Sheet Detent Stack (Medium / Large + Parent Scale 0.94)",
+      "nameZh": "Sheet Detent 叠深弹窗",
+      "category": "mobile",
+      "platforms": ["ios", "android"],
+      "densityTier": "mobile",
+      "negativeSpacePct": [32, 40],
+      "bestFor": ["Quick filters", "Payment confirmation", "Detail inspection", "Compose modals"],
+      "gestaltTokens": {
+        "intraGroupPx": 12,
+        "cardPaddingPx": 16,
+        "topRadiusPx": 38,
+        "grabberPx": [36, 5]
+      },
+      "breakpoints": {
+        "compact": "< 640px: 50% medium / calc(100% - safeTop - 10px) large sheet; parent scales to 0.94",
+        "medium": ">= 640px: centered 540px modal card with 28px corners; dark mode shifts +1 elevated tone"
+      },
+      "cssSkeleton": ".arch-sheet-stage{position:relative;height:100cqh;overflow:hidden}.arch-sheet-parent{height:100%;overflow:hidden;transition:transform 420ms ease,border-radius 420ms ease}.arch-sheet-stage[data-detent=\"large\"] .arch-sheet-parent{transform:scale(0.94) translateY(8px);border-radius:16px;filter:brightness(0.84)}.arch-sheet-panel{position:absolute;left:0;right:0;bottom:0;z-index:40;--r-outer:38px;--pad:16px;border-radius:var(--r-outer) var(--r-outer) 0 0;padding:0 var(--pad) var(--safe-bottom,34px);display:grid;grid-template-rows:auto auto 1fr auto}.arch-sheet-stage[data-detent=\"medium\"] .arch-sheet-panel{height:50%}.arch-sheet-stage[data-detent=\"large\"] .arch-sheet-panel{height:calc(100% - var(--safe-top,59px) - 10px)}.arch-sheet-grabber{width:36px;height:5px;border-radius:9999px;margin:6px auto 8px}"
+    },
+    {
+      "id": "web-bento-asymmetric",
+      "num": 5,
+      "name": "Bento 2.0 Asymmetric Grid (Explicit Order, No Dense)",
+      "nameZh": "Bento 2.0 非对称网格",
+      "category": "web",
+      "platforms": ["web"],
+      "densityTier": "saasBento",
+      "negativeSpacePct": [25, 35],
+      "bestFor": ["SaaS feature showcases", "Executive overviews", "Product chapters", "Portfolio hubs"],
+      "gestaltTokens": {
+        "intraGroupPx": 12,
+        "cardPaddingPx": 28,
+        "gutterPx": 20,
+        "sectionGapPx": 48,
+        "maxWidthPx": 1240
+      },
+      "breakpoints": {
+        "desktop": ">= 961px: 12-col explicit spans (7+5, 4+4+4), grid-auto-flow: row (NEVER dense)",
+        "tablet": "601-960px: 6-col explicit spans (6, 3+3)",
+        "mobile": "<= 600px: 1-col stack, 20px card padding"
+      },
+      "cssSkeleton": ".arch-bento{container-type:inline-size;max-width:1240px;margin-inline:auto;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:20px;grid-auto-flow:row}.arch-bento>.tile-hero{grid-column:span 7;grid-row:span 2}.arch-bento>.tile-side-1,.arch-bento>.tile-side-2{grid-column:span 5}.arch-bento>.tile-third{grid-column:span 4}.arch-bento>*{border-radius:24px;padding:28px 32px;display:flex;flex-direction:column;justify-content:space-between;gap:16px}@container (max-width:960px){.arch-bento{grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}.arch-bento>.tile-hero{grid-column:span 6;grid-row:auto}.arch-bento>.tile-side-1,.arch-bento>.tile-side-2{grid-column:span 3}.arch-bento>.tile-third{grid-column:span 6}}@container (max-width:600px){.arch-bento{grid-template-columns:1fr}.arch-bento>*{grid-column:1 / -1;padding:20px;border-radius:20px}}"
+    },
+    {
+      "id": "web-ai-chat-artifact-split",
+      "num": 6,
+      "name": "Split-Pane 38/62 AI Chat + Live Artifact Workspace",
+      "nameZh": "38/62 AI 对话 + 产物分屏",
+      "category": "web",
+      "platforms": ["web"],
+      "densityTier": "saasBento",
+      "negativeSpacePct": [30, 40],
+      "bestFor": ["AI assistants", "Design & coding agents", "Interactive document co-editors"],
+      "gestaltTokens": {
+        "intraGroupPx": 12,
+        "cardPaddingPx": 20,
+        "paneDividerPx": 1,
+        "chatMaxMeasureCh": 64,
+        "chatMaxMeasureCjkEm": 38
+      },
+      "breakpoints": {
+        "desktop": ">= 960px: minmax(340px, 38%) 1fr inside 100dvh with min-height: 0 scroll lock",
+        "compact": "< 960px: single-pane toggle between chat and artifact"
+      },
+      "cssSkeleton": ".arch-ai-split{container-type:inline-size;height:100dvh;display:grid;grid-template-columns:minmax(340px,38%) minmax(0,1fr);overflow:hidden}.arch-ai-chat{min-height:0;display:grid;grid-template-rows:auto 1fr auto;border-right:1px solid var(--color-border-subtle)}.arch-ai-messages{overflow-y:auto;padding:24px 20px;display:flex;flex-direction:column;gap:20px}.arch-ai-messages>*{max-width:64ch}.arch-ai-artifact{min-height:0;display:grid;grid-template-rows:48px 1fr}@container (max-width:959px){.arch-ai-split{grid-template-columns:1fr}.arch-ai-split[data-active-pane=\"chat\"] .arch-ai-artifact,.arch-ai-split[data-active-pane=\"artifact\"] .arch-ai-chat{display:none}}"
+    },
+    {
+      "id": "web-three-pane-workbench",
+      "num": 7,
+      "name": "3-Pane Pro Workbench (240px Nav + Fluid Stage + 280px Inspector)",
+      "nameZh": "三栏专业工作台",
+      "category": "web",
+      "platforms": ["web"],
+      "densityTier": "proTelemetry",
+      "negativeSpacePct": [18, 25],
+      "bestFor": ["Design canvases", "IDEs", "Observability consoles", "Media editors"],
+      "gestaltTokens": {
+        "intraGroupPx": 8,
+        "cardPaddingPx": 12,
+        "toolbarHeightPx": 44,
+        "leftRailPx": 240,
+        "rightRailPx": 280
+      },
+      "breakpoints": {
+        "wide": ">= 1200px: 240px | 1fr | 280px",
+        "medium": "900-1199px: right inspector becomes slide-over drawer",
+        "compact": "< 900px: both rails collapse into slide-over drawers"
+      },
+      "cssSkeleton": ".arch-workbench{container-type:inline-size;height:100dvh;display:grid;grid-template-rows:44px minmax(0,1fr);grid-template-columns:240px minmax(0,1fr) 280px;grid-template-areas:\"bar bar bar\" \"nav stage insp\";overflow:hidden}.arch-wb-bar{grid-area:bar;display:flex;align-items:center;justify-content:space-between;padding-inline:12px;border-bottom:1px solid var(--color-border-subtle)}.arch-wb-nav{grid-area:nav;min-height:0;overflow-y:auto;border-right:1px solid var(--color-border-subtle);padding:12px}.arch-wb-stage{grid-area:stage;min-height:0;overflow:auto;position:relative}.arch-wb-insp{grid-area:insp;min-height:0;overflow-y:auto;border-left:1px solid var(--color-border-subtle);padding:12px}@container (max-width:1199px){.arch-workbench{grid-template-columns:240px minmax(0,1fr);grid-template-areas:\"bar bar\" \"nav stage\"}.arch-wb-insp{position:absolute;top:44px;right:0;bottom:0;width:280px;z-index:30}}@container (max-width:899px){.arch-workbench{grid-template-columns:1fr;grid-template-areas:\"bar\" \"stage\"}.arch-wb-nav{position:absolute;top:44px;left:0;bottom:0;width:260px;z-index:30}}"
+    },
+    {
+      "id": "web-three-col-docs-shell",
+      "num": 8,
+      "name": "3-Col Technical Docs Shell (240px Nav + 68ch Prose + 200px TOC)",
+      "nameZh": "三栏技术文档壳",
+      "category": "web",
+      "platforms": ["web"],
+      "densityTier": "editorial",
+      "negativeSpacePct": [40, 48],
+      "bestFor": ["Developer docs", "API references", "Knowledge bases", "Engineering RFCs"],
+      "gestaltTokens": {
+        "intraGroupPx": 12,
+        "gutterPx": 40,
+        "pageMarginPx": 24,
+        "proseMaxCh": 68,
+        "proseMaxCjkEm": 38,
+        "scrollPaddingTopPx": 72
+      },
+      "breakpoints": {
+        "wide": ">= 1200px: 240px | minmax(0, 1fr) (68ch/38em) | 200px",
+        "medium": "840-1199px: 220px | 1fr (TOC hidden)",
+        "compact": "< 840px: 1-col with 16px horizontal padding"
+      },
+      "cssSkeleton": ".arch-docs-shell{container-type:inline-size;max-width:1320px;margin-inline:auto;padding:0 24px 80px;display:grid;grid-template-columns:240px minmax(0,1fr) 200px;gap:40px;align-items:start}.arch-docs-nav,.arch-docs-toc{position:sticky;top:72px;max-height:calc(100dvh - 88px);overflow-y:auto}.arch-docs-prose{max-width:68ch;width:100%;margin-inline:auto;padding-top:32px}@container (max-width:1199px){.arch-docs-shell{grid-template-columns:220px minmax(0,1fr);gap:32px}.arch-docs-toc{display:none}}@container (max-width:839px){.arch-docs-shell{grid-template-columns:1fr;padding-inline:16px}.arch-docs-nav{display:none}}"
+    },
+    {
+      "id": "web-editorial-split-chapters",
+      "num": 9,
+      "name": "Editorial 5fr/7fr Split Hero + Alternating Chapters",
+      "nameZh": "编辑式 5fr/7fr Hero + 交替章节",
+      "category": "web",
+      "platforms": ["web"],
+      "densityTier": "editorial",
+      "negativeSpacePct": [40, 50],
+      "bestFor": ["Product launches", "Brand & research landing pages", "Case studies"],
+      "gestaltTokens": {
+        "intraGroupPx": 16,
+        "gutterPx": 48,
+        "chapterVerticalPadPx": [80, 140],
+        "copyMaxCh": 48
+      },
+      "breakpoints": {
+        "desktop": ">= 900px: 5fr copy + 7fr visual stage, alternating neutral/dark chapters",
+        "compact": "< 900px: 1-col vertical stack with 56px vertical padding"
+      },
+      "cssSkeleton": ".arch-editorial-chapter{container-type:inline-size;padding-block:clamp(64px,9cqw,128px);padding-inline:clamp(20px,4cqw,48px)}.arch-editorial-hero{max-width:1240px;margin-inline:auto;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,4cqw,56px);align-items:center}.arch-editorial-copy{display:flex;flex-direction:column;gap:20px;max-width:48ch}.arch-editorial-visual{border-radius:20px;overflow:hidden;border:1px solid var(--color-border-subtle)}@container (max-width:899px){.arch-editorial-hero{grid-template-columns:1fr}}"
+    },
+    {
+      "id": "web-single-col-focused-form",
+      "num": 10,
+      "name": "Single-Column Focused Form / Checkout (480-560px)",
+      "nameZh": "单列聚焦表单 / 结账流",
+      "category": "web",
+      "platforms": ["web", "ios", "android"],
+      "densityTier": "editorial",
+      "negativeSpacePct": [40, 50],
+      "bestFor": ["Checkout flows", "Onboarding", "Auth", "Account & billing settings"],
+      "gestaltTokens": {
+        "labelToInputPx": 6,
+        "fieldGapPx": 20,
+        "sectionGapPx": 36,
+        "maxWidthPx": 520,
+        "minInputFontSizePx": 16
+      },
+      "breakpoints": {
+        "desktop": ">= 560px: centered 520px column with 32px card inset",
+        "compact": "< 560px: full-width flow + sticky primary CTA above keyboard/safe-bottom"
+      },
+      "cssSkeleton": ".arch-form-wrap{container-type:inline-size;min-height:100dvh;padding:40px 16px calc(32px + var(--safe-bottom,0px));display:grid;place-items:start center}.arch-form-card{width:100%;max-width:520px;display:flex;flex-direction:column;gap:36px}.arch-field-group{display:flex;flex-direction:column;gap:20px}.arch-field{display:flex;flex-direction:column;gap:6px}.arch-field-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}.arch-field input{min-height:44px;padding:10px 14px;font-size:max(16px,1rem)}"
+    },
+    {
+      "id": "web-sticky-data-table",
+      "num": 11,
+      "name": "High-Density Sticky Data Table + Filter Bar",
+      "nameZh": "高密度吸顶数据表格",
+      "category": "web",
+      "platforms": ["web"],
+      "densityTier": "proTelemetry",
+      "negativeSpacePct": [18, 25],
+      "bestFor": ["Admin consoles", "Financial ledgers", "Order & log explorers", "SaaS analytics"],
+      "gestaltTokens": {
+        "cellPadPx": [12, 16],
+        "rowHeightPx": { "compact": 36, "default": 44, "rich": 56 },
+        "hairlinePx": 1
+      },
+      "breakpoints": {
+        "all": "Scoped horizontal overflow inside .arch-table-scroll; sticky thead + sticky leading column; numeric cells right-aligned + tabular-nums"
+      },
+      "cssSkeleton": ".arch-table-shell{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%;border:1px solid var(--color-border-subtle);border-radius:8px;overflow:hidden}.arch-table-toolbar{padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--color-border-subtle)}.arch-table-scroll{overflow:auto;min-height:0}.arch-table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;line-height:1.4}.arch-table th{position:sticky;top:0;z-index:2;text-align:left;font-weight:600;padding:10px 14px;border-bottom:1px solid var(--color-border-subtle);white-space:nowrap}.arch-table td{height:var(--row-h,44px);padding:0 14px;border-bottom:1px solid var(--color-border-subtle);vertical-align:middle}.arch-table th:first-child,.arch-table td:first-child{position:sticky;left:0;z-index:1;background:inherit}.arch-table th:first-child{z-index:3}.arch-table .col-num{text-align:right;font-variant-numeric:tabular-nums lining-nums}"
+    },
+    {
+      "id": "deck-1280x720-six-layout-grammar",
+      "num": 12,
+      "name": "Canonical 1280×720 Slide Deck (6-Layout Grammar)",
+      "nameZh": "1280×720 PPT 演示六式语法",
+      "category": "deck",
+      "platforms": ["web"],
+      "densityTier": "editorial",
+      "negativeSpacePct": [35, 45],
+      "bestFor": ["Executive briefings", "Architecture walkthroughs", "Design reviews", "Keynotes"],
+      "gestaltTokens": {
+        "canvasPx": [1280, 720],
+        "safeBoxPx": [1152, 624],
+        "marginHorizontalPx": 64,
+        "marginVerticalPx": 48,
+        "gutterPx": 24,
+        "emuPerPx": 9525,
+        "bodyFontFloorPx": 18,
+        "captionFontFloorPx": 14
+      },
+      "subLayouts": [
+        { "id": "title", "formula": "8fr 4fr (or centered 920px)", "role": "Cover & section dividers (56-64px title <= 8 words)" },
+        { "id": "big-kpi", "formula": "repeat(3, 1fr) gap 32px or 7fr 5fr", "role": "Hero benchmark & traction stats (72-112px tabular-nums)" },
+        { "id": "split-45-55", "formula": "45fr 55fr gap 40px", "role": "Product walkthrough (left <= 3 bullets, right visual frame)" },
+        { "id": "three-col", "formula": "repeat(3, 1fr) gap 24px", "role": "Trade-off & tier comparison (zero nested card-in-card)" },
+        { "id": "diagram", "formula": "72px header + 1152x496 SVG stage + 40px strip", "role": "Static architecture diagram (<= 9 primary nodes)" },
+        { "id": "quote", "formula": "centered max-width 880px, >= 48% open canvas", "role": "Editorial serif quote & customer evidence" }
+      ],
+      "breakpoints": {
+        "canonical": "Fixed 1280×720 scaled uniformly via <ag-deck-stage> for exact 9525 EMU/px PPTX & PDF parity"
+      },
+      "cssSkeleton": ".arch-slide{width:1280px;height:720px;padding:48px 64px;display:grid;grid-template-rows:auto minmax(0,1fr) 28px;gap:24px;overflow:hidden;box-sizing:border-box}.arch-slide-stage[data-layout=\"split-45-55\"]{display:grid;grid-template-columns:45fr 55fr;gap:40px;align-items:center}.arch-slide-stage[data-layout=\"three-col\"]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;align-items:stretch}.arch-slide-stage[data-layout=\"big-kpi\"]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;align-items:center}.arch-slide-stage[data-layout=\"diagram\"]{display:grid;place-items:center;min-height:0}.arch-slide-stage[data-layout=\"quote\"]{display:grid;place-content:center;max-width:880px;margin-inline:auto;gap:24px}"
+    }
+  ]
+}
