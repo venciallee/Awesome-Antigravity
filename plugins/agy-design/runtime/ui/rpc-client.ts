@@ -291,6 +291,20 @@ export class McpAppBridge {
     });
   }
 
+  public async importFromClaude(params: {
+    sourcePath: string;
+    mode?: string;
+    dryRun?: boolean;
+    workspaceRoot?: string;
+  }): Promise<ToolCallResult> {
+    return this.callServerTool('design_import_claude', {
+      sourcePath: params.sourcePath,
+      ...(params.mode ? { mode: params.mode } : {}),
+      ...(params.dryRun !== undefined ? { dryRun: params.dryRun } : {}),
+      ...(params.workspaceRoot ? { workspaceRoot: params.workspaceRoot } : {}),
+    });
+  }
+
   public async updateModelContext(content: ModelContextBlock[]): Promise<void> {
     if (!this.hostCapabilities.updateModelContext) return;
     await this.sendRequest('ui/update-model-context', { content });

@@ -401,7 +401,17 @@ describe('Build Bundler, Doctor & MCP JSON-RPC Server', () => {
       jsonrpc: '2.0',
       id: 2,
       method: 'tools/list',
-    })) as { result: { tools: Array<{ name: string; _meta?: Record<string, unknown> }> } };
+    })) as {
+      result: {
+        tools: Array<{
+          name: string;
+          inputSchema?: { properties?: Record<string, { enum?: string[] }> };
+          _meta?: Record<string, unknown>;
+        }>;
+      };
+    };
+
+    assert.equal(toolsRes.result.tools.length, 35, `Expected 35 registered MCP tools, got ${toolsRes.result.tools.length}`);
 
     const openTool = toolsRes.result.tools.find((t) => t.name === 'design_open_canvas');
     assert.ok(openTool);
@@ -423,6 +433,17 @@ describe('Build Bundler, Doctor & MCP JSON-RPC Server', () => {
     const upsertBoardTool = toolsRes.result.tools.find((t) => t.name === 'design_upsert_board');
     assert.ok(upsertBoardTool);
     assert.deepEqual((upsertBoardTool._meta?.ui as { visibility: string[] }).visibility, ['model', 'app']);
+
+    const importClaudeTool = toolsRes.result.tools.find((t) => t.name === 'design_import_claude');
+    assert.ok(importClaudeTool, 'design_import_claude must be registered');
+    assert.deepEqual((importClaudeTool._meta?.ui as { visibility: string[] }).visibility, ['model', 'app']);
+
+    const exportTool = toolsRes.result.tools.find((t) => t.name === 'design_export');
+    assert.ok(exportTool);
+    const exportFormats = exportTool.inputSchema?.properties?.format?.enum ?? [];
+    for (const fmt of ['claude-design', 'claude-bundle', 'claude-canvas-html', 'claude-design-system']) {
+      assert.ok(exportFormats.includes(fmt), `design_export format enum must include ${fmt}`);
+    }
 
     // Verify design_app_prompt_agent gracefully falls back when LS env vars are absent
     const prevLs = process.env.ANTIGRAVITY_LS_ADDRESS;

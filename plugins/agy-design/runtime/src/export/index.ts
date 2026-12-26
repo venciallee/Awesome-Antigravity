@@ -33,6 +33,13 @@ import {
   createDesignRelease,
   writeExportsManifest,
 } from './release.ts';
+import {
+  exportToClaudeDesign,
+  flattenAgyStartersForClaude,
+  stampClaudeRoundTripHeader,
+  transpileTweaksToClaudeEditMode,
+} from './claude-design.ts';
+import type { ClaudeExportFormat } from './claude-design.ts';
 
 export type ExportFormat =
   | 'pptx-editable'
@@ -42,7 +49,8 @@ export type ExportFormat =
   | 'review-bundle'
   | 'handoff'
   | 'figma-svg'
-  | 'figma-ir';
+  | 'figma-ir'
+  | ClaudeExportFormat;
 
 export interface ExportDesignOptions {
   format: ExportFormat;
@@ -50,6 +58,7 @@ export interface ExportDesignOptions {
   outputPath?: string;
   privacyMode?: PrivacyMode;
   releaseTag?: string;
+  includePreviews?: boolean;
 }
 
 export interface ExportDesignResult {
@@ -62,6 +71,9 @@ export interface ExportDesignResult {
 interface InternalLoadedBoard extends HandoffBoard {
   relFile: string;
   renderMode: 'shadow-static' | 'shadow-react' | 'webgl-3d';
+  x?: number;
+  y?: number;
+  rev?: number;
   notes?: string;
 }
 
@@ -322,6 +334,9 @@ function loadDesignWorkspace(workspaceRoot: string, filterBoardIds?: readonly st
       status,
       widthPx,
       heightPx,
+      x: typeof entry['x'] === 'number' ? entry['x'] : undefined,
+      y: typeof entry['y'] === 'number' ? entry['y'] : undefined,
+      rev: typeof entry['rev'] === 'number' ? entry['rev'] : undefined,
       safeAreaTop: Number(vp['safeAreaTop'] ?? 0),
       safeAreaBottom: Number(vp['safeAreaBottom'] ?? 0),
       html,
@@ -481,23 +496,34 @@ export async function exportDesign(
 
   const warnings: string[] = [];
 
-  // 1. Pre-Export Privacy Gate
+  const isClaudeFormat =
+    opts.format === 'claude-design' ||
+    opts.format === 'claude-bundle' ||
+    opts.format === 'claude-canvas-html' ||
+    opts.format === 'claude-design-system';
+
+  // 1. Pre-Export Privacy Gate (Claude cloud uploads ALWAYS default to 'block'!)
   const effectivePrivacyMode: PrivacyMode =
-    opts.privacyMode ?? (opts.format === 'review-bundle' ? 'block' : 'warn');
+    opts.privacyMode ?? (isClaudeFormat || opts.format === 'review-bundle' ? 'block' : 'warn');
   const privacyScan = await scanDesignPrivacy(workspaceRoot, {
     boardIds: ws.boards.map((b) => b.id),
     mode: effectivePrivacyMode,
   });
 
-  if (!privacyScan.passed) {
-    const summary = privacyScan.findings
-      .filter((f) => f.severity === 'block')
+  const claudeBlocked = isClaudeFormat && effectivePrivacyMode === 'block' && privacyScan.findings.length > 0;
+  if (!privacyScan.passed || claudeBlocked) {
+    const relevant = claudeBlocked
+      ? privacyScan.findings
+      : privacyScan.findings.filter((f) => f.severity === 'block');
+    const summary = relevant
       .slice(0, 5)
       .map((f) => `${f.ruleId} in ${f.file} (${f.snippet})`)
       .join('; ');
-    throw new Error(
-      `Export blocked by privacy gate (${privacyScan.findings.length} finding(s)): ${summary}. Fix source or pass privacyMode: "redact".`,
-    );
+    const err = new Error(
+      `ERR_PRIVACY_BLOCKED: Export blocked by privacy gate (${privacyScan.findings.length} finding(s)): ${summary}. Fix source or pass privacyMode: "redact".`,
+    ) as Error & { code?: string };
+    err.code = 'ERR_PRIVACY_BLOCKED';
+    throw err;
   }
   if (privacyScan.findings.length > 0) {
     warnings.push(
@@ -714,6 +740,27 @@ export async function exportDesign(
     return finalizeExport(res.outputPath, 'full', res.stats);
   }
 
+  if (isClaudeFormat) {
+    const res = await exportToClaudeDesign(
+      {
+        workspaceRoot,
+        projectName: ws.projectName,
+        boards: compiledBoards,
+        flows: ws.flows,
+        tokensJson: ws.tokensJson,
+        tokensCss: ws.tokensCss,
+      },
+      {
+        format: opts.format as ClaudeExportFormat,
+        outputPath: opts.outputPath,
+        privacyMode: effectivePrivacyMode,
+        includePreviews: opts.includePreviews,
+      },
+    );
+    warnings.push(...res.warnings);
+    return finalizeExport(res.outputPath, res.modeUsed, res.stats);
+  }
+
   throw new Error(`Unsupported export format: ${String(opts.format)}`);
 }
 
@@ -729,4 +776,10 @@ export {
   checkDeliverableStaleness,
   createDesignRelease,
 } from './release.ts';
+export {
+  exportToClaudeDesign,
+  flattenAgyStartersForClaude,
+  transpileTweaksToClaudeEditMode,
+  stampClaudeRoundTripHeader,
+};
 export { readSyncMap, writeSyncMap };

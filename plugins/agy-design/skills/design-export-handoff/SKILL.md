@@ -3,10 +3,13 @@ name: design-export-handoff
 description: >-
   Compile and export AGY Design boards into Native Editable PPTX,
   Screenshot PPTX, Print-Ready Vector PDF, Standalone Offline HTML, Developer
-  Handoff Bundles, Layered Figma SVG, Figma Plugin Bridge IR, and 3D renders.
-  Use when the user asks to export, download, print, hand off to engineering,
-  or transfer designs to PowerPoint, PDF, Figma, or Canva. Do NOT use for
-  authoring new UI screens (use design-mobile-ue or design-web-proto).
+  Handoff Bundles, Layered Figma SVG, Figma Plugin Bridge IR, Claude Design
+  packages (`claude-bundle`, `claude-canvas-html`, `claude-design-system`), and
+  3D renders—or import Claude Design HTML/ZIP/PNG artifacts via
+  `design_import_claude`. Use when the user asks to export, download, print,
+  hand off to engineering, or transfer designs to/from PowerPoint, PDF, Figma,
+  Canva, or Claude Design. Do NOT use for authoring new UI screens (use
+  design-mobile-ue or design-web-proto).
 ---
 
 # Deterministic Export & Developer Handoff Workflow
@@ -32,7 +35,14 @@ Compile `<workspace>/.design/` boards into production deliverables using `design
 | `handoff` | `.design/handoff/` (`MANIFEST.json`, `SPEC.md`, tokens, geometry, screenshots) | Coding-agent implementation in Antigravity (SwiftUI, Compose, React, MiniProgram) | [handoff-figma-canva.md](./references/handoff-figma-canva.md) |
 | `figma-svg` | Layered `<g id="ue-...">` var-resolved `.svg` | Instant copy/drop into Figma (free tier, zero setup) | [handoff-figma-canva.md](./references/handoff-figma-canva.md) |
 | `figma-ir` | `figma-ir.json` Auto Layout + Variables + stable `syncKey` reconciled via `.design/sync-map.json` | Idempotent in-place Figma updates via local `figma-bridge/` plugin (`setPluginData('agy:syncKey')`, preserving manual layout & `_agy-removed` non-destructive archival) | [handoff-figma-canva.md](./references/handoff-figma-canva.md) |
+| `claude-bundle` (`claude-design`) | `.design/exports/claude-design-<slug>/` + `.zip` (`CLAUDE-IMPORT-PROMPT.md`, flattened Light-DOM boards, resolved `design-system/`, tweaks, optional PNG previews) | High-fidelity transfer to Claude Design (default `privacyMode: "block"` cloud privacy gate + `data-agy-sync-id` round-trip tracking) | [claude-design-interop.md](./references/claude-design-interop.md) |
+| `claude-canvas-html` | Single offline `.html` multi-artboard canvas + `:root` tokens + `/*EDITMODE-BEGIN*/` Tweaks bridge | 1-file drag-and-drop upload into Claude Design / Claude Desktop (`privacyMode: "block"` default) | [claude-design-interop.md](./references/claude-design-interop.md) |
+| `claude-design-system` | `.design/exports/claude-ds-<slug>/` + `.zip` with 5 specimen cards (`Colors`, `Type`, `Spacing`, `Components`, `Brand`) | Syncing tokens into Claude Design's **"Create / Choose design system"** flow (`privacyMode: "block"` default) | [claude-design-interop.md](./references/claude-design-interop.md) |
 
-## 3. Reporting Export Results
+## 3. Importing from Claude Design (`design_import_claude`)
+
+Call `design_import_claude({ sourcePath, mode?, dryRun? })` to ingest Claude Design Standalone/Canvas HTML, Handoff ZIP/directories, or `@2x` PNG exports with 6-step zero-CDN sanitization, `:root` token & `/*EDITMODE-BEGIN*/` Tweaks extraction, sticky-note comment conversion, and freeze-safe auto-branching for `approved` boards. Full workflow & boundaries: [claude-design-interop.md](./references/claude-design-interop.md).
+
+## 4. Reporting Export Results
 
 After calling `design_export`, inspect the returned `warnings[]` and `stats` (slide/page count, raster fallback count, font swaps, file path). If warnings indicate missing Chromium fallback or clipped text, fix the root cause or explain the trade-off transparently to the user.

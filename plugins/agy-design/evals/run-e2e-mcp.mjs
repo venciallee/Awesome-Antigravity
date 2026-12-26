@@ -7,7 +7,7 @@
  *
  * Spawns the compiled MCP server (`runtime/dist/mcp-server.js`) over newline-delimited
  * JSON-RPC 2.0 stdio against an isolated `os.tmpdir()` workspace (never mutating repo root),
- * runs 10 real end-to-end functional scenarios, prints a structured report, and exits 0 iff 10/10 pass.
+ * runs 11 real end-to-end functional scenarios, prints a structured report, and exits 0 iff 11/11 pass.
  */
 
 import assert from 'node:assert/strict';
@@ -235,7 +235,7 @@ async function main() {
 
       const toolsRes = await client.request('tools/list');
       const tools = toolsRes.tools ?? [];
-      assert.ok(tools.length >= 34, `Expected >= 34 tools, got ${tools.length}`);
+      assert.ok(tools.length >= 35, `Expected >= 35 tools, got ${tools.length}`);
 
       const promptTool = tools.find((t) => t.name === 'design_app_prompt_agent');
       assert.deepEqual(promptTool?._meta?.ui?.visibility, ['app']);
@@ -243,6 +243,9 @@ async function main() {
       const initSpecTool = tools.find((t) => t.name === 'design_init_spec_from_template');
       const initVis = initSpecTool?._meta?.ui?.visibility;
       assert.ok(!initVis || initVis.includes('app'), 'design_init_spec_from_template must allow app visibility');
+
+      const importClaudeTool = tools.find((t) => t.name === 'design_import_claude');
+      assert.deepEqual(importClaudeTool?._meta?.ui?.visibility, ['model', 'app']);
 
       const resList = await client.request('resources/list');
       assert.ok((resList.resources ?? []).some((r) => r.uri === 'ui://agy-design/canvas.html'));
@@ -671,6 +674,86 @@ async function main() {
       assert.equal(openProbe.p1Count, 0);
 
       return '00-ue-spec-sheet (p0=0, p1=0) + open-table (p0=0, p1=0) passed';
+    });
+
+    // S11: Claude Design Bidirectional Interop Round-Trip & Cloud Privacy Gate
+    await runScenario('S11', 'Claude Design Bidirectional Interop Round-Trip', async () => {
+      // 1. Export clean boards (draft open-table + approved ios-home) to claude-canvas-html & claude-bundle
+      const { data: canvasExp } = await client.callTool('design_export', {
+        workspaceRoot: ws,
+        format: 'claude-canvas-html',
+        boardIds: ['open-table', 'ios-home'],
+      });
+      const exportedCanvasHtml = readFileSync(canvasExp.outputPath, 'utf8');
+      assert.ok(exportedCanvasHtml.includes('/*EDITMODE-BEGIN*/'), 'claude-canvas-html must contain /*EDITMODE-BEGIN*/');
+      assert.ok(exportedCanvasHtml.includes('data-agy-sync-id='), 'claude-canvas-html must stamp data-agy-sync-id');
+      assert.equal(
+        (exportedCanvasHtml.match(/<(?:script|link)\b[^>]+(?:src|href)=["']https?:\/\//gi) ?? []).length,
+        0,
+      );
+
+      const { data: bundleExp } = await client.callTool('design_export', {
+        workspaceRoot: ws,
+        format: 'claude-bundle',
+        boardIds: ['open-table'],
+      });
+      const bundleEntries = parseZipBuffer(readFileSync(bundleExp.outputPath));
+      const bundleNames = new Set(bundleEntries.map((e) => e.name));
+      assert.ok(bundleNames.has('CLAUDE-IMPORT-PROMPT.md'));
+      assert.ok(bundleNames.has('boards/open-table.html'));
+      assert.ok(bundleNames.has('design-system/tokens.css'));
+
+      // 2. Mandatory Cloud Privacy Gate: exporting temp-leak MUST block by default
+      const { raw: blockedRaw, data: blockedData } = await client.callTool(
+        'design_export',
+        {
+          workspaceRoot: ws,
+          format: 'claude-bundle',
+          boardIds: ['temp-leak'],
+        },
+        { allowError: true },
+      );
+      assert.equal(blockedRaw.isError, true, 'claude-bundle export with planted secrets must fail');
+      const blockedText = JSON.stringify(blockedData) + (blockedRaw.content?.[0]?.text ?? '');
+      assert.ok(
+        /ERR_PRIVACY_BLOCKED|privacy/i.test(blockedText),
+        `Expected ERR_PRIVACY_BLOCKED, got: ${blockedText.slice(0, 240)}`,
+      );
+
+      // 3. Modify exported HTML (injecting dirty CDN/eval/localStorage) and re-import via design_import_claude
+      const editedHtmlPath = join(ws, 'claude-roundtrip-edited.html');
+      const approvedBefore = readFileSync(join(ws, '.design', 'boards', 'ios-home.html'), 'utf8');
+      const editedHtml = exportedCanvasHtml
+        .replace('Release Summary', 'Release Summary (Claude Edit)')
+        .replace('Portfolio Overview', 'Portfolio Overview (Claude Branch)')
+        .replace(
+          '</body>',
+          '<script src="https://cdn.example.com/dirty.js"></script><script>const x = eval("1+1"); void x;</script><script>localStorage.setItem("k","v");</script></body>',
+        );
+      writeFileSync(editedHtmlPath, editedHtml, 'utf8');
+
+      const { data: impRes } = await client.callTool('design_import_claude', {
+        workspaceRoot: ws,
+        sourcePath: editedHtmlPath,
+        overwriteModifiedDrafts: true,
+        preserveApproved: true,
+      });
+      assert.equal(impRes.ok, true);
+      const openEntry = (impRes.boards ?? []).find((b) => b.boardId === 'open-table');
+      assert.ok(openEntry, `Expected open-table match via sync-id, got ${JSON.stringify(impRes.boards)}`);
+      assert.equal(openEntry.action, 'updated');
+
+      const iosBranchEntry = (impRes.boards ?? []).find((b) => b.branchedFromId === 'ios-home');
+      assert.ok(iosBranchEntry, `Expected approved ios-home to auto-branch, got ${JSON.stringify(impRes.boards)}`);
+      assert.equal(iosBranchEntry.action, 'branched');
+
+      // Approved ios-home untouched; updated open-table sanitized (0 CDN / eval / raw localStorage)
+      assert.equal(readFileSync(join(ws, '.design', 'boards', 'ios-home.html'), 'utf8'), approvedBefore);
+      const updatedOpenHtml = readFileSync(join(ws, '.design', 'boards', 'open-table.html'), 'utf8');
+      assert.ok(updatedOpenHtml.includes('Release Summary (Claude Edit)'));
+      assert.equal(/cdn\.example\.com|\beval\s*\(|\blocalStorage\b/i.test(updatedOpenHtml), false);
+
+      return `exported canvas+bundle, blocked temp-leak (ERR_PRIVACY_BLOCKED), re-imported open-table (updated) + ios-home -> ${iosBranchEntry.boardId} (branched)`;
     });
   } finally {
     client.close();

@@ -1315,6 +1315,50 @@ export class AntigravityCanvasApp {
     }
   }
 
+  private async handleExportSelection(format: string): Promise<void> {
+    const isClaudeFormat = format.startsWith('claude-');
+    if (this.bridge.isConnected()) {
+      try {
+        this.showToast(`Exporting ${format}…`);
+        const res = await this.scheduler.schedule('inspect', () =>
+          this.bridge.callServerTool('design_export', {
+            format,
+            ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+            ...(isClaudeFormat ? { privacyMode: 'block' } : {}),
+          }),
+        );
+        const sc = (res.structuredContent ?? {}) as Record<string, unknown>;
+        if (res.isError || sc.ok === false) {
+          const code = String(sc.code ?? '');
+          const errText = String(sc.error ?? res.content?.[0]?.text ?? 'Export failed');
+          if (code === 'ERR_PRIVACY_BLOCKED' || /privacy|ERR_PRIVACY_BLOCKED/i.test(errText)) {
+            this.showToast('Export blocked by privacy scan — scrub sensitive data or use privacyMode="redact"');
+          } else {
+            this.showToast(`Export failed: ${errText.slice(0, 80)}`);
+          }
+          return;
+        }
+        const outPath = typeof sc.outputPath === 'string' ? sc.outputPath : '';
+        this.showToast(outPath ? `Exported ${format} → ${outPath}` : `Exported ${format}`);
+        return;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (/ERR_PRIVACY_BLOCKED|privacy/i.test(msg)) {
+          this.showToast('Export blocked by privacy scan — scrub sensitive data or use privacyMode="redact"');
+          return;
+        }
+        // Fall through to chat prompt when tool isn't directly callable
+      }
+    }
+
+    if (this.bridge.canSendMessage()) {
+      await this.bridge.sendMessage(`Export the current design workspace as ${format}.`);
+      this.showToast(`Requested ${format} export`);
+    } else {
+      this.showToast(`Run design_export(format="${format}") in conversation`);
+    }
+  }
+
   private startRevisionPoller(): void {
     if (this.pollTimer) clearInterval(this.pollTimer);
     this.pollTimer = setInterval(() => {
@@ -3204,12 +3248,7 @@ export class AntigravityCanvasApp {
       const fmt = sel.value;
       sel.value = '';
       if (!fmt) return;
-      if (this.bridge.getHostCapabilities().message) {
-        void this.bridge.sendMessage(`Export the current design workspace as ${fmt}.`);
-        this.showToast(`Requested ${fmt} export`);
-      } else {
-        this.showToast(`Run design_export(format="${fmt}") in conversation`);
-      }
+      void this.handleExportSelection(fmt);
     });
 
     window.addEventListener('keydown', (e: KeyboardEvent) => {

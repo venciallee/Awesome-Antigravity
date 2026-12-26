@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { findChromiumBinary, RawCdpClient } from './cdp.ts';
+import { flattenAgyStartersToSemanticHtml } from './claude-design.ts';
 import { escapeXml, parseCssColor } from './pptx-ooxml.ts';
 
 export interface HandoffBoard {
@@ -368,7 +369,24 @@ export async function exportHandoffBundle(opts: {
   writeFileSync(join(outDir, 'tokens', 'tokens.tailwind.json'), compiledTokens.tailwindJson, 'utf8');
   writeFileSync(join(outDir, 'tokens', 'tokens.swift'), compiledTokens.swift, 'utf8');
   writeFileSync(join(outDir, 'tokens', 'tokens.kt'), compiledTokens.kotlin, 'utf8');
+  // Universal root-level token mirrors for direct consumption by any tool or agent
+  writeFileSync(join(outDir, 'tokens.css'), compiledTokens.css, 'utf8');
+  writeFileSync(join(outDir, 'tokens.json'), compiledTokens.dtcgJson, 'utf8');
   writeFileSync(join(outDir, 'flows.json'), JSON.stringify(opts.flows, null, 2), 'utf8');
+
+  // Copy workspace-level DESIGN.md and ue-spec.json into the universal handoff bundle when present
+  const parentDesignDir = dirname(outDir);
+  const srcDesignMd = join(parentDesignDir, 'DESIGN.md');
+  const designMdText = existsSync(srcDesignMd)
+    ? readFileSync(srcDesignMd, 'utf8')
+    : `# ${opts.projectName} — Design System\n\nTokens: \`tokens.css\`, \`tokens.json\`.\nBoards: pure semantic Light-DOM HTML under \`boards/*.html\`.\n`;
+  writeFileSync(join(outDir, 'DESIGN.md'), designMdText, 'utf8');
+
+  const srcUeSpec = join(parentDesignDir, 'ue-spec.json');
+  const hasUeSpec = existsSync(srcUeSpec);
+  if (hasUeSpec) {
+    writeFileSync(join(outDir, 'ue-spec.json'), readFileSync(srcUeSpec, 'utf8'), 'utf8');
+  }
 
   const chromePath = findChromiumBinary();
   let cdp: RawCdpClient | null = null;
@@ -388,8 +406,14 @@ export async function exportHandoffBundle(opts: {
 
   const manifestBoards: Array<Record<string, unknown>> = [];
   try {
-    for (const board of opts.boards) {
-      writeFileSync(join(outDir, 'boards', `${board.id}.html`), board.html, 'utf8');
+    for (let idx = 0; idx < opts.boards.length; idx++) {
+      const board = opts.boards[idx]!;
+      const semanticHtml = flattenAgyStartersToSemanticHtml(board.html, {
+        label: board.title,
+        screenIndex: idx + 1,
+        platform: board.platform,
+      });
+      writeFileSync(join(outDir, 'boards', `${board.id}.html`), semanticHtml, 'utf8');
       if (board.sceneJson) {
         writeFileSync(
           join(outDir, 'boards', `${board.id}.scene.json`),
@@ -403,14 +427,14 @@ export async function exportHandoffBundle(opts: {
 
       if (cdp) {
         await cdp.setViewport(board.widthPx, board.heightPx, 2, board.platform === 'ios' || board.platform === 'android');
-        await cdp.setContent(board.html);
+        await cdp.setContent(semanticHtml);
         geometry = (await cdp.evaluate<GeometryNodeEntry[]>(CDP_GEOMETRY_SCRIPT)) ?? [];
         const png = await cdp.screenshot({ format: 'png' });
         screenshotRel = `screenshots/${board.id}.png`;
         writeFileSync(join(outDir, screenshotRel), png);
         screenshotsTaken++;
       } else {
-        geometry = extractStaticGeometryFromHtml(board);
+        geometry = extractStaticGeometryFromHtml({ ...board, html: semanticHtml });
       }
 
       const geoRel = `geometry/${board.id}.map.json`;
@@ -465,7 +489,29 @@ export async function exportHandoffBundle(opts: {
       '3. Implement one board at a time by reading boards/<id>.html + geometry/<id>.map.json + screenshots/<id>.png.',
     ],
   };
-  writeFileSync(join(outDir, 'MANIFEST.json'), JSON.stringify(manifest, null, 2), 'utf8');
+  const manifestJsonText = JSON.stringify(manifest, null, 2);
+  writeFileSync(join(outDir, 'MANIFEST.json'), manifestJsonText, 'utf8');
+  // On case-sensitive filesystems (Linux), also mirror lowercase manifest.json for universal tooling
+  if (!existsSync(join(outDir, 'manifest.json'))) {
+    writeFileSync(join(outDir, 'manifest.json'), manifestJsonText, 'utf8');
+  }
+
+  const handoffLines: string[] = [
+    `# ${opts.projectName} — Universal Design Handoff`,
+    '',
+    'This bundle contains **pure semantic Light-DOM HTML + CSS** (all `<ag-*>` custom elements flattened; zero runtime or external CDN dependencies).',
+    'It can be opened directly in any browser or ingested by Claude Design, Cursor, Codex, Antigravity, or any frontend repository.',
+    '',
+    '## Included Files',
+    '- `boards/*.html`: Pure semantic Light-DOM artboards (`data-ue-id` & 1-indexed `data-screen-label` preserved)',
+    '- `tokens.css` & `tokens.json` (plus `tokens/tokens.{dtcg.json,tailwind.json,swift,kt}`)',
+    '- `DESIGN.md`: Design system tokens and visual guidelines',
+    ...(hasUeSpec ? ['- `ue-spec.json`: Active UX/UI craft specification'] : []),
+    '- `SPEC.md` & `flows.json`: Detailed screen inventory and navigation routes',
+    '- `geometry/*.map.json` & `screenshots/*.png`: Computed layout geometry and visual references',
+    '',
+  ];
+  writeFileSync(join(outDir, 'HANDOFF.md'), handoffLines.join('\n'), 'utf8');
 
   const specLines: string[] = [
     `# ${opts.projectName} — Implementation Handoff Spec`,

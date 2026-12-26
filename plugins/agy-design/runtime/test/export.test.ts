@@ -520,7 +520,7 @@ test('scanDesignPrivacy detects & redacts planted secrets, Luhn cards, home path
       id: 'leak-board',
       label: 'Leak Screen',
       platform: 'web',
-      html: `<section><p data-ue-id="ue-1">Key: ${fakeToken}</p><p data-ue-id="ue-2">Card: ${luhnCard}</p><p data-ue-id="ue-3">Path: ${fakePath}</p><p data-ue-id="ue-4">${safeEmail}</p></section>`,
+      html: `<section><p data-ue-id="ue-1">Key: ${fakeToken}</p><p data-ue-id="ue-2">Card: ${luhnCard}</p><p data-ue-id="ue-3">Path: ${fakePath}</p><p data-ue-id="ue-4">${safeEmail}</p><p data-ue-id="ue-5">Packs: web@wcag2.2 pkg@1.2.3</p></section>`,
     });
 
     // Build a valid GLB header with a JSON chunk containing a leaked home path
@@ -542,7 +542,10 @@ test('scanDesignPrivacy detects & redacts planted secrets, Luhn cards, home path
     assert.ok(ruleIds.has('PRIV-SECRET-KEY'));
     assert.ok(ruleIds.has('PRIV-CREDIT-CARD'));
     assert.ok(ruleIds.has('PRIV-HOME-PATH-UNIX'));
-    assert.ok(!ruleIds.has('PRIV-EMAIL'), 'example.com email must be allowlisted');
+    assert.ok(
+      !ruleIds.has('PRIV-EMAIL'),
+      'example.com emails and pack/semver strings (web@wcag2.2, pkg@1.2.3) must not trigger PRIV-EMAIL',
+    );
     assert.ok(scanBlock.findings.some((f) => f.file.endsWith('leaked.glb')), 'Must scan GLB JSON chunk');
 
     // 2. exportDesign in block mode throws
@@ -863,6 +866,50 @@ test('idempotent Figma Bridge reconciler updates frames in place, preserves manu
     const frameKids = firstFrame['children'] as Array<Record<string, unknown>>;
     assert.ok(frameKids.some((c) => c['name'] === 'Designer Sticky Note'), 'Must preserve manual non-synced annotations');
     assert.ok(frameKids.some((c) => c['name'] === '_agy-removed' && c['visible'] === false), 'Must archive removed synced elements into hidden _agy-removed frame');
+  } finally {
+    if (prevChrome === undefined) delete process.env['AGY_CHROME_PATH'];
+    else process.env['AGY_CHROME_PATH'] = prevChrome;
+    rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+test('universal pure-semantic Light-DOM alignment: handoff and standalone-html flatten <ag-ios-frame> with zero CDN', async () => {
+  const ws = mkdtempSync(join(tmpdir(), 'agy-semantic-handoff-'));
+  const prevChrome = process.env['AGY_CHROME_PATH'];
+  process.env['AGY_CHROME_PATH'] = '';
+
+  try {
+    ensureDesignWorkspace(ws, { title: 'Semantic Handoff App' });
+    writeFileSync(join(ws, '.design', 'ue-spec.json'), JSON.stringify({ schemaVersion: 1, project: 'Semantic Handoff App' }, null, 2), 'utf8');
+    upsertBoard(ws, {
+      id: 'ios-home',
+      label: 'Home',
+      platform: 'ios',
+      w: 393,
+      h: 852,
+      html: `<ag-ios-frame preset="iphone-16" surface-mode="light"><main><h1 data-ue-id="ue-ios-title">Balance</h1><button data-ue-id="ue-ios-cta">Transfer</button></main></ag-ios-frame>`,
+    });
+
+    // 1. Universal handoff bundle flattens <ag-ios-frame> and includes all universal files
+    const handoffRes = await exportDesign(ws, { format: 'handoff' });
+    const outDir = handoffRes.outputPath;
+    for (const rel of ['boards/ios-home.html', 'tokens.css', 'tokens.json', 'ue-spec.json', 'DESIGN.md', 'HANDOFF.md', 'MANIFEST.json', 'manifest.json', 'SPEC.md']) {
+      assert.ok(existsSync(join(outDir, rel)), `Expected universal handoff file: ${rel}`);
+    }
+    const handoffBoardHtml = readFileSync(join(outDir, 'boards', 'ios-home.html'), 'utf8');
+    assert.ok(!handoffBoardHtml.includes('<ag-ios-frame'), 'handoff board HTML must flatten <ag-ios-frame>');
+    assert.ok(handoffBoardHtml.includes('data-agy-starter="ag-ios-frame"'), 'handoff board must preserve provenance');
+    assert.ok(handoffBoardHtml.includes('data-ue-id="ue-ios-cta"'), 'handoff board must preserve data-ue-id');
+    assert.ok(handoffBoardHtml.includes('data-screen-label="01 Home"'), 'handoff board must stamp 1-indexed screen label');
+    assert.ok(!/https?:\/\//i.test(handoffBoardHtml), 'handoff board must contain zero external CDN URLs');
+
+    // 2. Standalone offline HTML also flattens <ag-ios-frame> cleanly with zero CDN
+    const standaloneRes = await exportDesign(ws, { format: 'standalone-html' });
+    const standaloneHtml = readFileSync(standaloneRes.outputPath, 'utf8');
+    assert.ok(!standaloneHtml.includes('<ag-ios-frame'), 'standalone-html must flatten <ag-ios-frame>');
+    assert.ok(standaloneHtml.includes('data-agy-starter="ag-ios-frame"'));
+    assert.ok(standaloneHtml.includes('data-ue-id="ue-ios-cta"'));
+    assert.ok(!/https?:\/\//i.test(standaloneHtml), 'standalone-html must contain zero external CDN URLs');
   } finally {
     if (prevChrome === undefined) delete process.env['AGY_CHROME_PATH'];
     else process.env['AGY_CHROME_PATH'] = prevChrome;

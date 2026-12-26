@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, resolve, relative } from 'node:path';
+import { flattenAgyStartersToSemanticHtml } from './claude-design.js';
 
                                        
              
@@ -236,7 +237,14 @@ export function buildStandaloneOfflineHtml(opts
 
   for (let i = 0; i < opts.boards.length; i++) {
     const board = opts.boards[i] ;
-    const inlined = sanitizeAndInlineHtmlFragment(board.html, opts.rootDir, opts.rootDir, reg);
+    const semanticHtml = /<ag-[a-z0-9-]+\b/i.test(board.html)
+      ? flattenAgyStartersToSemanticHtml(board.html, {
+          label: board.title,
+          screenIndex: i + 1,
+          platform: board.kind,
+        })
+      : board.html;
+    const inlined = sanitizeAndInlineHtmlFragment(semanticHtml, opts.rootDir, opts.rootDir, reg);
     const { headStyles, body } = extractHeadStylesAndBody(inlined);
 
     const glbRef =

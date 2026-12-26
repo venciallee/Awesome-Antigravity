@@ -600,3 +600,75 @@ export interface DoctorReport {
   };
   recommendations: string[];
 }
+
+export type ExportFormat =
+  | 'pptx-editable'
+  | 'pptx-screenshots'
+  | 'pdf'
+  | 'standalone-html'
+  | 'review-bundle'
+  | 'handoff'
+  | 'figma-svg'
+  | 'figma-ir'
+  | 'claude-design'
+  | 'claude-bundle'
+  | 'claude-canvas-html'
+  | 'claude-design-system';
+
+export type ClaudeImportMode = 'auto' | 'html' | 'bundle' | 'images';
+
+export interface ClaudeImportOptions {
+  sourcePath: string;
+  mode?: ClaudeImportMode;
+  sectionTitle?: string;
+  extractTokens?: boolean;
+  extractTweaks?: boolean;
+  importStickyNotes?: boolean;
+  preserveApproved?: boolean;
+  overwriteModifiedDrafts?: boolean;
+  dryRun?: boolean;
+  fetchRemoteAssets?: boolean;
+}
+
+export interface ClaudeImportBoardResult {
+  sourceKey: string;
+  boardId: string;
+  label: string;
+  action: 'created' | 'updated' | 'branched' | 'skipped';
+  branchedFromId?: string;
+  platform: BoardPlatform;
+  w: number;
+  h: number;
+  x: number;
+  y: number;
+  isVisualReference: boolean;
+  warnings: string[];
+}
+
+export interface ClaudeImportReport {
+  ok: boolean;
+  dryRun: boolean;
+  detectedMode: 'html' | 'bundle' | 'images';
+  rev: number;
+  boards: ClaudeImportBoardResult[];
+  sectionsCreated: string[];
+  tokensExtracted: number;
+  tweaksExtracted: number;
+  commentsImported: number;
+  assetsIngested: number;
+  assetsDeduplicated: number;
+  remotePlaceholdersInserted: number;
+  diagnostics: CompileDiagnostic[];
+  warnings: string[];
+}
+
+export interface ClaudeSyncLedgerEntry {
+  syncId: string;
+  boardId: string;
+  sha256: string;
+  exportedAt?: string;
+  importedAt?: string;
+  format?: string;
+  sourceKey?: string;
+  lastImportedContentHash?: string;
+}

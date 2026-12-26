@@ -25,7 +25,7 @@
   - **Zero-Token Component & Icon Reuse**: Compile-time `<ag-part>` HTML partials (`.design/components/*.html`) and `<ag-icon>` SVGs (`assets/icons/` + SHA-256 `assets/blobs/`) propagate 1 edit across 30+ screens cleanly inside `compileBoard()`, `design_probe`, and `design_export`.
   - **`global` Full-Page Library & 4-Mode Visual/Structural Diff**: Multi-project switcher, `<0.4ms` faceted fuzzy search, virtualized gallery/swimlanes, plus Side-by-Side, Split Curtain, Onion-Skin, YIQ Pixel-Diff Heatmap, and `data-ue-id` Structural Diff.
   - **5-Vector Traceability, Releases, Safe GC & Privacy Gate**: `design_link_code` + passive `@design-ref` code comments feed 5-vector drift detection; `design_release` + `design_check_staleness` flag outdated exports; `design_gc` safely moves orphans to 14-day `.trash/` (protecting `.local/` and pinned releases); `design_privacy_scan` blocks/redacts secrets, PII, Luhn cards, and local paths before sharing.
-- **9 Deterministic Export Targets**:
+- **10 Deterministic Export Targets & Claude Design Bidirectional Interop**:
   1. Native Editable PPTX (`pptx-editable`, zero-dep pure-TS OOXML at `9525 EMU/px`)
   2. Screenshot PPTX (`pptx-screenshots` with speaker notes)
   3. Print-Ready Vector PDF (`pdf` via CDP `Page.printToPDF`)
@@ -34,7 +34,8 @@
   6. Developer Handoff Bundle (`handoff` -> `.design/handoff/` with `SPEC.md`, tokens, geometry maps)
   7. Layered Figma SVG (`figma-svg`)
   8. Idempotent Local Figma Plugin Bridge IR (`figma-ir` + `.design/sync-map.json` + `figma-bridge/` free-tier plugin updating frames in place)
-  9. 3D Pipeline (`design_render_3d` -> headless Blender `.glb` + Cycles/EEVEE renders, with automatic Pure-Three.js fallback)
+  9. **Claude Design Bidirectional Interop** (`design_import_claude` for zero-CDN sanitized HTML/ZIP/PNG import with `approved` auto-branching + `design_export` `claude-bundle`, `claude-canvas-html`, and `claude-design-system` with Light-DOM `<ag-*>` flattening, `/*EDITMODE-BEGIN*/` Tweaks, `data-agy-sync-id` round-trip sync, and mandatory `privacyMode: "block"` cloud-upload scanning)
+  10. 3D Pipeline (`design_render_3d` -> headless Blender `.glb` + Cycles/EEVEE renders, with automatic Pure-Three.js fallback)
 
 ### Setup & Verification
 
@@ -53,7 +54,7 @@
      node plugins/agy-design/runtime/scripts/build.mjs
      node --test plugins/agy-design/runtime/test/*.test.ts
      ```
-   - **Layer 2 — Live 34-Tool Stdio MCP E2E** (10 end-to-end functional scenarios covering protocol/CSP, 10 packs, UE spec co-authoring, codebase sync, freeze/branching, multi-format export, privacy/GC, and live probes):
+   - **Layer 2 — Live 35-Tool Stdio MCP E2E** (11 end-to-end functional scenarios covering protocol/CSP, 10 packs, UE spec co-authoring, codebase sync, freeze/branching, multi-format export, privacy/GC, live probes, and Claude Design bidirectional round-trip):
      ```sh
      node plugins/agy-design/evals/run-e2e-mcp.mjs
      ```
@@ -115,7 +116,7 @@
   - **零 Token 复用组件与资产注册表**：编译期 `<ag-part>` 组件片段（`.design/components/*.html`）与 `<ag-icon>` SVG 图标库（`assets/icons/` + SHA-256 `assets/blobs/`）在画布、探针和导出全链路自动展开，改一处同步更新 30+ 页面。
   - **`global` 全局设计资产库与四模式对比**：支持多项目切换、`<0.4ms` 多维模糊检索、虚拟化画廊与流程泳道，以及并排、分屏卷帘、洋葱皮、YIQ 像素热力图与 `data-ue-id` 结构化 Diff。
   - **五维代码溯源、版本过期检测、安全 GC 与隐私闸门**：`design_link_code` 与代码 `@design-ref` 注释驱动五维漂移检查；`design_release` / `design_check_staleness` 自动识别过期交付物；`design_gc` 默认 `dryRun` 并将孤立文件移入 14 天 `.trash/`（严格保护 `.local/` 与已固定 Release）；`design_privacy_scan` 在导出分享前拦截或脱敏密钥、PII、银行卡号与本机路径。
-- **9 种确定性导出能力**：原生可编辑 PPTX（纯 TS OOXML，`9525 EMU/px`）、截图版 PPTX、矢量可打印 PDF、单文件离线 HTML、零服务端评审包（`review-bundle` + `design_import_review_feedback` 评论回流）、研发交付包（`.design/handoff/`）、分层 Figma SVG、幂等更新本地 Figma Plugin Bridge IR（`sync-map.json`，免费账号可用），以及 Blender 无头渲染 / Pure-Three.js 3D 导出链路。
+- **10 种确定性导出与 Claude Design 双向互操作**：原生可编辑 PPTX（纯 TS OOXML，`9525 EMU/px`）、截图版 PPTX、矢量可打印 PDF、单文件离线 HTML、零服务端评审包（`review-bundle` + `design_import_review_feedback` 评论回流）、研发交付包（`.design/handoff/`）、分层 Figma SVG、幂等更新本地 Figma Plugin Bridge IR（`sync-map.json`，免费账号可用）、**Claude Design 双向互操作**（`design_import_claude` 零 CDN 净化导入 HTML/ZIP/PNG 并对 `approved` 画板自动安全分支；`design_export` 支持 `claude-bundle`、`claude-canvas-html` 与 5 样本卡 `claude-design-system`，自动拍平 `<ag-*>`、转译 `/*EDITMODE-BEGIN*/` Tweaks、附带 `data-agy-sync-id` 往返追踪并默认开启 `privacyMode: "block"` 云端隐私硬闸），以及 Blender 无头渲染 / Pure-Three.js 3D 导出链路。
 
 ### 环境检查与使用
 
@@ -134,7 +135,7 @@
      node plugins/agy-design/runtime/scripts/build.mjs
      node --test plugins/agy-design/runtime/test/*.test.ts
      ```
-   - **第 2 层 — 实时 34 工具 Stdio MCP 端到端测试**（10 个全链路功能场景：协议/CSP、10 规范包、UE 规范共创、代码漂移同步、定稿冻结与分支、多格式导出、隐私/GC 与实时探针）：
+   - **第 2 层 — 实时 35 工具 Stdio MCP 端到端测试**（11 个全链路功能场景：协议/CSP、10 规范包、UE 规范共创、代码漂移同步、定稿冻结与分支、多格式导出、隐私/GC、实时探针与 Claude Design 双向往返闭环）：
      ```sh
      node plugins/agy-design/evals/run-e2e-mcp.mjs
      ```

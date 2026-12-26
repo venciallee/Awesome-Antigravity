@@ -137,6 +137,9 @@ const BUILTIN_RULES: readonly PrivacyRule[] = [
       const domain = m.split('@')[1]?.toLowerCase() ?? '';
       if (!domain || EMAIL_ALLOW_DOMAINS.has(domain)) return false;
       if (domain.endsWith('.example') || domain.endsWith('.test') || domain.endsWith('.invalid')) return false;
+      // Require a valid alphabetic or punycode TLD so pack IDs & semver refs (web@wcag2.2, pkg@1.2.3) do not false-positive
+      const tld = domain.split('.').pop() ?? '';
+      if (!/^(?:[a-z]{2,}|xn--[a-z0-9-]{2,})$/.test(tld)) return false;
       return true;
     },
   },

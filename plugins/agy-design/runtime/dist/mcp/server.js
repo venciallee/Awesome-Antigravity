@@ -2,7 +2,16 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-                                                                                                        
+             
+          
+                
+                  
+              
+                 
+                   
+               
+                     
+import { importFromClaudeDesign } from '../import/claude-design.js';
 import {
   applyOps,
   branchBoard,
@@ -762,7 +771,7 @@ export function createDesignMcpServer(opts
       name: 'design_export',
       title: 'Export Design Artifact',
       description:
-        'Compile .design/ boards into pptx-editable, pptx-screenshots, pdf, standalone-html, review-bundle, handoff, figma-svg, or figma-ir.',
+        'Compile .design/ boards into pptx-editable, pptx-screenshots, pdf, standalone-html, review-bundle, handoff, figma-svg, figma-ir, claude-bundle, claude-canvas-html, claude-design-system, or claude-design (alias of claude-bundle). Claude Design formats default privacyMode to "block".',
       inputSchema: {
         type: 'object',
         required: ['format'],
@@ -779,6 +788,10 @@ export function createDesignMcpServer(opts
               'handoff',
               'figma-svg',
               'figma-ir',
+              'claude-design',
+              'claude-bundle',
+              'claude-canvas-html',
+              'claude-design-system',
             ],
           },
           boardIds: { type: 'array', items: { type: 'string' } },
@@ -786,19 +799,12 @@ export function createDesignMcpServer(opts
           privacyMode: { type: 'string', enum: ['block', 'redact', 'warn'] },
         },
       },
+      _meta: { ui: { visibility: ['model', 'app'] } },
     },
     async (args) => {
       const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
       const mod = await import('../export/index.js');
-      const format = String(args.format ?? 'standalone-html')   
-                         
-                            
-               
-                           
-                         
-                   
-                     
-                    ;
+      const format = String(args.format ?? 'standalone-html')                ;
       const privacyMode =
         args.privacyMode === 'block' || args.privacyMode === 'redact' || args.privacyMode === 'warn'
           ? args.privacyMode
@@ -815,6 +821,110 @@ export function createDesignMcpServer(opts
         `Exported ${res.format} -> ${res.outputPath} (warnings: ${res.warnings.length})`,
         res                                      ,
       );
+    },
+  );
+
+  // 11b. Import from Claude Design (single HTML, handoff zip/dir, or image/PDF exports)
+  server.registerTool(
+    {
+      name: 'design_import_claude',
+      title: 'Import from Claude Design',
+      description:
+        'Import a Claude Design artifact (single-file HTML, .zip/directory handoff bundle, or PNG/JPG/WebP/PDF export) into .design/, preserving approved/locked boards, extracting tokens/tweaks/sticky-notes, and compiling boards.',
+      inputSchema: {
+        type: 'object',
+        required: ['sourcePath'],
+        properties: {
+          workspaceRoot: { type: 'string', description: 'Workspace directory containing .design/' },
+          sourcePath: {
+            type: 'string',
+            description:
+              'Path to a Claude Design single-file HTML, .zip/directory handoff bundle, or image/PDF export',
+          },
+          mode: {
+            type: 'string',
+            enum: ['auto', 'html', 'bundle', 'images'],
+            description: 'Import mode (default: auto)',
+          },
+          sectionTitle: {
+            type: 'string',
+            description: 'Optional canvas section title for imported boards',
+          },
+          extractTokens: {
+            type: 'boolean',
+            description: 'Extract CSS custom properties into .design/tokens.json (default: true)',
+          },
+          extractTweaks: {
+            type: 'boolean',
+            description: 'Extract Claude Edit Mode tweaks into .design/tweaks.json (default: true)',
+          },
+          importStickyNotes: {
+            type: 'boolean',
+            description: 'Import Claude sticky notes as canvas review comments (default: true)',
+          },
+          preserveApproved: {
+            type: 'boolean',
+            description:
+              'Never overwrite approved/locked boards; branch a new draft copy instead (default: true)',
+          },
+          overwriteModifiedDrafts: {
+            type: 'boolean',
+            description:
+              'Allow overwriting locally modified draft boards instead of branching (default: false)',
+          },
+          dryRun: {
+            type: 'boolean',
+            description: 'Preview import plan without writing files (default: false)',
+          },
+          fetchRemoteAssets: {
+            type: 'boolean',
+            description: 'Fetch remote assets instead of inserting offline placeholders (default: false)',
+          },
+        },
+      },
+      _meta: { ui: { visibility: ['model', 'app'] } },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const sourcePath = typeof args.sourcePath === 'string' ? args.sourcePath.trim() : '';
+      if (!sourcePath) {
+        throw new Error('ERR_INVALID_SOURCE_PATH: sourcePath is required');
+      }
+      const mode                               =
+        args.mode === 'auto' || args.mode === 'html' || args.mode === 'bundle' || args.mode === 'images'
+          ? args.mode
+          : undefined;
+      const report = await importFromClaudeDesign(workspaceRoot, {
+        sourcePath,
+        ...(mode ? { mode } : {}),
+        ...(typeof args.sectionTitle === 'string' ? { sectionTitle: args.sectionTitle } : {}),
+        ...(typeof args.extractTokens === 'boolean' ? { extractTokens: args.extractTokens } : {}),
+        ...(typeof args.extractTweaks === 'boolean' ? { extractTweaks: args.extractTweaks } : {}),
+        ...(typeof args.importStickyNotes === 'boolean'
+          ? { importStickyNotes: args.importStickyNotes }
+          : {}),
+        ...(typeof args.preserveApproved === 'boolean'
+          ? { preserveApproved: args.preserveApproved }
+          : {}),
+        ...(typeof args.overwriteModifiedDrafts === 'boolean'
+          ? { overwriteModifiedDrafts: args.overwriteModifiedDrafts }
+          : {}),
+        ...(typeof args.dryRun === 'boolean' ? { dryRun: args.dryRun } : {}),
+        ...(typeof args.fetchRemoteAssets === 'boolean'
+          ? { fetchRemoteAssets: args.fetchRemoteAssets }
+          : {}),
+      });
+      const created = report.boards.filter((b) => b.action === 'created').length;
+      const updated = report.boards.filter((b) => b.action === 'updated').length;
+      const branched = report.boards.filter((b) => b.action === 'branched').length;
+      const skipped = report.boards.filter((b) => b.action === 'skipped').length;
+      const prefix = report.dryRun ? '[dry-run] ' : '';
+      const summary =
+        `${prefix}Imported Claude Design (${report.detectedMode}): ` +
+        `${report.boards.length} boards (${created} created, ${updated} updated, ${branched} branched, ${skipped} skipped), ` +
+        `${report.tokensExtracted} tokens, ${report.tweaksExtracted} tweaks, ` +
+        `${report.commentsImported} comments, ${report.diagnostics.length} diagnostics (rev ${report.rev}).`;
+      return okResult(summary, report                                      );
     },
   );
 
