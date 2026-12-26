@@ -1,0 +1,178 @@
+{
+  "id": "mobile-ios",
+  "name": "iOS Native UE (HIG / Liquid Glass)",
+  "platform": "ios",
+  "viewport": {
+    "width": 393,
+    "height": 852,
+    "unit": "pt",
+    "safeTopPx": 59,
+    "safeBottomPx": 34
+  },
+  "activePacks": [
+    "apple-ios@26-liquid-glass"
+  ],
+  "defaults": {
+    "brandAccent": "#0066CC",
+    "density": "comfortable",
+    "cornerStyle": "rounded",
+    "motionFeel": "fluid"
+  },
+  "colors": {
+    "light": {
+      "bgCanvas": "#F2F2F7",
+      "bgSurface": "#FFFFFF",
+      "bgSubtle": "#E5E5EA",
+      "textPrimary": "#1C1C1E",
+      "textSecondary": "#58585E",
+      "textMuted": "#6C6C72",
+      "borderSubtle": "#D1D1D6",
+      "borderStrong": "#AEAEB2",
+      "accent": "#0066CC",
+      "onAccent": "#FFFFFF",
+      "success": "#1E7E34",
+      "warning": "#B25E09",
+      "danger": "#C92A2A"
+    },
+    "dark": {
+      "bgCanvas": "#000000",
+      "bgSurface": "#1C1C1E",
+      "bgSubtle": "#2C2C2E",
+      "textPrimary": "#F5F5F7",
+      "textSecondary": "#AEAEB2",
+      "textMuted": "#8E8E93",
+      "borderSubtle": "#38383A",
+      "borderStrong": "#545458",
+      "accent": "#409CFF",
+      "onAccent": "#001A33",
+      "success": "#30D158",
+      "warning": "#FFD60A",
+      "danger": "#FF6961"
+    },
+    "elevated": {
+      "bgCanvas": "#1C1C1E",
+      "bgSurface": "#2C2C2E",
+      "bgSubtle": "#3A3A3C",
+      "borderSubtle": "#48484A"
+    }
+  },
+  "typography": {
+    "fontSans": "-apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"SF Pro Display\", \"PingFang SC\", \"Hiragino Sans GB\", system-ui, sans-serif",
+    "fontMono": "\"SF Mono\", ui-monospace, Menlo, \"PingFang SC\", monospace",
+    "tabularNums": true,
+    "scale": [
+      { "name": "largeTitle", "sizePx": 34, "lineHeightPx": 41, "weight": 700, "trackingEm": -0.022 },
+      { "name": "title1", "sizePx": 28, "lineHeightPx": 34, "weight": 700, "trackingEm": -0.018 },
+      { "name": "title2", "sizePx": 22, "lineHeightPx": 28, "weight": 700, "trackingEm": -0.012 },
+      { "name": "title3", "sizePx": 20, "lineHeightPx": 25, "weight": 600, "trackingEm": -0.01 },
+      { "name": "headline", "sizePx": 17, "lineHeightPx": 22, "weight": 600, "trackingEm": -0.008 },
+      { "name": "body", "sizePx": 17, "lineHeightPx": 22, "weight": 400, "trackingEm": -0.004 },
+      { "name": "callout", "sizePx": 16, "lineHeightPx": 21, "weight": 400, "trackingEm": -0.003 },
+      { "name": "subheadline", "sizePx": 15, "lineHeightPx": 20, "weight": 400, "trackingEm": 0 },
+      { "name": "footnote", "sizePx": 13, "lineHeightPx": 18, "weight": 400, "trackingEm": 0.004 },
+      { "name": "caption1", "sizePx": 12, "lineHeightPx": 16, "weight": 400, "trackingEm": 0.008 },
+      { "name": "caption2", "sizePx": 11, "lineHeightPx": 13, "weight": 500, "trackingEm": 0.012 }
+    ]
+  },
+  "spacing": {
+    "baseUnitPx": 4,
+    "scalePx": [0, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64],
+    "pageMarginPx": 16,
+    "sectionGapPx": 24,
+    "cardPaddingPx": 16
+  },
+  "radii": {
+    "sm": 10,
+    "md": 16,
+    "lg": 24,
+    "xl": 32,
+    "pill": 9999,
+    "concentricFormula": "r_inner = max(8px, r_outer - padding)"
+  },
+  "motion": {
+    "durationsMs": {
+      "fast": 180,
+      "normal": 320,
+      "slow": 480
+    },
+    "easings": {
+      "standard": "linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1)",
+      "snappy": "linear(0, 0.006, 0.025 2.8%, 0.101 6.1%, 0.539 18.9%, 0.721 25.3%, 0.849 31.5%, 0.937 38.1%, 0.968 41.8%, 0.991 45.7%, 1.006 50.1%, 1.015 55%, 1.017 63.9%, 1.001)",
+      "bouncy": "linear(0, 0.004, 0.016, 0.035, 0.063, 0.098, 0.141 13.6%, 0.25, 0.391, 0.563, 0.765, 1, 0.891 40.9%, 0.848, 0.813, 0.785, 0.766, 0.754, 0.75, 0.754, 0.766, 0.785, 0.813, 0.848, 0.891 68.2%, 1 72.7%, 0.973, 0.953, 0.941, 0.938, 0.941, 0.953, 0.973, 1, 0.988, 0.984, 0.988, 1)",
+      "exit": "cubic-bezier(0.4, 0, 1, 1)"
+    },
+    "reducedMotion": "instant"
+  },
+  "interaction": {
+    "minTouchTargetPx": 44,
+    "states": [
+      "default",
+      "hover",
+      "focus-visible",
+      "active",
+      "disabled",
+      "loading",
+      "empty-error"
+    ]
+  },
+  "layoutAndTypographyGuardrails": {
+    "maxDistinctFontSizes": 6,
+    "maxFontFamilies": 3,
+    "maxFocalHeroesPerViewport": 1,
+    "maxPrimarySolidCtasPerViewport": 1,
+    "maxBadgesPerCard": 2,
+    "maxBadgesPerListRow": 1,
+    "maxNestedBorderedCards": 1,
+    "maxDataPointsPerListRow": 4,
+    "minSectionToItemGapRatio": 1.5,
+    "forbidGridAutoFlowDense": true,
+    "minNegativeSpacePct": {
+      "editorial": 38,
+      "mobile": 30,
+      "saasBento": 24,
+      "proTelemetry": 18
+    },
+    "cjkMixedRules": {
+      "latinFirstFontStack": true,
+      "minBodyLineHeight": 1.65,
+      "maxSmallTextWeightPx14": 600,
+      "maxProseMeasureEm": 38
+    },
+    "tableNumericRules": {
+      "align": "right",
+      "tabularNums": true,
+      "rowHeightPx": {
+        "compact": 36,
+        "default": 44,
+        "rich": 56
+      }
+    },
+    "dynamicTypeScaleResilience": 1.35
+  },
+  "tableGuardrails": {
+    "headerMatchesCellAlignment": true,
+    "rightAlignNumericColumns": true,
+    "requireTabularNums": true,
+    "forbidVerticalCageWithZebra": true,
+    "requireOpaqueStickySurfaces": true,
+    "requireSeparateBorderCollapse": true,
+    "maxDesktopVisibleColumns": 8,
+    "maxMobileStickyColPct": 45,
+    "minTouchTargetPx": 44,
+    "forbidHoverOnlyCriticalActionsOnTouch": true,
+    "densityRowHeightsPx": {
+      "compact": [30, 38],
+      "default": [42, 50],
+      "comfortable": [54, 68]
+    },
+    "requireEmptyOrFilterResetAction": true,
+    "editorialOpenTableRules": {
+      "forbidHeaderBg": true,
+      "forbidVerticalBorders": true,
+      "forbidLastRowBottomBorder": true,
+      "requireVerticalAlignTop": true,
+      "flushLeftWithProse": true,
+      "minColumnGutterPx": 16
+    }
+  }
+}

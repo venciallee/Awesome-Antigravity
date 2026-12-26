@@ -1,0 +1,186 @@
+{
+  "id": "mobile-android",
+  "name": "Android Material 3 Expressive UE",
+  "platform": "android",
+  "viewport": {
+    "width": 412,
+    "height": 915,
+    "unit": "dp",
+    "safeTopPx": 36,
+    "safeBottomPx": 24
+  },
+  "activePacks": [
+    "android-m3@expressive"
+  ],
+  "defaults": {
+    "brandAccent": "#5E42B8",
+    "density": "comfortable",
+    "cornerStyle": "rounded",
+    "motionFeel": "fluid"
+  },
+  "colors": {
+    "light": {
+      "bgCanvas": "#FDF8FF",
+      "bgSurface": "#F7F2FA",
+      "bgSubtle": "#ECE6F0",
+      "surfaceContainerLowest": "#FFFFFF",
+      "surfaceContainerLow": "#F7F2FA",
+      "surfaceContainer": "#F3EDF7",
+      "surfaceContainerHigh": "#ECE6F0",
+      "surfaceContainerHighest": "#E6E0E9",
+      "textPrimary": "#1D1B20",
+      "textSecondary": "#49454F",
+      "textMuted": "#625B71",
+      "borderSubtle": "#CAC4D0",
+      "borderStrong": "#79747E",
+      "accent": "#5E42B8",
+      "onAccent": "#FFFFFF",
+      "success": "#1E6E3B",
+      "warning": "#9A5B00",
+      "danger": "#B3261E"
+    },
+    "dark": {
+      "bgCanvas": "#141218",
+      "bgSurface": "#1D1B20",
+      "bgSubtle": "#2B2930",
+      "surfaceContainerLowest": "#0F0D13",
+      "surfaceContainerLow": "#1D1B20",
+      "surfaceContainer": "#211F26",
+      "surfaceContainerHigh": "#2B2930",
+      "surfaceContainerHighest": "#36343B",
+      "textPrimary": "#E6E0E9",
+      "textSecondary": "#CAC4D0",
+      "textMuted": "#938F99",
+      "borderSubtle": "#49454F",
+      "borderStrong": "#938F99",
+      "accent": "#D0BCFF",
+      "onAccent": "#381E72",
+      "success": "#7DD89B",
+      "warning": "#F5BF60",
+      "danger": "#F2B8B5"
+    }
+  },
+  "typography": {
+    "fontSans": "\"Roboto\", \"Noto Sans\", \"Noto Sans CJK SC\", \"PingFang SC\", system-ui, -apple-system, sans-serif",
+    "fontMono": "\"Roboto Mono\", ui-monospace, \"Noto Sans CJK SC\", monospace",
+    "tabularNums": true,
+    "scale": [
+      { "name": "displayLarge", "sizePx": 57, "lineHeightPx": 64, "weight": 500, "trackingEm": -0.015 },
+      { "name": "displayMedium", "sizePx": 45, "lineHeightPx": 52, "weight": 500, "trackingEm": -0.01 },
+      { "name": "displaySmall", "sizePx": 36, "lineHeightPx": 44, "weight": 500, "trackingEm": -0.005 },
+      { "name": "headlineLarge", "sizePx": 32, "lineHeightPx": 40, "weight": 600, "trackingEm": -0.005 },
+      { "name": "headlineMedium", "sizePx": 28, "lineHeightPx": 36, "weight": 600, "trackingEm": 0 },
+      { "name": "headlineSmall", "sizePx": 24, "lineHeightPx": 32, "weight": 600, "trackingEm": 0 },
+      { "name": "titleLarge", "sizePx": 22, "lineHeightPx": 28, "weight": 500, "trackingEm": 0 },
+      { "name": "titleMedium", "sizePx": 16, "lineHeightPx": 24, "weight": 600, "trackingEm": 0.009 },
+      { "name": "titleSmall", "sizePx": 14, "lineHeightPx": 20, "weight": 600, "trackingEm": 0.007 },
+      { "name": "bodyLarge", "sizePx": 16, "lineHeightPx": 24, "weight": 400, "trackingEm": 0.015 },
+      { "name": "bodyMedium", "sizePx": 14, "lineHeightPx": 20, "weight": 400, "trackingEm": 0.012 },
+      { "name": "bodySmall", "sizePx": 12, "lineHeightPx": 16, "weight": 400, "trackingEm": 0.02 },
+      { "name": "labelLarge", "sizePx": 14, "lineHeightPx": 20, "weight": 600, "trackingEm": 0.007 },
+      { "name": "labelMedium", "sizePx": 12, "lineHeightPx": 16, "weight": 600, "trackingEm": 0.025 },
+      { "name": "labelSmall", "sizePx": 11, "lineHeightPx": 16, "weight": 600, "trackingEm": 0.03 }
+    ]
+  },
+  "spacing": {
+    "baseUnitPx": 4,
+    "scalePx": [0, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64],
+    "pageMarginPx": 16,
+    "sectionGapPx": 24,
+    "cardPaddingPx": 16
+  },
+  "radii": {
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 28,
+    "pill": 9999,
+    "concentricFormula": "r_inner = max(4dp, r_outer - padding)"
+  },
+  "motion": {
+    "durationsMs": {
+      "fast": 150,
+      "normal": 300,
+      "slow": 500
+    },
+    "easings": {
+      "standard": "cubic-bezier(0.2, 0, 0, 1)",
+      "snappy": "cubic-bezier(0.05, 0.7, 0.1, 1)",
+      "bouncy": "linear(0, 0.01, 0.04 3%, 0.16 7%, 0.65 18%, 0.96 28%, 1.06 36%, 1.03 48%, 0.99 66%, 1)",
+      "exit": "cubic-bezier(0.3, 0, 0.8, 0.15)"
+    },
+    "reducedMotion": "instant"
+  },
+  "interaction": {
+    "minTouchTargetPx": 48,
+    "states": [
+      "default",
+      "hover",
+      "focus-visible",
+      "active",
+      "disabled",
+      "loading",
+      "empty-error"
+    ]
+  },
+  "layoutAndTypographyGuardrails": {
+    "maxDistinctFontSizes": 6,
+    "maxFontFamilies": 3,
+    "maxFocalHeroesPerViewport": 1,
+    "maxPrimarySolidCtasPerViewport": 1,
+    "maxBadgesPerCard": 2,
+    "maxBadgesPerListRow": 1,
+    "maxNestedBorderedCards": 1,
+    "maxDataPointsPerListRow": 4,
+    "minSectionToItemGapRatio": 1.5,
+    "forbidGridAutoFlowDense": true,
+    "minNegativeSpacePct": {
+      "editorial": 38,
+      "mobile": 30,
+      "saasBento": 24,
+      "proTelemetry": 18
+    },
+    "cjkMixedRules": {
+      "latinFirstFontStack": true,
+      "minBodyLineHeight": 1.65,
+      "maxSmallTextWeightPx14": 600,
+      "maxProseMeasureEm": 38
+    },
+    "tableNumericRules": {
+      "align": "right",
+      "tabularNums": true,
+      "rowHeightPx": {
+        "compact": 36,
+        "default": 44,
+        "rich": 56
+      }
+    },
+    "dynamicTypeScaleResilience": 1.35
+  },
+  "tableGuardrails": {
+    "headerMatchesCellAlignment": true,
+    "rightAlignNumericColumns": true,
+    "requireTabularNums": true,
+    "forbidVerticalCageWithZebra": true,
+    "requireOpaqueStickySurfaces": true,
+    "requireSeparateBorderCollapse": true,
+    "maxDesktopVisibleColumns": 8,
+    "maxMobileStickyColPct": 45,
+    "minTouchTargetPx": 48,
+    "forbidHoverOnlyCriticalActionsOnTouch": true,
+    "densityRowHeightsPx": {
+      "compact": [30, 38],
+      "default": [42, 50],
+      "comfortable": [54, 68]
+    },
+    "requireEmptyOrFilterResetAction": true,
+    "editorialOpenTableRules": {
+      "forbidHeaderBg": true,
+      "forbidVerticalBorders": true,
+      "forbidLastRowBottomBorder": true,
+      "requireVerticalAlignTop": true,
+      "flushLeftWithProse": true,
+      "minColumnGutterPx": 16
+    }
+  }
+}

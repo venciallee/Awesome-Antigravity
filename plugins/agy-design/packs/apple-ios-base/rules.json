@@ -1,0 +1,200 @@
+{
+  "packId": "apple-ios-base",
+  "rules": [
+    {
+      "id": "IOS-SAFE-01",
+      "category": "safe-area",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Top safe-area clearance (Dynamic Island / Notch)",
+      "check": {
+        "type": "cdp-safe-area-top",
+        "minInsetPx": 59,
+        "selector": "a, button, input, select, textarea, [role='button'], [tabindex='0']",
+        "excludeSelector": "[data-ue-chrome='true'], [data-role='status-bar']"
+      },
+      "message": "Interactive control intersects top iOS safe area (< 59pt Dynamic Island clearance).",
+      "fixHint": "Ensure navigation chrome and content pad below var(--safe-top) (59px)."
+    },
+    {
+      "id": "IOS-SAFE-02",
+      "category": "safe-area",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Bottom safe-area clearance (Home Indicator)",
+      "check": {
+        "type": "cdp-safe-area-bottom",
+        "minInsetPx": 34,
+        "selector": "a, button, input, select, textarea, [role='button'], [tabindex='0']",
+        "excludeSelector": "[data-ue-chrome='true'], [data-role='home-indicator']"
+      },
+      "message": "Interactive control enters bottom 34pt Home Indicator safe area.",
+      "fixHint": "Keep all interactive hit targets above calc(100% - var(--safe-bottom)); allow only decorative bar backgrounds to bleed behind the Home Indicator."
+    },
+    {
+      "id": "IOS-TOUCH-01",
+      "category": "touch-target",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Minimum 44x44pt iOS touch target",
+      "check": {
+        "type": "cdp-min-touch-target",
+        "minWidthPx": 44,
+        "minHeightPx": 44,
+        "minGapPx": 8,
+        "selector": "a, button, input, select, [role='button'], [role='tab'], [tabindex='0']",
+        "exemptInline": true
+      },
+      "message": "Interactive target smaller than Apple HIG 44x44pt minimum or sibling gap < 8pt.",
+      "fixHint": "Set min-width: 44px; min-height: 44px on controls and >= 8px gap between adjacent touch targets."
+    },
+    {
+      "id": "IOS-TYPE-01",
+      "category": "typography",
+      "layer": 1,
+      "severity": "P0",
+      "title": "iOS 11pt minimum font floor & 15-17pt body target",
+      "check": {
+        "type": "cdp-min-font-size",
+        "minPx": 11,
+        "bodyTargetMinPx": 15,
+        "exemptSelector": "[data-role='tabbar'] *"
+      },
+      "message": "Text falls below Apple HIG 11pt Caption 2 floor (or primary body < 15pt shrunken-web smell).",
+      "fixHint": "Use semantic Dynamic Type tokens (--text-body 17px, --text-footnote 13px, floor --text-caption-2 11px)."
+    },
+    {
+      "id": "IOS-CHROME-01",
+      "category": "navigation",
+      "layer": 1,
+      "severity": "P1",
+      "title": "iOS Tab Bar 3-5 destinations & no Android FAB",
+      "check": {
+        "type": "cdp-tab-count",
+        "selector": "[data-role='tabbar']",
+        "itemSelector": "[role='tab'], .ag-ios-tab-item",
+        "min": 3,
+        "max": 5
+      },
+      "message": "iOS Tab Bar must contain 3-5 top-level destinations.",
+      "fixHint": "Consolidate top-level navigation to 3-5 tabs; use a segmented control for 2 options."
+    },
+    {
+      "id": "IOS-CRAFT-03",
+      "category": "platform-idiom",
+      "layer": 0,
+      "severity": "P1",
+      "title": "No web hamburger drawer, breadcrumbs, or Android FAB on iOS",
+      "check": {
+        "type": "static-html-forbid-regex",
+        "pattern": "(aria-label=[\"']breadcrumb[\"']|data-role=[\"']fab[\"']|aria-label=[\"'][^\"']*(hamburger|drawer menu)[^\"']*[\"'])",
+        "flags": "i"
+      },
+      "message": "Non-native navigation chrome (hamburger drawer, web breadcrumb, or Android FAB) detected in iOS board.",
+      "fixHint": "Use iOS Tab Bar + NavigationStack back pill instead of web/Android chrome."
+    },
+    {
+      "id": "IOS-CRAFT-04",
+      "category": "surface-depth",
+      "layer": 1,
+      "severity": "P1",
+      "title": "Inset grouped surfaces & Elevated Dark Mode separation",
+      "check": {
+        "type": "cdp-dark-surface-elevation",
+        "surfaceSelector": "[data-platform='ios'][data-surface-mode='dark']",
+        "elevatedSelector": "[data-role='sheet'], [data-elevation='elevated'], .ag-ios-grouped-list",
+        "requireHigherLuminance": true
+      },
+      "message": "Dark Mode grouped card or sheet lacks elevated surface luminance above #000000 canvas.",
+      "fixHint": "Add data-elevation='elevated' on sheets/popovers and use --bg-grouped-card (#1C1C1E / #2C2C2E) instead of shadow-only cards."
+    },
+    {
+      "id": "IOS-CRAFT-05",
+      "category": "color-restraint",
+      "layer": 1,
+      "severity": "P2",
+      "title": "Single system accent tint discipline",
+      "check": {
+        "type": "cdp-accent-hue-count",
+        "selector": "button, a, [role='tab']",
+        "maxDistinctHues": 2,
+        "minSaturationPct": 35
+      },
+      "message": "More than 2 competing saturated accent hues on iOS interactive controls.",
+      "fixHint": "Bind interactive accents to var(--accent) and reserve --destructive/--success for semantic status."
+    },
+    {
+      "id": "IOS-CRAFT-08",
+      "category": "accessibility",
+      "layer": 3,
+      "severity": "P1",
+      "title": "Dynamic Type 1.35x reflow resilience",
+      "check": {
+        "type": "cdp-dynamic-type-reflow",
+        "scale": 1.35,
+        "cssVar": "--dt-scale",
+        "maxOverflowPx": 1
+      },
+      "message": "Board overflows horizontally or clips controls when Dynamic Type scales to 1.35x.",
+      "fixHint": "Replace fixed heights on text containers with min-height and allow flex wrapping at larger type scales."
+    },
+    {
+      "id": "IOS-CRAFT-09",
+      "category": "microcopy",
+      "layer": 0,
+      "severity": "P2",
+      "title": "Apple HIG imperative button microcopy",
+      "check": {
+        "type": "static-html-forbid-regex",
+        "pattern": "<button[^>]*>\\s*(click here|tap here|submit!)\\s*</button>",
+        "flags": "i"
+      },
+      "message": "Generic web microcopy ('Click here' / 'Submit!') found on iOS button.",
+      "fixHint": "Use concise imperative Title-Case verbs describing the outcome (e.g. 'Save Changes', 'Delete Draft')."
+    },
+    {
+      "id": "IOS-MOTION-01",
+      "category": "accessibility",
+      "layer": 0,
+      "severity": "P1",
+      "title": "Reduced motion media query guard",
+      "check": {
+        "type": "static-css-require-regex",
+        "pattern": "prefers-reduced-motion\\s*:\\s*reduce",
+        "whenPattern": "(animation|transition)\\s*:"
+      },
+      "message": "Animations/transitions declared without a prefers-reduced-motion fallback.",
+      "fixHint": "Include @media (prefers-reduced-motion: reduce) or inherit pack spring tokens."
+    }
+  ],
+  "vlmRubricExtensions": [
+    {
+      "id": "VLM-APPLE-01",
+      "title": "Content-First Deference & Breathing Room",
+      "weight": 1.2,
+      "criteria": "Primary content owns the viewport while chrome recedes quietly; generous 16-20pt margins and inset grouped separation without boxed border clutter.",
+      "failSignals": ["Heavy opaque headers/footers > 22% viewport", "1px gray borders around every card", "Marketing footers or SaaS hero clutter"]
+    },
+    {
+      "id": "VLM-APPLE-03",
+      "title": "Typographic Hierarchy & Optical Poise",
+      "weight": 1.1,
+      "criteria": "Confident scale contrast (34pt Large Title -> 17pt Headline/Body -> 13pt Footnote), balanced SF optical tracking, tabular numerals, and 4-tier label opacity.",
+      "failSignals": ["Cramped 13-14px web body copy", "Jumping non-tabular digits", "Flat monochrome text hierarchy"]
+    },
+    {
+      "id": "VLM-APPLE-04",
+      "title": "Authentic Platform Idiom (Zero Cross-Platform Leakage)",
+      "weight": 1.2,
+      "criteria": "Chrome, inset grouped lists, sheet grabbers, toggle switches, and SF-weight-matched icons feel unmistakably native to iOS.",
+      "failSignals": ["Hamburger drawer icon top-left", "Android 56dp FAB", "Web checkboxes for instant settings", "Centered web lightbox replacing bottom sheet"]
+    },
+    {
+      "id": "VLM-APPLE-05",
+      "title": "Color Calmness & Dark Mode Perceptual Depth",
+      "weight": 1.0,
+      "criteria": "Single disciplined system accent for interactivity; Dark Mode uses true OLED #000000 -> #1C1C1E -> #2C2C2E luminance steps rather than muddy slate + heavy black shadows.",
+      "failSignals": ["3+ competing saturated button colors", "Heavy drop shadows under dark cards", "Harsh un-elevated sheets blending into background"]
+    }
+  ]
+}

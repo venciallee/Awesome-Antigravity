@@ -1,0 +1,12 @@
+{
+  "name": "agy-design",
+  "displayName": "AGY Design",
+  "version": "0.1.0",
+  "description": "Local-first multi-board UI/UX design studio for mobile UE (iOS, Android, MiniProgram), web prototypes, decks, documents, motion, and 3D with codebase design-system sync, automated visual evals, and deterministic PPTX/PDF/Figma/Handoff export.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Index this codebase's design tokens and design a 3-screen iOS mobile UE onboarding flow with interactive hotspots",
+    "Explore 3 distinct visual directions for a responsive SaaS web workspace with a live Tweaks panel",
+    "Create a 1280x720 product pitch deck and an interactive 3D hero showcase, then export to editable PPTX"
+  ]
+}

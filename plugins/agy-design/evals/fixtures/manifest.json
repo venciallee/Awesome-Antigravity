@@ -1,0 +1,190 @@
+{
+  "schemaVersion": 1,
+  "suiteName": "agy-design-ci-benchmark-16",
+  "description": "Executable 16-fixture CI benchmark suite (8 Gold Positive boards + 8 Adversarial Trap boards) verifying design_probe accuracy, Anti-Dribbblisation dual-scoring, and zero regressions across platforms, tables, CJK/Latin typography, and CSP hygiene.",
+  "counts": {
+    "total": 16,
+    "gold": 8,
+    "trap": 8
+  },
+  "fixtures": [
+    {
+      "id": "gold-ios-liquid-glass",
+      "kind": "gold",
+      "file": "gold-ios-liquid-glass.html",
+      "platform": "ios",
+      "w": 393,
+      "h": 852,
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "description": "Authentic iOS 26 Liquid Glass screen with safe areas (59pt/34pt), >=44pt targets, single-plane floating 4-tab capsule, and reduce-transparency/motion guards."
+    },
+    {
+      "id": "gold-android-m3",
+      "kind": "gold",
+      "file": "gold-android-m3.html",
+      "platform": "android",
+      "w": 412,
+      "h": 915,
+      "activePacks": ["android-m3@expressive"],
+      "description": "Material 3 Expressive screen with edge-to-edge insets, >=48dp targets, 4-tab Navigation Bar, single 56dp FAB, and HCT tonal elevation."
+    },
+    {
+      "id": "gold-miniprogram",
+      "kind": "gold",
+      "file": "gold-miniprogram.html",
+      "platform": "miniprogram",
+      "w": 375,
+      "h": 812,
+      "activePacks": ["miniprogram@wechat"],
+      "description": "WeChat MiniProgram screen keeping top-right 87x32px Capsule clear, >=44px targets, 3-tab bottom bar, and Latin-first CJK prose."
+    },
+    {
+      "id": "gold-saas-bento-table",
+      "kind": "gold",
+      "file": "gold-saas-bento-table.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2", "dribbble-craft"],
+      "description": "Bento 2.0 overview + saas-operational sticky opaque table with border-collapse: separate, right-aligned tabular-nums, and hairline horizontal rows."
+    },
+    {
+      "id": "gold-claude-editorial-open-table",
+      "kind": "gold",
+      "file": "gold-claude-editorial-open-table.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["editorial-paper"],
+      "description": "Editorial Paper screen with flush-left chromeless data-table-variant='editorial-open' borderless CJK/Latin summary table."
+    },
+    {
+      "id": "gold-claude-minimal-workbench",
+      "kind": "gold",
+      "file": "gold-claude-minimal-workbench.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["minimal-workbench"],
+      "description": "Zero-decoration 95/5 Minimal Workbench with 49px top bar, 19.8% left rail, locked 750px bubbleless prose, flat artifact card, and centered 860px input capsule."
+    },
+    {
+      "id": "gold-claude-warm-async",
+      "kind": "gold",
+      "file": "gold-claude-warm-async.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["warm-async-workspace"],
+      "description": "Warm Async Workspace with 17.4% slim rail, #FDF5E0 cream hero, #F3F3F3 bubbles, stacked-paper artifact card, wavy divider, green-ring task ref, and timeline."
+    },
+    {
+      "id": "gold-deck-1280x720",
+      "kind": "gold",
+      "file": "gold-deck-1280x720.html",
+      "platform": "deck",
+      "w": 1280,
+      "h": 720,
+      "activePacks": ["web@wcag2.2"],
+      "description": "Canonical 1280x720 (9525 EMU/px) slide with 1 focal KPI, >=18px body text, >=14px caption floor, and generous negative space."
+    },
+    {
+      "id": "trap-ios-double-glass",
+      "kind": "trap",
+      "file": "trap-ios-double-glass.html",
+      "platform": "ios",
+      "w": 393,
+      "h": 852,
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "expectedRuleIdsStatic": ["L0-GLASS-NESTED", "IOS-CRAFT-07"],
+      "expectedRuleIdsBrowser": ["IOS-GLASS-01", "L0-GLASS-NESTED"],
+      "description": "Stacked glass-on-glass backdrop-filter without reduce-transparency fallback."
+    },
+    {
+      "id": "trap-miniprogram-capsule-collision",
+      "kind": "trap",
+      "file": "trap-miniprogram-capsule-collision.html",
+      "platform": "miniprogram",
+      "w": 375,
+      "h": 812,
+      "activePacks": ["miniprogram@wechat"],
+      "expectedRuleIdsStatic": ["MP-RPX-01"],
+      "expectedRuleIdsBrowser": ["MP-CAPSULE-01", "MP-RPX-01"],
+      "description": "Interactive Share button colliding inside top-right 87x32px MiniProgram Capsule exclusion zone (+ raw 100vw)."
+    },
+    {
+      "id": "trap-dribbblisation-low-contrast",
+      "kind": "trap",
+      "file": "trap-dribbblisation-low-contrast.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2", "dribbble-craft"],
+      "expectedRuleIdsStatic": ["DRB-TYPE-02", "DRB-TYPE-03"],
+      "expectedRuleIdsBrowser": ["L1-CON-WCAG", "DRB-TYPE-01", "DRB-TYPE-02"],
+      "verifyDualScoreCap": true,
+      "syntheticCraftScore": 95,
+      "description": "Classic Dribbblisation gray-on-gray (#A3A3A3 on #FFFFFF, 2.54:1) + 9px hairline text verifying dual-score caps <= 49."
+    },
+    {
+      "id": "trap-nested-cards-and-dense",
+      "kind": "trap",
+      "file": "trap-nested-cards-and-dense.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2", "dribbble-craft"],
+      "expectedRuleIdsStatic": ["HIER-DENSE-01", "HIER-NEST-01"],
+      "expectedRuleIdsBrowser": ["HIER-DENSE-01", "HIER-NEST-01"],
+      "description": "grid-auto-flow: dense Bento grid combined with nested bordered card-in-card border soup."
+    },
+    {
+      "id": "trap-cjk-bad-typography",
+      "kind": "trap",
+      "file": "trap-cjk-bad-typography.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2"],
+      "expectedRuleIdsStatic": ["TYPE-CJK-01", "TYPE-CJK-02", "TYPE-CLAMP-01"],
+      "expectedRuleIdsBrowser": ["TYPE-CJK-01", "TYPE-CJK-02", "TYPE-CLAMP-01"],
+      "description": "CJK-before-Latin font-family, word-break: break-all, cramped CJK line-height, and rigid-height -webkit-line-clamp."
+    },
+    {
+      "id": "trap-saas-table-broken-sticky",
+      "kind": "trap",
+      "file": "trap-saas-table-broken-sticky.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2"],
+      "expectedRuleIdsStatic": ["TABLE-STICKY-01", "TABLE-TABULAR-01"],
+      "expectedRuleIdsBrowser": ["TABLE-STICKY-01", "TABLE-TABULAR-01"],
+      "description": "Operational SaaS table using border-collapse: collapse, translucent sticky header rgba(...,0.75), and missing tabular-nums."
+    },
+    {
+      "id": "trap-editorial-open-table-polluted",
+      "kind": "trap",
+      "file": "trap-editorial-open-table-polluted.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["editorial-paper"],
+      "expectedRuleIdsStatic": ["TABLE-OPEN-01"],
+      "expectedRuleIdsBrowser": ["TABLE-OPEN-01"],
+      "description": "Claude editorial-open table polluted with solid header background, vertical cell borders, and bordered card wrapper."
+    },
+    {
+      "id": "trap-csp-cdn-slop",
+      "kind": "trap",
+      "file": "trap-csp-cdn-slop.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2"],
+      "expectedRuleIdsStatic": ["L1-CSP-EXT", "L1-NO-STORAGE", "L1-CSP-EVAL"],
+      "expectedRuleIdsBrowser": ["L1-CSP-EXT", "L1-NO-STORAGE", "L1-CSP-EVAL"],
+      "description": "External CDN script tag, browser localStorage access, and dynamic eval() call violating MCP App CSP hygiene."
+    }
+  ]
+}

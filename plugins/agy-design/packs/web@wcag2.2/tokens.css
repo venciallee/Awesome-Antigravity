@@ -1,0 +1,136 @@
+@layer pack {
+  :root[data-platform="web"],
+  [data-platform="web"] {
+    /* Responsive Layout Grid, Reading Measure & Target Floors */
+    --container-max: 1280px;
+    --measure-prose: 68ch;
+    --header-h: 56px;
+    --grid-cols: 12;
+    --grid-margin: 32px;
+    --grid-gutter: 24px;
+    --touch-min-aa: 24px;
+    --touch-recommended: 44px;
+
+    /* 4px / 8px Spacing Scale */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --space-12: 48px;
+
+    /* Offline System UI Typography Stack (Zero External CDNs) */
+    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    --font-serif: Georgia, Cambria, "Times New Roman", serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    --text-xs: 12px;    /* Hard readable floor */
+    --text-sm: 14px;    /* Dense SaaS / table floor */
+    --text-base: 16px;  /* Body & mobile input zoom-safe floor */
+    --text-lg: 18px;
+    --text-xl: 24px;
+    --text-2xl: 32px;
+    --text-3xl: 44px;
+    --leading-body: 1.55;
+    --leading-heading: 1.18;
+
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-full: 9999px;
+
+    /* WCAG 2.2 AA/AAA Verified Neutral & Semantic Palette — Light */
+    --bg-canvas: #ffffff;
+    --bg-subtle: #f8fafc;
+    --bg-muted: #f1f5f9;
+    --text-primary: #0f172a;    /* 17.8:1 on #ffffff */
+    --text-secondary: #475569;  /* 7.5:1 on #ffffff (AAA) */
+    --border-subtle: #cbd5e1;
+    --border-control: #64748b;  /* 4.7:1 on #ffffff (SC 1.4.11 >= 3:1) */
+    --accent: #2563eb;          /* 5.17:1 on #ffffff (AA >= 4.5:1) */
+    --accent-hover: #1d4ed8;
+    --accent-fg: #ffffff;
+    --danger: #dc2626;          /* 4.83:1 on #ffffff */
+    --success: #15803d;         /* 5.13:1 on #ffffff */
+    --focus-ring: 2px solid #2563eb;
+    --focus-offset: 2px;
+
+    /* Cross-pack aliases */
+    --bg-primary: var(--bg-canvas);
+    --label-primary: var(--text-primary);
+    --label-secondary: var(--text-secondary);
+  }
+
+  :root[data-platform="web"][data-surface-mode="dark"],
+  [data-platform="web"][data-surface-mode="dark"] {
+    --bg-canvas: #0b0f19;
+    --bg-subtle: #111827;
+    --bg-muted: #1f2937;
+    --text-primary: #f8fafc;    /* 17.4:1 on #0b0f19 */
+    --text-secondary: #94a3b8;  /* 6.8:1 on #0b0f19 */
+    --border-subtle: #334155;
+    --border-control: #64748b;  /* 3.9:1 on #0b0f19 (SC 1.4.11) */
+    --accent: #60a5fa;          /* 7.4:1 on #0b0f19 */
+    --accent-hover: #93c5fd;
+    --accent-fg: #0b0f19;
+    --danger: #f87171;
+    --success: #4ade80;
+    --focus-ring: 2px solid #60a5fa;
+  }
+
+  /* Container-Query Responsive Grid Tiers (12 / 8 / 4 columns) */
+  @container (max-width: 1023px) {
+    [data-platform="web"] {
+      --grid-cols: 8;
+      --grid-margin: 24px;
+      --grid-gutter: 20px;
+    }
+  }
+
+  @container (max-width: 639px) {
+    [data-platform="web"] {
+      --grid-cols: 4;
+      --grid-margin: 16px;
+      --grid-gutter: 16px;
+    }
+  }
+
+  /* WCAG 2.2 SC 2.4.11 Focus Not Obscured & Visible Keyboard Focus */
+  [data-platform="web"] {
+    scroll-padding-top: calc(var(--header-h) + 16px);
+  }
+
+  [data-platform="web"] :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  /* Reading Measure & Mobile Input Auto-Zoom Protection */
+  [data-platform="web"] .ag-prose {
+    max-width: var(--measure-prose);
+    line-height: var(--leading-body);
+  }
+
+  [data-platform="web"] :where(input, select, textarea) {
+    font-size: max(16px, var(--text-base));
+  }
+
+  /* Guard hover affordances to fine-pointer devices */
+  @media (pointer: coarse) {
+    [data-platform="web"] :where(button, a, [role="button"]) {
+      min-height: var(--touch-recommended);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-platform="web"] *,
+    [data-platform="web"] *::before,
+    [data-platform="web"] *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

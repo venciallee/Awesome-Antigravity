@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en" data-platform="deck" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=1280, initial-scale=1" />
+  <title>Executive Deck — 1280x720 Canonical Slide</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 1280px;
+      height: 720px;
+      background: #FAF9F5;
+      color: #141413;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+      font-size: 20px;
+      line-height: 1.45;
+      overflow: hidden;
+    }
+
+    .slide {
+      width: 1280px;
+      height: 720px;
+      padding: 48px 64px;
+      background: #FAF9F5;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      row-gap: 44px;
+    }
+
+    .slide-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .slide-kicker {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: #8F3B1F;
+      text-transform: uppercase;
+    }
+
+    .slide-num {
+      font-size: 16px;
+      color: #4A4843;
+    }
+
+    .slide-grid {
+      display: grid;
+      grid-template-columns: 500px minmax(0, 1fr);
+      column-gap: 40px;
+      align-items: center;
+    }
+
+    .slide-hero {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .slide-kpi {
+      margin: 0;
+      font-family: Georgia, "Iowan Old Style", serif;
+      font-size: 68px;
+      font-weight: 600;
+      line-height: 1.2;
+      color: #141413;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .slide-title {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 600;
+      line-height: 1.3;
+      color: #141413;
+    }
+
+    .slide-desc {
+      margin: 0;
+      font-size: 18px;
+      line-height: 1.5;
+      color: #4A4843;
+    }
+
+    .slide-pillars {
+      background: #FFFFFF;
+      border: 1px solid #E5E2D8;
+      border-radius: 16px;
+      padding: 28px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .pillar-item {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .pillar-head {
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 1.35;
+      color: #141413;
+    }
+
+    .pillar-copy {
+      margin: 0;
+      font-size: 18px;
+      line-height: 1.45;
+      color: #4A4843;
+    }
+
+    .slide-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid #E5E2D8;
+      padding-top: 16px;
+      font-size: 16px;
+      color: #4A4843;
+    }
+  </style>
+</head>
+<body>
+  <main class="slide" data-ue-id="deck-slide-01">
+    <header class="slide-top" data-ue-id="deck-header">
+      <span class="slide-kicker" data-ue-id="deck-kicker">Q3 RELIABILITY REVIEW</span>
+      <span class="slide-num" data-ue-id="deck-num">04 / 12</span>
+    </header>
+
+    <section class="slide-grid" data-ue-id="deck-body">
+      <div class="slide-hero" data-ue-id="deck-hero">
+        <p class="slide-kpi" data-ue-id="deck-kpi">99.4%</p>
+        <h2 class="slide-title" data-ue-id="deck-title">First-pass build acceptance across all 16 eval boards</h2>
+        <p class="slide-desc" data-ue-id="deck-desc">
+          Deterministic layout, contrast, and platform checks catch visual regressions before release review.
+        </p>
+      </div>
+
+      <article class="slide-pillars" data-ue-id="deck-pillars">
+        <div class="pillar-item" data-ue-id="deck-pillar-1">
+          <div class="pillar-head">Zero External Network Dependencies</div>
+          <p class="pillar-copy">Every board renders deterministically inside strict offline sandbox frames.</p>
+        </div>
+        <div class="pillar-item" data-ue-id="deck-pillar-2">
+          <div class="pillar-head">Unified Platform Guardrails</div>
+          <p class="pillar-copy">Safe areas, touch targets, and contrast thresholds enforce usability automatically.</p>
+        </div>
+      </article>
+    </section>
+
+    <footer class="slide-footer" data-ue-id="deck-footer">
+      <span>Northwind Systems · Architecture Brief</span>
+      <span>1280 × 720 Canonical Canvas</span>
+    </footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,110 @@
+{
+  "packId": "miniprogram@wechat",
+  "rules": [
+    {
+      "id": "MP-CAPSULE-01",
+      "category": "capsule-exclusion",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Top-right 87x32px MiniProgram Capsule exclusion zone",
+      "check": {
+        "type": "cdp-exclusion-rect",
+        "name": "miniprogram-capsule",
+        "anchor": "top-right",
+        "widthPx": 104,
+        "heightPx": 44,
+        "insetTopPx": 44,
+        "insetRightPx": 0,
+        "selector": "a, button, input, select, h1, h2, [role='button'], [data-role='nav-action']"
+      },
+      "message": "Interactive control or title collides with the mandatory top-right MiniProgram Capsule button (87x32px + clearance).",
+      "fixHint": "Keep all custom nav bar actions/titles left of right: 104px using .ag-mp-custom-nav (padding-right: var(--mp-capsule-exclusion-right))."
+    },
+    {
+      "id": "MP-SAFE-01",
+      "category": "safe-area",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Top status bar and bottom Home Indicator clearance",
+      "check": {
+        "type": "cdp-safe-area-bottom",
+        "minInsetPx": 34,
+        "selector": "a, button, input, select, [role='button']",
+        "excludeSelector": "[data-ue-chrome='true']"
+      },
+      "message": "Interactive control enters bottom 34px safe-area zone.",
+      "fixHint": "Reserve padding-bottom: var(--safe-bottom) (34px) on fixed bottom bars and page containers."
+    },
+    {
+      "id": "MP-TOUCH-01",
+      "category": "touch-target",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Minimum 44x44px MiniProgram touch target",
+      "check": {
+        "type": "cdp-min-touch-target",
+        "minWidthPx": 44,
+        "minHeightPx": 44,
+        "minGapPx": 8,
+        "selector": "a, button, input, select, [role='button'], [role='tab']",
+        "exemptInline": true
+      },
+      "message": "Interactive target smaller than 44x44px minimum.",
+      "fixHint": "Ensure all tappable items have at least 44x44px hit boxes."
+    },
+    {
+      "id": "MP-TAB-01",
+      "category": "navigation",
+      "layer": 1,
+      "severity": "P1",
+      "title": "MiniProgram Tab Bar 2-5 destinations",
+      "check": {
+        "type": "cdp-tab-count",
+        "selector": "[data-role='tabbar']",
+        "itemSelector": "[role='tab'], [data-role='tab-item']",
+        "min": 2,
+        "max": 5
+      },
+      "message": "MiniProgram bottom Tab Bar must contain between 2 and 5 tabs.",
+      "fixHint": "Keep 2-5 top-level tabs in the native bottom Tab Bar."
+    },
+    {
+      "id": "MP-TYPE-01",
+      "category": "typography",
+      "layer": 1,
+      "severity": "P0",
+      "title": "MiniProgram 11px minimum text floor",
+      "check": {
+        "type": "cdp-min-font-size",
+        "minPx": 11,
+        "bodyTargetMinPx": 14,
+        "exemptSelector": "[data-role='tabbar'] *"
+      },
+      "message": "Text size falls below 11px MiniProgram legibility floor.",
+      "fixHint": "Use --mp-body-md (15px) for body copy and >= 12px for metadata/badges."
+    },
+    {
+      "id": "MP-RPX-01",
+      "category": "layout",
+      "layer": 0,
+      "severity": "P1",
+      "title": "Avoid raw viewport vw/vh units inside MiniProgram artboards",
+      "check": {
+        "type": "static-css-forbid-regex",
+        "pattern": "\\b100v[wh]\\b",
+        "unlessPattern": "(100cq[wh]|var\\(--rpx\\))"
+      },
+      "message": "Raw 100vw/100vh breaks container-scoped MiniProgram artboard rendering.",
+      "fixHint": "Use 100% / 100cqw / calc(N * var(--rpx)) instead of vw/vh."
+    }
+  ],
+  "vlmRubricExtensions": [
+    {
+      "id": "VLM-MP-01",
+      "title": "Capsule Protection & Native MiniProgram Cohesion",
+      "weight": 1.3,
+      "criteria": "Top-right 87x32px OS Capsule sits cleanly in open header breathing room with zero colliding icons or titles; CJK typography, card hierarchy, and bottom Tab Bar feel authentically native to WeChat/Alipay MiniPrograms.",
+      "failSignals": ["Search/share icon hidden behind top-right Capsule", "Nav title overlapping Capsule", "Foreign iOS Liquid Glass or Material FAB chrome"]
+    }
+  ]
+}

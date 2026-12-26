@@ -1,0 +1,7 @@
+# Local optional reference screenshots (never commit copyrighted screenshots to the public repo)
+*.png
+*.jpg
+*.jpeg
+*.webp
+!.gitkeep
+!.gitignore

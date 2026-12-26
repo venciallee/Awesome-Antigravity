@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=1280, initial-scale=1" />
+  <title>Minimal Workbench — 95/5 Zero-Decoration Workspace</title>
+  <style>
+    :root {
+      --mw-bg: #FFFFFF;
+      --mw-rail-bg: #F9F9F9;
+      --mw-surface: #FFFFFF;
+      --mw-ink: #171717;
+      --mw-ink-2: #525252;
+      --mw-ink-muted: #595959;
+      --mw-border: #E5E5E5;
+      --mw-accent: #1F51D6;
+      --mw-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+      --mw-mono: "SF Mono", Menlo, Consolas, monospace;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-6: 24px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: var(--mw-bg);
+      color: var(--mw-ink);
+      font-family: var(--mw-font);
+      font-size: 15px;
+      line-height: 1.6;
+    }
+
+    .mw-shell {
+      display: grid;
+      grid-template-columns: 254px minmax(0, 1fr);
+      min-height: 800px;
+      width: 1280px;
+    }
+
+    .mw-rail {
+      background: var(--mw-rail-bg);
+      border-right: 1px solid var(--mw-border);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .mw-brand {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--mw-ink);
+      padding: 4px 8px;
+    }
+
+    .mw-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .mw-nav-item {
+      min-height: 44px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: none;
+      background: transparent;
+      color: var(--mw-ink-2);
+      font-family: var(--mw-font);
+      font-size: 14px;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .mw-nav-item[aria-current="page"] {
+      background: #ECECEC;
+      color: var(--mw-ink);
+      font-weight: 600;
+    }
+
+    .mw-workspace {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 800px;
+    }
+
+    .mw-topbar {
+      height: 49px;
+      border-bottom: 1px solid var(--mw-border);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .mw-doc-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--mw-ink);
+    }
+
+    .mw-status {
+      font-size: 13px;
+      color: var(--mw-ink-muted);
+    }
+
+    .mw-main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 32px 40px 28px;
+      gap: 32px;
+    }
+
+    .ag-mw-prose {
+      width: 100%;
+      max-width: 750px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .mw-h1 {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 600;
+      line-height: 1.25;
+      color: var(--mw-ink);
+    }
+
+    .ag-mw-prose p {
+      margin: 0;
+      max-width: 750px;
+      font-size: 15px;
+      line-height: 1.65;
+      color: var(--mw-ink);
+    }
+
+    .mw-artifact {
+      border: 1px solid var(--mw-border);
+      border-radius: var(--radius-md);
+      background: var(--mw-surface);
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .mw-artifact-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .mw-artifact-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--mw-ink);
+    }
+
+    .mw-artifact-sub {
+      font-size: 13px;
+      font-family: var(--mw-mono);
+      color: var(--mw-ink-muted);
+    }
+
+    .mw-open-btn {
+      min-height: 44px;
+      padding: 10px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--mw-border);
+      background: var(--mw-surface);
+      color: var(--mw-ink);
+      font-family: var(--mw-font);
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .mw-composer-wrap {
+      width: 100%;
+      max-width: 860px;
+      margin: 0 auto;
+    }
+
+    .mw-composer {
+      border: 1px solid var(--mw-border);
+      border-radius: var(--radius-lg);
+      background: var(--mw-surface);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .mw-input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--mw-ink);
+      font-family: var(--mw-font);
+      font-size: 16px;
+      min-height: 44px;
+      outline: none;
+    }
+
+    .mw-send {
+      min-height: 44px;
+      min-width: 88px;
+      padding: 10px 18px;
+      border-radius: 8px;
+      border: none;
+      background: var(--mw-accent);
+      color: #FFFFFF;
+      font-family: var(--mw-font);
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .mw-send:focus-visible,
+    .mw-open-btn:focus-visible,
+    .mw-nav-item:focus-visible {
+      outline: 2px solid var(--mw-ink);
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body>
+  <div class="mw-shell" data-ue-id="mw-shell">
+    <aside class="mw-rail" data-ue-id="mw-rail">
+      <div class="mw-brand" data-ue-id="mw-brand">Northwind Bench</div>
+      <nav class="mw-nav" aria-label="Workspace threads" data-ue-id="mw-nav">
+        <button type="button" class="mw-nav-item" aria-current="page" data-ue-id="mw-nav-spec">Release Checklist</button>
+        <button type="button" class="mw-nav-item" data-ue-id="mw-nav-tokens">Token Audit</button>
+        <button type="button" class="mw-nav-item" data-ue-id="mw-nav-export">Handoff Notes</button>
+      </nav>
+    </aside>
+
+    <div class="mw-workspace" data-ue-id="mw-workspace">
+      <header class="mw-topbar" data-ue-id="mw-topbar">
+        <span class="mw-doc-title" data-ue-id="mw-doc-title">Release Checklist</span>
+        <span class="mw-status" data-ue-id="mw-status">Local draft · Saved</span>
+      </header>
+
+      <main class="mw-main" data-ue-id="mw-main">
+        <article class="ag-mw-prose" data-ue-id="mw-prose">
+          <h1 class="mw-h1" data-ue-id="mw-h1">Minimalist release verification summary</h1>
+          <p data-ue-id="mw-p1">
+            All structural checks passed across the primary mobile and web artboards. Typography remains constrained to a compact neutral scale with zero decorative shadows, preserving scanning speed during code review.
+          </p>
+          <p data-ue-id="mw-p2">
+            Before publishing the handoff bundle, confirm the token export diff and attach the final screenshot archive to the release note.
+          </p>
+
+          <section class="mw-artifact" data-ue-id="mw-artifact-card">
+            <div class="mw-artifact-meta" data-ue-id="mw-artifact-meta">
+              <span class="mw-artifact-title" data-ue-id="mw-artifact-title">release-audit-v2.md</span>
+              <span class="mw-artifact-sub" data-ue-id="mw-artifact-sub">Markdown artifact · 4 sections · 0 blockers</span>
+            </div>
+            <button type="button" class="mw-open-btn" data-ue-id="mw-open-btn">Inspect</button>
+          </section>
+        </article>
+
+        <form class="mw-composer-wrap" data-ue-id="mw-composer-form">
+          <div class="mw-composer" data-ue-id="mw-composer">
+            <input type="text" class="mw-input" aria-label="Follow-up instruction" value="Summarize token changes for release notes" data-ue-id="mw-input" />
+            <button type="submit" class="mw-send" data-ue-id="mw-send">Run</button>
+          </div>
+        </form>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

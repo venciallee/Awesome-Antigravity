@@ -1,0 +1,343 @@
+/* ============================================================================
+ * 90-mobile.css — Unified 640px Mobile Ergonomics, 7-Tool Dock, Half-Sheet & Pager
+ * ========================================================================== */
+
+/* Mobile Bottom Floating 7-Tool Pill Dock (44pt hit targets) */
+#mobile-tool-dock {
+  position: absolute;
+  left: 50%;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  display: none;
+  align-items: center;
+  gap: 2px;
+  height: 50px;
+  padding: 3px 5px;
+  border-radius: 9999px;
+  background: var(--ag-glass-bg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--ag-glass-shadow);
+  max-width: calc(100% - 16px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  z-index: var(--z-mobile-dock);
+}
+#mobile-tool-dock::-webkit-scrollbar { display: none; }
+
+#app[data-mobile="true"][data-view="canvas"][data-empty-canvas="false"] #mobile-tool-dock {
+  display: inline-flex;
+}
+
+.mobile-tool-btn {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  border: none;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--ag-ink-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+.mobile-tool-btn[data-active="true"] {
+  background: var(--ag-bg-active);
+  color: var(--ag-ink);
+}
+
+/* Half-Sheet Drawer (50vh: Pages, Tweaks, Comments, Share) */
+#mobile-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.34);
+  display: none;
+  z-index: var(--z-sheet-backdrop);
+}
+#mobile-sheet-backdrop[data-open="true"] { display: block; }
+
+#mobile-half-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 50vh;
+  min-height: 280px;
+  max-height: 78vh;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-radius: 18px 18px 0 0;
+  background: var(--ag-bg-panel);
+  box-shadow: 0 -1px 0 var(--ag-border), 0 -12px 36px rgba(0, 0, 0, 0.38);
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: var(--z-sheet);
+}
+#mobile-half-sheet[data-open="true"] { display: flex; }
+
+.sheet-grabber {
+  width: 36px;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--ag-border-strong);
+  margin: 8px auto 4px;
+  flex-shrink: 0;
+}
+
+.sheet-header {
+  padding: 6px 16px 10px;
+  border-bottom: 1px solid var(--ag-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sheet-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ag-ink);
+}
+
+.sheet-body {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sheet-board-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ag-border);
+  background: var(--ag-card-bg);
+  color: var(--ag-ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  width: 100%;
+}
+.sheet-board-row[data-active="true"] {
+  border-color: var(--ag-accent);
+}
+
+.sheet-board-thumb {
+  width: 52px;
+  height: 40px;
+  border-radius: 6px;
+  border: 1px solid var(--ag-border);
+  background: var(--ag-bg-elevated);
+  object-fit: cover;
+  flex-shrink: 0;
+  display: block;
+}
+
+.sheet-share-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ag-border);
+  background: var(--ag-card-bg);
+  color: var(--ag-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+.sheet-share-btn:hover { background: var(--ag-bg-elevated); }
+
+/* 1/N Focus Pager & Interactive Play ▶ Mode Overlay */
+#focus-pager-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--ag-bg);
+  display: none;
+  flex-direction: column;
+  z-index: var(--z-pager);
+}
+#focus-pager-overlay[data-open="true"] { display: flex; }
+
+.pager-topbar {
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
+  border-bottom: 1px solid var(--ag-border);
+  background: var(--ag-glass-bg);
+  backdrop-filter: blur(16px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pager-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ag-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.pager-counter {
+  font-family: var(--ag-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  background: var(--ag-bg-elevated);
+  color: var(--ag-ink-secondary);
+  white-space: nowrap;
+}
+
+.pager-stage {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 14px 10px calc(68px + env(safe-area-inset-bottom, 0px));
+}
+
+.pager-board-shell {
+  position: relative;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--ag-border), 0 12px 32px rgba(0, 0, 0, 0.24);
+  background: #FFFFFF;
+  overflow: hidden;
+  transform-origin: top center;
+}
+
+.pager-nav-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 9999px;
+  background: var(--ag-glass-bg);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--ag-glass-shadow);
+  z-index: var(--z-pager-nav);
+}
+
+/* Mobile-active chrome switches (`data-mobile="true"` & unified `<640px` media query) */
+#app[data-mobile="true"] .desktop-only { display: none; }
+#app[data-mobile="true"] .mobile-only { display: inline-flex; }
+#app[data-mobile="true"] .side-panel { display: none; }
+
+#app[data-mobile="true"] #topbar {
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: 10px;
+  right: 10px;
+  height: 44px;
+}
+
+#app[data-mobile="true"] .glass-pill {
+  height: 40px;
+  padding: 2px 4px;
+  border-radius: 9999px;
+}
+
+#app[data-mobile="true"] .tb-icon-btn,
+#app[data-mobile="true"] .tb-page-btn {
+  min-height: 36px;
+  min-width: 36px;
+  border-radius: 9999px;
+}
+
+#app[data-mobile="true"][data-empty-canvas="false"] #canvas-dock {
+  display: none;
+}
+
+/* Prevent selection label pill from peeking behind #context-prop-bar on mobile element selection */
+#app[data-mobile="true"][data-context-bar-open="true"] .sel-label,
+#app[data-mobile="true"]:has(#context-prop-bar[data-open="true"]) .sel-label {
+  display: none;
+}
+
+#app[data-mobile="true"] #context-prop-bar {
+  max-width: calc(100vw - 20px);
+}
+
+/* Cap expensive backdrop-filter blur on mobile GPUs to protect 60fps pan/zoom */
+#app[data-mobile="true"] .glass-pill,
+#app[data-mobile="true"] #mobile-tool-dock,
+#app[data-mobile="true"] #zoom-badge,
+#app[data-mobile="true"] #context-prop-bar,
+#app[data-mobile="true"] #context-prop-popover,
+#app[data-mobile="true"] .pager-topbar,
+#app[data-mobile="true"] .pager-nav-bar,
+#app[data-mobile="true"] #canvas-error-banner {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: var(--ag-bg-panel);
+}
+
+/* Position mobile toast below topbar so it never collides with #context-prop-bar or 7-tool dock */
+#app[data-mobile="true"] #toast {
+  left: 50%;
+  right: auto;
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+  transform: translateX(-50%);
+}
+
+@media (max-width: 639px) {
+  #app .desktop-only { display: none; }
+  #app .mobile-only { display: inline-flex; }
+  #app .side-panel { display: none; }
+
+  #app .glass-pill,
+  #app #mobile-tool-dock,
+  #app #zoom-badge,
+  #app #context-prop-bar,
+  #app #context-prop-popover,
+  #app .pager-topbar,
+  #app .pager-nav-bar,
+  #app #canvas-error-banner {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--ag-bg-panel);
+  }
+
+  #app #toast {
+    left: 50%;
+    right: auto;
+    top: calc(64px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+    transform: translateX(-50%);
+  }
+
+  #empty-artboard-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 340px;
+    gap: 12px;
+  }
+
+  #bottom-hud #btn-zoom-out,
+  #bottom-hud #btn-zoom-in,
+  #bottom-hud #btn-zoom-fit {
+    display: none;
+  }
+
+  .lib-shell { grid-template-columns: 1fr; }
+  .lib-rail { display: none; }
+}

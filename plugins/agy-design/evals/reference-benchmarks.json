@@ -1,0 +1,784 @@
+{
+  "schemaVersion": 1,
+  "name": "agy-design-reference-benchmarks",
+  "description": "Structured Apple Design Awards (ADA) and Top Dribbble Craft reference benchmarks with measurable structural targets and Anti-Dribbblisation usability gates. Optional local reference PNGs live in gitignored evals/references/<id>.png.",
+  "localReferencesDir": "evals/references",
+  "counts": {
+    "total": 24,
+    "appleAda": 12,
+    "dribbble": 12
+  },
+  "benchmarks": [
+    {
+      "id": "ada-01",
+      "family": "apple-ada",
+      "adaCategory": "Visuals & Graphics",
+      "archetype": "Atmospheric Weather Telemetry (Apple Weather-class)",
+      "referenceUrl": "https://developer.apple.com/design/awards/",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/ada-01.png",
+      "craftTraits": [
+        "Content-first atmospheric canvas with single-plane floating Liquid Glass chrome",
+        "Tabular numeric hourly/10-day temperature scales with crisp SF Pro optical hierarchy",
+        "High-contrast translucent metric tiles with automatic legibility scrim over bright sky gradients"
+      ],
+      "deterministicRuleIds": ["IOS-SAFE-01", "IOS-SAFE-02", "IOS-GLASS-01", "IOS-CRAFT-06", "IOS-CRAFT-07"],
+      "vlmRubricIds": ["VLM-APPLE-01", "VLM-APPLE-02", "VLM-APPLE-03"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minTouchTargetPx": 44,
+        "minFontPx": 11,
+        "bodyTargetPx": 17,
+        "maxBackdropNesting": 1
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "requireReducedTransparencyFallback": true
+      }
+    },
+    {
+      "id": "ada-02",
+      "family": "apple-ada",
+      "adaCategory": "Delight & Fun",
+      "archetype": "Mindful Personal Journal & Reflections (Apple Journal-class)",
+      "referenceUrl": "https://developer.apple.com/design/awards/",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/ada-02.png",
+      "craftTraits": [
+        "Generous 16-20pt horizontal breathing room and calm serif/SF typographic warmth",
+        "Concentric nested photo collages matching outer card curvature",
+        "Floating compose pill in thumb zone without obscuring entry cards"
+      ],
+      "deterministicRuleIds": ["IOS-SAFE-01", "IOS-SAFE-02", "IOS-TOUCH-01", "IOS-CRAFT-01", "IOS-GLASS-02"],
+      "vlmRubricIds": ["VLM-APPLE-01", "VLM-APPLE-02", "VLM-APPLE-06"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minTouchTargetPx": 44,
+        "minFontPx": 13,
+        "bodyTargetPx": 17,
+        "concentricFloorPx": 8
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "requireReducedTransparencyFallback": true
+      }
+    },
+    {
+      "id": "ada-03",
+      "family": "apple-ada",
+      "adaCategory": "Interaction",
+      "archetype": "Tactile Task & Checklist Manager (Things-class)",
+      "referenceUrl": "https://developer.apple.com/design/awards/",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/ada-03.png",
+      "craftTraits": [
+        "Whisper-quiet chrome deference where task list owns >82% of screen height",
+        "Crisp 44pt+ tactile tap targets, clean inset grouped sections, and calm imperative microcopy",
+        "Purposeful spring sheet detents for quick-add and scheduling without modal bloat"
+      ],
+      "deterministicRuleIds": ["IOS-SAFE-01", "IOS-SAFE-02", "IOS-TOUCH-01", "IOS-CRAFT-03", "IOS-CRAFT-09"],
+      "vlmRubricIds": ["VLM-APPLE-01", "VLM-APPLE-04", "VLM-APPLE-06"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minTouchTargetPx": 44,
+        "minFontPx": 12,
+        "bodyTargetPx": 17,
+        "maxAccentHues": 2
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "forbidWebChrome": true
+      }
+    },
+    {
+      "id": "ada-04",
+      "family": "apple-ada",
+      "adaCategory": "Innovation",
+      "archetype": "Live Flight & Transit Telemetry (Flighty-class)",
+      "referenceUrl": "https://developer.apple.com/design/awards/",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/ada-04.png",
+      "craftTraits": [
+        "Glanceable live-activity telemetry with strict tabular numerals and clear status color coding",
+        "Two-plane separation between interactive map canvas and floating Liquid Glass bottom sheet",
+        "Zero competing accents; high-signal gate/departure countdown hierarchy"
+      ],
+      "deterministicRuleIds": ["IOS-SAFE-01", "IOS-SAFE-02", "IOS-GLASS-01", "IOS-CRAFT-02", "IOS-CRAFT-05"],
+      "vlmRubricIds": ["VLM-APPLE-02", "VLM-APPLE-03", "VLM-APPLE-05"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minTouchTargetPx": 44,
+        "minFontPx": 11,
+        "bodyTargetPx": 15,
+        "requireTabularNums": true
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1
+      }
+    },
+    {
+      "id": "ada-05",
+      "family": "apple-ada",
+      "adaCategory": "Inclusivity",
+      "archetype": "Restorative Activity & Health Companion (Gentler-Streak-class)",
+      "referenceUrl": "https://developer.apple.com/design/awards/",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/ada-05.png",
+      "craftTraits": [
+        "Empathetic, non-judgmental health metric visualization with accessible color + shape redundancy",
+        "Seamless 1.35x Dynamic Type reflow with zero clipped cards or horizontal overflow",
+        "Elevated Dark Mode luminance stepping (#000000 -> #1C1C1E -> #2C2C2E)"
+      ],
+      "deterministicRuleIds": ["IOS-TOUCH-01", "IOS-TYPE-01", "IOS-CRAFT-04", "IOS-CRAFT-08", "IOS-MOTION-01"],
+      "vlmRubricIds": ["VLM-APPLE-03", "VLM-APPLE-05", "VLM-APPLE-06"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minTouchTargetPx": 44,
+        "dynamicTypeScale": 1.35,
+        "darkModeElevated": true
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "requireDynamicTypeReflow": true
+      }
+    },
+    {
+      "id": "ada-06",
+      "family": "apple-ada",
+      "adaCategory": "Visuals & Graphics",
+      "archetype": "Pro Photo & Video Grading Studio (Darkroom-class)",
+      "referenceUrl": "https://developer.apple.com/design/awards/",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/ada-06.png",
+      "craftTraits": [
+        "Recessed true-dark OLED canvas keeping color grading accuracy front and center",
+        "Precision single-plane floating tool pills and tactile histogram/slider controls",
+        "Restrained monochrome chrome with single semantic active tint"
+      ],
+      "deterministicRuleIds": ["IOS-SAFE-01", "IOS-SAFE-02", "IOS-GLASS-01", "IOS-CRAFT-04", "IOS-CRAFT-05"],
+      "vlmRubricIds": ["VLM-APPLE-01", "VLM-APPLE-02", "VLM-APPLE-05"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minTouchTargetPx": 44,
+        "maxAccentHues": 2,
+        "darkModeElevated": true
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1
+      }
+    },
+    {
+      "id": "ada-07",
+      "family": "apple-ada",
+      "adaCategory": "Spatial & Liquid Glass",
+      "archetype": "Liquid Glass Media Player & Floating Search Island",
+      "referenceUrl": "https://developer.apple.com/design/human-interface-guidelines/materials",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/ada-07.png",
+      "craftTraits": [
+        "Floating capsule Tab Bar (3-5 destinations) paired with detached circular Search island",
+        "Pure gradient scroll-edge fade behind floating navigation pills (strictly zero double-blur)",
+        "Mini-player bar smoothly morphing into full-height sheet detent with concentric artwork corners"
+      ],
+      "deterministicRuleIds": ["IOS-GLASS-01", "IOS-GLASS-02", "IOS-CHROME-01", "IOS-CRAFT-01", "IOS-CRAFT-10"],
+      "vlmRubricIds": ["VLM-APPLE-02", "VLM-APPLE-04", "VLM-APPLE-06"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minTouchTargetPx": 44,
+        "tabBarCountRange": [3, 5],
+        "maxBackdropNesting": 1
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "forbidNestedBackdropFilter": true
+      }
+    },
+    {
+      "id": "ada-08",
+      "family": "apple-ada",
+      "adaCategory": "Inclusivity",
+      "archetype": "Accessible Editorial Reader & VoiceOver-First News",
+      "referenceUrl": "https://developer.apple.com/design/human-interface-guidelines/accessibility",
+      "platform": "ios",
+      "activePacks": ["apple-ios-base"],
+      "localScreenshotSlot": "evals/references/ada-08.png",
+      "craftTraits": [
+        "11-step Dynamic Type fidelity scaling cleanly from 17pt default up to 1.35x+ accessibility sizes",
+        "100% named accessibility tree nodes for icon buttons and clean semantic heading hierarchy",
+        "High-legibility 4-tier label opacity hierarchy without gray-on-gray contrast failures"
+      ],
+      "deterministicRuleIds": ["IOS-TYPE-01", "IOS-TOUCH-01", "IOS-CRAFT-08", "IOS-MOTION-01"],
+      "vlmRubricIds": ["VLM-APPLE-01", "VLM-APPLE-03", "VLM-APPLE-06"],
+      "structuralTargets": {
+        "minTouchTargetPx": 44,
+        "bodyTargetPx": 17,
+        "dynamicTypeScale": 1.35,
+        "requireNamedAxTree": true
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "requireDynamicTypeReflow": true
+      }
+    },
+    {
+      "id": "ada-09",
+      "family": "apple-ada",
+      "adaCategory": "Interaction",
+      "archetype": "Native Inset Grouped Settings & Sheet Detents",
+      "referenceUrl": "https://developer.apple.com/design/human-interface-guidelines/lists-and-tables",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/ada-09.png",
+      "craftTraits": [
+        "Authentic Inset Grouped List geometry (16pt outer margin, inset hairline separators, native switches)",
+        "Zero web checkboxes, zero hamburger menus, zero card drop shadows",
+        "Large Title collapsing smoothly into inline glass header pill on scroll"
+      ],
+      "deterministicRuleIds": ["IOS-SAFE-01", "IOS-SAFE-02", "IOS-TOUCH-01", "IOS-CRAFT-03", "IOS-CRAFT-04"],
+      "vlmRubricIds": ["VLM-APPLE-01", "VLM-APPLE-04", "VLM-APPLE-05"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minTouchTargetPx": 44,
+        "minFontPx": 13,
+        "bodyTargetPx": 17
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "forbidWebChrome": true
+      }
+    },
+    {
+      "id": "ada-10",
+      "family": "apple-ada",
+      "adaCategory": "Spatial & Liquid Glass",
+      "archetype": "iPadOS Split-View Productivity & Floating Toolbar",
+      "referenceUrl": "https://developer.apple.com/design/human-interface-guidelines/designing-for-ipados",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/ada-10.png",
+      "craftTraits": [
+        "Adaptive sidebar + list + detail split view avoiding stretched phone layouts",
+        "Single-plane translucent sidebar & top floating pill toolbar with concentric corner harmony",
+        "Balanced reading measure inside detail pane with keyboard shortcut affordances"
+      ],
+      "deterministicRuleIds": ["IOS-GLASS-01", "IOS-GLASS-02", "IOS-CRAFT-01", "IOS-CRAFT-07", "IOS-CRAFT-10"],
+      "vlmRubricIds": ["VLM-APPLE-01", "VLM-APPLE-02", "VLM-APPLE-04"],
+      "structuralTargets": {
+        "minTouchTargetPx": 44,
+        "maxBackdropNesting": 1,
+        "concentricFloorPx": 8
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "forbidNestedBackdropFilter": true
+      }
+    },
+    {
+      "id": "ada-11",
+      "family": "apple-ada",
+      "adaCategory": "Interaction",
+      "archetype": "Express Multi-Screen Mobile Checkout & Apple Pay Flow",
+      "referenceUrl": "https://developer.apple.com/design/human-interface-guidelines/apple-pay",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/ada-11.png",
+      "craftTraits": [
+        "Clear 3-screen sequential checkout flow with deterministic back/forward navigation edges",
+        "Pinned primary Apple Pay CTA strictly above 34pt Home Indicator exclusion zone",
+        "Tabular price breakdown with calm secondary summary metadata"
+      ],
+      "deterministicRuleIds": ["IOS-SAFE-01", "IOS-SAFE-02", "IOS-TOUCH-01", "IOS-CRAFT-02", "IOS-CRAFT-09"],
+      "vlmRubricIds": ["VLM-APPLE-01", "VLM-APPLE-03", "VLM-APPLE-04"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minTouchTargetPx": 44,
+        "requireTabularNums": true
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1
+      }
+    },
+    {
+      "id": "ada-12",
+      "family": "apple-ada",
+      "adaCategory": "Visuals & Graphics",
+      "archetype": "Apple Keynote Product Narrative Deck (1280x720)",
+      "referenceUrl": "https://developer.apple.com/design/awards/",
+      "platform": "deck",
+      "activePacks": ["editorial-paper"],
+      "localScreenshotSlot": "evals/references/ada-12.png",
+      "craftTraits": [
+        "One bold focal statement or hero product visual per 1280x720 slide with generous negative space",
+        "Intentional dark/light section rhythm (max 2 backgrounds) and zero bullet-wall clutter",
+        "Export-safe >= 18-24px body typography (13.5-18pt exact PPTX parity at 9525 EMU/px)"
+      ],
+      "deterministicRuleIds": ["L1-DECK-TYPE-MIN", "L1-CSP-EXT"],
+      "vlmRubricIds": ["VLM-APPLE-01", "VLM-APPLE-03", "VLM-APPLE-06"],
+      "structuralTargets": {
+        "deckWidthPx": 1280,
+        "deckHeightPx": 720,
+        "minBodyPx": 18,
+        "minCaptionPx": 14,
+        "maxWordsPerSlide": 80
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      }
+    },
+    {
+      "id": "drb-01",
+      "family": "dribbble",
+      "dribbbleCategory": "Mobile Fintech",
+      "archetype": "High-Craft Mobile Fintech Balance & Spend Bento",
+      "referenceUrl": "https://dribbble.com/shots/popular/mobile",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass", "dribbble-craft"],
+      "localScreenshotSlot": "evals/references/drb-01.png",
+      "craftTraits": [
+        "1 dominant hero balance focal card with tabular numerals and crisp 1px specular border",
+        "60-30-10 calm neutral palette + single purposeful action accent",
+        "Concentric nested card/pill geometry paired with authentic iOS safe areas"
+      ],
+      "deterministicRuleIds": ["DRB-CONTRAST-01", "DRB-TYPE-01", "DRB-KPI-01", "DRB-SURFACE-01", "DRB-TARGET-01", "IOS-SAFE-01", "IOS-SAFE-02"],
+      "vlmRubricIds": ["VLM-DRB-01", "VLM-DRB-03", "VLM-DRB-05", "VLM-DRB-06"],
+      "structuralTargets": {
+        "negativeSpacePctRange": [25, 45],
+        "maxPrimaryCtasPerViewport": 1,
+        "minFontPx": 12,
+        "minTouchTargetPx": 44,
+        "requireTabularNums": true
+      },
+      "antiDribbblisationGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true,
+        "forbidNestedBackdropFilter": true
+      }
+    },
+    {
+      "id": "drb-02",
+      "family": "dribbble",
+      "dribbbleCategory": "AI SaaS Bento",
+      "archetype": "Asymmetric Bento 2.0 AI Product Overview",
+      "referenceUrl": "https://dribbble.com/shots/popular/product-design",
+      "platform": "web",
+      "activePacks": ["web@wcag2.2", "dribbble-craft"],
+      "localScreenshotSlot": "evals/references/drb-02.png",
+      "craftTraits": [
+        "Deliberate asymmetric Bento 2.0 spans (2x2 hero anchor + 1x1 KPI + 2x1 trend strip) with 1 job per cell",
+        "Outer section gaps visibly >= 1.5x internal card padding (16-24px)",
+        "Subtle neutral luminance stepping + 1px hairlines; zero neon purple gradients or floating blobs"
+      ],
+      "deterministicRuleIds": ["DRB-CONTRAST-01", "DRB-TYPE-01", "DRB-SURFACE-01", "DRB-BLUR-01", "DRB-ACCENT-01", "DRB-CONCENTRIC-01"],
+      "vlmRubricIds": ["VLM-DRB-01", "VLM-DRB-02", "VLM-DRB-03", "VLM-DRB-04"],
+      "structuralTargets": {
+        "negativeSpacePctRange": [28, 48],
+        "maxPrimaryCtasPerViewport": 1,
+        "minFontPx": 12,
+        "minTouchTargetPx": 32,
+        "concentricFloorPx": 6
+      },
+      "antiDribbblisationGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 32,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true,
+        "forbidNestedBackdropFilter": true
+      }
+    },
+    {
+      "id": "drb-03",
+      "family": "dribbble",
+      "dribbbleCategory": "Editorial E-Commerce",
+      "archetype": "Editorial Commerce Product & Exhibition Showcase",
+      "referenceUrl": "https://dribbble.com/shots/popular/web-design",
+      "platform": "web",
+      "activePacks": ["web@wcag2.2", "editorial-paper", "dribbble-craft"],
+      "localScreenshotSlot": "evals/references/drb-03.png",
+      "craftTraits": [
+        "Expressive tightly-tracked display typography paired with neutral workhorse UI sans",
+        "Generous 35-55% negative space framing a single unmistakable hero visual and CTA",
+        "Real varied product titles and pricing surviving 375px-1440px responsive reflow"
+      ],
+      "deterministicRuleIds": ["DRB-CONTRAST-01", "DRB-TYPE-01", "DRB-TYPE-03", "DRB-REALISM-01", "DRB-REFLOW-01"],
+      "vlmRubricIds": ["VLM-DRB-01", "VLM-DRB-02", "VLM-DRB-05", "VLM-DRB-06"],
+      "structuralTargets": {
+        "negativeSpacePctRange": [35, 55],
+        "displayToBodyRatioMin": 2.2,
+        "proseMaxCh": 72,
+        "minFontPx": 12
+      },
+      "antiDribbblisationGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 32,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true,
+        "forbidNestedBackdropFilter": true
+      }
+    },
+    {
+      "id": "drb-04",
+      "family": "dribbble",
+      "dribbbleCategory": "Spatial 3D Hero",
+      "archetype": "Studio 3D Industrial Product Turntable Stage",
+      "referenceUrl": "https://dribbble.com/shots/popular/web-design",
+      "platform": "3d",
+      "activePacks": ["dribbble-craft", "swiss-technical"],
+      "localScreenshotSlot": "evals/references/drb-04.png",
+      "craftTraits": [
+        "Three-point studio PBR lighting with crisp matte/gloss roughness separation",
+        "Long-lens framing keeping subject occupancy cleanly inside 15-75% of viewport",
+        "Offline-safe declarative .scene.json + .glb with restrained minimal orbit HUD"
+      ],
+      "deterministicRuleIds": ["L1-CSP-EXT", "L1-3D-SCENE-JSON", "DRB-CONTRAST-01"],
+      "vlmRubricIds": ["VLM-DRB-01", "VLM-DRB-03", "VLM-DRB-06"],
+      "structuralTargets": {
+        "frustumCoverageRange": [0.15, 0.75],
+        "minDrawCalls": 1,
+        "minEntropyBits": 0.5
+      },
+      "antiDribbblisationGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 32,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true,
+        "forbidNestedBackdropFilter": true
+      }
+    },
+    {
+      "id": "drb-05",
+      "family": "dribbble",
+      "dribbbleCategory": "Data Telemetry",
+      "archetype": "High-Density Swiss Observability & KPI Telemetry Console",
+      "referenceUrl": "https://dribbble.com/shots/popular/product-design",
+      "platform": "web",
+      "activePacks": ["web@wcag2.2", "swiss-technical", "dribbble-craft"],
+      "localScreenshotSlot": "evals/references/drb-05.png",
+      "craftTraits": [
+        "Strict 1px hairline grid with tabular-nums lining-nums across all KPI metrics and tables",
+        "Desaturated tinted status badges (8-12% fill, >=4.5:1 ink) never competing with primary CTA",
+        "Keyboard :focus-visible rings and crisp scannable F-pattern hierarchy"
+      ],
+      "deterministicRuleIds": ["DRB-CONTRAST-01", "DRB-KPI-01", "DRB-TYPE-01", "DRB-ACCENT-01", "DRB-FOCUS-01"],
+      "vlmRubricIds": ["VLM-DRB-01", "VLM-DRB-04", "VLM-DRB-05", "VLM-DRB-06"],
+      "structuralTargets": {
+        "negativeSpacePctRange": [22, 38],
+        "requireTabularNums": true,
+        "minFontPx": 12,
+        "minTouchTargetPx": 32
+      },
+      "antiDribbblisationGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 32,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true,
+        "forbidNestedBackdropFilter": true
+      }
+    },
+    {
+      "id": "drb-06",
+      "family": "dribbble",
+      "dribbbleCategory": "Micro-Interaction Showcase",
+      "archetype": "Tactile Spring Interactive Prototype & Live Tweaks",
+      "referenceUrl": "https://dribbble.com/shots/popular/animation",
+      "platform": "web",
+      "activePacks": ["web@wcag2.2", "dribbble-craft"],
+      "localScreenshotSlot": "evals/references/drb-06.png",
+      "craftTraits": [
+        "Critically damped spring motion (160-340ms) with prefers-reduced-motion fallback",
+        "Complete tactile states: resting 1px inner highlight, hover lift, active press, focus-visible ring",
+        "Zero dead interactive controls; live .design/tweaks.json CSS var bindings"
+      ],
+      "deterministicRuleIds": ["DRB-CONTRAST-01", "DRB-TARGET-01", "DRB-FOCUS-01", "DRB-REALISM-01"],
+      "vlmRubricIds": ["VLM-DRB-01", "VLM-DRB-03", "VLM-DRB-06"],
+      "structuralTargets": {
+        "maxTransitionDurationMs": 450,
+        "zeroDeadControls": true,
+        "minTouchTargetPx": 32
+      },
+      "antiDribbblisationGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 32,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true,
+        "forbidNestedBackdropFilter": true
+      }
+    },
+    {
+      "id": "drb-07",
+      "family": "dribbble",
+      "dribbbleCategory": "Typography Craft",
+      "archetype": "Editorial Publication & Technical Docs Reading Experience",
+      "referenceUrl": "https://dribbble.com/shots/popular/typography",
+      "platform": "web",
+      "activePacks": ["web@wcag2.2", "editorial-paper", "dribbble-craft"],
+      "localScreenshotSlot": "evals/references/drb-07.png",
+      "craftTraits": [
+        "Dramatic display-to-body scale (>=2.4x) with -0.03em display tracking and balanced wrapping",
+        "Comfortable 55-72ch reading measure and zero fragile 100/200 hairline body weights",
+        "Quiet uppercase eyebrows (>=12px, +0.06em tracking) clearing WCAG AA"
+      ],
+      "deterministicRuleIds": ["DRB-CONTRAST-01", "DRB-TYPE-01", "DRB-TYPE-02", "DRB-TYPE-03", "DRB-REALISM-01"],
+      "vlmRubricIds": ["VLM-DRB-01", "VLM-DRB-02", "VLM-DRB-05"],
+      "structuralTargets": {
+        "displayToBodyRatioMin": 2.4,
+        "proseMaxCh": 72,
+        "minFontPx": 12
+      },
+      "antiDribbblisationGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 32,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true,
+        "forbidNestedBackdropFilter": true
+      }
+    },
+    {
+      "id": "drb-08",
+      "family": "dribbble",
+      "dribbbleCategory": "Branding & Systems",
+      "archetype": "Cohesive 60-30-10 Brand Token & Pricing Architecture",
+      "referenceUrl": "https://dribbble.com/shots/popular/branding",
+      "platform": "web",
+      "activePacks": ["web@wcag2.2", "dribbble-craft"],
+      "localScreenshotSlot": "evals/references/drb-08.png",
+      "craftTraits": [
+        "Consistent warm or cool neutral surface family with single high-craft brand accent",
+        "Unified corner-radius grammar across cards, inputs, badges, and buttons",
+        "DTAR >= 90% when workspace design tokens are indexed"
+      ],
+      "deterministicRuleIds": ["DRB-CONTRAST-01", "DRB-ACCENT-01", "DRB-CONCENTRIC-01", "DRB-SURFACE-01"],
+      "vlmRubricIds": ["VLM-DRB-03", "VLM-DRB-04", "VLM-DRB-06"],
+      "structuralTargets": {
+        "minDtar": 0.9,
+        "maxAccentHues": 2,
+        "minFontPx": 12
+      },
+      "antiDribbblisationGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 32,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true,
+        "forbidNestedBackdropFilter": true
+      }
+    },
+    {
+      "id": "drb-09",
+      "family": "dribbble",
+      "dribbbleCategory": "Dark Mode Pro UI",
+      "archetype": "Obsidian Tonal Dark-Mode Workspace & Developer Console",
+      "referenceUrl": "https://dribbble.com/shots/popular/product-design",
+      "platform": "web",
+      "activePacks": ["web@wcag2.2", "dribbble-craft"],
+      "localScreenshotSlot": "evals/references/drb-09.png",
+      "craftTraits": [
+        "Halation-free obsidian canvas (#0D0E12) stepping cleanly upward to #15171E -> #1E212B",
+        "1px top-edge specular inner highlights replacing invisible dark drop shadows",
+        "Soft off-white primary ink (#F3F4F6) and >= 5.2:1 muted secondary labels"
+      ],
+      "deterministicRuleIds": ["DRB-CONTRAST-01", "DRB-DARK-01", "DRB-SURFACE-01", "DRB-BLUR-01", "DRB-FOCUS-01"],
+      "vlmRubricIds": ["VLM-DRB-03", "VLM-DRB-04", "VLM-DRB-06"],
+      "structuralTargets": {
+        "darkModeElevated": true,
+        "minFontPx": 12,
+        "minTouchTargetPx": 32
+      },
+      "antiDribbblisationGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 32,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true,
+        "forbidNestedBackdropFilter": true
+      }
+    },
+    {
+      "id": "drb-10",
+      "family": "dribbble",
+      "dribbbleCategory": "Mobile Product Flow",
+      "archetype": "Cross-Platform Mobile M3 & MiniProgram Flow Trio",
+      "referenceUrl": "https://dribbble.com/shots/popular/mobile",
+      "platform": "android",
+      "activePacks": ["android-m3@expressive", "dribbble-craft"],
+      "localScreenshotSlot": "evals/references/drb-10.png",
+      "craftTraits": [
+        "Clean 3-screen sequential staging with explicit FlowEdge transitions and zero sticker clutter",
+        "Material 3 HCT tonal surface containers + single FAB + 48dp touch targets (or MiniProgram capsule clearance)",
+        "Realistic varied transaction/route labels surviving narrow mobile widths"
+      ],
+      "deterministicRuleIds": ["DRB-CONTRAST-01", "DRB-TYPE-01", "DRB-REALISM-01", "DRB-TARGET-01"],
+      "vlmRubricIds": ["VLM-DRB-01", "VLM-DRB-02", "VLM-DRB-06"],
+      "structuralTargets": {
+        "minTouchTargetPx": 48,
+        "minFontPx": 12,
+        "maxHorizontalOverflowPx": 1
+      },
+      "antiDribbblisationGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 48,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true,
+        "forbidNestedBackdropFilter": true
+      }
+    },
+    {
+      "id": "drb-11",
+      "family": "dribbble",
+      "dribbbleCategory": "Studio Presentation Deck",
+      "archetype": "Design Studio Pitch & Strategy Deck (1280x720)",
+      "referenceUrl": "https://dribbble.com/shots/popular/branding",
+      "platform": "deck",
+      "activePacks": ["editorial-paper", "dribbble-craft"],
+      "localScreenshotSlot": "evals/references/drb-11.png",
+      "craftTraits": [
+        "Magazine-grade 1280x720 composition with strong asymmetric splits and focal KPI callouts",
+        "Restrained 2-surface rhythm across slides with crisp 1px structural rules",
+        "Editable-PPTX-ready flat layout (zero stacked blur traps) and >= 18px body text"
+      ],
+      "deterministicRuleIds": ["L1-DECK-TYPE-MIN", "DRB-CONTRAST-01", "DRB-KPI-01", "DRB-BLUR-01"],
+      "vlmRubricIds": ["VLM-DRB-01", "VLM-DRB-02", "VLM-DRB-05"],
+      "structuralTargets": {
+        "deckWidthPx": 1280,
+        "deckHeightPx": 720,
+        "minBodyPx": 18,
+        "minCaptionPx": 14
+      },
+      "antiDribbblisationGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 14,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true,
+        "forbidNestedBackdropFilter": true
+      }
+    },
+    {
+      "id": "drb-12",
+      "family": "dribbble",
+      "dribbbleCategory": "Anti-Dribbblisation Stress",
+      "archetype": "Localized Dense Multi-Column Data Table & Form",
+      "referenceUrl": "https://dribbble.com/shots/popular/product-design",
+      "platform": "web",
+      "activePacks": ["web@wcag2.2", "dribbble-craft"],
+      "localScreenshotSlot": "evals/references/drb-12.png",
+      "craftTraits": [
+        "Survives +35% German/CJK string expansion and 1.35x text scaling without clipping",
+        "Maintains studio-grade alignment, tabular numbers, and 1px hairline clarity under messy real data",
+        "Clear visual separation between static status tags and interactive buttons"
+      ],
+      "deterministicRuleIds": ["DRB-CONTRAST-01", "DRB-TYPE-01", "DRB-KPI-01", "DRB-REALISM-01", "DRB-REFLOW-01", "DRB-TARGET-01"],
+      "vlmRubricIds": ["VLM-DRB-02", "VLM-DRB-04", "VLM-DRB-05", "VLM-DRB-06"],
+      "structuralTargets": {
+        "dynamicTypeScale": 1.35,
+        "minFontPx": 12,
+        "minTouchTargetPx": 32,
+        "requireTabularNums": true
+      },
+      "antiDribbblisationGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 32,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true,
+        "forbidNestedBackdropFilter": true
+      }
+    }
+  ]
+}

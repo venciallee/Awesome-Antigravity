@@ -1,0 +1,159 @@
+# AGY Design
+
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+## English
+
+**AGY Design** is a 100% local-first multi-board design studio plugin for Antigravity. It runs over stdio MCP with zero cloud backend and zero heavy npm runtime dependencies, storing every design artifact cleanly in `<workspace>/.design/`.
+
+### Capabilities
+
+- **Multi-Modal UE & Design Studio**: High-fidelity mobile UE (iOS HIG / Liquid Glass, Android Material 3 Expressive, WeChat/Alipay MiniProgram), responsive web frontends, wireframes & multi-screen flow storyboards, interactive prototypes, `1280×720` slide decks, print-ready documents & fliers, HTML emails, maps, timeline animations, and Three.js / Blender 3D scenes.
+- **Canvas-First Local Design Studio (`ui://agy-design/canvas.html`) & `/design` Instant Open**: Apple × Linear neutral precision studio adapting to Antigravity's host theme (`#111112` dark / `#F5F5F7` light subtle dot-grid drafting surface), with floating glass top pills, floating bottom dock, 1×4 instant artboard picker (`Desktop`, `Phone`, `Slide 16:9`, `Doc`), single-layer `Ask Antigravity` prompt popover (`design_app_prompt_agent` / `ui/message`), and `/design` slash command that opens the side-pane canvas as the very first action. Powered by a 4-plane infinite canvas with STR R-Tree spatial culling, 4-tier LOD hysteresis, demand-driven idle-gated `rAF`, Open Shadow DOM isolation (`adoptedStyleSheets`), screen-space SVG flow connectors, Layer Inspector, inline review comments, and zero-token Tweaks controls.
+- **Responsive Mobile Touch Canvas & Native WebView Bridge**: Automatically adapts on `<640px` / coarse-pointer viewports with 2-finger pinch/pan physics, real Chromium JPEG LOD0 thumbnails persisted during `design_probe` (with neutral SVG fallback), a `1/N` Focus Pager & interactive `Play` hotspot mode, `50vh` half-sheet drawers (`Pages`, `Tweaks`, `Comments`, `Share`), a floating scrollable context property bar with token swatches, and a 7-tool bottom pill dock supporting persisted direct element editing (`el.insert`, `el.toggleLock`, `el.delete`). Ships with `NativeBridgeTransport` for iOS `WKWebView` & Android `WebView` host apps, mobile memory caps (`K <= 2` hydrated boards, `32 MiB` bitmap LRU), and offline op replay.
+- **6-Stack Codebase Design System Indexing & Drift Sync**: Deterministically scans Tailwind CSS v4/v3, CSS/SCSS/Less variables, SwiftUI (`Assets.xcassets` + Swift), Jetpack Compose / Android XML, Flutter `ThemeData`, and MiniProgram `app.wxss` into W3C DTCG `.design/tokens.json`, `.design/tokens.css`, `.design/DESIGN.md`, and 3-way SHA-256 drift reports (`.design/DESIGN-SYNC.md`).
+- **Extensible Versioned Design Packs (`packs/`)**: Declarative 4-file packs (`pack.json`, `tokens.css`, `tokens.json`, `guidance.md`, `rules.json`) with `extends` inheritance across 3 tiers (builtin < `~/.gemini/config/design-packs` < `<workspace>/.design/packs`). Ships with **10 packs**:
+  - Platform packs (5): `apple-ios-base`, `apple-ios@26-liquid-glass`, `android-m3@expressive`, `miniprogram@wechat`, `web@wcag2.2`
+  - Aesthetic packs (5): `aesthetics/editorial-paper`, `aesthetics/swiss-technical`, `aesthetics/dribbble-craft`, `aesthetics/minimal-workbench`, `aesthetics/warm-async-workspace`
+- **11 Zero-CDN Starter Web Components (`starters/src/`)**: Offline Shadow DOM custom elements (`<ag-ios-frame>`, `<ag-android-frame>`, `<ag-miniprogram-frame>`, `<ag-web-shell>`, `<ag-window-frame>`, `<ag-flow-canvas>`, `<ag-deck-stage>`, `<ag-doc-page>`, `<ag-image-slot>`, `<ag-motion-stage>`, `<ag-three-stage>`, `<ag-tweaks-panel>`).
+- **12 Layout Archetypes, 3-Archetype Table System & CJK/Latin Typography (`templates/ue-spec/`)**: Co-author bespoke UE specs from `custom-blank` + 30 WCAG 2.2 AA dual-mode palettes (`color-palettes-30.json`), 12 `@container`-driven production layout archetypes (`layout-archetypes-12.json`, covering Mobile, Web/SaaS/Pro/Docs/Form/Table, multi-surface editorial workbenches, and the `1280×720` 6-layout deck grammar), 3-archetype table CSS (`tables-3-archetypes.css`: `editorial-open` chromeless booktabs, `saas-operational` sticky hairline, `editable-grid`), and 4 4px-snapped modular scales with Latin-first CJK mixed typography (`typography-scales-cjk.css`, `:lang(zh)` `1.72` leading, `38em` measure, `line-break: strict`, `1.35×` zoom resilience).
+- **3-Layer Automated Design Evaluation & Deterministic Craft Guardrails**: Static + Pack-driven probes enforcing 10 layout/hierarchy/CJK rules (`HIER-*`, `TYPE-CJK-01/02`, `TYPE-CLAMP-01`) plus 9 table rules (`TABLE-01`..`TABLE-08` & variant-aware `TABLE-OPEN-01`), raw-CDP headless Chromium checks (overflow, overlap, WCAG 2.2 + APCA contrast, touch targets, safe areas, AX tree), contact-sheet `design-verifier` subagent, and a 56-prompt offline hill-climbing benchmark (`evals/`).
+- **Design Artifact Management & Governance**:
+  - **Git-Zero-Conflict Format v2 (`design_migrate_topology`)**: Shards per-board `boards/<slug>.meta.json` (immutable `uid`), `boards/<slug>.comments.json`, and `flows/<uid>.edges.json` with auto-scaffolded `.design/.gitignore` and `.local/session.json` so panning/zooming or multi-agent edits never cause Git merge conflicts.
+  - **5-State Lifecycle Freeze**: `draft -> in-review -> approved -> implemented -> archived` (`design_set_board_status`); `approved` boards are server-frozen (`ERR_BOARD_FROZEN`) with 1-click `design_branch_board` copy-on-edit and `design_promote_exploration`.
+  - **Zero-Token Component & Icon Reuse**: Compile-time `<ag-part>` HTML partials (`.design/components/*.html`) and `<ag-icon>` SVGs (`assets/icons/` + SHA-256 `assets/blobs/`) propagate 1 edit across 30+ screens cleanly inside `compileBoard()`, `design_probe`, and `design_export`.
+  - **`global` Full-Page Library & 4-Mode Visual/Structural Diff**: Multi-project switcher, `<0.4ms` faceted fuzzy search, virtualized gallery/swimlanes, plus Side-by-Side, Split Curtain, Onion-Skin, YIQ Pixel-Diff Heatmap, and `data-ue-id` Structural Diff.
+  - **5-Vector Traceability, Releases, Safe GC & Privacy Gate**: `design_link_code` + passive `@design-ref` code comments feed 5-vector drift detection; `design_release` + `design_check_staleness` flag outdated exports; `design_gc` safely moves orphans to 14-day `.trash/` (protecting `.local/` and pinned releases); `design_privacy_scan` blocks/redacts secrets, PII, Luhn cards, and local paths before sharing.
+- **10 Deterministic Export Targets & Claude Design Bidirectional Interop**:
+  1. Native Editable PPTX (`pptx-editable`, zero-dep pure-TS OOXML at `9525 EMU/px`)
+  2. Screenshot PPTX (`pptx-screenshots` with speaker notes)
+  3. Print-Ready Vector PDF (`pdf` via CDP `Page.printToPDF`)
+  4. Standalone Offline HTML (`standalone-html`, single-file asset-inlined)
+  5. Stakeholder Review Bundle (`review-bundle`, zero-server pinned-comment HTML + `design_import_review_feedback` round-trip)
+  6. Developer Handoff Bundle (`handoff` -> `.design/handoff/` with 4-layer `tokens/`, `components/`, pure declarative `views/`, separated `logic/*.controller.js` + `logic/flows.json`, `HANDOFF.md`, `SPEC.md`, and geometry maps)
+  7. Layered Figma SVG (`figma-svg`)
+  8. Idempotent Local Figma Plugin Bridge IR (`figma-ir` + `.design/sync-map.json` + `figma-bridge/` free-tier plugin updating frames in place)
+  9. **Claude Design Bidirectional Interop** (`design_import_claude` for zero-CDN sanitized HTML/ZIP/PNG import with `approved` auto-branching + `design_export` `claude-bundle`, `claude-canvas-html`, and `claude-design-system` with Light-DOM `<ag-*>` flattening, `/*EDITMODE-BEGIN*/` Tweaks, `data-agy-sync-id` round-trip sync, and mandatory `privacyMode: "block"` cloud-upload scanning)
+  10. 3D Pipeline (`design_render_3d` -> headless Blender `.glb` + Cycles/EEVEE renders, with automatic Pure-Three.js fallback)
+
+### Setup & Verification
+
+1. **Prerequisites**: Node.js `>= 22.13` (for rebuilding `dist/`) or Node.js `>= 20` (to run prebuilt `dist/`).
+2. **Optional External Engines** (gracefully degraded if absent):
+   - Local Chrome / Chromium: enables CDP visual probes, high-fidelity editable/screenshot PPTX, vector PDF, and contact sheets.
+   - Blender CLI (`blender`): enables procedural Blender `.glb` mesh generation and Cycles/EEVEE studio renders.
+3. **Check Environment (`design_doctor`)**:
+   ```sh
+   node plugins/agy-design/runtime/dist/doctor.js
+   ```
+4. **Build, Test & 4-Layer Automated E2E / Eval Gate (contributors & CI)**:
+   Every PR and push to `main` runs a 4-layer zero-external-API verification pipeline (`.github/workflows/agy-design.yml`):
+   - **Layer 1 — Unit Tests & Deterministic Build**:
+     ```sh
+     node plugins/agy-design/runtime/scripts/build.mjs
+     node --test plugins/agy-design/runtime/test/*.test.ts
+     ```
+   - **Layer 2 — Live 35-Tool Stdio MCP E2E** (11 end-to-end functional scenarios covering protocol/CSP, 10 packs, UE spec co-authoring, codebase sync, freeze/branching, multi-format export, privacy/GC, live probes, and Claude Design bidirectional round-trip):
+     ```sh
+     node plugins/agy-design/evals/run-e2e-mcp.mjs
+     ```
+   - **Layer 3 — Headless Chrome Design Studio UI E2E** (real CDP check of warm-paper Library minimalism, starter prompt bridge, Canvas floating dock, theme toggle, and mobile/desktop viewports):
+     ```sh
+     node plugins/agy-design/evals/run-e2e-browser.mjs --require-browser
+     ```
+   - **Layer 4 — Executable 16-Fixture Craft & Anti-Slop Benchmark Gate** (8 Gold positive fixtures + 8 Adversarial Trap fixtures verifying 100% rule-ID recall & Anti-Dribbblisation dual-score caps):
+     ```sh
+     node plugins/agy-design/evals/run-eval.mjs --benchmark-ci --require-browser
+     ```
+
+### Local Workspace Layout (`.design/`)
+
+```text
+<workspace>/.design/
+├── canvas.json          # Artboard geometry, starter kinds, activePacks, flow edges
+├── tokens.json          # W3C DTCG 2025.10 canonical design tokens
+├── tokens.css           # Auto-generated @layer tokens CSS variables
+├── components.json      # Indexed codebase component prop signatures
+├── tweaks.json          # Schema-driven zero-token Tweaks controls
+├── comments.json        # Element-anchored inline review threads
+├── DESIGN.md            # Compact <= 2,500-token design brief for agents
+├── DESIGN-SYNC.md       # 3-way SHA-256 drift report & patch proposals
+├── boards/              # Single-board files (<id>.html or <id>.scene.json)
+├── assets/              # Local images, fonts, and uncompressed 3D .glb meshes
+└── snapshots/           # Cached previews for LOD & verification
+```
+
+### Troubleshooting
+
+- **Canvas blank or missing styles**: Rebuild `runtime/dist/ui/canvas.html` with `node runtime/scripts/build.mjs` and verify zero external CDN URLs exist in board HTML.
+- **Chromium not found**: `design_probe` automatically runs Tier-0 static + Pack checks and `pptx-editable` falls back to its built-in HTML IR parser. Install Chrome/Chromium or set `CHROME_PATH` for full CDP rendering.
+- **Blender not found**: `design_render_3d` falls back cleanly to declarative Pure-Three.js `.scene.json` previews inside the canvas.
+- **Figma import**: Load `plugins/agy-design/figma-bridge/manifest.json` in Figma Desktop (**Plugins -> Development -> Import plugin from manifest**) and import `.design/handoff/figma-ir.json`.
+
+---
+
+<a id="中文"></a>
+
+## 简体中文
+
+**AGY Design** 是面向 Antigravity 的 100% 本地优先多画板设计工作室插件。它通过本地 stdio MCP 运行，无任何云端后端，核心运行时零重型 npm 依赖，所有设计产物均以可读文件保存在 `<workspace>/.design/` 中。
+
+### 核心能力
+
+- **全模态 UE 与设计创作**：支持移动端高保真 UE（iOS HIG / Liquid Glass、Android Material 3 Expressive、微信/支付宝小程序）、响应式 Web 前端、线框图与多屏交互流、可点击原型、`1280×720` 演示文稿、可打印文档与传单、HTML 邮件、地理地图、时间轴动效以及 Three.js / Blender 3D 场景。
+- **画布优先本地设计工作室（`ui://agy-design/canvas.html`）与 `/design` 秒开入口**：采用 Apple × Linear 极简中性精度风格并自动贴合 Antigravity 宿主主题（深色 `#111112` / 浅色 `#F5F5F7` 微点阵制图画布），配悬浮玻璃顶栏胶囊、底部悬浮画布工具栏、1×4 一键起手画板选择器（`Desktop`、`Phone`、`Slide 16:9`、`Doc`）、免 CLI 的单层 `Ask Antigravity` 提示词浮窗（`design_app_prompt_agent` / `ui/message`），以及在对话中输入 `/design` 即可作为首个动作秒开右侧 `aux_pane` 画布的快捷指令；底层搭载四平面无限画布、STR R-Tree 空间裁剪、四级 LOD 滞后切换、按需休眠 `rAF`、Open Shadow DOM 隔离、SVG 流程连线、图层检查器与零 Token 实时 Tweaks 调参面板。
+- **移动端触控无限画布与原生 WebView 桥接**：在 `<640px` 或触控指针下自动切换双指缩放平移、`design_probe` 自动落盘的真实 Chromium JPEG 缩略图（未渲染时回退极简中性 SVG 骨架）、`1/N` 聚焦翻页器与 `Play` 热区交互模式、`50vh` 半屏抽屉（`Pages`、`Tweaks`、`Comments`、`Share`）、带设计令牌色板的悬浮横向元素属性条，以及底部 7 工具胶囊栏（支持 `el.insert`、`el.toggleLock`、`el.delete` 直接落盘编辑）；内置 `NativeBridgeTransport` 适配 iOS `WKWebView` 与 Android `WebView`，配合移动端内存预算（`K <= 2`、`32 MiB` 位图 LRU）与断网操作队列重放。
+- **四层模块化 UI 与逻辑分离代码架构**：编译与交付按 `tokens/`、`components/`（`<ag-part>`）、纯声明式 `views/`（零内联 `<script>` 与 `on*=`）和 `logic/`（独立 `*.controller.js` + `flows.json`）四层组织，由 `ARCH-UI-LOGIC-01` / `ARCH-COMP-MOD-01` 探针自动校验。
+- **六栈代码库设计系统索引与双向漂移同步**：零 `eval` 确定性扫描 Tailwind CSS v4/v3、CSS/SCSS/Less 变量、SwiftUI（`Assets.xcassets` + Swift）、Jetpack Compose / Android XML、Flutter `ThemeData` 与小程序 `app.wxss`，输出 W3C DTCG `.design/tokens.json`、`.design/tokens.css`、精简 `.design/DESIGN.md` 以及三向 SHA-256 漂移报告（`.design/DESIGN-SYNC.md`）。
+- **可扩展版本化 Design Packs（`packs/`）**：声明式配置包（`pack.json`、`tokens.css`、`tokens.json`、`guidance.md`、`rules.json`），支持 `extends` 继承与三层优先级覆盖（内置 < `~/.gemini/config/design-packs` < `<workspace>/.design/packs`），开箱内置 **10 个规范/美学包**：
+  - 平台规范包（5）：`apple-ios-base`、`apple-ios@26-liquid-glass`、`android-m3@expressive`、`miniprogram@wechat`、`web@wcag2.2`
+  - 美学风格包（5）：`aesthetics/editorial-paper`、`aesthetics/swiss-technical`、`aesthetics/dribbble-craft`、`aesthetics/minimal-workbench`、`aesthetics/warm-async-workspace`
+- **11 套零 CDN Starter Web Components（`starters/src/`）**：离线 Shadow DOM 自定义组件，涵盖 iOS / Android / 小程序设备壳、响应式 Web 壳、桌面窗口壳、多方案对比网格、幻灯片舞台、打印文档页、图片占位槽、时间轴动效舞台、3D 舞台与 Tweaks 面板。
+- **12 套生产级布局原型、三式数据表体系与中英混排工程（`templates/ue-spec/`）**：支持从 `custom-blank` 搭配 30 套 WCAG 2.2 AA 双模色板（`color-palettes-30.json`）、12 套 `@container` 响应式布局原型（`layout-archetypes-12.json`，覆盖移动、Web/SaaS/多端工作台/文档/表单/表格及 `1280×720` 六式 PPT 语法）、三式数据表黄金 CSS（`tables-3-archetypes.css`：`editorial-open` 无框书页表、`saas-operational` 吸顶发丝业务表、`editable-grid` 电子表格），以及 4 套对齐 4px 基线的模块化字阶与拉丁优先中英混排 CSS（`typography-scales-cjk.css`、`:lang(zh)` `1.72` 行高、`38em` 行宽、`line-break: strict` 与 `1.35×` 缩放抗变形）。
+- **三层自动化设计评测与确定性排版/表格门禁**：静态与 Pack 规则探针自动执行 10 条布局/层级/中英混排门禁（`HIER-*`、`TYPE-CJK-01/02`、`TYPE-CLAMP-01`）与 9 条数据表门禁（`TABLE-01`..`TABLE-08` 及变体感知 `TABLE-OPEN-01`），叠加原生 CDP 无头 Chromium 几何/对比度/触控/安全区/无障碍树检测、拼图抽检 `design-verifier` 子代理，以及 56 题离线爬坡评测集（`evals/`）。
+- **设计产物管理与工程治理**：
+  - **Git 零冲突 Format v2（`design_migrate_topology`）**：按画板拆分 `boards/<slug>.meta.json`（不可变 `uid`）、`boards/<slug>.comments.json` 与 `flows/<uid>.edges.json`，自动生成 `.design/.gitignore` 并将视口状态隔离至 `.local/session.json`，消除多人/多 Agent 并行冲突。
+  - **五态生命周期冻结**：支持 `draft -> in-review -> approved -> implemented -> archived`（`design_set_board_status`）；已定稿画板由服务端冻结保护（`ERR_BOARD_FROZEN`），通过 `design_branch_board` 一键分支演进，通过 `design_promote_exploration` 晋升探索方案。
+  - **零 Token 复用组件与资产注册表**：编译期 `<ag-part>` 组件片段（`.design/components/*.html`）与 `<ag-icon>` SVG 图标库（`assets/icons/` + SHA-256 `assets/blobs/`）在画布、探针和导出全链路自动展开，改一处同步更新 30+ 页面。
+  - **`global` 全局设计资产库与四模式对比**：支持多项目切换、`<0.4ms` 多维模糊检索、虚拟化画廊与流程泳道，以及并排、分屏卷帘、洋葱皮、YIQ 像素热力图与 `data-ue-id` 结构化 Diff。
+  - **五维代码溯源、版本过期检测、安全 GC 与隐私闸门**：`design_link_code` 与代码 `@design-ref` 注释驱动五维漂移检查；`design_release` / `design_check_staleness` 自动识别过期交付物；`design_gc` 默认 `dryRun` 并将孤立文件移入 14 天 `.trash/`（严格保护 `.local/` 与已固定 Release）；`design_privacy_scan` 在导出分享前拦截或脱敏密钥、PII、银行卡号与本机路径。
+- **10 种确定性导出与 Claude Design 双向互操作**：原生可编辑 PPTX（纯 TS OOXML，`9525 EMU/px`）、截图版 PPTX、矢量可打印 PDF、单文件离线 HTML、零服务端评审包（`review-bundle` + `design_import_review_feedback` 评论回流）、研发交付包（`.design/handoff/`）、分层 Figma SVG、幂等更新本地 Figma Plugin Bridge IR（`sync-map.json`，免费账号可用）、**Claude Design 双向互操作**（`design_import_claude` 零 CDN 净化导入 HTML/ZIP/PNG 并对 `approved` 画板自动安全分支；`design_export` 支持 `claude-bundle`、`claude-canvas-html` 与 5 样本卡 `claude-design-system`，自动拍平 `<ag-*>`、转译 `/*EDITMODE-BEGIN*/` Tweaks、附带 `data-agy-sync-id` 往返追踪并默认开启 `privacyMode: "block"` 云端隐私硬闸），以及 Blender 无头渲染 / Pure-Three.js 3D 导出链路。
+
+### 环境检查与使用
+
+1. **运行环境**：Node.js `>= 20`（运行预构建 `dist/`）或 `>= 22.13`（重新构建）。
+2. **可选外部引擎**（未安装时自动优雅降级）：
+   - 本机 Chrome / Chromium：解锁完整 CDP 视觉探针、高保真 PPTX/PDF 导出与拼图截屏。
+   - Blender CLI（`blender`）：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；缺失时自动降级至纯 Three.js 预览。
+3. **体检命令（`design_doctor`）**：
+   ```sh
+   node plugins/agy-design/runtime/dist/doctor.js
+   ```
+4. **构建、测试与四层自动化 E2E / Eval CI 门禁**：
+   每次 PR 与 `main` 推送都会自动跑完四层免外部 LLM API 的确定性验收（`.github/workflows/agy-design.yml`）：
+   - **第 1 层 — 单元测试与确定性构建校验**：
+     ```sh
+     node plugins/agy-design/runtime/scripts/build.mjs
+     node --test plugins/agy-design/runtime/test/*.test.ts
+     ```
+   - **第 2 层 — 实时 35 工具 Stdio MCP 端到端测试**（11 个全链路功能场景：协议/CSP、10 规范包、UE 规范共创、代码漂移同步、定稿冻结与分支、多格式导出、隐私/GC、实时探针与 Claude Design 双向往返闭环）：
+     ```sh
+     node plugins/agy-design/evals/run-e2e-mcp.mjs
+     ```
+   - **第 3 层 — 无头 Chrome 设计工作室 UI 端到端测试**（真实 CDP 验收暖纸极简资产库、起手提示词桥接、画布底部悬浮胶囊、明暗切换与双端响应式）：
+     ```sh
+     node plugins/agy-design/evals/run-e2e-browser.mjs --require-browser
+     ```
+   - **第 4 层 — 16 题可执行审美与反 AI 敷衍基准门禁**（8 套 Gold 正向样板 100% 通过 + 8 套对抗陷阱 100% 命中预期规则 ID 与反 Dribbblisation 双分上限）：
+     ```sh
+     node plugins/agy-design/evals/run-eval.mjs --benchmark-ci --require-browser
+     ```
+
+### 常见问题排查
+
+- **画布空白或样式丢失**：运行 `node runtime/scripts/build.mjs` 重新打包单文件 `runtime/dist/ui/canvas.html`，确认画板 HTML 中无外部 CDN 链接。
+- **未检测到 Chromium**：`design_probe` 会自动降级执行静态与 Pack 规则检查，PPTX 导出也会回退至内置 HTML IR 解析器；如需完整渲染可安装 Chrome/Chromium 或设置 `CHROME_PATH`。
+- **未检测到 Blender**：`design_render_3d` 会自动使用 `.scene.json` 在画布 Plane 2 中进行纯 Three.js 离线预览。
+- **导入 Figma**：在 Figma 桌面端通过 **Plugins -> Development -> Import plugin from manifest** 加载 `plugins/agy-design/figma-bridge/manifest.json`，再导入 `.design/handoff/figma-ir.json`。
