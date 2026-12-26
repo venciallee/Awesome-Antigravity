@@ -80,6 +80,40 @@ function stripTagsAndCollapse(raw: string): string {
     .trim();
 }
 
+const DEFAULT_BOILERPLATE_ACCENT = '#D97757';
+
+function extractPrimaryAccent(sourceText: string, tokensCss: string, dark: boolean): string {
+  const neutralFallback = dark ? '#F4F4F5' : '#18181B';
+
+  // 1. Inline background/background-color on <button> or CTA anchor
+  const btnInline = sourceText.match(
+    /<(?:button|a)\b[^>]*\bstyle\s*=\s*["'][^"']*background(?:-color)?\s*:\s*(#[0-9a-fA-F]{3,6})\b/i,
+  )?.[1];
+  if (btnInline) return btnInline;
+
+  // 2. CSS rule for button / .btn / .cta / .primary background
+  const btnRule = sourceText.match(
+    /(?:button|\.btn(?:-primary)?|\.cta|\.primary-btn)\s*\{[^}]*background(?:-color)?\s*:\s*(#[0-9a-fA-F]{3,6})\b/i,
+  )?.[1];
+  if (btnRule) return btnRule;
+
+  // 3. Explicit accent CSS custom property inside board HTML
+  const htmlAccent = sourceText.match(
+    /--(?:ag-color-|ag-|color-|brand-)?(?:accent|primary)\s*:\s*(#[0-9a-fA-F]{3,6})\b/i,
+  )?.[1];
+  if (htmlAccent) return htmlAccent;
+
+  // 4. Custom non-boilerplate accent in tokens.css (skip untouched default #D97757 scaffold)
+  const tokenAccent = tokensCss.match(
+    /--(?:ag-color-|ag-|color-|brand-)?(?:accent|primary)\s*:\s*(#[0-9a-fA-F]{3,6})\b/i,
+  )?.[1];
+  if (tokenAccent && tokenAccent.toUpperCase() !== DEFAULT_BOILERPLATE_ACCENT) {
+    return tokenAccent;
+  }
+
+  return neutralFallback;
+}
+
 function extractBoardPreviewContent(
   board: BoardEntry,
   sourceText: string,
@@ -100,11 +134,10 @@ function extractBoardPreviewContent(
   const bg =
     board.dominantBg && /^#[0-9a-fA-F]{3,6}$/.test(board.dominantBg)
       ? board.dominantBg
-      : bgFromHtml ?? (board.renderMode === 'webgl-3d' ? '#141413' : '#FAF9F5');
+      : bgFromHtml ?? (board.renderMode === 'webgl-3d' ? '#111112' : '#FFFFFF');
 
-  const accentFromTokens = tokensCss.match(/--ag-color-accent\s*:\s*(#[0-9a-fA-F]{3,6})/i)?.[1];
-  const accentFromHtml = sourceText.match(/--(?:ag-color-)?accent\s*:\s*(#[0-9a-fA-F]{3,6})/i)?.[1];
-  const accent = accentFromHtml ?? accentFromTokens ?? '#D97757';
+  const dark = isDarkHexColor(bg);
+  const accent = extractPrimaryAccent(sourceText, tokensCss, dark);
 
   const headings: string[] = [];
   const hRe = /<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/gi;
@@ -135,9 +168,9 @@ function extractBoardPreviewContent(
 }
 
 /**
- * Generates a fast, deterministic, zero-dependency miniature SVG preview (`data:image/svg+xml;base64,...`)
- * reflecting the board's real title, dominantBg, platform frame chrome, and text blocks so mobile LOD-0
- * overview never renders blank white `Tap to load` placeholders.
+ * Generates a fast, deterministic, refined Apple x Linear skeleton SVG preview (`data:image/svg+xml;base64,...`)
+ * reflecting the board's real aspect ratio, background tone, extracted accent, platform chrome, and headings/copy
+ * when no headless Chromium JPEG snapshot exists yet.
  */
 export function generateBoardPreviewSvgDataUri(
   board: BoardEntry,
@@ -149,11 +182,12 @@ export function generateBoardPreviewSvgDataUri(
   const h = Math.max(160, Math.min(720, Math.round(w * aspect)));
   const info = extractBoardPreviewContent(board, sourceText, tokensCss);
   const dark = isDarkHexColor(info.bg);
-  const ink = dark ? '#F8FAFC' : '#141413';
-  const muted = dark ? '#94A3B8' : '#6B6A66';
-  const cardBg = dark ? '#1E293B' : '#FFFFFF';
-  const cardBorder = dark ? '#334155' : '#E6E4DD';
-  const lineFill = dark ? '#334155' : '#E8E5DC';
+  const ink = dark ? '#F4F4F5' : '#18181B';
+  const muted = dark ? '#A1A1AA' : '#71717A';
+  const surface = dark ? '#1C1C1F' : '#F5F5F7';
+  const hairline = dark ? '#2E2E32' : '#E4E4E7';
+  const skeletonFill = dark ? '#27272A' : '#E4E4E7';
+  const ctaText = isDarkHexColor(info.accent) ? '#FFFFFF' : '#18181B';
   const sysFont = '-apple-system, BlinkMacSystemFont, sans-serif';
 
   const parts: string[] = [];
@@ -161,114 +195,122 @@ export function generateBoardPreviewSvgDataUri(
 
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
-    `<rect x="0" y="0" width="${w}" height="${h}" rx="${radius}" fill="${escapeXml(info.bg)}" stroke="${cardBorder}" stroke-width="2"/>`,
+    `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="${radius}" fill="${escapeXml(info.bg)}" stroke="${hairline}" stroke-width="1"/>`,
   );
 
   let cursorY = 18;
   if (board.platform === 'ios') {
     parts.push(
-      `<text x="20" y="22" font-family="${sysFont}" font-size="10" font-weight="600" fill="${ink}">9:41</text>`,
-      `<rect x="${Math.round(w / 2 - 34)}" y="10" width="68" height="16" rx="8" fill="#141413"/>`,
-      `<rect x="${w - 42}" y="14" width="20" height="9" rx="2.5" fill="none" stroke="${ink}" stroke-width="1.2"/>`,
-      `<rect x="${w - 40}" y="16" width="14" height="5" rx="1" fill="${ink}"/>`,
-      `<rect x="${Math.round(w / 2 - 44)}" y="${h - 12}" width="88" height="4" rx="2" fill="${muted}" opacity="0.55"/>`,
-    );
-    cursorY = 44;
-  } else if (board.platform === 'android') {
-    parts.push(
-      `<text x="18" y="21" font-family="${sysFont}" font-size="10" font-weight="600" fill="${ink}">9:41</text>`,
-      `<circle cx="${Math.round(w / 2)}" cy="16" r="4.5" fill="#141413"/>`,
-      `<rect x="${Math.round(w / 2 - 36)}" y="${h - 11}" width="72" height="3.5" rx="1.75" fill="${muted}" opacity="0.55"/>`,
-    );
-    cursorY = 40;
-  } else if (board.platform === 'miniprogram') {
-    parts.push(
-      `<text x="16" y="22" font-family="${sysFont}" font-size="10" font-weight="600" fill="${ink}">9:41</text>`,
-      `<rect x="${w - 78}" y="9" width="66" height="22" rx="11" fill="${cardBg}" stroke="${cardBorder}" stroke-width="1"/>`,
-      `<circle cx="${w - 57}" cy="20" r="2.2" fill="${ink}"/>`,
-      `<circle cx="${w - 49}" cy="20" r="2.2" fill="${ink}"/>`,
-      `<circle cx="${w - 28}" cy="20" r="4.5" fill="none" stroke="${ink}" stroke-width="1.4"/>`,
-    );
-    cursorY = 44;
-  } else if (board.platform === 'web' || board.platform === 'doc') {
-    parts.push(
-      `<rect x="1" y="1" width="${w - 2}" height="24" rx="${radius}" fill="${cardBg}"/>`,
-      `<line x1="1" y1="25" x2="${w - 1}" y2="25" stroke="${cardBorder}" stroke-width="1"/>`,
-      `<circle cx="14" cy="13" r="3" fill="#EF4444" opacity="0.75"/>`,
-      `<circle cx="25" cy="13" r="3" fill="#F59E0B" opacity="0.75"/>`,
-      `<circle cx="36" cy="13" r="3" fill="#10B981" opacity="0.75"/>`,
-      `<rect x="52" y="7" width="${w - 76}" height="12" rx="6" fill="${lineFill}" opacity="0.75"/>`,
+      `<text x="20" y="21" font-family="${sysFont}" font-size="9.5" font-weight="600" fill="${ink}">9:41</text>`,
+      `<rect x="${Math.round(w / 2 - 30)}" y="10" width="60" height="14" rx="7" fill="${dark ? '#09090B' : '#18181B'}"/>`,
+      `<rect x="${w - 38}" y="14" width="18" height="8" rx="2" fill="none" stroke="${muted}" stroke-width="1"/>`,
+      `<rect x="${w - 36}" y="16" width="12" height="4" rx="1" fill="${ink}"/>`,
+      `<rect x="${Math.round(w / 2 - 42)}" y="${h - 11}" width="84" height="3.5" rx="1.75" fill="${muted}" opacity="0.45"/>`,
     );
     cursorY = 42;
+  } else if (board.platform === 'android') {
+    parts.push(
+      `<text x="18" y="20" font-family="${sysFont}" font-size="9.5" font-weight="600" fill="${ink}">9:41</text>`,
+      `<circle cx="${Math.round(w / 2)}" cy="16" r="4" fill="${dark ? '#09090B' : '#18181B'}"/>`,
+      `<rect x="${Math.round(w / 2 - 34)}" y="${h - 10}" width="68" height="3" rx="1.5" fill="${muted}" opacity="0.45"/>`,
+    );
+    cursorY = 38;
+  } else if (board.platform === 'miniprogram') {
+    parts.push(
+      `<text x="16" y="21" font-family="${sysFont}" font-size="9.5" font-weight="600" fill="${ink}">9:41</text>`,
+      `<rect x="${w - 74}" y="9" width="62" height="20" rx="10" fill="${surface}" stroke="${hairline}" stroke-width="1"/>`,
+      `<circle cx="${w - 54}" cy="19" r="2" fill="${ink}"/>`,
+      `<circle cx="${w - 46}" cy="19" r="2" fill="${ink}"/>`,
+      `<circle cx="${w - 27}" cy="19" r="4" fill="none" stroke="${ink}" stroke-width="1.2"/>`,
+    );
+    cursorY = 42;
+  } else if (board.platform === 'web' || board.platform === 'doc') {
+    parts.push(
+      `<rect x="1" y="1" width="${w - 2}" height="22" rx="${radius}" fill="${surface}"/>`,
+      `<line x1="1" y1="23" x2="${w - 1}" y2="23" stroke="${hairline}" stroke-width="1"/>`,
+      `<circle cx="13" cy="12" r="2.5" fill="${muted}" opacity="0.5"/>`,
+      `<circle cx="23" cy="12" r="2.5" fill="${muted}" opacity="0.5"/>`,
+      `<circle cx="33" cy="12" r="2.5" fill="${muted}" opacity="0.5"/>`,
+      `<rect x="48" y="7" width="${w - 72}" height="10" rx="5" fill="${skeletonFill}" opacity="0.65"/>`,
+    );
+    cursorY = 38;
   } else if (board.platform === '3d' || board.platform === 'motion') {
     const cx = Math.round(w / 2);
-    const cy = Math.round(h * 0.48);
+    const cy = Math.round(h * 0.5);
     parts.push(
-      `<polygon points="${cx},${cy - 36} ${cx + 42},${cy - 14} ${cx},${cy + 8} ${cx - 42},${cy - 14}" fill="${escapeXml(info.accent)}" opacity="0.28" stroke="${escapeXml(info.accent)}" stroke-width="1.5"/>`,
-      `<polygon points="${cx - 42},${cy - 14} ${cx},${cy + 8} ${cx},${cy + 46} ${cx - 42},${cy + 24}" fill="${escapeXml(info.accent)}" opacity="0.14" stroke="${escapeXml(info.accent)}" stroke-width="1.2"/>`,
-      `<polygon points="${cx + 42},${cy - 14} ${cx},${cy + 8} ${cx},${cy + 46} ${cx + 42},${cy + 24}" fill="${escapeXml(info.accent)}" opacity="0.2" stroke="${escapeXml(info.accent)}" stroke-width="1.2"/>`,
+      `<polygon points="${cx},${cy - 34} ${cx + 40},${cy - 13} ${cx},${cy + 8} ${cx - 40},${cy - 13}" fill="${escapeXml(info.accent)}" opacity="0.18" stroke="${escapeXml(info.accent)}" stroke-width="1.2"/>`,
+      `<polygon points="${cx - 40},${cy - 13} ${cx},${cy + 8} ${cx},${cy + 42} ${cx - 40},${cy + 21}" fill="${escapeXml(info.accent)}" opacity="0.1" stroke="${escapeXml(info.accent)}" stroke-width="1"/>`,
+      `<polygon points="${cx + 40},${cy - 13} ${cx},${cy + 8} ${cx},${cy + 42} ${cx + 40},${cy + 21}" fill="${escapeXml(info.accent)}" opacity="0.14" stroke="${escapeXml(info.accent)}" stroke-width="1"/>`,
     );
-    cursorY = 30;
+    cursorY = 26;
   } else {
-    parts.push(`<rect x="18" y="16" width="36" height="4" rx="2" fill="${escapeXml(info.accent)}"/>`);
-    cursorY = 38;
+    parts.push(`<rect x="18" y="16" width="28" height="3" rx="1.5" fill="${escapeXml(info.accent)}"/>`);
+    cursorY = 32;
   }
 
-  const badgeText = board.platform.toUpperCase();
+  // Minimal header: quiet platform micro-label + crisp title + hairline divider
   parts.push(
-    `<rect x="18" y="${cursorY}" width="58" height="16" rx="8" fill="${escapeXml(info.accent)}" opacity="0.16"/>`,
-    `<text x="26" y="${cursorY + 11.5}" font-family="${sysFont}" font-size="8.5" font-weight="700" fill="${escapeXml(info.accent)}">${escapeXml(badgeText)}</text>`,
-    `<text x="18" y="${cursorY + 36}" font-family="${sysFont}" font-size="14" font-weight="700" fill="${ink}">${escapeXml(info.title)}</text>`,
+    `<text x="18" y="${cursorY + 9}" font-family="${sysFont}" font-size="8" font-weight="600" letter-spacing="0.06em" fill="${muted}">${escapeXml(board.platform.toUpperCase())}</text>`,
+    `<text x="18" y="${cursorY + 28}" font-family="${sysFont}" font-size="13.5" font-weight="650" fill="${ink}">${escapeXml(info.title)}</text>`,
+    `<line x1="18" y1="${cursorY + 38}" x2="${w - 18}" y2="${cursorY + 38}" stroke="${hairline}" stroke-width="1"/>`,
   );
-  cursorY += 50;
+  cursorY += 48;
 
-  const blocks = info.bodyLines.length > 0 ? info.bodyLines : [board.label, `${board.w}×${board.h} ${board.platform}`];
-  const cardAreaBottom = h - (info.ctas.length > 0 ? 64 : 26);
-  const maxCards = board.platform === 'deck' ? 2 : 3;
+  // Proportional minimal content blocks derived from extracted headings/copy
+  const snippets = [...info.headings.slice(1), ...info.bodyLines].slice(0, 3);
+  const contentBottom = h - 38;
+  const barRatios = [0.86, 0.62, 0.74];
 
-  if (board.platform === 'deck' && cardAreaBottom - cursorY >= 48) {
-    const colW = Math.floor((w - 48) / 2);
-    const cardH = Math.min(72, cardAreaBottom - cursorY - 6);
+  if (board.platform === 'deck' && contentBottom - cursorY >= 46) {
+    const colW = Math.floor((w - 46) / 2);
+    const cardH = Math.min(68, contentBottom - cursorY - 6);
     for (let i = 0; i < 2; i += 1) {
-      const cx = 18 + i * (colW + 12);
-      const line = blocks[i] ?? info.headings[i + 1] ?? `Section ${i + 1}`;
+      const cx = 18 + i * (colW + 10);
+      const label = snippets[i] ?? `Column ${i + 1}`;
       parts.push(
-        `<rect x="${cx}" y="${cursorY}" width="${colW}" height="${cardH}" rx="8" fill="${cardBg}" stroke="${cardBorder}" stroke-width="1"/>`,
-        `<text x="${cx + 10}" y="${cursorY + 20}" font-family="${sysFont}" font-size="9.5" font-weight="600" fill="${ink}">${escapeXml(line.slice(0, 22))}</text>`,
-        `<rect x="${cx + 10}" y="${cursorY + 30}" width="${Math.max(24, colW - 28)}" height="6" rx="3" fill="${lineFill}"/>`,
-        `<rect x="${cx + 10}" y="${cursorY + 42}" width="${Math.max(20, Math.round((colW - 28) * 0.7))}" height="6" rx="3" fill="${lineFill}"/>`,
+        `<rect x="${cx}" y="${cursorY}" width="${colW}" height="${cardH}" rx="8" fill="${surface}" stroke="${hairline}" stroke-width="1"/>`,
+        `<text x="${cx + 10}" y="${cursorY + 18}" font-family="${sysFont}" font-size="9" font-weight="600" fill="${ink}">${escapeXml(label.slice(0, 22))}</text>`,
+        `<rect x="${cx + 10}" y="${cursorY + 27}" width="${Math.max(24, Math.round((colW - 20) * 0.84))}" height="4.5" rx="2.25" fill="${skeletonFill}"/>`,
+        `<rect x="${cx + 10}" y="${cursorY + 37}" width="${Math.max(20, Math.round((colW - 20) * 0.58))}" height="4.5" rx="2.25" fill="${skeletonFill}"/>`,
       );
     }
     cursorY += cardH + 10;
   } else {
-    for (let i = 0; i < Math.min(maxCards, blocks.length); i += 1) {
-      if (cursorY + 46 > cardAreaBottom) break;
-      const line = blocks[i]!;
-      const cardH = Math.min(
-        62,
-        Math.max(44, Math.floor((cardAreaBottom - cursorY) / (Math.min(maxCards, blocks.length) - i)) - 8),
-      );
+    const lineCount = Math.max(1, snippets.length);
+    for (let i = 0; i < lineCount; i += 1) {
+      if (cursorY + 34 > contentBottom) break;
+      const snippet = snippets[i] ?? `${board.w}×${board.h} ${board.platform}`;
+      const barW = Math.max(56, Math.round((w - 56) * (barRatios[i] ?? 0.72)));
+      const blockH = i === 0 && contentBottom - cursorY > 90 ? 52 : 34;
       parts.push(
-        `<rect x="18" y="${cursorY}" width="${w - 36}" height="${cardH}" rx="10" fill="${cardBg}" stroke="${cardBorder}" stroke-width="1"/>`,
-        `<text x="30" y="${cursorY + 20}" font-family="${sysFont}" font-size="10" font-weight="600" fill="${ink}">${escapeXml(line.slice(0, 36))}</text>`,
-        `<rect x="30" y="${cursorY + 29}" width="${Math.max(60, w - 92)}" height="6" rx="3" fill="${lineFill}"/>`,
+        `<rect x="18" y="${cursorY}" width="${w - 36}" height="${blockH}" rx="8" fill="${surface}" stroke="${hairline}" stroke-width="0.75"/>`,
+        `<text x="28" y="${cursorY + 16}" font-family="${sysFont}" font-size="9.5" font-weight="500" fill="${ink}">${escapeXml(snippet.slice(0, 38))}</text>`,
+        `<rect x="28" y="${cursorY + 23}" width="${barW}" height="4" rx="2" fill="${skeletonFill}"/>`,
       );
-      if (cardH >= 52) {
+      if (blockH >= 48) {
         parts.push(
-          `<rect x="30" y="${cursorY + 40}" width="${Math.max(40, Math.round((w - 92) * 0.65))}" height="6" rx="3" fill="${lineFill}"/>`,
+          `<rect x="28" y="${cursorY + 33}" width="${Math.round(barW * 0.68)}" height="4" rx="2" fill="${skeletonFill}"/>`,
         );
       }
-      cursorY += cardH + 8;
+      cursorY += blockH + 8;
     }
   }
 
-  if (info.ctas.length > 0 && h - 54 > cursorY - 6) {
-    const ctaY = Math.max(cursorY + 4, h - 54);
+  // Compact CTA pill only when a real button/CTA exists in the board (uses real extracted accent or neutral)
+  if (info.ctas.length > 0 && cursorY + 26 <= contentBottom) {
+    const label = info.ctas[0]!.slice(0, 22);
+    const pillW = Math.min(w - 36, Math.max(84, label.length * 6.5 + 28));
     parts.push(
-      `<rect x="18" y="${ctaY}" width="${w - 36}" height="30" rx="10" fill="${escapeXml(info.accent)}"/>`,
-      `<text x="${Math.round(w / 2)}" y="${ctaY + 19}" text-anchor="middle" font-family="${sysFont}" font-size="11" font-weight="600" fill="#FFFFFF">${escapeXml(info.ctas[0]!.slice(0, 26))}</text>`,
+      `<rect x="18" y="${cursorY + 2}" width="${Math.round(pillW)}" height="24" rx="7" fill="${escapeXml(info.accent)}"/>`,
+      `<text x="${Math.round(18 + pillW / 2)}" y="${cursorY + 17.5}" text-anchor="middle" font-family="${sysFont}" font-size="9.5" font-weight="600" fill="${ctaText}">${escapeXml(label)}</text>`,
     );
   }
+
+  // Quiet bottom-right "Draft preview" micro-pill
+  parts.push(
+    `<rect x="${w - 84}" y="${h - 28}" width="68" height="15" rx="7.5" fill="${surface}" stroke="${hairline}" stroke-width="0.75"/>`,
+    `<text x="${w - 50}" y="${h - 17.5}" text-anchor="middle" font-family="${sysFont}" font-size="7.5" font-weight="500" fill="${muted}">Draft preview</text>`,
+  );
 
   parts.push('</svg>');
   const svg = parts.join('');
@@ -333,6 +375,20 @@ function lookupIndexedFile(index: Map<string, string>, boardId: string): string 
   if (direct) return direct;
   const safeId = boardId.replace(/[^a-zA-Z0-9_-]/g, '-');
   return index.get(safeId) ?? null;
+}
+
+function isSnapshotFresh(snapFile: string, boardContentHash: string): boolean {
+  const dotIdx = snapFile.lastIndexOf('.');
+  if (dotIdx <= 0) return true;
+  const hashSidecar = `${snapFile.slice(0, dotIdx)}.hash`;
+  if (!existsSync(hashSidecar)) return true;
+  try {
+    const recorded = readFileSync(hashSidecar, 'utf8').trim();
+    if (!recorded) return true;
+    return recorded === boardContentHash;
+  } catch {
+    return true;
+  }
 }
 
 function getOrBuildSvgPreview(
@@ -419,7 +475,7 @@ export function listSnapshotsPaged(
     let entry: BoardSnapshotEntry;
 
     const snapFile = lookupIndexedFile(snapIndex, boardId);
-    if (snapFile) {
+    if (snapFile && isSnapshotFresh(snapFile, board.contentHash)) {
       const mime = inferMimeType(snapFile);
       const dataUri = `data:${mime};base64,${readFileSync(snapFile).toString('base64')}`;
       entry = { boardId, hash: board.contentHash, mimeType: mime, dataUri, source: 'snapshot' };

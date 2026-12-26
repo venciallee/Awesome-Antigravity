@@ -23,7 +23,7 @@ import {
   readSyncMap,
   writeSyncMap,
 } from './handoff.js';
-                                                                  
+                                                                                    
 import { findBlenderBinary, render3dScene } from './three-blender.js';
 import { loadCustomPrivacyTerms, scanAndRedactText, scanDesignPrivacy } from './privacy.js';
                                                 
@@ -83,6 +83,8 @@ import {
                            
                                       
                     
+                                 
+                        
                                       
  
 
@@ -154,7 +156,7 @@ function compileBoardForExport(
   workspaceRoot        ,
   board                     ,
   warnings          ,
-)         {
+)                                                   {
   try {
     let compiled;
     try {
@@ -177,16 +179,24 @@ function compileBoardForExport(
     const localLinks = extractLocalHeadLinks(board.html);
     const bgMatch = /<body\b[^>]*style=["']([^"']*)["']/i.exec(board.html);
     const bodyStyleAttr = bgMatch?.[1] ? ` style="${bgMatch[1]}"` : '';
+    const compiledRecord = compiled                                                 ;
+    const mergedCss = [board.css?.trim(), compiledRecord.css?.trim()]
+      .filter((part, idx, arr)                 => Boolean(part) && arr.indexOf(part) === idx)
+      .join('\n\n');
+    const mergedLogic = compiledRecord.logicJs?.trim() || board.logicJs?.trim() || undefined;
 
-    return (
-      `<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8"/>\n` +
-      `${localLinks ? `${localLinks}\n` : ''}` +
-      `${compiled.css ? `<style>${compiled.css}</style>\n` : ''}` +
-      `</head>\n<body${bodyStyleAttr}>\n${compiled.html}\n</body>\n</html>`
-    );
+    return {
+      html:
+        `<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8"/>\n` +
+        `${localLinks ? `${localLinks}\n` : ''}` +
+        `${mergedCss ? `<style>${mergedCss}</style>\n` : ''}` +
+        `</head>\n<body${bodyStyleAttr}>\n${compiled.html}\n</body>\n</html>`,
+      css: mergedCss || undefined,
+      logicJs: mergedLogic,
+    };
   } catch (err) {
     warnings.push(`[${board.id}] compileBoard fallback (${String(err)}); exporting raw HTML.`);
-    return board.html;
+    return { html: board.html, css: board.css, logicJs: board.logicJs };
   }
 }
 
@@ -318,6 +328,14 @@ function loadDesignWorkspace(workspaceRoot        , filterBoardIds              
         ? readFileSync(fullPath, 'utf8')
         : `<!DOCTYPE html><html><body><h1 data-ue-id="ue-title-${id}">${String(entry['label'] ?? entry['title'] ?? id)}</h1></body></html>`;
 
+    const cssRel = typeof entry['cssFile'] === 'string' ? entry['cssFile'] : `boards/${id}.css`;
+    const cssPath = join(designDir, cssRel);
+    const css = existsSync(cssPath) ? readFileSync(cssPath, 'utf8') : undefined;
+
+    const logicRel = typeof entry['logicFile'] === 'string' ? entry['logicFile'] : `logic/${id}.js`;
+    const logicPath = join(designDir, logicRel);
+    const logicJs = existsSync(logicPath) ? readFileSync(logicPath, 'utf8') : undefined;
+
     const vp = (entry['viewport']                                       ) ?? {};
     const platform = String(entry['platform'] ?? 'web');
     const widthPx = Number(entry['w'] ?? entry['width'] ?? vp['width'] ?? CANONICAL_SLIDE_WIDTH_PX);
@@ -340,10 +358,39 @@ function loadDesignWorkspace(workspaceRoot        , filterBoardIds              
       safeAreaTop: Number(vp['safeAreaTop'] ?? 0),
       safeAreaBottom: Number(vp['safeAreaBottom'] ?? 0),
       html,
+      css,
+      logicJs,
       sceneJson,
       relFile,
       renderMode,
     });
+  }
+
+  // 2.5. Load reusable UI components from `.design/components/` (`*.html` + optional `*.css`)
+  const components                     = [];
+  const componentsCssChunks           = [];
+  const componentsDir = join(designDir, 'components');
+  if (existsSync(componentsDir)) {
+    const names = new Set        ();
+    for (const file of readdirSync(componentsDir).sort()) {
+      if (file.endsWith('.html')) names.add(file.slice(0, -5));
+      else if (file.endsWith('.css')) names.add(file.slice(0, -4));
+    }
+    for (const name of Array.from(names).sort()) {
+      const compHtmlPath = join(componentsDir, `${name}.html`);
+      const compCssPath = join(componentsDir, `${name}.css`);
+      const compCss = existsSync(compCssPath) ? readFileSync(compCssPath, 'utf8') : undefined;
+      if (compCss?.trim()) {
+        componentsCssChunks.push(`/* Component: ${name} */\n${compCss.trim()}`);
+      }
+      if (existsSync(compHtmlPath)) {
+        components.push({
+          name,
+          html: readFileSync(compHtmlPath, 'utf8'),
+          css: compCss,
+        });
+      }
+    }
   }
 
   // 3. Load existing comments for review-bundle display
@@ -368,7 +415,16 @@ function loadDesignWorkspace(workspaceRoot        , filterBoardIds              
     }
   }
 
-  return { projectName, boards, flows, tokensJson, tokensCss, comments };
+  return {
+    projectName,
+    boards,
+    flows,
+    tokensJson,
+    tokensCss,
+    components,
+    componentsCss: componentsCssChunks.join('\n\n'),
+    comments,
+  };
 }
 
 /**
@@ -534,11 +590,13 @@ export async function exportDesign(
   // 2. Mandatory U5 Invariant: compile every board through compileBoard() so <ag-part> and <ag-icon> expand
   const customTerms = effectivePrivacyMode === 'redact' ? loadCustomPrivacyTerms(workspaceRoot) : [];
   const compiledBoards                        = ws.boards.map((b) => {
-    let html = compileBoardForExport(workspaceRoot, b, warnings);
+    let { html, css, logicJs } = compileBoardForExport(workspaceRoot, b, warnings);
     if (effectivePrivacyMode === 'redact') {
       html = scanAndRedactText(html, b.relFile, customTerms, true).text;
+      if (css) css = scanAndRedactText(css, `boards/${b.id}.css`, customTerms, true).text;
+      if (logicJs) logicJs = scanAndRedactText(logicJs, `logic/${b.id}.js`, customTerms, true).text;
     }
-    return { ...b, html };
+    return { ...b, html, css, logicJs };
   });
 
   const exportsDir = join(workspaceRoot, '.design', 'exports');
@@ -690,6 +748,7 @@ export async function exportDesign(
       boards: compiledBoards,
       flows: ws.flows,
       tokensCss: ws.tokensCss,
+      componentsCss: ws.componentsCss,
       outputPath: outPath,
       mode: isReview ? 'review-bundle' : 'standalone',
       releaseTag: opts.releaseTag,
@@ -714,6 +773,7 @@ export async function exportDesign(
       flows: ws.flows,
       tokensJson: ws.tokensJson,
       tokensCss: ws.tokensCss,
+      components: ws.components,
       outputDir: outDir,
     });
     warnings.push(...res.warnings);

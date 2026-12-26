@@ -535,7 +535,7 @@ export function createDesignMcpServer(opts
       name: 'design_upsert_board',
       title: 'Create or Update Artboard',
       description:
-        'Create or replace a single artboard (.design/boards/<id>.html or .scene.json), auto-compile it, and return compact board metadata.',
+        'Create or replace a single artboard (.design/boards/<id>.html or .scene.json, plus optional separated boards/<id>.css and logic/<id>.js), auto-compile all 4 layers, and return compact board metadata.',
       inputSchema: {
         type: 'object',
         required: ['id'],
@@ -547,6 +547,15 @@ export function createDesignMcpServer(opts
           platform: { type: 'string' },
           renderMode: { type: 'string' },
           html: { type: 'string' },
+          css: {
+            type: 'string',
+            description: 'Optional separated board stylesheet persisted to .design/boards/<id>.css',
+          },
+          logicJs: {
+            type: 'string',
+            description:
+              'Optional separated interaction/state controller JS persisted to .design/logic/<id>.js (bound via data-action / data-ue-id)',
+          },
           sceneJson: { type: 'object' },
           x: { type: 'number' },
           y: { type: 'number' },
@@ -586,13 +595,15 @@ export function createDesignMcpServer(opts
           : typeof args.height === 'number'
             ? args.height
             : undefined;
-      const { manifest, board } = upsertBoard(workspaceRoot, {
+      const { manifest, board, cssFile, logicFile } = upsertBoard(workspaceRoot, {
         id,
         label: resolvedLabel,
         platform: typeof args.platform === 'string' ? (args.platform                 ) : undefined,
         renderMode:
           typeof args.renderMode === 'string' ? (args.renderMode                   ) : undefined,
         html: typeof args.html === 'string' ? args.html : undefined,
+        css: typeof args.css === 'string' ? args.css : undefined,
+        logicJs: typeof args.logicJs === 'string' ? args.logicJs : undefined,
         sceneJson:
           args.sceneJson && typeof args.sceneJson === 'object'
             ? (args.sceneJson                           )
@@ -605,11 +616,17 @@ export function createDesignMcpServer(opts
         dominantBg: typeof args.dominantBg === 'string' ? args.dominantBg : undefined,
       });
       const compiled = compileBoard(workspaceRoot, board.id, { bypassCache: true });
+      const extraFiles = [
+        ...(cssFile ? [`css=${cssFile}`] : []),
+        ...(logicFile ? [`logic=${logicFile}`] : []),
+      ];
       return okResult(
-        `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}).`,
+        `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}${extraFiles.length > 0 ? `, ${extraFiles.join(', ')}` : ''}).`,
         {
           rev: manifest.rev,
           board,
+          ...(cssFile ? { cssFile } : {}),
+          ...(logicFile ? { logicFile } : {}),
           ueIdCount: compiled.ueIdIndex.length,
           diagnostics: compiled.diagnostics,
         },

@@ -20,6 +20,7 @@ export interface CdpProbeOptions {
   readonly activeRules: readonly PackRule[];
   readonly layers: readonly (1 | 3)[];
   readonly outputDir: string;
+  readonly snapshotsDir?: string;
   readonly staticFindingsByBoard?: Readonly<Record<string, readonly EvalFinding[]>>;
 }
 
@@ -28,6 +29,7 @@ export interface CdpProbeOutcome {
   readonly degradedReason?: string;
   readonly findings: readonly EvalFinding[];
   readonly screenshots: Record<string, string>;
+  readonly snapshots?: Record<string, string>;
   readonly contactSheetPath?: string;
   readonly durationMs: number;
 }
@@ -1213,10 +1215,14 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
   const runLayer3 = opts.layers.includes(3);
   const findings: EvalFinding[] = [];
   const screenshots: Record<string, string> = {};
+  const snapshots: Record<string, string> = {};
   const contactItems: Array<{ boardId: string; label: string; imageBase64: string; p0: number; p1: number }> = [];
 
   const shotsDir = join(opts.outputDir, 'shots');
   mkdirSync(shotsDir, { recursive: true });
+  if (opts.snapshotsDir) {
+    mkdirSync(opts.snapshotsDir, { recursive: true });
+  }
 
   const tweaksCss = buildTweaksLayerCss(opts.tweaks);
   const client = new RawCdpClient({ chromePath, width: 1280, height: 720, timeoutMs: 18000 });
@@ -1502,6 +1508,48 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
         writeFileSync(shotPath, shotBuf);
         screenshots[board.id] = shotPath;
 
+        // Auto-persist lightweight real JPEG thumbnail (<= 48 KiB) + contentHash sidecar into .design/snapshots/
+        if (opts.snapshotsDir) {
+          try {
+            const MAX_THUMB_BYTES = 48 * 1024;
+            const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
+            const targetW = 380;
+            const baseScale = Math.min(1, targetW / Math.max(1, board.w));
+            let thumbBuf: Buffer;
+            if (board.w <= 420 && shotBuf.length <= MAX_THUMB_BYTES) {
+              thumbBuf = shotBuf;
+            } else {
+              thumbBuf = await client.screenshot({
+                format: 'jpeg',
+                quality: 78,
+                clip: { x: 0, y: 0, width: board.w, height: board.h, scale: baseScale },
+              });
+              if (thumbBuf.length > MAX_THUMB_BYTES) {
+                thumbBuf = await client.screenshot({
+                  format: 'jpeg',
+                  quality: 64,
+                  clip: { x: 0, y: 0, width: board.w, height: board.h, scale: baseScale },
+                });
+              }
+              if (thumbBuf.length > MAX_THUMB_BYTES) {
+                thumbBuf = await client.screenshot({
+                  format: 'jpeg',
+                  quality: 56,
+                  clip: { x: 0, y: 0, width: board.w, height: board.h, scale: baseScale * 0.78 },
+                });
+              }
+            }
+            const snapPath = join(opts.snapshotsDir, `${safeId}.jpg`);
+            writeFileSync(snapPath, thumbBuf);
+            if (board.contentHash) {
+              writeFileSync(join(opts.snapshotsDir, `${safeId}.hash`), `${board.contentHash}\n`, 'utf8');
+            }
+            snapshots[board.id] = snapPath;
+          } catch {
+            // Non-fatal thumbnail persistence error; probe still succeeds
+          }
+        }
+
         const staticForBoard = opts.staticFindingsByBoard?.[board.id] ?? [];
         const badgeCounts = computeMergedBoardBadgeCounts(staticForBoard, boardFindings);
         contactItems.push({
@@ -1536,6 +1584,7 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
       chromiumAvailable: true,
       findings,
       screenshots,
+      snapshots,
       contactSheetPath,
       durationMs: Date.now() - start,
     };
@@ -1545,6 +1594,7 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
       degradedReason: err instanceof Error ? err.message : String(err),
       findings,
       screenshots,
+      snapshots,
       durationMs: Date.now() - start,
     };
   } finally {

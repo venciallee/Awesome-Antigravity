@@ -325,6 +325,84 @@ describe('Upgraded LOD-0 Snapshots & MCP Server Wiring', () => {
     assert.equal(snaps2.find((s) => s.boardId === 'board-svg-ios')?.dataUri, byId.get('board-svg-ios')?.dataUri);
   });
 
+  it('enforces snapshot hash freshness, removes hardcoded #D97757 default, and extracts real button accent colors', () => {
+    const ws = makeTempDir('ag-mobile-snap-fresh-');
+    ensureDesignWorkspace(ws, { title: 'Freshness & Accent' });
+
+    const { board: freshBoard } = upsertBoard(ws, {
+      id: 'snap-fresh',
+      label: 'Fresh Snapshot',
+      platform: 'ios',
+      dominantBg: '#FFFFFF',
+      html: '<main><h1>Fresh</h1><button>Continue</button></main>',
+    });
+    const { board: staleBoard } = upsertBoard(ws, {
+      id: 'snap-stale',
+      label: 'Stale Snapshot',
+      platform: 'ios',
+      dominantBg: '#FFFFFF',
+      html: '<main><h1>Updated Screen</h1><p>No orange default</p><button>Proceed</button></main>',
+    });
+    upsertBoard(ws, {
+      id: 'accent-blue',
+      label: 'Blue CTA',
+      platform: 'web',
+      dominantBg: '#FFFFFF',
+      html: '<main><h1>Billing</h1><p>Manage plan</p><button style="background:#2563EB;color:#fff">Upgrade</button></main>',
+    });
+    upsertBoard(ws, {
+      id: 'neutral-dark',
+      label: 'Dark Neutral',
+      platform: 'ios',
+      dominantBg: '#111112',
+      html: '<main><h1>Dark Mode</h1><p>Minimal surface</p><button>Done</button></main>',
+    });
+
+    const fakeJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9]);
+    const snapDir = join(ws, '.design', 'snapshots');
+    // Fresh snapshot with matching .hash sidecar -> must return source: 'snapshot'
+    writeFileSync(join(snapDir, 'snap-fresh.jpg'), fakeJpeg);
+    writeFileSync(join(snapDir, 'snap-fresh.hash'), `${freshBoard.contentHash}\n`, 'utf8');
+
+    // Stale snapshot with mismatched .hash sidecar -> must skip stale JPEG and fall back to fresh svg-preview
+    writeFileSync(join(snapDir, 'snap-stale.jpg'), fakeJpeg);
+    writeFileSync(join(snapDir, 'snap-stale.hash'), '000000000000\n', 'utf8');
+    assert.notEqual(staleBoard.contentHash, '000000000000');
+
+    const snaps = listSnapshots(ws);
+    const byId = new Map(snaps.map((s) => [s.boardId, s]));
+
+    assert.equal(byId.get('snap-fresh')?.source, 'snapshot');
+    assert.equal(byId.get('snap-fresh')?.mimeType, 'image/jpeg');
+
+    // Stale snapshot bypassed cleanly
+    assert.equal(byId.get('snap-stale')?.source, 'svg-preview');
+    const staleSvg = Buffer.from(
+      byId.get('snap-stale')!.dataUri.replace('data:image/svg+xml;base64,', ''),
+      'base64',
+    ).toString('utf8');
+    assert.equal(/#D97757/i.test(staleSvg), false, 'Fallback SVG must NEVER use hardcoded #D97757 default');
+    assert.ok(staleSvg.includes('#18181B'), 'Light fallback SVG must use Apple x Linear neutral #18181B');
+    assert.ok(staleSvg.includes('Draft preview'), 'Fallback SVG should show quiet Draft preview micro-pill');
+
+    // Dark fallback uses #F4F4F5 neutral (zero #D97757)
+    const darkSvg = Buffer.from(
+      byId.get('neutral-dark')!.dataUri.replace('data:image/svg+xml;base64,', ''),
+      'base64',
+    ).toString('utf8');
+    assert.equal(/#D97757/i.test(darkSvg), false);
+    assert.ok(darkSvg.includes('#F4F4F5'));
+
+    // Real accent extracted from <button style="background:#2563EB">
+    const blueSvg = Buffer.from(
+      byId.get('accent-blue')!.dataUri.replace('data:image/svg+xml;base64,', ''),
+      'base64',
+    ).toString('utf8');
+    assert.equal(/#D97757/i.test(blueSvg), false);
+    assert.ok(blueSvg.includes('#2563EB'), 'Fallback SVG must extract real button accent #2563EB');
+    assert.ok(blueSvg.includes('Upgrade'));
+  });
+
   it('wires design_app_apply_ops (3 new ops), design_app_get_snapshots, and app-visible design_export over MCP JSON-RPC', async () => {
     const ws = makeTempDir('ag-mobile-mcp-');
     ensureDesignWorkspace(ws, { title: 'MCP Mobile Wire' });

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, unlinkSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { extname, join } from 'node:path';
              
                                                      
@@ -12,7 +12,7 @@ import {
   assertBoardMutable, atomicWriteFile, atomicWriteJson, compileTokensToCss,
   defaultTokensJson, detectTopologyFormat, ensureDesignWorkspace, getDesignDir,
   isWorkspaceInitialized, makeBoardUid, persistBoardSidecarV2, readBoardMetaV2,
-  readComments, readManifest, readProjectV2Header, readSessionState, readTweaks,
+  readBoardSource, readComments, readManifest, readProjectV2Header, readSessionState, readTweaks,
   resolveDesignPath, shortHash, withBoardLock, writeComments,
   writeManifestBack, writeSessionState,
 } from './topology.js';
@@ -69,6 +69,159 @@ function nextAutoBoardPosition(manifest                )                        
   return { x: maxRight + 80, y: 0 };
 }
 
+                                              
+                   
+                     
+  
+
+                                       
+               
+                   
+                   
+               
+              
+ 
+
+                              
+                           
+               
+              
+                  
+                   
+                     
+                                     
+ 
+
+function sanitizeBoardFileId(boardId        )         {
+  return boardId.replace(/[^a-zA-Z0-9_-]/g, '-');
+}
+
+function collectReferencedComponentNames(workspaceRoot        , html        )           {
+  const seen = new Set        ();
+  const queue           = [];
+  const compDir = join(getDesignDir(workspaceRoot), 'components');
+
+  const scan = (markup        )       => {
+    for (const m of markup.matchAll(/<ag-part\b[^>]*\b(?:src|name)\s*=\s*["']([^"']+)["']/gi)) {
+      const clean = (m[1] ?? '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        queue.push(clean);
+      }
+    }
+    for (const m of markup.matchAll(/\bdata-component\s*=\s*["']([^"']+)["']/gi)) {
+      const clean = (m[1] ?? '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        queue.push(clean);
+      }
+    }
+  };
+
+  scan(html);
+  while (queue.length > 0) {
+    const name = queue.shift() ;
+    const compHtmlPath = join(compDir, `${name}.html`);
+    if (existsSync(compHtmlPath)) {
+      scan(readFileSync(compHtmlPath, 'utf8'));
+    }
+  }
+  return [...seen].sort();
+}
+
+/**
+ * Read a board's full 4-layer bundle: pure HTML view (`boards/<id>.html`),
+ * optional separated CSS (`boards/<id>.css`), optional separated controller JS (`logic/<id>.js`),
+ * and all referenced reusable UI components (`.design/components/<name>.{html,css}`).
+ */
+export function readBoardBundle(workspaceRoot        , boardId        )              {
+  const { board, source } = readBoardSource(workspaceRoot, boardId);
+  const modBoard = board                     ;
+  const safeId = sanitizeBoardFileId(board.id);
+
+  const candidateCssRel = modBoard.cssFile ?? `boards/${safeId}.css`;
+  let css = '';
+  let cssFile                    ;
+  try {
+    const cssFull = resolveDesignPath(workspaceRoot, candidateCssRel);
+    if (existsSync(cssFull)) {
+      css = readFileSync(cssFull, 'utf8');
+      cssFile = candidateCssRel;
+    }
+  } catch {
+    // Ignore invalid cssFile path
+  }
+
+  const candidateLogicRel = modBoard.logicFile ?? `logic/${safeId}.js`;
+  let logicJs = '';
+  let logicFile                    ;
+  try {
+    const logicFull = resolveDesignPath(workspaceRoot, candidateLogicRel);
+    if (existsSync(logicFull)) {
+      logicJs = readFileSync(logicFull, 'utf8');
+      logicFile = candidateLogicRel;
+    }
+  } catch {
+    // Ignore invalid logicFile path
+  }
+
+  const compDir = join(getDesignDir(workspaceRoot), 'components');
+  const referencedNames = collectReferencedComponentNames(workspaceRoot, source);
+  // Also include standalone component definitions when none explicitly referenced but present on disk
+  const nameSet = new Set(referencedNames);
+  if (existsSync(compDir)) {
+    for (const fileName of readdirSync(compDir).sort()) {
+      if (fileName.endsWith('.css')) {
+        const base = fileName.slice(0, -'.css'.length);
+        if (nameSet.has(base)) continue;
+      }
+    }
+  }
+
+  const components                         = [];
+  for (const name of [...nameSet].sort()) {
+    const htmlRel = `components/${name}.html`;
+    const cssRel = `components/${name}.css`;
+    const htmlAbs = join(compDir, `${name}.html`);
+    const cssAbs = join(compDir, `${name}.css`);
+    if (!existsSync(htmlAbs) && !existsSync(cssAbs)) continue;
+
+    const rawCompHtml = existsSync(htmlAbs) ? readFileSync(htmlAbs, 'utf8') : '';
+    const extractedStyles           = [];
+    const cleanCompHtml = rawCompHtml
+      .replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (_m, styleBody        ) => {
+        const trimmed = styleBody.trim();
+        if (trimmed) extractedStyles.push(trimmed);
+        return '';
+      })
+      .trim();
+    const externalCompCss = existsSync(cssAbs) ? readFileSync(cssAbs, 'utf8').trim() : '';
+    const mergedCompCss = [externalCompCss, ...extractedStyles].filter(Boolean).join('\n\n');
+
+    components.push({
+      name,
+      htmlFile: htmlRel,
+      ...(existsSync(cssAbs) ? { cssFile: cssRel } : {}),
+      html: cleanCompHtml,
+      css: mergedCompCss,
+    });
+  }
+
+  return {
+    board: {
+      ...modBoard,
+      ...(cssFile ? { cssFile } : {}),
+      ...(logicFile ? { logicFile } : {}),
+    },
+    html: source,
+    css,
+    logicJs,
+    ...(cssFile ? { cssFile } : {}),
+    ...(logicFile ? { logicFile } : {}),
+    components,
+  };
+}
+
 export function upsertBoard(
   workspaceRoot        ,
   input   
@@ -77,6 +230,8 @@ export function upsertBoard(
                              
                                  
                   
+                 
+                     
                                         
                
                
@@ -88,9 +243,9 @@ export function upsertBoard(
                     
                           
    ,
-)                                                  {
+)                                                                                               {
   const manifest = ensureDesignWorkspace(workspaceRoot);
-  const existing = manifest.boards[input.id];
+  const existing = manifest.boards[input.id]                                 ;
   assertBoardMutable(existing, { forceReopen: input.forceReopen });
 
   return withBoardLock(workspaceRoot, existing?.uid ?? input.id, () => {
@@ -101,7 +256,7 @@ export function upsertBoard(
     const pos = existing ? { x: existing.x, y: existing.y } : nextAutoBoardPosition(manifest);
 
     const ext = renderMode === 'webgl-3d' ? '.scene.json' : '.html';
-    const safeId = input.id.replace(/[^a-zA-Z0-9_-]/g, '-');
+    const safeId = sanitizeBoardFileId(input.id);
     const relFile = existing?.file ?? `boards/${safeId}${ext}`;
     const fullPath = resolveDesignPath(workspaceRoot, relFile);
 
@@ -109,10 +264,37 @@ export function upsertBoard(
       renderMode === 'webgl-3d'
         ? `${JSON.stringify(input.sceneJson ?? { primitives: [], camera: { position: [0, 1.4, 3.2] } }, null, 2)}\n`
         : (input.html ??
-          `<div data-ue-id="root-${safeId}" data-screen-label="${input.label ?? safeId}"></div>\n`);
+          (existing && existsSync(fullPath)
+            ? readFileSync(fullPath, 'utf8')
+            : `<div data-ue-id="root-${safeId}" data-screen-label="${input.label ?? safeId}"></div>\n`));
 
     atomicWriteFile(fullPath, fileContent);
     const contentHash = shortHash(fileContent);
+
+    // Optional separated board stylesheet (.design/boards/<safeId>.css)
+    let cssFile                     = existing?.cssFile;
+    if (typeof input.css === 'string') {
+      const relCss = `boards/${safeId}.css`;
+      const cssBody = input.css.endsWith('\n') || input.css.length === 0 ? input.css : `${input.css}\n`;
+      atomicWriteFile(resolveDesignPath(workspaceRoot, relCss), cssBody);
+      cssFile = relCss;
+    } else if (!cssFile && existsSync(resolveDesignPath(workspaceRoot, `boards/${safeId}.css`))) {
+      cssFile = `boards/${safeId}.css`;
+    }
+
+    // Optional separated controller JS (.design/logic/<safeId>.js)
+    let logicFile                     = existing?.logicFile;
+    if (typeof input.logicJs === 'string') {
+      const relLogic = `logic/${safeId}.js`;
+      const logicBody =
+        input.logicJs.endsWith('\n') || input.logicJs.length === 0
+          ? input.logicJs
+          : `${input.logicJs}\n`;
+      atomicWriteFile(resolveDesignPath(workspaceRoot, relLogic), logicBody);
+      logicFile = relLogic;
+    } else if (!logicFile && existsSync(resolveDesignPath(workspaceRoot, `logic/${safeId}.js`))) {
+      logicFile = `logic/${safeId}.js`;
+    }
 
     const boardIndex = Object.keys(manifest.boards).length + (existing ? 0 : 1);
     const defaultLabel = `${String(boardIndex).padStart(2, '0')} ${safeId}`;
@@ -120,12 +302,14 @@ export function upsertBoard(
     const ueSpecPath = join(getDesignDir(workspaceRoot), 'ue-spec.json');
     const specVersionHash = existsSync(ueSpecPath) ? shortHash(readFileSync(ueSpecPath)) : existing?.specVersionHash;
 
-    const board             = {
+    const board                    = {
       ...existing,
       id: input.id,
       uid: existing?.uid ?? makeBoardUid(input.id),
       label: input.label ?? existing?.label ?? defaultLabel,
       file: relFile,
+      ...(cssFile ? { cssFile } : {}),
+      ...(logicFile ? { logicFile } : {}),
       platform,
       renderMode,
       x: input.x ?? pos.x,
@@ -145,7 +329,12 @@ export function upsertBoard(
     manifest.boards[input.id] = board;
     manifest.rev += 1;
     writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [input.id] });
-    return { manifest, board };
+    return {
+      manifest,
+      board,
+      ...(cssFile ? { cssFile } : {}),
+      ...(logicFile ? { logicFile } : {}),
+    };
   });
 }
 
@@ -165,12 +354,32 @@ export function copyBoard(
   const relFile = `boards/${safeNewId}${suffix}`;
   atomicWriteFile(resolveDesignPath(workspaceRoot, relFile), sourceContent);
 
-  const copied             = {
+  const srcMod = src                     ;
+  const srcSafeId = sanitizeBoardFileId(src.id);
+  const srcCssRel = srcMod.cssFile ?? `boards/${srcSafeId}.css`;
+  let copiedCssFile                    ;
+  const srcCssFull = resolveDesignPath(workspaceRoot, srcCssRel);
+  if (existsSync(srcCssFull)) {
+    copiedCssFile = `boards/${safeNewId}.css`;
+    atomicWriteFile(resolveDesignPath(workspaceRoot, copiedCssFile), readFileSync(srcCssFull, 'utf8'));
+  }
+
+  const srcLogicRel = srcMod.logicFile ?? `logic/${srcSafeId}.js`;
+  let copiedLogicFile                    ;
+  const srcLogicFull = resolveDesignPath(workspaceRoot, srcLogicRel);
+  if (existsSync(srcLogicFull)) {
+    copiedLogicFile = `logic/${safeNewId}.js`;
+    atomicWriteFile(resolveDesignPath(workspaceRoot, copiedLogicFile), readFileSync(srcLogicFull, 'utf8'));
+  }
+
+  const copied                    = {
     ...src,
     id: newBoardId,
     uid: makeBoardUid(newBoardId),
     label: opts?.label ?? `${src.label} Copy`,
     file: relFile,
+    ...(copiedCssFile ? { cssFile: copiedCssFile } : { cssFile: undefined }),
+    ...(copiedLogicFile ? { logicFile: copiedLogicFile } : { logicFile: undefined }),
     x: opts?.x ?? src.x + (opts?.offsetX ?? src.w + 64),
     y: opts?.y ?? src.y + (opts?.offsetY ?? 0),
     contentHash: shortHash(sourceContent),
@@ -581,11 +790,16 @@ export function applyOps(
     }
     switch (op.type) {
       case 'board.delete': {
-        const b = manifest.boards[op.boardId];
+        const b = manifest.boards[op.boardId]                                 ;
         if (b) {
           assertBoardMutable(b);
           const fullPath = resolveDesignPath(workspaceRoot, b.file);
           if (existsSync(fullPath)) unlinkSync(fullPath);
+          const delSafeId = sanitizeBoardFileId(b.id);
+          const delCssPath = resolveDesignPath(workspaceRoot, b.cssFile ?? `boards/${delSafeId}.css`);
+          if (existsSync(delCssPath)) unlinkSync(delCssPath);
+          const delLogicPath = resolveDesignPath(workspaceRoot, b.logicFile ?? `logic/${delSafeId}.js`);
+          if (existsSync(delLogicPath)) unlinkSync(delLogicPath);
           delete manifest.boards[op.boardId];
           for (const [edgeId, edge] of Object.entries(manifest.edges)) {
             if (edge.sourceBoardId === op.boardId) {

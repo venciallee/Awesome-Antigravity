@@ -29,7 +29,11 @@ Read the active pack's `packs/<id>/guidance.md` for current era rules before aut
 
 ## 2. Multi-Screen Flow Architecture
 
-1. **One Screen = One Board File**: Store each screen in `.design/boards/<screen-id>.html` (`<= 500` lines), wrapped in its `<ag-*-frame>` starter with `appearance="light|dark"` (mirrored to `[data-surface-mode]`).
+1. **4-Layer Modular Mobile Architecture (One Screen = One Pure View)**:
+   - **Layer 1 (Tokens)**: bind all colors, typography, spacing, radii, and motion to `var(--*)` from `.design/tokens.css` + `ue-spec.json`.
+   - **Layer 2 (Reusable Pure Components)**: extract repeated nav bars, tab bars, list cells, and cards into `.design/components/<name>.html` + `<name>.css` via `design_upsert_component` / `<ag-part>`.
+   - **Layer 3 (Pure Declarative Screen Views)**: store each screen in `.design/boards/<screen-id>.html` (`<= 500` lines) + optional `boards/<screen-id>.css`, wrapped in its `<ag-*-frame>` starter with `appearance="light|dark"` (mirrored to `[data-surface-mode]`). **Never embed inline `<script>` or `onclick=`/`oninput=`/`onchange=`/`onsubmit=` handlers** inside screen HTML — declare interactive hooks with `data-action="..."` and stable `data-ue-id="..."` (`ARCH-UI-LOGIC-01`).
+   - **Layer 4 (Separated Logic & Flows)**: place interactive state/gesture/sheet controllers in `.design/logic/<screen-id>.js` (`design_upsert_board({ ..., logicJs })`) and screen transitions in `.design/flows/*.edges.json`.
 2. **Complete State Coverage**: For core flows (onboarding, search, detail, checkout), model realistic happy-path plus key edge states (`empty`, `loading`, `error`, `sheet/modal`) either as sibling boards or interactive toggles.
 3. **Flow Wiring**: Annotate interactive hotspots with `data-flow-to="<target-board-id>"`, `data-flow-trigger="tap|swipe|submit"`, and declare corresponding `FlowEdge` objects (with `branches[]` for conditional paths like authenticated vs guest) in `.design/canvas.json`.
 4. **Hard Mobile Guardrails**:

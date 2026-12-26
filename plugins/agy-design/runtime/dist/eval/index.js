@@ -342,7 +342,12 @@ export async function runDesignProbe(
           boardRelFile: board.file,
         });
       }
-      const styleBlock = compiled.css.trim() ? `<style>\n${compiled.css}\n</style>\n` : '';
+      // Exclude Layer 1 workspace tokensCss from inline board styleBlock because both
+      // runStaticProbesForBoard and runCdpProbes already receive tokensCss separately.
+      const boardCss = compiled.layers
+        ? [compiled.layers.componentsCss, compiled.layers.boardCss].filter(Boolean).join('\n\n')
+        : compiled.css;
+      const styleBlock = boardCss.trim() ? `<style>\n${boardCss}\n</style>\n` : '';
       const scriptBlock = compiled.js.trim() ? `\n<script>\n${compiled.js}\n</script>` : '';
       compiledHtml = `${styleBlock}${compiled.html}${scriptBlock}`;
     } catch {
@@ -379,6 +384,7 @@ export async function runDesignProbe(
           activeRules: packRules,
           layers,
           outputDir: runDir,
+          snapshotsDir: join(workspaceRoot, '.design', 'snapshots'),
           staticFindingsByBoard,
         })
       : {

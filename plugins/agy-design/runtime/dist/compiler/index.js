@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
              
                   
@@ -10,14 +10,31 @@ import {
   atomicWriteJson,
   getDesignDir,
   inferMimeType,
-  readBoardSource,
+  readBoardBundle,
+  readTokensCss,
   resolveDesignPath,
   shortHash,
 } from '../storage/workspace.js';
 import { resolveAssetById, sanitizeSvgIcon } from '../storage/assets.js';
 import { computeReferencedComponentHashes, expandPartialsInHtml } from './parts.js';
 
-export const COMPILER_VERSION = '2.0.0';
+export const COMPILER_VERSION = '2.1.0';
+
+                                                                             
+                                                                                                              
+                  
+                                                                                          
+                   
+                                                                                        
+                     
+                                                                               
+            
+                      
+                          
+                     
+                    
+    
+ 
 const MAX_INLINE_ASSET_BYTES = 128 * 1024; // <= 128 KiB inlined as data: URI
 
 const STAMPABLE_TAGS = new Set([
@@ -570,6 +587,78 @@ function resolveLocalAssets(
   return { html: outHtml, css: outCss, externalAssets };
 }
 
+function loadWorkspaceComponentStyles(workspaceRoot        )                                {
+  const compDir = join(getDesignDir(workspaceRoot), 'components');
+  if (!existsSync(compDir)) return { css: '', hash: '' };
+  const cssFiles = readdirSync(compDir)
+    .filter((name) => !name.startsWith('.') && name.endsWith('.css'))
+    .sort();
+  if (cssFiles.length === 0) return { css: '', hash: '' };
+
+  const blocks           = [];
+  const hashParts           = [];
+  for (const name of cssFiles) {
+    const content = readFileSync(join(compDir, name), 'utf8').trim();
+    if (!content) continue;
+    const compName = name.slice(0, -'.css'.length);
+    blocks.push(`/* component-css: ${compName} */\n${content}`);
+    hashParts.push(`${name}:${shortHash(content)}`);
+  }
+  if (blocks.length === 0) return { css: '', hash: '' };
+  const joined = blocks.join('\n\n');
+  const wrapped = /@layer\s+/.test(joined) ? joined : `@layer component {\n${joined}\n}`;
+  return { css: wrapped, hash: hashParts.join('|') };
+}
+
+/**
+ * Validate and preserve `data-component="..."` boundary annotations on expanded `<ag-part>`
+ * elements and author-declared components so exported views & dev tools retain exact boundaries.
+ */
+export function ensureComponentBoundaryAnnotations(
+  html        ,
+  diagnostics                     ,
+)         {
+  // Stamp `data-component="<partName>"` on every expanded `<ag-part>` root that carries
+  // `data-ag-part-def="<partName>"` without an explicit `data-component` attribute.
+  const annotated = html.replace(
+    /<([a-zA-Z][a-zA-Z0-9-]*)(\s[^>]*?\bdata-ag-part-def\s*=\s*(["'])([^"']+)\3[^>]*?)(\/?)>/gi,
+    (full, tag        , attrs        , _q        , partName        , selfClose        ) => {
+      if (/\bdata-component\s*=/i.test(attrs)) {
+        return full;
+      }
+      return `<${tag}${attrs} data-component="${partName}"${selfClose}>`;
+    },
+  );
+
+  // Validate that no element carries an empty `data-component=""` boundary annotation
+  if (/\bdata-component\s*=\s*(?:""|'')/i.test(annotated)) {
+    diagnostics.push({
+      level: 'warning',
+      code: 'COMPONENT_EMPTY_ANNOTATION',
+      message: 'Found empty data-component="" attribute; provide a non-empty kebab-case component name.',
+    });
+  }
+
+  return annotated;
+}
+
+function sanitizeSeparatedLogicJs(
+  rawLogicJs                    ,
+  diagnostics                     ,
+)         {
+  const trimmed = (rawLogicJs ?? '').trim();
+  if (!trimmed) return '';
+  if (/\beval\s*\(|\bnew\s+Function\s*\(/.test(trimmed)) {
+    diagnostics.push({
+      level: 'error',
+      code: 'CSP_FORBIDDEN_EVAL',
+      message: 'Separated board logic (.design/logic/<id>.js) uses eval() or new Function(), blocked under Antigravity CSP.',
+    });
+    return '';
+  }
+  return trimmed;
+}
+
 export function compileBoardSource(
   rawSource        ,
   opts   
@@ -577,8 +666,13 @@ export function compileBoardSource(
                                 
                            
                           
+                       
+                      
+                     
+                     
+                       
    ,
-)                        {
+)                               {
   const diagnostics                      = [];
   const contentHash = shortHash(rawSource);
 
@@ -611,6 +705,7 @@ export function compileBoardSource(
       }
     }
     const stageUeId = `stage-${opts.boardId}`;
+    const cleanLogic = sanitizeSeparatedLogicJs(opts.logicJs, diagnostics);
     return {
       boardId: opts.boardId,
       contentHash,
@@ -618,7 +713,10 @@ export function compileBoardSource(
       renderMode: 'webgl-3d',
       html: `<ag-three-stage data-ue-id="${stageUeId}" data-board-id="${opts.boardId}"></ag-three-stage>`,
       css: '@layer board { :host, .ag-board-root { display: block; width: 100%; height: 100%; } }',
-      js: '',
+      js: cleanLogic,
+      logicJs: cleanLogic,
+      ...(opts.cssFile ? { cssFile: opts.cssFile } : {}),
+      ...(opts.logicFile ? { logicFile: opts.logicFile } : {}),
       sceneJson,
       ueIdIndex: [{ ueId: stageUeId, tag: 'ag-three-stage', astPath: 'ag-three-stage[0]' }],
       ueIds: [stageUeId],
@@ -629,7 +727,7 @@ export function compileBoardSource(
     };
   }
 
-  // Stage 1: Sanitize & extract
+  // Stage 1: Sanitize & extract (strips inline <script> out of HTML view markup)
   const { bodyHtml, inlineCss, inlineJs } = sanitizeAndExtract(rawSource, diagnostics);
 
   // Stage 1.5: Expand reusable <ag-part> HTML partials (zero-eval, @layer component)
@@ -638,10 +736,13 @@ export function compileBoardSource(
     : { html: bodyHtml, componentCss: '', referencedParts: [], diagnostics: [] };
   diagnostics.push(...partResult.diagnostics);
 
+  // Stage 1.6: Validate & preserve `data-component="..."` annotations on expanded parts
+  const componentAnnotatedHtml = ensureComponentBoundaryAnnotations(partResult.html, diagnostics);
+
   // Stage 5A (early icon expansion so icons receive data-ue-id & utility classes cleanly)
   const iconExpandedHtml = opts.workspaceRoot
-    ? expandInlineSvgIcons(partResult.html, opts.workspaceRoot, diagnostics)
-    : partResult.html;
+    ? expandInlineSvgIcons(componentAnnotatedHtml, opts.workspaceRoot, diagnostics)
+    : componentAnnotatedHtml;
 
   // Stage 2: Deterministic data-ue-id stamping
   const { html: stampedHtml, ueIdIndex } = autoStampUeIds(iconExpandedHtml);
@@ -649,14 +750,37 @@ export function compileBoardSource(
   // Stage 3: Utility CSS generation
   const utilCss = generateUtilityCss(stampedHtml);
 
-  // Stage 4: Viewport-to-Container Shadow DOM CSS rewrite
-  const boardLayerCss = inlineCss.trim()
-    ? /@layer\s+/.test(inlineCss)
-      ? inlineCss
-      : `@layer board {\n${inlineCss}\n}`
+  // Stage 4: 4-Layer CSS Cascade Composition:
+  //   Layer 1: tokens.css -> Layer 2: .design/components/*.css + <ag-part> CSS -> Layer 3: utility + boards/<id>.css + inline CSS
+  const rawTokensCss = (
+    opts.tokensCss !== undefined
+      ? opts.tokensCss
+      : opts.workspaceRoot
+        ? readTokensCss(opts.workspaceRoot)
+        : ''
+  ).trim();
+  const tokensLayerCss = rawTokensCss
+    ? /@layer\s+/.test(rawTokensCss)
+      ? rawTokensCss
+      : `@layer tokens {\n${rawTokensCss}\n}`
     : '';
+
+  const extCompStyles = opts.workspaceRoot
+    ? loadWorkspaceComponentStyles(opts.workspaceRoot).css
+    : '';
+  const componentsLayerCss = [extCompStyles, partResult.componentCss].filter(Boolean).join('\n\n');
+
+  const combinedBoardRawCss = [(opts.boardCss ?? '').trim(), inlineCss.trim()]
+    .filter(Boolean)
+    .join('\n\n');
+  const boardLayerCss = combinedBoardRawCss
+    ? /@layer\s+/.test(combinedBoardRawCss)
+      ? combinedBoardRawCss
+      : `@layer board {\n${combinedBoardRawCss}\n}`
+    : '';
+
   const mergedCss = rewriteCssForShadowDom(
-    [partResult.componentCss, utilCss, boardLayerCss].filter(Boolean).join('\n\n'),
+    [tokensLayerCss, componentsLayerCss, utilCss, boardLayerCss].filter(Boolean).join('\n\n'),
   );
 
   // Stage 5B: Local asset & asset:// URI inlining
@@ -665,6 +789,10 @@ export function compileBoardSource(
       ? resolveLocalAssets(stampedHtml, mergedCss, opts.workspaceRoot, opts.boardRelFile, diagnostics)
       : { html: stampedHtml, css: mergedCss, externalAssets: [] };
 
+  // Layer 4: Separated interaction/state controller JS (strictly isolated from HTML markup)
+  const separatedLogic = sanitizeSeparatedLogicJs(opts.logicJs, diagnostics);
+  const combinedLogicJs = [separatedLogic, inlineJs.trim()].filter(Boolean).join('\n\n');
+
   return {
     boardId: opts.boardId,
     contentHash,
@@ -672,7 +800,16 @@ export function compileBoardSource(
     renderMode: opts.renderMode,
     html: assetResult.html,
     css: assetResult.css,
-    js: inlineJs,
+    js: combinedLogicJs,
+    logicJs: combinedLogicJs,
+    ...(opts.cssFile ? { cssFile: opts.cssFile } : {}),
+    ...(opts.logicFile ? { logicFile: opts.logicFile } : {}),
+    layers: {
+      tokensCss: rewriteCssForShadowDom(tokensLayerCss),
+      componentsCss: rewriteCssForShadowDom(componentsLayerCss),
+      boardCss: rewriteCssForShadowDom([utilCss, boardLayerCss].filter(Boolean).join('\n\n')),
+      logicJs: combinedLogicJs,
+    },
     ueIdIndex,
     ueIds: ueIdIndex.map((n) => n.ueId),
     referencedParts: partResult.referencedParts,
@@ -684,22 +821,29 @@ export function compileBoardSource(
 
 /**
  * Stage 6: Compile board with deterministic content-hash disk cache in `.design/.cache/boards/`.
- * Cache key includes referenced <ag-part> & <ag-icon> hashes so editing 1 component updates all referencing boards!
+ * Cache key includes tokens.css, referenced <ag-part> & components/*.css, <ag-icon>,
+ * separated boards/<id>.css, and logic/<id>.js hashes so editing any layer invalidates cleanly!
  */
 export function compileBoard(
   workspaceRoot        ,
   boardId        ,
   opts                            ,
-)                        {
-  const { board, source, contentHash } = readBoardSource(workspaceRoot, boardId);
+)                               {
+  const bundle = readBoardBundle(workspaceRoot, boardId);
+  const { board, html: source, css: boardCss, logicJs, cssFile, logicFile } = bundle;
+  const contentHash = shortHash(source);
+  const tokensCss = readTokensCss(workspaceRoot);
+  const compStyles = loadWorkspaceComponentStyles(workspaceRoot);
   const partHashes = computeReferencedComponentHashes(workspaceRoot, source);
   const iconHashes = computeReferencedIconHashes(workspaceRoot, source);
-  const cacheKey = shortHash(`${boardId}:${contentHash}:${partHashes}:${iconHashes}:${COMPILER_VERSION}`);
+  const cacheKey = shortHash(
+    `${boardId}:${contentHash}:${shortHash(tokensCss)}:${compStyles.hash}:${partHashes}:${iconHashes}:${shortHash(boardCss)}:${shortHash(logicJs)}:${COMPILER_VERSION}`,
+  );
   const cachePath = join(getDesignDir(workspaceRoot), '.cache', 'boards', `${boardId}.${cacheKey}.json`);
 
   if (!opts?.bypassCache && existsSync(cachePath)) {
     try {
-      return JSON.parse(readFileSync(cachePath, 'utf8'))                         ;
+      return JSON.parse(readFileSync(cachePath, 'utf8'))                                ;
     } catch {
       // Fall through to recompile
     }
@@ -710,6 +854,11 @@ export function compileBoard(
     renderMode: board.renderMode,
     workspaceRoot,
     boardRelFile: board.file,
+    tokensCss,
+    boardCss,
+    logicJs,
+    cssFile,
+    logicFile,
   });
 
   atomicWriteJson(cachePath, artifact);

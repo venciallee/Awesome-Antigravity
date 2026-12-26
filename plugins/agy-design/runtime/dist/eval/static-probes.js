@@ -1506,6 +1506,131 @@ function checkTableStaticGuardrails(
   return findings;
 }
 
+const INLINE_SCRIPT_LOGIC_RE =
+  /\b(?:fetch\s*\(|XMLHttpRequest\b|document\.(?:querySelector|querySelectorAll|getElementById|getElementsBy|createElement|body\b)|\.addEventListener\s*\(|\.innerHTML\s*=|\.outerHTML\s*=|\.textContent\s*=|\.classList\.(?:add|remove|toggle|replace)\s*\(|\.setAttribute\s*\(|\.removeAttribute\s*\(|useState\s*\(|(?:const|let|var)\s+state\s*=)/;
+
+const NON_EXECUTABLE_SCRIPT_TYPE_RE =
+  /\btype\s*=\s*["']\s*(?:application\/(?:ld\+)?json|importmap|text\/template)\s*["']/i;
+
+const INLINE_EVENT_HANDLER_RE = /\b(on(?:click|input|change|submit))\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+
+export function checkArchitectureSeparation(
+  board            ,
+  html        ,
+  rawSource         ,
+)                {
+  const findings                = [];
+  const source = rawSource ?? html;
+  const withoutComments = source.replace(/<!--[\s\S]*?-->/g, ' ');
+
+  // 1. ARCH-UI-LOGIC-01 (P1): forbid interactive JS logic or inline DOM event handlers inside board HTML
+  const logicReasons           = [];
+
+  const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let sm                        ;
+  while ((sm = scriptRe.exec(withoutComments)) !== null) {
+    const attrs = sm[1] ?? '';
+    const body = sm[2] ?? '';
+    if (NON_EXECUTABLE_SCRIPT_TYPE_RE.test(attrs)) continue;
+    const nonEmptyLines = body
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0 && !l.startsWith('//'));
+    if (nonEmptyLines.length === 0) continue;
+
+    if (nonEmptyLines.length > 10) {
+      logicReasons.push(`inline <script> has ${nonEmptyLines.length} non-empty lines (> 10)`);
+      break;
+    }
+    if (INLINE_SCRIPT_LOGIC_RE.test(body)) {
+      logicReasons.push('inline <script> contains state/fetch/DOM mutation logic');
+      break;
+    }
+  }
+
+  const markupOnly = stripScriptAndStyle(source);
+  const tagRe = /<[a-zA-Z][a-zA-Z0-9-]*\b([^>]*)>/g;
+  const foundHandlers = new Set        ();
+  let tm                        ;
+  while ((tm = tagRe.exec(markupOnly)) !== null) {
+    const attrs = tm[1] ?? '';
+    let hm                        ;
+    INLINE_EVENT_HANDLER_RE.lastIndex = 0;
+    while ((hm = INLINE_EVENT_HANDLER_RE.exec(attrs)) !== null) {
+      if (hm[1]) foundHandlers.add(hm[1].toLowerCase());
+    }
+  }
+  if (foundHandlers.size > 0) {
+    logicReasons.push(`inline DOM event handler attribute(s): ${Array.from(foundHandlers).sort().join(', ')}`);
+  }
+
+  if (logicReasons.length > 0) {
+    findings.push({
+      id: 'ARCH-UI-LOGIC-01',
+      severity: 'P1',
+      boardId: board.id,
+      layer: 0,
+      category: 'architecture',
+      message: `UI/Logic separation violation in board HTML: ${logicReasons.join('; ')}.`,
+      fixHint:
+        'Keep .design/boards/<id>.html pure declarative UI with data-action="..." / data-ue-id="..." and move interactive JS into .design/logic/<id>.js (via design_upsert_board({ ..., logicJs })).',
+    });
+  }
+
+  // 2. ARCH-COMP-MOD-01 (P2 advisory): flag un-tokenized inline <style> bloat (> 40 lines without var(--*))
+  //    or > 500-line boards without component/CSS modularization
+  const isSpecSheet = board.id === '00-ue-spec-sheet' || board.file.endsWith('00-ue-spec-sheet.html');
+  if (!isSpecSheet) {
+    const modReasons           = [];
+    const styleRe = /<style\b([^>]*)>([\s\S]*?)<\/style>/gi;
+    let inlineStyleLines = 0;
+    let usesCssVarToken = false;
+    let stm                        ;
+    while ((stm = styleRe.exec(withoutComments)) !== null) {
+      const attrs = stm[1] ?? '';
+      if (/\bid\s*=\s*["']ue-overrides["']/i.test(attrs)) continue;
+      const body = stm[2] ?? '';
+      const nonEmpty = body
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0);
+      inlineStyleLines += nonEmpty.length;
+      if (/\bvar\(\s*--[a-zA-Z0-9_-]+/.test(body)) {
+        usesCssVarToken = true;
+      }
+    }
+
+    if (inlineStyleLines > 40 && !usesCssVarToken) {
+      modReasons.push(`${inlineStyleLines} lines of inline <style> without var(--*) token usage`);
+    }
+
+    const totalLines = source.split('\n').length;
+    const hasExternalCss = Boolean((board                                   ).cssFile);
+    const hasComponentReuse =
+      /<ag-part\b/i.test(markupOnly) || /\bdata-component\s*=\s*["'][^"']+["']/i.test(markupOnly);
+    if (totalLines > 500 && !hasComponentReuse && !hasExternalCss) {
+      modReasons.push(
+        `board source is ${totalLines} lines (> 500) without modularizing repeated sections into .design/components/ (<ag-part>) or .design/boards/<id>.css`,
+      );
+    }
+
+    if (modReasons.length > 0) {
+      findings.push({
+        id: 'ARCH-COMP-MOD-01',
+        severity: 'P2',
+        boardId: board.id,
+        layer: 0,
+        category: 'architecture',
+        message: `Component/style modularity advisory: ${modReasons.join('; ')}.`,
+        fixHint:
+          'Bind styles to var(--*) from .design/tokens.css, move screen CSS into .design/boards/<id>.css, and extract repeated UI into .design/components/ (<ag-part>).',
+      });
+    }
+  }
+
+  return findings;
+}
+
 export function runStaticProbesForBoard(ctx                    )                         {
   const { board, html, rawSource, tokenValues, activeRules, ueSpec, allowEmoji, isWireframe } = ctx;
   const css = extractCssFromHtml(html);
@@ -1529,6 +1654,7 @@ export function runStaticProbesForBoard(ctx                    )                
   findings.push(...checkUeSpecCompliance(board, css, ueSpec));
   findings.push(...checkLayoutAndTypographyStatic(board, html, css, ueSpec));
   findings.push(...checkTableStaticGuardrails(board, html, css, ueSpec));
+  findings.push(...checkArchitectureSeparation(board, html, rawSource));
 
   const emittedRuleIds = new Set        (findings.map((f) => f.id));
   if (activeRules && activeRules.length > 0) {

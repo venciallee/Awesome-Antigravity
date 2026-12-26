@@ -1,9 +1,15 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { findChromiumBinary, RawCdpClient } from './cdp.ts';
 import { flattenAgyStartersToSemanticHtml } from './claude-design.ts';
 import { escapeXml, parseCssColor } from './pptx-ooxml.ts';
+
+export interface HandoffComponent {
+  name: string;
+  html: string;
+  css?: string;
+}
 
 export interface HandoffBoard {
   id: string;
@@ -16,7 +22,144 @@ export interface HandoffBoard {
   safeAreaTop?: number;
   safeAreaBottom?: number;
   html: string;
+  css?: string;
+  logicJs?: string;
   sceneJson?: Record<string, unknown>;
+}
+
+/**
+ * Strips all executable `<script>` blocks from view HTML and returns their
+ * inline JS bodies separately so views remain 100% pure declarative markup.
+ * Preserves non-executable data scripts (e.g., `application/octet-stream`).
+ */
+export function extractInlineScriptsFromHtml(html: string): {
+  html: string;
+  extractedScripts: string[];
+} {
+  const extractedScripts: string[] = [];
+  const cleaned = html.replace(
+    /<script\b([^>]*)>([\s\S]*?)<\/script>/gi,
+    (full, attrs: string, body: string) => {
+      const typeMatch = /\btype\s*=\s*["']([^"']+)["']/i.exec(attrs);
+      const mime = (typeMatch?.[1] ?? '').trim().toLowerCase();
+      if (mime && mime !== 'text/javascript' && mime !== 'application/javascript' && mime !== 'module') {
+        return full;
+      }
+      if (/\bsrc\s*=\s*["'][^"']+["']/i.test(attrs)) {
+        return '';
+      }
+      const trimmed = body.trim();
+      if (trimmed.length > 0) {
+        extractedScripts.push(trimmed);
+      }
+      return '';
+    },
+  );
+  return { html: cleaned, extractedScripts };
+}
+
+/**
+ * Splits a board HTML document into pure declarative Light-DOM view HTML (zero `<script>`,
+ * zero `<style>`, zero Google Fonts links) + extracted CSS + extracted inline scripts.
+ */
+export function splitBoardViewHtmlAndCss(
+  html: string,
+  externalCss?: string,
+): {
+  viewBodyHtml: string;
+  viewCss: string;
+  extractedScripts: string[];
+  bodyAttrs: string;
+} {
+  const { html: scriptFree, extractedScripts } = extractInlineScriptsFromHtml(html);
+
+  // Strip external stylesheet links (e.g., Google Fonts / CDNs) to guarantee offline views
+  const offlineHtml = scriptFree.replace(
+    /<link\b[^>]*href\s*=\s*["'](?:https?:)?\/\/[^"']+["'][^>]*>/gi,
+    '',
+  );
+
+  const cssBlocks: string[] = [];
+  const seenCss = new Set<string>();
+  const pushCss = (raw: string | undefined): void => {
+    const trimmed = (raw ?? '').trim();
+    if (!trimmed || seenCss.has(trimmed)) return;
+    seenCss.add(trimmed);
+    cssBlocks.push(trimmed);
+  };
+
+  pushCss(externalCss);
+
+  const withoutStyles = offlineHtml.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (_m, css: string) => {
+    pushCss(css);
+    return '';
+  });
+
+  const bodyMatch = /<body\b([^>]*)>([\s\S]*?)<\/body>/i.exec(withoutStyles);
+  const bodyAttrs = (bodyMatch?.[1] ?? '')
+    .replace(/\bdata-(?:board-id|screen-label)\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
+    .trim();
+  const rawBody = bodyMatch?.[2] ?? withoutStyles.replace(/<!DOCTYPE[^>]*>|<\/?(?:html|head|meta|title|link)\b[^>]*>/gi, '');
+
+  return {
+    viewBodyHtml: rawBody.trim(),
+    viewCss: cssBlocks.join('\n\n'),
+    extractedScripts,
+    bodyAttrs,
+  };
+}
+
+/**
+ * Wraps separated board interaction logic in a clean ES module controller bound via
+ * `[data-board-id]` / `[data-ue-id]` / `[data-action]` (never mixed into view HTML).
+ */
+export function wrapBoardLogicController(boardId: string, logicCode: string): string {
+  const safeId = boardId.replace(/[^a-zA-Z0-9_-]/g, '-');
+  const indented = logicCode
+    .trim()
+    .split('\n')
+    .map((line) => (line.length > 0 ? `  ${line}` : ''))
+    .join('\n');
+  return [
+    `/**`,
+    ` * AGY Design Board Controller: ${safeId}`,
+    ` * Separated logic layer for views/${safeId}.html (bind interactions via data-action / data-ue-id).`,
+    ` */`,
+    `export function mountBoardController(root = document) {`,
+    `  const boardRoot = root.querySelector('[data-board-id="${safeId}"]') || root;`,
+    `  const onAction = (action, handler) => {`,
+    `    boardRoot.addEventListener('click', (event) => {`,
+    `      const target = event.target && event.target.closest ? event.target.closest('[data-action="' + action + '"]') : null;`,
+    `      if (target && boardRoot.contains(target)) handler(event, target);`,
+    `    });`,
+    `  };`,
+    indented,
+    `  return { boardId: ${JSON.stringify(safeId)}, boardRoot, onAction };`,
+    `}`,
+    ``,
+  ].join('\n');
+}
+
+function loadComponentsFromDesignDir(designDir: string): HandoffComponent[] {
+  const compDir = join(designDir, 'components');
+  if (!existsSync(compDir)) return [];
+  const names = new Set<string>();
+  for (const file of readdirSync(compDir).sort()) {
+    if (file.endsWith('.html')) names.add(file.slice(0, -5));
+    else if (file.endsWith('.css')) names.add(file.slice(0, -4));
+  }
+  const components: HandoffComponent[] = [];
+  for (const name of Array.from(names).sort()) {
+    const htmlPath = join(compDir, `${name}.html`);
+    const cssPath = join(compDir, `${name}.css`);
+    if (!existsSync(htmlPath)) continue;
+    components.push({
+      name,
+      html: readFileSync(htmlPath, 'utf8'),
+      css: existsSync(cssPath) ? readFileSync(cssPath, 'utf8') : undefined,
+    });
+  }
+  return components;
 }
 
 export interface HandoffFlowEdge {
@@ -353,39 +496,66 @@ export async function exportHandoffBundle(opts: {
   flows: readonly HandoffFlowEdge[];
   tokensJson: Record<string, unknown>;
   tokensCss: string;
+  components?: readonly HandoffComponent[];
   outputDir: string;
 }): Promise<{ outputPath: string; warnings: string[]; stats: Record<string, number | string> }> {
   const warnings: string[] = [];
   const outDir = opts.outputDir;
   mkdirSync(join(outDir, 'tokens'), { recursive: true });
+  mkdirSync(join(outDir, 'components'), { recursive: true });
+  mkdirSync(join(outDir, 'views'), { recursive: true });
+  mkdirSync(join(outDir, 'logic'), { recursive: true });
   mkdirSync(join(outDir, 'geometry'), { recursive: true });
   mkdirSync(join(outDir, 'screenshots'), { recursive: true });
   mkdirSync(join(outDir, 'boards'), { recursive: true });
   mkdirSync(join(outDir, 'assets', '3d'), { recursive: true });
 
+  // Layer 1: Design Tokens (tokens/tokens.{css,json,dtcg.json,tailwind.json,swift,kt} + root mirrors)
   const compiledTokens = compileMultiPlatformTokens(opts.tokensJson, opts.tokensCss);
   writeFileSync(join(outDir, 'tokens', 'tokens.dtcg.json'), compiledTokens.dtcgJson, 'utf8');
+  writeFileSync(join(outDir, 'tokens', 'tokens.json'), compiledTokens.dtcgJson, 'utf8');
   writeFileSync(join(outDir, 'tokens', 'tokens.css'), compiledTokens.css, 'utf8');
   writeFileSync(join(outDir, 'tokens', 'tokens.tailwind.json'), compiledTokens.tailwindJson, 'utf8');
   writeFileSync(join(outDir, 'tokens', 'tokens.swift'), compiledTokens.swift, 'utf8');
   writeFileSync(join(outDir, 'tokens', 'tokens.kt'), compiledTokens.kotlin, 'utf8');
-  // Universal root-level token mirrors for direct consumption by any tool or agent
   writeFileSync(join(outDir, 'tokens.css'), compiledTokens.css, 'utf8');
   writeFileSync(join(outDir, 'tokens.json'), compiledTokens.dtcgJson, 'utf8');
-  writeFileSync(join(outDir, 'flows.json'), JSON.stringify(opts.flows, null, 2), 'utf8');
+
+  // Layer 4 (shared): Navigation Flow Graph in logic/flows.json (+ root flows.json mirror)
+  const flowsJsonText = JSON.stringify(opts.flows, null, 2);
+  writeFileSync(join(outDir, 'logic', 'flows.json'), flowsJsonText, 'utf8');
+  writeFileSync(join(outDir, 'flows.json'), flowsJsonText, 'utf8');
 
   // Copy workspace-level DESIGN.md and ue-spec.json into the universal handoff bundle when present
   const parentDesignDir = dirname(outDir);
   const srcDesignMd = join(parentDesignDir, 'DESIGN.md');
   const designMdText = existsSync(srcDesignMd)
     ? readFileSync(srcDesignMd, 'utf8')
-    : `# ${opts.projectName} — Design System\n\nTokens: \`tokens.css\`, \`tokens.json\`.\nBoards: pure semantic Light-DOM HTML under \`boards/*.html\`.\n`;
+    : `# ${opts.projectName} — Design System\n\nTokens: \`tokens/tokens.css\`, \`tokens/tokens.json\`.\nComponents: \`components/*.{html,css}\`.\nViews: pure declarative semantic Light-DOM HTML under \`views/*.html\`.\nLogic: separated controllers under \`logic/*.controller.js\` and \`logic/flows.json\`.\n`;
   writeFileSync(join(outDir, 'DESIGN.md'), designMdText, 'utf8');
 
   const srcUeSpec = join(parentDesignDir, 'ue-spec.json');
   const hasUeSpec = existsSync(srcUeSpec);
   if (hasUeSpec) {
     writeFileSync(join(outDir, 'ue-spec.json'), readFileSync(srcUeSpec, 'utf8'), 'utf8');
+  }
+
+  // Layer 2: Pure Reusable Semantic UI Components (`components/<name>.html` + `components/<name>.css`)
+  const rawComponents = opts.components ?? loadComponentsFromDesignDir(parentDesignDir);
+  const exportedComponents: Array<{ name: string; html: string; css: string }> = [];
+  for (const comp of rawComponents) {
+    const safeName = comp.name.replace(/[^a-zA-Z0-9_-]/g, '-');
+    const flattenedComp = flattenAgyStartersToSemanticHtml(comp.html, { label: comp.name });
+    const splitComp = splitBoardViewHtmlAndCss(flattenedComp, comp.css);
+    const compHtmlRel = `components/${safeName}.html`;
+    const compCssRel = `components/${safeName}.css`;
+    writeFileSync(join(outDir, compHtmlRel), `${splitComp.viewBodyHtml}\n`, 'utf8');
+    writeFileSync(
+      join(outDir, compCssRel),
+      splitComp.viewCss ? `${splitComp.viewCss}\n` : `/* Component styles: ${safeName} */\n`,
+      'utf8',
+    );
+    exportedComponents.push({ name: safeName, html: compHtmlRel, css: compCssRel });
   }
 
   const chromePath = findChromiumBinary();
@@ -405,6 +575,7 @@ export async function exportHandoffBundle(opts: {
   }
 
   const manifestBoards: Array<Record<string, unknown>> = [];
+  const exportedControllers: string[] = [];
   try {
     for (let idx = 0; idx < opts.boards.length; idx++) {
       const board = opts.boards[idx]!;
@@ -413,7 +584,56 @@ export async function exportHandoffBundle(opts: {
         screenIndex: idx + 1,
         platform: board.platform,
       });
-      writeFileSync(join(outDir, 'boards', `${board.id}.html`), semanticHtml, 'utf8');
+      const split = splitBoardViewHtmlAndCss(semanticHtml, board.css);
+
+      // Layer 3: Pure declarative semantic view (`views/<id>.html` + `views/<id>.css`, zero <script>)
+      const viewHtmlRel = `views/${board.id}.html`;
+      const viewCssRel = `views/${board.id}.css`;
+      const compCssLinks = exportedComponents
+        .map((c) => `  <link rel="stylesheet" href="../${c.css}"/>`)
+        .join('\n');
+      const bodyAttrStr = split.bodyAttrs ? ` ${split.bodyAttrs}` : '';
+      const pureViewDoc = [
+        `<!DOCTYPE html>`,
+        `<html lang="en">`,
+        `<head>`,
+        `  <meta charset="utf-8"/>`,
+        `  <meta name="viewport" content="width=device-width, initial-scale=1"/>`,
+        `  <title>${escapeXml(board.title)}</title>`,
+        `  <link rel="stylesheet" href="../tokens/tokens.css"/>`,
+        ...(compCssLinks ? [compCssLinks] : []),
+        `  <link rel="stylesheet" href="./${board.id}.css"/>`,
+        `</head>`,
+        `<body data-board-id="${escapeXml(board.id)}" data-screen-label="${idx + 1} ${escapeXml(board.title)}"${bodyAttrStr}>`,
+        split.viewBodyHtml,
+        `</body>`,
+        `</html>`,
+        ``,
+      ].join('\n');
+      writeFileSync(join(outDir, viewHtmlRel), pureViewDoc, 'utf8');
+      writeFileSync(
+        join(outDir, viewCssRel),
+        split.viewCss ? `${split.viewCss}\n` : `/* View styles: ${board.id} */\n`,
+        'utf8',
+      );
+
+      // Backward-compatible `boards/<id>.html` alias (pure script-free semantic Light-DOM w/ inline CSS for CDP & legacy consumers)
+      const boardMirrorHtml = [
+        `<!DOCTYPE html>`,
+        `<html lang="en">`,
+        `<head>`,
+        `  <meta charset="utf-8"/>`,
+        `  <title>${escapeXml(board.title)}</title>`,
+        ...(compiledTokens.css ? [`  <style>${compiledTokens.css}</style>`] : []),
+        ...(split.viewCss ? [`  <style>${split.viewCss}</style>`] : []),
+        `</head>`,
+        `<body data-board-id="${escapeXml(board.id)}" data-screen-label="${idx + 1} ${escapeXml(board.title)}"${bodyAttrStr}>`,
+        split.viewBodyHtml,
+        `</body>`,
+        `</html>`,
+        ``,
+      ].join('\n');
+      writeFileSync(join(outDir, 'boards', `${board.id}.html`), boardMirrorHtml, 'utf8');
       if (board.sceneJson) {
         writeFileSync(
           join(outDir, 'boards', `${board.id}.scene.json`),
@@ -422,19 +642,35 @@ export async function exportHandoffBundle(opts: {
         );
       }
 
+      // Layer 4: Separated board logic controller (`logic/<id>.controller.js`)
+      const logicParts = [
+        ...(board.logicJs?.trim() ? [board.logicJs.trim()] : []),
+        ...split.extractedScripts,
+      ];
+      let controllerRel: string | undefined;
+      if (logicParts.length > 0) {
+        controllerRel = `logic/${board.id}.controller.js`;
+        writeFileSync(
+          join(outDir, controllerRel),
+          wrapBoardLogicController(board.id, logicParts.join('\n\n')),
+          'utf8',
+        );
+        exportedControllers.push(controllerRel);
+      }
+
       let geometry: GeometryNodeEntry[] = [];
       let screenshotRel: string | undefined;
 
       if (cdp) {
         await cdp.setViewport(board.widthPx, board.heightPx, 2, board.platform === 'ios' || board.platform === 'android');
-        await cdp.setContent(semanticHtml);
+        await cdp.setContent(boardMirrorHtml);
         geometry = (await cdp.evaluate<GeometryNodeEntry[]>(CDP_GEOMETRY_SCRIPT)) ?? [];
         const png = await cdp.screenshot({ format: 'png' });
         screenshotRel = `screenshots/${board.id}.png`;
         writeFileSync(join(outDir, screenshotRel), png);
         screenshotsTaken++;
       } else {
-        geometry = extractStaticGeometryFromHtml({ ...board, html: semanticHtml });
+        geometry = extractStaticGeometryFromHtml({ ...board, html: boardMirrorHtml });
       }
 
       const geoRel = `geometry/${board.id}.map.json`;
@@ -453,6 +689,9 @@ export async function exportHandoffBundle(opts: {
           safeAreaBottom: board.safeAreaBottom ?? 0,
         },
         source: board.sceneJson ? `boards/${board.id}.scene.json` : `boards/${board.id}.html`,
+        viewHtml: viewHtmlRel,
+        viewCss: viewCssRel,
+        ...(controllerRel ? { controller: controllerRel } : {}),
         screenshot: screenshotRel,
         geometryMap: geoRel,
         keyElements: geometry.slice(0, 20).map((g) => ({
@@ -469,24 +708,35 @@ export async function exportHandoffBundle(opts: {
   }
 
   const manifest = {
-    schemaVersion: '1.0',
+    schemaVersion: '1.1',
     project: {
       name: opts.projectName,
       exportedAt: new Date().toISOString(),
     },
     tokenFiles: {
+      json: 'tokens/tokens.json',
       dtcg: 'tokens/tokens.dtcg.json',
       css: 'tokens/tokens.css',
       tailwind: 'tokens/tokens.tailwind.json',
       swift: 'tokens/tokens.swift',
       kotlin: 'tokens/tokens.kt',
     },
+    modules: {
+      tokens: ['tokens/tokens.css', 'tokens/tokens.json'],
+      components: exportedComponents,
+      views: opts.boards.map((b) => ({ id: b.id, html: `views/${b.id}.html`, css: `views/${b.id}.css` })),
+      logic: {
+        flows: 'logic/flows.json',
+        controllers: exportedControllers,
+      },
+    },
     boards: manifestBoards,
     flows: opts.flows,
     agentReadingOrder: [
-      '1. Read SPEC.md and tokens/tokens.dtcg.json first.',
-      '2. Read flows.json to scaffold navigation routes and conditional branches.',
-      '3. Implement one board at a time by reading boards/<id>.html + geometry/<id>.map.json + screenshots/<id>.png.',
+      '1. Read HANDOFF.md, SPEC.md, and tokens/tokens.css + tokens/tokens.json first.',
+      '2. Inspect reusable UI building blocks under components/*.html and components/*.css.',
+      '3. Read logic/flows.json and logic/*.controller.js to understand routes and state controllers.',
+      '4. Implement one view at a time from views/<id>.html + views/<id>.css + geometry/<id>.map.json.',
     ],
   };
   const manifestJsonText = JSON.stringify(manifest, null, 2);
@@ -497,18 +747,28 @@ export async function exportHandoffBundle(opts: {
   }
 
   const handoffLines: string[] = [
-    `# ${opts.projectName} — Universal Design Handoff`,
+    `# ${opts.projectName} — Modular Design Handoff`,
     '',
-    'This bundle contains **pure semantic Light-DOM HTML + CSS** (all `<ag-*>` custom elements flattened; zero runtime or external CDN dependencies).',
-    'It can be opened directly in any browser or ingested by Claude Design, Cursor, Codex, Antigravity, or any frontend repository.',
+    'This bundle enforces a **4-layer modular UI-vs-Logic architecture** in pure semantic Light-DOM HTML + CSS + ES modules (all `<ag-*>` custom elements flattened; zero runtime or external CDN dependencies; zero inline `<script>` inside view HTML).',
+    '',
+    '## Module Architecture Map',
+    '| Layer | Directory | Responsibility | Edit Independence |',
+    '|---|---|---|---|',
+    '| **1. Tokens** | `tokens/` | CSS variables (`tokens.css`), W3C DTCG (`tokens.json`, `tokens.dtcg.json`), Tailwind/Swift/Kotlin targets | Re-theme globally without touching views or logic |',
+    `| **2. Components** | \`components/\` | Pure semantic reusable UI parts (${exportedComponents.length} component${exportedComponents.length === 1 ? '' : 's'}: \`*.html\` + \`*.css\`) | Update shared UI once across every screen |`,
+    `| **3. Views** | \`views/\` | Pure declarative Light-DOM screen views (${opts.boards.length} view${opts.boards.length === 1 ? '' : 's'}: \`<id>.html\` + \`<id>.css\`, 0 inline \`<script>\`) | Edit layout/copy safely without breaking state logic |`,
+    `| **4. Logic** | \`logic/\` | Isolated JS controllers (${exportedControllers.length} controller${exportedControllers.length === 1 ? '' : 's'}: \`<id>.controller.js\` bound via \`data-action\`/\`data-ue-id\`) + \`flows.json\` | Modify behavior/routing independently of markup |`,
     '',
     '## Included Files',
-    '- `boards/*.html`: Pure semantic Light-DOM artboards (`data-ue-id` & 1-indexed `data-screen-label` preserved)',
-    '- `tokens.css` & `tokens.json` (plus `tokens/tokens.{dtcg.json,tailwind.json,swift,kt}`)',
+    '- `tokens/tokens.css` & `tokens/tokens.json` (plus `tokens/tokens.{dtcg.json,tailwind.json,swift,kt}` and root mirrors)',
+    ...(exportedComponents.length > 0
+      ? [`- \`components/*.html\` & \`components/*.css\`: ${exportedComponents.map((c) => `\`${c.name}\``).join(', ')}`]
+      : ['- `components/`: Reusable pure UI components directory']),
+    '- `views/*.html` & `views/*.css`: Pure declarative Light-DOM views (`boards/*.html` preserved as self-contained mirrors)',
+    '- `logic/*.controller.js` & `logic/flows.json`: Separated interaction controllers and structured `FlowEdge` navigation graph',
     '- `DESIGN.md`: Design system tokens and visual guidelines',
     ...(hasUeSpec ? ['- `ue-spec.json`: Active UX/UI craft specification'] : []),
-    '- `SPEC.md` & `flows.json`: Detailed screen inventory and navigation routes',
-    '- `geometry/*.map.json` & `screenshots/*.png`: Computed layout geometry and visual references',
+    '- `SPEC.md`, `MANIFEST.json`, `geometry/*.map.json` & `screenshots/*.png`: Screen inventory, computed layout geometry, and visual references',
     '',
   ];
   writeFileSync(join(outDir, 'HANDOFF.md'), handoffLines.join('\n'), 'utf8');
@@ -517,16 +777,18 @@ export async function exportHandoffBundle(opts: {
     `# ${opts.projectName} — Implementation Handoff Spec`,
     '',
     '## 1. Reading Order for Coding Agents',
-    '1. Load `tokens/tokens.dtcg.json` (and platform file `tokens.css` / `tokens.swift` / `tokens.kt`).',
-    '2. Scaffold routes from `flows.json`.',
-    '3. Implement boards incrementally using `boards/<id>.html` + `geometry/<id>.map.json`.',
+    '1. Load `tokens/tokens.dtcg.json` (and platform file `tokens/tokens.css` / `tokens/tokens.swift` / `tokens/tokens.kt`).',
+    '2. Review shared components in `components/*.html` and `components/*.css`.',
+    '3. Scaffold routes and controllers from `logic/flows.json` and `logic/*.controller.js`.',
+    '4. Implement views incrementally using `views/<id>.html` + `views/<id>.css` + `geometry/<id>.map.json`.',
     '',
     '## 2. Screen Inventory',
-    '| Board ID | Title | Platform | Viewport | Geometry Map |',
-    '|---|---|---|---|---|',
-    ...opts.boards.map(
-      (b) => `| \`${b.id}\` | ${b.title} | ${b.platform} | ${b.widthPx}x${b.heightPx} | \`geometry/${b.id}.map.json\` |`,
-    ),
+    '| Board ID | Title | Platform | Viewport | View | Logic Controller | Geometry Map |',
+    '|---|---|---|---|---|---|---|',
+    ...opts.boards.map((b) => {
+      const hasCtrl = exportedControllers.includes(`logic/${b.id}.controller.js`);
+      return `| \`${b.id}\` | ${b.title} | ${b.platform} | ${b.widthPx}x${b.heightPx} | \`views/${b.id}.html\` | ${hasCtrl ? `\`logic/${b.id}.controller.js\`` : '-'} | \`geometry/${b.id}.map.json\` |`;
+    }),
     '',
     '## 3. Navigation Flows',
     ...(opts.flows.length === 0
@@ -550,6 +812,9 @@ export async function exportHandoffBundle(opts: {
     warnings,
     stats: {
       boards: opts.boards.length,
+      views: opts.boards.length,
+      components: exportedComponents.length,
+      controllers: exportedControllers.length,
       flows: opts.flows.length,
       screenshots: screenshotsTaken,
       tokens: compiledTokens.variables.length,

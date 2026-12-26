@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, resolve, relative } from 'node:path';
 import { flattenAgyStartersToSemanticHtml } from './claude-design.ts';
+import { extractInlineScriptsFromHtml } from './handoff.ts';
 
 export interface StandaloneBoardInput {
   id: string;
@@ -10,6 +11,8 @@ export interface StandaloneBoardInput {
   widthPx: number;
   heightPx: number;
   html: string;
+  css?: string;
+  logicJs?: string;
   notes?: string;
   sceneJson?: Record<string, unknown>;
 }
@@ -186,25 +189,28 @@ export function sanitizeAndInlineHtmlFragment(
   return out;
 }
 
-function extractHeadStylesAndBody(html: string): { headStyles: string; body: string } {
-  const headMatch = /<head\b[^>]*>([\s\S]*?)<\/head>/i.exec(html);
-  const headStyles: string[] = [];
-  if (headMatch?.[1]) {
-    const styleRe = /<style\b[^>]*>[\s\S]*?<\/style>/gi;
-    let m: RegExpExecArray | null;
-    while ((m = styleRe.exec(headMatch[1])) !== null) {
-      headStyles.push(m[0]);
-    }
-  }
-  const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(html);
-  return {
-    headStyles: headStyles.join('\n'),
-    body: bodyMatch?.[1] ?? html,
-  };
+function extractStylesAndPureBody(html: string): { cssBlocks: string[]; body: string } {
+  const cssBlocks: string[] = [];
+  const styleFree = html.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (_m, css: string) => {
+    const trimmed = css.trim();
+    if (trimmed) cssBlocks.push(trimmed);
+    return '';
+  });
+  const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(styleFree);
+  const body = (
+    bodyMatch?.[1] ??
+    styleFree.replace(/<!DOCTYPE[^>]*>|<\/?(?:html|head|meta|title|link)\b[^>]*>/gi, '')
+  ).trim();
+  return { cssBlocks, body };
 }
 
 /**
  * Pure Node/TS single-file offline HTML bundler (zero Chromium/npm dependencies).
+ * Enforces strict internal 4-layer separation:
+ * 1) <head><style> ordered: tokens -> components -> views -> shell
+ * 2) Pure declarative <section class="agy-board"> views (zero inline <script> / <style>)
+ * 3) Single separated controller <script> at end of <body> for 1/N navigation + board logicJs
+ *
  * Supports both 'standalone' mode and 'review-bundle' mode (zero-server stakeholder
  * commenting with pinned [data-ue-id] markers and 1-click review-feedback.json export).
  */
@@ -214,6 +220,7 @@ export function buildStandaloneOfflineHtml(opts: {
   boards: readonly StandaloneBoardInput[];
   flows?: readonly StandaloneFlowEdge[];
   tokensCss?: string;
+  componentsCss?: string;
   outputPath?: string;
   mode?: 'standalone' | 'review-bundle';
   releaseTag?: string;
@@ -230,9 +237,14 @@ export function buildStandaloneOfflineHtml(opts: {
   const inlinedTokensCss = opts.tokensCss
     ? inlineCssUrls(opts.tokensCss, opts.rootDir, opts.rootDir, reg)
     : '';
+  const inlinedComponentsCss = opts.componentsCss
+    ? inlineCssUrls(opts.componentsCss, opts.rootDir, opts.rootDir, reg)
+    : '';
 
   const glbTags: string[] = [];
   const boardSections: string[] = [];
+  const boardViewCssChunks: string[] = [];
+  const boardControllers: Array<{ boardId: string; code: string }> = [];
   const boardMeta: Array<{ id: string; title: string; widthPx: number; heightPx: number; notes: string }> = [];
 
   for (let i = 0; i < opts.boards.length; i++) {
@@ -245,7 +257,30 @@ export function buildStandaloneOfflineHtml(opts: {
         })
       : board.html;
     const inlined = sanitizeAndInlineHtmlFragment(semanticHtml, opts.rootDir, opts.rootDir, reg);
-    const { headStyles, body } = extractHeadStylesAndBody(inlined);
+    const { html: scriptFreeHtml, extractedScripts } = extractInlineScriptsFromHtml(inlined);
+    const { cssBlocks, body } = extractStylesAndPureBody(scriptFreeHtml);
+
+    const viewCssParts: string[] = [];
+    if (board.css?.trim()) {
+      viewCssParts.push(inlineCssUrls(board.css.trim(), opts.rootDir, opts.rootDir, reg));
+    }
+    for (const block of cssBlocks) {
+      if (!viewCssParts.includes(block)) viewCssParts.push(block);
+    }
+    if (viewCssParts.length > 0) {
+      boardViewCssChunks.push(`/* View: ${board.id} */\n${viewCssParts.join('\n')}`);
+    }
+
+    const logicParts = [
+      ...(board.logicJs?.trim() ? [board.logicJs.trim()] : []),
+      ...extractedScripts,
+    ];
+    if (logicParts.length > 0) {
+      boardControllers.push({
+        boardId: board.id,
+        code: logicParts.join('\n\n'),
+      });
+    }
 
     const glbRef =
       typeof board.sceneJson?.['glbPath'] === 'string'
@@ -272,7 +307,7 @@ export function buildStandaloneOfflineHtml(opts: {
     boardSections.push(
       `<section class="agy-board${i === 0 ? ' is-active' : ''}" data-board-id="${board.id}" ` +
         `data-index="${i}" style="width:${board.widthPx}px;height:${board.heightPx}px;">` +
-        `${headStyles}${body}<div class="agy-pin-layer" data-pin-board="${board.id}"></div></section>`,
+        `${body}<div class="agy-pin-layer" data-pin-board="${board.id}"></div></section>`,
     );
   }
 
@@ -312,6 +347,28 @@ export function buildStandaloneOfflineHtml(opts: {
 </div>`
     : '';
 
+  const controllerInitCode = boardControllers
+    .map((ctrl) => {
+      const safeCode = ctrl.code.replace(/<\/script>/gi, '<\\/script>');
+      return [
+        `  try {`,
+        `    const boardRoot = document.querySelector('.agy-board[data-board-id=' + ${JSON.stringify(JSON.stringify(ctrl.boardId))} + ']');`,
+        `    if (boardRoot) {`,
+        `      ((boardRoot) => {`,
+        `        const onAction = (action, handler) => {`,
+        `          boardRoot.addEventListener('click', (event) => {`,
+        `            const target = event.target && event.target.closest ? event.target.closest('[data-action="' + action + '"]') : null;`,
+        `            if (target && boardRoot.contains(target)) handler(event, target);`,
+        `          });`,
+        `        };`,
+        safeCode,
+        `      })(boardRoot);`,
+        `    }`,
+        `  } catch (_err) {}`,
+      ].join('\n');
+    })
+    .join('\n');
+
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -319,7 +376,13 @@ export function buildStandaloneOfflineHtml(opts: {
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>${opts.title.replaceAll('<', '&lt;')}</title>
 <style>
+/* === Layer 1: Design Tokens === */
 ${inlinedTokensCss}
+/* === Layer 2: Reusable Components === */
+${inlinedComponentsCss}
+/* === Layer 3: Board Views === */
+${boardViewCssChunks.join('\n\n')}
+/* === Viewer Shell === */
 :root { --shell-bg: #141413; --shell-fg: #FAF9F5; --shell-accent: #D97757; }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; height: 100%; background: var(--shell-bg); color: var(--shell-fg); font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
@@ -557,6 +620,9 @@ ${glbTags.join('\n')}
 
   const hashMatch = /^#slide-(\\d+)$/.exec(location.hash);
   show(hashMatch ? Math.max(0, Math.min(BOARDS.length - 1, Number(hashMatch[1]) - 1)) : 0, false);
+
+  /* === Layer 4: Separated Board Controllers === */
+${controllerInitCode}
 })();
 </script>
 </body>
