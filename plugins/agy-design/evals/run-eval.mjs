@@ -440,7 +440,7 @@ async function probeChromiumCdpAvailability() {
       chromePath,
       width: 320,
       height: 240,
-      timeoutMs: 4500,
+      timeoutMs: 25000,
     });
     await client.launch();
     return { browserExecuted: true, chromePath };

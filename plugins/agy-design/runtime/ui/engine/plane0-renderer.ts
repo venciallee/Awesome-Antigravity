@@ -51,6 +51,54 @@ interface CachedDotPattern {
   pattern: CanvasPattern | null;
 }
 
+/**
+ * Binary-search ellipsis truncation for Canvas2D text so board titles never get
+ * horizontally squashed by `ctx.fillText(str, x, y, maxWidth)` in narrow side panes.
+ */
+export function truncateCanvasText(
+  ctx: Pick<CanvasRenderingContext2D, 'measureText'> | { measureText?: (t: string) => { width: number } },
+  text: string,
+  maxWidth: number,
+): string {
+  if (!text || !Number.isFinite(maxWidth) || maxWidth <= 0) return '';
+  const measure =
+    typeof ctx.measureText === 'function'
+      ? (s: string) => ctx.measureText!(s).width
+      : (s: string) => s.length * 6.5;
+
+  if (measure(text) <= maxWidth) return text;
+  const ellipsis = '…';
+  if (measure(ellipsis) > maxWidth) return '';
+
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidate = `${text.slice(0, mid).trimEnd()}${ellipsis}`;
+    if (measure(candidate) <= maxWidth) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const trimmed = text.slice(0, lo).trimEnd();
+  return trimmed ? `${trimmed}${ellipsis}` : ellipsis;
+}
+
+function isNearWhiteColor(raw: string | undefined): boolean {
+  if (!raw) return true;
+  const clean = raw.trim().toLowerCase();
+  if (clean === '#fff' || clean === '#ffffff' || clean === '#fafafa' || clean === '#f5f5f7' || clean === 'white') {
+    return true;
+  }
+  const m = clean.match(/^#([0-9a-f]{6})$/);
+  if (!m?.[1]) return false;
+  const r = parseInt(m[1].slice(0, 2), 16);
+  const g = parseInt(m[1].slice(2, 4), 16);
+  const b = parseInt(m[1].slice(4, 6), 16);
+  return r >= 235 && g >= 235 && b >= 235;
+}
+
 function defaultCreatePatternTile(
   stepPx: number,
   dpr: number,
@@ -266,12 +314,22 @@ export class Plane0Renderer<
       if ((bmp || thumbImg) && s.w >= 14) {
         ctx.drawImage((bmp ?? thumbImg) as unknown as CanvasImageSource, s.x, s.y, s.w, s.h);
       } else {
-        ctx.fillStyle = b.dominantBg || '#FFFFFF';
+        // Dark-theme aware placeholder shown briefly while Shadow DOM or JPEG snapshot loads
+        const isDark = surfaceMode === 'dark';
+        const placeholderBg = isDark
+          ? isNearWhiteColor(b.dominantBg)
+            ? '#1A1A1F'
+            : b.dominantBg
+          : b.dominantBg || '#FFFFFF';
+        const shimmerPrimary = isDark ? 'rgba(255,255,255,0.095)' : 'rgba(24,24,27,0.095)';
+        const shimmerSecondary = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(24,24,27,0.055)';
+
+        ctx.fillStyle = placeholderBg;
         ctx.fillRect(s.x, s.y, s.w, s.h);
         if (s.w >= 24) {
-          ctx.fillStyle = 'rgba(24,24,27,0.10)';
+          ctx.fillStyle = shimmerPrimary;
           ctx.fillRect(s.x + s.w * 0.08, s.y + s.h * 0.06, s.w * 0.56, Math.max(3, s.h * 0.045));
-          ctx.fillStyle = 'rgba(24,24,27,0.06)';
+          ctx.fillStyle = shimmerSecondary;
           ctx.fillRect(s.x + s.w * 0.08, s.y + s.h * 0.15, s.w * 0.84, Math.max(3, s.h * 0.16));
           ctx.fillRect(s.x + s.w * 0.08, s.y + s.h * 0.36, s.w * 0.4, Math.max(3, s.h * 0.14));
           ctx.fillRect(s.x + s.w * 0.52, s.y + s.h * 0.36, s.w * 0.4, Math.max(3, s.h * 0.14));
@@ -299,9 +357,12 @@ export class Plane0Renderer<
         ctx.fill();
         ctx.fillStyle = labelColor;
         ctx.font = '600 11px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
-        const labelMaxW = Math.max(24, s.w - 30);
+        const labelMaxW = Math.max(20, s.w - (s.w >= 64 ? 30 : 16));
         const labelStr = status === 'approved' ? `${b.label} 🔒` : b.label;
-        ctx.fillText(labelStr, s.x + 11, s.y - 6, labelMaxW);
+        const displayLabel = truncateCanvasText(ctx, labelStr, labelMaxW);
+        if (displayLabel) {
+          ctx.fillText(displayLabel, s.x + 11, s.y - 6);
+        }
 
         if (s.w >= 64) {
           ctx.fillStyle = focusColor;

@@ -60,6 +60,17 @@ export const LOD1_TO_LOD0_DOWN_PX = 56;
 export const LOD1_TO_LOD2_UP_PX = 256;
 export const LOD2_TO_LOD1_DOWN_PX = 210;
 
+// Desktop smart-hydration thresholds (prevents blank boards in 550–650px side panes)
+export const DESKTOP_LOD1_TO_LOD2_UP_PX = 64;
+export const DESKTOP_LOD2_TO_LOD1_DOWN_PX = 52;
+export const DESKTOP_SMALL_WORKSPACE_LOD2_CAP = 8;
+
+export interface EvaluateBoardLodOptions {
+  isMobile?: boolean;
+  visibleBoardCount?: number;
+  maxLiveBoards?: number;
+}
+
 export interface CullingFrustums {
   visible: AABB;
   prefetch: AABB;
@@ -109,6 +120,11 @@ export function computeCullingFrustums(
 /**
  * Evaluate next LOD tier for a board inside the prefetch/visible frustum,
  * applying ±12% hysteresis deadbands to prevent rapid mount/unmount thrashing.
+ *
+ * When `opts` is provided on Desktop (`!opts.isMobile`), lowers the LOD1 -> LOD2 threshold
+ * to 64px (52px down) and immediately hydrates small visible workspaces (`<= min(8, maxLiveBoards)`)
+ * so boards in narrow 550–650px side panes render live Shadow DOM instead of blank placeholders.
+ * Mobile (`opts.isMobile === true`) keeps the strict 256px / K <= 2 protection intact.
  */
 export function evaluateBoardLodTier(
   screenWidthPx: number,
@@ -116,34 +132,55 @@ export function evaluateBoardLodTier(
   inVisibleFrustum: boolean,
   isSelected: boolean,
   isGesturing: boolean,
+  opts?: EvaluateBoardLodOptions,
 ): LodTier {
   if (isSelected) {
     return 'lod2';
   }
 
+  const isDesktopSmart = opts !== undefined && !opts.isMobile;
+  const lod2UpPx = isDesktopSmart ? DESKTOP_LOD1_TO_LOD2_UP_PX : LOD1_TO_LOD2_UP_PX;
+  const lod2DownPx = isDesktopSmart ? DESKTOP_LOD2_TO_LOD1_DOWN_PX : LOD2_TO_LOD1_DOWN_PX;
+  const lod0DownPx = isDesktopSmart
+    ? Math.min(LOD1_TO_LOD0_DOWN_PX, lod2DownPx)
+    : LOD1_TO_LOD0_DOWN_PX;
+
   if (!inVisibleFrustum) {
     // Keep hydrated board alive in prefetch ring as LOD1/LOD2 until LRU evicts it;
     // never promote a non-visible board from culled/lod0 straight to lod2.
-    if (previousTier === 'lod2') return screenWidthPx >= LOD2_TO_LOD1_DOWN_PX ? 'lod2' : 'lod1';
+    if (previousTier === 'lod2') return screenWidthPx >= lod2DownPx ? 'lod2' : 'lod1';
     if (screenWidthPx >= LOD0_TO_LOD1_UP_PX) return 'lod1';
     return 'lod0';
+  }
+
+  if (isDesktopSmart && !isGesturing) {
+    const maxLive = Math.max(1, opts.maxLiveBoards ?? DEFAULT_HYDRATION_BUDGET.maxLiveBoards);
+    const smallCap = Math.min(DESKTOP_SMALL_WORKSPACE_LOD2_CAP, maxLive);
+    if (
+      typeof opts.visibleBoardCount === 'number' &&
+      opts.visibleBoardCount > 0 &&
+      opts.visibleBoardCount <= smallCap
+    ) {
+      return 'lod2';
+    }
   }
 
   switch (previousTier) {
     case 'culled':
     case 'lod0': {
-      if (screenWidthPx >= LOD1_TO_LOD2_UP_PX && !isGesturing) return 'lod2';
+      if (screenWidthPx >= lod2UpPx && !isGesturing) return 'lod2';
       if (screenWidthPx >= LOD0_TO_LOD1_UP_PX) return 'lod1';
       return 'lod0';
     }
     case 'lod1': {
-      if (screenWidthPx < LOD1_TO_LOD0_DOWN_PX) return 'lod0';
-      if (screenWidthPx >= LOD1_TO_LOD2_UP_PX && !isGesturing) return 'lod2';
+      if (screenWidthPx < lod0DownPx) return 'lod0';
+      if (screenWidthPx >= lod2UpPx && !isGesturing) return 'lod2';
       return 'lod1';
     }
     case 'lod2': {
-      if (screenWidthPx < LOD1_TO_LOD0_DOWN_PX) return 'lod0';
-      if (screenWidthPx < LOD2_TO_LOD1_DOWN_PX) return 'lod1';
+      if (screenWidthPx < lod2DownPx) {
+        return screenWidthPx < lod0DownPx ? 'lod0' : 'lod1';
+      }
       return 'lod2';
     }
   }

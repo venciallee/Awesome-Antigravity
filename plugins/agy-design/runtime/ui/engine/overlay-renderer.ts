@@ -80,6 +80,7 @@ export class OverlayRenderer {
   private lastSelW = '';
   private lastSelH = '';
   private lastSelLabelText = '';
+  private lastSelLabelTransform = '';
   private lastFocusVisible = false;
   private lastBoardHandlesVisible = false;
   private lastElHandlesVisible = false;
@@ -253,6 +254,13 @@ export class OverlayRenderer {
       if (this.lastSelLabelText !== labelText) {
         this.selLabelTextEl.textContent = labelText;
         this.lastSelLabelText = labelText;
+      }
+      const clampedLabelScreenX = Math.max(8, Math.min(s.x, Math.max(8, viewport.w - 268)));
+      const labelOffsetX = clampedLabelScreenX - s.x;
+      const nextLabelTransform = `translate3d(${labelOffsetX.toFixed(1)}px, 0, 0)`;
+      if (this.lastSelLabelTransform !== nextLabelTransform) {
+        this.selLabelEl.style.transform = nextLabelTransform;
+        this.lastSelLabelTransform = nextLabelTransform;
       }
       if (this.selLabelEl.dataset.dragBoardId !== selectedBoard.id) {
         this.selLabelEl.dataset.dragBoardId = selectedBoard.id;

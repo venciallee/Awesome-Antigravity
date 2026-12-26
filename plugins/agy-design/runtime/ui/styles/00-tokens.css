@@ -1,50 +1,63 @@
 /* ============================================================================
- * 00-tokens.css — Design Tokens, Canonical Z-Index Ladder & Base Shell Reset
+ * 00-tokens.css — Semantic 4-Tier Surface Ladder, Apple Spring Motion & Z-Index
  * Apple macOS x Linear Precision x Antigravity Native (Zero CDN / Zero Serif)
  * ========================================================================== */
 
 :root,
 [data-theme="dark"] {
-  /* Drafting surfaces */
+  /* Strict Semantic 4-Tier Surface Ladder */
+  --ag-surface-0: #0E0E10;
+  --ag-surface-1: rgba(28, 28, 31, 0.88);
+  --ag-surface-2: rgba(255, 255, 255, 0.055);
+  --ag-surface-3: rgba(255, 255, 255, 0.12);
+  --ag-hairline: rgba(255, 255, 255, 0.10);
+  --ag-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+
+  /* Toast obsidian surface (never glaring white on dark canvas) */
+  --ag-toast-bg: rgba(28, 28, 31, 0.94);
+  --ag-toast-ink: #F5F5F7;
+
+  /* Drafting canvas & compatibility aliases */
   --ag-bg: var(--color-background-primary, #111112);
   --ag-bg-sidebar: var(--color-background-secondary, #161618);
-  --ag-bg-panel: var(--color-background-tertiary, #18181B);
-  --ag-bg-elevated: rgba(255, 255, 255, 0.06);
-  --ag-bg-active: rgba(255, 255, 255, 0.11);
+  --ag-bg-panel: var(--color-background-tertiary, #1C1C1F);
+  --ag-bg-elevated: var(--ag-surface-2);
+  --ag-bg-active: var(--ag-surface-3);
   --ag-dot-color: rgba(255, 255, 255, 0.065);
 
-  /* Frosted glass & elevated card shadows */
-  --ag-glass-bg: rgba(24, 24, 27, 0.84);
+  /* Frosted macOS glass & elevated card shadows */
+  --ag-glass-bg: var(--ag-surface-1);
+  --ag-glass-blur: saturate(180%) blur(24px);
   --ag-glass-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 8px 28px rgba(0, 0, 0, 0.45);
-  --ag-card-bg: #18181B;
+    0 0 0 1px var(--ag-hairline),
+    var(--ag-specular),
+    0 12px 32px rgba(0, 0, 0, 0.44);
+  --ag-card-bg: #1C1C1F;
   --ag-card-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 1px var(--ag-hairline),
+    var(--ag-specular),
     0 4px 16px rgba(0, 0, 0, 0.28);
   --ag-card-hover-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.20),
-    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    var(--ag-specular),
     0 12px 30px rgba(0, 0, 0, 0.45);
 
-  /* Inks & borders */
+  /* High-contrast inks & hairlines */
   --ag-ink: var(--color-text-primary, #F4F4F5);
   --ag-ink-secondary: var(--color-text-secondary, #A1A1AA);
   --ag-ink-muted: #71717A;
-  --ag-border: var(--color-border-primary, rgba(255, 255, 255, 0.08));
-  --ag-border-strong: rgba(255, 255, 255, 0.16);
+  --ag-border: var(--color-border-primary, var(--ag-hairline));
+  --ag-border-strong: rgba(255, 255, 255, 0.20);
 
-  /* High-contrast monochrome primary CTA (immune to host token overrides) */
+  /* High-contrast monochrome primary CTA */
   --ag-primary-bg: #F4F4F5;
   --ag-primary-hover: #FFFFFF;
   --ag-primary-ink: #09090B;
   --ag-primary-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
 
-  /* Subtle Apple/Linear cobalt for canvas selection & keyboard focus only */
+  /* Apple / Linear cobalt for canvas selection & keyboard focus (zero purple) */
   --ag-accent: #3B82F6;
-  --ag-focus-ring: rgba(99, 102, 241, 0.45);
+  --ag-focus-ring: rgba(59, 130, 246, 0.40);
 
   /* Semantic statuses */
   --ag-ok: #34D399;
@@ -64,6 +77,12 @@
     "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif;
   --ag-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
 
+  /* Apple Spring Motion Tokens */
+  --ag-ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --ag-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ag-dur-fast: 150ms;
+  --ag-dur-med: 220ms;
+
   /* Canonical Z-Index Ladder (single source of truth across all layers) */
   --z-empty-stage: 25;
   --z-side-panel: 35;
@@ -75,7 +94,7 @@
   --z-context-popover: 53;
   --z-zoom-badge: 55;
   --z-topbar: 60;
-  --z-comment-popover: 60;
+  --z-comment-popover: 62;
   --z-diff: 65;
   --z-error-banner: 66;
   --z-sheet-backdrop: 68;
@@ -87,21 +106,31 @@
 }
 
 [data-theme="light"] {
+  --ag-surface-0: #F5F5F7;
+  --ag-surface-1: rgba(255, 255, 255, 0.90);
+  --ag-surface-2: rgba(0, 0, 0, 0.035);
+  --ag-surface-3: rgba(0, 0, 0, 0.07);
+  --ag-hairline: rgba(0, 0, 0, 0.08);
+  --ag-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.90);
+
+  --ag-toast-bg: #1D1D1F;
+  --ag-toast-ink: #F5F5F7;
+
   --ag-bg: var(--color-background-primary, #F5F5F7);
   --ag-bg-sidebar: var(--color-background-secondary, #EFEFF2);
   --ag-bg-panel: var(--color-background-tertiary, #FFFFFF);
-  --ag-bg-elevated: rgba(0, 0, 0, 0.045);
-  --ag-bg-active: rgba(0, 0, 0, 0.08);
+  --ag-bg-elevated: var(--ag-surface-2);
+  --ag-bg-active: var(--ag-surface-3);
   --ag-dot-color: rgba(0, 0, 0, 0.06);
 
-  --ag-glass-bg: rgba(255, 255, 255, 0.88);
+  --ag-glass-bg: var(--ag-surface-1);
   --ag-glass-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.07),
-    inset 0 1px 0 rgba(255, 255, 255, 0.90),
-    0 4px 20px rgba(0, 0, 0, 0.06);
+    0 0 0 1px var(--ag-hairline),
+    var(--ag-specular),
+    0 8px 28px rgba(0, 0, 0, 0.08);
   --ag-card-bg: #FFFFFF;
   --ag-card-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.07),
+    0 0 0 1px var(--ag-hairline),
     0 2px 8px rgba(0, 0, 0, 0.04);
   --ag-card-hover-shadow:
     0 0 0 1px rgba(0, 0, 0, 0.16),
@@ -110,8 +139,8 @@
   --ag-ink: var(--color-text-primary, #18181B);
   --ag-ink-secondary: var(--color-text-secondary, #52525B);
   --ag-ink-muted: #71717A;
-  --ag-border: var(--color-border-primary, rgba(0, 0, 0, 0.08));
-  --ag-border-strong: rgba(0, 0, 0, 0.16);
+  --ag-border: var(--color-border-primary, var(--ag-hairline));
+  --ag-border-strong: rgba(0, 0, 0, 0.18);
 
   --ag-primary-bg: #18181B;
   --ag-primary-hover: #27272A;
@@ -119,7 +148,7 @@
   --ag-primary-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 
   --ag-accent: #2563EB;
-  --ag-focus-ring: rgba(99, 102, 241, 0.35);
+  --ag-focus-ring: rgba(37, 99, 235, 0.32);
 
   --ag-ok: #15803D;
   --ag-ok-soft: rgba(21, 128, 61, 0.10);
@@ -179,7 +208,7 @@ html, body {
   display: none;
 }
 
-/* Shared borderless single-layer input reset (zero box-in-box double border) */
+/* Shared borderless single-layer input reset (zero box-in-box, zero white bar, zero purple outline) */
 #ask-agent-input,
 .lib-prompt-input {
   flex: 1;
@@ -202,4 +231,57 @@ html, body {
 #ask-agent-input::placeholder,
 .lib-prompt-input::placeholder {
   color: var(--ag-ink-muted);
+}
+
+/* Apple Spring Entrance Keyframes */
+@keyframes ag-spring-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ag-spring-center-up {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+@keyframes ag-sheet-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ag-pager-fade-scale {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

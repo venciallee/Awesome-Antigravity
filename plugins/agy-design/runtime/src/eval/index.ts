@@ -3,10 +3,30 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileBoard, compileBoardSource } from '../compiler/index.ts';
 import { resolveActivePacks } from '../packs/index.ts';
-import type { BoardEntry, CanvasManifest, FlowEdge, PackRule, TweaksConfig } from '../types.ts';
+import type { BoardEntry, BoardPlatform, CanvasManifest, FlowEdge, PackRule, TweaksConfig } from '../types.ts';
 import { runCdpProbes } from './cdp-probes.ts';
-import { runStaticProbesForBoard } from './static-probes.ts';
+import type { CdpBoardInput } from './cdp-probes.ts';
+import { isPackRuleApplicableToPlatform, runStaticProbesForBoard } from './static-probes.ts';
 import type { EvalFinding, UeSpecData } from './static-probes.ts';
+
+/**
+ * Filter workspace active Design Packs for a specific board platform so platform-specific
+ * packs (iOS / Android / MiniProgram) never false-positive on boards of other platforms
+ * while aesthetic packs and web/universal WCAG packs continue applying cleanly.
+ */
+export function filterPackIdsForBoardPlatform(
+  packIds: readonly string[],
+  platform: BoardPlatform,
+): string[] {
+  const p = String(platform).toLowerCase();
+  return packIds.filter((rawId) => {
+    const id = rawId.trim().toLowerCase();
+    if (/^apple-ios(?:@|-|$)/.test(id)) return p === 'ios';
+    if (/^android(?:-m3)?(?:@|-|$)/.test(id)) return p === 'android';
+    if (/^miniprogram(?:@|-|$)/.test(id)) return p === 'miniprogram';
+    return true;
+  });
+}
 
 export interface RunDesignProbeOptions {
   readonly boardIds?: string[];
@@ -303,8 +323,25 @@ export async function runDesignProbe(
 
   const allFindings: EvalFinding[] = [];
   const staticFindingsByBoard: Record<string, EvalFinding[]> = {};
-  const htmlBoardsForCdp: Array<{ board: BoardEntry; html: string }> = [];
+  const htmlBoardsForCdp: CdpBoardInput[] = [];
   const perBoardMetrics: Record<string, unknown> = {};
+  const perPlatformPackCache = new Map<
+    string,
+    { rules: PackRule[]; mergedPackCss: string }
+  >();
+
+  const getScopedPacksForBoard = (platform: BoardPlatform): { rules: PackRule[]; mergedPackCss: string } => {
+    const cached = perPlatformPackCache.get(platform);
+    if (cached) return cached;
+    const scopedIds = filterPackIdsForBoardPlatform(packIds, platform);
+    const scopedResolved = resolveActivePacks(pluginRoot, workspaceRoot, scopedIds);
+    const rules = (scopedResolved.mergedRules as unknown as PackRule[]).filter((r) =>
+      isPackRuleApplicableToPlatform(r, platform),
+    );
+    const entry = { rules, mergedPackCss: scopedResolved.mergedTokensCss };
+    perPlatformPackCache.set(platform, entry);
+    return entry;
+  };
 
   for (const board of targetBoards) {
     const boardPath = resolve(designDir, board.file);
@@ -354,19 +391,26 @@ export async function runDesignProbe(
       compiledHtml = rawContent;
     }
 
+    const scopedPacks = getScopedPacksForBoard(board.platform);
+
     const staticRes = runStaticProbesForBoard({
       board,
       html: compiledHtml,
       rawSource: rawContent,
       tokensCss,
       tokenValues,
-      activeRules: packRules,
+      activeRules: scopedPacks.rules,
       ueSpec,
     });
     allFindings.push(...staticRes.findings);
     staticFindingsByBoard[board.id] = [...staticRes.findings];
     perBoardMetrics[board.id] = staticRes.metrics;
-    htmlBoardsForCdp.push({ board, html: compiledHtml });
+    htmlBoardsForCdp.push({
+      board,
+      html: compiledHtml,
+      activeRules: scopedPacks.rules,
+      mergedPackCss: scopedPacks.mergedPackCss,
+    });
   }
 
   const layers = opts?.layers ?? [1, 3];

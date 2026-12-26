@@ -11,7 +11,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   background: transparent;
   border: none;
   pointer-events: none;
@@ -25,10 +25,11 @@
   gap: 3px;
   height: 36px;
   padding: 3px 5px;
-  border-radius: 10px;
-  background: var(--ag-glass-bg);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  border-radius: 11px;
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
   box-shadow: var(--ag-glass-shadow);
   min-width: 0;
 }
@@ -36,7 +37,7 @@
 .pill-sep {
   width: 1px;
   height: 16px;
-  background: var(--ag-border);
+  background: var(--ag-hairline);
   margin: 0 2px;
   flex-shrink: 0;
 }
@@ -58,10 +59,14 @@
   gap: 6px;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
-.tb-page-btn:hover { background: var(--ag-bg-elevated); }
-.tb-page-btn[data-active="true"] { background: var(--ag-bg-active); }
+.tb-page-btn:hover { background: var(--ag-surface-2); }
+.tb-page-btn[data-active="true"] { background: var(--ag-surface-3); }
+.tb-page-btn:active { transform: scale(0.96); }
 
 .tb-chevron {
   opacity: 0.65;
@@ -94,7 +99,7 @@
 }
 
 #bridge-status-label { display: none; }
-@media (min-width: 640px) {
+@media (min-width: 720px) {
   #bridge-status-label { display: inline; }
 }
 
@@ -116,18 +121,25 @@
   justify-content: center;
   gap: 5px;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
 
 .tb-btn:hover,
 .tb-select:hover {
-  background: var(--ag-bg-elevated);
+  background: var(--ag-surface-2);
   color: var(--ag-ink);
 }
 
 .tb-btn[data-active="true"] {
-  background: var(--ag-bg-active);
+  background: var(--ag-surface-3);
   color: var(--ag-ink);
+}
+
+.tb-btn:active {
+  transform: scale(0.96);
 }
 
 .tb-btn:disabled {
@@ -145,7 +157,7 @@
 }
 .tb-icon-btn:hover { color: var(--ag-ink); }
 .tb-icon-btn[data-active="true"] {
-  background: var(--ag-bg-active);
+  background: var(--ag-surface-3);
   color: var(--ag-ink);
 }
 
@@ -175,6 +187,17 @@
 #sync-pill[data-status="saving"] { color: var(--ag-ink-secondary); }
 #sync-pill[data-status="conflict"],
 #sync-pill[data-status="error"] { color: var(--ag-danger); }
+
+/* Compact narrow Mac Desktop side pane (460-660px): keep topbar sleek single-row */
+@media (max-width: 660px) {
+  #app:not([data-mobile="true"]) #select-pack,
+  #app:not([data-mobile="true"]) #sync-pill {
+    display: none;
+  }
+  #app:not([data-mobile="true"]) .tb-select {
+    max-width: 92px;
+  }
+}
 
 /* ============================================================================
  * Full-Bleed Infinite Drafting Canvas
@@ -230,7 +253,7 @@
   top: 0;
   contain: layout style paint size;
   border-radius: 6px;
-  box-shadow: 0 0 0 1px var(--ag-border), 0 12px 32px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 0 0 1px var(--ag-hairline), 0 12px 32px rgba(0, 0, 0, 0.24);
   background: #FFFFFF;
   overflow: hidden;
 }
@@ -289,9 +312,17 @@
   max-width: 660px;
 }
 
+@media (max-width: 560px) {
+  #empty-artboard-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 340px;
+    gap: 12px;
+  }
+}
+
 .artboard-preset-card {
   appearance: none;
-  border: none;
+  border: 1px solid var(--ag-hairline);
   background: var(--ag-card-bg);
   box-shadow: var(--ag-card-shadow);
   border-radius: 12px;
@@ -303,7 +334,9 @@
   color: var(--ag-ink);
   font: inherit;
   cursor: pointer;
-  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease;
+  transition:
+    transform var(--ag-dur-fast) var(--ag-ease-spring),
+    box-shadow var(--ag-dur-fast) var(--ag-ease-out);
 }
 
 .artboard-preset-card:hover {
@@ -312,7 +345,7 @@
 }
 
 .artboard-preset-card:active {
-  transform: translateY(0) scale(0.985);
+  transform: translateY(0) scale(0.97);
 }
 
 .preset-preview {

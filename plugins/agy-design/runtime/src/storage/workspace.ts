@@ -69,6 +69,19 @@ function nextAutoBoardPosition(manifest: CanvasManifest): { x: number; y: number
   return { x: maxRight + 80, y: 0 };
 }
 
+function hasVisibleBoardOverlap(
+  manifest: CanvasManifest,
+  rect: { x: number; y: number; w: number; h: number },
+): boolean {
+  for (const b of Object.values(manifest.boards)) {
+    if (b.hidden) continue;
+    const overlapX = Math.min(rect.x + rect.w, b.x + b.w) - Math.max(rect.x, b.x);
+    const overlapY = Math.min(rect.y + rect.h, b.y + b.h) - Math.max(rect.y, b.y);
+    if (overlapX >= 1 && overlapY >= 1) return true;
+  }
+  return false;
+}
+
 export type ModularBoardEntry = BoardEntry & {
   cssFile?: string;
   logicFile?: string;
@@ -242,6 +255,7 @@ export function upsertBoard(
     dominantBg?: string;
     tags?: string[];
     forceReopen?: boolean;
+    allowOverlap?: boolean;
   },
 ): { manifest: CanvasManifest; board: ModularBoardEntry; cssFile?: string; logicFile?: string } {
   const manifest = ensureDesignWorkspace(workspaceRoot);
@@ -253,7 +267,15 @@ export function upsertBoard(
     const renderMode: BoardRenderMode =
       input.renderMode ?? existing?.renderMode ?? (platform === '3d' ? 'webgl-3d' : 'shadow-static');
     const dims = defaultDimensionsForPlatform(platform);
-    const pos = existing ? { x: existing.x, y: existing.y } : nextAutoBoardPosition(manifest);
+    const w = input.w ?? existing?.w ?? dims.w;
+    const h = input.h ?? existing?.h ?? dims.h;
+    const autoPos = nextAutoBoardPosition(manifest);
+    let x = input.x ?? (existing ? existing.x : autoPos.x);
+    let y = input.y ?? (existing ? existing.y : autoPos.y);
+    if (!existing && !input.allowOverlap && hasVisibleBoardOverlap(manifest, { x, y, w, h })) {
+      x = autoPos.x;
+      y = autoPos.y;
+    }
 
     const ext = renderMode === 'webgl-3d' ? '.scene.json' : '.html';
     const safeId = sanitizeBoardFileId(input.id);
@@ -312,10 +334,10 @@ export function upsertBoard(
       ...(logicFile ? { logicFile } : {}),
       platform,
       renderMode,
-      x: input.x ?? pos.x,
-      y: input.y ?? pos.y,
-      w: input.w ?? existing?.w ?? dims.w,
-      h: input.h ?? existing?.h ?? dims.h,
+      x,
+      y,
+      w,
+      h,
       contentHash,
       sectionId: input.sectionId ?? existing?.sectionId,
       frameChrome: input.frameChrome ?? existing?.frameChrome,

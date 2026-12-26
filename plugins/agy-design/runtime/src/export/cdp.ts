@@ -257,7 +257,7 @@ export class RawCdpClient {
     });
 
     const activePortFile = join(this.userDataDir, 'DevToolsActivePort');
-    const deadline = Date.now() + Math.min(this.opts.timeoutMs, 10000);
+    const deadline = Date.now() + Math.min(this.opts.timeoutMs, 30000);
     let wsEndpoint: string | null = null;
 
     while (Date.now() < deadline) {
@@ -307,34 +307,44 @@ export class RawCdpClient {
     await this.setViewport(this.opts.width, this.opts.height, this.opts.deviceScaleFactor);
   }
 
-  private connectWebSocket(endpoint: string): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const ws = new WebSocket(endpoint);
-      const timer = setTimeout(() => {
-        ws.close();
-        reject(new Error('Timed out connecting to Chromium CDP WebSocket'));
-      }, 5000);
+  private async connectWebSocket(endpoint: string): Promise<void> {
+    let lastErr: Error | null = null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const ws = new WebSocket(endpoint);
+          const timer = setTimeout(() => {
+            ws.close();
+            reject(new Error('Timed out connecting to Chromium CDP WebSocket'));
+          }, 5000);
 
-      ws.addEventListener('open', () => {
-        clearTimeout(timer);
-        this.ws = ws;
-        resolve();
-      });
-      ws.addEventListener('error', () => {
-        clearTimeout(timer);
-        reject(new Error(`WebSocket connection failed for ${endpoint}`));
-      });
-      ws.addEventListener('message', (event) => {
-        this.handleMessage(String(event.data));
-      });
-      ws.addEventListener('close', () => {
-        for (const [id, entry] of this.pending.entries()) {
-          clearTimeout(entry.timer);
-          entry.reject(new Error('CDP WebSocket closed before response'));
-          this.pending.delete(id);
-        }
-      });
-    });
+          ws.addEventListener('open', () => {
+            clearTimeout(timer);
+            this.ws = ws;
+            resolve();
+          });
+          ws.addEventListener('error', () => {
+            clearTimeout(timer);
+            reject(new Error(`WebSocket connection failed for ${endpoint}`));
+          });
+          ws.addEventListener('message', (event) => {
+            this.handleMessage(String(event.data));
+          });
+          ws.addEventListener('close', () => {
+            for (const [id, entry] of this.pending.entries()) {
+              clearTimeout(entry.timer);
+              entry.reject(new Error('CDP WebSocket closed before response'));
+              this.pending.delete(id);
+            }
+          });
+        });
+        return;
+      } catch (err) {
+        lastErr = err instanceof Error ? err : new Error(String(err));
+        await sleep(150 * (attempt + 1));
+      }
+    }
+    throw lastErr ?? new Error(`WebSocket connection failed for ${endpoint}`);
   }
 
   private handleMessage(raw: string): void {

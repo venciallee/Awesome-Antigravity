@@ -685,7 +685,7 @@ function defaultInsertedElementSpec(
           width: '120px',
           height: '80px',
           'border-radius': 'var(--ag-radius-sm, 8px)',
-          background: 'var(--ag-color-accent, #D97757)',
+          background: 'var(--ag-color-accent, #3B82F6)',
           'box-sizing': 'border-box',
         },
       };
@@ -758,6 +758,69 @@ function findRootInsertionIndex(html        )         {
   return limit;
 }
 
+function countInsertedElements(html        )         {
+  let count = 0;
+  for (const tag of scanHtmlTags(html)) {
+    if (tag.kind === 'open' && tag.attrs.has('data-ue-kind')) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function findRootContainerOpenTag(html        )                    {
+  const tags = scanHtmlTags(html);
+  const overrideSpan = findStyleBlockSpan(html, 'ue-overrides');
+  const limit = overrideSpan ? overrideSpan.openStart : html.length;
+  const bodyOpenIdx = tags.findIndex((t) => t.kind === 'open' && t.tagName === 'body');
+  const containerTags = new Set(['main', 'section', 'article', 'div']);
+
+  // Prefer the first top-level container element (inside <body> if present, else root of fragment)
+  const searchStart = bodyOpenIdx !== -1 ? bodyOpenIdx + 1 : 0;
+  for (let i = searchStart; i < tags.length; i += 1) {
+    const tag = tags[i] ;
+    if (tag.start >= limit) break;
+    if (tag.kind === 'open' && !tag.selfClosing && (containerTags.has(tag.tagName) || tag.tagName.startsWith('ag-'))) {
+      return tag;
+    }
+  }
+  return bodyOpenIdx !== -1 ? tags[bodyOpenIdx]  : null;
+}
+
+/**
+ * Ensures the target container open tag declares `position` (adding `position: relative;` if absent)
+ * without disturbing any existing inline styles or attributes so absolutely positioned children
+ * stay strictly anchored inside the board bounds.
+ */
+function ensureOpenTagPositionRelative(html        , openStart        , openEnd        )         {
+  const openTag = html.slice(openStart, openEnd);
+  const parsed = parseTagAt(openTag, 0);
+  if (!parsed || parsed.kind !== 'open') return html;
+
+  const existingStyle = parsed.attrs.get('style');
+  if (existingStyle !== undefined) {
+    const decls = parseCssDeclarations(existingStyle);
+    for (const key of decls.keys()) {
+      if (key.toLowerCase() === 'position') return html; // Already positioned
+    }
+    const styleAttrRe = /(\bstyle\s*=\s*)(["'])([\s\S]*?)(\2)/i;
+    const match = styleAttrRe.exec(openTag);
+    if (match && match.index !== undefined) {
+      const val = match[3] ?? '';
+      const trimmed = val.trim();
+      const sep = trimmed.length === 0 ? '' : trimmed.endsWith(';') ? '' : ';';
+      const nextVal = `${trimmed}${sep}position:relative;`;
+      const nextOpenTag = `${openTag.slice(0, match.index)}${match[1]}${match[2]}${nextVal}${match[4]}${openTag.slice(match.index + match[0].length)}`;
+      return `${html.slice(0, openStart)}${nextOpenTag}${html.slice(openEnd)}`;
+    }
+  }
+
+  const nextOpenTag = openTag.endsWith('/>')
+    ? `${openTag.slice(0, -2).trimEnd()} style="position:relative;" />`
+    : `${openTag.slice(0, -1).trimEnd()} style="position:relative;">`;
+  return `${html.slice(0, openStart)}${nextOpenTag}${html.slice(openEnd)}`;
+}
+
 export function insertElementInHtml(
   html        ,
   input   
@@ -768,37 +831,71 @@ export function insertElementInHtml(
                                     
    ,
 )                                 {
+  const existingInsertedCount = countInsertedElements(html);
   const resolvedUeId = resolveUniqueUeId(html, input.elementKind, input.ueId);
   const spec = defaultInsertedElementSpec(input.elementKind, input.text);
   const snippet = `<${spec.tag} data-ue-id="${escapeHtmlAttr(resolvedUeId)}" ${spec.extraAttrs}>${spec.content}</${spec.tag}>`;
 
-  let insertedHtml        ;
+  // Ensure the insertion container has `position: relative` so absolutely positioned
+  // elements float strictly inside the board instead of being pushed below flex/height:100% bounds.
+  let workingHtml = html;
   if (input.parentUeId) {
-    const parentSpan = findElementSpanByUeId(html, input.parentUeId);
-    if (!parentSpan) {
+    const preParent = findElementSpanByUeId(workingHtml, input.parentUeId);
+    if (!preParent) {
       throw new Error(`Parent element with data-ue-id="${input.parentUeId}" not found in board HTML`);
     }
-    if (parentSpan.isVoid) {
-      throw new Error(`Cannot insert child into void element <${parentSpan.tagName} data-ue-id="${input.parentUeId}">`);
+    if (preParent.isVoid) {
+      throw new Error(`Cannot insert child into void element <${preParent.tagName} data-ue-id="${input.parentUeId}">`);
     }
-    insertedHtml = `${html.slice(0, parentSpan.closeStart)}\n  ${snippet}\n${html.slice(parentSpan.closeStart)}`;
+    workingHtml = ensureOpenTagPositionRelative(workingHtml, preParent.openStart, preParent.openEnd);
   } else {
-    const idx = findRootInsertionIndex(html);
-    const before = html.slice(0, idx);
-    const after = html.slice(idx);
+    const rootTag = findRootContainerOpenTag(workingHtml);
+    if (rootTag) {
+      workingHtml = ensureOpenTagPositionRelative(workingHtml, rootTag.start, rootTag.end);
+    }
+  }
+
+  let insertedHtml        ;
+  if (input.parentUeId) {
+    const parentSpan = findElementSpanByUeId(workingHtml, input.parentUeId) ;
+    insertedHtml = `${workingHtml.slice(0, parentSpan.closeStart)}\n  ${snippet}\n${workingHtml.slice(parentSpan.closeStart)}`;
+  } else {
+    const idx = findRootInsertionIndex(workingHtml);
+    const before = workingHtml.slice(0, idx);
+    const after = workingHtml.slice(idx);
     const sepBefore = before.length > 0 && !before.endsWith('\n') ? '\n' : '';
     const sepAfter = after.length > 0 && !after.startsWith('\n') ? '\n' : '';
     insertedHtml = `${before}${sepBefore}${snippet}${sepAfter}${after}`;
   }
 
-  const mergedStyles                                = { ...spec.defaultStyles };
+  const cascadeStep = existingInsertedCount % 8;
+  const defaultOffsetPx = 48 + cascadeStep * 24;
+  const callerStyles                         = {};
   if (input.styles) {
     for (const [k, v] of Object.entries(input.styles)) {
       const cleanK = k.trim();
       if (!cleanK) continue;
       if (/fonts\.googleapis\.com|fonts\.gstatic\.com/i.test(v)) continue;
-      mergedStyles[cleanK] = v;
+      callerStyles[cleanK] = v;
     }
+  }
+
+  const callerPosKey = Object.keys(callerStyles).find((k) => k.toLowerCase() === 'position');
+  const callerPos = callerPosKey ? callerStyles[callerPosKey]?.trim().toLowerCase() : undefined;
+  const useAbsolute = !callerPos || callerPos === 'absolute';
+
+  const mergedStyles                                = { ...spec.defaultStyles };
+  if (useAbsolute) {
+    mergedStyles['position'] = 'absolute';
+    const hasHorizontal = Object.keys(callerStyles).some((k) => k.toLowerCase() === 'left' || k.toLowerCase() === 'right');
+    const hasVertical = Object.keys(callerStyles).some((k) => k.toLowerCase() === 'top' || k.toLowerCase() === 'bottom');
+    const hasZ = Object.keys(callerStyles).some((k) => k.toLowerCase() === 'z-index');
+    if (!hasHorizontal) mergedStyles['left'] = `${defaultOffsetPx}px`;
+    if (!hasVertical) mergedStyles['top'] = `${defaultOffsetPx}px`;
+    if (!hasZ) mergedStyles['z-index'] = '20';
+  }
+  for (const [k, v] of Object.entries(callerStyles)) {
+    mergedStyles[k] = v;
   }
 
   const finalHtml = patchElementStylesInHtml(insertedHtml, resolvedUeId, mergedStyles);

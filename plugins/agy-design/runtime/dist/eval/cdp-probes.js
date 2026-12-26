@@ -3,11 +3,14 @@ import { join } from 'node:path';
 import { findChromiumBinary, RawCdpClient } from '../export/cdp.js';
                                                                                 
 import { evaluateContrast, parseCssColor } from './contrast.js';
+import { isPackRuleApplicableToPlatform } from './static-probes.js';
                                                                   
 
                                 
                              
                         
+                                             
+                                  
  
 
                                   
@@ -1253,11 +1256,15 @@ export async function runCdpProbes(opts                 )                       
       try {
         const isMobile = board.platform === 'ios' || board.platform === 'android' || board.platform === 'miniprogram';
         await client.setViewport(board.w, board.h, 1, isMobile);
+        const boardPackCss = item.mergedPackCss ?? opts.mergedPackCss ?? '';
+        const boardRules = (item.activeRules ?? opts.activeRules).filter((r) =>
+          isPackRuleApplicableToPlatform(r, board.platform),
+        );
         const docHtml = wrapBoardHtmlForProbe(
           board,
           html,
           opts.tokensCss ?? '',
-          opts.mergedPackCss ?? '',
+          boardPackCss,
           tweaksCss,
         );
         await client.setContent(docHtml);
@@ -1276,7 +1283,7 @@ export async function runCdpProbes(opts                 )                       
 
         if (runLayer1) {
           const audit = await client.evaluate                    (
-            buildDomAuditScript(board, opts.activeRules, opts.edges, opts.ueSpec),
+            buildDomAuditScript(board, boardRules, opts.edges, opts.ueSpec),
           );
 
           if (audit.overflowX) {

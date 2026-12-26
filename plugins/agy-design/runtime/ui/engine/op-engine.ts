@@ -210,12 +210,21 @@ export class OpEngine {
             : null) ??
           (mounted.shadow.querySelector('div') as HTMLElement | null);
         if (!rootContainer) return;
+        const styles = (op.payload.styles ?? {}) as Record<string, string>;
+        if (styles.position === 'absolute' || styles.left !== undefined || styles.top !== undefined) {
+          const rootPos =
+            typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+              ? window.getComputedStyle(rootContainer).position
+              : rootContainer.style.position;
+          if (!rootPos || rootPos === 'static') {
+            rootContainer.style.position = 'relative';
+          }
+        }
         const tag = kind === 'text' ? 'p' : kind === 'frame' ? 'section' : kind === 'sticky' ? 'aside' : 'div';
         const el = document.createElement(tag);
         el.setAttribute('data-ue-id', ueId);
         el.setAttribute('data-ue-kind', kind);
         if (text) el.textContent = text;
-        const styles = (op.payload.styles ?? {}) as Record<string, string>;
         for (const [k, v] of Object.entries(styles)) {
           el.style.setProperty(k, v);
         }

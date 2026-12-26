@@ -822,6 +822,18 @@ describe('Apple x Linear Canvas-First Design Studio Shell, Presets & Antigravity
     assert.ok(html.includes('id="btn-canvas-tab"'));
     assert.ok(html.includes('id="bridge-status"'));
 
+    // Simple & Beauty minimalist chrome invariants:
+    // Topbar has ZERO <select> dropdowns (no 9-pack selector, no raw export select) and ONLY 4 right-pill actions
+    assert.equal(html.includes('id="select-pack"'), false, 'Pack <select> must be removed from topbar');
+    assert.equal(html.includes('id="select-export"'), false, 'Raw Export <select> must be removed from topbar');
+    assert.ok(html.includes('id="btn-top-play"'));
+    assert.ok(html.includes('id="btn-top-tweaks"'));
+    assert.ok(html.includes('id="btn-top-share"'));
+    assert.ok(html.includes('id="btn-top-more"'));
+    assert.equal(html.includes('id="btn-undo"'), false, 'Undo belongs in More popover & Cmd+Z, not permanent dock');
+    assert.equal(html.includes('id="bottom-hud"'), false, 'Zoom HUD belongs in transient #zoom-badge, not permanent dock');
+    assert.equal(html.includes('data-dock-insert="frame"'), false, 'Frame tool removed from minimalist dock');
+
     // Single-layer borderless input inside #ask-popover (zero nested box-in-box)
     assert.match(css, /#ask-agent-input[\s\S]*?\{[^}]*border:\s*none\s*!important/s);
 

@@ -3,11 +3,14 @@ import { join } from 'node:path';
 import { findChromiumBinary, RawCdpClient } from '../export/cdp.ts';
 import type { BoardEntry, FlowEdge, PackRule, TweaksConfig } from '../types.ts';
 import { evaluateContrast, parseCssColor } from './contrast.ts';
+import { isPackRuleApplicableToPlatform } from './static-probes.ts';
 import type { EvalFinding, UeSpecData } from './static-probes.ts';
 
 export interface CdpBoardInput {
   readonly board: BoardEntry;
   readonly html: string;
+  readonly activeRules?: readonly PackRule[];
+  readonly mergedPackCss?: string;
 }
 
 export interface CdpProbeOptions {
@@ -1253,11 +1256,15 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
       try {
         const isMobile = board.platform === 'ios' || board.platform === 'android' || board.platform === 'miniprogram';
         await client.setViewport(board.w, board.h, 1, isMobile);
+        const boardPackCss = item.mergedPackCss ?? opts.mergedPackCss ?? '';
+        const boardRules = (item.activeRules ?? opts.activeRules).filter((r) =>
+          isPackRuleApplicableToPlatform(r, board.platform),
+        );
         const docHtml = wrapBoardHtmlForProbe(
           board,
           html,
           opts.tokensCss ?? '',
-          opts.mergedPackCss ?? '',
+          boardPackCss,
           tweaksCss,
         );
         await client.setContent(docHtml);
@@ -1276,7 +1283,7 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
 
         if (runLayer1) {
           const audit = await client.evaluate<RawDomAuditPayload>(
-            buildDomAuditScript(board, opts.activeRules, opts.edges, opts.ueSpec),
+            buildDomAuditScript(board, boardRules, opts.edges, opts.ueSpec),
           );
 
           if (audit.overflowX) {

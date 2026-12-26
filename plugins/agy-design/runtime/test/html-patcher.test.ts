@@ -15,6 +15,7 @@ import {
 } from '../src/storage/html-patcher.ts';
 import { escapeHtmlAttr, escapeHtmlText, escapeRegExp, escapeXml } from '../src/shared/escape.ts';
 import * as workspace from '../src/storage/workspace.ts';
+import { EMPTY_ARTBOARD_PRESETS } from '../ui/ue/presets.ts';
 
 const tempDirs: string[] = [];
 function makeTmp(prefix: string): string {
@@ -336,5 +337,56 @@ describe('P0-5 & P0-6 Storage Performance Fast-Paths (40-Board Format v2 & 700 K
 
     const second = workspace.listSnapshots(ws, ['svg-cached']);
     assert.equal(second[0]?.dataUri, first[0]?.dataUri);
+  });
+});
+
+describe('In-Bounds el.insert Positioning on Flex/100%-Height Slides & Presets', () => {
+  it('adds position:relative to flex slide root and positions inserted rect/sticky/text strictly inside bounds', () => {
+    const flexSlideHtml = [
+      '<div data-ue-id="root-slide" style="width:100%;height:100%;background:#FFFFFF;display:flex;flex-direction:column;justify-content:space-between;">',
+      '  <h1 data-ue-id="slide-h1">Launch Plan</h1>',
+      '  <footer data-ue-id="slide-footer">01 / 01</footer>',
+      '</div>',
+    ].join('\n');
+
+    // 1. Insert rect without explicit left/top -> root gets position:relative, rect gets position:absolute + 48px/48px + z-index:20
+    const r1 = insertElementInHtml(flexSlideHtml, { elementKind: 'rect', ueId: 'rect-1' });
+    assert.ok(
+      /data-ue-id="root-slide"[^>]*style="[^"]*position\s*:\s*relative/i.test(r1.html),
+      'Flex slide root container must receive position:relative without losing existing styles',
+    );
+    assert.ok(r1.html.includes('display:flex;flex-direction:column;justify-content:space-between;position:relative;'));
+    assert.ok(r1.html.includes('[data-ue-id="rect-1"]'));
+    assert.ok(r1.html.includes('position: absolute;'));
+    assert.ok(r1.html.includes('left: 48px;'));
+    assert.ok(r1.html.includes('top: 48px;'));
+    assert.ok(r1.html.includes('z-index: 20;'));
+
+    // 2. Second insert (sticky) cascades deterministically inside bounds (+24px -> 72px) and does NOT duplicate position:relative
+    const r2 = insertElementInHtml(r1.html, { elementKind: 'sticky', ueId: 'sticky-2', text: 'Review copy' });
+    assert.equal((r2.html.match(/position\s*:\s*relative/gi) ?? []).length, 1);
+    assert.ok(r2.html.includes('left: 72px;'));
+    assert.ok(r2.html.includes('top: 72px;'));
+
+    // 3. Third insert (text) with explicit caller absolute coordinates preserves caller left/top cleanly
+    const r3 = insertElementInHtml(r2.html, {
+      elementKind: 'text',
+      ueId: 'text-3',
+      text: 'Pinned note',
+      styles: { position: 'absolute', left: '160px', top: '120px' },
+    });
+    assert.ok(r3.html.includes('[data-ue-id="text-3"]'));
+    assert.ok(r3.html.includes('left: 160px;'));
+    assert.ok(r3.html.includes('top: 120px;'));
+  });
+
+  it('ensures all 4 EMPTY_ARTBOARD_PRESETS declare position:relative and overflow:hidden on root with zero CDN or #D97757', () => {
+    for (const [key, preset] of Object.entries(EMPTY_ARTBOARD_PRESETS)) {
+      assert.ok(
+        /^<div\b[^>]*style="[^"]*position\s*:\s*relative[^"]*overflow\s*:\s*hidden/i.test(preset.html.trim()),
+        `Preset ${key} root must declare position:relative and overflow:hidden`,
+      );
+      assert.equal(/#D97757|https?:\/\//i.test(preset.html), false, `Preset ${key} must be zero-CDN and zero-#D97757`);
+    }
   });
 });

@@ -17,7 +17,9 @@ import { clampNumber, projectWorldRectToScreen } from './camera.ts';
 import type { FlowEdge } from './flow-layer.ts';
 import { escapeHtml } from './ue/dom-utils.ts';
 
-export type MobileSheetKind = 'pages' | 'tweaks' | 'comments' | 'share';
+import { getThemeToggleIcon } from './ue/presets.ts';
+
+export type MobileSheetKind = 'pages' | 'tweaks' | 'comments' | 'share' | 'more';
 export type MobileInsertKind = 'text' | 'frame' | 'rect' | 'sticky';
 
 export interface MobileBoardSummary {
@@ -85,6 +87,17 @@ export interface MobileUiHost {
   onRetryLoad: () => void;
   onShowToast: (msg: string) => void;
   onRequestRender: () => void;
+  getSurfaceMode?: () => 'light' | 'dark';
+  getUndoCount?: () => number;
+  getRedoCount?: () => number;
+  onToggleTheme?: () => void;
+  onToggleLayers?: () => void;
+  onOpenDiff?: () => void;
+  onCreatePresetArtboard?: (presetKey: string) => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onZoomFit?: () => void;
+  onBeforeOpenOverlay?: (kind: 'sheet' | 'pager' | 'prop-popover') => void;
 }
 
 export class MobileUiController {
@@ -139,10 +152,19 @@ export class MobileUiController {
     if (!badge) return;
     badge.textContent = pct;
     badge.dataset.visible = 'true';
+    badge.style.pointerEvents = 'auto';
+    badge.style.cursor = 'pointer';
     if (this.zoomBadgeTimer) clearTimeout(this.zoomBadgeTimer);
     this.zoomBadgeTimer = setTimeout(() => {
       badge.dataset.visible = 'false';
+      badge.style.pointerEvents = 'none';
     }, 1200);
+  }
+
+  public refreshActiveSheet(): void {
+    if (this.activeSheet === 'more') {
+      this.openHalfSheet('more');
+    }
   }
 
   public showErrorBanner(detail: string): void {
@@ -427,7 +449,16 @@ export class MobileUiController {
   // Half-Sheet Drawers (50vh: Pages, Tweaks, Comments, Share)
   // --------------------------------------------------------------------------
 
+  public toggleHalfSheet(sheet: MobileSheetKind): void {
+    if (this.activeSheet === sheet) {
+      this.closeHalfSheet();
+      return;
+    }
+    this.openHalfSheet(sheet);
+  }
+
   public openHalfSheet(sheet: MobileSheetKind): void {
+    this.host.onBeforeOpenOverlay?.('sheet');
     this.activeSheet = sheet;
     const backdrop = document.getElementById('mobile-sheet-backdrop');
     const drawer = document.getElementById('mobile-half-sheet');
@@ -438,18 +469,28 @@ export class MobileUiController {
     if (backdrop) backdrop.dataset.open = 'true';
     drawer.dataset.open = 'true';
     drawer.dataset.sheet = sheet;
+    const isMobile = document.getElementById('app')?.dataset.mobile === 'true';
+    if (!isMobile && sheet === 'more') {
+      drawer.style.left = 'auto';
+      drawer.style.right = '14px';
+      drawer.style.transformOrigin = 'top right';
+    } else {
+      drawer.style.left = '';
+      drawer.style.right = '';
+      drawer.style.transformOrigin = '';
+    }
     bodyEl.replaceChildren();
 
     if (sheet === 'pages') {
       const allBoards = this.host.getVisibleBoards();
-      if (titleEl) titleEl.textContent = `Pages & Boards (${allBoards.length})`;
+      if (titleEl) titleEl.textContent = `Pages (${allBoards.length})`;
       const search = document.createElement('input');
       search.type = 'search';
       search.className = 'prop-input';
       search.placeholder = 'Filter boards…';
-      search.style.height = '38px';
+      search.style.height = '34px';
       const listWrap = document.createElement('div');
-      listWrap.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
+      listWrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
 
       const renderList = (query: string) => {
         listWrap.replaceChildren();
@@ -466,12 +507,12 @@ export class MobileUiController {
           const thumbUri = this.host.getThumbnailDataUri(b.id);
           const thumbHtml = thumbUri
             ? `<img class="sheet-board-thumb" src="${thumbUri}" alt="" />`
-            : `<span class="sheet-board-thumb" style="background:${b.dominantBg || '#FFFFFF'};"></span>`;
+            : `<span class="sheet-board-thumb" aria-hidden="true" style="display:grid;place-items:center;color:var(--ag-ink-muted);font-family:var(--ag-mono);font-size:9px;letter-spacing:0.04em;text-transform:uppercase;">${escapeHtml(b.platform.slice(0, 4))}</span>`;
           row.innerHTML =
             `${thumbHtml}` +
             `<div style="flex:1;min-width:0;">` +
-            `<div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.label)}</div>` +
-            `<div style="font-size:11.5px;color:var(--ag-ink-muted);">${escapeHtml(b.platform)} · ${b.w}×${b.h}</div>` +
+            `<div class="sheet-row-title" style="font-size:13px;font-weight:600;color:var(--ag-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.label)}</div>` +
+            `<div class="sheet-row-meta" style="font-size:11.5px;color:var(--ag-ink-secondary);">${escapeHtml(b.platform)} · ${b.w}×${b.h}</div>` +
             `</div><span style="font-size:12px;color:var(--ag-ink-muted);">↗</span>`;
           row.addEventListener('click', () => {
             this.closeHalfSheet();
@@ -482,14 +523,54 @@ export class MobileUiController {
       };
       search.addEventListener('input', () => renderList(search.value));
       renderList('');
-      bodyEl.append(search, listWrap);
+
+      const newWrap = document.createElement('div');
+      newWrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px solid var(--ag-hairline);';
+      const newBtn = document.createElement('button');
+      newBtn.type = 'button';
+      newBtn.id = 'btn-pages-new-artboard';
+      newBtn.className = 'sheet-share-btn';
+      newBtn.innerHTML = `<span style="font-weight:600;">+ New artboard</span><span style="font-size:11.5px;color:var(--ag-ink-secondary);">4 sizes</span>`;
+      const presetStrip = document.createElement('div');
+      presetStrip.style.cssText = 'display:none;grid-template-columns:1fr 1fr;gap:6px;';
+      for (const p of [
+        { key: 'desktop', label: 'Desktop', dim: '1440×900' },
+        { key: 'phone', label: 'Phone', dim: '390×844' },
+        { key: 'slide', label: 'Slide 16:9', dim: '1280×720' },
+        { key: 'doc', label: 'Doc', dim: '816×1056' },
+      ]) {
+        const pb = document.createElement('button');
+        pb.type = 'button';
+        pb.className = 'sheet-share-btn';
+        pb.style.cssText = 'flex-direction:column;align-items:flex-start;gap:2px;min-height:0;padding:7px 9px;';
+        pb.innerHTML = `<span style="font-size:12px;font-weight:600;color:var(--ag-ink);">${p.label}</span><span style="font-size:10.5px;color:var(--ag-ink-secondary);">${p.dim}</span>`;
+        pb.addEventListener('click', () => {
+          this.closeHalfSheet();
+          this.host.onCreatePresetArtboard?.(p.key);
+        });
+        presetStrip.appendChild(pb);
+      }
+      newBtn.addEventListener('click', () => {
+        const open = presetStrip.style.display === 'grid';
+        presetStrip.style.display = open ? 'none' : 'grid';
+      });
+      newWrap.append(newBtn, presetStrip);
+      bodyEl.append(search, listWrap, newWrap);
     } else if (sheet === 'tweaks') {
       if (titleEl) titleEl.textContent = 'Live Tweaks';
       const ctrls = this.host.getTweaksControls();
       if (ctrls.length === 0) {
         const empty = document.createElement('div');
-        empty.style.cssText = 'color:var(--ag-ink-muted);font-size:12.5px;padding:8px 0;';
-        empty.textContent = 'No tweaks configured yet for this workspace.';
+        empty.className = 'sheet-empty-state';
+        empty.style.cssText =
+          'display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:24px 12px;color:var(--ag-ink-secondary);';
+        empty.innerHTML =
+          `<svg width="24" height="24" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" style="opacity:0.65;">` +
+          `<line x1="2.5" y1="4.5" x2="13.5" y2="4.5"/><circle cx="6" cy="4.5" r="1.5" fill="currentColor"/>` +
+          `<line x1="2.5" y1="8" x2="13.5" y2="8"/><circle cx="10.5" cy="8" r="1.5" fill="currentColor"/>` +
+          `<line x1="2.5" y1="11.5" x2="13.5" y2="11.5"/><circle cx="5" cy="11.5" r="1.5" fill="currentColor"/></svg>` +
+          `<div style="font-size:13px;font-weight:600;color:var(--ag-ink);">No live tweaks yet</div>` +
+          `<div style="font-size:12px;line-height:1.45;color:var(--ag-ink-secondary);max-width:230px;">Initialize a UE Spec or add tweaks.json to tune tokens live.</div>`;
         bodyEl.appendChild(empty);
       } else {
         for (const ctrl of ctrls) {
@@ -551,26 +632,129 @@ export class MobileUiController {
         }
       }
     } else if (sheet === 'share') {
-      if (titleEl) titleEl.textContent = 'Share & Export';
-      const formats: Array<{ fmt: string; label: string; desc: string }> = [
-        { fmt: 'standalone-html', label: 'Standalone Offline HTML', desc: 'Single semantic file' },
-        { fmt: 'handoff', label: 'Developer Handoff Bundle', desc: 'Pure semantic HTML + tokens' },
-        { fmt: 'pdf', label: 'Vector PDF', desc: 'Multi-page print deck' },
-        { fmt: 'pptx-editable', label: 'Editable PowerPoint (.pptx)', desc: '1280×720 native slides' },
-        { fmt: 'claude-bundle', label: 'Claude Design Bundle (.zip)', desc: 'Privacy-gated cloud upload' },
+      if (titleEl) titleEl.textContent = 'Share';
+      const primaryFormats: Array<{ fmt: string; label: string; desc: string }> = [
+        { fmt: 'standalone-html', label: 'HTML', desc: 'Single offline file' },
+        { fmt: 'pdf', label: 'PDF', desc: 'Vector pages' },
+        { fmt: 'png', label: 'PNG', desc: 'Board snapshot' },
       ];
-      for (const item of formats) {
+      const moreFormats: Array<{ fmt: string; label: string; desc: string }> = [
+        { fmt: 'pptx-editable', label: 'PPTX', desc: 'Editable slides' },
+        { fmt: 'handoff', label: 'Handoff', desc: 'Tokens & views' },
+        { fmt: 'figma-ir', label: 'Figma', desc: 'Structured IR' },
+        { fmt: 'claude-bundle', label: 'Claude Design', desc: 'Bundle (.zip)' },
+      ];
+      const makeShareRow = (item: { fmt: string; label: string; desc: string }) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'sheet-share-btn';
+        btn.dataset.exportFormat = item.fmt;
         btn.innerHTML =
-          `<span>${item.label}</span><span style="font-size:11.5px;color:var(--ag-ink-muted);">${item.desc}</span>`;
+          `<span class="sheet-row-title" style="font-weight:600;color:var(--ag-ink);">${item.label}</span>` +
+          `<span class="sheet-row-meta" style="font-size:11.5px;color:var(--ag-ink-secondary);">${item.desc}</span>`;
         btn.addEventListener('click', () => {
           this.closeHalfSheet();
           this.host.onExportFormat(item.fmt);
         });
-        bodyEl.appendChild(btn);
-      }
+        return btn;
+      };
+      for (const item of primaryFormats) bodyEl.appendChild(makeShareRow(item));
+
+      const details = document.createElement('details');
+      details.id = 'share-more-formats';
+      details.style.cssText = 'margin-top:2px;';
+      const summary = document.createElement('summary');
+      summary.style.cssText =
+        'list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:8px;font-size:12px;font-weight:500;color:var(--ag-ink-secondary);user-select:none;';
+      summary.innerHTML = `<span>More formats</span><span aria-hidden="true">›</span>`;
+      const moreList = document.createElement('div');
+      moreList.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:6px;';
+      for (const item of moreFormats) moreList.appendChild(makeShareRow(item));
+      details.append(summary, moreList);
+      bodyEl.appendChild(details);
+    } else if (sheet === 'more') {
+      if (titleEl) titleEl.textContent = 'More';
+      const mode = this.host.getSurfaceMode?.() ?? 'dark';
+      const nextModeLabel = mode === 'dark' ? 'Light' : 'Dark';
+      const themeBtn = document.createElement('button');
+      themeBtn.type = 'button';
+      themeBtn.id = 'btn-more-theme';
+      themeBtn.className = 'sheet-share-btn';
+      themeBtn.innerHTML =
+        `<span class="sheet-row-title" style="font-weight:500;color:var(--ag-ink);">Appearance</span>` +
+        `<span class="sheet-row-meta" style="font-size:12px;color:var(--ag-ink-secondary);">${getThemeToggleIcon(mode)} ${nextModeLabel}</span>`;
+      themeBtn.addEventListener('click', () => {
+        this.host.onToggleTheme?.();
+        this.openHalfSheet('more');
+      });
+
+      const layersBtn = document.createElement('button');
+      layersBtn.type = 'button';
+      layersBtn.id = 'btn-more-layers';
+      layersBtn.className = 'sheet-share-btn';
+      layersBtn.innerHTML =
+        `<span class="sheet-row-title" style="font-weight:500;color:var(--ag-ink);">Layers</span>` +
+        `<span class="sheet-row-meta" style="font-size:11.5px;color:var(--ag-ink-secondary);">Tree</span>`;
+      layersBtn.addEventListener('click', () => {
+        this.closeHalfSheet();
+        this.host.onToggleLayers?.();
+      });
+
+      const diffBtn = document.createElement('button');
+      diffBtn.type = 'button';
+      diffBtn.id = 'btn-more-diff';
+      diffBtn.className = 'sheet-share-btn';
+      diffBtn.innerHTML =
+        `<span class="sheet-row-title" style="font-weight:500;color:var(--ag-ink);">Compare Diff</span>` +
+        `<span class="sheet-row-meta" style="font-size:11.5px;color:var(--ag-ink-secondary);">Git</span>`;
+      diffBtn.addEventListener('click', () => {
+        this.closeHalfSheet();
+        this.host.onOpenDiff?.();
+      });
+
+      const newArtboardBtn = document.createElement('button');
+      newArtboardBtn.type = 'button';
+      newArtboardBtn.id = 'btn-more-new';
+      newArtboardBtn.className = 'sheet-share-btn';
+      newArtboardBtn.innerHTML =
+        `<span class="sheet-row-title" style="font-weight:500;color:var(--ag-ink);">New Artboard</span>` +
+        `<span class="sheet-row-meta" style="font-size:11.5px;color:var(--ag-ink-secondary);">+</span>`;
+      newArtboardBtn.addEventListener('click', () => {
+        this.openHalfSheet('pages');
+        document.getElementById('btn-pages-new-artboard')?.click();
+      });
+
+      const undoRedoRow = document.createElement('div');
+      undoRedoRow.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:6px;padding-top:4px;border-top:1px solid var(--ag-hairline);';
+      const undoCount = this.host.getUndoCount?.() ?? 0;
+      const redoCount = this.host.getRedoCount?.() ?? 0;
+
+      const undoBtn = document.createElement('button');
+      undoBtn.type = 'button';
+      undoBtn.id = 'btn-more-undo';
+      undoBtn.className = 'sheet-share-btn';
+      undoBtn.disabled = undoCount === 0;
+      undoBtn.style.opacity = undoCount === 0 ? '0.45' : '1';
+      undoBtn.innerHTML = `<span style="font-weight:500;color:var(--ag-ink);">Undo</span><span style="font-size:11px;color:var(--ag-ink-secondary);">⌘Z</span>`;
+      undoBtn.addEventListener('click', () => {
+        this.host.onUndo?.();
+        this.openHalfSheet('more');
+      });
+
+      const redoBtn = document.createElement('button');
+      redoBtn.type = 'button';
+      redoBtn.id = 'btn-more-redo';
+      redoBtn.className = 'sheet-share-btn';
+      redoBtn.disabled = redoCount === 0;
+      redoBtn.style.opacity = redoCount === 0 ? '0.45' : '1';
+      redoBtn.innerHTML = `<span style="font-weight:500;color:var(--ag-ink);">Redo</span><span style="font-size:11px;color:var(--ag-ink-secondary);">⇧⌘Z</span>`;
+      redoBtn.addEventListener('click', () => {
+        this.host.onRedo?.();
+        this.openHalfSheet('more');
+      });
+
+      undoRedoRow.append(undoBtn, redoBtn);
+      bodyEl.append(themeBtn, layersBtn, diffBtn, newArtboardBtn, undoRedoRow);
     }
   }
 
@@ -592,6 +776,7 @@ export class MobileUiController {
       this.host.onShowToast('No boards on canvas yet');
       return;
     }
+    this.host.onBeforeOpenOverlay?.('pager');
     this.pagerOpen = true;
     this.pagerPlayMode = playMode;
     this.pagerBoardId = boardId && this.host.getBoardById(boardId) ? boardId : boards[0]!.id;
@@ -721,23 +906,8 @@ export class MobileUiController {
     const byId = (id: string) => document.getElementById(id);
     const sig = { signal: this.ac.signal };
 
-    // Mobile Top Bar & Half-Sheet
-    byId('btn-mobile-play')?.addEventListener(
-      'click',
-      () => {
-        this.openFocusPager(this.host.getSelectedBoardId() ?? undefined, true);
-      },
-      sig,
-    );
-    byId('btn-mobile-tweaks')?.addEventListener('click', () => this.openHalfSheet('tweaks'), sig);
-    byId('btn-mobile-pager')?.addEventListener(
-      'click',
-      () => {
-        this.openFocusPager(this.host.getSelectedBoardId() ?? undefined, false);
-      },
-      sig,
-    );
-    byId('btn-mobile-share')?.addEventListener('click', () => this.openHalfSheet('share'), sig);
+    // Transient zoom badge clicks to Fit All
+    byId('zoom-badge')?.addEventListener('click', () => this.host.onZoomFit?.(), sig);
     byId('btn-close-mobile-sheet')?.addEventListener('click', () => this.closeHalfSheet(), sig);
     byId('mobile-sheet-backdrop')?.addEventListener('click', () => this.closeHalfSheet(), sig);
 

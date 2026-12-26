@@ -17,7 +17,7 @@
  */
 
 import type { CameraState, Point2D, Rect2D, ViewportSize } from './camera.ts';
-import { CameraController, clampNumber, detectMobileViewport, formatWorldLayerTransform } from './camera.ts';
+import { CameraController, clampNumber, formatWorldLayerTransform } from './camera.ts';
 import type { DiffViewController } from './diff-view.ts';
 import { DiffViewController as DiffViewCtrl } from './diff-view.ts';
 import {
@@ -126,6 +126,7 @@ export class AntigravityCanvasApp {
 
   private viewportSize: ViewportSize = { w: 1200, h: 800 };
   private isMobileLayout = false;
+  private isMobileDeviceBudget = false;
   private surfaceMode: 'light' | 'dark' = 'dark';
   private tool: ToolMode = 'select';
   private flowMode: FlowDisplayMode = 'all';
@@ -133,6 +134,7 @@ export class AntigravityCanvasApp {
   private activeWorkspaceRoot: string | undefined = undefined;
   private selectedBoardId: string | null = null;
   private selectedUeId: string | null = null;
+  private lastFocusBoardId: string | null = null;
   private pendingInsertKind: MobileInsertKind | null = null;
   private hoveredUeRectWorld: Rect2D | null = null;
   private pendingCommentDraft: { boardId: string; ueId: string | null; worldPt: Point2D } | null = null;
@@ -154,11 +156,12 @@ export class AntigravityCanvasApp {
     const overlayEl = document.getElementById('overlay-layer') as HTMLElement;
 
     this.camera = new CameraController({ tx: 160, ty: 100, z: 0.72 });
-    const initialBudget = resolveHydrationBudget(detectMobileViewport(window.innerWidth));
+    const initMobileBudget = this.detectMobileDeviceBudget(window.innerWidth);
+    const initialBudget = resolveHydrationBudget(initMobileBudget);
     this.hydrationPool = new HydrationPool(initialBudget);
     this.bitmapCache = new BitmapLruCache<ImageBitmap>(initialBudget.maxBitmapBytes);
     this.plane0 = new Plane0Renderer(gridCanvas, this.bitmapCache, {
-      maxThumbnailImages: detectMobileViewport(window.innerWidth) ? 48 : 200,
+      maxThumbnailImages: initMobileBudget ? 48 : 200,
     });
     this.threePlane = new SharedThreePlane(threeCanvas);
     this.boardMounter = new BoardMounter(
@@ -178,7 +181,7 @@ export class AntigravityCanvasApp {
         },
       },
       this.hydrationPool,
-      { maxHtmlCacheEntries: detectMobileViewport(window.innerWidth) ? 16 : 32 },
+      { maxHtmlCacheEntries: initMobileBudget ? 16 : 32 },
     );
 
     this.overlay = new OverlayRenderer(overlayEl, {
@@ -328,8 +331,26 @@ export class AntigravityCanvasApp {
       getUndoCount: () => this.undoRedo.getUndoCount(),
       getRedoCount: () => this.undoRedo.getRedoCount(),
       isLibraryVisible: () => Boolean(this.libraryView?.isVisible()),
-      onToggleLibrary: (open) => this.toggleLibraryView(open),
-      onOpenMobilePagesSheet: () => this.mobileUi.openHalfSheet('pages'),
+      onToggleLibrary: (open) => {
+        if (open) this.closeAllPopovers();
+        this.toggleLibraryView(open);
+      },
+      onOpenMobilePagesSheet: () => this.mobileUi.toggleHalfSheet('pages'),
+      onOpenDesktopPopover: (kind) => this.mobileUi.toggleHalfSheet(kind),
+      onOpenFocusPager: (play) => this.mobileUi.openFocusPager(this.selectedBoardId ?? undefined, play),
+      onInsertDockElement: (kind) => {
+        this.closeAllPopovers();
+        const targetId = this.selectedBoardId ?? this.getOrderedVisibleBoards()[0]?.id ?? null;
+        if (targetId && this.boardMounter.hasMounted(targetId)) {
+          this.insertElementOnBoard(targetId, kind);
+        } else if (targetId) {
+          this.pendingInsertKind = kind;
+          this.chrome.showToast(`Click a board to insert ${kind}`);
+        } else {
+          this.chrome.showToast('Create a board first');
+        }
+      },
+      onBeforeOpenAsk: () => this.closeAllPopovers('ask'),
       onCreatePresetArtboard: (k) => void this.createPresetArtboard(k),
       onPromptAgent: (p) => void this.handlePromptAgent(p),
       onOpenDiff: () => {
@@ -364,11 +385,13 @@ export class AntigravityCanvasApp {
       onRedo: () => this.opEngine.performRedo(),
       onZoomStep: (factor) => {
         this.camera.applyZoomAt(this.viewportSize.w * 0.5, this.viewportSize.h * 0.5, factor, performance.now());
+        this.chrome.syncZoomReadout(this.camera.state.z);
         this.mobileUi.showZoomBadge(this.camera.state.z);
         this.scheduleRender(true);
       },
       onZoomReset: () => {
         this.camera.state = { ...this.camera.state, z: 1 };
+        this.chrome.syncZoomReadout(1);
         this.mobileUi.showZoomBadge(1);
         this.scheduleRender(true);
       },
@@ -450,6 +473,31 @@ export class AntigravityCanvasApp {
       onRetryLoad: () => void this.reloadWorkspaceManifest(),
       onShowToast: (msg) => this.chrome.showToast(msg),
       onRequestRender: () => this.scheduleRender(true),
+      getSurfaceMode: () => this.surfaceMode,
+      getUndoCount: () => this.undoRedo.getUndoCount(),
+      getRedoCount: () => this.undoRedo.getRedoCount(),
+      onToggleTheme: () => this.applyTheme(this.surfaceMode === 'dark' ? 'light' : 'dark'),
+      onToggleLayers: () => {
+        if (this.isMobileLayout) {
+          this.mobileUi.openHalfSheet('pages');
+          return;
+        }
+        const panel = document.getElementById('layers-panel');
+        if (!panel) return;
+        const collapsed = panel.dataset.collapsed === 'true';
+        panel.dataset.collapsed = String(!collapsed);
+        this.handleResize();
+      },
+      onOpenDiff: () => {
+        const bid = this.selectedBoardId ?? Object.keys(this.manifest.boards)[0];
+        if (bid) void this.openDiffModal({ mode: 'git', boardId: bid, gitRef: 'HEAD' });
+        else this.chrome.showToast('Create or open a board first to compare Diff');
+      },
+      onCreatePresetArtboard: (k) => void this.createPresetArtboard(k),
+      onUndo: () => this.opEngine.performUndo(),
+      onRedo: () => this.opEngine.performRedo(),
+      onZoomFit: () => this.fitAllBoards(),
+      onBeforeOpenOverlay: (kind) => this.closeAllPopovers(kind === 'prop-popover' ? 'context' : kind),
     });
 
     this.gestures = new GestureController({
@@ -473,10 +521,7 @@ export class AntigravityCanvasApp {
       onFocusPager: (bid) => this.mobileUi.openFocusPager(bid, false),
       onInsertElement: (bid, kind) => this.insertElementOnBoard(bid, kind),
       onOpenCommentPopover: (bid, uid, wpt, spt) => this.openCommentPopover(bid, uid, wpt, spt),
-      onClosePopovers: () => {
-        this.chrome.toggleAskPopover(false);
-        this.mobileUi.closeContextPropPopover();
-      },
+      onClosePopovers: () => this.closeAllPopovers(),
       onBeginGestureTx: (k, lbl, h) => this.undoRedo.beginGesture(k, lbl, h),
       onRecordGestureOp: (op) => {
         this.undoRedo.recordGestureOp(op);
@@ -506,7 +551,10 @@ export class AntigravityCanvasApp {
         if (b) this.panToBoard(b);
       },
       onFitAllBoards: () => this.fitAllBoards(),
-      onShowZoomBadge: (z) => this.mobileUi.showZoomBadge(z),
+      onShowZoomBadge: (z) => {
+        this.chrome.syncZoomReadout(z);
+        this.mobileUi.showZoomBadge(z);
+      },
       onShowToast: (msg) => this.chrome.showToast(msg),
       onRequestSyncAndRender: () => this.scheduleRender(true),
       onRequestRender: () => this.scheduleRender(),
@@ -600,6 +648,42 @@ export class AntigravityCanvasApp {
     );
   }
 
+  /**
+   * Strict mutual exclusion across all floating overlays so 2-3 popovers/bars
+   * never stack vertically on narrow Desktop side panes or mobile viewports.
+   */
+  private closeAllPopovers(except?: 'ask' | 'comment' | 'sheet' | 'context' | 'pager'): void {
+    if (except !== 'ask') this.chrome.toggleAskPopover(false);
+    if (except !== 'comment') this.closeCommentPopover();
+    if (except !== 'sheet') this.mobileUi.closeHalfSheet();
+    if (except !== 'context') {
+      this.mobileUi.closeContextPropPopover();
+      if (except === 'ask' || except === 'comment' || except === 'sheet' || except === 'pager') {
+        const bar = document.getElementById('context-prop-bar');
+        if (bar) bar.dataset.open = 'false';
+        const appEl = document.getElementById('app');
+        if (appEl) appEl.dataset.contextBarOpen = 'false';
+      }
+    }
+    if (except !== 'pager' && this.mobileUi.isFocusPagerOpen()) {
+      this.mobileUi.closeFocusPager();
+    }
+  }
+
+  /**
+   * Distinguish true mobile devices (native mobile WebView, coarse touch pointer,
+   * or phone viewport < 460px) from narrow Desktop side panes (e.g. 500-639px
+   * Antigravity aux_pane with fine mouse/trackpad and desktop RAM).
+   */
+  private detectMobileDeviceBudget(viewportWidth: number): boolean {
+    if (this.bridge.getTransportKind() === 'native') return true;
+    const coarse =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(pointer: coarse)').matches
+        : false;
+    return coarse || viewportWidth < 460;
+  }
+
   private handleResize(): void {
     const rect = this.viewportEl.getBoundingClientRect();
     this.viewportSize = { w: Math.max(1, rect.width), h: Math.max(1, rect.height) };
@@ -608,15 +692,19 @@ export class AntigravityCanvasApp {
     this.plane0.syncCanvasSize(this.viewportSize, dpr);
     this.threePlane.resize(this.viewportSize.w, this.viewportSize.h, dpr);
 
-    // P1-6: Dynamically enforce mobile/desktop memory caps on boot & resize
-    this.isMobileLayout = detectMobileViewport(this.viewportSize.w);
+    // True mobile devices (<460px / coarse pointer / native) vs narrow Desktop side pane (500-639px)
+    this.isMobileDeviceBudget = this.detectMobileDeviceBudget(this.viewportSize.w);
+    this.isMobileLayout = this.isMobileDeviceBudget;
     const appEl = document.getElementById('app');
-    if (appEl) appEl.dataset.mobile = String(this.isMobileLayout);
-    const budget = resolveHydrationBudget(this.isMobileLayout);
+    if (appEl) {
+      appEl.dataset.mobile = String(this.isMobileDeviceBudget);
+      appEl.dataset.narrowDesktop = String(!this.isMobileDeviceBudget && this.viewportSize.w < 760);
+    }
+    const budget = resolveHydrationBudget(this.isMobileDeviceBudget);
     this.hydrationPool.setBudget(budget);
     this.bitmapCache.setMaxBytes(budget.maxBitmapBytes);
-    this.plane0.setMaxThumbnailImages(this.isMobileLayout ? 48 : 200);
-    this.boardMounter.setMaxHtmlCacheEntries(this.isMobileLayout ? 16 : 32);
+    this.plane0.setMaxThumbnailImages(this.isMobileDeviceBudget ? 48 : 200);
+    this.boardMounter.setMaxHtmlCacheEntries(this.isMobileDeviceBudget ? 16 : 32);
 
     this.mobileUi.handleViewportResize();
     this.scheduleRender(true);
@@ -723,6 +811,7 @@ export class AntigravityCanvasApp {
       boardsById: this.manifest.boards,
     });
 
+    this.chrome.syncZoomReadout(cam.z);
     this.mobileUi.positionContextPropertyBar();
   }
 
@@ -743,6 +832,11 @@ export class AntigravityCanvasApp {
     const boardCenters = new Map<string, Point2D>();
     const missingSnaps: string[] = [];
     const missingHtml: string[] = [];
+    const lodOpts = {
+      isMobile: this.isMobileDeviceBudget,
+      visibleBoardCount: this.visibleBoards.length,
+      maxLiveBoards: this.hydrationPool.getBudget().maxLiveBoards,
+    };
 
     for (const entry of prefetchBoards) {
       prefetchIds.add(entry.id);
@@ -754,6 +848,7 @@ export class AntigravityCanvasApp {
         visibleIdSet.has(entry.id),
         pinnedIds.has(entry.id),
         this.camera.isGesturing,
+        lodOpts,
       );
       this.boardTiers.set(entry.id, nextTier);
 
@@ -1001,7 +1096,36 @@ export class AntigravityCanvasApp {
     this.chrome.syncPackSelect();
     this.chrome.syncEmptyCanvasState();
     this.mobileUi.syncPagerCounterBadge();
-    if (Object.keys(prevBoards).length === 0 && count > 0) this.fitAllBoards();
+
+    const focusBoardId =
+      typeof (sc as Record<string, unknown>).focusBoardId === 'string'
+        ? String((sc as Record<string, unknown>).focusBoardId)
+        : typeof (raw as Record<string, unknown>).focusBoardId === 'string'
+          ? String((raw as Record<string, unknown>).focusBoardId)
+          : null;
+    const prevWasEmpty = Object.keys(prevBoards).length === 0;
+    if (focusBoardId && this.manifest.boards[focusBoardId] && (prevWasEmpty || focusBoardId !== this.lastFocusBoardId)) {
+      this.lastFocusBoardId = focusBoardId;
+      this.panToBoard(this.manifest.boards[focusBoardId]!);
+    } else if (prevWasEmpty && count > 0) {
+      this.fitAllBoards();
+    }
+
+    // Frame-0 eager hydration fetch for visible boards on desktop (and focused board)
+    const maxEager = this.isMobileDeviceBudget ? 2 : Math.min(8, this.hydrationPool.getBudget().maxLiveBoards);
+    const eagerBoardIds = this.getOrderedVisibleBoards()
+      .slice(0, maxEager)
+      .map((b) => b.id)
+      .filter((id) => !this.boardMounter.hasHtmlCache(id));
+    if (eagerBoardIds.length > 0) {
+      void this.sessionSync.fetchBoardsBatch(eagerBoardIds);
+    }
+    const hudStatsEl = document.getElementById('hud-stats');
+    if (hudStatsEl) {
+      const visibleCount = this.getOrderedVisibleBoards().length;
+      hudStatsEl.textContent = `${visibleCount} ${visibleCount === 1 ? 'board' : 'boards'}`;
+    }
+
     this.inspector.renderLayersTree();
     this.inspector.renderDesignInspector();
     this.mobileUi.syncContextPropertyBarContent();
@@ -1105,11 +1229,85 @@ export class AntigravityCanvasApp {
       return;
     }
     const ueId = `${kind}-${createOpId('n').slice(-6)}`;
+    const mounted = this.boardMounter.getMounted(boardId);
+    const existingInsertedCount = mounted
+      ? mounted.shadow.querySelectorAll('[data-ue-kind]').length
+      : 0;
+    const sizeByKind: Record<MobileInsertKind, { w: number; h: number }> = {
+      text: { w: Math.min(240, Math.max(120, board.w - 56)), h: 44 },
+      frame: { w: Math.min(280, Math.max(140, board.w - 56)), h: 120 },
+      rect: { w: Math.min(180, Math.max(96, board.w - 56)), h: 96 },
+      sticky: { w: Math.min(200, Math.max(120, board.w - 56)), h: 88 },
+    };
+    const { w: elemW, h: elemH } = sizeByKind[kind];
+    const maxX = Math.max(28, board.w - elemW - 28);
+    const maxY = Math.max(28, board.h - elemH - 28);
+    const stagger = (existingInsertedCount % 6) * 24;
+    const leftPx = Math.round(clampNumber(48 + stagger, 28, maxX));
+    const topPx = Math.round(clampNumber(48 + stagger, 28, maxY));
+    const basePos = {
+      position: 'absolute',
+      left: `${leftPx}px`,
+      top: `${topPx}px`,
+      'z-index': '20',
+      'box-sizing': 'border-box',
+    };
+
     const defaults: Record<MobileInsertKind, { text?: string; styles: Record<string, string> }> = {
-      text: { text: 'New heading', styles: { 'font-size': '18px', 'font-weight': '600', color: '#18181B', margin: '12px 16px' } },
-      frame: { text: 'Container', styles: { padding: '16px', 'border-radius': '12px', border: '1px solid rgba(0,0,0,0.12)', background: '#FFFFFF', margin: '12px 16px' } },
-      rect: { styles: { width: '120px', height: '72px', 'border-radius': '10px', background: '#E4E4E7', margin: '12px 16px' } },
-      sticky: { text: 'Review note', styles: { padding: '10px 12px', 'border-radius': '10px', background: '#FEF3C7', color: '#78350F', 'font-size': '13px', margin: '12px 16px' } },
+      text: {
+        text: 'New heading',
+        styles: {
+          ...basePos,
+          'max-width': `${elemW}px`,
+          'font-size': '18px',
+          'font-weight': '600',
+          color: '#18181B',
+          margin: '0',
+          padding: '4px 8px',
+        },
+      },
+      frame: {
+        text: 'Container',
+        styles: {
+          ...basePos,
+          width: `${elemW}px`,
+          'min-height': `${elemH}px`,
+          padding: '16px',
+          'border-radius': '12px',
+          border: '1px solid rgba(0,0,0,0.12)',
+          background: '#FFFFFF',
+          color: '#18181B',
+          margin: '0',
+        },
+      },
+      rect: {
+        styles: {
+          ...basePos,
+          width: `${elemW}px`,
+          height: `${elemH}px`,
+          'border-radius': '12px',
+          background: '#E4E4E7',
+          border: '1px solid rgba(0,0,0,0.08)',
+          margin: '0',
+        },
+      },
+      sticky: {
+        text: 'Review note',
+        styles: {
+          ...basePos,
+          width: `${elemW}px`,
+          'min-height': `${elemH}px`,
+          padding: '12px 14px',
+          'border-radius': '12px',
+          background: '#FEF3C7',
+          color: '#78350F',
+          border: '1px solid rgba(120,53,15,0.16)',
+          'box-shadow': '0 4px 14px rgba(0,0,0,0.10)',
+          'font-size': '13px',
+          'font-weight': '500',
+          margin: '0',
+        },
+      },
     };
     const spec = defaults[kind];
     const op: DesignOp = {
@@ -1128,8 +1326,9 @@ export class AntigravityCanvasApp {
   private openCommentPopover(boardId: string, ueId: string | null, worldPt: Point2D, screenPt: Point2D): void {
     const pop = document.getElementById('comment-popover');
     if (!pop) return;
+    this.closeAllPopovers('comment');
     this.pendingCommentDraft = { boardId, ueId, worldPt };
-    const lbl = document.getElementById('comment-target-label');
+    const lbl = document.getElementById('comment-anchor-label') ?? document.getElementById('comment-target-label');
     if (lbl) lbl.textContent = `${this.manifest.boards[boardId]?.label ?? boardId}${ueId ? ` › ${ueId}` : ''}`;
     pop.style.left = `${clampNumber(screenPt.x + 12, 12, Math.max(12, this.viewportSize.w - 284))}px`;
     pop.style.top = `${clampNumber(screenPt.y + 12, 56, Math.max(56, this.viewportSize.h - 190))}px`;
@@ -1387,12 +1586,19 @@ export class AntigravityCanvasApp {
     if (this.bridge.isConnected()) {
       try {
         this.chrome.showToast(`Exporting ${format}…`);
+        const isPng = format === 'png';
+        const targetBoardId = this.selectedBoardId ?? this.getOrderedVisibleBoards()[0]?.id;
         const res = await this.scheduler.schedule('inspect', () =>
-          this.bridge.callServerTool('design_export', {
-            format,
-            ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
-            ...(format.startsWith('claude-') ? { privacyMode: 'block' } : {}),
-          }),
+          isPng && targetBoardId
+            ? this.bridge.callServerTool('design_screenshot_board', {
+                boardId: targetBoardId,
+                ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+              })
+            : this.bridge.callServerTool('design_export', {
+                format: isPng ? 'review-bundle' : format,
+                ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+                ...(format.startsWith('claude-') ? { privacyMode: 'block' } : {}),
+              }),
         );
         const sc = (res.structuredContent ?? {}) as Record<string, unknown>;
         if (res.isError || sc.ok === false) {
@@ -1436,8 +1642,10 @@ export class AntigravityCanvasApp {
   }
 
   private panToBoard(board: BoardManifestItem): void {
+    this.camera.stopInertia();
+    this.camera.isGesturing = false;
     this.camera.state = this.fitBoundsWithSafeChrome({ minX: board.x, minY: board.y, maxX: board.x + board.w, maxY: board.y + board.h }, 1.0);
-    this.camera.markGestureActive(performance.now());
+    this.chrome.syncZoomReadout(this.camera.state.z);
     this.mobileUi.showZoomBadge(this.camera.state.z);
     this.scheduleRender(true);
   }
@@ -1452,8 +1660,10 @@ export class AntigravityCanvasApp {
       if (b.x + b.w > maxX) maxX = b.x + b.w;
       if (b.y + b.h > maxY) maxY = b.y + b.h;
     }
+    this.camera.stopInertia();
+    this.camera.isGesturing = false;
     this.camera.state = this.fitBoundsWithSafeChrome({ minX, minY, maxX, maxY }, 1.0);
-    this.camera.markGestureActive(performance.now());
+    this.chrome.syncZoomReadout(this.camera.state.z);
     this.mobileUi.showZoomBadge(this.camera.state.z);
     this.scheduleRender(true);
   }

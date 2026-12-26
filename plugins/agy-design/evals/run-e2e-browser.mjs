@@ -34,17 +34,19 @@ import {
 import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = resolve(HERE, '..');
 const CANVAS_HTML_PATH = join(PLUGIN_ROOT, 'runtime', 'dist', 'ui', 'canvas.html');
+const MCP_SERVER_PATH = join(PLUGIN_ROOT, 'runtime', 'dist', 'mcp', 'server.js');
 
 function parseCliArgs(argv) {
   let requireBrowser = false;
   let summaryMd = null;
   let screenshotsDir = null;
+  let auditDir = null;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--require-browser') {
@@ -53,9 +55,11 @@ function parseCliArgs(argv) {
       summaryMd = argv[++i];
     } else if (arg === '--screenshots-dir' && argv[i + 1]) {
       screenshotsDir = argv[++i];
+    } else if (arg === '--audit-dir' && argv[i + 1]) {
+      auditDir = argv[++i];
     }
   }
-  return { requireBrowser, summaryMd, screenshotsDir };
+  return { requireBrowser, summaryMd, screenshotsDir, auditDir };
 }
 
 function isExecutableFile(candidate) {
@@ -174,6 +178,7 @@ function buildHostHarnessHtml() {
       const params = new URLSearchParams(window.location.search);
       const surfaceMode = params.get('mode') === 'aux_pane' ? 'aux_pane' : 'global';
       const initialTheme = params.get('theme') === 'light' ? 'light' : 'dark';
+      const liveMcp = params.get('mcp') === 'live';
       const studio = document.getElementById('studio');
 
       window.__E2E_LOG__ = [];
@@ -219,6 +224,28 @@ function buildHostHarnessHtml() {
 
         if (msg.method === 'ui/notifications/initialized') {
           window.__E2E_READY__ = true;
+          if (liveMcp) {
+            fetch('/mcp', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                jsonrpc: '2.0',
+                id: 'init-open-canvas',
+                method: 'tools/call',
+                params: { name: 'design_open_canvas', arguments: {} }
+              })
+            })
+              .then((r) => r.json())
+              .then((rpcRes) => {
+                postToApp({
+                  jsonrpc: '2.0',
+                  method: 'ui/notifications/tool-result',
+                  params: rpcRes.result || {}
+                });
+              })
+              .catch(() => {});
+            return;
+          }
           postToApp({
             jsonrpc: '2.0',
             method: 'ui/notifications/tool-result',
@@ -238,6 +265,29 @@ function buildHostHarnessHtml() {
         }
 
         if (msg.method === 'tools/call') {
+          if (liveMcp) {
+            fetch('/mcp', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(msg)
+            })
+              .then((r) => r.json())
+              .then((rpcRes) => {
+                postToApp({
+                  jsonrpc: '2.0',
+                  id: msg.id,
+                  ...(rpcRes.error ? { error: rpcRes.error } : { result: rpcRes.result || {} })
+                });
+              })
+              .catch((err) => {
+                postToApp({
+                  jsonrpc: '2.0',
+                  id: msg.id,
+                  error: { code: -32603, message: String(err) }
+                });
+              });
+            return;
+          }
           const toolName = msg.params && msg.params.name;
           const toolArgs = (msg.params && msg.params.arguments) || {};
           if (toolName === 'design_upsert_board') {
@@ -360,10 +410,28 @@ function buildHostHarnessHtml() {
 </html>`;
 }
 
-async function startHarnessServer(canvasHtml) {
+async function startHarnessServer(canvasHtml, liveMcpHandler) {
   const harnessHtml = buildHostHarnessHtml();
   const server = createServer((req, res) => {
     const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    if (reqUrl.pathname === '/mcp' && req.method === 'POST' && liveMcpHandler) {
+      let body = '';
+      req.on('data', (chunk) => {
+        body += chunk;
+      });
+      req.on('end', async () => {
+        try {
+          const parsed = JSON.parse(body);
+          const reply = await liveMcpHandler(parsed);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(reply ?? { jsonrpc: '2.0', id: parsed.id, result: {} }));
+        } catch (err) {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: String(err) } }));
+        }
+      });
+      return;
+    }
     if (reqUrl.pathname === '/canvas.html') {
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
@@ -437,7 +505,7 @@ class MinimalCdpSession {
     });
 
     const activePortFile = join(this.userDataDir, 'DevToolsActivePort');
-    const deadline = Date.now() + 10000;
+    const deadline = Date.now() + 35000;
     let wsEndpoint = null;
 
     while (Date.now() < deadline) {
@@ -470,30 +538,41 @@ class MinimalCdpSession {
       throw new Error(`Timed out waiting for Chrome DevTools endpoint. Stderr: ${stderrText.slice(0, 300)}`);
     }
 
-    await new Promise((resolveWs, rejectWs) => {
-      const ws = new WebSocket(wsEndpoint);
-      const timer = setTimeout(() => {
-        ws.close();
-        rejectWs(new Error('Timed out connecting to Chrome CDP WebSocket'));
-      }, 5000);
-      ws.addEventListener('open', () => {
-        clearTimeout(timer);
-        this.ws = ws;
-        resolveWs();
-      });
-      ws.addEventListener('error', () => {
-        clearTimeout(timer);
-        rejectWs(new Error(`CDP WebSocket connection failed (${wsEndpoint})`));
-      });
-      ws.addEventListener('message', (ev) => this.handleMessage(String(ev.data)));
-      ws.addEventListener('close', () => {
-        for (const [id, entry] of this.pending.entries()) {
-          clearTimeout(entry.timer);
-          entry.reject(new Error('CDP WebSocket closed'));
-          this.pending.delete(id);
-        }
-      });
-    });
+    let lastWsErr = null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        await new Promise((resolveWs, rejectWs) => {
+          const ws = new WebSocket(wsEndpoint);
+          const timer = setTimeout(() => {
+            ws.close();
+            rejectWs(new Error('Timed out connecting to Chrome CDP WebSocket'));
+          }, 5000);
+          ws.addEventListener('open', () => {
+            clearTimeout(timer);
+            this.ws = ws;
+            resolveWs();
+          });
+          ws.addEventListener('error', () => {
+            clearTimeout(timer);
+            rejectWs(new Error(`CDP WebSocket connection failed (${wsEndpoint})`));
+          });
+          ws.addEventListener('message', (ev) => this.handleMessage(String(ev.data)));
+          ws.addEventListener('close', () => {
+            for (const [id, entry] of this.pending.entries()) {
+              clearTimeout(entry.timer);
+              entry.reject(new Error('CDP WebSocket closed'));
+              this.pending.delete(id);
+            }
+          });
+        });
+        lastWsErr = null;
+        break;
+      } catch (err) {
+        lastWsErr = err;
+        await sleep(150 * (attempt + 1));
+      }
+    }
+    if (lastWsErr) throw lastWsErr;
 
     const created = await this.sendBrowser('Target.createTarget', { url: 'about:blank' });
     const targetId = String(created.targetId || '');
@@ -723,8 +802,19 @@ function runStaticFallbackAudit(canvasHtml, reason) {
   };
 }
 
-async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir) {
-  const { server, baseUrl } = await startHarnessServer(canvasHtml);
+async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, auditDir) {
+  const liveTmpRoot = mkdtempSync(join(tmpdir(), 'agy-b6-sidepane-'));
+  let liveMcpServer = null;
+  if (existsSync(MCP_SERVER_PATH)) {
+    const mod = await import(pathToFileURL(MCP_SERVER_PATH).href);
+    if (typeof mod.createDesignMcpServer === 'function') {
+      liveMcpServer = mod.createDesignMcpServer({ defaultWorkspaceRoot: liveTmpRoot });
+    }
+  }
+  const { server, baseUrl } = await startHarnessServer(
+    canvasHtml,
+    liveMcpServer ? (reqMsg) => liveMcpServer.handleMessage(reqMsg) : null,
+  );
   const cdp = new MinimalCdpSession(chromePath);
   const checks = [];
   const savedScreenshots = [];
@@ -732,10 +822,20 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir) {
   if (screenshotsDir) {
     mkdirSync(screenshotsDir, { recursive: true });
   }
+  if (auditDir) {
+    mkdirSync(auditDir, { recursive: true });
+  }
 
   const maybeShot = async (filename) => {
     if (!screenshotsDir) return;
     const outPath = join(screenshotsDir, filename);
+    await cdp.capturePng(outPath);
+    savedScreenshots.push(outPath);
+  };
+
+  const maybeAuditShot = async (filename) => {
+    if (!auditDir) return;
+    const outPath = join(auditDir, filename);
     await cdp.capturePng(outPath);
     savedScreenshots.push(outPath);
   };
@@ -892,35 +992,40 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir) {
       return `borderTopWidth=0px; global->design_app_prompt_agent OK; aux_pane->ui/message OK`;
     });
 
-    // B4: Instant Artboard Creation + Light/Dark Theme Toggle & Target-Mode Icon
-    await runCheck('B4', 'Instant Desktop Artboard Creation (design_upsert_board) & Dark<->Light Target-Mode Icon', async () => {
+    // B4: Instant Artboard Creation + Light/Dark Theme Toggle via More Popover
+    await runCheck('B4', 'Instant Desktop Artboard Creation (design_upsert_board) & Dark<->Light Appearance Toggle', async () => {
       await cdp.navigate(`${baseUrl}/?mode=global&theme=dark`);
 
-      // First test Dark -> Light -> Dark toggle on empty canvas so we can capture studio-light-empty.png
+      // Test Dark -> Light -> Dark toggle via clean top-right ⋯ More popover
       const themeCheck = await cdp.evaluate(`(() => {
         const doc = document.getElementById('studio').contentDocument;
         const win = document.getElementById('studio').contentWindow;
         const app = doc.getElementById('app');
-        const btn = doc.getElementById('btn-surface-mode');
-        const darkIcon = btn.textContent.trim();
-        btn.click();
+        doc.getElementById('btn-top-more').click();
+        const darkBtn = doc.getElementById('btn-more-theme');
+        const darkLabel = darkBtn ? darkBtn.textContent.trim() : '';
+        darkBtn.click();
         const lightTheme = app.dataset.theme;
         const lightBg = win.getComputedStyle(app).backgroundColor;
-        const lightIcon = btn.textContent.trim();
-        return { darkIcon, lightTheme, lightBg, lightIcon };
+        const lightBtn = doc.getElementById('btn-more-theme');
+        const lightLabel = lightBtn ? lightBtn.textContent.trim() : '';
+        doc.getElementById('btn-close-mobile-sheet').click();
+        return { darkLabel, lightTheme, lightBg, lightLabel };
       })()`);
-      if (themeCheck.darkIcon !== '☀') throw new Error(`Expected Sun ☀ icon in dark mode, got "${themeCheck.darkIcon}"`);
+      if (!themeCheck.darkLabel.includes('☀')) throw new Error(`Expected Sun ☀ icon in dark mode, got "${themeCheck.darkLabel}"`);
       if (themeCheck.lightTheme !== 'light' || themeCheck.lightBg !== 'rgb(245, 245, 247)') {
         throw new Error(`Expected Apple neutral light #F5F5F7, got theme=${themeCheck.lightTheme} bg=${themeCheck.lightBg}`);
       }
-      if (themeCheck.lightIcon !== '☾') throw new Error(`Expected Moon ☾ icon in light mode, got "${themeCheck.lightIcon}"`);
+      if (!themeCheck.lightLabel.includes('☾')) throw new Error(`Expected Moon ☾ icon in light mode, got "${themeCheck.lightLabel}"`);
       await sleep(220);
       await maybeShot('studio-light-empty.png');
 
       // Toggle back to dark, then click Desktop preset card
       await cdp.evaluate(`(() => {
         const doc = document.getElementById('studio').contentDocument;
-        doc.getElementById('btn-surface-mode').click();
+        doc.getElementById('btn-top-more').click();
+        doc.getElementById('btn-more-theme').click();
+        doc.getElementById('btn-close-mobile-sheet').click();
         doc.querySelector('.artboard-preset-card[data-preset="desktop"]').click();
       })()`);
       await sleep(300);
@@ -1003,9 +1108,503 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir) {
       }
       return `390x844 (2x2, 4 visible, 0 overflow) & 1280x800 (1x4, 4 visible, 0 overflow) clean`;
     });
+
+    // B6: Real 600x900 Antigravity Desktop Side-Pane Non-Blank Hydration + Zero-Overlap + Zoom Readout
+    await runCheck('B6', 'Antigravity 600x900 Side-Pane Non-Blank Hydration (4 boards Shadow DOM, 0 overlaps, live zoom readout)', async () => {
+      if (!liveMcpServer) {
+        throw new Error(`Missing compiled MCP server at ${MCP_SERVER_PATH}`);
+      }
+      const callTool = async (name, args) => {
+        const res = await liveMcpServer.handleMessage({
+          jsonrpc: '2.0',
+          id: `b6-${name}-${Date.now()}`,
+          method: 'tools/call',
+          params: { name, arguments: args },
+        });
+        if (res?.error) throw new Error(`MCP ${name} error: ${res.error.message}`);
+        if (res?.result?.isError) throw new Error(`MCP ${name} tool error: ${res.result.content?.[0]?.text ?? ''}`);
+        return res?.result?.structuredContent ?? {};
+      };
+
+      // 1. Seed 4 multi-modality boards (deliberately pass x=0,y=0 for board 2 to verify auto-overlap guard!)
+      await callTool('design_init_spec_from_template', {
+        templateId: 'mobile-ios',
+        workspaceRoot: liveTmpRoot,
+      });
+      await callTool('design_upsert_board', {
+        workspaceRoot: liveTmpRoot,
+        id: '01-mobile-overview',
+        label: '01 Mobile Overview',
+        platform: 'ios',
+        w: 393,
+        h: 852,
+        x: 0,
+        y: 0,
+        html: `<main data-ue-id="mob-root" style="padding:28px 20px;background:#F8FAFC;color:#0F172A;font-family:system-ui,sans-serif;min-height:100%;">
+          <h1 data-ue-id="mob-title" style="margin:0 0 8px;font-size:26px;font-weight:700;">Pulse Wallet</h1>
+          <p data-ue-id="mob-sub" style="margin:0 0 20px;color:#475569;font-size:14px;">Total Balance · Updated live</p>
+          <div data-ue-id="mob-card" style="padding:18px;border-radius:16px;background:#FFFFFF;border:1px solid #E2E8F0;">
+            <div style="font-size:32px;font-weight:700;">$24,890.40</div>
+            <div style="margin-top:6px;font-size:13px;color:#16A34A;">+4.8% this month</div>
+          </div>
+        </main>`,
+      });
+      await callTool('design_upsert_board', {
+        workspaceRoot: liveTmpRoot,
+        id: '02-desktop-console',
+        label: '02 Desktop Console',
+        platform: 'web',
+        w: 1280,
+        h: 800,
+        html: `<main data-ue-id="desk-root" style="padding:36px;background:#0F172A;color:#F8FAFC;font-family:system-ui,sans-serif;min-height:100%;">
+          <h1 data-ue-id="desk-title" style="margin:0 0 12px;font-size:30px;font-weight:700;">Operations Console</h1>
+          <p data-ue-id="desk-sub" style="margin:0 0 24px;color:#94A3B8;font-size:15px;">Cluster latency, throughput, and deployment health across regions.</p>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;">
+            <div style="padding:20px;border-radius:12px;background:#1E293B;"><div style="font-size:12px;color:#94A3B8;">P95 Latency</div><div style="font-size:28px;font-weight:700;margin-top:6px;">18.4 ms</div></div>
+            <div style="padding:20px;border-radius:12px;background:#1E293B;"><div style="font-size:12px;color:#94A3B8;">Availability</div><div style="font-size:28px;font-weight:700;margin-top:6px;">99.99%</div></div>
+            <div style="padding:20px;border-radius:12px;background:#1E293B;"><div style="font-size:12px;color:#94A3B8;">Active Workers</div><div style="font-size:28px;font-weight:700;margin-top:6px;">42</div></div>
+          </div>
+        </main>`,
+      });
+      await callTool('design_upsert_board', {
+        workspaceRoot: liveTmpRoot,
+        id: '03-architecture-slide',
+        label: '03 Architecture Slide',
+        platform: 'deck',
+        w: 1280,
+        h: 720,
+        html: `<section data-ue-id="slide-root" style="padding:56px;background:#FAF9F5;color:#18181B;font-family:system-ui,sans-serif;min-height:100%;">
+          <div style="font-size:13px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#2563EB;">System Architecture</div>
+          <h1 data-ue-id="slide-title" style="margin:12px 0 16px;font-size:44px;font-weight:700;">4-Layer Modular Design Engine</h1>
+          <p data-ue-id="slide-sub" style="margin:0;font-size:20px;color:#52525B;max-width:720px;">Tokens, reusable components, pure declarative views, and isolated logic controllers compiled offline.</p>
+        </section>`,
+      });
+
+      // Verify zero AABB overlap in real MCP manifest
+      const opened = await callTool('design_open_canvas', { workspaceRoot: liveTmpRoot });
+      const manifestBoards = Object.values((opened.manifest && opened.manifest.boards) || {});
+      if (manifestBoards.length !== 4) {
+        throw new Error(`Expected 4 boards in manifest, got ${manifestBoards.length}`);
+      }
+      let overlapCount = 0;
+      for (let i = 0; i < manifestBoards.length; i++) {
+        const a = manifestBoards[i];
+        for (let j = i + 1; j < manifestBoards.length; j++) {
+          const b = manifestBoards[j];
+          const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+          const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+          if (ox >= 1 && oy >= 1) overlapCount++;
+        }
+      }
+      if (overlapCount > 0) {
+        throw new Error(`Detected ${overlapCount} board AABB overlap(s) in manifest`);
+      }
+
+      // 2. Render in real 600x900 Antigravity side-pane Chrome viewport
+      await cdp.setViewport(600, 900, 2);
+      await cdp.navigate(`${baseUrl}/?mode=aux_pane&theme=dark&mcp=live`);
+
+      let sidePaneState = null;
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        sidePaneState = await cdp.evaluate(`(() => {
+          const doc = document.getElementById('studio').contentDocument;
+          if (!doc) return null;
+          const hosts = Array.from(doc.querySelectorAll('#world-layer .artboard-host'));
+          const boardSummaries = hosts.map((h) => {
+            const sr = h.shadowRoot;
+            const txt = sr ? (sr.textContent || '').replace(/\\s+/g, ' ').trim() : '';
+            return { id: h.dataset.boardId, hasShadow: Boolean(sr), textLen: txt.length };
+          });
+          const zoomText = (doc.getElementById('zoom-badge')?.textContent || '').trim();
+          const topbarSelects = doc.querySelectorAll('#topbar select').length;
+          const rightPillButtons = doc.querySelectorAll('#topbar .glass-pill:last-child button').length;
+          const dockButtons = doc.querySelectorAll('#canvas-dock button').length;
+          const app = doc.getElementById('app');
+          return {
+            emptyCanvas: app?.dataset.emptyCanvas,
+            isMobile: app?.dataset.mobile,
+            mountedBoardCount: hosts.length,
+            boardSummaries,
+            zoomText,
+            topbarSelects,
+            rightPillButtons,
+            dockButtons,
+          };
+        })()`);
+        if (
+          sidePaneState &&
+          sidePaneState.mountedBoardCount === 4 &&
+          sidePaneState.boardSummaries.every((b) => b.hasShadow && b.textLen >= 10)
+        ) {
+          break;
+        }
+        await sleep(100);
+      }
+
+      await maybeShot('sidepane-600x900-fixed.png');
+
+      if (!sidePaneState || sidePaneState.mountedBoardCount !== 4) {
+        throw new Error(
+          `Expected 4 hydrated Shadow DOM boards in 600x900 side pane, got ${JSON.stringify(sidePaneState)}`,
+        );
+      }
+      if (sidePaneState.topbarSelects !== 0 || sidePaneState.rightPillButtons !== 4 || sidePaneState.dockButtons !== 7) {
+        throw new Error(`Simple & Beauty chrome counts mismatch: ${JSON.stringify(sidePaneState)}`);
+      }
+      const blankBoards = sidePaneState.boardSummaries.filter((b) => !b.hasShadow || b.textLen < 10);
+      if (blankBoards.length > 0) {
+        throw new Error(`Blank/unhydrated boards in 600x900 side pane: ${JSON.stringify(blankBoards)}`);
+      }
+      if (!/^\d+%$/.test(sidePaneState.zoomText) || sidePaneState.zoomText === '100%') {
+        throw new Error(`Expected fitted zoom readout != '100%' on 4-board 600x900 fit, got "${sidePaneState.zoomText}"`);
+      }
+      if (cdp.exceptions.length > 0 || cdp.consoleErrors.length > 0) {
+        throw new Error(`Runtime errors in 600x900 side pane: ${[...cdp.exceptions, ...cdp.consoleErrors].join('; ')}`);
+      }
+      await maybeAuditShot('01-mac600-dark-4boards.png');
+      return `4/4 hydrated Shadow DOM boards (minText=${Math.min(...sidePaneState.boardSummaries.map((b) => b.textLen))} chars), 0 overlaps, 0 topbar selects, 4 right icons, 6+Ask dock, zoom=${sidePaneState.zoomText}`;
+    });
+
+    // B7: 9-State Apple macOS x Linear Simple & Beauty Audit (Share, More, Pages, Ask, Insert, Focus, Light, Mobile)
+    await runCheck('B7', '9-State Simple & Beauty Craft Audit (Share/More/Pages/Tweaks popovers, >=4.5:1 contrast, in-bounds insert, Focus, Light & Mobile)', async () => {
+      const contrastHelper = `
+        function parseRgba(str) {
+          const m = /rgba?\\(\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)(?:\\s*,\\s*(\\d+(?:\\.\\d+)?))?\\s*\\)/.exec(str || '');
+          if (!m) return [0, 0, 0, 0];
+          return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+        }
+        function compositeRgb(fg, bg) {
+          const a = fg[3];
+          return [
+            fg[0] * a + bg[0] * (1 - a),
+            fg[1] * a + bg[1] * (1 - a),
+            fg[2] * a + bg[2] * (1 - a),
+          ];
+        }
+        function relLum(rgb) {
+          const ch = rgb.map((v) => {
+            const s = v / 255;
+            return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+          });
+          return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+        }
+        function contrastRatio(fgRgb, bgRgb) {
+          const l1 = relLum(fgRgb);
+          const l2 = relLum(bgRgb);
+          return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        }
+        function effectiveBgRgb(el, win, fallbackRgb) {
+          const chain = [];
+          let cur = el;
+          while (cur && cur.nodeType === 1) {
+            chain.push(parseRgba(win.getComputedStyle(cur).backgroundColor));
+            cur = cur.parentElement;
+          }
+          let rgb = fallbackRgb.slice();
+          for (let i = chain.length - 1; i >= 0; i--) {
+            if (chain[i][3] > 0) rgb = compositeRgb(chain[i], rgb);
+          }
+          return rgb;
+        }
+      `;
+
+      // Verify Comment textarea resize: none & Desktop side-pane data-mobile="false"
+      const commentCheck = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const win = document.getElementById('studio').contentWindow;
+        return {
+          resize: win.getComputedStyle(doc.getElementById('comment-input')).resize,
+          isMobile: doc.getElementById('app').dataset.mobile,
+        };
+      })()`);
+      if (commentCheck.isMobile !== 'false' || commentCheck.resize !== 'none') {
+        throw new Error(`Expected Desktop data-mobile="false" & comment resize="none", got ${JSON.stringify(commentCheck)}`);
+      }
+
+      // State 02: Share macOS floating popover (3 primary items: HTML, PDF, PNG + collapsible More formats)
+      const shareInfo = await cdp.evaluate(`(() => {
+        ${contrastHelper}
+        const doc = document.getElementById('studio').contentDocument;
+        const win = document.getElementById('studio').contentWindow;
+        doc.getElementById('btn-top-share').click();
+        const sheet = doc.getElementById('mobile-half-sheet');
+        const r = sheet.getBoundingClientRect();
+        const primaryBtns = Array.from(sheet.querySelectorAll('#mobile-sheet-body > .sheet-share-btn'));
+        const moreDetails = doc.getElementById('share-more-formats');
+        const moreBtns = moreDetails ? Array.from(moreDetails.querySelectorAll('.sheet-share-btn')) : [];
+        const ratios = primaryBtns.map((btn) => {
+          const title = btn.querySelector('.sheet-row-title') || btn;
+          const fg = parseRgba(win.getComputedStyle(title).color).slice(0, 3);
+          const bg = effectiveBgRgb(title, win, [14, 14, 16]);
+          return Number(contrastRatio(fg, bg).toFixed(2));
+        });
+        return {
+          open: sheet.dataset.open,
+          sheet: sheet.dataset.sheet,
+          width: Math.round(r.width),
+          top: Math.round(r.top),
+          right: Math.round(r.right),
+          primaryCount: primaryBtns.length,
+          moreCount: moreBtns.length,
+          minContrast: ratios.length ? Math.min(...ratios) : 0,
+        };
+      })()`);
+      await sleep(260);
+      await maybeAuditShot('02-mac600-dark-share.png');
+      if (shareInfo.open !== 'true' || shareInfo.sheet !== 'share' || shareInfo.primaryCount !== 3 || shareInfo.moreCount !== 4) {
+        throw new Error(`Share popover mismatch: ${JSON.stringify(shareInfo)}`);
+      }
+      if (shareInfo.width > 360 || shareInfo.top > 120 || shareInfo.minContrast < 4.5) {
+        throw new Error(`Share popover geometry/contrast failed: ${JSON.stringify(shareInfo)}`);
+      }
+
+      // State 03: More (⋯) macOS floating popover (Appearance, Layers, Compare Diff, New Artboard, Undo/Redo)
+      const moreInfo = await cdp.evaluate(`(() => {
+        ${contrastHelper}
+        const doc = document.getElementById('studio').contentDocument;
+        const win = document.getElementById('studio').contentWindow;
+        doc.getElementById('btn-top-more').click();
+        const sheet = doc.getElementById('mobile-half-sheet');
+        const r = sheet.getBoundingClientRect();
+        const btns = Array.from(sheet.querySelectorAll('.sheet-share-btn'));
+        const ratios = btns.slice(0, 4).map((btn) => {
+          const title = btn.querySelector('.sheet-row-title') || btn;
+          const fg = parseRgba(win.getComputedStyle(title).color).slice(0, 3);
+          const bg = effectiveBgRgb(title, win, [14, 14, 16]);
+          return Number(contrastRatio(fg, bg).toFixed(2));
+        });
+        return {
+          open: sheet.dataset.open,
+          sheet: sheet.dataset.sheet,
+          width: Math.round(r.width),
+          top: Math.round(r.top),
+          right: Math.round(r.right),
+          hasTheme: Boolean(doc.getElementById('btn-more-theme')),
+          hasLayers: Boolean(doc.getElementById('btn-more-layers')),
+          hasDiff: Boolean(doc.getElementById('btn-more-diff')),
+          hasNew: Boolean(doc.getElementById('btn-more-new')),
+          hasUndo: Boolean(doc.getElementById('btn-more-undo')),
+          hasRedo: Boolean(doc.getElementById('btn-more-redo')),
+          minContrast: ratios.length ? Math.min(...ratios) : 0,
+        };
+      })()`);
+      await sleep(260);
+      await maybeAuditShot('03-mac600-dark-more.png');
+      if (
+        moreInfo.open !== 'true' ||
+        moreInfo.sheet !== 'more' ||
+        !moreInfo.hasTheme ||
+        !moreInfo.hasLayers ||
+        !moreInfo.hasDiff ||
+        !moreInfo.hasNew ||
+        !moreInfo.hasUndo ||
+        !moreInfo.hasRedo
+      ) {
+        throw new Error(`More popover missing expected items: ${JSON.stringify(moreInfo)}`);
+      }
+      if (moreInfo.width > 360 || moreInfo.top > 120 || moreInfo.right < 560 || moreInfo.minContrast < 4.5) {
+        throw new Error(`More popover alignment/contrast failed: ${JSON.stringify(moreInfo)}`);
+      }
+
+      // Also verify Live Tweaks popover opens cleanly
+      const tweaksOk = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        doc.getElementById('btn-top-tweaks').click();
+        const sheet = doc.getElementById('mobile-half-sheet');
+        return { open: sheet.dataset.open, sheet: sheet.dataset.sheet, hasCopy: (sheet.textContent || '').includes('No live tweaks yet') };
+      })()`);
+      if (tweaksOk.open !== 'true' || tweaksOk.sheet !== 'tweaks' || !tweaksOk.hasCopy) {
+        throw new Error(`Tweaks popover check failed: ${JSON.stringify(tweaksOk)}`);
+      }
+
+      // State 04: Pages macOS floating popover (4 boards + "+ New artboard" + WCAG >= 4.5:1 row contrast)
+      const pagesDark = await cdp.evaluate(`(() => {
+        ${contrastHelper}
+        const doc = document.getElementById('studio').contentDocument;
+        const win = document.getElementById('studio').contentWindow;
+        doc.getElementById('btn-toggle-library').click();
+        const sheet = doc.getElementById('mobile-half-sheet');
+        const r = sheet.getBoundingClientRect();
+        const rows = Array.from(sheet.querySelectorAll('.sheet-board-row'));
+        const ratios = rows.map((row) => {
+          const title = row.querySelector('.sheet-row-title') || row;
+          const fg = parseRgba(win.getComputedStyle(title).color).slice(0, 3);
+          const bg = effectiveBgRgb(title, win, [14, 14, 16]);
+          return Number(contrastRatio(fg, bg).toFixed(2));
+        });
+        return {
+          open: sheet.dataset.open,
+          sheet: sheet.dataset.sheet,
+          width: Math.round(r.width),
+          top: Math.round(r.top),
+          rowCount: rows.length,
+          hasNewArtboard: Boolean(doc.getElementById('btn-pages-new-artboard')),
+          minContrast: ratios.length ? Math.min(...ratios) : 0,
+        };
+      })()`);
+      await sleep(260);
+      await maybeAuditShot('04-mac600-dark-pages.png');
+      if (pagesDark.open !== 'true' || pagesDark.rowCount !== 4 || !pagesDark.hasNewArtboard) {
+        throw new Error(`Pages popover missing 4 boards or + New artboard: ${JSON.stringify(pagesDark)}`);
+      }
+      if (pagesDark.width > 360 || pagesDark.top > 120) {
+        throw new Error(`Desktop Pages popover degraded into bottom slab: w=${pagesDark.width}, top=${pagesDark.top}`);
+      }
+      if (pagesDark.minContrast < 4.5) {
+        throw new Error(`Dark Pages row contrast too low: ${pagesDark.minContrast}:1 < 4.5:1`);
+      }
+
+      // State 05: Ask dark glass pill (mutual exclusion closes Pages, zero bright white bar)
+      const askDark = await cdp.evaluate(`(() => {
+        ${contrastHelper}
+        const doc = document.getElementById('studio').contentDocument;
+        const win = document.getElementById('studio').contentWindow;
+        doc.getElementById('btn-ask-agent').click();
+        const ask = doc.getElementById('ask-popover');
+        const inp = doc.getElementById('ask-agent-input');
+        const sheet = doc.getElementById('mobile-half-sheet');
+        const inpBg = parseRgba(win.getComputedStyle(inp).backgroundColor);
+        const popBg = effectiveBgRgb(ask, win, [14, 14, 16]);
+        return {
+          askHidden: ask.hidden,
+          sheetOpen: sheet.dataset.open,
+          inpBgAlpha: inpBg[3],
+          popLum: Number(relLum(popBg).toFixed(3)),
+          borderTopWidth: win.getComputedStyle(inp).borderTopWidth,
+        };
+      })()`);
+      await sleep(260);
+      await maybeAuditShot('05-mac600-dark-ask.png');
+      if (askDark.askHidden || askDark.sheetOpen !== 'false') {
+        throw new Error(`Mutual exclusion failed on Ask open: ${JSON.stringify(askDark)}`);
+      }
+      if (askDark.inpBgAlpha > 0.05 || askDark.popLum > 0.25) {
+        throw new Error(`Ask popover still bright white on dark theme: ${JSON.stringify(askDark)}`);
+      }
+
+      // State 06: Insert sticky on 1280x720 slide -> strictly INSIDE board bounds!
+      const insertCheck = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const app = doc.defaultView.__ANTIGRAVITY_CANVAS__;
+        const slideHost = doc.querySelector('#world-layer .artboard-host[data-board-id="03-architecture-slide"]');
+        if (!slideHost) return { error: 'missing slide host' };
+        app.selectBoard('03-architecture-slide', null);
+        const stickyBtn = doc.querySelector('#canvas-dock [data-dock-insert="sticky"]');
+        if (!stickyBtn) return { error: 'missing sticky dock btn' };
+        stickyBtn.click();
+        const inserted = slideHost.shadowRoot?.querySelector('[data-ue-kind="sticky"]');
+        if (!inserted) return { error: 'sticky not inserted' };
+        const boardRect = slideHost.getBoundingClientRect();
+        const elemRect = inserted.getBoundingClientRect();
+        return {
+          ueId: inserted.getAttribute('data-ue-id'),
+          boardRect: { left: boardRect.left, top: boardRect.top, right: boardRect.right, bottom: boardRect.bottom },
+          elemRect: { left: elemRect.left, top: elemRect.top, right: elemRect.right, bottom: elemRect.bottom },
+          insideBounds:
+            elemRect.left >= boardRect.left - 1 &&
+            elemRect.top >= boardRect.top - 1 &&
+            elemRect.right <= boardRect.right + 1 &&
+            elemRect.bottom <= boardRect.bottom + 1,
+        };
+      })()`);
+      await sleep(260);
+      await maybeAuditShot('06-mac600-dark-insert.png');
+      if (insertCheck.error || !insertCheck.insideBounds) {
+        throw new Error(`Inserted sticky overflowed 1280x720 slide bounds: ${JSON.stringify(insertCheck)}`);
+      }
+
+      // State 07: Focus Pager 4/4 with floating glass chrome via unified #btn-top-play
+      const focusInfo = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const win = document.getElementById('studio').contentWindow;
+        doc.getElementById('btn-top-play').click();
+        const overlay = doc.getElementById('focus-pager-overlay');
+        const header = doc.getElementById('focus-pager-header');
+        const counter = (doc.getElementById('pager-counter')?.textContent || '').trim();
+        const headerBg = win.getComputedStyle(header).backgroundColor;
+        return { open: overlay.dataset.open, counter, headerBg };
+      })()`);
+      await sleep(280);
+      await maybeAuditShot('07-mac600-dark-focus.png');
+      if (focusInfo.open !== 'true' || !focusInfo.counter.includes('/ 4')) {
+        throw new Error(`Focus Pager did not open cleanly: ${JSON.stringify(focusInfo)}`);
+      }
+
+      // State 08: Close pager, switch to Light mode via ⋯ More -> Appearance, open Pages popover + assert >= 4.5:1 contrast
+      const pagesLight = await cdp.evaluate(`(() => {
+        ${contrastHelper}
+        const doc = document.getElementById('studio').contentDocument;
+        const win = document.getElementById('studio').contentWindow;
+        doc.getElementById('btn-pager-close').click();
+        doc.getElementById('btn-top-more').click();
+        doc.getElementById('btn-more-theme').click();
+        doc.getElementById('btn-toggle-library').click();
+        const app = doc.getElementById('app');
+        const sheet = doc.getElementById('mobile-half-sheet');
+        const rows = Array.from(sheet.querySelectorAll('.sheet-board-row'));
+        const ratios = rows.map((row) => {
+          const title = row.querySelector('.sheet-row-title') || row;
+          const fg = parseRgba(win.getComputedStyle(title).color).slice(0, 3);
+          const bg = effectiveBgRgb(title, win, [245, 245, 247]);
+          return Number(contrastRatio(fg, bg).toFixed(2));
+        });
+        return {
+          theme: app.dataset.theme,
+          open: sheet.dataset.open,
+          minContrast: ratios.length ? Math.min(...ratios) : 0,
+        };
+      })()`);
+      await sleep(260);
+      await maybeAuditShot('08-mac600-light-4boards-pages.png');
+      if (pagesLight.theme !== 'light' || pagesLight.minContrast < 4.5) {
+        throw new Error(`Light mode Pages contrast check failed: ${JSON.stringify(pagesLight)}`);
+      }
+
+      // State 09: True mobile 390x844 Dark mode (5-tool bottom dock + half-sheet Pages contrast verified)
+      await cdp.setViewport(390, 844, 2);
+      await cdp.navigate(`${baseUrl}/?mode=aux_pane&theme=dark&mcp=live`);
+      await sleep(360);
+      const mobileSheet = await cdp.evaluate(`(() => {
+        ${contrastHelper}
+        const doc = document.getElementById('studio').contentDocument;
+        const win = document.getElementById('studio').contentWindow;
+        const mobileDockBtns = doc.querySelectorAll('#mobile-tool-dock [data-mobile-tool]').length;
+        doc.getElementById('btn-toggle-library').click();
+        const app = doc.getElementById('app');
+        const sheet = doc.getElementById('mobile-half-sheet');
+        const rows = Array.from(sheet.querySelectorAll('.sheet-board-row'));
+        const ratios = rows.map((row) => {
+          const title = row.querySelector('.sheet-row-title') || row;
+          const fg = parseRgba(win.getComputedStyle(title).color).slice(0, 3);
+          const bg = effectiveBgRgb(title, win, [14, 14, 16]);
+          return Number(contrastRatio(fg, bg).toFixed(2));
+        });
+        return {
+          isMobile: app.dataset.mobile,
+          mobileDockBtns,
+          open: sheet.dataset.open,
+          rowCount: rows.length,
+          minContrast: ratios.length ? Math.min(...ratios) : 0,
+        };
+      })()`);
+      await sleep(260);
+      await maybeAuditShot('09-mobile390-dark-sheet.png');
+      if (
+        mobileSheet.isMobile !== 'true' ||
+        mobileSheet.mobileDockBtns !== 5 ||
+        mobileSheet.open !== 'true' ||
+        mobileSheet.minContrast < 4.5
+      ) {
+        throw new Error(`Mobile 390x844 dark sheet audit failed: ${JSON.stringify(mobileSheet)}`);
+      }
+
+      return `9/9 states OK (share=${shareInfo.minContrast}:1, more=${moreInfo.minContrast}:1, darkPages=${pagesDark.minContrast}:1, lightPages=${pagesLight.minContrast}:1, mobileSheet=${mobileSheet.minContrast}:1, mobileDock=5, stickyInBounds=true, focus=${focusInfo.counter})`;
+    });
   } finally {
     await cdp.close();
     server.close();
+    rmSync(liveTmpRoot, { recursive: true, force: true });
   }
 
   const passedCount = checks.filter((c) => c.passed).length;
@@ -1042,7 +1641,7 @@ function appendMarkdownSummary(summaryPath, report) {
 }
 
 async function main() {
-  const { requireBrowser, summaryMd, screenshotsDir } = parseCliArgs(process.argv.slice(2));
+  const { requireBrowser, summaryMd, screenshotsDir, auditDir } = parseCliArgs(process.argv.slice(2));
 
   if (!existsSync(CANVAS_HTML_PATH)) {
     const errReport = {
@@ -1079,7 +1678,7 @@ async function main() {
     }
   } else {
     try {
-      report = await runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir);
+      report = await runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, auditDir);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (requireBrowser) {

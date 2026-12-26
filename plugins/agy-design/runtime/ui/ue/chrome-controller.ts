@@ -24,6 +24,10 @@ export interface ChromeControllerHost {
   isLibraryVisible: () => boolean;
   onToggleLibrary: (open: boolean) => void;
   onOpenMobilePagesSheet: () => void;
+  onOpenDesktopPopover?: (kind: 'pages' | 'tweaks' | 'share' | 'more') => void;
+  onOpenFocusPager?: (playMode: boolean) => void;
+  onInsertDockElement?: (kind: 'text' | 'frame' | 'rect' | 'sticky') => void;
+  onBeforeOpenAsk?: () => void;
   onCreatePresetArtboard: (presetKey: string) => void;
   onPromptAgent: (prompt: string) => void;
   onOpenDiff: () => void;
@@ -118,6 +122,14 @@ export class ChromeController {
     if (redoBtn) redoBtn.disabled = this.host.getRedoCount() === 0;
   }
 
+  public syncZoomReadout(zoom: number): void {
+    const pct = `${Math.round(Math.max(0.01, zoom) * 100)}%`;
+    const resetBtn = document.getElementById('btn-zoom-reset');
+    if (resetBtn && resetBtn.textContent !== pct) {
+      resetBtn.textContent = pct;
+    }
+  }
+
   public syncToolButtons(active: ToolMode): void {
     const map: Array<[string, ToolMode]> = [
       ['btn-tool-select', 'select'],
@@ -134,6 +146,7 @@ export class ChromeController {
     const el = document.getElementById('sync-pill');
     if (!el) return;
     el.dataset.status = status;
+    el.hidden = status === 'saved';
     el.textContent =
       detail ??
       (status === 'saved'
@@ -149,6 +162,9 @@ export class ChromeController {
     const popover = document.getElementById('ask-popover') as HTMLDivElement | null;
     if (!popover) return;
     const nextOpen = forceOpen !== undefined ? forceOpen : popover.hidden;
+    if (nextOpen) {
+      this.host.onBeforeOpenAsk?.();
+    }
     popover.hidden = !nextOpen;
     if (nextOpen) {
       const input = document.getElementById('ask-agent-input') as HTMLInputElement | null;
@@ -183,14 +199,51 @@ export class ChromeController {
     byId('btn-toggle-library')?.addEventListener(
       'click',
       () => {
-        if (this.host.isMobileLayout() && this.host.getBoardCount() > 0) {
-          this.host.onOpenMobilePagesSheet();
+        if (this.host.onOpenDesktopPopover) {
+          this.host.onOpenDesktopPopover('pages');
         } else {
-          this.host.onToggleLibrary(!this.host.isLibraryVisible());
+          this.host.onOpenMobilePagesSheet();
         }
       },
       { signal },
     );
+
+    byId('btn-top-play')?.addEventListener(
+      'click',
+      () => this.host.onOpenFocusPager?.(false),
+      { signal },
+    );
+
+    byId('btn-top-tweaks')?.addEventListener(
+      'click',
+      () => this.host.onOpenDesktopPopover?.('tweaks'),
+      { signal },
+    );
+
+    byId('btn-top-share')?.addEventListener(
+      'click',
+      () => this.host.onOpenDesktopPopover?.('share'),
+      { signal },
+    );
+
+    byId('btn-top-more')?.addEventListener(
+      'click',
+      () => this.host.onOpenDesktopPopover?.('more'),
+      { signal },
+    );
+
+    const dockInsertBtns = document.querySelectorAll<HTMLElement>('#canvas-dock [data-dock-insert]');
+    for (let i = 0; i < dockInsertBtns.length; i++) {
+      const btn = dockInsertBtns[i]!;
+      btn.addEventListener(
+        'click',
+        () => {
+          const kind = btn.dataset.dockInsert as 'text' | 'frame' | 'rect' | 'sticky' | undefined;
+          if (kind) this.host.onInsertDockElement?.(kind);
+        },
+        { signal },
+      );
+    }
 
     byId('btn-canvas-tab')?.addEventListener('click', () => this.host.onToggleLibrary(false), { signal });
     byId('btn-new-design')?.addEventListener('click', () => this.toggleAskPopover(true), { signal });
@@ -240,6 +293,10 @@ export class ChromeController {
     byId('btn-toggle-inspector')?.addEventListener(
       'click',
       (e) => {
+        if (window.innerWidth < 760 && this.host.onOpenDesktopPopover) {
+          this.host.onOpenDesktopPopover('tweaks');
+          return;
+        }
         const panel = byId('inspector-panel');
         if (!panel) return;
         const collapsed = panel.dataset.collapsed === 'true';
@@ -325,6 +382,9 @@ export class ChromeController {
           e.preventDefault();
           if (e.shiftKey) this.host.onRedo();
           else this.host.onUndo();
+        } else if ((e.metaKey || e.ctrlKey) && e.key === '0') {
+          e.preventDefault();
+          this.host.onZoomFit();
         } else if (e.key.toLowerCase() === 'v') {
           setTool('select');
         } else if (e.key.toLowerCase() === 'h') {

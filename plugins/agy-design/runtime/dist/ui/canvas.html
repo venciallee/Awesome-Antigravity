@@ -7,52 +7,65 @@
   <style>
 /* === 00-tokens.css === */
 /* ============================================================================
- * 00-tokens.css — Design Tokens, Canonical Z-Index Ladder & Base Shell Reset
+ * 00-tokens.css — Semantic 4-Tier Surface Ladder, Apple Spring Motion & Z-Index
  * Apple macOS x Linear Precision x Antigravity Native (Zero CDN / Zero Serif)
  * ========================================================================== */
 
 :root,
 [data-theme="dark"] {
-  /* Drafting surfaces */
+  /* Strict Semantic 4-Tier Surface Ladder */
+  --ag-surface-0: #0E0E10;
+  --ag-surface-1: rgba(28, 28, 31, 0.88);
+  --ag-surface-2: rgba(255, 255, 255, 0.055);
+  --ag-surface-3: rgba(255, 255, 255, 0.12);
+  --ag-hairline: rgba(255, 255, 255, 0.10);
+  --ag-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+
+  /* Toast obsidian surface (never glaring white on dark canvas) */
+  --ag-toast-bg: rgba(28, 28, 31, 0.94);
+  --ag-toast-ink: #F5F5F7;
+
+  /* Drafting canvas & compatibility aliases */
   --ag-bg: var(--color-background-primary, #111112);
   --ag-bg-sidebar: var(--color-background-secondary, #161618);
-  --ag-bg-panel: var(--color-background-tertiary, #18181B);
-  --ag-bg-elevated: rgba(255, 255, 255, 0.06);
-  --ag-bg-active: rgba(255, 255, 255, 0.11);
+  --ag-bg-panel: var(--color-background-tertiary, #1C1C1F);
+  --ag-bg-elevated: var(--ag-surface-2);
+  --ag-bg-active: var(--ag-surface-3);
   --ag-dot-color: rgba(255, 255, 255, 0.065);
 
-  /* Frosted glass & elevated card shadows */
-  --ag-glass-bg: rgba(24, 24, 27, 0.84);
+  /* Frosted macOS glass & elevated card shadows */
+  --ag-glass-bg: var(--ag-surface-1);
+  --ag-glass-blur: saturate(180%) blur(24px);
   --ag-glass-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 8px 28px rgba(0, 0, 0, 0.45);
-  --ag-card-bg: #18181B;
+    0 0 0 1px var(--ag-hairline),
+    var(--ag-specular),
+    0 12px 32px rgba(0, 0, 0, 0.44);
+  --ag-card-bg: #1C1C1F;
   --ag-card-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 1px var(--ag-hairline),
+    var(--ag-specular),
     0 4px 16px rgba(0, 0, 0, 0.28);
   --ag-card-hover-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.20),
-    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    var(--ag-specular),
     0 12px 30px rgba(0, 0, 0, 0.45);
 
-  /* Inks & borders */
+  /* High-contrast inks & hairlines */
   --ag-ink: var(--color-text-primary, #F4F4F5);
   --ag-ink-secondary: var(--color-text-secondary, #A1A1AA);
   --ag-ink-muted: #71717A;
-  --ag-border: var(--color-border-primary, rgba(255, 255, 255, 0.08));
-  --ag-border-strong: rgba(255, 255, 255, 0.16);
+  --ag-border: var(--color-border-primary, var(--ag-hairline));
+  --ag-border-strong: rgba(255, 255, 255, 0.20);
 
-  /* High-contrast monochrome primary CTA (immune to host token overrides) */
+  /* High-contrast monochrome primary CTA */
   --ag-primary-bg: #F4F4F5;
   --ag-primary-hover: #FFFFFF;
   --ag-primary-ink: #09090B;
   --ag-primary-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
 
-  /* Subtle Apple/Linear cobalt for canvas selection & keyboard focus only */
+  /* Apple / Linear cobalt for canvas selection & keyboard focus (zero purple) */
   --ag-accent: #3B82F6;
-  --ag-focus-ring: rgba(99, 102, 241, 0.45);
+  --ag-focus-ring: rgba(59, 130, 246, 0.40);
 
   /* Semantic statuses */
   --ag-ok: #34D399;
@@ -72,6 +85,12 @@
     "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif;
   --ag-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
 
+  /* Apple Spring Motion Tokens */
+  --ag-ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --ag-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ag-dur-fast: 150ms;
+  --ag-dur-med: 220ms;
+
   /* Canonical Z-Index Ladder (single source of truth across all layers) */
   --z-empty-stage: 25;
   --z-side-panel: 35;
@@ -83,7 +102,7 @@
   --z-context-popover: 53;
   --z-zoom-badge: 55;
   --z-topbar: 60;
-  --z-comment-popover: 60;
+  --z-comment-popover: 62;
   --z-diff: 65;
   --z-error-banner: 66;
   --z-sheet-backdrop: 68;
@@ -95,21 +114,31 @@
 }
 
 [data-theme="light"] {
+  --ag-surface-0: #F5F5F7;
+  --ag-surface-1: rgba(255, 255, 255, 0.90);
+  --ag-surface-2: rgba(0, 0, 0, 0.035);
+  --ag-surface-3: rgba(0, 0, 0, 0.07);
+  --ag-hairline: rgba(0, 0, 0, 0.08);
+  --ag-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.90);
+
+  --ag-toast-bg: #1D1D1F;
+  --ag-toast-ink: #F5F5F7;
+
   --ag-bg: var(--color-background-primary, #F5F5F7);
   --ag-bg-sidebar: var(--color-background-secondary, #EFEFF2);
   --ag-bg-panel: var(--color-background-tertiary, #FFFFFF);
-  --ag-bg-elevated: rgba(0, 0, 0, 0.045);
-  --ag-bg-active: rgba(0, 0, 0, 0.08);
+  --ag-bg-elevated: var(--ag-surface-2);
+  --ag-bg-active: var(--ag-surface-3);
   --ag-dot-color: rgba(0, 0, 0, 0.06);
 
-  --ag-glass-bg: rgba(255, 255, 255, 0.88);
+  --ag-glass-bg: var(--ag-surface-1);
   --ag-glass-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.07),
-    inset 0 1px 0 rgba(255, 255, 255, 0.90),
-    0 4px 20px rgba(0, 0, 0, 0.06);
+    0 0 0 1px var(--ag-hairline),
+    var(--ag-specular),
+    0 8px 28px rgba(0, 0, 0, 0.08);
   --ag-card-bg: #FFFFFF;
   --ag-card-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.07),
+    0 0 0 1px var(--ag-hairline),
     0 2px 8px rgba(0, 0, 0, 0.04);
   --ag-card-hover-shadow:
     0 0 0 1px rgba(0, 0, 0, 0.16),
@@ -118,8 +147,8 @@
   --ag-ink: var(--color-text-primary, #18181B);
   --ag-ink-secondary: var(--color-text-secondary, #52525B);
   --ag-ink-muted: #71717A;
-  --ag-border: var(--color-border-primary, rgba(0, 0, 0, 0.08));
-  --ag-border-strong: rgba(0, 0, 0, 0.16);
+  --ag-border: var(--color-border-primary, var(--ag-hairline));
+  --ag-border-strong: rgba(0, 0, 0, 0.18);
 
   --ag-primary-bg: #18181B;
   --ag-primary-hover: #27272A;
@@ -127,7 +156,7 @@
   --ag-primary-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 
   --ag-accent: #2563EB;
-  --ag-focus-ring: rgba(99, 102, 241, 0.35);
+  --ag-focus-ring: rgba(37, 99, 235, 0.32);
 
   --ag-ok: #15803D;
   --ag-ok-soft: rgba(21, 128, 61, 0.10);
@@ -187,7 +216,7 @@ html, body {
   display: none;
 }
 
-/* Shared borderless single-layer input reset (zero box-in-box double border) */
+/* Shared borderless single-layer input reset (zero box-in-box, zero white bar, zero purple outline) */
 #ask-agent-input,
 .lib-prompt-input {
   flex: 1;
@@ -212,6 +241,59 @@ html, body {
   color: var(--ag-ink-muted);
 }
 
+/* Apple Spring Entrance Keyframes */
+@keyframes ag-spring-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ag-spring-center-up {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+@keyframes ag-sheet-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ag-pager-fade-scale {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* === 10-canvas-shell.css === */
 /* ============================================================================
  * 10-canvas-shell.css — Floating Top Bar, Infinite Viewport & 1x4 Empty Picker
@@ -226,7 +308,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   background: transparent;
   border: none;
   pointer-events: none;
@@ -240,10 +322,11 @@ html, body {
   gap: 3px;
   height: 36px;
   padding: 3px 5px;
-  border-radius: 10px;
-  background: var(--ag-glass-bg);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  border-radius: 11px;
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
   box-shadow: var(--ag-glass-shadow);
   min-width: 0;
 }
@@ -251,7 +334,7 @@ html, body {
 .pill-sep {
   width: 1px;
   height: 16px;
-  background: var(--ag-border);
+  background: var(--ag-hairline);
   margin: 0 2px;
   flex-shrink: 0;
 }
@@ -273,10 +356,14 @@ html, body {
   gap: 6px;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
-.tb-page-btn:hover { background: var(--ag-bg-elevated); }
-.tb-page-btn[data-active="true"] { background: var(--ag-bg-active); }
+.tb-page-btn:hover { background: var(--ag-surface-2); }
+.tb-page-btn[data-active="true"] { background: var(--ag-surface-3); }
+.tb-page-btn:active { transform: scale(0.96); }
 
 .tb-chevron {
   opacity: 0.65;
@@ -309,7 +396,7 @@ html, body {
 }
 
 #bridge-status-label { display: none; }
-@media (min-width: 640px) {
+@media (min-width: 720px) {
   #bridge-status-label { display: inline; }
 }
 
@@ -331,18 +418,25 @@ html, body {
   justify-content: center;
   gap: 5px;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
 
 .tb-btn:hover,
 .tb-select:hover {
-  background: var(--ag-bg-elevated);
+  background: var(--ag-surface-2);
   color: var(--ag-ink);
 }
 
 .tb-btn[data-active="true"] {
-  background: var(--ag-bg-active);
+  background: var(--ag-surface-3);
   color: var(--ag-ink);
+}
+
+.tb-btn:active {
+  transform: scale(0.96);
 }
 
 .tb-btn:disabled {
@@ -360,7 +454,7 @@ html, body {
 }
 .tb-icon-btn:hover { color: var(--ag-ink); }
 .tb-icon-btn[data-active="true"] {
-  background: var(--ag-bg-active);
+  background: var(--ag-surface-3);
   color: var(--ag-ink);
 }
 
@@ -390,6 +484,17 @@ html, body {
 #sync-pill[data-status="saving"] { color: var(--ag-ink-secondary); }
 #sync-pill[data-status="conflict"],
 #sync-pill[data-status="error"] { color: var(--ag-danger); }
+
+/* Compact narrow Mac Desktop side pane (460-660px): keep topbar sleek single-row */
+@media (max-width: 660px) {
+  #app:not([data-mobile="true"]) #select-pack,
+  #app:not([data-mobile="true"]) #sync-pill {
+    display: none;
+  }
+  #app:not([data-mobile="true"]) .tb-select {
+    max-width: 92px;
+  }
+}
 
 /* ============================================================================
  * Full-Bleed Infinite Drafting Canvas
@@ -445,7 +550,7 @@ html, body {
   top: 0;
   contain: layout style paint size;
   border-radius: 6px;
-  box-shadow: 0 0 0 1px var(--ag-border), 0 12px 32px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 0 0 1px var(--ag-hairline), 0 12px 32px rgba(0, 0, 0, 0.24);
   background: #FFFFFF;
   overflow: hidden;
 }
@@ -504,9 +609,17 @@ html, body {
   max-width: 660px;
 }
 
+@media (max-width: 560px) {
+  #empty-artboard-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 340px;
+    gap: 12px;
+  }
+}
+
 .artboard-preset-card {
   appearance: none;
-  border: none;
+  border: 1px solid var(--ag-hairline);
   background: var(--ag-card-bg);
   box-shadow: var(--ag-card-shadow);
   border-radius: 12px;
@@ -518,7 +631,9 @@ html, body {
   color: var(--ag-ink);
   font: inherit;
   cursor: pointer;
-  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease;
+  transition:
+    transform var(--ag-dur-fast) var(--ag-ease-spring),
+    box-shadow var(--ag-dur-fast) var(--ag-ease-out);
 }
 
 .artboard-preset-card:hover {
@@ -527,7 +642,7 @@ html, body {
 }
 
 .artboard-preset-card:active {
-  transform: translateY(0) scale(0.985);
+  transform: translateY(0) scale(0.97);
 }
 
 .preset-preview {
@@ -563,39 +678,79 @@ html, body {
 
 /* === 20-panels-dock.css === */
 /* ============================================================================
- * 20-panels-dock.css — Side Drawers, Inspector, Bottom Glass Dock & Ask Popover
+ * 20-panels-dock.css — macOS Floating Panels, Popovers, Glass Dock & Ask Bar
  * ========================================================================== */
 
 .side-panel {
   position: absolute;
-  top: 60px;
-  bottom: 72px;
+  top: 58px;
+  bottom: 74px;
   left: 14px;
-  width: 240px;
-  border-radius: 12px;
-  background: var(--ag-glass-bg);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  width: 244px;
+  border-radius: 14px;
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
   box-shadow: var(--ag-glass-shadow);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   z-index: var(--z-side-panel);
+  transform-origin: top left;
+  animation: ag-spring-pop var(--ag-dur-med) var(--ag-ease-spring) both;
 }
 
 .side-panel.right {
   left: auto;
   right: 14px;
-  width: 264px;
+  width: 268px;
+  transform-origin: top right;
 }
 
 .side-panel[data-collapsed="true"] {
   display: none;
 }
 
+/* Crisp macOS Floating Glass Popovers (Pages / Tweaks / Export on Desktop) */
+#pages-popover,
+#tweaks-popover,
+.macos-popover {
+  position: fixed;
+  top: 58px;
+  left: 14px;
+  width: 296px;
+  max-height: 62vh;
+  border-radius: 14px;
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
+  box-shadow: var(--ag-glass-shadow);
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+  transform-origin: top left;
+  z-index: var(--z-sheet);
+}
+
+#tweaks-popover,
+.macos-popover.right {
+  left: auto;
+  right: 14px;
+  transform-origin: top right;
+}
+
+#pages-popover[data-open="true"],
+#tweaks-popover[data-open="true"],
+.macos-popover[data-open="true"] {
+  display: flex;
+  animation: ag-spring-pop var(--ag-dur-med) var(--ag-ease-spring) both;
+}
+
 .panel-header {
   padding: 10px 12px;
-  border-bottom: 1px solid var(--ag-border);
+  border-bottom: 1px solid var(--ag-hairline);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -608,7 +763,7 @@ html, body {
 
 .panel-subbar {
   padding: 6px 10px;
-  border-bottom: 1px solid var(--ag-border);
+  border-bottom: 1px solid var(--ag-hairline);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -618,23 +773,27 @@ html, body {
   display: flex;
   gap: 4px;
   padding: 6px 8px;
-  border-bottom: 1px solid var(--ag-border);
+  border-bottom: 1px solid var(--ag-hairline);
 }
 
 .panel-tab {
   flex: 1;
   height: 26px;
   border: none;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
   color: var(--ag-ink-secondary);
   font: inherit;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    color var(--ag-dur-fast) var(--ag-ease-out);
 }
+.panel-tab:hover { background: var(--ag-surface-2); color: var(--ag-ink); }
 .panel-tab[data-active="true"] {
-  background: var(--ag-bg-active);
+  background: var(--ag-surface-3);
   color: var(--ag-ink);
   font-weight: 600;
 }
@@ -650,14 +809,15 @@ html, body {
   align-items: center;
   gap: 6px;
   padding: 5px 8px;
-  border-radius: 6px;
+  border-radius: 7px;
   cursor: pointer;
   color: var(--ag-ink);
   font-size: 12px;
+  transition: background-color var(--ag-dur-fast) var(--ag-ease-out);
 }
-.layer-row:hover { background: var(--ag-bg-elevated); }
+.layer-row:hover { background: var(--ag-surface-2); }
 .layer-row[data-selected="true"] {
-  background: var(--ag-bg-active);
+  background: var(--ag-surface-3);
   color: var(--ag-ink);
   font-weight: 600;
 }
@@ -667,7 +827,7 @@ html, body {
   font-size: 10px;
   padding: 1px 5px;
   border-radius: 4px;
-  background: var(--ag-bg-elevated);
+  background: var(--ag-surface-2);
   color: var(--ag-ink-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -675,7 +835,7 @@ html, body {
 .prop-section {
   margin-bottom: 14px;
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--ag-border);
+  border-bottom: 1px solid var(--ag-hairline);
 }
 
 .prop-title {
@@ -706,13 +866,19 @@ html, body {
 .prop-input {
   height: 28px;
   padding: 0 8px;
-  border: 1px solid var(--ag-border);
-  border-radius: 6px;
-  background: var(--ag-bg-elevated);
+  border: 1px solid var(--ag-hairline);
+  border-radius: 7px;
+  background: var(--ag-surface-2);
   color: var(--ag-ink);
   font: inherit;
   font-size: 12px;
   width: 100%;
+  outline: none;
+  transition: border-color var(--ag-dur-fast) var(--ag-ease-out);
+}
+.prop-input:focus {
+  border-color: var(--ag-border-strong);
+  box-shadow: 0 0 0 2px var(--ag-focus-ring);
 }
 .prop-input::placeholder { color: var(--ag-ink-muted); }
 
@@ -721,8 +887,8 @@ html, body {
   grid-template-columns: repeat(3, 24px);
   gap: 3px;
   padding: 4px;
-  background: var(--ag-bg-elevated);
-  border-radius: 7px;
+  background: var(--ag-surface-2);
+  border-radius: 8px;
   width: fit-content;
 }
 
@@ -738,7 +904,7 @@ html, body {
 }
 .align-cell[data-active="true"] {
   border-color: var(--ag-border-strong);
-  background: var(--ag-bg-active);
+  background: var(--ag-surface-3);
 }
 
 /* Lifecycle Status Pills & Frozen Banner */
@@ -750,7 +916,7 @@ html, body {
   font-weight: 500;
   padding: 2px 7px;
   border-radius: 999px;
-  background: var(--ag-bg-elevated);
+  background: var(--ag-surface-2);
   color: var(--ag-ink-secondary);
 }
 .status-in-review { color: var(--ag-warn); background: var(--ag-warn-soft); }
@@ -761,9 +927,9 @@ html, body {
 
 .frozen-banner {
   padding: 10px;
-  border-radius: 9px;
-  border: 1px solid var(--ag-border);
-  background: var(--ag-bg-elevated);
+  border-radius: 10px;
+  border: 1px solid var(--ag-hairline);
+  background: var(--ag-surface-2);
   margin-bottom: 10px;
   display: flex;
   flex-direction: column;
@@ -785,18 +951,19 @@ html, body {
   height: 42px;
   padding: 4px 6px;
   border-radius: 9999px;
-  background: var(--ag-glass-bg);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
   box-shadow: var(--ag-glass-shadow);
   z-index: var(--z-dock);
-  max-width: calc(100% - 24px);
+  max-width: calc(100% - 20px);
 }
 
 .dock-sep {
   width: 1px;
   height: 18px;
-  background: var(--ag-border);
+  background: var(--ag-hairline);
   margin: 0 3px;
   flex-shrink: 0;
 }
@@ -810,7 +977,7 @@ html, body {
 }
 #canvas-dock .tb-btn:hover { color: var(--ag-ink); }
 #canvas-dock .tb-btn[data-active="true"] {
-  background: var(--ag-bg-active);
+  background: var(--ag-surface-3);
   color: var(--ag-ink);
 }
 
@@ -841,6 +1008,29 @@ html, body {
   display: none;
 }
 
+/* Compact dock on narrow Mac Desktop side pane (460-639px) */
+@media (max-width: 639px) {
+  #app:not([data-mobile="true"]) #canvas-dock {
+    padding: 3px 5px;
+    gap: 2px;
+  }
+  #app:not([data-mobile="true"]) #canvas-dock .tb-btn {
+    width: 28px;
+    height: 30px;
+  }
+  #app:not([data-mobile="true"]) .dock-sep {
+    margin: 0 2px;
+  }
+  #app:not([data-mobile="true"]) #bottom-hud #btn-zoom-out,
+  #app:not([data-mobile="true"]) #bottom-hud #btn-zoom-in {
+    display: none;
+  }
+  #app:not([data-mobile="true"]) .dock-ask-btn {
+    padding: 0 11px;
+    font-size: 11.5px;
+  }
+}
+
 /* High-contrast monochrome primary CTA */
 .dock-ask-btn {
   height: 32px;
@@ -859,34 +1049,41 @@ html, body {
   white-space: nowrap;
   cursor: pointer;
   box-shadow: var(--ag-primary-shadow);
-  transition: background-color 140ms ease, transform 120ms ease;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
 .dock-ask-btn:hover { background: var(--ag-primary-hover); }
-.dock-ask-btn:active { transform: scale(0.975); }
+.dock-ask-btn:active { transform: scale(0.96); }
 
+/* Ask Antigravity Popover: frosted Surface 1 glass, zero white bar, zero gradient seam */
 #ask-popover {
   position: absolute;
   left: 50%;
   bottom: 70px;
   transform: translateX(-50%);
-  width: min(520px, calc(100% - 28px));
+  width: min(500px, calc(100% - 28px));
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 6px 6px 6px 14px;
   border-radius: 14px;
-  background: var(--ag-glass-bg);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
   box-shadow: var(--ag-glass-shadow);
   z-index: var(--z-popover);
+  animation: ag-spring-center-up var(--ag-dur-med) var(--ag-ease-spring) both;
 }
 
 #ask-popover:focus-within {
+  border-color: var(--ag-border-strong);
   box-shadow:
     0 0 0 1px var(--ag-border-strong),
     0 0 0 3px var(--ag-focus-ring),
-    0 12px 32px rgba(0, 0, 0, 0.32);
+    var(--ag-specular),
+    0 14px 34px rgba(0, 0, 0, 0.36);
 }
 
 .ask-submit-btn {
@@ -901,7 +1098,9 @@ html, body {
   place-items: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 140ms ease, transform 120ms ease;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
 .ask-submit-btn:hover { background: var(--ag-primary-hover); }
 .ask-submit-btn:active { transform: scale(0.94); }
@@ -921,16 +1120,24 @@ html, body {
   position: absolute;
   left: 0;
   top: -24px;
+  max-width: min(252px, calc(100vw - 24px));
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 11px;
   font-weight: 500;
   color: var(--ag-ink);
   background: var(--ag-bg-panel);
-  box-shadow: 0 0 0 1px var(--ag-border);
+  border: 1px solid var(--ag-hairline);
   padding: 2px 8px;
   border-radius: 6px;
   white-space: nowrap;
   pointer-events: auto;
   cursor: grab;
+}
+
+#app[data-context-bar-open="true"] .sel-label,
+#app:has(#context-prop-bar[data-open="true"]) .sel-label {
+  display: none;
 }
 
 .sel-focus-btn {
@@ -942,15 +1149,19 @@ html, body {
   height: 20px;
   border: none;
   border-radius: 5px;
-  background: var(--ag-bg-elevated);
+  background: var(--ag-surface-2);
   color: var(--ag-ink);
   font-size: 11px;
   line-height: 1;
   cursor: pointer;
   pointer-events: auto;
   vertical-align: middle;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
-.sel-focus-btn:hover { background: var(--ag-bg-active); }
+.sel-focus-btn:hover { background: var(--ag-surface-3); }
+.sel-focus-btn:active { transform: scale(0.94); }
 
 .resize-handle {
   position: absolute;
@@ -986,9 +1197,10 @@ html, body {
   right: 14px;
   padding: 4px 10px;
   border-radius: 9999px;
-  background: var(--ag-glass-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
   box-shadow: var(--ag-glass-shadow);
   color: var(--ag-ink);
   font-family: var(--ag-mono);
@@ -997,13 +1209,15 @@ html, body {
   font-variant-numeric: tabular-nums;
   pointer-events: none;
   opacity: 0;
-  transform: translateY(-4px);
-  transition: opacity 180ms ease, transform 180ms ease;
+  transform: translateY(-6px) scale(0.96);
+  transition:
+    opacity var(--ag-dur-med) var(--ag-ease-spring),
+    transform var(--ag-dur-med) var(--ag-ease-spring);
   z-index: var(--z-zoom-badge);
 }
 #zoom-badge[data-visible="true"] {
   opacity: 1;
-  transform: translateY(0);
+  transform: translateY(0) scale(1);
 }
 
 /* Floating Horizontal Scrollable Element Context Property Bar (GPU translate3d positioned) */
@@ -1017,9 +1231,10 @@ html, body {
   height: 42px;
   padding: 3px 6px;
   border-radius: 9999px;
-  background: var(--ag-glass-bg);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
   box-shadow: var(--ag-glass-shadow);
   display: none;
   align-items: center;
@@ -1030,6 +1245,7 @@ html, body {
   -webkit-overflow-scrolling: touch;
   pointer-events: auto;
   z-index: var(--z-context-bar);
+  transition: opacity var(--ag-dur-fast) var(--ag-ease-out);
 }
 #context-prop-bar::-webkit-scrollbar { display: none; }
 #context-prop-bar[data-open="true"] { display: flex; }
@@ -1052,9 +1268,13 @@ html, body {
   gap: 5px;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
-.ctx-pill-btn:hover { background: var(--ag-bg-elevated); }
-.ctx-pill-btn[data-active="true"] { background: var(--ag-bg-active); }
+.ctx-pill-btn:hover { background: var(--ag-surface-2); }
+.ctx-pill-btn[data-active="true"] { background: var(--ag-surface-3); }
+.ctx-pill-btn:active { transform: scale(0.96); }
 .ctx-pill-btn.danger { color: var(--ag-danger); }
 
 .ctx-swatch {
@@ -1076,9 +1296,10 @@ html, body {
   max-width: calc(100% - 24px);
   padding: 8px 10px;
   border-radius: 14px;
-  background: var(--ag-glass-bg);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
   box-shadow: var(--ag-glass-shadow);
   display: none;
   align-items: center;
@@ -1099,15 +1320,17 @@ html, body {
   cursor: pointer;
   flex-shrink: 0;
   padding: 0;
+  transition: transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
+.token-swatch-btn:hover { transform: scale(1.08); }
 .token-swatch-btn:active { transform: scale(0.92); }
 
 .stepper-btn {
   width: 32px;
   height: 32px;
   border-radius: 9999px;
-  border: 1px solid var(--ag-border);
-  background: var(--ag-bg-elevated);
+  border: 1px solid var(--ag-hairline);
+  background: var(--ag-surface-2);
   color: var(--ag-ink);
   font: inherit;
   font-size: 14px;
@@ -1115,52 +1338,79 @@ html, body {
   cursor: pointer;
   display: grid;
   place-items: center;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
+.stepper-btn:hover { background: var(--ag-surface-3); }
+.stepper-btn:active { transform: scale(0.94); }
 
-/* Comment Pins & Popover */
+/* Comment Pins & Frosted Glass Popover (Zero ugly browser resize handle) */
 .comment-pin {
   position: absolute;
   width: 22px;
   height: 22px;
   margin: -11px 0 0 -11px;
   border-radius: 50% 50% 50% 2px;
-  background: var(--ag-primary-bg);
-  color: var(--ag-primary-ink);
+  background: var(--ag-accent);
+  color: #FFFFFF;
   font-size: 10px;
   font-weight: 700;
   display: grid;
   place-items: center;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.30);
   pointer-events: auto;
   cursor: pointer;
 }
 
 #comment-popover {
   position: absolute;
-  width: 272px;
-  background: var(--ag-glass-bg);
-  backdrop-filter: blur(16px);
+  width: 284px;
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
   box-shadow: var(--ag-glass-shadow);
-  border-radius: 12px;
-  padding: 12px;
+  border-radius: 14px;
+  padding: 14px;
   display: none;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   z-index: var(--z-comment-popover);
   pointer-events: auto;
 }
-#comment-popover[data-open="true"] { display: flex; }
-#comment-popover textarea {
+#comment-popover[data-open="true"] {
+  display: flex;
+  animation: ag-spring-pop var(--ag-dur-med) var(--ag-ease-spring) both;
+}
+
+#comment-popover textarea,
+#comment-input {
   width: 100%;
-  min-height: 64px;
-  border: 1px solid var(--ag-border);
-  border-radius: 8px;
-  background: var(--ag-bg-elevated);
+  min-height: 72px;
+  border: 1px solid var(--ag-hairline);
+  border-radius: 10px;
+  background: var(--ag-surface-2);
   color: var(--ag-ink);
   font: inherit;
-  padding: 8px;
-  resize: vertical;
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding: 10px 12px;
+  resize: none;
+  outline: none;
   user-select: text;
+  transition:
+    border-color var(--ag-dur-fast) var(--ag-ease-out),
+    box-shadow var(--ag-dur-fast) var(--ag-ease-out);
+}
+#comment-popover textarea::placeholder,
+#comment-input::placeholder {
+  color: var(--ag-ink-muted);
+}
+#comment-popover textarea:focus,
+#comment-input:focus {
+  border-color: var(--ag-border-strong);
+  box-shadow: 0 0 0 2px var(--ag-focus-ring);
 }
 
 /* Crash / Offline Retry Banner */
@@ -1172,8 +1422,10 @@ html, body {
   width: min(340px, calc(100% - 32px));
   padding: 20px;
   border-radius: 16px;
-  background: var(--ag-glass-bg);
-  backdrop-filter: blur(18px);
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
   box-shadow: var(--ag-glass-shadow);
   display: none;
   flex-direction: column;
@@ -1186,25 +1438,35 @@ html, body {
 .error-banner-title { font-size: 15px; font-weight: 600; color: var(--ag-ink); }
 .error-banner-detail { font-size: 12.5px; color: var(--ag-ink-secondary); line-height: 1.45; }
 
-/* Toast Notification */
+/* Refined Obsidian Toast Notification (never glaring white on dark canvas) */
 #toast {
   position: fixed;
   right: 16px;
   bottom: 72px;
-  padding: 8px 13px;
-  border-radius: 10px;
-  background: var(--ag-primary-bg);
-  color: var(--ag-primary-ink);
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--ag-toast-bg);
+  color: var(--ag-toast-ink);
+  border: 1px solid var(--ag-hairline);
+  backdrop-filter: saturate(160%) blur(16px);
+  -webkit-backdrop-filter: saturate(160%) blur(16px);
   font-size: 12px;
   font-weight: 500;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25);
+  letter-spacing: -0.005em;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34), var(--ag-specular);
   opacity: 0;
+  transform: translateY(-6px) scale(0.96);
   pointer-events: none;
-  transition: opacity 160ms ease;
+  transition:
+    opacity var(--ag-dur-med) var(--ag-ease-spring),
+    transform var(--ag-dur-med) var(--ag-ease-spring);
   z-index: var(--z-toast);
   max-width: 360px;
 }
-#toast[data-visible="true"] { opacity: 1; }
+#toast[data-visible="true"] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
 
 /* === 40-library-diff.css === */
 /* ============================================================================
@@ -1232,12 +1494,12 @@ html, body {
   grid-template-columns: 210px minmax(0, 1fr);
   width: 100%;
   height: 100%;
-  border-top: 1px solid var(--ag-border);
+  border-top: 1px solid var(--ag-hairline);
 }
 
 .lib-rail {
   background: var(--ag-bg-sidebar);
-  border-right: 1px solid var(--ag-border);
+  border-right: 1px solid var(--ag-hairline);
   display: flex;
   flex-direction: column;
   padding: 14px 10px;
@@ -1272,11 +1534,13 @@ html, body {
   font-weight: 500;
   cursor: pointer;
   text-align: left;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    color var(--ag-dur-fast) var(--ag-ease-out);
 }
-.lib-filter-btn:hover { background: var(--ag-bg-elevated); color: var(--ag-ink); }
+.lib-filter-btn:hover { background: var(--ag-surface-2); color: var(--ag-ink); }
 .lib-filter-btn[data-active="true"] {
-  background: var(--ag-bg-active);
+  background: var(--ag-surface-3);
   color: var(--ag-ink);
   font-weight: 600;
 }
@@ -1346,12 +1610,17 @@ html, body {
   height: 32px;
   padding: 0 11px;
   border-radius: 8px;
-  border: 1px solid var(--ag-border);
-  background: var(--ag-bg-panel);
+  border: 1px solid var(--ag-hairline);
+  background: var(--ag-surface-2);
   color: var(--ag-ink);
   font: inherit;
   font-size: 12.5px;
+  outline: none;
   user-select: text;
+}
+.lib-search-input:focus {
+  border-color: var(--ag-border-strong);
+  box-shadow: 0 0 0 2px var(--ag-focus-ring);
 }
 .lib-search-input::placeholder { color: var(--ag-ink-muted); }
 
@@ -1361,8 +1630,8 @@ html, body {
   padding: 2px;
   gap: 2px;
   border-radius: 8px;
-  background: var(--ag-bg-sidebar);
-  border: 1px solid var(--ag-border);
+  background: var(--ag-surface-2);
+  border: 1px solid var(--ag-hairline);
 }
 .tb-seg-btn {
   height: 26px;
@@ -1377,7 +1646,7 @@ html, body {
   cursor: pointer;
 }
 .tb-seg-btn[data-active="true"] {
-  background: var(--ag-bg-panel);
+  background: var(--ag-surface-3);
   color: var(--ag-ink);
   font-weight: 600;
 }
@@ -1385,6 +1654,7 @@ html, body {
 /* Neutral Library Quick Cards (2x2 grid) */
 .lib-starter-hero {
   background: var(--ag-card-bg);
+  border: 1px solid var(--ag-hairline);
   box-shadow: var(--ag-card-shadow);
   border-radius: 14px;
   padding: 22px;
@@ -1405,8 +1675,8 @@ html, body {
   gap: 8px;
   padding: 5px 5px 5px 12px;
   border-radius: 10px;
-  background: var(--ag-bg-elevated);
-  box-shadow: 0 0 0 1px var(--ag-border);
+  background: var(--ag-surface-2);
+  border: 1px solid var(--ag-hairline);
 }
 .lib-prompt-submit {
   height: 30px;
@@ -1420,7 +1690,9 @@ html, body {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  transition: transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
+.lib-prompt-submit:active { transform: scale(0.96); }
 .lib-starter-hint { margin: 0; font-size: 12px; color: var(--ag-ink-muted); }
 
 .lib-starter-grid {
@@ -1435,24 +1707,27 @@ html, body {
   gap: 8px;
   padding: 16px;
   border-radius: 12px;
-  border: none;
+  border: 1px solid var(--ag-hairline);
   background: var(--ag-card-bg);
   box-shadow: var(--ag-card-shadow);
   color: var(--ag-ink);
   text-align: left;
   font: inherit;
   cursor: pointer;
-  transition: transform 140ms ease, box-shadow 140ms ease;
+  transition:
+    transform var(--ag-dur-fast) var(--ag-ease-spring),
+    box-shadow var(--ag-dur-fast) var(--ag-ease-out);
 }
 .lib-starter-card:hover {
   transform: translateY(-2px);
   box-shadow: var(--ag-card-hover-shadow);
 }
+.lib-starter-card:active { transform: scale(0.98); }
 .lib-starter-icon {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: var(--ag-bg-elevated);
+  background: var(--ag-surface-2);
   display: grid;
   place-items: center;
   color: var(--ag-ink);
@@ -1474,13 +1749,16 @@ html, body {
 
 .lib-card {
   background: var(--ag-card-bg);
+  border: 1px solid var(--ag-hairline);
   box-shadow: var(--ag-card-shadow);
   border-radius: 12px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   cursor: pointer;
-  transition: transform 140ms ease, box-shadow 140ms ease;
+  transition:
+    transform var(--ag-dur-fast) var(--ag-ease-spring),
+    box-shadow var(--ag-dur-fast) var(--ag-ease-out);
 }
 .lib-card:hover { transform: translateY(-2px); box-shadow: var(--ag-card-hover-shadow); }
 .lib-card[data-selected="true"] { box-shadow: 0 0 0 2px var(--ag-accent); }
@@ -1489,7 +1767,7 @@ html, body {
   aspect-ratio: 16 / 10;
   width: 100%;
   overflow: hidden;
-  border-bottom: 1px solid var(--ag-border);
+  border-bottom: 1px solid var(--ag-hairline);
 }
 .lib-thumb-canvas { width: 100%; height: 100%; display: block; }
 .lib-card-chk { position: absolute; top: 10px; left: 10px; width: 15px; height: 15px; cursor: pointer; }
@@ -1516,8 +1794,10 @@ html, body {
   gap: 6px;
   padding: 5px 12px;
   border-radius: 9999px;
-  background: var(--ag-glass-bg);
-  backdrop-filter: blur(16px);
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
   box-shadow: var(--ag-glass-shadow);
   z-index: var(--z-bulk-bar);
 }
@@ -1533,7 +1813,7 @@ html, body {
   align-items: center;
   justify-content: space-between;
   padding: 0 14px;
-  border-bottom: 1px solid var(--ag-border);
+  border-bottom: 1px solid var(--ag-hairline);
   background: var(--ag-bg-sidebar);
 }
 .diff-body { display: grid; grid-template-columns: 1fr 290px; overflow: hidden; }
@@ -1543,34 +1823,40 @@ html, body {
   align-items: center;
   gap: 14px;
   padding: 8px 14px;
-  border-bottom: 1px solid var(--ag-border);
+  border-bottom: 1px solid var(--ag-hairline);
   background: var(--ag-bg-sidebar);
 }
 .diff-stage { flex: 1; overflow: auto; display: grid; place-items: center; padding: 16px; }
 .diff-rail {
   background: var(--ag-bg-sidebar);
-  border-left: 1px solid var(--ag-border);
+  border-left: 1px solid var(--ag-hairline);
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 .diff-item {
   padding: 9px;
-  border: 1px solid var(--ag-border);
+  border: 1px solid var(--ag-hairline);
   border-radius: 8px;
   margin-bottom: 8px;
-  background: var(--ag-bg-panel);
+  background: var(--ag-surface-2);
   font-size: 11.5px;
 }
 .diff-before { color: var(--ag-danger); font-family: var(--ag-mono); font-size: 10.5px; margin-top: 3px; word-break: break-all; }
 .diff-after { color: var(--ag-ok); font-family: var(--ag-mono); font-size: 10.5px; margin-top: 2px; word-break: break-all; }
 
+@media (max-width: 639px) {
+  .lib-shell { grid-template-columns: 1fr; }
+  .lib-rail { display: none; }
+}
+
 /* === 90-mobile.css === */
 /* ============================================================================
- * 90-mobile.css — Unified 640px Mobile Ergonomics, 7-Tool Dock, Half-Sheet & Pager
+ * 90-mobile.css — Strict Mobile Chrome (#app[data-mobile="true"] / <=459px),
+ * Desktop Floating Glass Popover Variant, High-Contrast Rows & Focus Pager
  * ========================================================================== */
 
-/* Mobile Bottom Floating 7-Tool Pill Dock (44pt hit targets) */
+/* Mobile Bottom Floating 7-Tool Pill Dock (44pt hit targets — STRICTLY mobile only) */
 #mobile-tool-dock {
   position: absolute;
   left: 50%;
@@ -1582,9 +1868,10 @@ html, body {
   height: 50px;
   padding: 3px 5px;
   border-radius: 9999px;
-  background: var(--ag-glass-bg);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: var(--ag-surface-1);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--ag-hairline);
   box-shadow: var(--ag-glass-shadow);
   max-width: calc(100% - 16px);
   overflow-x: auto;
@@ -1609,42 +1896,75 @@ html, body {
   place-items: center;
   cursor: pointer;
   padding: 0;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
 .mobile-tool-btn[data-active="true"] {
-  background: var(--ag-bg-active);
+  background: var(--ag-surface-3);
   color: var(--ag-ink);
 }
+.mobile-tool-btn:active {
+  transform: scale(0.94);
+}
 
-/* Half-Sheet Drawer (50vh: Pages, Tweaks, Comments, Share) */
+/* Backdrop: transparent click-away on Desktop, soft dim on true Mobile */
 #mobile-sheet-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.34);
+  background: transparent;
   display: none;
   z-index: var(--z-sheet-backdrop);
 }
 #mobile-sheet-backdrop[data-open="true"] { display: block; }
 
+#app[data-mobile="true"] #mobile-sheet-backdrop {
+  background: rgba(0, 0, 0, 0.36);
+}
+
+/* ============================================================================
+ * Desktop Default (#app:not([data-mobile="true"])): Crisp macOS Floating Glass Popover
+ * (NEVER a muddy 50vh bottom slab on fine-pointer macOS Desktop side panes!)
+ * ========================================================================== */
 #mobile-half-sheet {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 50vh;
-  min-height: 280px;
-  max-height: 78vh;
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-  border-radius: 18px 18px 0 0;
-  background: var(--ag-bg-panel);
-  box-shadow: 0 -1px 0 var(--ag-border), 0 -12px 36px rgba(0, 0, 0, 0.38);
+  top: 58px;
+  left: 14px;
+  right: auto;
+  bottom: auto;
+  width: 296px;
+  height: auto;
+  min-height: 0;
+  max-height: 62vh;
+  border-radius: 14px;
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
+  box-shadow: var(--ag-glass-shadow);
   display: none;
   flex-direction: column;
   overflow: hidden;
+  transform-origin: top left;
   z-index: var(--z-sheet);
 }
-#mobile-half-sheet[data-open="true"] { display: flex; }
+
+#app:not([data-mobile="true"]) #mobile-half-sheet[data-sheet="tweaks"],
+#app:not([data-mobile="true"]) #mobile-half-sheet[data-sheet="share"],
+#app:not([data-mobile="true"]) #mobile-half-sheet[data-sheet="comments"] {
+  left: auto;
+  right: 14px;
+  transform-origin: top right;
+}
+
+#mobile-half-sheet[data-open="true"] {
+  display: flex;
+  animation: ag-spring-pop var(--ag-dur-med) var(--ag-ease-spring) both;
+}
 
 .sheet-grabber {
+  display: none;
   width: 36px;
   height: 4px;
   border-radius: 9999px;
@@ -1654,8 +1974,8 @@ html, body {
 }
 
 .sheet-header {
-  padding: 6px 16px 10px;
-  border-bottom: 1px solid var(--ag-border);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ag-hairline);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1663,7 +1983,7 @@ html, body {
 }
 
 .sheet-title {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--ag-ink);
@@ -1673,36 +1993,72 @@ html, body {
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 12px 16px 18px;
+  padding: 10px 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
-.sheet-board-row {
+/* High-contrast theme-safe rows (>= 7:1 contrast in BOTH Dark & Light; zero white card bug) */
+.sheet-board-row,
+.mobile-sheet-card,
+.sheet-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
   padding: 8px 10px;
-  border-radius: 12px;
-  border: 1px solid var(--ag-border);
-  background: var(--ag-card-bg);
+  border-radius: 10px;
+  border: 1px solid var(--ag-hairline);
+  background: var(--ag-surface-2);
   color: var(--ag-ink);
   text-align: left;
   font: inherit;
   cursor: pointer;
   width: 100%;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    border-color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
-.sheet-board-row[data-active="true"] {
+.sheet-board-row:hover,
+.mobile-sheet-card:hover,
+.sheet-row:hover {
+  background: var(--ag-surface-3);
+  border-color: var(--ag-border-strong);
+}
+.sheet-board-row:active,
+.mobile-sheet-card:active,
+.sheet-row:active {
+  transform: scale(0.985);
+}
+.sheet-board-row[data-active="true"],
+.mobile-sheet-card[data-active="true"],
+.sheet-row[data-active="true"] {
   border-color: var(--ag-accent);
+  background: var(--ag-surface-3);
+}
+
+.sheet-board-row-title,
+.sheet-row-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ag-ink);
+  line-height: 1.3;
+}
+
+.sheet-board-row-meta,
+.sheet-row-meta {
+  font-size: 11px;
+  color: var(--ag-ink-secondary);
+  line-height: 1.35;
 }
 
 .sheet-board-thumb {
-  width: 52px;
-  height: 40px;
+  width: 48px;
+  height: 36px;
   border-radius: 6px;
-  border: 1px solid var(--ag-border);
-  background: var(--ag-bg-elevated);
+  border: 1px solid var(--ag-hairline);
+  background: var(--ag-surface-0);
   object-fit: cover;
   flex-shrink: 0;
   display: block;
@@ -1710,47 +2066,135 @@ html, body {
 
 .sheet-share-btn {
   width: 100%;
-  min-height: 44px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--ag-border);
-  background: var(--ag-card-bg);
+  min-height: 40px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ag-hairline);
+  background: var(--ag-surface-2);
   color: var(--ag-ink);
   font: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   display: flex;
   align-items: center;
   justify-content: space-between;
   cursor: pointer;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
-.sheet-share-btn:hover { background: var(--ag-bg-elevated); }
+.sheet-share-btn:hover { background: var(--ag-surface-3); }
+.sheet-share-btn:active { transform: scale(0.985); }
 
-/* 1/N Focus Pager & Interactive Play ▶ Mode Overlay */
+/* Refined Empty States for Live Tweaks & Comments */
+.sheet-empty-state {
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  color: var(--ag-ink-secondary);
+}
+.sheet-empty-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--ag-surface-2);
+  border: 1px solid var(--ag-hairline);
+  display: grid;
+  place-items: center;
+  color: var(--ag-ink-secondary);
+}
+.sheet-empty-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ag-ink);
+}
+.sheet-empty-sub {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ag-ink-secondary);
+  max-width: 230px;
+}
+
+/* ============================================================================
+ * 1/N Focus Pager & Interactive Play ▶ Mode Overlay (Floating Glass Pills)
+ * ========================================================================== */
 #focus-pager-overlay {
   position: fixed;
   inset: 0;
-  background: var(--ag-bg);
+  background: var(--ag-surface-0);
   display: none;
   flex-direction: column;
   z-index: var(--z-pager);
 }
-#focus-pager-overlay[data-open="true"] { display: flex; }
+#focus-pager-overlay[data-open="true"] {
+  display: flex;
+  animation: ag-pager-fade-scale var(--ag-dur-med) var(--ag-ease-spring) both;
+}
 
+#focus-pager-header,
 .pager-topbar {
-  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
-  border-bottom: 1px solid var(--ag-border);
-  background: var(--ag-glass-bg);
-  backdrop-filter: blur(16px);
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 10px;
+  border: none;
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   flex-shrink: 0;
+  pointer-events: none;
+}
+
+#focus-pager-header > *,
+.pager-topbar > * {
+  pointer-events: auto;
+}
+
+.pager-pill,
+#btn-pager-close,
+#btn-pager-play {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
+  box-shadow: var(--ag-glass-shadow);
+  color: var(--ag-ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+#btn-pager-close:hover,
+#btn-pager-play:hover {
+  background: var(--ag-surface-3);
+}
+#btn-pager-play[data-active="true"] {
+  background: var(--ag-primary-bg);
+  color: var(--ag-primary-ink);
+  border-color: transparent;
+}
+
+.pager-title-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
+  box-shadow: var(--ag-glass-shadow);
+  min-width: 0;
+  max-width: 52%;
 }
 
 .pager-title {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--ag-ink);
   white-space: nowrap;
@@ -1761,11 +2205,13 @@ html, body {
 
 .pager-counter {
   font-family: var(--ag-mono);
-  font-size: 11.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: 9999px;
-  background: var(--ag-bg-elevated);
+  background: var(--ag-surface-1);
+  border: 1px solid var(--ag-hairline);
+  box-shadow: var(--ag-glass-shadow);
   color: var(--ag-ink-secondary);
   white-space: nowrap;
 }
@@ -1778,13 +2224,15 @@ html, body {
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding: 14px 10px calc(68px + env(safe-area-inset-bottom, 0px));
+  padding: 8px 16px calc(76px + env(safe-area-inset-bottom, 0px));
 }
 
 .pager-board-shell {
   position: relative;
-  border-radius: 10px;
-  box-shadow: 0 0 0 1px var(--ag-border), 0 12px 32px rgba(0, 0, 0, 0.24);
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px var(--ag-hairline),
+    0 18px 48px rgba(0, 0, 0, 0.36);
   background: #FFFFFF;
   overflow: hidden;
   transform-origin: top center;
@@ -1793,20 +2241,24 @@ html, body {
 .pager-nav-bar {
   position: fixed;
   left: 50%;
-  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
   border-radius: 9999px;
-  background: var(--ag-glass-bg);
-  backdrop-filter: blur(16px);
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
   box-shadow: var(--ag-glass-shadow);
   z-index: var(--z-pager-nav);
 }
 
-/* Mobile-active chrome switches (`data-mobile="true"` & unified `<640px` media query) */
+/* ============================================================================
+ * STRICT Mobile Mode Switches (`#app[data-mobile="true"]` ONLY)
+ * ========================================================================== */
 #app[data-mobile="true"] .desktop-only { display: none; }
 #app[data-mobile="true"] .mobile-only { display: inline-flex; }
 #app[data-mobile="true"] .side-panel { display: none; }
@@ -1835,6 +2287,32 @@ html, body {
   display: none;
 }
 
+/* True mobile 50vh bottom half-sheet drawer */
+#app[data-mobile="true"] #mobile-half-sheet {
+  top: auto;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 50vh;
+  min-height: 280px;
+  max-height: 78vh;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-radius: 18px 18px 0 0;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  background: var(--ag-bg-panel);
+  box-shadow: 0 -1px 0 var(--ag-hairline), 0 -12px 36px rgba(0, 0, 0, 0.42);
+  transform-origin: bottom center;
+}
+#app[data-mobile="true"] #mobile-half-sheet[data-open="true"] {
+  animation: ag-sheet-slide-up var(--ag-dur-med) var(--ag-ease-spring) both;
+}
+#app[data-mobile="true"] .sheet-grabber {
+  display: block;
+}
+
 /* Prevent selection label pill from peeking behind #context-prop-bar on mobile element selection */
 #app[data-mobile="true"][data-context-bar-open="true"] .sel-label,
 #app[data-mobile="true"]:has(#context-prop-bar[data-open="true"]) .sel-label {
@@ -1851,12 +2329,10 @@ html, body {
 #app[data-mobile="true"] #zoom-badge,
 #app[data-mobile="true"] #context-prop-bar,
 #app[data-mobile="true"] #context-prop-popover,
-#app[data-mobile="true"] .pager-topbar,
 #app[data-mobile="true"] .pager-nav-bar,
 #app[data-mobile="true"] #canvas-error-banner {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  background: var(--ag-bg-panel);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 /* Position mobile toast below topbar so it never collides with #context-prop-bar or 7-tool dock */
@@ -1865,123 +2341,81 @@ html, body {
   right: auto;
   top: calc(64px + env(safe-area-inset-top, 0px));
   bottom: auto;
-  transform: translateX(-50%);
+  transform: translateX(-50%) translateY(-6px) scale(0.96);
+}
+#app[data-mobile="true"] #toast[data-visible="true"] {
+  transform: translateX(-50%) translateY(0) scale(1);
 }
 
-@media (max-width: 639px) {
+/* True narrow phone fallback (<= 459px only; NEVER triggers on 500–639px Mac Desktop side panes!) */
+@media (max-width: 459px) {
   #app .desktop-only { display: none; }
   #app .mobile-only { display: inline-flex; }
   #app .side-panel { display: none; }
+  #app[data-empty-canvas="false"] #canvas-dock { display: none; }
+  #app[data-view="canvas"][data-empty-canvas="false"] #mobile-tool-dock { display: inline-flex; }
 
-  #app .glass-pill,
-  #app #mobile-tool-dock,
-  #app #zoom-badge,
-  #app #context-prop-bar,
-  #app #context-prop-popover,
-  #app .pager-topbar,
-  #app .pager-nav-bar,
-  #app #canvas-error-banner {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+  #app #mobile-half-sheet {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: 50vh;
+    min-height: 280px;
+    max-height: 78vh;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    border-radius: 18px 18px 0 0;
     background: var(--ag-bg-panel);
   }
+  #app .sheet-grabber { display: block; }
 
   #app #toast {
     left: 50%;
     right: auto;
     top: calc(64px + env(safe-area-inset-top, 0px));
     bottom: auto;
-    transform: translateX(-50%);
+    transform: translateX(-50%) translateY(-6px) scale(0.96);
   }
-
-  #empty-artboard-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    max-width: 340px;
-    gap: 12px;
+  #app #toast[data-visible="true"] {
+    transform: translateX(-50%) translateY(0) scale(1);
   }
-
-  #bottom-hud #btn-zoom-out,
-  #bottom-hud #btn-zoom-in,
-  #bottom-hud #btn-zoom-fit {
-    display: none;
-  }
-
-  .lib-shell { grid-template-columns: 1fr; }
-  .lib-rail { display: none; }
 }
 </style>
 </head>
 <body>
   <div id="app" data-view="canvas" data-theme="dark" data-empty-canvas="true">
     <div id="app-shell">
-      <!-- Floating Transparent Top Overlay: Two Compact Frosted Glass Pills -->
+      <!-- Floating Transparent Top Overlay: Ultra-Clean Apple x Linear 2-Pill Bar -->
       <header id="topbar">
         <div class="glass-pill">
-          <button class="tb-page-btn" id="btn-toggle-library" data-active="false" title="Pages & Library">
+          <button class="tb-page-btn" id="btn-toggle-library" data-active="false" title="Pages & Boards">
             <span id="page-switcher-label">Page 1</span>
             <span class="tb-chevron" aria-hidden="true">▾</span>
           </button>
           <button class="tb-page-btn library-only" id="btn-canvas-tab" data-active="false" title="Back to Canvas">
             ← Canvas
           </button>
-          <span class="pill-sep desktop-only" aria-hidden="true"></span>
-          <span id="bridge-status" class="desktop-only" data-mode="standalone" title="Antigravity Host Connection">
-            <span class="bridge-dot"></span><span id="bridge-status-label">Standalone</span>
+          <span class="pill-sep" aria-hidden="true"></span>
+          <span id="bridge-status" data-mode="standalone" title="Antigravity Host Connection">
+            <span class="bridge-dot"></span>
           </span>
-          <span class="canvas-only populated-only desktop-only" id="sync-pill" data-status="saved">Saved</span>
+          <span class="canvas-only populated-only" id="sync-pill" data-status="saved" hidden>Saved</span>
         </div>
 
         <div class="glass-pill">
-          <!-- Mobile Compact Action Group -->
-          <button class="tb-btn tb-icon-btn canvas-only populated-only mobile-only" id="btn-mobile-play" title="Play Prototype" aria-label="Play Prototype">▶</button>
-          <button class="tb-btn tb-icon-btn canvas-only populated-only mobile-only" id="btn-mobile-tweaks" title="Tweaks" aria-label="Open Tweaks">
+          <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-play" title="Play & Focus" aria-label="Play Prototype">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 3.2c0-.6.65-.96 1.16-.64l7.2 4.8a.75.75 0 0 1 0 1.28l-7.2 4.8A.75.75 0 0 1 4.5 12.8V3.2z"/></svg>
+          </button>
+          <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-tweaks" title="Tweaks" aria-label="Live Tweaks">
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><line x1="2.5" y1="4.5" x2="13.5" y2="4.5"/><circle cx="6" cy="4.5" r="1.5" fill="currentColor"/><line x1="2.5" y1="8" x2="13.5" y2="8"/><circle cx="10.5" cy="8" r="1.5" fill="currentColor"/><line x1="2.5" y1="11.5" x2="13.5" y2="11.5"/><circle cx="5" cy="11.5" r="1.5" fill="currentColor"/></svg>
           </button>
-          <button class="tb-btn canvas-only populated-only mobile-only" id="btn-mobile-pager" title="Focus Pager" aria-label="Focus Pager" style="font-family:var(--ag-mono);font-size:11px;padding:0 8px;">1/1</button>
-          <button class="tb-btn tb-icon-btn canvas-only populated-only mobile-only" id="btn-mobile-share" title="Share & Export" aria-label="Share and Export">
+          <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-share" title="Share & Export" aria-label="Share and Export">
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10V2.5"/><polyline points="5 5.5 8 2.5 11 5.5"/><path d="M3.5 9.5v3a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg>
           </button>
-
-          <!-- Desktop Controls -->
-          <select class="tb-select canvas-only populated-only desktop-only" id="select-pack" title="Active Design Pack">
-            <option value="apple-ios@26-liquid-glass">iOS 26</option>
-            <option value="android-m3@expressive">Android M3</option>
-            <option value="miniprogram@wechat">MiniProgram</option>
-            <option value="web@wcag2.2">Web WCAG</option>
-            <option value="minimal-workbench">Workbench</option>
-            <option value="editorial-paper">Editorial</option>
-            <option value="warm-async-workspace">Async Warm</option>
-            <option value="dribbble-craft">Dribbble</option>
-            <option value="swiss-technical">Swiss</option>
-          </select>
-          <button class="tb-btn tb-icon-btn canvas-only desktop-only" id="btn-toggle-layers" data-active="false" title="Layers" aria-label="Toggle Layers">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="8 2 14 5.5 8 9 2 5.5 8 2"/><polyline points="2 8.5 8 12 14 8.5"/><polyline points="2 11.5 8 15 14 11.5"/></svg>
+          <button class="tb-btn tb-icon-btn" id="btn-top-more" title="More Actions" aria-label="More Actions">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="12.5" cy="8" r="1.25"/></svg>
           </button>
-          <button class="tb-btn tb-icon-btn canvas-only desktop-only" id="btn-toggle-inspector" data-active="false" title="Inspector & Tweaks" aria-label="Toggle Inspector">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><line x1="2.5" y1="4.5" x2="13.5" y2="4.5"/><circle cx="6" cy="4.5" r="1.5" fill="currentColor"/><line x1="2.5" y1="8" x2="13.5" y2="8"/><circle cx="10.5" cy="8" r="1.5" fill="currentColor"/><line x1="2.5" y1="11.5" x2="13.5" y2="11.5"/><circle cx="5" cy="11.5" r="1.5" fill="currentColor"/></svg>
-          </button>
-          <button class="tb-btn tb-icon-btn canvas-only desktop-only" id="btn-open-diff" title="Compare & Diff" aria-label="Compare and Diff">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="2"/><line x1="8" y1="2.5" x2="8" y2="13.5"/></svg>
-          </button>
-          <select class="tb-select canvas-only populated-only desktop-only" id="select-export" title="Export Design">
-            <option value="">Export…</option>
-            <option value="pptx-editable">PPTX (Editable)</option>
-            <option value="pptx-screenshots">PPTX (Screenshots)</option>
-            <option value="pdf">Vector PDF</option>
-            <option value="standalone-html">Standalone HTML</option>
-            <option value="review-bundle">Review Bundle</option>
-            <option value="handoff">Handoff Bundle</option>
-            <option value="figma-svg">Figma SVG</option>
-            <option value="figma-ir">Figma IR JSON</option>
-            <optgroup label="Claude Design">
-              <option value="claude-bundle">Claude Design Bundle (.zip)</option>
-              <option value="claude-canvas-html">Claude Single-File HTML</option>
-              <option value="claude-design-system">Claude Design System (.zip)</option>
-            </optgroup>
-          </select>
-          <span class="pill-sep canvas-only desktop-only" aria-hidden="true"></span>
-          <button class="tb-btn tb-icon-btn" id="btn-surface-mode" title="Switch to Light Theme" aria-label="Switch Theme">☀</button>
-          <button class="tb-btn tb-icon-btn populated-only" id="btn-new-design" title="New Artboard or Prompt" aria-label="New Design" hidden>+</button>
         </div>
       </header>
 
@@ -2116,7 +2550,7 @@ html, body {
             </button>
           </div>
 
-          <!-- Sleek Floating Bottom Glass Dock -->
+          <!-- Sleek Floating Bottom Glass Dock (Simple & Beauty: 6 tools + Ask) -->
           <div id="canvas-dock" class="canvas-only" role="toolbar" aria-label="Canvas Controls">
             <button class="tb-btn" id="btn-tool-select" data-active="true" title="Select (V)" aria-label="Select Tool">
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2.5L12.5 8.5L8.2 9.4L6.3 13.5L3.5 2.5Z"/></svg>
@@ -2124,30 +2558,24 @@ html, body {
             <button class="tb-btn" id="btn-tool-hand" data-active="false" title="Hand Pan (H / Space)" aria-label="Pan Tool">
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8V3.8a.9.9 0 1 1 1.8 0V7.5"/><path d="M7.8 7V3a.9.9 0 1 1 1.8 0v4.5"/><path d="M9.6 7.5V4.2a.9.9 0 1 1 1.8 0v4.5"/><path d="M11.4 8.5V6a.9.9 0 1 1 1.8 0v4.2a4.2 4.2 0 0 1-4.2 4.3H7.6a3.8 3.8 0 0 1-3.3-2l-1.5-2.6a.9.9 0 0 1 1.5-1l1.7 1.4"/></svg>
             </button>
+            <button class="tb-btn populated-only" data-dock-insert="text" title="Insert Text" aria-label="Insert Text">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3.5 4V3h9v1"/><line x1="8" y1="3" x2="8" y2="13"/><line x1="6" y1="13" x2="10" y2="13"/></svg>
+            </button>
+            <button class="tb-btn populated-only" data-dock-insert="sticky" title="Insert Sticky Note" aria-label="Insert Sticky Note">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M3 3h10v7l-3 3H3V3z"/><path d="M10 10v3"/></svg>
+            </button>
+            <button class="tb-btn populated-only" data-dock-insert="rect" title="Insert Shape" aria-label="Insert Shape">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="3" width="10" height="10" rx="2.5"/></svg>
+            </button>
             <button class="tb-btn" id="btn-tool-comment" data-active="false" title="Comment (C)" aria-label="Comment Tool">
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13l1.1-2.7A5.2 5.2 0 1 1 8 13.2a5.3 5.3 0 0 1-2.2-.5L3 13Z"/></svg>
             </button>
             <span class="dock-sep" aria-hidden="true"></span>
-            <button class="tb-btn" id="btn-undo" disabled title="Undo (Cmd+Z)" aria-label="Undo">
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="5.5 4.5 2.5 7.5 5.5 10.5"/><path d="M3 7.5h6.5a3.5 3.5 0 1 1 0 7H7.5"/></svg>
-            </button>
-            <button class="tb-btn" id="btn-redo" disabled title="Redo (Cmd+Shift+Z)" aria-label="Redo">
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="10.5 4.5 13.5 7.5 10.5 10.5"/><path d="M13 7.5H6.5a3.5 3.5 0 1 0 0 7h2"/></svg>
-            </button>
-            <span class="dock-sep" aria-hidden="true"></span>
-            <div id="bottom-hud">
-              <button class="tb-btn" id="btn-zoom-out" title="Zoom Out" aria-label="Zoom Out">−</button>
-              <button class="tb-btn" id="btn-zoom-reset" title="Reset 100%">100%</button>
-              <button class="tb-btn" id="btn-zoom-in" title="Zoom In" aria-label="Zoom In">+</button>
-              <button class="tb-btn" id="btn-zoom-fit" title="Fit All (Shift+1)">Fit</button>
-              <span id="hud-stats">0 boards</span>
-            </div>
-            <span class="dock-sep" aria-hidden="true"></span>
-            <button type="button" class="dock-ask-btn" id="btn-ask-agent" title="Describe a design for Antigravity">Ask Antigravity</button>
+            <button type="button" class="dock-ask-btn" id="btn-ask-agent" title="Describe a design for Antigravity">Ask</button>
           </div>
 
-          <!-- Transient Floating Zoom Badge -->
-          <div id="zoom-badge" data-visible="false" aria-live="polite">100%</div>
+          <!-- Transient Floating Zoom Badge (Appears on zoom/fit; click to Fit All) -->
+          <button type="button" id="zoom-badge" data-visible="false" aria-live="polite" title="Click to Fit All">100%</button>
 
           <!-- Floating Horizontal Scrollable Element Context Property Bar -->
           <div id="context-prop-bar" data-open="false" role="toolbar" aria-label="Element Properties">
@@ -2174,7 +2602,7 @@ html, body {
           </div>
           <div id="context-prop-popover" data-open="false" role="dialog" aria-label="Property Picker"></div>
 
-          <!-- Mobile Bottom Floating 7-Tool Pill Dock (44pt hit targets) -->
+          <!-- Mobile Bottom Floating 5-Tool Pill Dock (44pt hit targets) -->
           <div id="mobile-tool-dock" class="canvas-only" role="toolbar" aria-label="Mobile Editing Tools">
             <button type="button" class="mobile-tool-btn" data-mobile-tool="select" data-active="true" title="Select" aria-label="Select">
               <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2.5L12.5 8.5L8.2 9.4L6.3 13.5L3.5 2.5Z"/></svg>
@@ -2185,14 +2613,8 @@ html, body {
             <button type="button" class="mobile-tool-btn" data-mobile-tool="text" data-active="false" title="Insert Text" aria-label="Insert Text">
               <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 4V3h9v1"/><line x1="8" y1="3" x2="8" y2="13"/><line x1="6" y1="13" x2="10" y2="13"/></svg>
             </button>
-            <button type="button" class="mobile-tool-btn" data-mobile-tool="frame" data-active="false" title="Insert Frame" aria-label="Insert Frame">
-              <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="5" y1="2" x2="5" y2="14"/><line x1="11" y1="2" x2="11" y2="14"/><line x1="2" y1="5" x2="14" y2="5"/><line x1="2" y1="11" x2="14" y2="11"/></svg>
-            </button>
             <button type="button" class="mobile-tool-btn" data-mobile-tool="sticky" data-active="false" title="Insert Sticky Note" aria-label="Insert Sticky Note">
               <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 3h10v7l-3 3H3V3z"/><path d="M10 10v3"/></svg>
-            </button>
-            <button type="button" class="mobile-tool-btn" data-mobile-tool="pen" data-active="false" title="Comment Pin" aria-label="Comment Pin">
-              <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5l2 2-7.5 7.5-3 1 1-3 7.5-7.5z"/></svg>
             </button>
             <button type="button" class="mobile-tool-btn" data-mobile-tool="shape" data-active="false" title="Insert Shape" aria-label="Insert Shape">
               <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="10" height="10" rx="2.5"/></svg>
@@ -2237,13 +2659,13 @@ html, body {
 
       <!-- 1/N Focus Pager & Interactive Play Mode Overlay -->
       <section id="focus-pager-overlay" data-open="false" data-play-mode="false" role="dialog" aria-label="Focus Pager">
-        <header class="pager-topbar">
-          <button type="button" class="tb-btn" id="btn-pager-close">← Canvas</button>
-          <span class="pager-title" id="pager-board-title">Board</span>
-          <div style="display:inline-flex;align-items:center;gap:6px;">
+        <header class="pager-topbar" id="focus-pager-header">
+          <button type="button" class="tb-btn pager-pill" id="btn-pager-close">← Canvas</button>
+          <div class="pager-title-pill">
+            <span class="pager-title" id="pager-board-title">Board</span>
             <span class="pager-counter" id="pager-counter">1 / 1</span>
-            <button type="button" class="tb-btn" id="btn-pager-play" data-active="false">Play ▶</button>
           </div>
+          <button type="button" class="tb-btn pager-pill" id="btn-pager-play" data-active="false">Play ▶</button>
         </header>
         <div class="pager-stage" id="pager-stage"></div>
         <div class="pager-nav-bar">
@@ -6760,7 +7182,7 @@ exports["MOBILE_VIEWPORT_BREAKPOINT_PX"] = MOBILE_VIEWPORT_BREAKPOINT_PX;
  *
  * Zero external CDN, zero browser storage, zero dynamic code execution.
  */
-const { CameraController, clampNumber, detectMobileViewport, formatWorldLayerTransform } = __agReq("./camera.js");
+const { CameraController, clampNumber, formatWorldLayerTransform } = __agReq("./camera.js");
 const { DiffViewController: DiffViewCtrl } = __agReq("./diff-view.js");
 const {
   FLOW_CANVAS_FALLBACK_THRESHOLD,
@@ -6854,6 +7276,7 @@ class AntigravityCanvasApp {
 
           viewportSize               = { w: 1200, h: 800 };
           isMobileLayout = false;
+          isMobileDeviceBudget = false;
           surfaceMode                   = 'dark';
           tool           = 'select';
           flowMode                  = 'all';
@@ -6861,6 +7284,7 @@ class AntigravityCanvasApp {
           activeWorkspaceRoot                     = undefined;
           selectedBoardId                = null;
           selectedUeId                = null;
+          lastFocusBoardId                = null;
           pendingInsertKind                          = null;
           hoveredUeRectWorld                = null;
           pendingCommentDraft                                                                    = null;
@@ -6882,11 +7306,12 @@ class AntigravityCanvasApp {
     const overlayEl = document.getElementById('overlay-layer')               ;
 
     this.camera = new CameraController({ tx: 160, ty: 100, z: 0.72 });
-    const initialBudget = resolveHydrationBudget(detectMobileViewport(window.innerWidth));
+    const initMobileBudget = this.detectMobileDeviceBudget(window.innerWidth);
+    const initialBudget = resolveHydrationBudget(initMobileBudget);
     this.hydrationPool = new HydrationPool(initialBudget);
     this.bitmapCache = new BitmapLruCache             (initialBudget.maxBitmapBytes);
     this.plane0 = new Plane0Renderer(gridCanvas, this.bitmapCache, {
-      maxThumbnailImages: detectMobileViewport(window.innerWidth) ? 48 : 200,
+      maxThumbnailImages: initMobileBudget ? 48 : 200,
     });
     this.threePlane = new SharedThreePlane(threeCanvas);
     this.boardMounter = new BoardMounter(
@@ -6906,7 +7331,7 @@ class AntigravityCanvasApp {
         },
       },
       this.hydrationPool,
-      { maxHtmlCacheEntries: detectMobileViewport(window.innerWidth) ? 16 : 32 },
+      { maxHtmlCacheEntries: initMobileBudget ? 16 : 32 },
     );
 
     this.overlay = new OverlayRenderer(overlayEl, {
@@ -7056,8 +7481,26 @@ class AntigravityCanvasApp {
       getUndoCount: () => this.undoRedo.getUndoCount(),
       getRedoCount: () => this.undoRedo.getRedoCount(),
       isLibraryVisible: () => Boolean(this.libraryView?.isVisible()),
-      onToggleLibrary: (open) => this.toggleLibraryView(open),
-      onOpenMobilePagesSheet: () => this.mobileUi.openHalfSheet('pages'),
+      onToggleLibrary: (open) => {
+        if (open) this.closeAllPopovers();
+        this.toggleLibraryView(open);
+      },
+      onOpenMobilePagesSheet: () => this.mobileUi.toggleHalfSheet('pages'),
+      onOpenDesktopPopover: (kind) => this.mobileUi.toggleHalfSheet(kind),
+      onOpenFocusPager: (play) => this.mobileUi.openFocusPager(this.selectedBoardId ?? undefined, play),
+      onInsertDockElement: (kind) => {
+        this.closeAllPopovers();
+        const targetId = this.selectedBoardId ?? this.getOrderedVisibleBoards()[0]?.id ?? null;
+        if (targetId && this.boardMounter.hasMounted(targetId)) {
+          this.insertElementOnBoard(targetId, kind);
+        } else if (targetId) {
+          this.pendingInsertKind = kind;
+          this.chrome.showToast(`Click a board to insert ${kind}`);
+        } else {
+          this.chrome.showToast('Create a board first');
+        }
+      },
+      onBeforeOpenAsk: () => this.closeAllPopovers('ask'),
       onCreatePresetArtboard: (k) => void this.createPresetArtboard(k),
       onPromptAgent: (p) => void this.handlePromptAgent(p),
       onOpenDiff: () => {
@@ -7092,11 +7535,13 @@ class AntigravityCanvasApp {
       onRedo: () => this.opEngine.performRedo(),
       onZoomStep: (factor) => {
         this.camera.applyZoomAt(this.viewportSize.w * 0.5, this.viewportSize.h * 0.5, factor, performance.now());
+        this.chrome.syncZoomReadout(this.camera.state.z);
         this.mobileUi.showZoomBadge(this.camera.state.z);
         this.scheduleRender(true);
       },
       onZoomReset: () => {
         this.camera.state = { ...this.camera.state, z: 1 };
+        this.chrome.syncZoomReadout(1);
         this.mobileUi.showZoomBadge(1);
         this.scheduleRender(true);
       },
@@ -7178,6 +7623,31 @@ class AntigravityCanvasApp {
       onRetryLoad: () => void this.reloadWorkspaceManifest(),
       onShowToast: (msg) => this.chrome.showToast(msg),
       onRequestRender: () => this.scheduleRender(true),
+      getSurfaceMode: () => this.surfaceMode,
+      getUndoCount: () => this.undoRedo.getUndoCount(),
+      getRedoCount: () => this.undoRedo.getRedoCount(),
+      onToggleTheme: () => this.applyTheme(this.surfaceMode === 'dark' ? 'light' : 'dark'),
+      onToggleLayers: () => {
+        if (this.isMobileLayout) {
+          this.mobileUi.openHalfSheet('pages');
+          return;
+        }
+        const panel = document.getElementById('layers-panel');
+        if (!panel) return;
+        const collapsed = panel.dataset.collapsed === 'true';
+        panel.dataset.collapsed = String(!collapsed);
+        this.handleResize();
+      },
+      onOpenDiff: () => {
+        const bid = this.selectedBoardId ?? Object.keys(this.manifest.boards)[0];
+        if (bid) void this.openDiffModal({ mode: 'git', boardId: bid, gitRef: 'HEAD' });
+        else this.chrome.showToast('Create or open a board first to compare Diff');
+      },
+      onCreatePresetArtboard: (k) => void this.createPresetArtboard(k),
+      onUndo: () => this.opEngine.performUndo(),
+      onRedo: () => this.opEngine.performRedo(),
+      onZoomFit: () => this.fitAllBoards(),
+      onBeforeOpenOverlay: (kind) => this.closeAllPopovers(kind === 'prop-popover' ? 'context' : kind),
     });
 
     this.gestures = new GestureController({
@@ -7201,10 +7671,7 @@ class AntigravityCanvasApp {
       onFocusPager: (bid) => this.mobileUi.openFocusPager(bid, false),
       onInsertElement: (bid, kind) => this.insertElementOnBoard(bid, kind),
       onOpenCommentPopover: (bid, uid, wpt, spt) => this.openCommentPopover(bid, uid, wpt, spt),
-      onClosePopovers: () => {
-        this.chrome.toggleAskPopover(false);
-        this.mobileUi.closeContextPropPopover();
-      },
+      onClosePopovers: () => this.closeAllPopovers(),
       onBeginGestureTx: (k, lbl, h) => this.undoRedo.beginGesture(k, lbl, h),
       onRecordGestureOp: (op) => {
         this.undoRedo.recordGestureOp(op);
@@ -7234,7 +7701,10 @@ class AntigravityCanvasApp {
         if (b) this.panToBoard(b);
       },
       onFitAllBoards: () => this.fitAllBoards(),
-      onShowZoomBadge: (z) => this.mobileUi.showZoomBadge(z),
+      onShowZoomBadge: (z) => {
+        this.chrome.syncZoomReadout(z);
+        this.mobileUi.showZoomBadge(z);
+      },
       onShowToast: (msg) => this.chrome.showToast(msg),
       onRequestSyncAndRender: () => this.scheduleRender(true),
       onRequestRender: () => this.scheduleRender(),
@@ -7328,6 +7798,42 @@ class AntigravityCanvasApp {
     );
   }
 
+  /**
+   * Strict mutual exclusion across all floating overlays so 2-3 popovers/bars
+   * never stack vertically on narrow Desktop side panes or mobile viewports.
+   */
+          closeAllPopovers(except                                                    )       {
+    if (except !== 'ask') this.chrome.toggleAskPopover(false);
+    if (except !== 'comment') this.closeCommentPopover();
+    if (except !== 'sheet') this.mobileUi.closeHalfSheet();
+    if (except !== 'context') {
+      this.mobileUi.closeContextPropPopover();
+      if (except === 'ask' || except === 'comment' || except === 'sheet' || except === 'pager') {
+        const bar = document.getElementById('context-prop-bar');
+        if (bar) bar.dataset.open = 'false';
+        const appEl = document.getElementById('app');
+        if (appEl) appEl.dataset.contextBarOpen = 'false';
+      }
+    }
+    if (except !== 'pager' && this.mobileUi.isFocusPagerOpen()) {
+      this.mobileUi.closeFocusPager();
+    }
+  }
+
+  /**
+   * Distinguish true mobile devices (native mobile WebView, coarse touch pointer,
+   * or phone viewport < 460px) from narrow Desktop side panes (e.g. 500-639px
+   * Antigravity aux_pane with fine mouse/trackpad and desktop RAM).
+   */
+          detectMobileDeviceBudget(viewportWidth        )          {
+    if (this.bridge.getTransportKind() === 'native') return true;
+    const coarse =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(pointer: coarse)').matches
+        : false;
+    return coarse || viewportWidth < 460;
+  }
+
           handleResize()       {
     const rect = this.viewportEl.getBoundingClientRect();
     this.viewportSize = { w: Math.max(1, rect.width), h: Math.max(1, rect.height) };
@@ -7336,15 +7842,19 @@ class AntigravityCanvasApp {
     this.plane0.syncCanvasSize(this.viewportSize, dpr);
     this.threePlane.resize(this.viewportSize.w, this.viewportSize.h, dpr);
 
-    // P1-6: Dynamically enforce mobile/desktop memory caps on boot & resize
-    this.isMobileLayout = detectMobileViewport(this.viewportSize.w);
+    // True mobile devices (<460px / coarse pointer / native) vs narrow Desktop side pane (500-639px)
+    this.isMobileDeviceBudget = this.detectMobileDeviceBudget(this.viewportSize.w);
+    this.isMobileLayout = this.isMobileDeviceBudget;
     const appEl = document.getElementById('app');
-    if (appEl) appEl.dataset.mobile = String(this.isMobileLayout);
-    const budget = resolveHydrationBudget(this.isMobileLayout);
+    if (appEl) {
+      appEl.dataset.mobile = String(this.isMobileDeviceBudget);
+      appEl.dataset.narrowDesktop = String(!this.isMobileDeviceBudget && this.viewportSize.w < 760);
+    }
+    const budget = resolveHydrationBudget(this.isMobileDeviceBudget);
     this.hydrationPool.setBudget(budget);
     this.bitmapCache.setMaxBytes(budget.maxBitmapBytes);
-    this.plane0.setMaxThumbnailImages(this.isMobileLayout ? 48 : 200);
-    this.boardMounter.setMaxHtmlCacheEntries(this.isMobileLayout ? 16 : 32);
+    this.plane0.setMaxThumbnailImages(this.isMobileDeviceBudget ? 48 : 200);
+    this.boardMounter.setMaxHtmlCacheEntries(this.isMobileDeviceBudget ? 16 : 32);
 
     this.mobileUi.handleViewportResize();
     this.scheduleRender(true);
@@ -7451,6 +7961,7 @@ class AntigravityCanvasApp {
       boardsById: this.manifest.boards,
     });
 
+    this.chrome.syncZoomReadout(cam.z);
     this.mobileUi.positionContextPropertyBar();
   }
 
@@ -7471,6 +7982,11 @@ class AntigravityCanvasApp {
     const boardCenters = new Map                 ();
     const missingSnaps           = [];
     const missingHtml           = [];
+    const lodOpts = {
+      isMobile: this.isMobileDeviceBudget,
+      visibleBoardCount: this.visibleBoards.length,
+      maxLiveBoards: this.hydrationPool.getBudget().maxLiveBoards,
+    };
 
     for (const entry of prefetchBoards) {
       prefetchIds.add(entry.id);
@@ -7482,6 +7998,7 @@ class AntigravityCanvasApp {
         visibleIdSet.has(entry.id),
         pinnedIds.has(entry.id),
         this.camera.isGesturing,
+        lodOpts,
       );
       this.boardTiers.set(entry.id, nextTier);
 
@@ -7729,7 +8246,36 @@ class AntigravityCanvasApp {
     this.chrome.syncPackSelect();
     this.chrome.syncEmptyCanvasState();
     this.mobileUi.syncPagerCounterBadge();
-    if (Object.keys(prevBoards).length === 0 && count > 0) this.fitAllBoards();
+
+    const focusBoardId =
+      typeof (sc                           ).focusBoardId === 'string'
+        ? String((sc                           ).focusBoardId)
+        : typeof (raw                           ).focusBoardId === 'string'
+          ? String((raw                           ).focusBoardId)
+          : null;
+    const prevWasEmpty = Object.keys(prevBoards).length === 0;
+    if (focusBoardId && this.manifest.boards[focusBoardId] && (prevWasEmpty || focusBoardId !== this.lastFocusBoardId)) {
+      this.lastFocusBoardId = focusBoardId;
+      this.panToBoard(this.manifest.boards[focusBoardId] );
+    } else if (prevWasEmpty && count > 0) {
+      this.fitAllBoards();
+    }
+
+    // Frame-0 eager hydration fetch for visible boards on desktop (and focused board)
+    const maxEager = this.isMobileDeviceBudget ? 2 : Math.min(8, this.hydrationPool.getBudget().maxLiveBoards);
+    const eagerBoardIds = this.getOrderedVisibleBoards()
+      .slice(0, maxEager)
+      .map((b) => b.id)
+      .filter((id) => !this.boardMounter.hasHtmlCache(id));
+    if (eagerBoardIds.length > 0) {
+      void this.sessionSync.fetchBoardsBatch(eagerBoardIds);
+    }
+    const hudStatsEl = document.getElementById('hud-stats');
+    if (hudStatsEl) {
+      const visibleCount = this.getOrderedVisibleBoards().length;
+      hudStatsEl.textContent = `${visibleCount} ${visibleCount === 1 ? 'board' : 'boards'}`;
+    }
+
     this.inspector.renderLayersTree();
     this.inspector.renderDesignInspector();
     this.mobileUi.syncContextPropertyBarContent();
@@ -7833,11 +8379,85 @@ class AntigravityCanvasApp {
       return;
     }
     const ueId = `${kind}-${createOpId('n').slice(-6)}`;
+    const mounted = this.boardMounter.getMounted(boardId);
+    const existingInsertedCount = mounted
+      ? mounted.shadow.querySelectorAll('[data-ue-kind]').length
+      : 0;
+    const sizeByKind                                                     = {
+      text: { w: Math.min(240, Math.max(120, board.w - 56)), h: 44 },
+      frame: { w: Math.min(280, Math.max(140, board.w - 56)), h: 120 },
+      rect: { w: Math.min(180, Math.max(96, board.w - 56)), h: 96 },
+      sticky: { w: Math.min(200, Math.max(120, board.w - 56)), h: 88 },
+    };
+    const { w: elemW, h: elemH } = sizeByKind[kind];
+    const maxX = Math.max(28, board.w - elemW - 28);
+    const maxY = Math.max(28, board.h - elemH - 28);
+    const stagger = (existingInsertedCount % 6) * 24;
+    const leftPx = Math.round(clampNumber(48 + stagger, 28, maxX));
+    const topPx = Math.round(clampNumber(48 + stagger, 28, maxY));
+    const basePos = {
+      position: 'absolute',
+      left: `${leftPx}px`,
+      top: `${topPx}px`,
+      'z-index': '20',
+      'box-sizing': 'border-box',
+    };
+
     const defaults                                                                              = {
-      text: { text: 'New heading', styles: { 'font-size': '18px', 'font-weight': '600', color: '#18181B', margin: '12px 16px' } },
-      frame: { text: 'Container', styles: { padding: '16px', 'border-radius': '12px', border: '1px solid rgba(0,0,0,0.12)', background: '#FFFFFF', margin: '12px 16px' } },
-      rect: { styles: { width: '120px', height: '72px', 'border-radius': '10px', background: '#E4E4E7', margin: '12px 16px' } },
-      sticky: { text: 'Review note', styles: { padding: '10px 12px', 'border-radius': '10px', background: '#FEF3C7', color: '#78350F', 'font-size': '13px', margin: '12px 16px' } },
+      text: {
+        text: 'New heading',
+        styles: {
+          ...basePos,
+          'max-width': `${elemW}px`,
+          'font-size': '18px',
+          'font-weight': '600',
+          color: '#18181B',
+          margin: '0',
+          padding: '4px 8px',
+        },
+      },
+      frame: {
+        text: 'Container',
+        styles: {
+          ...basePos,
+          width: `${elemW}px`,
+          'min-height': `${elemH}px`,
+          padding: '16px',
+          'border-radius': '12px',
+          border: '1px solid rgba(0,0,0,0.12)',
+          background: '#FFFFFF',
+          color: '#18181B',
+          margin: '0',
+        },
+      },
+      rect: {
+        styles: {
+          ...basePos,
+          width: `${elemW}px`,
+          height: `${elemH}px`,
+          'border-radius': '12px',
+          background: '#E4E4E7',
+          border: '1px solid rgba(0,0,0,0.08)',
+          margin: '0',
+        },
+      },
+      sticky: {
+        text: 'Review note',
+        styles: {
+          ...basePos,
+          width: `${elemW}px`,
+          'min-height': `${elemH}px`,
+          padding: '12px 14px',
+          'border-radius': '12px',
+          background: '#FEF3C7',
+          color: '#78350F',
+          border: '1px solid rgba(120,53,15,0.16)',
+          'box-shadow': '0 4px 14px rgba(0,0,0,0.10)',
+          'font-size': '13px',
+          'font-weight': '500',
+          margin: '0',
+        },
+      },
     };
     const spec = defaults[kind];
     const op           = {
@@ -7856,8 +8476,9 @@ class AntigravityCanvasApp {
           openCommentPopover(boardId        , ueId               , worldPt         , screenPt         )       {
     const pop = document.getElementById('comment-popover');
     if (!pop) return;
+    this.closeAllPopovers('comment');
     this.pendingCommentDraft = { boardId, ueId, worldPt };
-    const lbl = document.getElementById('comment-target-label');
+    const lbl = document.getElementById('comment-anchor-label') ?? document.getElementById('comment-target-label');
     if (lbl) lbl.textContent = `${this.manifest.boards[boardId]?.label ?? boardId}${ueId ? ` › ${ueId}` : ''}`;
     pop.style.left = `${clampNumber(screenPt.x + 12, 12, Math.max(12, this.viewportSize.w - 284))}px`;
     pop.style.top = `${clampNumber(screenPt.y + 12, 56, Math.max(56, this.viewportSize.h - 190))}px`;
@@ -8115,12 +8736,19 @@ class AntigravityCanvasApp {
     if (this.bridge.isConnected()) {
       try {
         this.chrome.showToast(`Exporting ${format}…`);
+        const isPng = format === 'png';
+        const targetBoardId = this.selectedBoardId ?? this.getOrderedVisibleBoards()[0]?.id;
         const res = await this.scheduler.schedule('inspect', () =>
-          this.bridge.callServerTool('design_export', {
-            format,
-            ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
-            ...(format.startsWith('claude-') ? { privacyMode: 'block' } : {}),
-          }),
+          isPng && targetBoardId
+            ? this.bridge.callServerTool('design_screenshot_board', {
+                boardId: targetBoardId,
+                ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+              })
+            : this.bridge.callServerTool('design_export', {
+                format: isPng ? 'review-bundle' : format,
+                ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+                ...(format.startsWith('claude-') ? { privacyMode: 'block' } : {}),
+              }),
         );
         const sc = (res.structuredContent ?? {})                           ;
         if (res.isError || sc.ok === false) {
@@ -8164,8 +8792,10 @@ class AntigravityCanvasApp {
   }
 
           panToBoard(board                   )       {
+    this.camera.stopInertia();
+    this.camera.isGesturing = false;
     this.camera.state = this.fitBoundsWithSafeChrome({ minX: board.x, minY: board.y, maxX: board.x + board.w, maxY: board.y + board.h }, 1.0);
-    this.camera.markGestureActive(performance.now());
+    this.chrome.syncZoomReadout(this.camera.state.z);
     this.mobileUi.showZoomBadge(this.camera.state.z);
     this.scheduleRender(true);
   }
@@ -8180,8 +8810,10 @@ class AntigravityCanvasApp {
       if (b.x + b.w > maxX) maxX = b.x + b.w;
       if (b.y + b.h > maxY) maxY = b.y + b.h;
     }
+    this.camera.stopInertia();
+    this.camera.isGesturing = false;
     this.camera.state = this.fitBoundsWithSafeChrome({ minX, minY, maxX, maxY }, 1.0);
-    this.camera.markGestureActive(performance.now());
+    this.chrome.syncZoomReadout(this.camera.state.z);
     this.mobileUi.showZoomBadge(this.camera.state.z);
     this.scheduleRender(true);
   }
@@ -10172,11 +10804,25 @@ class GestureController {
     if (!el || el.children.length > 0) return;
 
     const prevText = el.textContent ?? '';
+    const prevInlineStyles = {
+      outline: el.style.outline,
+      boxShadow: el.style.boxShadow,
+      borderRadius: el.style.borderRadius,
+      background: el.style.background,
+    };
     el.contentEditable = 'plaintext-only';
+    el.style.outline = 'none';
+    el.style.boxShadow = '0 0 0 1.5px #3B82F6';
+    if (!prevInlineStyles.borderRadius) el.style.borderRadius = '4px';
+    el.style.background = 'rgba(59, 130, 246, 0.08)';
     el.focus();
 
     const commitText = () => {
       el.contentEditable = 'inherit';
+      el.style.outline = prevInlineStyles.outline;
+      el.style.boxShadow = prevInlineStyles.boxShadow;
+      el.style.borderRadius = prevInlineStyles.borderRadius;
+      el.style.background = prevInlineStyles.background;
       el.removeEventListener('blur', commitText);
       el.removeEventListener('keydown', onKey);
       const nextText = el.textContent ?? '';
@@ -10417,12 +11063,21 @@ class OpEngine {
             : null) ??
           (mounted.shadow.querySelector('div')                      );
         if (!rootContainer) return;
+        const styles = (op.payload.styles ?? {})                          ;
+        if (styles.position === 'absolute' || styles.left !== undefined || styles.top !== undefined) {
+          const rootPos =
+            typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+              ? window.getComputedStyle(rootContainer).position
+              : rootContainer.style.position;
+          if (!rootPos || rootPos === 'static') {
+            rootContainer.style.position = 'relative';
+          }
+        }
         const tag = kind === 'text' ? 'p' : kind === 'frame' ? 'section' : kind === 'sticky' ? 'aside' : 'div';
         const el = document.createElement(tag);
         el.setAttribute('data-ue-id', ueId);
         el.setAttribute('data-ue-kind', kind);
         if (text) el.textContent = text;
-        const styles = (op.payload.styles ?? {})                          ;
         for (const [k, v] of Object.entries(styles)) {
           el.style.setProperty(k, v);
         }
@@ -10623,6 +11278,7 @@ class OverlayRenderer {
           lastSelW = '';
           lastSelH = '';
           lastSelLabelText = '';
+          lastSelLabelTransform = '';
           lastFocusVisible = false;
           lastBoardHandlesVisible = false;
           lastElHandlesVisible = false;
@@ -10796,6 +11452,13 @@ class OverlayRenderer {
       if (this.lastSelLabelText !== labelText) {
         this.selLabelTextEl.textContent = labelText;
         this.lastSelLabelText = labelText;
+      }
+      const clampedLabelScreenX = Math.max(8, Math.min(s.x, Math.max(8, viewport.w - 268)));
+      const labelOffsetX = clampedLabelScreenX - s.x;
+      const nextLabelTransform = `translate3d(${labelOffsetX.toFixed(1)}px, 0, 0)`;
+      if (this.lastSelLabelTransform !== nextLabelTransform) {
+        this.selLabelEl.style.transform = nextLabelTransform;
+        this.lastSelLabelTransform = nextLabelTransform;
       }
       if (this.selLabelEl.dataset.dragBoardId !== selectedBoard.id) {
         this.selLabelEl.dataset.dragBoardId = selectedBoard.id;
@@ -11046,6 +11709,54 @@ const { LOD_LABEL_MIN_SCREEN_WIDTH_PX } = __agReq("./engine/constants.js");
                                 
  
 
+/**
+ * Binary-search ellipsis truncation for Canvas2D text so board titles never get
+ * horizontally squashed by `ctx.fillText(str, x, y, maxWidth)` in narrow side panes.
+ */
+function truncateCanvasText(
+  ctx                                                                                                    ,
+  text        ,
+  maxWidth        ,
+)         {
+  if (!text || !Number.isFinite(maxWidth) || maxWidth <= 0) return '';
+  const measure =
+    typeof ctx.measureText === 'function'
+      ? (s        ) => ctx.measureText (s).width
+      : (s        ) => s.length * 6.5;
+
+  if (measure(text) <= maxWidth) return text;
+  const ellipsis = '…';
+  if (measure(ellipsis) > maxWidth) return '';
+
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidate = `${text.slice(0, mid).trimEnd()}${ellipsis}`;
+    if (measure(candidate) <= maxWidth) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const trimmed = text.slice(0, lo).trimEnd();
+  return trimmed ? `${trimmed}${ellipsis}` : ellipsis;
+}
+
+function isNearWhiteColor(raw                    )          {
+  if (!raw) return true;
+  const clean = raw.trim().toLowerCase();
+  if (clean === '#fff' || clean === '#ffffff' || clean === '#fafafa' || clean === '#f5f5f7' || clean === 'white') {
+    return true;
+  }
+  const m = clean.match(/^#([0-9a-f]{6})$/);
+  if (!m?.[1]) return false;
+  const r = parseInt(m[1].slice(0, 2), 16);
+  const g = parseInt(m[1].slice(2, 4), 16);
+  const b = parseInt(m[1].slice(4, 6), 16);
+  return r >= 235 && g >= 235 && b >= 235;
+}
+
 function defaultCreatePatternTile(
   stepPx        ,
   dpr        ,
@@ -11260,12 +11971,22 @@ class Plane0Renderer
       if ((bmp || thumbImg) && s.w >= 14) {
         ctx.drawImage((bmp ?? thumbImg)                                , s.x, s.y, s.w, s.h);
       } else {
-        ctx.fillStyle = b.dominantBg || '#FFFFFF';
+        // Dark-theme aware placeholder shown briefly while Shadow DOM or JPEG snapshot loads
+        const isDark = surfaceMode === 'dark';
+        const placeholderBg = isDark
+          ? isNearWhiteColor(b.dominantBg)
+            ? '#1A1A1F'
+            : b.dominantBg
+          : b.dominantBg || '#FFFFFF';
+        const shimmerPrimary = isDark ? 'rgba(255,255,255,0.095)' : 'rgba(24,24,27,0.095)';
+        const shimmerSecondary = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(24,24,27,0.055)';
+
+        ctx.fillStyle = placeholderBg;
         ctx.fillRect(s.x, s.y, s.w, s.h);
         if (s.w >= 24) {
-          ctx.fillStyle = 'rgba(24,24,27,0.10)';
+          ctx.fillStyle = shimmerPrimary;
           ctx.fillRect(s.x + s.w * 0.08, s.y + s.h * 0.06, s.w * 0.56, Math.max(3, s.h * 0.045));
-          ctx.fillStyle = 'rgba(24,24,27,0.06)';
+          ctx.fillStyle = shimmerSecondary;
           ctx.fillRect(s.x + s.w * 0.08, s.y + s.h * 0.15, s.w * 0.84, Math.max(3, s.h * 0.16));
           ctx.fillRect(s.x + s.w * 0.08, s.y + s.h * 0.36, s.w * 0.4, Math.max(3, s.h * 0.14));
           ctx.fillRect(s.x + s.w * 0.52, s.y + s.h * 0.36, s.w * 0.4, Math.max(3, s.h * 0.14));
@@ -11293,9 +12014,12 @@ class Plane0Renderer
         ctx.fill();
         ctx.fillStyle = labelColor;
         ctx.font = '600 11px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
-        const labelMaxW = Math.max(24, s.w - 30);
+        const labelMaxW = Math.max(20, s.w - (s.w >= 64 ? 30 : 16));
         const labelStr = status === 'approved' ? `${b.label} 🔒` : b.label;
-        ctx.fillText(labelStr, s.x + 11, s.y - 6, labelMaxW);
+        const displayLabel = truncateCanvasText(ctx, labelStr, labelMaxW);
+        if (displayLabel) {
+          ctx.fillText(displayLabel, s.x + 11, s.y - 6);
+        }
 
         if (s.w >= 64) {
           ctx.fillStyle = focusColor;
@@ -11371,6 +12095,7 @@ class Plane0Renderer
   }
 }
 
+exports["truncateCanvasText"] = truncateCanvasText;
 exports["Plane0Renderer"] = Plane0Renderer;
 
   });
@@ -13836,6 +14561,17 @@ const LOD1_TO_LOD0_DOWN_PX = 56;
 const LOD1_TO_LOD2_UP_PX = 256;
 const LOD2_TO_LOD1_DOWN_PX = 210;
 
+// Desktop smart-hydration thresholds (prevents blank boards in 550–650px side panes)
+const DESKTOP_LOD1_TO_LOD2_UP_PX = 64;
+const DESKTOP_LOD2_TO_LOD1_DOWN_PX = 52;
+const DESKTOP_SMALL_WORKSPACE_LOD2_CAP = 8;
+
+                                          
+                     
+                             
+                         
+ 
+
                                   
                 
                  
@@ -13885,6 +14621,11 @@ function computeCullingFrustums(
 /**
  * Evaluate next LOD tier for a board inside the prefetch/visible frustum,
  * applying ±12% hysteresis deadbands to prevent rapid mount/unmount thrashing.
+ *
+ * When `opts` is provided on Desktop (`!opts.isMobile`), lowers the LOD1 -> LOD2 threshold
+ * to 64px (52px down) and immediately hydrates small visible workspaces (`<= min(8, maxLiveBoards)`)
+ * so boards in narrow 550–650px side panes render live Shadow DOM instead of blank placeholders.
+ * Mobile (`opts.isMobile === true`) keeps the strict 256px / K <= 2 protection intact.
  */
 function evaluateBoardLodTier(
   screenWidthPx        ,
@@ -13892,34 +14633,55 @@ function evaluateBoardLodTier(
   inVisibleFrustum         ,
   isSelected         ,
   isGesturing         ,
+  opts                          ,
 )          {
   if (isSelected) {
     return 'lod2';
   }
 
+  const isDesktopSmart = opts !== undefined && !opts.isMobile;
+  const lod2UpPx = isDesktopSmart ? DESKTOP_LOD1_TO_LOD2_UP_PX : LOD1_TO_LOD2_UP_PX;
+  const lod2DownPx = isDesktopSmart ? DESKTOP_LOD2_TO_LOD1_DOWN_PX : LOD2_TO_LOD1_DOWN_PX;
+  const lod0DownPx = isDesktopSmart
+    ? Math.min(LOD1_TO_LOD0_DOWN_PX, lod2DownPx)
+    : LOD1_TO_LOD0_DOWN_PX;
+
   if (!inVisibleFrustum) {
     // Keep hydrated board alive in prefetch ring as LOD1/LOD2 until LRU evicts it;
     // never promote a non-visible board from culled/lod0 straight to lod2.
-    if (previousTier === 'lod2') return screenWidthPx >= LOD2_TO_LOD1_DOWN_PX ? 'lod2' : 'lod1';
+    if (previousTier === 'lod2') return screenWidthPx >= lod2DownPx ? 'lod2' : 'lod1';
     if (screenWidthPx >= LOD0_TO_LOD1_UP_PX) return 'lod1';
     return 'lod0';
+  }
+
+  if (isDesktopSmart && !isGesturing) {
+    const maxLive = Math.max(1, opts.maxLiveBoards ?? DEFAULT_HYDRATION_BUDGET.maxLiveBoards);
+    const smallCap = Math.min(DESKTOP_SMALL_WORKSPACE_LOD2_CAP, maxLive);
+    if (
+      typeof opts.visibleBoardCount === 'number' &&
+      opts.visibleBoardCount > 0 &&
+      opts.visibleBoardCount <= smallCap
+    ) {
+      return 'lod2';
+    }
   }
 
   switch (previousTier) {
     case 'culled':
     case 'lod0': {
-      if (screenWidthPx >= LOD1_TO_LOD2_UP_PX && !isGesturing) return 'lod2';
+      if (screenWidthPx >= lod2UpPx && !isGesturing) return 'lod2';
       if (screenWidthPx >= LOD0_TO_LOD1_UP_PX) return 'lod1';
       return 'lod0';
     }
     case 'lod1': {
-      if (screenWidthPx < LOD1_TO_LOD0_DOWN_PX) return 'lod0';
-      if (screenWidthPx >= LOD1_TO_LOD2_UP_PX && !isGesturing) return 'lod2';
+      if (screenWidthPx < lod0DownPx) return 'lod0';
+      if (screenWidthPx >= lod2UpPx && !isGesturing) return 'lod2';
       return 'lod1';
     }
     case 'lod2': {
-      if (screenWidthPx < LOD1_TO_LOD0_DOWN_PX) return 'lod0';
-      if (screenWidthPx < LOD2_TO_LOD1_DOWN_PX) return 'lod1';
+      if (screenWidthPx < lod2DownPx) {
+        return screenWidthPx < lod0DownPx ? 'lod0' : 'lod1';
+      }
       return 'lod2';
     }
   }
@@ -14264,6 +15026,9 @@ exports["LOD0_TO_LOD1_UP_PX"] = LOD0_TO_LOD1_UP_PX;
 exports["LOD1_TO_LOD0_DOWN_PX"] = LOD1_TO_LOD0_DOWN_PX;
 exports["LOD1_TO_LOD2_UP_PX"] = LOD1_TO_LOD2_UP_PX;
 exports["LOD2_TO_LOD1_DOWN_PX"] = LOD2_TO_LOD1_DOWN_PX;
+exports["DESKTOP_LOD1_TO_LOD2_UP_PX"] = DESKTOP_LOD1_TO_LOD2_UP_PX;
+exports["DESKTOP_LOD2_TO_LOD1_DOWN_PX"] = DESKTOP_LOD2_TO_LOD1_DOWN_PX;
+exports["DESKTOP_SMALL_WORKSPACE_LOD2_CAP"] = DESKTOP_SMALL_WORKSPACE_LOD2_CAP;
 
   });
   __agDef("./mobile-ui.js", function(exports, __agReq, module) {
@@ -14282,6 +15047,7 @@ exports["LOD2_TO_LOD1_DOWN_PX"] = LOD2_TO_LOD1_DOWN_PX;
  */
 const { clampNumber, projectWorldRectToScreen } = __agReq("./camera.js");
 const { escapeHtml } = __agReq("./ue/dom-utils.js");
+const { getThemeToggleIcon } = __agReq("./ue/presets.js");
 class MobileUiController {
                    host              ;
                    ac = new AbortController();
@@ -14334,10 +15100,19 @@ class MobileUiController {
     if (!badge) return;
     badge.textContent = pct;
     badge.dataset.visible = 'true';
+    badge.style.pointerEvents = 'auto';
+    badge.style.cursor = 'pointer';
     if (this.zoomBadgeTimer) clearTimeout(this.zoomBadgeTimer);
     this.zoomBadgeTimer = setTimeout(() => {
       badge.dataset.visible = 'false';
+      badge.style.pointerEvents = 'none';
     }, 1200);
+  }
+
+         refreshActiveSheet()       {
+    if (this.activeSheet === 'more') {
+      this.openHalfSheet('more');
+    }
   }
 
          showErrorBanner(detail        )       {
@@ -14622,7 +15397,16 @@ class MobileUiController {
   // Half-Sheet Drawers (50vh: Pages, Tweaks, Comments, Share)
   // --------------------------------------------------------------------------
 
+         toggleHalfSheet(sheet                 )       {
+    if (this.activeSheet === sheet) {
+      this.closeHalfSheet();
+      return;
+    }
+    this.openHalfSheet(sheet);
+  }
+
          openHalfSheet(sheet                 )       {
+    this.host.onBeforeOpenOverlay?.('sheet');
     this.activeSheet = sheet;
     const backdrop = document.getElementById('mobile-sheet-backdrop');
     const drawer = document.getElementById('mobile-half-sheet');
@@ -14633,18 +15417,28 @@ class MobileUiController {
     if (backdrop) backdrop.dataset.open = 'true';
     drawer.dataset.open = 'true';
     drawer.dataset.sheet = sheet;
+    const isMobile = document.getElementById('app')?.dataset.mobile === 'true';
+    if (!isMobile && sheet === 'more') {
+      drawer.style.left = 'auto';
+      drawer.style.right = '14px';
+      drawer.style.transformOrigin = 'top right';
+    } else {
+      drawer.style.left = '';
+      drawer.style.right = '';
+      drawer.style.transformOrigin = '';
+    }
     bodyEl.replaceChildren();
 
     if (sheet === 'pages') {
       const allBoards = this.host.getVisibleBoards();
-      if (titleEl) titleEl.textContent = `Pages & Boards (${allBoards.length})`;
+      if (titleEl) titleEl.textContent = `Pages (${allBoards.length})`;
       const search = document.createElement('input');
       search.type = 'search';
       search.className = 'prop-input';
       search.placeholder = 'Filter boards…';
-      search.style.height = '38px';
+      search.style.height = '34px';
       const listWrap = document.createElement('div');
-      listWrap.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
+      listWrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
 
       const renderList = (query        ) => {
         listWrap.replaceChildren();
@@ -14661,12 +15455,12 @@ class MobileUiController {
           const thumbUri = this.host.getThumbnailDataUri(b.id);
           const thumbHtml = thumbUri
             ? `<img class="sheet-board-thumb" src="${thumbUri}" alt="" />`
-            : `<span class="sheet-board-thumb" style="background:${b.dominantBg || '#FFFFFF'};"></span>`;
+            : `<span class="sheet-board-thumb" aria-hidden="true" style="display:grid;place-items:center;color:var(--ag-ink-muted);font-family:var(--ag-mono);font-size:9px;letter-spacing:0.04em;text-transform:uppercase;">${escapeHtml(b.platform.slice(0, 4))}</span>`;
           row.innerHTML =
             `${thumbHtml}` +
             `<div style="flex:1;min-width:0;">` +
-            `<div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.label)}</div>` +
-            `<div style="font-size:11.5px;color:var(--ag-ink-muted);">${escapeHtml(b.platform)} · ${b.w}×${b.h}</div>` +
+            `<div class="sheet-row-title" style="font-size:13px;font-weight:600;color:var(--ag-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.label)}</div>` +
+            `<div class="sheet-row-meta" style="font-size:11.5px;color:var(--ag-ink-secondary);">${escapeHtml(b.platform)} · ${b.w}×${b.h}</div>` +
             `</div><span style="font-size:12px;color:var(--ag-ink-muted);">↗</span>`;
           row.addEventListener('click', () => {
             this.closeHalfSheet();
@@ -14677,14 +15471,54 @@ class MobileUiController {
       };
       search.addEventListener('input', () => renderList(search.value));
       renderList('');
-      bodyEl.append(search, listWrap);
+
+      const newWrap = document.createElement('div');
+      newWrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px solid var(--ag-hairline);';
+      const newBtn = document.createElement('button');
+      newBtn.type = 'button';
+      newBtn.id = 'btn-pages-new-artboard';
+      newBtn.className = 'sheet-share-btn';
+      newBtn.innerHTML = `<span style="font-weight:600;">+ New artboard</span><span style="font-size:11.5px;color:var(--ag-ink-secondary);">4 sizes</span>`;
+      const presetStrip = document.createElement('div');
+      presetStrip.style.cssText = 'display:none;grid-template-columns:1fr 1fr;gap:6px;';
+      for (const p of [
+        { key: 'desktop', label: 'Desktop', dim: '1440×900' },
+        { key: 'phone', label: 'Phone', dim: '390×844' },
+        { key: 'slide', label: 'Slide 16:9', dim: '1280×720' },
+        { key: 'doc', label: 'Doc', dim: '816×1056' },
+      ]) {
+        const pb = document.createElement('button');
+        pb.type = 'button';
+        pb.className = 'sheet-share-btn';
+        pb.style.cssText = 'flex-direction:column;align-items:flex-start;gap:2px;min-height:0;padding:7px 9px;';
+        pb.innerHTML = `<span style="font-size:12px;font-weight:600;color:var(--ag-ink);">${p.label}</span><span style="font-size:10.5px;color:var(--ag-ink-secondary);">${p.dim}</span>`;
+        pb.addEventListener('click', () => {
+          this.closeHalfSheet();
+          this.host.onCreatePresetArtboard?.(p.key);
+        });
+        presetStrip.appendChild(pb);
+      }
+      newBtn.addEventListener('click', () => {
+        const open = presetStrip.style.display === 'grid';
+        presetStrip.style.display = open ? 'none' : 'grid';
+      });
+      newWrap.append(newBtn, presetStrip);
+      bodyEl.append(search, listWrap, newWrap);
     } else if (sheet === 'tweaks') {
       if (titleEl) titleEl.textContent = 'Live Tweaks';
       const ctrls = this.host.getTweaksControls();
       if (ctrls.length === 0) {
         const empty = document.createElement('div');
-        empty.style.cssText = 'color:var(--ag-ink-muted);font-size:12.5px;padding:8px 0;';
-        empty.textContent = 'No tweaks configured yet for this workspace.';
+        empty.className = 'sheet-empty-state';
+        empty.style.cssText =
+          'display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:24px 12px;color:var(--ag-ink-secondary);';
+        empty.innerHTML =
+          `<svg width="24" height="24" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" style="opacity:0.65;">` +
+          `<line x1="2.5" y1="4.5" x2="13.5" y2="4.5"/><circle cx="6" cy="4.5" r="1.5" fill="currentColor"/>` +
+          `<line x1="2.5" y1="8" x2="13.5" y2="8"/><circle cx="10.5" cy="8" r="1.5" fill="currentColor"/>` +
+          `<line x1="2.5" y1="11.5" x2="13.5" y2="11.5"/><circle cx="5" cy="11.5" r="1.5" fill="currentColor"/></svg>` +
+          `<div style="font-size:13px;font-weight:600;color:var(--ag-ink);">No live tweaks yet</div>` +
+          `<div style="font-size:12px;line-height:1.45;color:var(--ag-ink-secondary);max-width:230px;">Initialize a UE Spec or add tweaks.json to tune tokens live.</div>`;
         bodyEl.appendChild(empty);
       } else {
         for (const ctrl of ctrls) {
@@ -14746,26 +15580,129 @@ class MobileUiController {
         }
       }
     } else if (sheet === 'share') {
-      if (titleEl) titleEl.textContent = 'Share & Export';
-      const formats                                                      = [
-        { fmt: 'standalone-html', label: 'Standalone Offline HTML', desc: 'Single semantic file' },
-        { fmt: 'handoff', label: 'Developer Handoff Bundle', desc: 'Pure semantic HTML + tokens' },
-        { fmt: 'pdf', label: 'Vector PDF', desc: 'Multi-page print deck' },
-        { fmt: 'pptx-editable', label: 'Editable PowerPoint (.pptx)', desc: '1280×720 native slides' },
-        { fmt: 'claude-bundle', label: 'Claude Design Bundle (.zip)', desc: 'Privacy-gated cloud upload' },
+      if (titleEl) titleEl.textContent = 'Share';
+      const primaryFormats                                                      = [
+        { fmt: 'standalone-html', label: 'HTML', desc: 'Single offline file' },
+        { fmt: 'pdf', label: 'PDF', desc: 'Vector pages' },
+        { fmt: 'png', label: 'PNG', desc: 'Board snapshot' },
       ];
-      for (const item of formats) {
+      const moreFormats                                                      = [
+        { fmt: 'pptx-editable', label: 'PPTX', desc: 'Editable slides' },
+        { fmt: 'handoff', label: 'Handoff', desc: 'Tokens & views' },
+        { fmt: 'figma-ir', label: 'Figma', desc: 'Structured IR' },
+        { fmt: 'claude-bundle', label: 'Claude Design', desc: 'Bundle (.zip)' },
+      ];
+      const makeShareRow = (item                                              ) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'sheet-share-btn';
+        btn.dataset.exportFormat = item.fmt;
         btn.innerHTML =
-          `<span>${item.label}</span><span style="font-size:11.5px;color:var(--ag-ink-muted);">${item.desc}</span>`;
+          `<span class="sheet-row-title" style="font-weight:600;color:var(--ag-ink);">${item.label}</span>` +
+          `<span class="sheet-row-meta" style="font-size:11.5px;color:var(--ag-ink-secondary);">${item.desc}</span>`;
         btn.addEventListener('click', () => {
           this.closeHalfSheet();
           this.host.onExportFormat(item.fmt);
         });
-        bodyEl.appendChild(btn);
-      }
+        return btn;
+      };
+      for (const item of primaryFormats) bodyEl.appendChild(makeShareRow(item));
+
+      const details = document.createElement('details');
+      details.id = 'share-more-formats';
+      details.style.cssText = 'margin-top:2px;';
+      const summary = document.createElement('summary');
+      summary.style.cssText =
+        'list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:8px;font-size:12px;font-weight:500;color:var(--ag-ink-secondary);user-select:none;';
+      summary.innerHTML = `<span>More formats</span><span aria-hidden="true">›</span>`;
+      const moreList = document.createElement('div');
+      moreList.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:6px;';
+      for (const item of moreFormats) moreList.appendChild(makeShareRow(item));
+      details.append(summary, moreList);
+      bodyEl.appendChild(details);
+    } else if (sheet === 'more') {
+      if (titleEl) titleEl.textContent = 'More';
+      const mode = this.host.getSurfaceMode?.() ?? 'dark';
+      const nextModeLabel = mode === 'dark' ? 'Light' : 'Dark';
+      const themeBtn = document.createElement('button');
+      themeBtn.type = 'button';
+      themeBtn.id = 'btn-more-theme';
+      themeBtn.className = 'sheet-share-btn';
+      themeBtn.innerHTML =
+        `<span class="sheet-row-title" style="font-weight:500;color:var(--ag-ink);">Appearance</span>` +
+        `<span class="sheet-row-meta" style="font-size:12px;color:var(--ag-ink-secondary);">${getThemeToggleIcon(mode)} ${nextModeLabel}</span>`;
+      themeBtn.addEventListener('click', () => {
+        this.host.onToggleTheme?.();
+        this.openHalfSheet('more');
+      });
+
+      const layersBtn = document.createElement('button');
+      layersBtn.type = 'button';
+      layersBtn.id = 'btn-more-layers';
+      layersBtn.className = 'sheet-share-btn';
+      layersBtn.innerHTML =
+        `<span class="sheet-row-title" style="font-weight:500;color:var(--ag-ink);">Layers</span>` +
+        `<span class="sheet-row-meta" style="font-size:11.5px;color:var(--ag-ink-secondary);">Tree</span>`;
+      layersBtn.addEventListener('click', () => {
+        this.closeHalfSheet();
+        this.host.onToggleLayers?.();
+      });
+
+      const diffBtn = document.createElement('button');
+      diffBtn.type = 'button';
+      diffBtn.id = 'btn-more-diff';
+      diffBtn.className = 'sheet-share-btn';
+      diffBtn.innerHTML =
+        `<span class="sheet-row-title" style="font-weight:500;color:var(--ag-ink);">Compare Diff</span>` +
+        `<span class="sheet-row-meta" style="font-size:11.5px;color:var(--ag-ink-secondary);">Git</span>`;
+      diffBtn.addEventListener('click', () => {
+        this.closeHalfSheet();
+        this.host.onOpenDiff?.();
+      });
+
+      const newArtboardBtn = document.createElement('button');
+      newArtboardBtn.type = 'button';
+      newArtboardBtn.id = 'btn-more-new';
+      newArtboardBtn.className = 'sheet-share-btn';
+      newArtboardBtn.innerHTML =
+        `<span class="sheet-row-title" style="font-weight:500;color:var(--ag-ink);">New Artboard</span>` +
+        `<span class="sheet-row-meta" style="font-size:11.5px;color:var(--ag-ink-secondary);">+</span>`;
+      newArtboardBtn.addEventListener('click', () => {
+        this.openHalfSheet('pages');
+        document.getElementById('btn-pages-new-artboard')?.click();
+      });
+
+      const undoRedoRow = document.createElement('div');
+      undoRedoRow.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:6px;padding-top:4px;border-top:1px solid var(--ag-hairline);';
+      const undoCount = this.host.getUndoCount?.() ?? 0;
+      const redoCount = this.host.getRedoCount?.() ?? 0;
+
+      const undoBtn = document.createElement('button');
+      undoBtn.type = 'button';
+      undoBtn.id = 'btn-more-undo';
+      undoBtn.className = 'sheet-share-btn';
+      undoBtn.disabled = undoCount === 0;
+      undoBtn.style.opacity = undoCount === 0 ? '0.45' : '1';
+      undoBtn.innerHTML = `<span style="font-weight:500;color:var(--ag-ink);">Undo</span><span style="font-size:11px;color:var(--ag-ink-secondary);">⌘Z</span>`;
+      undoBtn.addEventListener('click', () => {
+        this.host.onUndo?.();
+        this.openHalfSheet('more');
+      });
+
+      const redoBtn = document.createElement('button');
+      redoBtn.type = 'button';
+      redoBtn.id = 'btn-more-redo';
+      redoBtn.className = 'sheet-share-btn';
+      redoBtn.disabled = redoCount === 0;
+      redoBtn.style.opacity = redoCount === 0 ? '0.45' : '1';
+      redoBtn.innerHTML = `<span style="font-weight:500;color:var(--ag-ink);">Redo</span><span style="font-size:11px;color:var(--ag-ink-secondary);">⇧⌘Z</span>`;
+      redoBtn.addEventListener('click', () => {
+        this.host.onRedo?.();
+        this.openHalfSheet('more');
+      });
+
+      undoRedoRow.append(undoBtn, redoBtn);
+      bodyEl.append(themeBtn, layersBtn, diffBtn, newArtboardBtn, undoRedoRow);
     }
   }
 
@@ -14787,6 +15724,7 @@ class MobileUiController {
       this.host.onShowToast('No boards on canvas yet');
       return;
     }
+    this.host.onBeforeOpenOverlay?.('pager');
     this.pagerOpen = true;
     this.pagerPlayMode = playMode;
     this.pagerBoardId = boardId && this.host.getBoardById(boardId) ? boardId : boards[0] .id;
@@ -14916,23 +15854,8 @@ class MobileUiController {
     const byId = (id        ) => document.getElementById(id);
     const sig = { signal: this.ac.signal };
 
-    // Mobile Top Bar & Half-Sheet
-    byId('btn-mobile-play')?.addEventListener(
-      'click',
-      () => {
-        this.openFocusPager(this.host.getSelectedBoardId() ?? undefined, true);
-      },
-      sig,
-    );
-    byId('btn-mobile-tweaks')?.addEventListener('click', () => this.openHalfSheet('tweaks'), sig);
-    byId('btn-mobile-pager')?.addEventListener(
-      'click',
-      () => {
-        this.openFocusPager(this.host.getSelectedBoardId() ?? undefined, false);
-      },
-      sig,
-    );
-    byId('btn-mobile-share')?.addEventListener('click', () => this.openHalfSheet('share'), sig);
+    // Transient zoom badge clicks to Fit All
+    byId('zoom-badge')?.addEventListener('click', () => this.host.onZoomFit?.(), sig);
     byId('btn-close-mobile-sheet')?.addEventListener('click', () => this.closeHalfSheet(), sig);
     byId('mobile-sheet-backdrop')?.addEventListener('click', () => this.closeHalfSheet(), sig);
 
@@ -17648,6 +18571,14 @@ class ChromeController {
     if (redoBtn) redoBtn.disabled = this.host.getRedoCount() === 0;
   }
 
+         syncZoomReadout(zoom        )       {
+    const pct = `${Math.round(Math.max(0.01, zoom) * 100)}%`;
+    const resetBtn = document.getElementById('btn-zoom-reset');
+    if (resetBtn && resetBtn.textContent !== pct) {
+      resetBtn.textContent = pct;
+    }
+  }
+
          syncToolButtons(active          )       {
     const map                            = [
       ['btn-tool-select', 'select'],
@@ -17664,6 +18595,7 @@ class ChromeController {
     const el = document.getElementById('sync-pill');
     if (!el) return;
     el.dataset.status = status;
+    el.hidden = status === 'saved';
     el.textContent =
       detail ??
       (status === 'saved'
@@ -17679,6 +18611,9 @@ class ChromeController {
     const popover = document.getElementById('ask-popover')                         ;
     if (!popover) return;
     const nextOpen = forceOpen !== undefined ? forceOpen : popover.hidden;
+    if (nextOpen) {
+      this.host.onBeforeOpenAsk?.();
+    }
     popover.hidden = !nextOpen;
     if (nextOpen) {
       const input = document.getElementById('ask-agent-input')                           ;
@@ -17713,14 +18648,51 @@ class ChromeController {
     byId('btn-toggle-library')?.addEventListener(
       'click',
       () => {
-        if (this.host.isMobileLayout() && this.host.getBoardCount() > 0) {
-          this.host.onOpenMobilePagesSheet();
+        if (this.host.onOpenDesktopPopover) {
+          this.host.onOpenDesktopPopover('pages');
         } else {
-          this.host.onToggleLibrary(!this.host.isLibraryVisible());
+          this.host.onOpenMobilePagesSheet();
         }
       },
       { signal },
     );
+
+    byId('btn-top-play')?.addEventListener(
+      'click',
+      () => this.host.onOpenFocusPager?.(false),
+      { signal },
+    );
+
+    byId('btn-top-tweaks')?.addEventListener(
+      'click',
+      () => this.host.onOpenDesktopPopover?.('tweaks'),
+      { signal },
+    );
+
+    byId('btn-top-share')?.addEventListener(
+      'click',
+      () => this.host.onOpenDesktopPopover?.('share'),
+      { signal },
+    );
+
+    byId('btn-top-more')?.addEventListener(
+      'click',
+      () => this.host.onOpenDesktopPopover?.('more'),
+      { signal },
+    );
+
+    const dockInsertBtns = document.querySelectorAll             ('#canvas-dock [data-dock-insert]');
+    for (let i = 0; i < dockInsertBtns.length; i++) {
+      const btn = dockInsertBtns[i] ;
+      btn.addEventListener(
+        'click',
+        () => {
+          const kind = btn.dataset.dockInsert                                                    ;
+          if (kind) this.host.onInsertDockElement?.(kind);
+        },
+        { signal },
+      );
+    }
 
     byId('btn-canvas-tab')?.addEventListener('click', () => this.host.onToggleLibrary(false), { signal });
     byId('btn-new-design')?.addEventListener('click', () => this.toggleAskPopover(true), { signal });
@@ -17770,6 +18742,10 @@ class ChromeController {
     byId('btn-toggle-inspector')?.addEventListener(
       'click',
       (e) => {
+        if (window.innerWidth < 760 && this.host.onOpenDesktopPopover) {
+          this.host.onOpenDesktopPopover('tweaks');
+          return;
+        }
         const panel = byId('inspector-panel');
         if (!panel) return;
         const collapsed = panel.dataset.collapsed === 'true';
@@ -17855,6 +18831,9 @@ class ChromeController {
           e.preventDefault();
           if (e.shiftKey) this.host.onRedo();
           else this.host.onUndo();
+        } else if ((e.metaKey || e.ctrlKey) && e.key === '0') {
+          e.preventDefault();
+          this.host.onZoomFit();
         } else if (e.key.toLowerCase() === 'v') {
           setTool('select');
         } else if (e.key.toLowerCase() === 'h') {
@@ -18243,21 +19222,57 @@ const EMPTY_ARTBOARD_PRESETS                                                    
     width: 1440,
     height: 900,
     dominantBg: '#FFFFFF',
-    html: `<div data-ue-id="root-desktop" data-screen-label="01 Desktop" style="width:100%;height:100%;background:#FFFFFF;color:#18181B;font-family:-apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;display:flex;flex-direction:column;">
-  <header data-ue-id="desktop-nav" style="height:56px;padding:0 28px;border-bottom:1px solid #E4E4E7;display:flex;align-items:center;justify-content:space-between;">
-    <span data-ue-id="desktop-brand" style="font-weight:600;font-size:14px;letter-spacing:-0.01em;">Workspace</span>
-    <span data-ue-id="desktop-nav-meta" style="font-size:12px;color:#71717A;">Desktop 1440×900</span>
+    html: `<div data-ue-id="root-desktop" data-screen-label="01 Desktop" style="position:relative;overflow:hidden;box-sizing:border-box;width:100%;height:100%;background:#FFFFFF;color:#18181B;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Noto Sans CJK SC',system-ui,sans-serif;display:flex;flex-direction:column;">
+  <header data-ue-id="desktop-nav" style="height:56px;padding:0 32px;border-bottom:1px solid #E4E4E7;background:rgba(255,255,255,0.92);display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">
+    <div data-ue-id="desktop-brand-group" style="display:flex;align-items:center;gap:12px;">
+      <span data-ue-id="desktop-brand-dot" style="width:10px;height:10px;border-radius:999px;background:#18181B;display:inline-block;"></span>
+      <span data-ue-id="desktop-brand" style="font-weight:600;font-size:14px;letter-spacing:-0.015em;color:#18181B;">Studio Workspace</span>
+      <span data-ue-id="desktop-env-pill" style="font-size:11px;font-weight:500;color:#52525B;background:#F4F4F5;border:1px solid #E4E4E7;border-radius:999px;padding:2px 9px;">Production</span>
+    </div>
+    <div data-ue-id="desktop-nav-actions" style="display:flex;align-items:center;gap:14px;">
+      <span data-ue-id="desktop-nav-meta" style="font-size:12px;color:#71717A;font-variant-numeric:tabular-nums;">1440 × 900</span>
+      <button data-ue-id="desktop-cta" style="height:32px;padding:0 14px;border:none;border-radius:8px;background:#18181B;color:#FFFFFF;font-size:12px;font-weight:500;letter-spacing:-0.01em;">New Release</button>
+    </div>
   </header>
-  <main data-ue-id="desktop-main" style="flex:1;padding:40px 48px;display:flex;flex-direction:column;gap:24px;">
-    <div data-ue-id="desktop-hero" style="display:flex;flex-direction:column;gap:8px;max-width:640px;">
-      <h1 data-ue-id="desktop-title" style="margin:0;font-size:28px;font-weight:600;letter-spacing:-0.025em;">Untitled Desktop Frame</h1>
-      <p data-ue-id="desktop-subtitle" style="margin:0;font-size:14px;line-height:1.5;color:#52525B;">Select any element to inspect Auto-Layout, or describe your layout in Ask Antigravity.</p>
+  <main data-ue-id="desktop-main" style="flex:1;padding:40px 48px;display:flex;flex-direction:column;gap:28px;background:#FAFAFA;">
+    <div data-ue-id="desktop-hero" style="display:flex;flex-direction:column;gap:8px;max-width:660px;">
+      <span data-ue-id="desktop-kicker" style="font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#71717A;">Overview</span>
+      <h1 data-ue-id="desktop-title" style="margin:0;font-size:30px;line-height:1.15;font-weight:600;letter-spacing:-0.03em;color:#09090B;">System Performance</h1>
+      <p data-ue-id="desktop-subtitle" style="margin:0;font-size:14px;line-height:1.55;color:#52525B;">Select any element to adjust spacing, tokens, or copy — or describe changes in Ask Antigravity.</p>
     </div>
-    <div data-ue-id="desktop-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;flex:1;">
-      <section data-ue-id="desktop-card-1" style="border:1px solid #E4E4E7;border-radius:12px;padding:20px;background:#FAFAFA;"></section>
-      <section data-ue-id="desktop-card-2" style="border:1px solid #E4E4E7;border-radius:12px;padding:20px;background:#FAFAFA;"></section>
-      <section data-ue-id="desktop-card-3" style="border:1px solid #E4E4E7;border-radius:12px;padding:20px;background:#FAFAFA;"></section>
+    <div data-ue-id="desktop-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;">
+      <section data-ue-id="desktop-card-1" style="border:1px solid #E4E4E7;border-radius:12px;padding:20px 22px;background:#FFFFFF;display:flex;flex-direction:column;gap:6px;">
+        <span data-ue-id="desktop-card-1-label" style="font-size:12px;font-weight:500;color:#71717A;">Availability</span>
+        <span data-ue-id="desktop-card-1-val" style="font-size:28px;font-weight:600;letter-spacing:-0.03em;font-variant-numeric:tabular-nums;color:#09090B;">99.98%</span>
+        <span data-ue-id="desktop-card-1-delta" style="font-size:12px;color:#15803D;">+0.04% vs last 30d</span>
+      </section>
+      <section data-ue-id="desktop-card-2" style="border:1px solid #E4E4E7;border-radius:12px;padding:20px 22px;background:#FFFFFF;display:flex;flex-direction:column;gap:6px;">
+        <span data-ue-id="desktop-card-2-label" style="font-size:12px;font-weight:500;color:#71717A;">Median Latency</span>
+        <span data-ue-id="desktop-card-2-val" style="font-size:28px;font-weight:600;letter-spacing:-0.03em;font-variant-numeric:tabular-nums;color:#09090B;">14.2 ms</span>
+        <span data-ue-id="desktop-card-2-delta" style="font-size:12px;color:#52525B;">p95 within 32 ms SLO</span>
+      </section>
+      <section data-ue-id="desktop-card-3" style="border:1px solid #E4E4E7;border-radius:12px;padding:20px 22px;background:#FFFFFF;display:flex;flex-direction:column;gap:6px;">
+        <span data-ue-id="desktop-card-3-label" style="font-size:12px;font-weight:500;color:#71717A;">Active Workspaces</span>
+        <span data-ue-id="desktop-card-3-val" style="font-size:28px;font-weight:600;letter-spacing:-0.03em;font-variant-numeric:tabular-nums;color:#09090B;">1,284</span>
+        <span data-ue-id="desktop-card-3-delta" style="font-size:12px;color:#52525B;">Synced across 4 regions</span>
+      </section>
     </div>
+    <section data-ue-id="desktop-panel" style="flex:1;border:1px solid #E4E4E7;border-radius:14px;padding:24px;background:#FFFFFF;display:flex;flex-direction:column;justify-content:space-between;">
+      <div data-ue-id="desktop-panel-head" style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #F4F4F5;padding-bottom:14px;">
+        <span data-ue-id="desktop-panel-title" style="font-size:14px;font-weight:600;letter-spacing:-0.01em;color:#18181B;">Recent Deployments</span>
+        <span data-ue-id="desktop-panel-meta" style="font-size:12px;color:#71717A;">Updated just now</span>
+      </div>
+      <div data-ue-id="desktop-panel-rows" style="display:flex;flex-direction:column;gap:12px;padding-top:16px;flex:1;">
+        <div data-ue-id="desktop-row-1" style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:10px;background:#FAFAFA;border:1px solid #F4F4F5;font-size:13px;">
+          <span style="font-weight:500;color:#18181B;">v2.4.0 · Core Runtime</span>
+          <span style="color:#71717A;font-variant-numeric:tabular-nums;">2m ago</span>
+        </div>
+        <div data-ue-id="desktop-row-2" style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:10px;background:#FAFAFA;border:1px solid #F4F4F5;font-size:13px;">
+          <span style="font-weight:500;color:#18181B;">v2.3.9 · Mobile Shell Parity</span>
+          <span style="color:#71717A;font-variant-numeric:tabular-nums;">1h ago</span>
+        </div>
+      </div>
+    </section>
   </main>
 </div>`,
   },
@@ -18268,19 +19283,38 @@ const EMPTY_ARTBOARD_PRESETS                                                    
     width: 390,
     height: 844,
     dominantBg: '#FFFFFF',
-    html: `<div data-ue-id="root-phone" data-screen-label="01 Phone" style="width:100%;height:100%;background:#FFFFFF;color:#18181B;font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;display:flex;flex-direction:column;padding:54px 20px 34px;gap:16px;">
+    html: `<div data-ue-id="root-phone" data-screen-label="01 Phone" style="position:relative;overflow:hidden;box-sizing:border-box;width:100%;height:100%;background:#FFFFFF;color:#18181B;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Noto Sans CJK SC',system-ui,sans-serif;display:flex;flex-direction:column;padding:59px 20px 34px;gap:20px;">
   <header data-ue-id="phone-header" style="display:flex;flex-direction:column;gap:6px;">
-    <span data-ue-id="phone-kicker" style="font-size:11px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:#71717A;">Mobile · 390×844</span>
-    <h1 data-ue-id="phone-title" style="margin:0;font-size:28px;font-weight:700;letter-spacing:-0.025em;">Untitled Screen</h1>
+    <span data-ue-id="phone-kicker" style="font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#71717A;">Today · Mobile</span>
+    <h1 data-ue-id="phone-title" style="margin:0;font-size:30px;line-height:1.12;font-weight:700;letter-spacing:-0.03em;color:#09090B;">Overview</h1>
   </header>
-  <section data-ue-id="phone-hero-card" style="border:1px solid #E4E4E7;border-radius:18px;padding:18px;background:#F4F4F5;min-height:160px;display:flex;flex-direction:column;justify-content:flex-end;gap:4px;">
-    <span data-ue-id="phone-card-title" style="font-size:15px;font-weight:600;">Primary Module</span>
-    <span data-ue-id="phone-card-sub" style="font-size:13px;color:#52525B;">Ready for content or AI iteration</span>
+  <section data-ue-id="phone-hero-card" style="border:1px solid #E4E4E7;border-radius:20px;padding:20px;background:#F5F5F7;min-height:164px;display:flex;flex-direction:column;justify-content:space-between;gap:16px;">
+    <div data-ue-id="phone-hero-top" style="display:flex;justify-content:space-between;align-items:center;">
+      <span data-ue-id="phone-badge" style="font-size:11px;font-weight:600;color:#18181B;background:#FFFFFF;border:1px solid #E4E4E7;border-radius:999px;padding:4px 10px;">Active Sprint</span>
+      <span data-ue-id="phone-metric" style="font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:#52525B;">84%</span>
+    </div>
+    <div data-ue-id="phone-hero-copy" style="display:flex;flex-direction:column;gap:4px;">
+      <span data-ue-id="phone-card-title" style="font-size:17px;font-weight:600;letter-spacing:-0.015em;color:#09090B;">Design Review Ready</span>
+      <span data-ue-id="phone-card-sub" style="font-size:13px;line-height:1.45;color:#52525B;">Tap any module to edit copy, tokens, or spacing live.</span>
+    </div>
   </section>
   <div data-ue-id="phone-list" style="display:flex;flex-direction:column;gap:10px;flex:1;">
-    <div data-ue-id="phone-row-1" style="height:56px;border:1px solid #E4E4E7;border-radius:14px;padding:0 16px;display:flex;align-items:center;font-size:14px;color:#52525B;">List Row 1</div>
-    <div data-ue-id="phone-row-2" style="height:56px;border:1px solid #E4E4E7;border-radius:14px;padding:0 16px;display:flex;align-items:center;font-size:14px;color:#52525B;">List Row 2</div>
+    <div data-ue-id="phone-row-1" style="min-height:60px;border:1px solid #E4E4E7;border-radius:14px;padding:12px 16px;background:#FFFFFF;display:flex;align-items:center;justify-content:space-between;">
+      <div style="display:flex;flex-direction:column;gap:2px;">
+        <span style="font-size:14px;font-weight:600;color:#18181B;">Design System Tokens</span>
+        <span style="font-size:12px;color:#71717A;">Synced · 0 drift warnings</span>
+      </div>
+      <span style="font-size:14px;color:#A1A1AA;">›</span>
+    </div>
+    <div data-ue-id="phone-row-2" style="min-height:60px;border:1px solid #E4E4E7;border-radius:14px;padding:12px 16px;background:#FFFFFF;display:flex;align-items:center;justify-content:space-between;">
+      <div style="display:flex;flex-direction:column;gap:2px;">
+        <span style="font-size:14px;font-weight:600;color:#18181B;">Interactive Flow</span>
+        <span style="font-size:12px;color:#71717A;">4 linked screens</span>
+      </div>
+      <span style="font-size:14px;color:#A1A1AA;">›</span>
+    </div>
   </div>
+  <button data-ue-id="phone-cta" style="height:48px;border:none;border-radius:14px;background:#18181B;color:#FFFFFF;font-size:15px;font-weight:600;letter-spacing:-0.01em;">Continue</button>
 </div>`,
   },
   slide: {
@@ -18290,15 +19324,35 @@ const EMPTY_ARTBOARD_PRESETS                                                    
     width: 1280,
     height: 720,
     dominantBg: '#FFFFFF',
-    html: `<div data-ue-id="root-slide" data-screen-label="01 Slide 16:9" style="width:100%;height:100%;background:#FFFFFF;color:#18181B;font-family:-apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;padding:64px 72px;display:flex;flex-direction:column;justify-content:space-between;">
-  <span data-ue-id="slide-kicker" style="font-size:15px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:#71717A;">Slide 01 · 1280×720</span>
-  <div data-ue-id="slide-body" style="display:flex;flex-direction:column;gap:16px;max-width:860px;">
-    <h1 data-ue-id="slide-title" style="margin:0;font-size:52px;line-height:1.08;font-weight:600;letter-spacing:-0.03em;">Presentation Title</h1>
-    <p data-ue-id="slide-subtitle" style="margin:0;font-size:22px;line-height:1.45;color:#52525B;">Concise thesis statement ready for editable PPTX export.</p>
+    html: `<div data-ue-id="root-slide" data-screen-label="01 Slide 16:9" style="position:relative;overflow:hidden;box-sizing:border-box;width:100%;height:100%;background:#FFFFFF;color:#18181B;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Noto Sans CJK SC',system-ui,sans-serif;padding:64px 76px 52px;display:flex;flex-direction:column;justify-content:space-between;">
+  <header data-ue-id="slide-header" style="display:flex;justify-content:space-between;align-items:center;">
+    <span data-ue-id="slide-kicker" style="font-size:13px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#71717A;">01 · Product Architecture</span>
+    <span data-ue-id="slide-badge" style="font-size:12px;font-weight:500;color:#52525B;background:#F4F4F5;border:1px solid #E4E4E7;border-radius:999px;padding:5px 12px;">16:9 Keynote · PPTX Ready</span>
+  </header>
+  <div data-ue-id="slide-body" style="display:flex;flex-direction:column;gap:20px;max-width:940px;">
+    <h1 data-ue-id="slide-title" style="margin:0;font-size:56px;line-height:1.06;font-weight:600;letter-spacing:-0.035em;color:#09090B;">Design Once, Ship Everywhere.</h1>
+    <p data-ue-id="slide-subtitle" style="margin:0;font-size:21px;line-height:1.48;color:#52525B;max-width:760px;">Deterministic multi-platform artboards with live design tokens, automated craft probes, and native PPTX / Handoff compilation.</p>
   </div>
-  <footer data-ue-id="slide-footer" style="display:flex;justify-content:space-between;font-size:14px;color:#71717A;border-top:1px solid #E4E4E7;padding-top:16px;">
+  <div data-ue-id="slide-pillars" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;border-top:1px solid #E4E4E7;padding-top:24px;">
+    <div data-ue-id="slide-pillar-1" style="display:flex;flex-direction:column;gap:6px;">
+      <span style="font-size:12px;font-weight:600;color:#71717A;font-variant-numeric:tabular-nums;">01</span>
+      <span style="font-size:16px;font-weight:600;letter-spacing:-0.015em;color:#18181B;">Local-First Canvas</span>
+      <span style="font-size:13px;line-height:1.45;color:#52525B;">Zero cloud lock-in with Git-tracked semantic HTML and CSS tokens.</span>
+    </div>
+    <div data-ue-id="slide-pillar-2" style="display:flex;flex-direction:column;gap:6px;">
+      <span style="font-size:12px;font-weight:600;color:#71717A;font-variant-numeric:tabular-nums;">02</span>
+      <span style="font-size:16px;font-weight:600;letter-spacing:-0.015em;color:#18181B;">Live Craft Probes</span>
+      <span style="font-size:13px;line-height:1.45;color:#52525B;">WCAG contrast, safe-area guards, and visual parity checked automatically.</span>
+    </div>
+    <div data-ue-id="slide-pillar-3" style="display:flex;flex-direction:column;gap:6px;">
+      <span style="font-size:12px;font-weight:600;color:#71717A;font-variant-numeric:tabular-nums;">03</span>
+      <span style="font-size:16px;font-weight:600;letter-spacing:-0.015em;color:#18181B;">Deterministic Export</span>
+      <span style="font-size:13px;line-height:1.45;color:#52525B;">Compile directly to editable PPTX, print PDF, and modular code bundles.</span>
+    </div>
+  </div>
+  <footer data-ue-id="slide-footer" style="display:flex;justify-content:space-between;font-size:13px;color:#71717A;">
     <span data-ue-id="slide-footer-left">AGY Design</span>
-    <span data-ue-id="slide-footer-right">01 / 01</span>
+    <span data-ue-id="slide-footer-right" style="font-variant-numeric:tabular-nums;">01 / 01</span>
   </footer>
 </div>`,
   },
@@ -18309,13 +19363,29 @@ const EMPTY_ARTBOARD_PRESETS                                                    
     width: 816,
     height: 1056,
     dominantBg: '#FFFFFF',
-    html: `<div data-ue-id="root-doc" data-screen-label="01 Document" style="width:100%;height:100%;background:#FFFFFF;color:#18181B;font-family:-apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;padding:72px 68px;display:flex;flex-direction:column;gap:24px;">
-  <header data-ue-id="doc-header" style="border-bottom:1px solid #E4E4E7;padding-bottom:20px;display:flex;flex-direction:column;gap:8px;">
-    <span data-ue-id="doc-meta" style="font-size:12px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:#71717A;">Document · 816×1056</span>
-    <h1 data-ue-id="doc-title" style="margin:0;font-size:32px;font-weight:600;letter-spacing:-0.025em;">Untitled Document</h1>
+    html: `<div data-ue-id="root-doc" data-screen-label="01 Document" style="position:relative;overflow:hidden;box-sizing:border-box;width:100%;height:100%;background:#FFFFFF;color:#18181B;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Noto Sans CJK SC',system-ui,sans-serif;padding:72px 68px;display:flex;flex-direction:column;gap:28px;">
+  <header data-ue-id="doc-header" style="border-bottom:1px solid #E4E4E7;padding-bottom:22px;display:flex;flex-direction:column;gap:10px;">
+    <div data-ue-id="doc-meta-row" style="display:flex;justify-content:space-between;align-items:center;">
+      <span data-ue-id="doc-meta" style="font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#71717A;">Specification · v1.0</span>
+      <span data-ue-id="doc-size" style="font-size:11px;color:#71717A;font-variant-numeric:tabular-nums;">US Letter · 816×1056</span>
+    </div>
+    <h1 data-ue-id="doc-title" style="margin:0;font-size:32px;line-height:1.15;font-weight:600;letter-spacing:-0.03em;color:#09090B;">Design Architecture Brief</h1>
+    <p data-ue-id="doc-lead" style="margin:0;font-size:15px;line-height:1.65;color:#3F3F46;">Structured product specification with clean print margins, semantic tokens, and scannable decision tables.</p>
   </header>
-  <p data-ue-id="doc-lead" style="margin:0;font-size:15px;line-height:1.65;color:#3F3F46;">Structured one-pager or specification layout with crisp print margins and clean hierarchy.</p>
-  <section data-ue-id="doc-block" style="border:1px solid #E4E4E7;border-radius:10px;padding:20px;background:#FAFAFA;min-height:180px;"></section>
+  <section data-ue-id="doc-summary-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;">
+    <div data-ue-id="doc-summary-1" style="border:1px solid #E4E4E7;border-radius:10px;padding:16px 18px;background:#FAFAFA;display:flex;flex-direction:column;gap:4px;">
+      <span style="font-size:11px;font-weight:600;letter-spacing:0.05em;text-transform:uppercase;color:#71717A;">Scope</span>
+      <span style="font-size:14px;font-weight:600;color:#18181B;">Core Surface &amp; Interaction System</span>
+    </div>
+    <div data-ue-id="doc-summary-2" style="border:1px solid #E4E4E7;border-radius:10px;padding:16px 18px;background:#FAFAFA;display:flex;flex-direction:column;gap:4px;">
+      <span style="font-size:11px;font-weight:600;letter-spacing:0.05em;text-transform:uppercase;color:#71717A;">Targets</span>
+      <span style="font-size:14px;font-weight:600;color:#18181B;">Desktop, iOS, Android &amp; Print PDF</span>
+    </div>
+  </section>
+  <section data-ue-id="doc-block" style="border:1px solid #E4E4E7;border-radius:12px;padding:22px 24px;background:#FFFFFF;display:flex;flex-direction:column;gap:12px;flex:1;">
+    <h2 data-ue-id="doc-sec-title" style="margin:0;font-size:16px;font-weight:600;letter-spacing:-0.015em;color:#18181B;">1. Key Principles</h2>
+    <p data-ue-id="doc-sec-body" style="margin:0;font-size:14px;line-height:1.65;color:#52525B;">Keep presentation tokens decoupled from behavior, maintain >= 4.5:1 text contrast across light and dark surfaces, and verify layout bounds across all supported viewports.</p>
+  </section>
 </div>`,
   },
 };

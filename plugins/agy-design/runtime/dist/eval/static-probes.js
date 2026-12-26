@@ -495,6 +495,27 @@ function checkDeckCanonicalRules(board            , css        )                
   return findings;
 }
 
+/**
+ * Defense-in-depth platform scoping for Design Pack rules so iOS/Android/MiniProgram
+ * rules never false-positive on boards of a different platform in mixed workspaces.
+ */
+export function isPackRuleApplicableToPlatform(rule          , platform        )          {
+  const p = platform.toLowerCase();
+  const explicitPlatforms = Array.isArray((rule                           )['platforms'])
+    ? ((rule                           )['platforms']             )
+        .filter((x)              => typeof x === 'string')
+        .map((x) => x.toLowerCase())
+    : null;
+  if (explicitPlatforms && explicitPlatforms.length > 0 && !explicitPlatforms.includes(p)) {
+    return false;
+  }
+  const id = String(rule.id ?? '').toUpperCase();
+  if (id.startsWith('IOS-')) return p === 'ios';
+  if (id.startsWith('AND-') || id.startsWith('M3-')) return p === 'android';
+  if (id.startsWith('MP-')) return p === 'miniprogram';
+  return true;
+}
+
 function evaluateSinglePackStaticRule(
   boardId        ,
   html        ,
@@ -1659,6 +1680,7 @@ export function runStaticProbesForBoard(ctx                    )                
   const emittedRuleIds = new Set        (findings.map((f) => f.id));
   if (activeRules && activeRules.length > 0) {
     for (const rule of activeRules) {
+      if (!isPackRuleApplicableToPlatform(rule, board.platform)) continue;
       const finding = evaluateSinglePackStaticRule(board.id, html, css, rule);
       if (finding) {
         findings.push(finding);

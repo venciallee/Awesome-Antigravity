@@ -586,11 +586,25 @@ export class GestureController {
     if (!el || el.children.length > 0) return;
 
     const prevText = el.textContent ?? '';
+    const prevInlineStyles = {
+      outline: el.style.outline,
+      boxShadow: el.style.boxShadow,
+      borderRadius: el.style.borderRadius,
+      background: el.style.background,
+    };
     el.contentEditable = 'plaintext-only';
+    el.style.outline = 'none';
+    el.style.boxShadow = '0 0 0 1.5px #3B82F6';
+    if (!prevInlineStyles.borderRadius) el.style.borderRadius = '4px';
+    el.style.background = 'rgba(59, 130, 246, 0.08)';
     el.focus();
 
     const commitText = () => {
       el.contentEditable = 'inherit';
+      el.style.outline = prevInlineStyles.outline;
+      el.style.boxShadow = prevInlineStyles.boxShadow;
+      el.style.borderRadius = prevInlineStyles.borderRadius;
+      el.style.background = prevInlineStyles.background;
       el.removeEventListener('blur', commitText);
       el.removeEventListener('keydown', onKey);
       const nextText = el.textContent ?? '';

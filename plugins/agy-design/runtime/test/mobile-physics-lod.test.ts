@@ -16,8 +16,11 @@ import type { CameraState } from '../ui/camera.ts';
 import {
   BitmapLruCache,
   DEFAULT_HYDRATION_BUDGET,
+  DESKTOP_LOD1_TO_LOD2_UP_PX,
+  DESKTOP_LOD2_TO_LOD1_DOWN_PX,
   HydrationPool,
   MOBILE_HYDRATION_BUDGET,
+  evaluateBoardLodTier,
   resolveHydrationBudget,
 } from '../ui/lod.ts';
 
@@ -38,7 +41,7 @@ import type {
 } from '../ui/rpc-client.ts';
 
 import { buildFlowEdgeIndex, renderFlowSvg, selectVisibleFlowEdges } from '../ui/flow-layer.ts';
-import { Plane0Renderer } from '../ui/engine/plane0-renderer.ts';
+import { Plane0Renderer, truncateCanvasText } from '../ui/engine/plane0-renderer.ts';
 import { OverlayRenderer } from '../ui/engine/overlay-renderer.ts';
 import { BoardMounter } from '../ui/engine/board-mounter.ts';
 import type { BoardManifestItem, CommentThreadRecord } from '../ui/engine/types.ts';
@@ -980,5 +983,167 @@ describe('Wave 1B Perf Fixes: P0-3 Backoff, BitmapLruCache.setMaxBytes, Plane0Re
     assert.equal(mounter.hasHtmlCache('b5'), true);
     mounter.dispose();
     assert.equal(mounter.getHtmlCacheSize(), 0);
+  });
+
+  it('Desktop 600px side-pane smart LOD2 hydration & Plane0Renderer truncateCanvasText + dark-mode placeholder', () => {
+    assert.equal(DESKTOP_LOD1_TO_LOD2_UP_PX, 64);
+    assert.equal(DESKTOP_LOD2_TO_LOD1_DOWN_PX, 52);
+
+    // 1. Desktop 600px side pane: 4 visible boards at 140px (or even 48px) immediately hydrate to lod2
+    assert.equal(
+      evaluateBoardLodTier(140, 'culled', true, false, false, {
+        isMobile: false,
+        visibleBoardCount: 4,
+        maxLiveBoards: 16,
+      }),
+      'lod2',
+    );
+    assert.equal(
+      evaluateBoardLodTier(48, 'lod0', true, false, false, {
+        isMobile: false,
+        visibleBoardCount: 4,
+        maxLiveBoards: 16,
+      }),
+      'lod2',
+    );
+    // Desktop large workspace (40 boards): uses 64px up / 52px down hysteresis
+    assert.equal(
+      evaluateBoardLodTier(70, 'lod1', true, false, false, {
+        isMobile: false,
+        visibleBoardCount: 40,
+        maxLiveBoards: 16,
+      }),
+      'lod2',
+    );
+    assert.equal(
+      evaluateBoardLodTier(56, 'lod2', true, false, false, {
+        isMobile: false,
+        visibleBoardCount: 40,
+        maxLiveBoards: 16,
+      }),
+      'lod2',
+    );
+    assert.equal(
+      evaluateBoardLodTier(48, 'lod2', true, false, false, {
+        isMobile: false,
+        visibleBoardCount: 40,
+        maxLiveBoards: 16,
+      }),
+      'lod0',
+    );
+
+    // 2. Mobile keeps strict 256px / K <= 2 protection intact!
+    assert.equal(
+      evaluateBoardLodTier(140, 'lod1', true, false, false, {
+        isMobile: true,
+        visibleBoardCount: 4,
+        maxLiveBoards: 2,
+      }),
+      'lod1',
+    );
+    assert.equal(
+      evaluateBoardLodTier(260, 'lod1', true, false, false, {
+        isMobile: true,
+        visibleBoardCount: 4,
+        maxLiveBoards: 2,
+      }),
+      'lod2',
+    );
+
+    // 3. truncateCanvasText cleanly ellipsizes long board titles without squashing
+    const mockMeasureCtx = { measureText: (s: string) => ({ width: s.length * 7 }) };
+    assert.equal(truncateCanvasText(mockMeasureCtx, 'Short', 100), 'Short');
+    const ellipsized = truncateCanvasText(mockMeasureCtx, '00 UE Spec Sheet Overview', 70);
+    assert.ok(ellipsized.endsWith('…'), `Expected ellipsis, got "${ellipsized}"`);
+    assert.ok(mockMeasureCtx.measureText(ellipsized).width <= 70);
+    assert.equal(truncateCanvasText(mockMeasureCtx, 'Long Title', 0), '');
+
+    // 4. Plane0Renderer uses dark-theme surface (not glaring white) and non-squashed fillText in dark mode
+    const fillStyles: unknown[] = [];
+    const fillTextCalls: Array<{ text: string; argCount: number }> = [];
+    const mockCtx = {
+      fillStyle: '' as unknown,
+      strokeStyle: '',
+      lineWidth: 1,
+      font: '',
+      save: () => {},
+      restore: () => {},
+      setTransform: () => {},
+      clearRect: () => {},
+      translate: () => {},
+      scale: () => {},
+      createPattern: () => ({ setTransform: () => {} }),
+      measureText: (s: string) => ({ width: s.length * 7 }),
+      fillRect: () => {
+        fillStyles.push(mockCtx.fillStyle);
+      },
+      strokeRect: () => {},
+      beginPath: () => {},
+      arc: () => {},
+      fill: () => {},
+      fillText: (text: string, _x: number, _y: number, maxW?: number) => {
+        fillTextCalls.push({ text, argCount: maxW !== undefined ? 4 : 3 });
+      },
+      drawImage: () => {},
+    };
+    const mockCanvas = {
+      width: 0,
+      height: 0,
+      style: { width: '', height: '' },
+      getContext: () => mockCtx,
+    };
+    const p0 = new Plane0Renderer(
+      mockCanvas as unknown as HTMLCanvasElement,
+      new BitmapLruCache(1024 * 1024),
+      { createPatternTile: () => ({} as CanvasImageSource) },
+    );
+    const board: BoardManifestItem = {
+      id: 'b-dark',
+      label: '01 Mobile Overview Dashboard Screen',
+      file: 'boards/b-dark.html',
+      platform: 'ios',
+      x: 0,
+      y: 0,
+      w: 390,
+      h: 844,
+      dominantBg: '#FFFFFF',
+      contentHash: 'h-dark',
+      status: 'draft',
+    };
+    p0.render({
+      viewport: { w: 600, h: 900 },
+      dpr: 2,
+      camera: { tx: 20, ty: 40, z: 0.25 },
+      surfaceMode: 'dark',
+      totalBoardCount: 4,
+      visibleBoards: [
+        {
+          id: 'b-dark',
+          label: board.label,
+          x: 0,
+          y: 0,
+          w: 390,
+          h: 844,
+          minX: 0,
+          minY: 0,
+          maxX: 390,
+          maxY: 844,
+          platform: 'ios',
+          dominantBg: '#FFFFFF',
+          contentHash: 'h-dark',
+        },
+      ],
+      mountedBoardIds: new Set<string>(),
+      boardsById: { 'b-dark': board },
+      fastFlows: [],
+    });
+
+    assert.ok(fillStyles.includes('#1A1A1F'), 'Dark-mode fallback placeholder must use dark surface instead of white');
+    assert.equal(fillStyles.includes('#FFFFFF'), false, 'Dark-mode fallback placeholder must not flash glaring white');
+    const titleCall = fillTextCalls.find((c) => c.text !== '↗');
+    assert.ok(titleCall, 'Title should be rendered');
+    assert.equal(titleCall.argCount, 3, 'fillText must not pass 4th maxWidth squash arg');
+    assert.ok(titleCall.text.endsWith('…'), `Long title must be cleanly ellipsized, got "${titleCall.text}"`);
+    p0.dispose();
   });
 });
