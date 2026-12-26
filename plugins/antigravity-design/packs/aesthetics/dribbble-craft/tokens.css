@@ -1,0 +1,287 @@
+@layer pack {
+  :root,
+  :host,
+  [data-surface-mode="light"] {
+    /* 60-30-10 Layered Neutral Surfaces (Light Studio Mode) */
+    --drb-canvas: #f7f7f5;
+    --drb-surface-1: #ffffff;
+    --drb-surface-2: #fcfcfb;
+    --drb-surface-recessed: #efefe9;
+
+    /* High-Contrast Calibrated Ink Hierarchy (All >= 4.5:1 WCAG AA) */
+    --drb-ink-primary: #111216;
+    --drb-ink-secondary: #494c56;
+    --drb-ink-muted: #5a5e6b;
+
+    /* 10% Single Purposeful Brand Accent */
+    --drb-accent: #1d4ed8;
+    --drb-accent-hover: #1e40af;
+    --drb-accent-ink: #ffffff;
+    --drb-accent-soft: rgba(29, 78, 216, 0.10);
+    --drb-accent-ring: rgba(29, 78, 216, 0.36);
+
+    /* Restrained Semantic Status Pairs */
+    --drb-success-bg: #ecfdf5;
+    --drb-success-ink: #047857;
+    --drb-warning-bg: #fffbeb;
+    --drb-warning-ink: #b45309;
+    --drb-danger-bg: #fef2f2;
+    --drb-danger-ink: #b91c1c;
+
+    /* 1px Hairline Borders & Top-Edge Specular Inner Highlights */
+    --drb-border-subtle: rgba(17, 18, 22, 0.08);
+    --drb-border-strong: rgba(17, 18, 22, 0.15);
+    --drb-inner-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.85);
+    --drb-inner-highlight-accent: inset 0 1px 0 0 rgba(255, 255, 255, 0.28);
+
+    /* Multi-Layer Calibrated Elevation (Tight Contact + Soft Ambient) */
+    --drb-shadow-sm:
+      0 1px 2px rgba(17, 18, 22, 0.05),
+      0 2px 6px -1px rgba(17, 18, 22, 0.04);
+    --drb-shadow-md:
+      0 1px 2px rgba(17, 18, 22, 0.06),
+      0 10px 22px -8px rgba(17, 18, 22, 0.09);
+    --drb-shadow-lg:
+      0 2px 4px rgba(17, 18, 22, 0.06),
+      0 18px 36px -12px rgba(17, 18, 22, 0.14);
+
+    /* 4px / 8px Spatial Rhythm & Bento Cadence */
+    --drb-space-1: 4px;
+    --drb-space-2: 8px;
+    --drb-space-3: 12px;
+    --drb-space-4: 16px;
+    --drb-space-5: 20px;
+    --drb-space-6: 24px;
+    --drb-space-8: 32px;
+    --drb-space-10: 40px;
+    --drb-space-12: 48px;
+    --drb-bento-gap: 16px;
+    --drb-card-pad: 20px;
+    --drb-section-gap: 32px;
+
+    /* Concentric Border Radius System: r_inner = max(6px, r_outer - pad) */
+    --drb-radius-outer: 20px;
+    --drb-radius-pad: 12px;
+    --drb-radius-inner: max(6px, calc(var(--drb-radius-outer) - var(--drb-radius-pad)));
+    --drb-radius-card: 16px;
+    --drb-radius-control: 10px;
+    --drb-radius-pill: 9999px;
+
+    /* Offline Typographic Pairing (Zero External CDNs) */
+    --drb-font-display: "SF Pro Display", "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --drb-font-editorial: "New York", "Iowan Old Style", Georgia, ui-serif, serif;
+    --drb-font-sans: "SF Pro Text", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --drb-font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+
+    /* Scale Contrast & Optical Tracking (Hard Micro Floor: 12px) */
+    --drb-fs-hero: clamp(32px, 4.5cqw, 48px);
+    --drb-lh-hero: 1.08;
+    --drb-tr-hero: -0.035em;
+
+    --drb-fs-display: clamp(24px, 3cqw, 32px);
+    --drb-lh-display: 1.15;
+    --drb-tr-display: -0.028em;
+
+    --drb-fs-h1: 22px;
+    --drb-lh-h1: 1.25;
+    --drb-tr-h1: -0.02em;
+
+    --drb-fs-h2: 17px;
+    --drb-lh-h2: 1.32;
+    --drb-tr-h2: -0.012em;
+
+    --drb-fs-body: 15px;
+    --drb-lh-body: 1.52;
+    --drb-fs-small: 13px;
+    --drb-lh-small: 1.45;
+    --drb-fs-micro: 12px;
+    --drb-lh-micro: 1.35;
+    --drb-tr-eyebrow: 0.06em;
+
+    /* Tactile Spring Physics (Pure CSS linear() — Zero JS Dependency) */
+    --drb-dur-micro: 180ms;
+    --drb-dur-layout: 320ms;
+    --drb-ease-snappy: linear(
+      0, 0.014 1.1%, 0.18 4.4%, 0.66 10.4%, 0.95 16%, 1.048 22%,
+      1.032 32%, 1.003 46%, 0.999 64%, 1
+    );
+    --drb-ease-smooth: linear(
+      0, 0.01 1%, 0.14 4.5%, 0.72 13%, 0.94 17%, 1.012 23%,
+      1.004 34%, 1.001 50%, 1
+    );
+
+    /* Semantic Cross-Pack Aliases */
+    --ag-bg: var(--drb-canvas);
+    --ag-surface: var(--drb-surface-1);
+    --ag-ink: var(--drb-ink-primary);
+    --ag-ink-muted: var(--drb-ink-secondary);
+    --ag-accent: var(--drb-accent);
+    --ag-border: var(--drb-border-subtle);
+  }
+
+  /* Dark Studio Mode — Tonal Surface Stepping + 1px Specular Bevel (No Pure #000 Halation) */
+  :root[data-surface-mode="dark"],
+  :host([data-surface-mode="dark"]),
+  [data-surface-mode="dark"] {
+    --drb-canvas: #0d0e12;
+    --drb-surface-1: #15171e;
+    --drb-surface-2: #1e212b;
+    --drb-surface-recessed: #090a0d;
+
+    --drb-ink-primary: #f3f4f6;
+    --drb-ink-secondary: #b4b9c7;
+    --drb-ink-muted: #8f96a8;
+
+    --drb-accent: #60a5fa;
+    --drb-accent-hover: #93c5fd;
+    --drb-accent-ink: #0b1120;
+    --drb-accent-soft: rgba(96, 165, 250, 0.14);
+    --drb-accent-ring: rgba(96, 165, 250, 0.45);
+
+    --drb-success-bg: rgba(52, 211, 153, 0.14);
+    --drb-success-ink: #34d399;
+    --drb-warning-bg: rgba(251, 191, 36, 0.14);
+    --drb-warning-ink: #fbbf24;
+    --drb-danger-bg: rgba(248, 113, 113, 0.14);
+    --drb-danger-ink: #f87171;
+
+    --drb-border-subtle: rgba(255, 255, 255, 0.08);
+    --drb-border-strong: rgba(255, 255, 255, 0.16);
+    --drb-inner-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.09);
+    --drb-inner-highlight-accent: inset 0 1px 0 0 rgba(255, 255, 255, 0.32);
+
+    --drb-shadow-sm:
+      var(--drb-inner-highlight),
+      0 1px 2px rgba(0, 0, 0, 0.30);
+    --drb-shadow-md:
+      var(--drb-inner-highlight),
+      0 8px 20px -8px rgba(0, 0, 0, 0.45);
+    --drb-shadow-lg:
+      var(--drb-inner-highlight),
+      0 16px 32px -12px rgba(0, 0, 0, 0.55);
+
+    --ag-bg: var(--drb-canvas);
+    --ag-surface: var(--drb-surface-1);
+    --ag-ink: var(--drb-ink-primary);
+    --ag-ink-muted: var(--drb-ink-secondary);
+    --ag-accent: var(--drb-accent);
+    --ag-border: var(--drb-border-subtle);
+  }
+
+  /* Reusable High-Craft Primitives */
+  .drb-bento {
+    display: grid;
+    gap: var(--drb-bento-gap);
+  }
+
+  .drb-card {
+    background: var(--drb-surface-1);
+    color: var(--drb-ink-primary);
+    border: 1px solid var(--drb-border-subtle);
+    border-radius: var(--drb-radius-outer);
+    padding: var(--drb-card-pad);
+    box-shadow: var(--drb-inner-highlight), var(--drb-shadow-sm);
+    min-width: 0;
+  }
+
+  .drb-card-inner {
+    background: var(--drb-surface-recessed);
+    border: 1px solid var(--drb-border-subtle);
+    border-radius: var(--drb-radius-inner);
+    min-width: 0;
+  }
+
+  .drb-hero-title {
+    font-family: var(--drb-font-display);
+    font-size: var(--drb-fs-hero);
+    line-height: var(--drb-lh-hero);
+    letter-spacing: var(--drb-tr-hero);
+    font-weight: 700;
+    text-wrap: balance;
+    margin: 0;
+  }
+
+  .drb-eyebrow {
+    font-family: var(--drb-font-sans);
+    font-size: var(--drb-fs-micro);
+    line-height: var(--drb-lh-micro);
+    letter-spacing: var(--drb-tr-eyebrow);
+    font-weight: 600;
+    text-transform: uppercase;
+    color: var(--drb-ink-muted);
+  }
+
+  .drb-kpi,
+  [data-metric],
+  .kpi-value,
+  .metric-value {
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1;
+  }
+
+  .drb-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--drb-space-2);
+    min-height: 44px;
+    padding: 0 var(--drb-space-5);
+    border-radius: var(--drb-radius-control);
+    border: 1px solid transparent;
+    background: var(--drb-accent);
+    color: var(--drb-accent-ink);
+    font-family: var(--drb-font-sans);
+    font-size: var(--drb-fs-body);
+    font-weight: 600;
+    box-shadow: var(--drb-inner-highlight-accent), var(--drb-shadow-sm);
+    transition: transform var(--drb-dur-micro) var(--drb-ease-snappy),
+      background-color var(--drb-dur-micro) ease;
+    cursor: pointer;
+  }
+
+  .drb-btn-primary:hover {
+    background: var(--drb-accent-hover);
+  }
+
+  .drb-btn-primary:active {
+    transform: scale(0.985);
+  }
+
+  .drb-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--drb-space-2);
+    min-height: 44px;
+    padding: 0 var(--drb-space-4);
+    border-radius: var(--drb-radius-control);
+    border: 1px solid var(--drb-border-strong);
+    background: var(--drb-surface-1);
+    color: var(--drb-ink-primary);
+    font-family: var(--drb-font-sans);
+    font-size: var(--drb-fs-body);
+    font-weight: 500;
+    box-shadow: var(--drb-inner-highlight);
+    transition: transform var(--drb-dur-micro) var(--drb-ease-snappy),
+      border-color var(--drb-dur-micro) ease;
+    cursor: pointer;
+  }
+
+  .drb-btn-primary:focus-visible,
+  .drb-btn-secondary:focus-visible,
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible {
+    outline: 2px solid var(--drb-accent);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .drb-btn-primary,
+    .drb-btn-secondary,
+    .drb-card {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+}

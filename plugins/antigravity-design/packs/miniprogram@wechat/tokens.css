@@ -1,0 +1,92 @@
+@layer pack {
+  :root[data-platform="miniprogram"],
+  [data-platform="miniprogram"] {
+    /* Viewport, rpx Scale & Mandatory Top-Right Capsule Exclusion Geometry */
+    --frame-w: 375px;
+    --frame-h: 812px;
+    --rpx: calc(100cqw / 750);
+    --safe-top: 44px;
+    --safe-bottom: 34px;
+    --ag-safe-top: var(--safe-top);
+    --ag-safe-bottom: var(--safe-bottom);
+    --mp-nav-h: 44px;
+    --mp-header-total: calc(var(--safe-top) + var(--mp-nav-h));
+    --mp-tabbar-h: 50px;
+
+    /* Mandatory OS Capsule Button Zone (NEVER obscured even with custom nav) */
+    --mp-capsule-w: 87px;
+    --mp-capsule-h: 32px;
+    --mp-capsule-right: 7px;
+    --mp-capsule-exclusion-right: 104px; /* 87px capsule + 7px outer + 10px clearance */
+    --mp-capsule-top: calc(var(--safe-top) + 6px);
+
+    --margin-x: 16px;
+    --touch-min: 44px;
+
+    /* CJK-Safe System Typography Stack (Zero External CDNs) */
+    --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+    /* MiniProgram Type Scale (px / 2x rpx) */
+    --mp-title-lg: 600 22px/30px var(--font-sans);
+    --mp-title-md: 600 17px/24px var(--font-sans);
+    --mp-body-lg:  400 16px/24px var(--font-sans);
+    --mp-body-md:  400 15px/22px var(--font-sans);
+    --mp-body-sm:  400 14px/20px var(--font-sans);
+    --mp-caption:  400 12px/17px var(--font-sans);
+    --mp-micro:    400 11px/15px var(--font-sans);
+
+    /* Radii */
+    --mp-radius-card: 12px;
+    --mp-radius-btn: 8px;
+    --mp-radius-pill: 9999px;
+
+    /* WeUI-Aligned Semantic Palette — Light */
+    --mp-bg-page: #ededed;
+    --mp-bg-surface: #ffffff;
+    --mp-bg-subtle: #f7f7f7;
+    --mp-fg-primary: rgba(0, 0, 0, 0.90);
+    --mp-fg-secondary: rgba(0, 0, 0, 0.55);
+    --mp-fg-tertiary: rgba(0, 0, 0, 0.30);
+    --mp-divider: rgba(0, 0, 0, 0.10);
+    --mp-brand: #07c160;
+    --mp-link: #576b95;
+    --mp-warn: #fa5151;
+    --mp-orange: #fa9d3b;
+    --mp-capsule-bg: rgba(255, 255, 255, 0.65);
+    --mp-capsule-border: rgba(0, 0, 0, 0.10);
+
+    /* Cross-pack aliases */
+    --bg-primary: var(--mp-bg-page);
+    --label-primary: var(--mp-fg-primary);
+    --label-secondary: var(--mp-fg-secondary);
+    --accent: var(--mp-brand);
+  }
+
+  :root[data-platform="miniprogram"][data-surface-mode="dark"],
+  [data-platform="miniprogram"][data-surface-mode="dark"] {
+    --mp-bg-page: #111111;
+    --mp-bg-surface: #191919;
+    --mp-bg-subtle: #232323;
+    --mp-fg-primary: rgba(255, 255, 255, 0.85);
+    --mp-fg-secondary: rgba(255, 255, 255, 0.55);
+    --mp-fg-tertiary: rgba(255, 255, 255, 0.30);
+    --mp-divider: rgba(255, 255, 255, 0.10);
+    --mp-brand: #07c160;
+    --mp-link: #7d90a9;
+    --mp-warn: #fa5151;
+    --mp-capsule-bg: rgba(0, 0, 0, 0.28);
+    --mp-capsule-border: rgba(255, 255, 255, 0.18);
+  }
+
+  /* Custom Navigation Bar Safe-Padding Helper (protects 87x32px Capsule on right) */
+  [data-platform="miniprogram"] .ag-mp-custom-nav {
+    padding-top: var(--safe-top);
+    padding-left: var(--margin-x);
+    padding-right: var(--mp-capsule-exclusion-right);
+    min-height: var(--mp-header-total);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+}

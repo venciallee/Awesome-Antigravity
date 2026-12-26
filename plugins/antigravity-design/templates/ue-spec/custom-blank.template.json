@@ -1,0 +1,108 @@
+{
+  "id": "custom-blank",
+  "name": "Custom Project UE Specification (Style-Agnostic Scaffold)",
+  "platform": "custom",
+  "activePacks": [],
+  "styleBrief": {
+    "direction": "Project-defined visual language (co-authored with user)",
+    "moodKeywords": [],
+    "references": [],
+    "designPrinciples": [
+      "Single source of truth shared between UE boards and production code",
+      "Consistent color roles, type scale, spacing rhythm, and interaction states across every screen"
+    ]
+  },
+  "defaults": {
+    "brandAccent": "#1F2937",
+    "density": "comfortable",
+    "cornerStyle": "rounded",
+    "motionFeel": "crisp"
+  },
+  "colors": {
+    "light": {
+      "bgCanvas": "#FAFAFA",
+      "bgSurface": "#FFFFFF",
+      "bgSubtle": "#F4F4F5",
+      "textPrimary": "#18181B",
+      "textSecondary": "#52525B",
+      "textMuted": "#71717A",
+      "borderSubtle": "#E4E4E7",
+      "borderStrong": "#A1A1AA",
+      "accent": "#1F2937",
+      "onAccent": "#FFFFFF",
+      "success": "#15803D",
+      "warning": "#B45309",
+      "danger": "#B91C1C"
+    },
+    "dark": {
+      "bgCanvas": "#09090B",
+      "bgSurface": "#18181B",
+      "bgSubtle": "#27272A",
+      "textPrimary": "#FAFAFA",
+      "textSecondary": "#A1A1AA",
+      "textMuted": "#71717A",
+      "borderSubtle": "#27272A",
+      "borderStrong": "#52525B",
+      "accent": "#E4E4E7",
+      "onAccent": "#09090B",
+      "success": "#4ADE80",
+      "warning": "#FBBF24",
+      "danger": "#F87171"
+    }
+  },
+  "typography": {
+    "fontSans": "system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
+    "fontMono": "ui-monospace, \"SF Mono\", Menlo, monospace",
+    "tabularNums": true,
+    "scale": [
+      { "name": "display", "sizePx": 40, "lineHeightPx": 48, "weight": 700, "trackingEm": -0.025 },
+      { "name": "h1", "sizePx": 28, "lineHeightPx": 36, "weight": 700, "trackingEm": -0.02 },
+      { "name": "h2", "sizePx": 22, "lineHeightPx": 28, "weight": 600, "trackingEm": -0.015 },
+      { "name": "h3", "sizePx": 18, "lineHeightPx": 24, "weight": 600, "trackingEm": -0.01 },
+      { "name": "body", "sizePx": 16, "lineHeightPx": 24, "weight": 400, "trackingEm": 0 },
+      { "name": "small", "sizePx": 14, "lineHeightPx": 20, "weight": 400, "trackingEm": 0 },
+      { "name": "caption", "sizePx": 12, "lineHeightPx": 16, "weight": 500, "trackingEm": 0.01 }
+    ]
+  },
+  "spacing": {
+    "baseUnitPx": 4,
+    "scalePx": [0, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64],
+    "pageMarginPx": 20,
+    "sectionGapPx": 24,
+    "cardPaddingPx": 16
+  },
+  "radii": {
+    "sm": 6,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "pill": 9999,
+    "concentricFormula": "r_inner = max(4px, r_outer - padding)"
+  },
+  "motion": {
+    "durationsMs": {
+      "fast": 140,
+      "normal": 240,
+      "slow": 380
+    },
+    "easings": {
+      "standard": "cubic-bezier(0.2, 0, 0, 1)",
+      "snappy": "cubic-bezier(0.16, 1, 0.3, 1)",
+      "bouncy": "cubic-bezier(0.34, 1.4, 0.64, 1)",
+      "exit": "cubic-bezier(0.4, 0, 1, 1)"
+    },
+    "reducedMotion": "instant"
+  },
+  "interaction": {
+    "minTouchTargetPx": 44,
+    "states": [
+      "default",
+      "hover",
+      "focus-visible",
+      "active",
+      "disabled",
+      "loading",
+      "empty-error"
+    ]
+  }
+}

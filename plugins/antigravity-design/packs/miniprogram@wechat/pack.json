@@ -1,0 +1,23 @@
+{
+  "id": "miniprogram@wechat",
+  "name": "MiniProgram — WeChat / Alipay",
+  "kind": "platform",
+  "platform": "miniprogram",
+  "era": "2026",
+  "version": "1.0.0",
+  "description": "WeChat & Alipay MiniProgram UE guidelines: 375x812 logical viewport, responsive --rpx (100cqw/750) scale, mandatory 87x32px top-right Capsule exclusion zone, native nav/tab chrome, and WeUI semantic hierarchy.",
+  "starterHint": "ag-miniprogram-frame",
+  "surfaceModes": ["light", "dark"],
+  "viewport": {
+    "default": { "width": 375, "height": 812, "unit": "px", "label": "MiniProgram Standard (750rpx)" },
+    "alternates": [
+      { "width": 390, "height": 844, "unit": "px", "label": "MiniProgram Large" }
+    ]
+  },
+  "files": {
+    "tokensCss": "tokens.css",
+    "tokensJson": "tokens.json",
+    "guidance": "guidance.md",
+    "rules": "rules.json"
+  }
+}

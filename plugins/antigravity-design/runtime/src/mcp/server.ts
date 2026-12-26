@@ -1,0 +1,1513 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import type { ApplyOp, BoardPlatform, BoardRenderMode, BoardStatus, CanvasManifest } from '../types.ts';
+import {
+  applyOps,
+  branchBoard,
+  compileTweaksToCss,
+  copyBoard,
+  ensureDesignWorkspace,
+  getDiffPair,
+  listProjects,
+  listSnapshots,
+  migrateTopologyToV2,
+  patchBoard,
+  promoteExploration,
+  readAssetChunk,
+  readComments,
+  readManifest,
+  readTokensCss,
+  readTweaks,
+  setBoardStatus,
+  upsertBoard,
+} from '../storage/workspace.ts';
+import { runDesignGc } from '../storage/gc.ts';
+import { listAvailablePacks, resolveActivePacks } from '../packs/index.ts';
+import { compileBoard } from '../compiler/index.ts';
+import { detachComponent, upsertComponent } from '../compiler/parts.ts';
+import { runDoctor } from '../cli/doctor.ts';
+import { initUeSpecFromTemplate, listUeSpecTemplates } from '../spec-template/index.ts';
+import type {
+  CornerStylePreset,
+  CustomUeSpecOverrides,
+  DensityPreset,
+  MotionFeelPreset,
+} from '../spec-template/index.ts';
+
+export const CANVAS_RESOURCE_URI = 'ui://design/canvas.html';
+export const MCP_APP_MIME = 'text/html;profile=mcp-app';
+const MAX_RESOURCE_BYTES = 10 * 1024 * 1024;
+const MAX_OPEN_CANVAS_PAYLOAD_BYTES = 32 * 1024;
+
+export interface McpToolDefinition {
+  name: string;
+  title?: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  _meta?: Record<string, unknown>;
+}
+
+export interface McpResourceDefinition {
+  uri: string;
+  name: string;
+  description?: string;
+  mimeType: string;
+  _meta?: Record<string, unknown>;
+}
+
+export interface McpResourceContent {
+  uri: string;
+  mimeType: string;
+  text: string;
+  _meta?: Record<string, unknown>;
+}
+
+export type McpContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string };
+
+export interface McpToolResult {
+  content: McpContentBlock[];
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+}
+
+export type McpToolHandler = (args: Record<string, unknown>) => Promise<McpToolResult>;
+
+interface JsonRpcRequest {
+  jsonrpc: '2.0';
+  id?: string | number | null;
+  method: string;
+  params?: Record<string, unknown>;
+}
+
+function errorReply(id: JsonRpcRequest['id'], code: number, message: string): Record<string, unknown> {
+  return { jsonrpc: '2.0', id: id ?? null, error: { code, message } };
+}
+
+function okResult(text: string, structuredContent?: Record<string, unknown>): McpToolResult {
+  return {
+    content: [{ type: 'text', text }],
+    ...(structuredContent ? { structuredContent } : {}),
+  };
+}
+
+export class DesignMcpServer {
+  private readonly serverInfo: { name: string; version: string };
+  private readonly tools = new Map<string, { def: McpToolDefinition; handler: McpToolHandler }>();
+  private readonly resources = new Map<
+    string,
+    { def: McpResourceDefinition; handler: () => Promise<McpResourceContent> | McpResourceContent }
+  >();
+
+  constructor(serverInfo: { name: string; version: string }) {
+    this.serverInfo = serverInfo;
+  }
+
+  registerTool(def: McpToolDefinition, handler: McpToolHandler): void {
+    this.tools.set(def.name, { def, handler });
+  }
+
+  listTools(): McpToolDefinition[] {
+    return [...this.tools.values()].map((t) => t.def);
+  }
+
+  registerResource(
+    def: McpResourceDefinition,
+    handler: () => Promise<McpResourceContent> | McpResourceContent,
+  ): void {
+    this.resources.set(def.uri, { def, handler });
+  }
+
+  listResources(): McpResourceDefinition[] {
+    return [...this.resources.values()].map((r) => r.def);
+  }
+
+  async handleMessage(msg: JsonRpcRequest): Promise<Record<string, unknown> | null> {
+    const { id, method, params } = msg;
+
+    if (method === 'notifications/initialized' || method === 'notifications/cancelled') {
+      return null;
+    }
+    if (method === 'ping') {
+      return { jsonrpc: '2.0', id, result: {} };
+    }
+    if (method === 'initialize') {
+      const requestedVersion =
+        typeof params?.protocolVersion === 'string' ? params.protocolVersion : '2025-03-26';
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion: requestedVersion,
+          capabilities: {
+            tools: {},
+            resources: {},
+          },
+          serverInfo: this.serverInfo,
+        },
+      };
+    }
+    if (method === 'tools/list') {
+      return { jsonrpc: '2.0', id, result: { tools: this.listTools() } };
+    }
+    if (method === 'resources/list') {
+      return { jsonrpc: '2.0', id, result: { resources: this.listResources() } };
+    }
+    if (method === 'resources/read') {
+      const uri = typeof params?.uri === 'string' ? params.uri : '';
+      const entry = this.resources.get(uri);
+      if (!entry) {
+        return errorReply(id, -32002, `Unknown resource: ${uri}`);
+      }
+      const content = await entry.handler();
+      return { jsonrpc: '2.0', id, result: { contents: [content] } };
+    }
+    if (method === 'tools/call') {
+      const name = typeof params?.name === 'string' ? params.name : '';
+      const args =
+        params?.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
+          ? (params.arguments as Record<string, unknown>)
+          : {};
+      const entry = this.tools.get(name);
+      if (!entry) {
+        return errorReply(id, -32601, `Unknown tool: ${name}`);
+      }
+      try {
+        const result = await entry.handler(args);
+        return { jsonrpc: '2.0', id, result };
+      } catch (error) {
+        const err = error as Error & { code?: string };
+        const payload = {
+          ok: false,
+          code: err.code ?? 'TOOL_ERROR',
+          error: err.message || String(error),
+        };
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            isError: true,
+            structuredContent: payload,
+            content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+          },
+        };
+      }
+    }
+
+    if (id === undefined) return null;
+    return errorReply(id, -32601, `Method not found: ${method}`);
+  }
+
+  listen(
+    input: NodeJS.ReadableStream = process.stdin,
+    output: NodeJS.WritableStream = process.stdout,
+    onDrained?: () => void,
+  ): void {
+    const rl = createInterface({ input, crlfDelay: Infinity });
+    let pending = 0;
+    let closed = false;
+    rl.on('close', () => {
+      closed = true;
+      if (pending === 0) onDrained?.();
+    });
+    rl.on('line', async (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      const reply = (payload: Record<string, unknown>) => output.write(`${JSON.stringify(payload)}\n`);
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch (err) {
+        reply(errorReply(null, -32700, `Parse error: ${err instanceof Error ? err.message : String(err)}`));
+        return;
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        reply(errorReply(null, -32600, 'Invalid Request: expected JSON-RPC object'));
+        return;
+      }
+      pending += 1;
+      try {
+        const response = await this.handleMessage(parsed as JsonRpcRequest);
+        if (response) reply(response);
+      } catch (err) {
+        reply(
+          errorReply(
+            (parsed as JsonRpcRequest).id,
+            -32603,
+            err instanceof Error ? err.message : String(err),
+          ),
+        );
+      } finally {
+        pending -= 1;
+        if (pending === 0 && closed) onDrained?.();
+      }
+    });
+  }
+}
+
+function getDefaultPluginRoot(): string {
+  const here = dirname(fileURLToPath(import.meta.url));
+  return resolve(here, '..', '..', '..');
+}
+
+function resolveWorkspaceRoot(args: Record<string, unknown>, fallbackRoot: string): string {
+  if (typeof args.workspaceRoot === 'string' && args.workspaceRoot.trim()) {
+    return resolve(args.workspaceRoot);
+  }
+  if (typeof args.projectDir === 'string' && args.projectDir.trim()) {
+    return resolve(args.projectDir);
+  }
+  if (process.env.ANTIGRAVITY_DESIGN_WORKSPACE) {
+    return resolve(process.env.ANTIGRAVITY_DESIGN_WORKSPACE);
+  }
+  return resolve(fallbackRoot);
+}
+
+function buildCompactOpenManifest(
+  workspaceRoot: string,
+  manifest: CanvasManifest,
+  availablePackIds: string[],
+  focusBoardId?: string,
+): Record<string, unknown> {
+  const fullPayload: Record<string, unknown> = {
+    workspaceRoot,
+    manifest,
+    availablePackIds,
+    ...(focusBoardId ? { focusBoardId } : {}),
+  };
+  if (Buffer.byteLength(JSON.stringify(fullPayload), 'utf8') <= MAX_OPEN_CANVAS_PAYLOAD_BYTES) {
+    return fullPayload;
+  }
+
+  // Large workspace fallback (>32 KiB): return compact summary manifest so trajectory stays tiny
+  const compactBoards: Record<string, unknown> = {};
+  for (const [id, b] of Object.entries(manifest.boards)) {
+    compactBoards[id] = {
+      id: b.id,
+      label: b.label,
+      platform: b.platform,
+      renderMode: b.renderMode,
+      x: b.x,
+      y: b.y,
+      w: b.w,
+      h: b.h,
+      contentHash: b.contentHash,
+      dominantBg: b.dominantBg,
+    };
+  }
+  return {
+    workspaceRoot,
+    truncatedManifest: true,
+    manifest: {
+      schemaVersion: manifest.schemaVersion,
+      projectId: manifest.projectId,
+      title: manifest.title,
+      rev: manifest.rev,
+      tokensHash: manifest.tokensHash,
+      tweaksHash: manifest.tweaksHash,
+      activePacks: manifest.activePacks,
+      defaultCamera: manifest.defaultCamera,
+      boards: compactBoards,
+      edgeCount: Object.keys(manifest.edges).length,
+    },
+    availablePackIds,
+    ...(focusBoardId ? { focusBoardId } : {}),
+  };
+}
+
+function loadCanvasHtml(pluginRoot: string): string {
+  const envPath = process.env.ANTIGRAVITY_DESIGN_CANVAS_HTML;
+  const candidates = [
+    ...(envPath ? [resolve(envPath)] : []),
+    join(pluginRoot, 'runtime', 'dist', 'ui', 'canvas.html'),
+    join(pluginRoot, 'runtime', 'ui', 'index.html'),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      const html = readFileSync(candidate, 'utf8');
+      const size = Buffer.byteLength(html, 'utf8');
+      if (size > MAX_RESOURCE_BYTES) {
+        throw new Error(`canvas.html exceeds 10 MiB cap (${size} bytes)`);
+      }
+      return html;
+    }
+  }
+  return '<!doctype html><html><body><div id="app">Antigravity Design Canvas (run runtime/scripts/build.mjs)</div></body></html>';
+}
+
+export function createDesignMcpServer(opts?: {
+  pluginRoot?: string;
+  defaultWorkspaceRoot?: string;
+}): DesignMcpServer {
+  const pluginRoot = resolve(opts?.pluginRoot ?? getDefaultPluginRoot());
+  const defaultWorkspaceRoot = resolve(opts?.defaultWorkspaceRoot ?? process.cwd());
+  const server = new DesignMcpServer({ name: 'antigravity-design', version: '0.1.0' });
+
+  const APP_ONLY_META = { ui: { visibility: ['app'] } };
+  const OPEN_CANVAS_META = {
+    ui: { resourceUri: CANVAS_RESOURCE_URI },
+    'com.google.antigravity/ui': {
+      entrypoints: [
+        { type: 'aux_pane', title: 'Design Canvas', hideFloatingComposer: true },
+        { type: 'global', title: 'Design Studio' },
+      ],
+    },
+  };
+
+  // UI Resource (single self-contained HTML <= 10 MiB)
+  server.registerResource(
+    {
+      uri: CANVAS_RESOURCE_URI,
+      name: 'Antigravity Design Canvas',
+      description: 'Offline 4-plane local design canvas MCP App (Shadow DOM + shared WebGL2 3D stage).',
+      mimeType: MCP_APP_MIME,
+      _meta: { ui: { prefersBorder: false } },
+    },
+    () => ({
+      uri: CANVAS_RESOURCE_URI,
+      mimeType: MCP_APP_MIME,
+      text: loadCanvasHtml(pluginRoot),
+      _meta: { ui: { prefersBorder: false } },
+    }),
+  );
+
+  // 1. Entrypoint + Canvas Open/Refresh tool (compact <32 KiB manifest)
+  server.registerTool(
+    {
+      name: 'design_open_canvas',
+      title: 'Design Canvas',
+      description:
+        'Open or refresh the local Antigravity Design canvas in the side pane or studio view. Accepts empty {} for entrypoint launches and returns a compact manifest (<32 KiB).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          workspaceRoot: { type: 'string', description: 'Workspace directory containing .design/' },
+          focusBoardId: { type: 'string', description: 'Optional board ID to focus in viewport' },
+          title: { type: 'string', description: 'Optional project title if initializing .design/' },
+        },
+      },
+      _meta: OPEN_CANVAS_META,
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const manifest = ensureDesignWorkspace(workspaceRoot, {
+        title: typeof args.title === 'string' ? args.title : undefined,
+      });
+      const focusBoardId = typeof args.focusBoardId === 'string' ? args.focusBoardId : undefined;
+      const availablePackIds = listAvailablePacks(pluginRoot, workspaceRoot).map((p) => p.id);
+      const compact = buildCompactOpenManifest(workspaceRoot, manifest, availablePackIds, focusBoardId);
+      const boardCount = Object.keys(manifest.boards).length;
+      const summary = `Opened "${manifest.title}" (rev ${manifest.rev}, ${boardCount} boards, packs: ${manifest.activePacks.join(', ') || 'none'}).`;
+      return okResult(summary, compact);
+    },
+  );
+
+  // 2. Doctor
+  server.registerTool(
+    {
+      name: 'design_doctor',
+      title: 'Design Doctor',
+      description: 'Check local Node, Chromium, Blender, and ffmpeg availability and active design capabilities.',
+      inputSchema: { type: 'object', properties: {} },
+    },
+    async () => {
+      const report = runDoctor();
+      return okResult(JSON.stringify(report, null, 2), report as unknown as Record<string, unknown>);
+    },
+  );
+
+  // 3. List / Resolve Packs
+  server.registerTool(
+    {
+      name: 'design_list_packs',
+      title: 'List Design Packs',
+      description:
+        'List available platform and aesthetic Design Packs across builtin, user, and workspace tiers, optionally resolving merged tokens/rules/guidance for packIds.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          workspaceRoot: { type: 'string' },
+          packIds: { type: 'array', items: { type: 'string' } },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const available = listAvailablePacks(pluginRoot, workspaceRoot);
+      const requested = Array.isArray(args.packIds)
+        ? args.packIds.filter((x): x is string => typeof x === 'string')
+        : null;
+      const resolved = requested ? resolveActivePacks(pluginRoot, workspaceRoot, requested) : undefined;
+      const payload = { available, ...(resolved ? { resolved } : {}) };
+      return okResult(
+        `Found ${available.length} design packs: ${available.map((p) => `${p.id} (${p.source})`).join(', ')}`,
+        payload,
+      );
+    },
+  );
+
+  // 4. Design System Indexer (cross-module contract: runtime/src/indexer/index.ts)
+  server.registerTool(
+    {
+      name: 'design_index_system',
+      title: 'Index Local Design System',
+      description:
+        'Scan local workspace stacks (Tailwind, CSS, SwiftUI, Compose, Flutter, MiniProgram) into .design/tokens.json, tokens.css, and DESIGN.md.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          workspaceRoot: { type: 'string' },
+          maxComponents: { type: 'number' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const mod = await import('../indexer/index.ts');
+      const res = await mod.indexDesignSystem(workspaceRoot, {
+        maxComponents: typeof args.maxComponents === 'number' ? args.maxComponents : undefined,
+      });
+      return okResult(
+        `Indexed ${res.tokenCount} tokens and ${res.componentCount} components (${res.stacksDetected.join(', ') || 'none'}) -> ${res.designMdPath}`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  // 5. Design Drift Check
+  server.registerTool(
+    {
+      name: 'design_sync_check',
+      title: 'Check Design Sync Drift',
+      description: 'Run 3-way SHA-256 drift detection between local codebase and .design/ artifacts.',
+      inputSchema: {
+        type: 'object',
+        properties: { workspaceRoot: { type: 'string' } },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const mod = await import('../indexer/index.ts');
+      const res = await mod.checkDesignDrift(workspaceRoot);
+      return okResult(res.summary, res as unknown as Record<string, unknown>);
+    },
+  );
+
+  // 6. Get Manifest
+  server.registerTool(
+    {
+      name: 'design_get_manifest',
+      title: 'Get Canvas Manifest',
+      description: 'Read current .design/canvas.json manifest, tweaks summary, and unresolved comment count.',
+      inputSchema: {
+        type: 'object',
+        properties: { workspaceRoot: { type: 'string' } },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const manifest = readManifest(workspaceRoot);
+      const tweaks = readTweaks(workspaceRoot);
+      const comments = readComments(workspaceRoot);
+      const openComments = Object.values(comments.threads).filter((t) => !t.resolved).length;
+      return okResult(
+        `Manifest "${manifest.title}" rev=${manifest.rev}, boards=${Object.keys(manifest.boards).length}, edges=${Object.keys(manifest.edges).length}, openComments=${openComments}`,
+        { manifest, tweaksCount: tweaks.controls.length, openComments },
+      );
+    },
+  );
+
+  // 7. Upsert Board
+  server.registerTool(
+    {
+      name: 'design_upsert_board',
+      title: 'Create or Update Artboard',
+      description:
+        'Create or replace a single artboard (.design/boards/<id>.html or .scene.json), auto-compile it, and return compact board metadata.',
+      inputSchema: {
+        type: 'object',
+        required: ['id'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          id: { type: 'string' },
+          label: { type: 'string' },
+          platform: { type: 'string' },
+          renderMode: { type: 'string' },
+          html: { type: 'string' },
+          sceneJson: { type: 'object' },
+          x: { type: 'number' },
+          y: { type: 'number' },
+          w: { type: 'number' },
+          h: { type: 'number' },
+          frameChrome: { type: 'string' },
+          dominantBg: { type: 'string' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const id = String(args.id ?? '').trim();
+      if (!id) throw new Error('board id is required');
+      const { manifest, board } = upsertBoard(workspaceRoot, {
+        id,
+        label: typeof args.label === 'string' ? args.label : undefined,
+        platform: typeof args.platform === 'string' ? (args.platform as BoardPlatform) : undefined,
+        renderMode:
+          typeof args.renderMode === 'string' ? (args.renderMode as BoardRenderMode) : undefined,
+        html: typeof args.html === 'string' ? args.html : undefined,
+        sceneJson:
+          args.sceneJson && typeof args.sceneJson === 'object'
+            ? (args.sceneJson as Record<string, unknown>)
+            : undefined,
+        x: typeof args.x === 'number' ? args.x : undefined,
+        y: typeof args.y === 'number' ? args.y : undefined,
+        w: typeof args.w === 'number' ? args.w : undefined,
+        h: typeof args.h === 'number' ? args.h : undefined,
+        frameChrome: typeof args.frameChrome === 'string' ? args.frameChrome : undefined,
+        dominantBg: typeof args.dominantBg === 'string' ? args.dominantBg : undefined,
+      });
+      const compiled = compileBoard(workspaceRoot, board.id, { bypassCache: true });
+      return okResult(
+        `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}).`,
+        {
+          rev: manifest.rev,
+          board,
+          ueIdCount: compiled.ueIdIndex.length,
+          diagnostics: compiled.diagnostics,
+        },
+      );
+    },
+  );
+
+  // 8. Surgical Patch Board
+  server.registerTool(
+    {
+      name: 'design_patch_board',
+      title: 'Patch Artboard Surgically',
+      description:
+        'Surgically update one element text, style override (<style id="ue-overrides">), board geometry, or full HTML with optional OCC contentHash check.',
+      inputSchema: {
+        type: 'object',
+        required: ['boardId'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          boardId: { type: 'string' },
+          expectedContentHash: { type: 'string' },
+          html: { type: 'string' },
+          textPatch: {
+            type: 'object',
+            properties: { ueId: { type: 'string' }, text: { type: 'string' } },
+          },
+          stylePatch: {
+            type: 'object',
+            properties: { ueId: { type: 'string' }, styles: { type: 'object' } },
+          },
+          meta: { type: 'object' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const boardId = String(args.boardId ?? '').trim();
+      if (!boardId) throw new Error('boardId is required');
+      const { manifest, board } = patchBoard(workspaceRoot, {
+        boardId,
+        expectedContentHash:
+          typeof args.expectedContentHash === 'string' ? args.expectedContentHash : undefined,
+        html: typeof args.html === 'string' ? args.html : undefined,
+        textPatch:
+          args.textPatch && typeof args.textPatch === 'object'
+            ? (args.textPatch as { ueId: string; text: string })
+            : undefined,
+        stylePatch:
+          args.stylePatch && typeof args.stylePatch === 'object'
+            ? (args.stylePatch as { ueId: string; styles: Record<string, string | null> })
+            : undefined,
+        meta:
+          args.meta && typeof args.meta === 'object'
+            ? (args.meta as Record<string, unknown>)
+            : undefined,
+      });
+      const compiled = compileBoard(workspaceRoot, board.id, { bypassCache: true });
+      return okResult(
+        `Patched board "${board.id}" (rev=${manifest.rev}, hash=${board.contentHash}, diagnostics=${compiled.diagnostics.length}).`,
+        { rev: manifest.rev, board, diagnostics: compiled.diagnostics },
+      );
+    },
+  );
+
+  // 9. Copy Board
+  server.registerTool(
+    {
+      name: 'design_copy_board',
+      title: 'Duplicate Artboard',
+      description: 'Duplicate an existing artboard into a new board ID for rapid variant exploration.',
+      inputSchema: {
+        type: 'object',
+        required: ['sourceBoardId', 'newBoardId'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          sourceBoardId: { type: 'string' },
+          newBoardId: { type: 'string' },
+          label: { type: 'string' },
+          offsetX: { type: 'number' },
+          offsetY: { type: 'number' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const { manifest, board } = copyBoard(
+        workspaceRoot,
+        String(args.sourceBoardId ?? ''),
+        String(args.newBoardId ?? ''),
+        {
+          label: typeof args.label === 'string' ? args.label : undefined,
+          offsetX: typeof args.offsetX === 'number' ? args.offsetX : undefined,
+          offsetY: typeof args.offsetY === 'number' ? args.offsetY : undefined,
+        },
+      );
+      return okResult(`Copied board to "${board.id}" (rev=${manifest.rev}).`, {
+        rev: manifest.rev,
+        board,
+      });
+    },
+  );
+
+  // 10. Eval Probe (cross-module contract: runtime/src/eval/index.ts)
+  server.registerTool(
+    {
+      name: 'design_probe',
+      title: 'Run Design Eval Probes',
+      description: 'Run deterministic Layer 1/3 design evaluation probes against workspace boards and active Design Packs.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          workspaceRoot: { type: 'string' },
+          boardIds: { type: 'array', items: { type: 'string' } },
+          layers: { type: 'array', items: { type: 'number' } },
+          activePacks: { type: 'array', items: { type: 'string' } },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const manifest = readManifest(workspaceRoot);
+      const mod = await import('../eval/index.ts');
+      const res = await mod.runDesignProbe(workspaceRoot, {
+        boardIds: Array.isArray(args.boardIds)
+          ? args.boardIds.filter((x): x is string => typeof x === 'string')
+          : undefined,
+        layers: Array.isArray(args.layers)
+          ? (args.layers.filter((x) => x === 1 || x === 3) as Array<1 | 3>)
+          : undefined,
+        activePacks: Array.isArray(args.activePacks)
+          ? args.activePacks.filter((x): x is string => typeof x === 'string')
+          : manifest.activePacks,
+        pluginRoot,
+      });
+      return okResult(res.summary, res as unknown as Record<string, unknown>);
+    },
+  );
+
+  // 11. Export (cross-module contract: runtime/src/export/index.ts)
+  server.registerTool(
+    {
+      name: 'design_export',
+      title: 'Export Design Artifact',
+      description:
+        'Compile .design/ boards into pptx-editable, pptx-screenshots, pdf, standalone-html, review-bundle, handoff, figma-svg, or figma-ir.',
+      inputSchema: {
+        type: 'object',
+        required: ['format'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          format: {
+            type: 'string',
+            enum: [
+              'pptx-editable',
+              'pptx-screenshots',
+              'pdf',
+              'standalone-html',
+              'review-bundle',
+              'handoff',
+              'figma-svg',
+              'figma-ir',
+            ],
+          },
+          boardIds: { type: 'array', items: { type: 'string' } },
+          outputPath: { type: 'string' },
+          privacyMode: { type: 'string', enum: ['block', 'redact', 'warn'] },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const mod = await import('../export/index.ts');
+      const format = String(args.format ?? 'standalone-html') as
+        | 'pptx-editable'
+        | 'pptx-screenshots'
+        | 'pdf'
+        | 'standalone-html'
+        | 'review-bundle'
+        | 'handoff'
+        | 'figma-svg'
+        | 'figma-ir';
+      const privacyMode =
+        args.privacyMode === 'block' || args.privacyMode === 'redact' || args.privacyMode === 'warn'
+          ? args.privacyMode
+          : undefined;
+      const res = await mod.exportDesign(workspaceRoot, {
+        format,
+        boardIds: Array.isArray(args.boardIds)
+          ? args.boardIds.filter((x): x is string => typeof x === 'string')
+          : undefined,
+        outputPath: typeof args.outputPath === 'string' ? args.outputPath : undefined,
+        ...(privacyMode ? { privacyMode } : {}),
+      });
+      return okResult(
+        `Exported ${res.format} -> ${res.outputPath} (warnings: ${res.warnings.length})`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  // 12. 3D Render (cross-module contract: runtime/src/export/index.ts)
+  server.registerTool(
+    {
+      name: 'design_render_3d',
+      title: 'Render 3D Stage',
+      description: 'Render a .scene.json 3D board using headless Blender (if installed) or pure Three.js fallback.',
+      inputSchema: {
+        type: 'object',
+        required: ['boardId'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          boardId: { type: 'string' },
+          engine: { type: 'string', enum: ['auto', 'blender', 'three'] },
+          views: { type: 'array', items: { type: 'string' } },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const mod = await import('../export/index.ts');
+      const res = await mod.render3dScene(workspaceRoot, {
+        boardId: String(args.boardId ?? ''),
+        engine:
+          args.engine === 'blender' || args.engine === 'three' || args.engine === 'auto'
+            ? args.engine
+            : 'auto',
+        views: Array.isArray(args.views)
+          ? args.views.filter((x): x is string => typeof x === 'string')
+          : undefined,
+        pluginRoot,
+      });
+      return okResult(
+        `Rendered 3D board via ${res.engineUsed} (${res.renders.length} renders${res.glbPath ? `, glb: ${res.glbPath}` : ''})`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  // 13. List UE Spec Templates
+  server.registerTool(
+    {
+      name: 'design_list_spec_templates',
+      title: 'List UE Spec Templates',
+      description: 'List platform-calibrated UE specification templates under templates/ue-spec/.',
+      inputSchema: { type: 'object', properties: {} },
+    },
+    async () => {
+      const templates = listUeSpecTemplates(pluginRoot);
+      return okResult(
+        `Available UE spec templates (${templates.length}): ${templates.map((t) => `${t.id} (${t.platform})`).join(', ')}`,
+        { templates },
+      );
+    },
+  );
+
+  // 14. Initialize UE Spec from Template (supports custom-blank + customSpec collaborative authoring)
+  server.registerTool(
+    {
+      name: 'design_init_spec_from_template',
+      title: 'Initialize Project UE Spec',
+      description:
+        'Lock a user+LLM co-authored project UE spec (defaulting to custom-blank with customSpec overrides, or starting from a platform geometry scaffold) into .design/ue-spec.json, DTCG tokens.json, @layer tokens tokens.css, DESIGN.md, live Tweaks controls, and 00-ue-spec-sheet.html.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          workspaceRoot: { type: 'string' },
+          templateId: {
+            type: 'string',
+            description:
+              'Optional scaffold ID (defaults to custom-blank; also supports mobile-ios, mobile-android, web-saas, miniprogram)',
+          },
+          brandName: { type: 'string' },
+          brandAccent: { type: 'string', description: 'Hex brand accent color (#RGB or #RRGGBB)' },
+          density: { type: 'string', enum: ['compact', 'comfortable', 'spacious'] },
+          cornerStyle: { type: 'string', enum: ['sharp', 'rounded', 'pill'] },
+          motionFeel: { type: 'string', enum: ['crisp', 'fluid', 'reduced'] },
+          customSpec: {
+            type: 'object',
+            description:
+              'User+LLM co-authored overrides deep-merged over the scaffold: styleBrief, colors, typography, spacing, radii, motion, interaction, activePacks.',
+          },
+          createSpecBoard: { type: 'boolean', description: 'Generate 00-ue-spec-sheet.html board (default true)' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const templateId =
+        typeof args.templateId === 'string' && args.templateId.trim()
+          ? args.templateId.trim()
+          : 'custom-blank';
+      const customSpec =
+        args.customSpec && typeof args.customSpec === 'object' && !Array.isArray(args.customSpec)
+          ? (args.customSpec as CustomUeSpecOverrides)
+          : undefined;
+      const res = await initUeSpecFromTemplate(pluginRoot, workspaceRoot, {
+        templateId,
+        brandName: typeof args.brandName === 'string' ? args.brandName : undefined,
+        brandAccent: typeof args.brandAccent === 'string' ? args.brandAccent : undefined,
+        density:
+          args.density === 'compact' || args.density === 'comfortable' || args.density === 'spacious'
+            ? (args.density as DensityPreset)
+            : undefined,
+        cornerStyle:
+          args.cornerStyle === 'sharp' || args.cornerStyle === 'rounded' || args.cornerStyle === 'pill'
+            ? (args.cornerStyle as CornerStylePreset)
+            : undefined,
+        motionFeel:
+          args.motionFeel === 'crisp' || args.motionFeel === 'fluid' || args.motionFeel === 'reduced'
+            ? (args.motionFeel as MotionFeelPreset)
+            : undefined,
+        customSpec,
+        createSpecBoard: typeof args.createSpecBoard === 'boolean' ? args.createSpecBoard : true,
+      });
+      return okResult(
+        `Initialized UE Spec from "${templateId}" (${res.tokenCount} tokens, packs: ${res.activePacks.join(', ') || 'custom'}${res.specBoardId ? `, board: ${res.specBoardId}` : ''}).`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  // 15. Lifecycle: Set Board Status (enforces approved freeze / ERR_BOARD_FROZEN)
+  server.registerTool(
+    {
+      name: 'design_set_board_status',
+      title: 'Set Board Lifecycle Status',
+      description:
+        'Transition a board across draft -> in-review -> approved (frozen) -> implemented -> archived. Reopening an approved board requires forceReopen: true.',
+      inputSchema: {
+        type: 'object',
+        required: ['boardId', 'status'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          boardId: { type: 'string' },
+          status: { type: 'string', enum: ['draft', 'in-review', 'approved', 'implemented', 'archived'] },
+          by: { type: 'string' },
+          note: { type: 'string' },
+          forceReopen: { type: 'boolean' },
+          reason: { type: 'string' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const res = await setBoardStatus(
+        workspaceRoot,
+        String(args.boardId ?? ''),
+        String(args.status ?? 'draft') as BoardStatus,
+        {
+          by: typeof args.by === 'string' ? args.by : undefined,
+          note: typeof args.note === 'string' ? args.note : undefined,
+          forceReopen: args.forceReopen === true,
+          reason: typeof args.reason === 'string' ? args.reason : undefined,
+        },
+      );
+      return okResult(
+        `Board "${String(args.boardId)}" status -> ${String(res.status)} (rev=${String(res.rev)})`,
+        res,
+      );
+    },
+  );
+
+  // 16. Lifecycle: Branch Board (copy-on-edit from approved/frozen boards)
+  server.registerTool(
+    {
+      name: 'design_branch_board',
+      title: 'Branch Artboard',
+      description: 'Create an editable draft copy of a board (including approved/frozen boards) with lineage metadata.',
+      inputSchema: {
+        type: 'object',
+        required: ['sourceBoardId'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          sourceBoardId: { type: 'string' },
+          newId: { type: 'string' },
+          label: { type: 'string' },
+          x: { type: 'number' },
+          y: { type: 'number' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const res = await branchBoard(workspaceRoot, String(args.sourceBoardId ?? ''), {
+        newId: typeof args.newId === 'string' ? args.newId : undefined,
+        label: typeof args.label === 'string' ? args.label : undefined,
+        x: typeof args.x === 'number' ? args.x : undefined,
+        y: typeof args.y === 'number' ? args.y : undefined,
+      });
+      const board = res.board as { id?: string } | undefined;
+      return okResult(`Branched "${String(args.sourceBoardId)}" -> "${board?.id ?? ''}"`, res);
+    },
+  );
+
+  // 17. Promote Exploration to Canonical Board
+  server.registerTool(
+    {
+      name: 'design_promote_exploration',
+      title: 'Promote Exploration Board',
+      description: 'Promote an exploration board into canonical .design/boards/ as a draft board.',
+      inputSchema: {
+        type: 'object',
+        required: ['explorationSlug', 'boardId'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          explorationSlug: { type: 'string' },
+          boardId: { type: 'string' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const res = await promoteExploration(
+        workspaceRoot,
+        String(args.explorationSlug ?? ''),
+        String(args.boardId ?? ''),
+      );
+      return okResult(`Promoted exploration "${String(args.explorationSlug)}" / "${String(args.boardId)}"`, res);
+    },
+  );
+
+  // 18. Migrate Topology to Format v2 Sharded Storage
+  server.registerTool(
+    {
+      name: 'design_migrate_topology',
+      title: 'Migrate .design/ to Format v2',
+      description:
+        'Migrate monolithic v1 canvas.json into Git-conflict-free Format v2 sharded project.json + boards/*.meta.json + flows/*.edges.json + .local/session.json.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          workspaceRoot: { type: 'string' },
+          projectSlug: { type: 'string' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const res = await migrateTopologyToV2(workspaceRoot, {
+        projectSlug: typeof args.projectSlug === 'string' ? args.projectSlug : undefined,
+      });
+      return okResult(
+        res.migrated
+          ? `Migrated ${res.boardsMigrated} boards to Format v2 sharded storage.`
+          : `Already at Format v${res.formatVersion} (${res.boardsMigrated} boards).`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  // 19. Upsert Reusable Project Component (<ag-part>)
+  server.registerTool(
+    {
+      name: 'design_upsert_component',
+      title: 'Create or Update Reusable Component',
+      description:
+        'Save a reusable zero-CDN HTML partial under .design/components/<name>.html for <ag-part src="<name>"> reuse across screens.',
+      inputSchema: {
+        type: 'object',
+        required: ['name', 'html'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          name: { type: 'string' },
+          html: { type: 'string' },
+          codeRef: { type: 'string' },
+          version: { type: 'number' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const res = upsertComponent(workspaceRoot, {
+        name: String(args.name ?? ''),
+        html: String(args.html ?? ''),
+        codeRef: typeof args.codeRef === 'string' ? args.codeRef : undefined,
+        version: typeof args.version === 'number' ? args.version : undefined,
+      });
+      return okResult(
+        `Saved component "${res.meta.name}" v${res.meta.version} (dependent boards: ${res.dependentBoardIds.length}).`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  // 20. Detach Reusable Component Instance
+  server.registerTool(
+    {
+      name: 'design_detach_component',
+      title: 'Detach Component Instance',
+      description: 'Replace one <ag-part> instance inside a board with its expanded independent HTML+CSS.',
+      inputSchema: {
+        type: 'object',
+        required: ['boardId', 'instanceUeId'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          boardId: { type: 'string' },
+          instanceUeId: { type: 'string' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const res = detachComponent(
+        workspaceRoot,
+        String(args.boardId ?? ''),
+        String(args.instanceUeId ?? ''),
+      );
+      return okResult(
+        `Detached component instance "${res.instanceUeId}" in board "${res.boardId}".`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  // 21. Link Board to Production Code & Tickets (cross-module: indexer/traceability.ts)
+  server.registerTool(
+    {
+      name: 'design_link_code',
+      title: 'Link Board to Code & Ticket',
+      description: 'Record Design <-> Code <-> Ticket traceability on a board sidecar meta for 5-vector drift detection.',
+      inputSchema: {
+        type: 'object',
+        required: ['boardId', 'path'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          boardId: { type: 'string' },
+          path: { type: 'string' },
+          symbol: { type: 'string' },
+          platform: { type: 'string' },
+          ticketRef: { type: 'string' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const mod = await import('../indexer/traceability.ts');
+      const res = await mod.linkBoardToCode(workspaceRoot, {
+        boardId: String(args.boardId ?? ''),
+        path: String(args.path ?? ''),
+        symbol: typeof args.symbol === 'string' ? args.symbol : undefined,
+        platform: typeof args.platform === 'string' ? args.platform : undefined,
+        ticketRef: typeof args.ticketRef === 'string' ? args.ticketRef : undefined,
+      });
+      return okResult(
+        `Linked board "${res.boardId}" -> ${String(args.path)} (${res.codeRefsCount} refs in ${res.metaPath}).`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  // 22. Create Release Snapshot Manifest (cross-module: export/release.ts)
+  server.registerTool(
+    {
+      name: 'design_release',
+      title: 'Create Design Release',
+      description: 'Write committed .design/releases/<tag>/release.json manifest with cryptographic sourceHashes and GC root pinning.',
+      inputSchema: {
+        type: 'object',
+        required: ['tag'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          tag: { type: 'string' },
+          note: { type: 'string' },
+          boardIds: { type: 'array', items: { type: 'string' } },
+          pinned: { type: 'boolean' },
+          includeSpec: { type: 'boolean' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const mod = await import('../export/release.ts');
+      const res = await mod.createDesignRelease(workspaceRoot, {
+        tag: String(args.tag ?? ''),
+        note: typeof args.note === 'string' ? args.note : undefined,
+        boardIds: Array.isArray(args.boardIds)
+          ? args.boardIds.filter((x): x is string => typeof x === 'string')
+          : undefined,
+        pinned: typeof args.pinned === 'boolean' ? args.pinned : true,
+        includeSpec: typeof args.includeSpec === 'boolean' ? args.includeSpec : undefined,
+      });
+      return okResult(
+        `Created release "${res.tag}" (${res.boardCount} boards) -> ${res.releasePath}`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  // 23. Check Deliverable Staleness (cross-module: export/release.ts)
+  server.registerTool(
+    {
+      name: 'design_check_staleness',
+      title: 'Check Deliverable Staleness',
+      description: 'Compare current .design/ source hashes against exports-manifest.json or a release tag.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          workspaceRoot: { type: 'string' },
+          tag: { type: 'string' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const mod = await import('../export/release.ts');
+      const res = await mod.checkDeliverableStaleness(workspaceRoot, {
+        tag: typeof args.tag === 'string' ? args.tag : undefined,
+      });
+      return okResult(
+        `Deliverable status: ${res.status} (staleTargets: ${res.staleTargets.join(', ') || 'none'})`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  // 24. Safe Garbage Collection (storage/gc.ts)
+  server.registerTool(
+    {
+      name: 'design_gc',
+      title: 'Garbage Collect Design Workspace',
+      description:
+        'Safe mark-and-sweep GC (dryRun: true by default) sweeping stale .cache/, excess .eval/, orphaned snapshots, and unreferenced assets to 14-day .trash/ while protecting .local/ and pinned releases.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          workspaceRoot: { type: 'string' },
+          dryRun: { type: 'boolean' },
+          maxEvalRuns: { type: 'number' },
+          trashRetentionDays: { type: 'number' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const res = await runDesignGc(workspaceRoot, {
+        dryRun: typeof args.dryRun === 'boolean' ? args.dryRun : true,
+        maxEvalRuns: typeof args.maxEvalRuns === 'number' ? args.maxEvalRuns : undefined,
+        trashRetentionDays: typeof args.trashRetentionDays === 'number' ? args.trashRetentionDays : undefined,
+      });
+      return okResult(
+        `GC (${res.dryRun ? 'dry-run' : 'applied'}): ${res.candidates.length} candidates (${res.freedBytes} B), ${res.protectedRoots} protected roots.`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  // 25. Privacy & Secret Pre-Export Scan (cross-module: export/privacy.ts)
+  server.registerTool(
+    {
+      name: 'design_privacy_scan',
+      title: 'Scan Design Artifacts for Secrets/PII',
+      description: 'Scan .design/ HTML, JSON, and .glb metadata for API keys, PII, Luhn cards, and local paths.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          workspaceRoot: { type: 'string' },
+          boardIds: { type: 'array', items: { type: 'string' } },
+          mode: { type: 'string', enum: ['block', 'redact', 'warn'] },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const mod = await import('../export/privacy.ts');
+      const res = await mod.scanDesignPrivacy(workspaceRoot, {
+        boardIds: Array.isArray(args.boardIds)
+          ? args.boardIds.filter((x): x is string => typeof x === 'string')
+          : undefined,
+        mode:
+          args.mode === 'block' || args.mode === 'redact' || args.mode === 'warn'
+            ? args.mode
+            : 'warn',
+      });
+      return okResult(
+        `Privacy scan (${res.mode}): passed=${res.passed}, findings=${res.findings.length}, redacted=${res.redactedCount}.`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  // 26. Import Stakeholder Review Feedback (cross-module: export/index.ts)
+  server.registerTool(
+    {
+      name: 'design_import_review_feedback',
+      title: 'Import Review Bundle Feedback',
+      description: 'Ingest stakeholder review-feedback.json exported from a zero-server review-bundle into .design/ comments.',
+      inputSchema: {
+        type: 'object',
+        required: ['feedback'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          feedback: { type: 'string', description: 'Path to review-feedback.json or raw JSON string' },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const mod = await import('../export/index.ts');
+      const res = await mod.importReviewFeedback(workspaceRoot, String(args.feedback ?? ''));
+      return okResult(
+        `Imported ${res.importedCount} feedback items across ${res.boardsUpdated.length} boards.`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  // === APP-ONLY TOOLS (visibility: ["app"] — NEVER enter model trajectory) ===
+
+  server.registerTool(
+    {
+      name: 'design_app_get_boards',
+      description: 'App-only: hydrate compiled board payloads + resolved tokens/packs/tweaks/comments.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          workspaceRoot: { type: 'string' },
+          boardIds: { type: 'array', items: { type: 'string' } },
+          includeShared: { type: 'boolean' },
+        },
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const manifest = readManifest(workspaceRoot);
+      const requested = Array.isArray(args.boardIds)
+        ? args.boardIds.filter((x): x is string => typeof x === 'string')
+        : Object.keys(manifest.boards);
+      const boards = requested
+        .filter((id) => Boolean(manifest.boards[id]))
+        .map((id) => compileBoard(workspaceRoot, id));
+
+      const includeShared = args.includeShared !== false;
+      const shared = includeShared
+        ? {
+            tokensCss: readTokensCss(workspaceRoot),
+            tweaks: readTweaks(workspaceRoot),
+            tweaksCss: compileTweaksToCss(readTweaks(workspaceRoot)),
+            comments: readComments(workspaceRoot),
+            resolvedPacks: resolveActivePacks(pluginRoot, workspaceRoot, manifest.activePacks),
+          }
+        : {};
+
+      const payload = { rev: manifest.rev, boards, ...shared };
+      return okResult(`Hydrated ${boards.length} boards`, payload);
+    },
+  );
+
+  server.registerTool(
+    {
+      name: 'design_app_get_snapshots',
+      description: 'App-only: fetch LOD-1 cached board snapshot data URIs.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          workspaceRoot: { type: 'string' },
+          boardIds: { type: 'array', items: { type: 'string' } },
+        },
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const boardIds = Array.isArray(args.boardIds)
+        ? args.boardIds.filter((x): x is string => typeof x === 'string')
+        : undefined;
+      const snapshots = listSnapshots(workspaceRoot, boardIds);
+      return okResult(`Loaded ${snapshots.length} snapshots`, { snapshots });
+    },
+  );
+
+  server.registerTool(
+    {
+      name: 'design_app_read_asset_chunk',
+      description: 'App-only: stream workspace binary assets (.glb, images, fonts) in 512 KiB base64 chunks.',
+      inputSchema: {
+        type: 'object',
+        required: ['relPath'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          relPath: { type: 'string' },
+          offset: { type: 'number' },
+          length: { type: 'number' },
+        },
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const chunk = readAssetChunk(
+        workspaceRoot,
+        String(args.relPath ?? ''),
+        typeof args.offset === 'number' ? args.offset : 0,
+        typeof args.length === 'number' ? args.length : undefined,
+      );
+      return okResult(
+        `Read chunk ${chunk.offset}..${chunk.offset + chunk.length}/${chunk.totalBytes}`,
+        chunk as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  server.registerTool(
+    {
+      name: 'design_app_apply_ops',
+      description: 'App-only: eagerly persist zero-token canvas/text/style/tweak/token/comment ops with OCC.',
+      inputSchema: {
+        type: 'object',
+        required: ['ops'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          expectedRev: { type: 'number' },
+          ops: { type: 'array', items: { type: 'object' } },
+        },
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const ops = Array.isArray(args.ops) ? (args.ops as ApplyOp[]) : [];
+      const res = applyOps(workspaceRoot, ops, {
+        expectedRev: typeof args.expectedRev === 'number' ? args.expectedRev : undefined,
+      });
+      return okResult(
+        res.ok ? `Applied ${res.appliedCount} ops (rev=${res.rev})` : `OCC conflict: ${res.conflict?.reason}`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  server.registerTool(
+    {
+      name: 'design_app_poll_revision',
+      description: 'App-only: lightweight revision check returning changed board IDs when disk state advances.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          workspaceRoot: { type: 'string' },
+          lastRev: { type: 'number' },
+          knownHashes: { type: 'object' },
+        },
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const manifest = readManifest(workspaceRoot);
+      const lastRev = typeof args.lastRev === 'number' ? args.lastRev : -1;
+      if (lastRev === manifest.rev) {
+        return okResult('unchanged', { unchanged: true, rev: manifest.rev });
+      }
+      const known =
+        args.knownHashes && typeof args.knownHashes === 'object'
+          ? (args.knownHashes as Record<string, string>)
+          : {};
+      const changedBoardIds = Object.values(manifest.boards)
+        .filter((b) => known[b.id] !== b.contentHash)
+        .map((b) => b.id);
+      return okResult(`Revision advanced to ${manifest.rev}`, {
+        unchanged: false,
+        rev: manifest.rev,
+        tokensHash: manifest.tokensHash,
+        tweaksHash: manifest.tweaksHash,
+        activePacks: manifest.activePacks,
+        changedBoardIds,
+        manifest,
+      });
+    },
+  );
+
+  server.registerTool(
+    {
+      name: 'design_app_list_projects',
+      description: 'App-only: list single/multi-project/federated design projects for the global Design Library.',
+      inputSchema: {
+        type: 'object',
+        properties: { workspaceRoot: { type: 'string' } },
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const res = await listProjects(workspaceRoot);
+      return okResult(`Found ${res.projects.length} design projects`, res as unknown as Record<string, unknown>);
+    },
+  );
+
+  server.registerTool(
+    {
+      name: 'design_app_get_diff_pair',
+      description: 'App-only: fetch Visual + Structural data-ue-id diff pair for boards, git revisions, or live app screenshots.',
+      inputSchema: {
+        type: 'object',
+        required: ['mode', 'boardId'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          mode: { type: 'string', enum: ['git', 'boards', 'live'] },
+          boardId: { type: 'string' },
+          compareBoardId: { type: 'string' },
+          gitRef: { type: 'string' },
+          liveScreenshotPath: { type: 'string' },
+        },
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const mode =
+        args.mode === 'git' || args.mode === 'boards' || args.mode === 'live' ? args.mode : 'boards';
+      const res = await getDiffPair(workspaceRoot, {
+        mode,
+        boardId: String(args.boardId ?? ''),
+        compareBoardId: typeof args.compareBoardId === 'string' ? args.compareBoardId : undefined,
+        gitRef: typeof args.gitRef === 'string' ? args.gitRef : undefined,
+        liveScreenshotPath:
+          typeof args.liveScreenshotPath === 'string' ? args.liveScreenshotPath : undefined,
+      });
+      return okResult(`Prepared ${mode} diff pair for "${String(args.boardId)}"`, res);
+    },
+  );
+
+  return server;
+}
+
+const isMain =
+  Boolean(process.argv[1]) &&
+  (resolve(process.argv[1]!) === fileURLToPath(import.meta.url) ||
+    process.argv[1]!.endsWith('/mcp-server.js') ||
+    process.argv[1]!.endsWith('\\mcp-server.js'));
+
+if (isMain) {
+  const server = createDesignMcpServer();
+  process.on('SIGINT', () => process.exit(0));
+  process.on('SIGTERM', () => process.exit(0));
+  server.listen(process.stdin, process.stdout);
+}

@@ -1,0 +1,141 @@
+{
+  "packId": "android-m3@expressive",
+  "rules": [
+    {
+      "id": "AND-INSET-01",
+      "category": "safe-area",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Edge-to-Edge WindowInsets top/bottom clearance",
+      "check": {
+        "type": "cdp-safe-area-top",
+        "minInsetPx": 24,
+        "selector": "a, button, input, select, [role='button'], [tabindex='0']",
+        "excludeSelector": "[data-ue-chrome='true'], [data-role='status-bar']"
+      },
+      "message": "Interactive element collides with Android top status-bar / punch-hole WindowInset.",
+      "fixHint": "Draw background edge-to-edge while padding interactive headers below var(--inset-top) (36dp default)."
+    },
+    {
+      "id": "AND-INSET-02",
+      "category": "safe-area",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Bottom gesture / 3-button navigation bar clearance",
+      "check": {
+        "type": "cdp-safe-area-bottom",
+        "minInsetPx": 24,
+        "selector": "a, button, input, select, [role='button'], [tabindex='0']",
+        "excludeSelector": "[data-ue-chrome='true'], [data-role='gesture-bar']"
+      },
+      "message": "Interactive element enters bottom Android system navigation inset (< 24dp).",
+      "fixHint": "Pad bottom chrome and scrollable lists by at least var(--inset-bottom) (24dp gesture / 48dp 3-button)."
+    },
+    {
+      "id": "AND-TOUCH-01",
+      "category": "touch-target",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Minimum 48x48dp Android touch target",
+      "check": {
+        "type": "cdp-min-touch-target",
+        "minWidthPx": 48,
+        "minHeightPx": 48,
+        "minGapPx": 8,
+        "selector": "a, button, input, select, [role='button'], [role='tab'], [tabindex='0']",
+        "exemptInline": true
+      },
+      "message": "Interactive control smaller than Material Design 3 48x48dp touch target floor.",
+      "fixHint": "Expand interactive hit area to >= 48x48px with >= 8px spacing between siblings."
+    },
+    {
+      "id": "AND-TYPE-01",
+      "category": "typography",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Android M3 11sp Label Small font floor",
+      "check": {
+        "type": "cdp-min-font-size",
+        "minPx": 11,
+        "bodyTargetMinPx": 14
+      },
+      "message": "Text falls below Material 3 11sp Label Small floor.",
+      "fixHint": "Use --md-body-lg (16px), --md-body-md (14px), and floor --md-label-sm (11px)."
+    },
+    {
+      "id": "AND-NAV-01",
+      "category": "navigation",
+      "layer": 1,
+      "severity": "P1",
+      "title": "Navigation Bar 3-5 destinations",
+      "check": {
+        "type": "cdp-tab-count",
+        "selector": "[data-role='nav-bar'], [data-role='tabbar']",
+        "itemSelector": "[role='tab'], [data-role='nav-item']",
+        "min": 3,
+        "max": 5
+      },
+      "message": "Material Navigation Bar must contain 3-5 destinations.",
+      "fixHint": "Keep 3-5 destinations in the bottom Navigation Bar on Compact (<600dp) screens."
+    },
+    {
+      "id": "AND-FAB-01",
+      "category": "chrome",
+      "layer": 1,
+      "severity": "P1",
+      "title": "Single FAB and valid M3 Expressive dimensions",
+      "check": {
+        "type": "cdp-single-fab",
+        "selector": "[data-role='fab']",
+        "maxCount": 1,
+        "allowedSizesPx": [40, 56, 80, 96]
+      },
+      "message": "Multiple FABs or non-standard FAB size detected.",
+      "fixHint": "Keep at most 1 primary FAB sized 40, 56 (standard/extended height), 80, or 96dp."
+    },
+    {
+      "id": "AND-ELEV-01",
+      "category": "tonal-elevation",
+      "layer": 1,
+      "severity": "P1",
+      "title": "Dark Mode tonal surface container elevation (no shadow-only cards)",
+      "check": {
+        "type": "cdp-dark-surface-elevation",
+        "surfaceSelector": "[data-platform='android'][data-surface-mode='dark']",
+        "elevatedSelector": "[data-role='card'], [data-role='sheet'], [data-role='dialog'], [data-role='nav-bar']",
+        "requireHigherLuminance": true
+      },
+      "message": "Dark Mode Android surface relies on drop-shadow without stepping upward in HCT surfaceContainer tone.",
+      "fixHint": "Use --md-surface-container-low/default/high/highest instead of identical dark card backgrounds."
+    },
+    {
+      "id": "AND-IDIOM-01",
+      "category": "platform-idiom",
+      "layer": 1,
+      "severity": "P1",
+      "title": "No iOS Liquid Glass blur pills leaked onto Android M3 content/chrome",
+      "check": {
+        "type": "cdp-forbid-backdrop-filter",
+        "selector": "[data-platform='android'] [data-role='nav-bar'], [data-platform='android'] [data-role='card']"
+      },
+      "message": "Translucent glassmorphism applied to Android M3 Navigation Bar or cards instead of HCT tonal surface containers.",
+      "fixHint": "Replace backdrop-filter with --md-surface-container and --md-secondary-container pill indicator."
+    }
+  ],
+  "vlmRubricExtensions": [
+    {
+      "id": "VLM-M3-01",
+      "title": "M3 Tonal Surface Depth & Dynamic Color Harmony",
+      "weight": 1.2,
+      "criteria": "Elevation is communicated via calm HCT tonal surface steps (Lowest -> Highest) and coherent primary/secondary/tertiary containers rather than harsh gray boxes or heavy drop shadows.",
+      "failSignals": ["Identical card and background color in dark mode", "iOS Liquid Glass blur bars on Android", "Legacy opaque black Android status bar"]
+    },
+    {
+      "id": "VLM-M3-02",
+      "title": "Expressive Shape & Adaptive Ergonomics",
+      "weight": 1.1,
+      "criteria": "Generous 48dp touch targets, 64x32dp active nav pill, cohesive M3 shape scale (12/16/28dp + full pills), and single purposeful FAB placement.",
+      "failSignals": ["Multiple competing FABs", "Cramped 32dp icon rows", "iOS < Back text chevron instead of Material back arrow"]
+    }
+  ]
+}

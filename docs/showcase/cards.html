@@ -61,6 +61,40 @@
   .keys .op { background: var(--clay); }
   .calc svg { position: absolute; right: 2px; bottom: -14px; width: 44px; filter: drop-shadow(0 3px 5px #0006); }
 
+  /* Antigravity Design: local multi-board canvas + tweaks + exports */
+  .studio { display: grid; grid-template-columns: 1fr 226px; gap: 18px; margin-top: 18px; height: 356px; }
+  .board-stage { position: relative; background: #f2efe7 radial-gradient(#d5cfc2 1.2px, transparent 1.2px) 0 0 / 16px 16px;
+    border: 1.5px solid var(--line); border-radius: 16px; padding: 18px 18px 16px; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+  .phone { width: 196px; height: 318px; background: var(--panel); border: 2px solid #2b2a28; border-radius: 26px; padding: 10px 11px 12px;
+    box-shadow: 0 12px 24px #14141316; display: flex; flex-direction: column; gap: 9px; position: relative; z-index: 1; }
+  .phone .notch { width: 58px; height: 10px; border-radius: 99px; background: #141413; margin: 0 auto 2px; }
+  .phone .eyebrow { font: 600 10px var(--mono); color: var(--soft); letter-spacing: .04em; text-transform: uppercase; }
+  .phone .hero { background: var(--slate); color: #faf9f5; border-radius: 14px; padding: 12px; }
+  .phone .hero small { display: block; font-size: 11px; color: #c9b98a; }
+  .phone .hero strong { display: block; font: 700 24px/1.15 var(--mono); margin-top: 3px; }
+  .phone .cta { background: var(--clay); color: #fff; border-radius: 10px; padding: 7px 10px; text-align: center; font-size: 12px; font-weight: 650; }
+  .phone .row { background: #f5f3ec; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+  .phone .row b { font: 650 12px var(--mono); color: var(--green); }
+  .phone .bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: auto; padding-top: 4px; }
+  .phone .bars i { display: block; height: 26px; border-radius: 7px; background: #ece8dc; }
+  .phone .bars i.on { background: var(--clay-soft); border: 1.5px solid var(--clay); }
+  .flow-arrow { position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%); width: 56px; z-index: 2; }
+  .side-col { display: flex; flex-direction: column; gap: 12px; }
+  .inspector { background: var(--panel); border: 1.5px solid var(--line); border-radius: 16px; padding: 14px 16px; }
+  .inspector h3 { margin: 0 0 10px; font-size: 14px; font-weight: 650; color: var(--soft); }
+  .slider { margin-bottom: 10px; }
+  .slider:last-child { margin-bottom: 0; }
+  .slider label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 5px; }
+  .slider label span { font: 600 12px var(--mono); color: var(--soft); }
+  .track { position: relative; height: 6px; border-radius: 99px; background: #e8e4d8; }
+  .track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: var(--clay); }
+  .track em { position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 50%; background: var(--panel); border: 2.5px solid var(--clay); transform: translate(-50%, -50%); }
+  .probe-ok { background: var(--green-soft); border: 1.5px solid #b9cfbb; color: var(--green); border-radius: 14px; padding: 11px 14px; font-size: 14px; font-weight: 650; line-height: 1.4; white-space: pre-line; }
+  .exports { background: var(--slate); color: #faf9f5; border-radius: 14px; padding: 12px 14px; margin-top: auto; }
+  .exports small { display: block; font-size: 12px; color: #c9b98a; margin-bottom: 8px; }
+  .export-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .export-chips span { font: 600 12px var(--mono); padding: 4px 8px; border-radius: 7px; background: #ffffff1f; color: #faf9f5; }
+
   /* Writing: the start of a real sample article */
   .page { position: absolute; inset: 26px 44px 0; background: #fff; border: 1.5px solid var(--line); border-bottom: 0;
     border-radius: 14px 14px 0 0; padding: 28px 38px; box-shadow: 0 14px 40px #14141314; }
@@ -117,6 +151,57 @@
   <div class="tag" data-t="drawn"></div>
 </section>
 
+<section class="card" id="antigravity-design">
+  <div class="ask" data-t="d1"></div>
+  <div class="studio">
+    <div class="board-stage">
+      <div class="phone">
+        <div class="notch"></div>
+        <div class="eyebrow">iOS · 393×852</div>
+        <div class="hero"><small data-t="d2"></small><strong>$14,820</strong></div>
+        <div class="cta" data-t="d3"></div>
+        <div class="row"><span data-t="d4"></span><b>+4.2%</b></div>
+        <div class="row"><span data-t="d5"></span><b>98%</b></div>
+        <div class="bars"><i class="on"></i><i></i><i></i><i></i></div>
+      </div>
+      <svg class="flow-arrow" viewBox="0 0 60 28" fill="none">
+        <path d="M4 14h46" stroke="#d97757" stroke-width="2.5" stroke-dasharray="4 3"/>
+        <path d="M44 7l9 7-9 7" stroke="#d97757" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div class="phone">
+        <div class="notch"></div>
+        <div class="eyebrow" data-t="d6"></div>
+        <div class="row"><span data-t="d7"></span><b>AA 6.5</b></div>
+        <div class="row"><span data-t="d8"></span><b>44pt</b></div>
+        <div class="row"><span data-t="d9"></span><b>16pt</b></div>
+        <div class="row"><span data-t="d10"></span><b>0 err</b></div>
+        <div class="bars"><i></i><i class="on"></i><i></i><i></i></div>
+      </div>
+    </div>
+    <div class="side-col">
+      <div class="inspector">
+        <h3 data-t="d11"></h3>
+        <div class="slider">
+          <label><b data-t="d12"></b><span>24px</span></label>
+          <div class="track"><i style="width:68%"></i><em style="left:68%"></em></div>
+        </div>
+        <div class="slider">
+          <label><b data-t="d13"></b><span>16px</span></label>
+          <div class="track"><i style="width:48%"></i><em style="left:48%"></em></div>
+        </div>
+      </div>
+      <div class="probe-ok" data-t="d14"></div>
+      <div class="exports">
+        <small data-t="d15"></small>
+        <div class="export-chips">
+          <span>PPTX</span><span>PDF</span><span>Figma</span><span>Handoff</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="tag" data-t="drawn"></div>
+</section>
+
 <section class="card" id="writing">
   <div class="page" lang="zh">
     <h1>上下文压缩：agent 怎么在窗口装满之后继续干活</h1>
@@ -140,6 +225,12 @@
     c1: ["Open Calculator and work out 128 × 46", "打开计算器，算一下 128 × 46"],
     c2: ["Opens Calculator", "打开计算器"], c3: ["Presses the keys", "点击按键"], c4: ["Reads the display", "读取结果"],
     c5: ["The answer is 5,888", "结果是 5,888"],
+    d1: ["Design a 2-screen iOS flow, check contrast, export PPTX", "画 2 屏 iOS 流程，检查对比度并导出 PPTX"],
+    d2: ["Balance", "总资产"], d3: ["Transfer", "立即转账"], d4: ["Savings", "储蓄账户"], d5: ["Goal", "目标进度"],
+    d6: ["FLOW · DETAIL", "流程 · 详情页"], d7: ["Contrast", "对比度"], d8: ["Tap target", "触控热区"], d9: ["Margin", "安全边距"], d10: ["Overlap", "元素重叠"],
+    d11: ["Tweaks · 0 tokens", "实时调参 · 零 Token"], d12: ["Radius", "圆角"], d13: ["Spacing", "间距"],
+    d14: ["✓ WCAG AA passed\n✓ 0 overlaps found", "✓ WCAG AA 通过\n✓ 0 处重叠异常"],
+    d15: ["Deterministic export", "本地确定性导出"],
   };
   const query = new URLSearchParams(location.search);
   const column = query.get("lang") === "zh" ? 1 : 0;

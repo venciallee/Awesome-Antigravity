@@ -1,0 +1,231 @@
+@layer pack {
+  :root[data-platform="ios"],
+  [data-platform="ios"] {
+    /* Viewport, Safe Areas & Grid (iPhone 16 393x852pt default) */
+    --frame-w: 393px;
+    --frame-h: 852px;
+    --safe-top: 59px;
+    --safe-bottom: 34px;
+    --ag-safe-top: var(--safe-top);
+    --ag-safe-bottom: var(--safe-bottom);
+    --margin-x: 16px;
+    --grid-unit: 8px;
+    --touch-min: 44px;
+    --touch-gap-min: 8px;
+    --row-min-h: 44px;
+
+    /* Dynamic Type Scale Multiplier (1.0 Default Large; test 1.35 in AX reflow) */
+    --dt-scale: 1;
+
+    /* SF Pro System Stack & Companion Families (Zero External CDNs) */
+    --font-sf: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+    --font-sf-rounded: ui-rounded, "SF Pro Rounded", var(--font-sf);
+    --font-sf-serif: "New York", ui-serif, Georgia, serif;
+    --font-sf-mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --font-sans: var(--font-sf);
+    --font-mono: var(--font-sf-mono);
+
+    /* 11-Step Dynamic Type Scale (Default Large) + Exact 1/1000 em Optical Tracking */
+    --fs-large-title: calc(34px * var(--dt-scale)); --lh-large-title: calc(41px * var(--dt-scale)); --tr-large-title: 0.011em;
+    --fs-title-1:     calc(28px * var(--dt-scale)); --lh-title-1:     calc(34px * var(--dt-scale)); --tr-title-1:     0.013em;
+    --fs-title-2:     calc(22px * var(--dt-scale)); --lh-title-2:     calc(28px * var(--dt-scale)); --tr-title-2:    -0.012em;
+    --fs-title-3:     calc(20px * var(--dt-scale)); --lh-title-3:     calc(25px * var(--dt-scale)); --tr-title-3:    -0.022em;
+    --fs-headline:    calc(17px * var(--dt-scale)); --lh-headline:    calc(22px * var(--dt-scale)); --tr-headline:   -0.025em;
+    --fs-body:        calc(17px * var(--dt-scale)); --lh-body:        calc(22px * var(--dt-scale)); --tr-body:       -0.025em;
+    --fs-callout:     calc(16px * var(--dt-scale)); --lh-callout:     calc(21px * var(--dt-scale)); --tr-callout:    -0.020em;
+    --fs-subhead:     calc(15px * var(--dt-scale)); --lh-subhead:     calc(20px * var(--dt-scale)); --tr-subhead:    -0.016em;
+    --fs-footnote:    calc(13px * var(--dt-scale)); --lh-footnote:    calc(18px * var(--dt-scale)); --tr-footnote:   -0.006em;
+    --fs-caption-1:   calc(12px * var(--dt-scale)); --lh-caption-1:   calc(16px * var(--dt-scale)); --tr-caption-1:   0em;
+    --fs-caption-2:   calc(11px * var(--dt-scale)); --lh-caption-2:   calc(13px * var(--dt-scale)); --tr-caption-2:   0.006em;
+
+    --text-large-title: 700 var(--fs-large-title)/var(--lh-large-title) var(--font-sf);
+    --text-title-1:     400 var(--fs-title-1)/var(--lh-title-1) var(--font-sf);
+    --text-title-2:     400 var(--fs-title-2)/var(--lh-title-2) var(--font-sf);
+    --text-title-3:     400 var(--fs-title-3)/var(--lh-title-3) var(--font-sf);
+    --text-headline:    600 var(--fs-headline)/var(--lh-headline) var(--font-sf);
+    --text-body:        400 var(--fs-body)/var(--lh-body) var(--font-sf);
+    --text-callout:     400 var(--fs-callout)/var(--lh-callout) var(--font-sf);
+    --text-subhead:     400 var(--fs-subhead)/var(--lh-subhead) var(--font-sf);
+    --text-footnote:    400 var(--fs-footnote)/var(--lh-footnote) var(--font-sf);
+    --text-caption-1:   400 var(--fs-caption-1)/var(--lh-caption-1) var(--font-sf);
+    --text-caption-2:   400 var(--fs-caption-2)/var(--lh-caption-2) var(--font-sf);
+
+    /* Base Radii */
+    --radius-control: 10px;
+    --radius-card: 12px;
+    --radius-grouped: 12px;
+    --radius-sheet: 16px;
+    --radius-pill: 9999px;
+
+    /* Semantic System Colors — Light Mode */
+    --bg-primary: #ffffff;
+    --bg-secondary: #f2f2f7;
+    --bg-tertiary: #ffffff;
+    --bg-grouped: #f2f2f7;
+    --bg-grouped-card: #ffffff;
+    --bg-grouped-tertiary: #f2f2f7;
+
+    --label-primary: #000000;
+    --label-secondary: rgba(60, 60, 67, 0.60);
+    --label-tertiary: rgba(60, 60, 67, 0.30);
+    --label-quaternary: rgba(60, 60, 67, 0.18);
+
+    --fill-primary: rgba(120, 120, 128, 0.20);
+    --fill-secondary: rgba(120, 120, 128, 0.16);
+    --fill-tertiary: rgba(118, 118, 128, 0.12);
+    --fill-quaternary: rgba(116, 116, 128, 0.08);
+
+    --separator: rgba(60, 60, 67, 0.29);
+    --separator-opaque: #c6c6c8;
+
+    /* System Semantic Tints — Light */
+    --accent: #007aff;
+    --system-blue: #007aff;
+    --system-green: #34c759;
+    --system-indigo: #5856d6;
+    --system-orange: #ff9500;
+    --system-pink: #ff2d55;
+    --system-purple: #af52de;
+    --system-red: #ff3b30;
+    --system-teal: #30b0c7;
+    --system-yellow: #ffcc00;
+    --destructive: var(--system-red);
+    --success: var(--system-green);
+
+    /* WWDC23 Spring Physics Tokens (Pure CSS linear() — Zero JS Dependency) */
+    --spring-smooth-dur: 480ms;
+    --spring-smooth: linear(
+      0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017,
+      1.008 24%, 1.001 35%, 1
+    );
+    --spring-snappy-dur: 380ms;
+    --spring-snappy: linear(
+      0, 0.013 1%, 0.175 4.2%, 0.654 10.1%, 0.945 15.6%, 1.062 21.3%,
+      1.074 24.8%, 1.036 33.4%, 1.003 44.5%, 0.996 55%, 1.001 72%, 1
+    );
+    --spring-bouncy-dur: 520ms;
+    --spring-bouncy: linear(
+      0, 0.018 1.2%, 0.24 4.5%, 0.76 9.8%, 1.08 15.2%, 1.155 19.6%,
+      1.09 25.4%, 0.978 34.2%, 0.968 38.8%, 1.006 49.5%, 1.009 55.2%, 0.999 72%, 1
+    );
+    --spring-interactive-dur: 220ms;
+    --spring-interactive: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Semantic System Colors — Dark Mode (Base OLED) */
+  :root[data-platform="ios"][data-surface-mode="dark"],
+  [data-platform="ios"][data-surface-mode="dark"] {
+    --bg-primary: #000000;
+    --bg-secondary: #1c1c1e;
+    --bg-tertiary: #2c2c2e;
+    --bg-grouped: #000000;
+    --bg-grouped-card: #1c1c1e;
+    --bg-grouped-tertiary: #2c2c2e;
+
+    --label-primary: #ffffff;
+    --label-secondary: rgba(235, 235, 245, 0.60);
+    --label-tertiary: rgba(235, 235, 245, 0.30);
+    --label-quaternary: rgba(235, 235, 245, 0.18);
+
+    --fill-primary: rgba(120, 120, 128, 0.36);
+    --fill-secondary: rgba(120, 120, 128, 0.32);
+    --fill-tertiary: rgba(118, 118, 128, 0.24);
+    --fill-quaternary: rgba(118, 118, 128, 0.18);
+
+    --separator: rgba(84, 84, 88, 0.60);
+    --separator-opaque: #38383a;
+
+    --accent: #0a84ff;
+    --system-blue: #0a84ff;
+    --system-green: #30d158;
+    --system-indigo: #5e5ce6;
+    --system-orange: #ff9f0a;
+    --system-pink: #ff375f;
+    --system-purple: #bf5af2;
+    --system-red: #ff453a;
+    --system-teal: #40c8e0;
+    --system-yellow: #ffd60a;
+    --destructive: var(--system-red);
+    --success: var(--system-green);
+  }
+
+  /* Automatic Dark Mode Elevated Surface Shift for Sheets & Popovers */
+  [data-platform="ios"][data-surface-mode="dark"] [data-elevation="elevated"] {
+    --bg-primary: #1c1c1e;
+    --bg-secondary: #2c2c2e;
+    --bg-tertiary: #3a3a3c;
+    --bg-grouped: #1c1c1e;
+    --bg-grouped-card: #2c2c2e;
+    --bg-grouped-tertiary: #3a3a3c;
+    --separator: rgba(84, 84, 88, 0.65);
+  }
+
+  /* Reusable iOS Craft Primitives */
+  [data-platform="ios"] .ag-tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  [data-platform="ios"] .ag-ios-grouped-list {
+    margin: 0 var(--margin-x);
+    background: var(--bg-grouped-card);
+    border-radius: var(--radius-grouped);
+    overflow: hidden;
+  }
+
+  [data-platform="ios"] .ag-ios-list-row {
+    min-height: var(--row-min-h);
+    padding: 11px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font: var(--text-body);
+    letter-spacing: var(--tr-body);
+    color: var(--label-primary);
+    position: relative;
+  }
+
+  [data-platform="ios"] .ag-ios-list-row + .ag-ios-list-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 0;
+    height: 0.5px;
+    background: var(--separator);
+  }
+
+  [data-platform="ios"] .ag-sf-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.15em;
+    height: 1.15em;
+    vertical-align: -0.18em;
+    flex-shrink: 0;
+  }
+
+  [data-platform="ios"] .ag-sf-icon[data-render-mode="hierarchical"] .sf-secondary { opacity: 0.42; }
+  [data-platform="ios"] .ag-sf-icon[data-render-mode="hierarchical"] .sf-tertiary  { opacity: 0.18; }
+
+  /* Sheet Detent & Receding Parent Card */
+  [data-platform="ios"] .ag-ios-sheet-grabber {
+    width: 36px;
+    height: 5px;
+    border-radius: var(--radius-pill);
+    margin: 6px auto 10px;
+    background: var(--fill-primary);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root[data-platform="ios"],
+    [data-platform="ios"] {
+      --spring-smooth-dur: 140ms;
+      --spring-snappy-dur: 140ms;
+      --spring-bouncy-dur: 140ms;
+      --spring-smooth: ease-out;
+      --spring-snappy: ease-out;
+      --spring-bouncy: ease-out;
+    }
+  }
+}

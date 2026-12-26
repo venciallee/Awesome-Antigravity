@@ -1,0 +1,25 @@
+{
+  "id": "apple-ios@26-liquid-glass",
+  "name": "Apple iOS 26 — Liquid Glass",
+  "kind": "platform",
+  "platform": "ios",
+  "era": "2026",
+  "version": "1.0.0",
+  "extends": "apple-ios-base",
+  "description": "WWDC25 / iOS 26 Liquid Glass design system: two-plane Z-separation (floating glass controls over opaque content), three-shape concentricity, single-plane refraction, pure gradient scroll-edge fade, and Apple Craft / Fake-iOS evals.",
+  "starterHint": "ag-ios-frame",
+  "surfaceModes": ["light", "dark"],
+  "viewport": {
+    "default": { "width": 393, "height": 852, "unit": "pt", "label": "iPhone 16 (iOS 26)" },
+    "alternates": [
+      { "width": 402, "height": 874, "unit": "pt", "label": "iPhone 16 Pro / 17 Pro" },
+      { "width": 440, "height": 956, "unit": "pt", "label": "iPhone 16 Pro Max" }
+    ]
+  },
+  "files": {
+    "tokensCss": "tokens.css",
+    "tokensJson": "tokens.json",
+    "guidance": "guidance.md",
+    "rules": "rules.json"
+  }
+}

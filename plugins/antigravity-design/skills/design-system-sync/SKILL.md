@@ -1,0 +1,67 @@
+---
+name: design-system-sync
+description: >-
+  Index local codebase design tokens and component signatures (Tailwind v4/v3,
+  CSS/SCSS/Less, SwiftUI, Jetpack Compose, Flutter, MiniProgram) into W3C DTCG
+  .design/tokens.json and DESIGN.md, detect bi-directional drift in
+  DESIGN-SYNC.md, build net-new design systems, and configure zero-token
+  .design/tweaks.json panels. Use when syncing tokens with code, auditing design
+  drift, creating a brand design system, or making prototypes tweakable. Do NOT
+  use for general screen layout without token work (use design-mobile-ue or
+  design-web-proto).
+---
+
+# Design System Indexing, Template-First UE Spec & Drift Sync Workflow
+
+Keep `.design/` tightly grounded in the user's real codebase—or lock a crisp, platform-calibrated 6-dimension UE specification via template before drawing net-new screens.
+
+## 0. Collaborative Custom-First UE Spec Gate (Before Drawing Screens)
+
+This gate is **NOT** about forcing built-in presets onto a project—it guides the user and the agent to **co-author THIS project's own custom UE specification** so every screen and downstream production code share one exact token/variable system:
+
+1. **When no `.design/ue-spec.json` and no codebase tokens exist**:
+   - Default to the style-agnostic scaffold `templateId: "custom-blank"` (`templates/ue-spec/custom-blank.template.json`), or optionally start from a platform geometry scaffold (`mobile-ios`, `mobile-android`, `web-saas`, `miniprogram`) purely to save setup time on viewports/safe areas while keeping all aesthetics custom.
+   - Co-define the project's bespoke style with the user using the 4 quick prompts in `templates/ue-spec/UE-SPEC-TEMPLATE.md`: style direction & palette (`styleBrief` + `brandAccent`/`colors`), typography & `density`, radii/`cornerStyle` & surfaces, and `motionFeel` + optional platform packs.
+2. **Lock the Co-Authored Spec**:
+   - Call `design_init_spec_from_template` passing `templateId` (default `"custom-blank"`) and `customSpec` overrides (`styleBrief`, `colors`, `typography`, `spacing`, `radii`, `motion`, `interaction`, `activePacks`).
+   - This emits `.design/ue-spec.json`, `.design/tokens.json`, `.design/tokens.css`, `.design/DESIGN.md` (with the explicit CSS/Code variable mapping table), `.design/tweaks.json`, and live board `.design/boards/00-ue-spec-sheet.html`.
+3. **Sign Off & Enforce**:
+   - Call `design_open_canvas` so the user visually signs off on `00-ue-spec-sheet.html` (and can live-tune via `<ag-tweaks-panel>` at zero tokens) before authoring product screens (`01-*.html`, ...).
+   - Subsequent `design_probe` runs automatically enforce `SPEC-TYPE-SCALE`, `SPEC-SPACING-GRID`, `SPEC-COLOR-TOKEN`, and `SPEC-MOTION-TOKEN` so both UE boards and generated code stay 100% consistent.
+
+## 1. Indexing an Existing Codebase (`design_index_system`)
+
+Run `design_index_system` at the start of any redesign or feature design in an existing repo. The zero-`eval` deterministic scanner supports all 6 stacks:
+- **Web**: Tailwind v4 (`@theme`, `@theme inline`), Tailwind v3 (`tailwind.config.{js,ts,cjs,mjs}`), CSS/SCSS/Less (`:root`, `.dark`, `[data-theme]`, `$vars`)
+- **iOS**: SwiftUI `Assets.xcassets/*.colorset/Contents.json`, `Color`/`Font` extensions
+- **Android**: Jetpack Compose `Color.kt`, `Theme.kt` (`lightColorScheme`/`darkColorScheme`), `Type.kt`, `Shape.kt`, XML `res/values*/colors.xml`
+- **Flutter**: `ThemeData`, `ColorScheme`, `ThemeExtension`, `Color(0xAARRGGBB)`
+- **MiniProgram**: `theme.json`, `app.wxss` / `app.acss`, `rpx` tokens
+
+Outputs written deterministically to `<workspace>/.design/`:
+- `.design/tokens.json` (W3C DTCG 2025.10 + modes & source provenance)
+- `.design/tokens.css` (`@layer tokens` light + dark CSS custom properties)
+- `.design/components.json` (Top-80 component names & prop signatures)
+- `.design/DESIGN.md` (Compact `<= 2,500`-token design brief—read this instead of dumping raw `tokens.json` into context!)
+- `.design/sync-state.json` (SHA-256 baseline hashes)
+
+## 2. Bi-Directional Drift & 5-Vector Traceability (`design_sync_check`, `design_link_code`)
+
+- Link boards to production files and tickets with `design_link_code` (or passive `// @design-ref board=<id> [ue=<ueId>]` comments in source code).
+- Run `design_sync_check` after codebase pulls or after user Tweaks/board edits to generate `.design/DESIGN-SYNC.md` covering both token deltas and 5-vector traceability (`TOKEN_DRIFT`, `SPEC_STALE`, `CODE_DRIFT`, `DESIGN_AHEAD`, `BROKEN_REF`):
+  - **`code-to-design`**: Source code changed while `.design/` stayed at base -> safely refresh `.design/tokens.json`, `tokens.css`, and `DESIGN.md`.
+  - **`design-to-code`**: User changed tokens via `.design/tweaks.json` or boards -> review the generated platform-native diff snippets in `DESIGN-SYNC.md`. **Never mutate user source code silently without explicit user confirmation.**
+  - **`conflict`**: Both sides changed since last sync -> present both values and ask which wins.
+  - **`unmapped-literal`**: Hardcoded hex/px literals in boards not bound to `var(--*)` -> patch board to bind to nearest semantic token (`DTAR >= 90%`).
+
+## 3. Artifact Lifecycle, Reusable Components & Storage Hygiene
+
+- **Lifecycle & Freeze Protection**: Transition boards (`draft` -> `in-review` -> `approved` -> `implemented` -> `archived`) via `design_set_board_status`. Never overwrite `approved` boards (`ERR_BOARD_FROZEN`); fork via `design_branch_board` and promote exploration winners via `design_promote_exploration`.
+- **Reusable Components (`<ag-part>`)**: Extract repeated nav bars, headers, and cards (3+ boards) via `design_upsert_component` (and detach single exceptions via `design_detach_component`).
+- **Topology & GC**: Upgrade large or multi-agent repos to conflict-free Format v2 (`project.json` + `boards/*.meta.json` + `flows/*.edges.json`) with `design_migrate_topology`, and clean orphaned caches/assets safely via `design_gc` (`dryRun: true` default, 14-day `.trash/`, `.local/` protected).
+
+## 4. On-Demand References
+
+- Building a net-new Design System & visual token showcase: [create-design-system.md](./references/create-design-system.md)
+- Wiring zero-token live controls in `.design/tweaks.json`: [make-tweakable.md](./references/make-tweakable.md)
+- Format v2 topology, lifecycle freeze, `<ag-part>` reuse, 5-vector traceability & GC: [artifact-lifecycle-governance.md](./references/artifact-lifecycle-governance.md)

@@ -1,0 +1,257 @@
+{
+  "packId": "dribbble-craft",
+  "rules": [
+    {
+      "id": "DRB-CONTRAST-01",
+      "category": "anti-dribbblisation",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Block ultra-low contrast gray-on-gray text (WCAG 2.2 AA + APCA)",
+      "check": {
+        "type": "cdp-contrast",
+        "normalTextMin": 4.5,
+        "largeTextMin": 3.0,
+        "nonTextMin": 3.0,
+        "apcaBodyMinLc": 60
+      },
+      "message": "Text or interactive UI fails WCAG 2.2 AA (4.5:1 / 3:1) or APCA Lc >= 60 — classic Dribbblisation low-contrast failure.",
+      "fixHint": "Use calibrated pack ink tokens (--drb-ink-primary, --drb-ink-secondary, --drb-ink-muted) that guarantee >= 5.2:1 contrast in both light and dark modes."
+    },
+    {
+      "id": "DRB-TYPE-01",
+      "category": "typography",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Block 9px-11px micro-typography labels",
+      "check": {
+        "type": "cdp-min-font-size",
+        "minPx": 12,
+        "bodyTargetMinPx": 14,
+        "mobileInputMinPx": 16,
+        "exemptSelector": "[data-ue-chrome='true'] *"
+      },
+      "message": "Computed font-size drops below 12px micro-label floor (or mobile input below 16px).",
+      "fixHint": "Raise micro-labels/eyebrows to >= 12px (--drb-fs-micro) with weight 500-600 and body copy to >= 14-15px (--drb-fs-body)."
+    },
+    {
+      "id": "DRB-TYPE-02",
+      "category": "typography",
+      "layer": 0,
+      "severity": "P1",
+      "title": "Forbid literal sub-12px font sizes in stylesheets",
+      "check": {
+        "type": "static-token-floor",
+        "property": "font-size",
+        "minPx": 12
+      },
+      "message": "Stylesheet declares a literal font-size below 12px, causing fragile micro-text.",
+      "fixHint": "Replace tiny literal pixel sizes with var(--drb-fs-micro) (12px) or var(--drb-fs-small) (13px)."
+    },
+    {
+      "id": "DRB-TYPE-03",
+      "category": "typography",
+      "layer": 0,
+      "severity": "P1",
+      "title": "Block fragile hairline font weights (100-200) on UI text",
+      "check": {
+        "type": "static-css-forbid-regex",
+        "pattern": "font-weight\\s*:\\s*(100|200|lighter)\\b",
+        "flags": "i"
+      },
+      "message": "Ultra-thin font-weight (100/200) impairs legibility on non-Retina screens and low-light devices.",
+      "fixHint": "Use font-weight 400 for body, 500-600 for labels/controls, and 600-700 for display headings."
+    },
+    {
+      "id": "DRB-KPI-01",
+      "category": "typography",
+      "layer": 0,
+      "severity": "P1",
+      "title": "Require tabular-nums on numeric KPIs and metrics",
+      "check": {
+        "type": "static-css-require-regex",
+        "pattern": "tabular-nums",
+        "whenPattern": "(kpi-value|metric-value|data-metric|drb-kpi)"
+      },
+      "message": "Metric/KPI elements present without font-variant-numeric: tabular-nums alignment.",
+      "fixHint": "Apply class .drb-kpi or font-variant-numeric: tabular-nums lining-nums to all KPI values, prices, and numeric columns."
+    },
+    {
+      "id": "DRB-SURFACE-01",
+      "category": "surface-craft",
+      "layer": 1,
+      "severity": "P1",
+      "title": "Block muddy single heavy black drop-shadows on cards",
+      "check": {
+        "type": "cdp-forbid-heavy-shadow",
+        "selector": ".drb-card, article, section, [data-role='card']",
+        "maxAlpha": 0.22,
+        "maxBlurPx": 24
+      },
+      "message": "Heavy single drop-shadow detected on content card (alpha > 0.22 or blur > 24px).",
+      "fixHint": "Use subtle 1px border (--drb-border-subtle) + top specular inner highlight (--drb-inner-highlight) + calibrated --drb-shadow-sm/md."
+    },
+    {
+      "id": "DRB-BLUR-01",
+      "category": "surface-craft",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Block nested glassmorphism-on-glassmorphism stacking",
+      "check": {
+        "type": "cdp-no-nested-backdrop-filter",
+        "selector": "*"
+      },
+      "message": "Nested backdrop-filter detected — glass-on-glass creates muddy legibility halos and high GPU cost.",
+      "fixHint": "Keep backdrop-filter strictly single-plane on at most 1-2 floating chrome elements; use opaque layered surfaces (--drb-surface-1/2) for cards."
+    },
+    {
+      "id": "DRB-CONCENTRIC-01",
+      "category": "surface-craft",
+      "layer": 1,
+      "severity": "P2",
+      "title": "Concentric border radius on nested rounded cards",
+      "check": {
+        "type": "cdp-concentric-radius",
+        "minOuterRadiusPx": 16,
+        "maxInsetPx": 24,
+        "tolerancePx": 3,
+        "floorPx": 6
+      },
+      "message": "Nested rounded container violates concentricity (r_inner should approximate max(6px, r_outer - padding)).",
+      "fixHint": "Set inner container border-radius to var(--drb-radius-inner) or max(6px, calc(var(--drb-radius-outer) - var(--drb-radius-pad)))."
+    },
+    {
+      "id": "DRB-DARK-01",
+      "category": "surface-craft",
+      "layer": 1,
+      "severity": "P1",
+      "title": "Dark mode elevated cards step upward in surface luminance",
+      "check": {
+        "type": "cdp-dark-surface-elevation",
+        "surfaceSelector": "body, main, [data-surface-mode='dark']",
+        "elevatedSelector": ".drb-card, [data-role='card'], [data-elevation='elevated']",
+        "requireHigherLuminance": true
+      },
+      "message": "Elevated card in dark mode does not step upward in luminance above the canvas background.",
+      "fixHint": "Use --drb-canvas (#0D0E12) -> --drb-surface-1 (#15171E) -> --drb-surface-2 (#1E212B) with 1px --drb-inner-highlight."
+    },
+    {
+      "id": "DRB-ACCENT-01",
+      "category": "color-restraint",
+      "layer": 1,
+      "severity": "P1",
+      "title": "Enforce 60-30-10 color restraint (limit competing saturated accents)",
+      "check": {
+        "type": "cdp-accent-hue-count",
+        "selector": "button, a[role='button'], .drb-btn-primary, [data-role='cta']",
+        "maxDistinctHues": 2,
+        "minSaturationPct": 45
+      },
+      "message": "Too many competing saturated accent hues on interactive controls; breaks 60-30-10 restraint.",
+      "fixHint": "Consolidate primary interactive actions onto a single --drb-accent hue and demote secondary controls to neutral surfaces."
+    },
+    {
+      "id": "DRB-REALISM-01",
+      "category": "anti-dribbblisation",
+      "layer": 0,
+      "severity": "P0",
+      "title": "Block placeholder Lorem Ipsum / dummy copy slop",
+      "check": {
+        "type": "static-html-forbid-regex",
+        "pattern": "\\b(lorem\\s+ipsum|dolor\\s+sit\\s+amet|sample\\s+text|placeholder\\s+text|asdf)\\b",
+        "flags": "i"
+      },
+      "message": "Placeholder dummy copy detected — masks real-world string length, wrapping, and visual hierarchy defects.",
+      "fixHint": "Replace dummy copy with realistic domain content including varied short and long strings."
+    },
+    {
+      "id": "DRB-TARGET-01",
+      "category": "accessibility",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Enforce ergonomic hit target minimums (block tiny icon buttons)",
+      "check": {
+        "type": "cdp-min-touch-target",
+        "minWidthPx": 32,
+        "minHeightPx": 32,
+        "minGapPx": 8,
+        "selector": "button, [role='button'], a[href], input, select",
+        "exemptInline": true
+      },
+      "message": "Interactive control is smaller than 32x32px (use >= 44x44px on touch/mobile platforms).",
+      "fixHint": "Give interactive buttons at least min-height: 44px on mobile (>= 32px desktop) with >= 8px sibling gaps."
+    },
+    {
+      "id": "DRB-FOCUS-01",
+      "category": "accessibility",
+      "layer": 1,
+      "severity": "P1",
+      "title": "Require crisp keyboard :focus-visible ring",
+      "check": {
+        "type": "cdp-focus-visible",
+        "selector": "button, a[href], input, [tabindex='0']",
+        "minContrast": 3.0
+      },
+      "message": "Interactive control lacks a visible keyboard focus indicator.",
+      "fixHint": "Retain pack :focus-visible rule (outline: 2px solid var(--drb-accent); outline-offset: 2px) and never set outline: none without replacement."
+    },
+    {
+      "id": "DRB-REFLOW-01",
+      "category": "anti-dribbblisation",
+      "layer": 3,
+      "severity": "P1",
+      "title": "Survive 1.35x text scaling without clipping or horizontal overflow",
+      "check": {
+        "type": "cdp-dynamic-type-reflow",
+        "scale": 1.35,
+        "cssVar": "--dt-scale",
+        "maxOverflowPx": 2
+      },
+      "message": "Layout clips or overflows horizontally under 1.35x text scaling / localized expansion.",
+      "fixHint": "Replace rigid fixed heights with min-height, add min-width: 0 on flex/grid text children, and allow graceful wrapping."
+    }
+  ],
+  "vlmRubricExtensions": [
+    {
+      "id": "VLM-DRB-01",
+      "title": "Visual Focal Hierarchy (1 Hero Moment Per Screen)",
+      "weight": 1.3,
+      "criteria": "Viewer immediately identifies one dominant focal element and at most one primary solid-accent CTA within 300ms; secondary modules clearly step down in scale, weight, and chrome prominence.",
+      "failSignals": ["Uniform wall of equal-sized boxed cards with no visual anchor", "Multiple competing solid bright CTA buttons in one viewport", "Flat typographic scale where headline barely exceeds body copy"]
+    },
+    {
+      "id": "VLM-DRB-02",
+      "title": "Spatial Rhythm, Negative Space & Bento 2.0 Balance",
+      "weight": 1.2,
+      "criteria": "Generous intentional breathing room (22-55% negative space), clean 4/8px alignment axes, outer section/bento gutters visibly larger than inner card padding, and each bento tile focused on one clean job.",
+      "failSignals": ["Claustrophobic cramped padding inside dense cards", "Outer gaps smaller than internal card padding breaking proximity", "Overstuffed bento tiles cramming 4+ unrelated widgets together"]
+    },
+    {
+      "id": "VLM-DRB-03",
+      "title": "Surface, Border & Specular Lighting Craft",
+      "weight": 1.2,
+      "criteria": "Crisp 1px low-alpha surface hairlines, subtle neutral tonal surface stepping, delicate 1px top-edge specular inner highlights, calibrated soft elevation, and concentric nested corner radii.",
+      "failSignals": ["Muddy heavy black drop-shadows under white or dark cards", "Stacked glassmorphism-on-glassmorphism blurs or neon mesh blobs", "Pinched identical border radii on nested containers"]
+    },
+    {
+      "id": "VLM-DRB-04",
+      "title": "60-30-10 Color Restraint & Legibility",
+      "weight": 1.1,
+      "criteria": "Calm neutral canvas (60%), structured layered surfaces and crisp readable ink (30%), and one purposeful brand accent (10%); every muted label and status badge remains effortlessly legible.",
+      "failSignals": ["Ultra-low contrast gray-on-gray text failing WCAG legibility", "Rainbow card backgrounds or 3+ competing saturated brand hues", "Pure #FFFFFF vibrating harshly on pure #000000 in dark mode"]
+    },
+    {
+      "id": "VLM-DRB-05",
+      "title": "Typographic Pairing & Tabular Metric Precision",
+      "weight": 1.1,
+      "criteria": "Confident display-to-body scale contrast with tight display tracking, comfortable body measure (52-72ch), crisp >= 12px labels, and vertically aligned tabular figures on KPIs and tables.",
+      "failSignals": ["Tiny 9-11px illegible labels or fragile ultra-thin 100/200 text", "Jittering proportional numerals in aligned financial/metric columns", "Awkward single-word orphan widows in hero headlines"]
+    },
+    {
+      "id": "VLM-DRB-06",
+      "title": "Anti-Dribbblisation Real-Product Readiness & Clean Staging",
+      "weight": 1.2,
+      "criteria": "Looks studio-grade yet genuinely shippable: realistic varied data lengths, clean scrolling/overflow ergonomics, authentic platform safe areas, unmistakable distinction between static badges and interactive controls, and clutter-free framing.",
+      "failSignals": ["Fake Lorem Ipsum or symmetric 1-word happy-path-only labels", "Clipped text inside rigid fixed-height boxes", "Content colliding with Dynamic Island, Home Indicator, or MiniProgram Capsule", "Floating decorative stickers or non-interactive pills masquerading as buttons"]
+    }
+  ]
+}

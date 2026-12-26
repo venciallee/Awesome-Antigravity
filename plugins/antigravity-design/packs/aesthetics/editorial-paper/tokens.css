@@ -1,0 +1,87 @@
+@layer pack {
+  :root,
+  :host,
+  [data-aesthetic="editorial-paper"] {
+    /* Warm Paper Canvas & Deep Slate Ink Anchor (80/20 Restraint) */
+    --ep-paper: #faf9f5;
+    --ep-paper-alt: #f2efe8;
+    --ep-paper-elevated: #ffffff;
+    --ep-ink: #141413;
+    --ep-ink-secondary: #52504a;
+    --ep-ink-muted: #7c786e;
+    --ep-hairline: rgba(20, 20, 19, 0.12);
+    --ep-hairline-strong: rgba(20, 20, 19, 0.24);
+
+    /* Single Terracotta Focal Accent + Muted Morandi Semantics */
+    --ep-accent: #d97757;
+    --ep-accent-soft: rgba(217, 119, 87, 0.12);
+    --ep-accent-ink: #9f4428; /* >= 5.2:1 on #FAF9F5 */
+    --ep-morandi-sage: #5c7d68;
+    --ep-morandi-slate: #4f6d86;
+    --ep-morandi-ochre: #a67c2e;
+    --ep-morandi-clay: #a84e4e;
+
+    /* 3-Voice Editorial Typography Stack (Offline System Fonts) */
+    --font-display: "New York", "Iowan Old Style", Georgia, "Songti SC", Cambria, serif;
+    --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+    --font-entity: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+    --ep-radius-sm: 4px;
+    --ep-radius-md: 8px;
+    --ep-radius-lg: 12px;
+    --ep-shadow-none: none;
+
+    /* Semantic Surface Bindings */
+    --bg-canvas: var(--ep-paper);
+    --bg-primary: var(--ep-paper);
+    --bg-secondary: var(--ep-paper-alt);
+    --bg-subtle: var(--ep-paper-alt);
+    --text-primary: var(--ep-ink);
+    --label-primary: var(--ep-ink);
+    --text-secondary: var(--ep-ink-secondary);
+    --label-secondary: var(--ep-ink-secondary);
+    --border-subtle: var(--ep-hairline);
+    --accent: var(--ep-accent);
+  }
+
+  :root[data-surface-mode="dark"],
+  :host([data-surface-mode="dark"]),
+  [data-aesthetic="editorial-paper"][data-surface-mode="dark"] {
+    --ep-paper: #141413;
+    --ep-paper-alt: #1d1c1a;
+    --ep-paper-elevated: #262522;
+    --ep-ink: #f5f3ec;
+    --ep-ink-secondary: #b8b3a6;
+    --ep-ink-muted: #8a8579;
+    --ep-hairline: rgba(245, 243, 236, 0.12);
+    --ep-hairline-strong: rgba(245, 243, 236, 0.24);
+    --ep-accent: #e48b6d;
+    --ep-accent-soft: rgba(228, 139, 109, 0.16);
+    --ep-accent-ink: #f0a489;
+    --ep-morandi-sage: #85ad93;
+    --ep-morandi-slate: #89a9c4;
+    --ep-morandi-ochre: #d6b163;
+    --ep-morandi-clay: #d48080;
+  }
+
+  .ag-ep-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    color: var(--ep-ink);
+  }
+
+  .ag-ep-entity {
+    font-family: var(--font-entity);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.875em;
+    letter-spacing: -0.01em;
+  }
+
+  .ag-ep-card {
+    background: var(--ep-paper-elevated);
+    border: 1px solid var(--ep-hairline);
+    border-radius: var(--ep-radius-md);
+    box-shadow: none;
+  }
+}

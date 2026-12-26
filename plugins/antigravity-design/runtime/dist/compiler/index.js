@@ -1,0 +1,717 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+             
+                  
+                        
+                    
+                  
+                     
+import {
+  atomicWriteJson,
+  getDesignDir,
+  inferMimeType,
+  readBoardSource,
+  resolveDesignPath,
+  shortHash,
+} from '../storage/workspace.js';
+import { resolveAssetById, sanitizeSvgIcon } from '../storage/assets.js';
+import { computeReferencedComponentHashes, expandPartialsInHtml } from './parts.js';
+
+export const COMPILER_VERSION = '2.0.0';
+const MAX_INLINE_ASSET_BYTES = 128 * 1024; // <= 128 KiB inlined as data: URI
+
+const STAMPABLE_TAGS = new Set([
+  'section', 'header', 'footer', 'nav', 'main', 'article', 'aside', 'div',
+  'button', 'a', 'input', 'textarea', 'select', 'img', 'svg',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'span', 'ul', 'ol', 'li', 'table', 'figure', 'form',
+]);
+
+const VOID_TAGS = new Set([
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr',
+]);
+
+function tagPrefix(tag        )         {
+  if (tag === 'button' || tag === 'a') return 'btn';
+  if (/^h[1-6]$/.test(tag) || tag === 'p' || tag === 'span') return 'txt';
+  if (tag === 'img' || tag === 'svg' || tag === 'figure') return 'med';
+  if (tag === 'nav' || tag === 'header' || tag === 'footer') return 'bar';
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'form') return 'inp';
+  return 'frm';
+}
+
+/**
+ * Stage 1: Parse, extract inline <style>/<script>, and sanitize external URLs, nested <iframe>, and eval().
+ */
+function sanitizeAndExtract(
+  rawHtml        ,
+  diagnostics                     ,
+)                                                            {
+  let html = rawHtml;
+
+  html = html.replace(
+    /<script\b[^>]*\bsrc\s*=\s*["']https?:\/\/[^"']+["'][^>]*>[\s\S]*?<\/script>/gi,
+    (match) => {
+      diagnostics.push({
+        level: 'warning',
+        code: 'CSP_STRIP_EXTERNAL_SCRIPT',
+        message: `Stripped external script blocked by default-src 'none': ${match.slice(0, 96)}`,
+      });
+      return '';
+    },
+  );
+
+  html = html.replace(
+    /<link\b[^>]*\bhref\s*=\s*["']https?:\/\/[^"']+["'][^>]*\/?>/gi,
+    (match) => {
+      diagnostics.push({
+        level: 'warning',
+        code: 'CSP_STRIP_EXTERNAL_LINK',
+        message: `Stripped external stylesheet/link blocked by default-src 'none': ${match.slice(0, 96)}`,
+      });
+      return '';
+    },
+  );
+
+  html = html.replace(/<iframe\b[\s\S]*?<\/iframe>|<iframe\b[^>]*\/?>/gi, () => {
+    diagnostics.push({
+      level: 'warning',
+      code: 'CSP_STRIP_IFRAME',
+      message: 'Stripped nested <iframe> tag (blocked under Antigravity MCP App default CSP).',
+    });
+    return '';
+  });
+
+  const styleBlocks           = [];
+  html = html.replace(/<style\b([^>]*)>([\s\S]*?)<\/style>/gi, (_m, attrs, css) => {
+    const isOverrides = /\bid\s*=\s*["']ue-overrides["']/i.test(String(attrs));
+    const trimmed = String(css).trim();
+    if (trimmed) {
+      styleBlocks.push(isOverrides ? `@layer overrides {\n${trimmed}\n}` : trimmed);
+    }
+    return '';
+  });
+
+  const scriptBlocks           = [];
+  html = html.replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi, (_m, attrs, js) => {
+    if (/\btype\s*=\s*["']application\/json["']/i.test(String(attrs))) {
+      return _m;
+    }
+    const body = String(js).trim();
+    if (!body) return '';
+    if (/\beval\s*\(|\bnew\s+Function\s*\(/.test(body)) {
+      diagnostics.push({
+        level: 'error',
+        code: 'CSP_FORBIDDEN_EVAL',
+        message: 'Board inline script uses eval() or new Function(), blocked under Antigravity CSP.',
+      });
+      return '';
+    }
+    scriptBlocks.push(body);
+    return '';
+  });
+
+  const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+  const bodyHtml = (
+    bodyMatch?.[1] ??
+    html.replace(/<!doctype[^>]*>/gi, '').replace(/<\/?(?:html|head|body)\b[^>]*>/gi, '')
+  ).trim();
+
+  return {
+    bodyHtml,
+    inlineCss: styleBlocks.join('\n\n'),
+    inlineJs: scriptBlocks.join('\n\n'),
+  };
+}
+
+/**
+ * Stage 2: Deterministic streaming HTML tokenizer that auto-stamps `data-ue-id`
+ * and computes `astPath` index without mutating SVG internals or inert script tags.
+ */
+export function autoStampUeIds(html        )                                                 {
+  const ueIdIndex                    = [];
+  const usedIds = new Set        ();
+
+  for (const m of html.matchAll(/\bdata-ue-id\s*=\s*["']([^"']+)["']/gi)) {
+    if (m[1]) usedIds.add(m[1]);
+  }
+
+  const stack                                                                         = [
+    { tag: '#root', childCounts: new Map(), path: '' },
+  ];
+  let svgDepth = 0;
+
+  const tokenRe = /<!--[\s\S]*?-->|<\/([a-zA-Z][a-zA-Z0-9-]*)\s*>|<([a-zA-Z][a-zA-Z0-9-]*)(\s[^>]*?)?(\/?)>/g;
+
+  const out = html.replace(
+    tokenRe,
+    (
+      full,
+      closeTag                    ,
+      openTag                    ,
+      attrsRaw                    ,
+      selfCloseSlash                    ,
+    ) => {
+      if (closeTag) {
+        const lower = closeTag.toLowerCase();
+        if (lower === 'svg' && svgDepth > 0) svgDepth -= 1;
+        for (let i = stack.length - 1; i >= 1; i -= 1) {
+          if (stack[i] .tag === lower) {
+            stack.splice(i);
+            break;
+          }
+        }
+        return full;
+      }
+
+      if (!openTag) return full;
+
+      const lower = openTag.toLowerCase();
+      const attrs = attrsRaw ?? '';
+      const isVoid = VOID_TAGS.has(lower) || Boolean(selfCloseSlash);
+
+      const parent = stack[stack.length - 1] ;
+      const idx = parent.childCounts.get(lower) ?? 0;
+      parent.childCounts.set(lower, idx + 1);
+      const astPath = parent.path ? `${parent.path}/${lower}[${idx}]` : `${lower}[${idx}]`;
+
+      const insideSvg = svgDepth > 0;
+      if (lower === 'svg' && !isVoid) svgDepth += 1;
+
+      let result = full;
+      const existingIdMatch = attrs.match(/\bdata-ue-id\s*=\s*["']([^"']+)["']/i);
+      const labelMatch = attrs.match(/\b(?:data-ue-name|data-screen-label|aria-label)\s*=\s*["']([^"']+)["']/i);
+
+      if (existingIdMatch?.[1]) {
+        ueIdIndex.push({
+          ueId: existingIdMatch[1],
+          tag: lower,
+          astPath,
+          ...(labelMatch?.[1] ? { label: labelMatch[1] } : {}),
+        });
+      } else if (!insideSvg && (STAMPABLE_TAGS.has(lower) || lower.startsWith('ag-'))) {
+        let candidate = `${tagPrefix(lower)}-${shortHash(`${astPath}:${lower}`).slice(0, 4)}`;
+        let salt = 1;
+        while (usedIds.has(candidate)) {
+          candidate = `${tagPrefix(lower)}-${shortHash(`${astPath}:${lower}:${salt}`).slice(0, 4)}`;
+          salt += 1;
+        }
+        usedIds.add(candidate);
+        ueIdIndex.push({
+          ueId: candidate,
+          tag: lower,
+          astPath,
+          ...(labelMatch?.[1] ? { label: labelMatch[1] } : {}),
+        });
+        result = `<${openTag}${attrs} data-ue-id="${candidate}"${selfCloseSlash ?? ''}>`;
+      }
+
+      if (!isVoid) {
+        stack.push({ tag: lower, childCounts: new Map(), path: astPath });
+      }
+      return result;
+    },
+  );
+
+  return { html: out, ueIdIndex };
+}
+
+const SPACING_SCALE                         = {
+  '0': '0px', '0.5': '2px', '1': '4px', '1.5': '6px', '2': '8px', '2.5': '10px',
+  '3': '12px', '3.5': '14px', '4': '16px', '5': '20px', '6': '24px', '7': '28px',
+  '8': '32px', '9': '36px', '10': '40px', '11': '44px', '12': '48px', '14': '56px',
+  '16': '64px', '20': '80px', '24': '96px', 'px': '1px', 'full': '100%', 'auto': 'auto',
+};
+
+const RADIUS_SCALE                         = {
+  'none': '0px', 'sm': '4px', '': '8px', 'md': '10px', 'lg': '14px',
+  'xl': '18px', '2xl': '24px', '3xl': '32px', 'full': '9999px',
+};
+
+const TEXT_SIZE_SCALE                         = {
+  'xs': 'font-size: 12px; line-height: 16px;',
+  'sm': 'font-size: 14px; line-height: 20px;',
+  'base': 'font-size: 16px; line-height: 24px;',
+  'lg': 'font-size: 18px; line-height: 28px;',
+  'xl': 'font-size: 20px; line-height: 28px;',
+  '2xl': 'font-size: 24px; line-height: 32px;',
+  '3xl': 'font-size: 30px; line-height: 36px;',
+  '4xl': 'font-size: 36px; line-height: 40px;',
+};
+
+const FONT_WEIGHT_SCALE                         = {
+  'normal': '400', 'medium': '500', 'semibold': '600', 'bold': '700', 'extrabold': '800',
+};
+
+const STATIC_UTILITIES                         = {
+  'block': 'display: block;',
+  'inline-block': 'display: inline-block;',
+  'inline': 'display: inline;',
+  'flex': 'display: flex;',
+  'inline-flex': 'display: inline-flex;',
+  'grid': 'display: grid;',
+  'hidden': 'display: none;',
+  'flex-row': 'flex-direction: row;',
+  'flex-col': 'flex-direction: column;',
+  'flex-wrap': 'flex-wrap: wrap;',
+  'flex-1': 'flex: 1 1 0%; min-width: 0;',
+  'shrink-0': 'flex-shrink: 0;',
+  'grow': 'flex-grow: 1;',
+  'items-start': 'align-items: flex-start;',
+  'items-center': 'align-items: center;',
+  'items-end': 'align-items: flex-end;',
+  'items-stretch': 'align-items: stretch;',
+  'justify-start': 'justify-content: flex-start;',
+  'justify-center': 'justify-content: center;',
+  'justify-end': 'justify-content: flex-end;',
+  'justify-between': 'justify-content: space-between;',
+  'justify-around': 'justify-content: space-around;',
+  'relative': 'position: relative;',
+  'absolute': 'position: absolute;',
+  'sticky': 'position: sticky;',
+  'inset-0': 'inset: 0;',
+  'overflow-hidden': 'overflow: hidden;',
+  'overflow-auto': 'overflow: auto;',
+  'overflow-y-auto': 'overflow-y: auto;',
+  'truncate': 'overflow: hidden; text-overflow: ellipsis; white-space: nowrap;',
+  'text-left': 'text-align: left;',
+  'text-center': 'text-align: center;',
+  'text-right': 'text-align: right;',
+  'uppercase': 'text-transform: uppercase;',
+  'tabular-nums': 'font-variant-numeric: tabular-nums;',
+  'w-full': 'width: 100%;',
+  'h-full': 'height: 100%;',
+  'min-w-0': 'min-width: 0;',
+  'mx-auto': 'margin-left: auto; margin-right: auto;',
+  'border': 'border-width: 1px; border-style: solid;',
+  'border-0': 'border-width: 0;',
+  'cursor-pointer': 'cursor: pointer;',
+  'select-none': 'user-select: none;',
+};
+
+function cssEscapeClass(cls        )         {
+  return cls.replace(/([^a-zA-Z0-9_-])/g, '\\$1');
+}
+
+function resolveArbitrary(val        )         {
+  return val.replace(/_/g, ' ');
+}
+
+function compileUtilityClass(cls        )                {
+  if (STATIC_UTILITIES[cls]) return STATIC_UTILITIES[cls] ;
+
+  const spacingMatch = cls.match(
+    /^(p|px|py|pt|pr|pb|pl|m|mx|my|mt|mr|mb|ml|gap|w|h|min-h|max-w)-(?:\[([^\]]+)\]|([a-z0-9.]+))$/,
+  );
+  if (spacingMatch) {
+    const [, prefix, arb, key] = spacingMatch;
+    const val = arb ? resolveArbitrary(arb) : key ? SPACING_SCALE[key] : undefined;
+    if (!val) return null;
+    switch (prefix) {
+      case 'p': return `padding: ${val};`;
+      case 'px': return `padding-left: ${val}; padding-right: ${val};`;
+      case 'py': return `padding-top: ${val}; padding-bottom: ${val};`;
+      case 'pt': return `padding-top: ${val};`;
+      case 'pr': return `padding-right: ${val};`;
+      case 'pb': return `padding-bottom: ${val};`;
+      case 'pl': return `padding-left: ${val};`;
+      case 'm': return `margin: ${val};`;
+      case 'mx': return `margin-left: ${val}; margin-right: ${val};`;
+      case 'my': return `margin-top: ${val}; margin-bottom: ${val};`;
+      case 'mt': return `margin-top: ${val};`;
+      case 'mr': return `margin-right: ${val};`;
+      case 'mb': return `margin-bottom: ${val};`;
+      case 'ml': return `margin-left: ${val};`;
+      case 'gap': return `gap: ${val};`;
+      case 'w': return `width: ${val};`;
+      case 'h': return `height: ${val};`;
+      case 'min-h': return `min-height: ${val};`;
+      case 'max-w': return `max-width: ${val};`;
+    }
+  }
+
+  const gridCols = cls.match(/^grid-cols-(\d+)$/);
+  if (gridCols?.[1]) {
+    return `grid-template-columns: repeat(${gridCols[1]}, minmax(0, 1fr));`;
+  }
+
+  const roundedMatch = cls.match(/^rounded(?:-(?:\[([^\]]+)\]|([a-z0-9]+)))?$/);
+  if (roundedMatch) {
+    const val = roundedMatch[1]
+      ? resolveArbitrary(roundedMatch[1])
+      : RADIUS_SCALE[roundedMatch[2] ?? ''];
+    if (val) return `border-radius: ${val};`;
+  }
+
+  const textMatch = cls.match(/^text-(?:\[([^\]]+)\]|([a-z0-9-]+))$/);
+  if (textMatch) {
+    if (textMatch[2] && TEXT_SIZE_SCALE[textMatch[2]]) {
+      return TEXT_SIZE_SCALE[textMatch[2]] ;
+    }
+    if (textMatch[1]) {
+      const v = resolveArbitrary(textMatch[1]);
+      return /^(#|rgb|hsl|oklch|var\()/i.test(v) ? `color: ${v};` : `font-size: ${v};`;
+    }
+  }
+
+  const fontMatch = cls.match(/^font-([a-z]+)$/);
+  if (fontMatch?.[1] && FONT_WEIGHT_SCALE[fontMatch[1]]) {
+    return `font-weight: ${FONT_WEIGHT_SCALE[fontMatch[1]]};`;
+  }
+
+  const bgMatch = cls.match(/^bg-\[([^\]]+)\]$/);
+  if (bgMatch?.[1]) return `background: ${resolveArbitrary(bgMatch[1])};`;
+
+  const borderColorMatch = cls.match(/^border-\[([^\]]+)\]$/);
+  if (borderColorMatch?.[1]) return `border-color: ${resolveArbitrary(borderColorMatch[1])};`;
+
+  const opacityMatch = cls.match(/^opacity-(\d+)$/);
+  if (opacityMatch?.[1]) return `opacity: ${Number(opacityMatch[1]) / 100};`;
+
+  const zMatch = cls.match(/^z-(\d+)$/);
+  if (zMatch?.[1]) return `z-index: ${zMatch[1]};`;
+
+  return null;
+}
+
+export function generateUtilityCss(html        )         {
+  const seen = new Set        ();
+  for (const m of html.matchAll(/\bclass\s*=\s*["']([^"']+)["']/gi)) {
+    const raw = m[1] ?? '';
+    for (const token of raw.split(/\s+/)) {
+      if (token) seen.add(token);
+    }
+  }
+  const rules           = [];
+  for (const cls of [...seen].sort()) {
+    const decl = compileUtilityClass(cls);
+    if (decl) {
+      rules.push(`  .${cssEscapeClass(cls)} { ${decl} }`);
+    }
+  }
+  return rules.length > 0 ? `@layer board {\n${rules.join('\n')}\n}` : '';
+}
+
+export function rewriteCssForShadowDom(css        )         {
+  if (!css.trim()) return '';
+  let out = css;
+
+  out = out.replace(
+    /@media\s+(?:screen\s+and\s+)?\(\s*((?:min|max)-width\s*:\s*[^)]+)\)/gi,
+    '@container ag-board ($1)',
+  );
+
+  out = out.replace(/(-?\d*\.?\d+)(?:d|s|l)?vh\b/gi, '$1cqh');
+  out = out.replace(/(-?\d*\.?\d+)(?:d|s|l)?vw\b/gi, '$1cqw');
+
+  out = out.replace(/(^|[}\n;]\s*)(?::root|html|body)(?=\s*[{,])/gim, '$1:host, .ag-board-root');
+
+  return out;
+}
+
+/**
+ * Stage 5A: Expand `<ag-icon name="..." [size="..."] [data-ue-id="..."] />` into sanitized inline `<svg>`
+ * from `.design/assets/icons/<name>.svg` (100% CSP & Shadow DOM safe; zero `<use href>`).
+ */
+export function expandInlineSvgIcons(
+  html        ,
+  workspaceRoot        ,
+  diagnostics                     ,
+)         {
+  const iconsDir = join(getDesignDir(workspaceRoot), 'assets', 'icons');
+  const iconTagRe = /<ag-icon\b([^>]*?)(?:\/>|><\/ag-icon>)/gi;
+
+  return html.replace(iconTagRe, (full, attrsRaw        ) => {
+    const nameMatch = attrsRaw.match(/\bname\s*=\s*["']([^"']+)["']/i);
+    if (!nameMatch?.[1]) return full;
+    const safeName = nameMatch[1].trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+    const iconPath = join(iconsDir, `${safeName}.svg`);
+    if (!existsSync(iconPath)) {
+      diagnostics.push({
+        level: 'warning',
+        code: 'ICON_NOT_FOUND',
+        message: `SVG icon "${safeName}" not found at .design/assets/icons/${safeName}.svg`,
+      });
+      return full;
+    }
+
+    const sizeMatch = attrsRaw.match(/\bsize\s*=\s*["'](\d+(?:\.\d+)?)["']/i);
+    const ueIdMatch = attrsRaw.match(/\bdata-ue-id\s*=\s*["']([^"']+)["']/i);
+    const classMatch = attrsRaw.match(/\bclass\s*=\s*["']([^"']+)["']/i);
+    const size = sizeMatch?.[1] ?? '20';
+
+    const sanitized = sanitizeSvgIcon(readFileSync(iconPath, 'utf8'));
+    return sanitized.replace(/<svg\b([^>]*)>/i, (_m, svgAttrs        ) => {
+      const cleaned = svgAttrs
+        .replace(/\s*\bwidth\s*=\s*["'][^"']*["']/gi, '')
+        .replace(/\s*\bheight\s*=\s*["'][^"']*["']/gi, '');
+      const extraUe = ueIdMatch?.[1] ? ` data-ue-id="${ueIdMatch[1]}"` : '';
+      const extraClass = classMatch?.[1] ? ` class="${classMatch[1]}"` : '';
+      return `<svg${cleaned} width="${size}" height="${size}" data-ag-icon="${safeName}" aria-hidden="true"${extraUe}${extraClass}>`;
+    });
+  });
+}
+
+function computeReferencedIconHashes(workspaceRoot        , html        )         {
+  const iconsDir = join(getDesignDir(workspaceRoot), 'assets', 'icons');
+  const names = new Set        ();
+  for (const m of html.matchAll(/<ag-icon\b[^>]*\bname\s*=\s*["']([^"']+)["']/gi)) {
+    if (m[1]) names.add(m[1].trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-'));
+  }
+  return [...names]
+    .sort()
+    .map((n) => {
+      const p = join(iconsDir, `${n}.svg`);
+      return `${n}:${existsSync(p) ? shortHash(readFileSync(p, 'utf8')) : 'missing'}`;
+    })
+    .join('|');
+}
+
+/**
+ * Stage 5B: Resolve relative local workspace assets AND `asset://<assetId>` URIs;
+ * inline <= 128 KiB as data: URI, mark larger assets with data-ag-asset for chunked app-only transfer.
+ */
+function resolveLocalAssets(
+  html        ,
+  css        ,
+  workspaceRoot        ,
+  boardRelFile        ,
+  diagnostics                     ,
+)   
+               
+              
+                                                                                                   
+  {
+  const designDir = getDesignDir(workspaceRoot);
+  const boardDir = dirname(resolveDesignPath(workspaceRoot, boardRelFile));
+  const externalAssets                                                                                   = [];
+  const recordedAssets = new Set        ();
+
+  function resolveRef(rawRef        )                                                                                {
+    const trimmed = rawRef.trim();
+    if (!trimmed || /^(?:data:|blob:|#|javascript:)/i.test(trimmed)) return null;
+    if (/^https?:\/\//i.test(trimmed)) {
+      diagnostics.push({
+        level: 'warning',
+        code: 'CSP_EXTERNAL_ASSET_URL',
+        message: `External asset URL blocked by default-src 'none': ${trimmed}`,
+      });
+      return null;
+    }
+
+    let relToDesign        ;
+    if (trimmed.startsWith('asset://')) {
+      const assetId = trimmed.slice('asset://'.length).trim();
+      const rec = resolveAssetById(workspaceRoot, assetId);
+      if (!rec) {
+        diagnostics.push({
+          level: 'warning',
+          code: 'ASSET_NOT_FOUND',
+          message: `Logical asset URI not found in assets/manifest.json: ${trimmed}`,
+        });
+        return null;
+      }
+      relToDesign = rec.relPath;
+    } else {
+      const candidate = join(boardDir, trimmed);
+      relToDesign = relative(designDir, candidate).split('\\').join('/');
+      if (relToDesign.startsWith('..')) return null;
+    }
+
+    let absPath        ;
+    try {
+      absPath = resolveDesignPath(workspaceRoot, relToDesign);
+    } catch {
+      return null;
+    }
+    if (!existsSync(absPath)) {
+      diagnostics.push({
+        level: 'warning',
+        code: 'ASSET_NOT_FOUND',
+        message: `Referenced local asset not found: ${relToDesign}`,
+      });
+      return null;
+    }
+
+    const sizeBytes = statSync(absPath).size;
+    const mimeType = inferMimeType(absPath);
+    if (sizeBytes <= MAX_INLINE_ASSET_BYTES) {
+      const b64 = readFileSync(absPath).toString('base64');
+      return { kind: 'inline', uri: `data:${mimeType};base64,${b64}` };
+    }
+
+    if (!recordedAssets.has(relToDesign)) {
+      recordedAssets.add(relToDesign);
+      externalAssets.push({
+        assetId: shortHash(relToDesign),
+        relPath: relToDesign,
+        sizeBytes,
+        mimeType,
+      });
+    }
+    return { kind: 'chunked', relPath: relToDesign };
+  }
+
+  const outHtml = html.replace(
+    /(<(?:img|source|video|audio)\b[^>]*?\bsrc\s*=\s*)(["'])([^"']+)\2/gi,
+    (full, prefix        , quote        , ref        ) => {
+      const res = resolveRef(ref);
+      if (!res) return full;
+      if (res.kind === 'inline') return `${prefix}${quote}${res.uri}${quote}`;
+      return `${prefix}${quote}${quote} data-ag-asset=${quote}${res.relPath}${quote}`;
+    },
+  );
+
+  const outCss = css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (full, _q        , ref        ) => {
+    const res = resolveRef(ref);
+    if (!res || res.kind !== 'inline') return full;
+    return `url("${res.uri}")`;
+  });
+
+  return { html: outHtml, css: outCss, externalAssets };
+}
+
+export function compileBoardSource(
+  rawSource        ,
+  opts   
+                    
+                                
+                           
+                          
+   ,
+)                        {
+  const diagnostics                      = [];
+  const contentHash = shortHash(rawSource);
+
+  if (opts.renderMode === 'webgl-3d') {
+    let sceneJson                          = {};
+    try {
+      sceneJson = JSON.parse(rawSource)                           ;
+    } catch (err) {
+      diagnostics.push({
+        level: 'error',
+        code: 'INVALID_SCENE_JSON',
+        message: `Failed to parse 3D .scene.json: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+    const externalAssets                                          = [];
+    const glbRef = typeof sceneJson.glb === 'string' ? sceneJson.glb : undefined;
+    if (glbRef && opts.workspaceRoot) {
+      try {
+        const abs = resolveDesignPath(opts.workspaceRoot, glbRef);
+        if (existsSync(abs)) {
+          externalAssets.push({
+            assetId: shortHash(glbRef),
+            relPath: glbRef,
+            sizeBytes: statSync(abs).size,
+            mimeType: 'model/gltf-binary',
+          });
+        }
+      } catch {
+        // Ignore invalid glb path
+      }
+    }
+    const stageUeId = `stage-${opts.boardId}`;
+    return {
+      boardId: opts.boardId,
+      contentHash,
+      compilerVersion: COMPILER_VERSION,
+      renderMode: 'webgl-3d',
+      html: `<ag-three-stage data-ue-id="${stageUeId}" data-board-id="${opts.boardId}"></ag-three-stage>`,
+      css: '@layer board { :host, .ag-board-root { display: block; width: 100%; height: 100%; } }',
+      js: '',
+      sceneJson,
+      ueIdIndex: [{ ueId: stageUeId, tag: 'ag-three-stage', astPath: 'ag-three-stage[0]' }],
+      ueIds: [stageUeId],
+      referencedParts: [],
+      externalAssets,
+      diagnostics,
+      warnings: diagnostics.filter((d) => d.level !== 'info').map((d) => `${d.code}: ${d.message}`),
+    };
+  }
+
+  // Stage 1: Sanitize & extract
+  const { bodyHtml, inlineCss, inlineJs } = sanitizeAndExtract(rawSource, diagnostics);
+
+  // Stage 1.5: Expand reusable <ag-part> HTML partials (zero-eval, @layer component)
+  const partResult = opts.workspaceRoot
+    ? expandPartialsInHtml(opts.workspaceRoot, bodyHtml, { boardId: opts.boardId })
+    : { html: bodyHtml, componentCss: '', referencedParts: [], diagnostics: [] };
+  diagnostics.push(...partResult.diagnostics);
+
+  // Stage 5A (early icon expansion so icons receive data-ue-id & utility classes cleanly)
+  const iconExpandedHtml = opts.workspaceRoot
+    ? expandInlineSvgIcons(partResult.html, opts.workspaceRoot, diagnostics)
+    : partResult.html;
+
+  // Stage 2: Deterministic data-ue-id stamping
+  const { html: stampedHtml, ueIdIndex } = autoStampUeIds(iconExpandedHtml);
+
+  // Stage 3: Utility CSS generation
+  const utilCss = generateUtilityCss(stampedHtml);
+
+  // Stage 4: Viewport-to-Container Shadow DOM CSS rewrite
+  const boardLayerCss = inlineCss.trim()
+    ? /@layer\s+/.test(inlineCss)
+      ? inlineCss
+      : `@layer board {\n${inlineCss}\n}`
+    : '';
+  const mergedCss = rewriteCssForShadowDom(
+    [partResult.componentCss, utilCss, boardLayerCss].filter(Boolean).join('\n\n'),
+  );
+
+  // Stage 5B: Local asset & asset:// URI inlining
+  const assetResult =
+    opts.workspaceRoot && opts.boardRelFile
+      ? resolveLocalAssets(stampedHtml, mergedCss, opts.workspaceRoot, opts.boardRelFile, diagnostics)
+      : { html: stampedHtml, css: mergedCss, externalAssets: [] };
+
+  return {
+    boardId: opts.boardId,
+    contentHash,
+    compilerVersion: COMPILER_VERSION,
+    renderMode: opts.renderMode,
+    html: assetResult.html,
+    css: assetResult.css,
+    js: inlineJs,
+    ueIdIndex,
+    ueIds: ueIdIndex.map((n) => n.ueId),
+    referencedParts: partResult.referencedParts,
+    externalAssets: assetResult.externalAssets,
+    diagnostics,
+    warnings: diagnostics.filter((d) => d.level !== 'info').map((d) => `${d.code}: ${d.message}`),
+  };
+}
+
+/**
+ * Stage 6: Compile board with deterministic content-hash disk cache in `.design/.cache/boards/`.
+ * Cache key includes referenced <ag-part> & <ag-icon> hashes so editing 1 component updates all referencing boards!
+ */
+export function compileBoard(
+  workspaceRoot        ,
+  boardId        ,
+  opts                            ,
+)                        {
+  const { board, source, contentHash } = readBoardSource(workspaceRoot, boardId);
+  const partHashes = computeReferencedComponentHashes(workspaceRoot, source);
+  const iconHashes = computeReferencedIconHashes(workspaceRoot, source);
+  const cacheKey = shortHash(`${boardId}:${contentHash}:${partHashes}:${iconHashes}:${COMPILER_VERSION}`);
+  const cachePath = join(getDesignDir(workspaceRoot), '.cache', 'boards', `${boardId}.${cacheKey}.json`);
+
+  if (!opts?.bypassCache && existsSync(cachePath)) {
+    try {
+      return JSON.parse(readFileSync(cachePath, 'utf8'))                         ;
+    } catch {
+      // Fall through to recompile
+    }
+  }
+
+  const artifact = compileBoardSource(source, {
+    boardId,
+    renderMode: board.renderMode,
+    workspaceRoot,
+    boardRelFile: board.file,
+  });
+
+  atomicWriteJson(cachePath, artifact);
+  return artifact;
+}

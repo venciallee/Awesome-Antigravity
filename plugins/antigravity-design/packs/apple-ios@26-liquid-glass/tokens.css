@@ -1,0 +1,200 @@
+@layer pack {
+  :root[data-platform="ios"],
+  [data-platform="ios"] {
+    /* iOS 26 Three-Shape Concentric Radius Geometry (Device ~55px, Sheet ~38px) */
+    --r-device: 55px;
+    --r-sheet: 38px;
+    --r-outer: 26px;
+    --pad-concentric: 12px;
+    --r-floor: 8px;
+    --r-inner: max(var(--r-floor), calc(var(--r-outer) - var(--pad-concentric)));
+    --r-capsule: 9999px;
+
+    /* Elevated iOS 26 Container Radii Overrides */
+    --radius-control: 12px;
+    --radius-card: 20px;
+    --radius-grouped: 26px;
+    --radius-sheet: var(--r-sheet);
+
+    /* Liquid Glass Material Tokens — Z-Layer 2 Floating Controls ONLY */
+    --glass-regular-bg: rgba(250, 250, 252, 0.72);
+    --glass-regular-border: rgba(255, 255, 255, 0.54);
+    --glass-regular-rim: inset 0 0.5px 0 0 rgba(255, 255, 255, 0.88), inset 0 -0.5px 0 0 rgba(0, 0, 0, 0.06);
+    --glass-regular-blur: blur(24px) saturate(190%);
+
+    --glass-clear-bg: rgba(255, 255, 255, 0.18);
+    --glass-clear-border: rgba(255, 255, 255, 0.42);
+    --glass-clear-blur: blur(12px) saturate(160%);
+    --glass-clear-scrim: rgba(0, 0, 0, 0.36);
+
+    --glass-prominent-bg: color-mix(in srgb, var(--accent, #007aff) 86%, rgba(255, 255, 255, 0.28));
+    --glass-prominent-fg: #ffffff;
+    --glass-shadow: 0 6px 24px rgba(0, 0, 0, 0.10), 0 1px 3px rgba(0, 0, 0, 0.06);
+
+    /* Convenience aliases matching tokens.ios.css */
+    --glass-bg: var(--glass-regular-bg);
+    --glass-border: var(--glass-regular-border);
+    --glass-blur: var(--glass-regular-blur);
+
+    /* Pure Soft Gradient Scroll-Edge Fade (NO second backdrop-filter behind glass pills) */
+    --scroll-edge-top: linear-gradient(
+      to bottom,
+      rgba(242, 242, 247, 0.94) 0%,
+      rgba(242, 242, 247, 0.72) 55%,
+      rgba(242, 242, 247, 0) 100%
+    );
+    --scroll-edge-bottom: linear-gradient(
+      to top,
+      rgba(242, 242, 247, 0.92) 0%,
+      rgba(242, 242, 247, 0.55) 50%,
+      rgba(242, 242, 247, 0) 100%
+    );
+  }
+
+  :root[data-platform="ios"][data-surface-mode="dark"],
+  [data-platform="ios"][data-surface-mode="dark"] {
+    --glass-regular-bg: rgba(36, 36, 40, 0.72);
+    --glass-regular-border: rgba(255, 255, 255, 0.16);
+    --glass-regular-rim: inset 0 0.5px 0 0 rgba(255, 255, 255, 0.28), inset 0 -0.5px 0 0 rgba(0, 0, 0, 0.35);
+    --glass-clear-bg: rgba(28, 28, 32, 0.24);
+    --glass-clear-border: rgba(255, 255, 255, 0.22);
+    --glass-shadow: 0 8px 30px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.30);
+    --scroll-edge-top: linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0.90) 0%,
+      rgba(0, 0, 0, 0.58) 55%,
+      rgba(0, 0, 0, 0) 100%
+    );
+    --scroll-edge-bottom: linear-gradient(
+      to top,
+      rgba(0, 0, 0, 0.88) 0%,
+      rgba(0, 0, 0, 0.50) 50%,
+      rgba(0, 0, 0, 0) 100%
+    );
+  }
+
+  /* Concentric Utility + Progressive Squircle Enhancement */
+  [data-platform="ios"] .ag-concentric-parent {
+    border-radius: var(--r-outer);
+    padding: var(--pad-concentric);
+    corner-shape: squircle;
+  }
+
+  [data-platform="ios"] .ag-concentric-child {
+    border-radius: max(var(--r-floor, 8px), calc(var(--r-outer) - var(--pad-concentric)));
+    corner-shape: squircle;
+  }
+
+  /* Single-Plane Liquid Glass Pill (Z-Layer 2 Floating Controls) */
+  [data-platform="ios"] .ag-glass-pill {
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: var(--r-capsule);
+    background: var(--glass-regular-bg);
+    border: 0.5px solid var(--glass-regular-border);
+    box-shadow: var(--glass-regular-rim), var(--glass-shadow);
+    -webkit-backdrop-filter: var(--glass-regular-blur);
+    backdrop-filter: var(--glass-regular-blur);
+    color: var(--label-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform var(--spring-interactive-dur) var(--spring-interactive);
+  }
+
+  [data-platform="ios"] .ag-glass-pill:active {
+    transform: scale(0.94);
+  }
+
+  [data-platform="ios"] .ag-glass-pill[data-glass-variant="clear"] {
+    background: var(--glass-clear-bg);
+    border-color: var(--glass-clear-border);
+    -webkit-backdrop-filter: var(--glass-clear-blur);
+    backdrop-filter: var(--glass-clear-blur);
+    color: #ffffff;
+  }
+
+  [data-platform="ios"] .ag-glass-pill[data-glass-variant="prominent"] {
+    background: var(--glass-prominent-bg);
+    color: var(--glass-prominent-fg);
+  }
+
+  /* Pure Soft Gradient Scroll-Edge Fade — Strictly NO backdrop-filter (single-plane invariant) */
+  [data-platform="ios"] .ag-scroll-edge-top {
+    position: absolute;
+    inset: 0 0 -18px 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--scroll-edge-top);
+  }
+
+  [data-platform="ios"] .ag-scroll-edge-bottom {
+    position: absolute;
+    inset: -18px 0 0 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--scroll-edge-bottom);
+  }
+
+  /* Floating Capsule Tab Bar + Detached Search Island */
+  [data-platform="ios"] .ag-ios-tabbar-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 25;
+    padding: 8px var(--margin-x) calc(var(--safe-bottom) - 12px);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    pointer-events: none;
+  }
+
+  [data-platform="ios"] .ag-ios-tabbar-pill {
+    pointer-events: auto;
+    flex: 1;
+    height: 56px;
+    padding: 4px;
+    border-radius: var(--r-capsule);
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    background: var(--glass-regular-bg);
+    border: 0.5px solid var(--glass-regular-border);
+    box-shadow: var(--glass-regular-rim), var(--glass-shadow);
+    -webkit-backdrop-filter: var(--glass-regular-blur);
+    backdrop-filter: var(--glass-regular-blur);
+    transition: flex var(--spring-snappy-dur) var(--spring-snappy);
+  }
+
+  [data-platform="ios"] .ag-ios-tab-item {
+    min-width: 44px;
+    min-height: 48px;
+    border-radius: var(--r-capsule);
+    border: 0;
+    background: transparent;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font: 500 10px/12px var(--font-sf);
+    color: var(--label-secondary);
+  }
+
+  [data-platform="ios"] .ag-ios-tab-item[aria-selected="true"] {
+    background: var(--fill-tertiary);
+    color: var(--accent);
+  }
+
+  /* Mandatory Reduce-Transparency Opaque Fallback */
+  @media (prefers-reduced-transparency: reduce) {
+    :root[data-platform="ios"],
+    [data-platform="ios"] {
+      --glass-regular-bg: var(--bg-secondary);
+      --glass-clear-bg: var(--bg-secondary);
+      --glass-regular-blur: none;
+      --glass-clear-blur: none;
+      --glass-bg: var(--bg-secondary);
+      --glass-blur: none;
+    }
+  }
+}
