@@ -1,0 +1,1480 @@
+/**
+ * AGY Design Studio — Thin Composition Root (`runtime/ui/canvas.ts`).
+ *
+ * Orchestrates the 4-plane rendering engine (`Plane0Renderer`, `BoardMounter`,
+ * `SharedThreePlane`, `OverlayRenderer`), controllers (`GestureController`,
+ * `OpEngine`, `SessionSyncController`), and UE views (`ChromeController`,
+ * `InspectorPanelController`, `MobileUiController`, `LibraryViewController`,
+ * `DiffViewController`).
+ *
+ * Performance & lifecycle invariants:
+ * - [P0-1] Demand-driven idle-gated `rAF`: 0 ticks/sec when idle or tab hidden.
+ * - [P0-2] Zero-reflow frame loop: pooled `translate3d` overlay + `positionContextPropertyBar()`.
+ * - [P1-6] Dynamic mobile memory caps (`K <= 2`, `32 MiB` bitmap LRU, `48` thumb cap).
+ * - [P1-8] Full `dispose()` teardown on `pagehide` (all timers, listeners, WebGL, RO).
+ *
+ * Zero external CDN, zero browser storage, zero dynamic code execution.
+ */
+
+import type { CameraState, Point2D, Rect2D, ViewportSize } from './camera.ts';
+import { CameraController, clampNumber, detectMobileViewport, formatWorldLayerTransform } from './camera.ts';
+import type { DiffViewController } from './diff-view.ts';
+import { DiffViewController as DiffViewCtrl } from './diff-view.ts';
+import {
+  FLOW_CANVAS_FALLBACK_THRESHOLD,
+} from './engine/constants.ts';
+import { BoardMounter } from './engine/board-mounter.ts';
+import { GestureController } from './engine/gesture-controller.ts';
+import { OpEngine } from './engine/op-engine.ts';
+import { OverlayRenderer } from './engine/overlay-renderer.ts';
+import { Plane0Renderer } from './engine/plane0-renderer.ts';
+import {
+  buildMentionedElementContextBlock,
+  fnv1aHash32,
+  formatTweaksCssBlock,
+  normalizeServerDiffPair,
+  normalizeServerProjectSummary,
+  toServerApplyOp,
+} from './engine/protocol-adapters.ts';
+import { SessionSyncController } from './engine/session-sync.ts';
+import type {
+  BoardManifestItem,
+  CanvasManifestPayload,
+  CommentThreadRecord,
+  ToolMode,
+  TweakControlSpec,
+} from './engine/types.ts';
+import type { FlowDisplayMode, FlowEdge, RoutedFlowEdge, VisibleFlowEdge } from './flow-layer.ts';
+import {
+  buildFlowEdgeIndex,
+  computeJourneySubgraph,
+  renderFlowSvg,
+  routeFlowEdge,
+  selectVisibleFlowEdges,
+  setFlowSvgVisible,
+} from './flow-layer.ts';
+import type { BoardLifecycleStatus, LibraryBoardCard, ProjectSummaryItem } from './library-view.ts';
+import {
+  isFrozenBoardStatus,
+  LibraryViewController,
+  normalizeBoardStatus,
+} from './library-view.ts';
+import type { BoardSpatialEntry, LodTier } from './lod.ts';
+import {
+  BitmapLruCache,
+  computeCullingFrustums,
+  evaluateBoardLodTier,
+  HydrationPool,
+  resolveHydrationBudget,
+} from './lod.ts';
+import type { MobileInsertKind } from './mobile-ui.ts';
+import { MobileUiController } from './mobile-ui.ts';
+import type { ApplyOpsResponse, DesignOp, ToolCallResult } from './rpc-client.ts';
+import {
+  BoundedRpcScheduler,
+  createOpId,
+  EagerPersistenceQueue,
+  McpAppBridge,
+  UndoRedoManager,
+} from './rpc-client.ts';
+import type { AABB } from './rtree.ts';
+import { STRTree } from './rtree.ts';
+import { SharedThreePlane } from './three-plane.ts';
+import { ChromeController } from './ue/chrome-controller.ts';
+import { copyTextToClipboard } from './ue/dom-utils.ts';
+import { InspectorPanelController } from './ue/inspector-panel.ts';
+import { detectPreferredTheme, EMPTY_ARTBOARD_PRESETS } from './ue/presets.ts';
+
+export class AntigravityCanvasApp {
+  private readonly viewportEl: HTMLElement;
+  private readonly worldLayerEl: HTMLElement;
+  private readonly flowSvgEl: SVGSVGElement;
+  private readonly ac = new AbortController();
+  private resizeObserver: ResizeObserver | null = null;
+
+  private readonly camera: CameraController;
+  private readonly boardTree = new STRTree<BoardSpatialEntry>(9);
+  private readonly edgeTree = new STRTree<RoutedFlowEdge>(9);
+  private readonly hydrationPool: HydrationPool;
+  private readonly bitmapCache: BitmapLruCache<ImageBitmap>;
+  private readonly plane0: Plane0Renderer<ImageBitmap, HTMLImageElement>;
+  private readonly boardMounter: BoardMounter;
+  private readonly threePlane: SharedThreePlane;
+  private readonly overlay: OverlayRenderer;
+
+  private readonly scheduler = new BoundedRpcScheduler(14);
+  private readonly bridge = new McpAppBridge({ name: 'agy-design-canvas', version: '1.0.0' });
+  private readonly undoRedo = new UndoRedoManager(200);
+  private readonly persistence: EagerPersistenceQueue;
+
+  private readonly opEngine: OpEngine;
+  private readonly sessionSync: SessionSyncController;
+  private readonly gestures: GestureController;
+  private readonly inspector: InspectorPanelController;
+  private readonly chrome: ChromeController;
+  private readonly mobileUi: MobileUiController;
+  private readonly libraryView: LibraryViewController | null = null;
+  private readonly diffView: DiffViewController | null = null;
+
+  private manifest: CanvasManifestPayload = { schemaVersion: 1, rev: 0, boards: {}, edges: {} };
+  private tokensCss = '';
+  private packCss = '';
+  private tweaksControls: TweakControlSpec[] = [];
+  private readonly comments = new Map<string, CommentThreadRecord>();
+  private readonly localOverrides = new Map<string, Map<string, Record<string, string>>>();
+  private readonly boardTiers = new Map<string, LodTier>();
+
+  private viewportSize: ViewportSize = { w: 1200, h: 800 };
+  private isMobileLayout = false;
+  private surfaceMode: 'light' | 'dark' = 'dark';
+  private tool: ToolMode = 'select';
+  private flowMode: FlowDisplayMode = 'all';
+  private showRawDom = false;
+  private activeWorkspaceRoot: string | undefined = undefined;
+  private selectedBoardId: string | null = null;
+  private selectedUeId: string | null = null;
+  private pendingInsertKind: MobileInsertKind | null = null;
+  private hoveredUeRectWorld: Rect2D | null = null;
+  private pendingCommentDraft: { boardId: string; ueId: string | null; worldPt: Point2D } | null = null;
+
+  private visibleBoards: BoardSpatialEntry[] = [];
+  private visibleFlows: VisibleFlowEdge[] = [];
+  private needsSpatialSync = true;
+  private needsRender = true;
+  private rafId: number | null = null;
+  private lastFrameTime = performance.now();
+  private disposed = false;
+
+  constructor() {
+    this.viewportEl = document.getElementById('viewport') as HTMLElement;
+    this.worldLayerEl = document.getElementById('world-layer') as HTMLElement;
+    this.flowSvgEl = document.getElementById('flow-svg') as unknown as SVGSVGElement;
+    const gridCanvas = document.getElementById('grid-canvas') as HTMLCanvasElement;
+    const threeCanvas = document.getElementById('three-shared-canvas') as HTMLCanvasElement;
+    const overlayEl = document.getElementById('overlay-layer') as HTMLElement;
+
+    this.camera = new CameraController({ tx: 160, ty: 100, z: 0.72 });
+    const initialBudget = resolveHydrationBudget(detectMobileViewport(window.innerWidth));
+    this.hydrationPool = new HydrationPool(initialBudget);
+    this.bitmapCache = new BitmapLruCache<ImageBitmap>(initialBudget.maxBitmapBytes);
+    this.plane0 = new Plane0Renderer(gridCanvas, this.bitmapCache, {
+      maxThumbnailImages: detectMobileViewport(window.innerWidth) ? 48 : 200,
+    });
+    this.threePlane = new SharedThreePlane(threeCanvas);
+    this.boardMounter = new BoardMounter(
+      {
+        worldLayerEl: this.worldLayerEl,
+        getZoom: () => this.camera.state.z,
+        getSurfaceMode: () => this.surfaceMode,
+        getShowRawDom: () => this.showRawDom,
+        getLocalOverrides: (id) => this.localOverrides.get(id),
+        onBoardMounted: (boardId) => {
+          if (boardId === this.selectedBoardId) {
+            this.inspector.renderLayersTree();
+            this.inspector.renderDesignInspector();
+            this.mobileUi.syncContextPropertyBarContent();
+          }
+          this.scheduleRender();
+        },
+      },
+      this.hydrationPool,
+      { maxHtmlCacheEntries: detectMobileViewport(window.innerWidth) ? 16 : 32 },
+    );
+
+    this.overlay = new OverlayRenderer(overlayEl, {
+      onPinClick: (thread) => {
+        this.selectBoard(thread.anchor.boardId, thread.anchor.ueId);
+        this.chrome.showToast(`Comment (${thread.anchor.screenLabel}): ${thread.messages[0]?.text ?? ''}`);
+      },
+    });
+
+    this.persistence = new EagerPersistenceQueue({
+      initialRev: 0,
+      dispatch: (baseRev, ops) => this.dispatchApplyOps(baseRev, ops),
+      onStatus: (status, detail) => this.chrome.updateSyncPill(status, detail),
+    });
+
+    this.opEngine = new OpEngine({
+      getManifest: () => this.manifest,
+      getBoardTree: () => this.boardTree,
+      getEdgeTree: () => this.edgeTree,
+      getMountedBoard: (id) => this.boardMounter.getMounted(id),
+      getLocalOverrides: () => this.localOverrides,
+      getTweaksControls: () => this.tweaksControls,
+      getComments: () => this.comments,
+      getSelectedUeId: () => this.selectedUeId,
+      clearSelectedUeId: () => {
+        this.selectedUeId = null;
+      },
+      onSelectBoard: (bid, uid) => this.selectBoard(bid, uid),
+      resolveHotspotWorldPort: (bid, uid) => this.resolveHotspotWorldPort(bid, uid),
+      onReextractBoardLayers: (bid) => this.reextractBoardLayers(bid),
+      onRenderInspectorAndLayers: () => {
+        this.inspector.renderLayersTree();
+        this.inspector.renderDesignInspector();
+        this.mobileUi.syncContextPropertyBarContent();
+      },
+      onSyncUndoRedoButtons: () => this.chrome.syncUndoRedoButtons(),
+      onShowToast: (msg) => this.chrome.showToast(msg),
+      onRequestRender: () => this.scheduleRender(true),
+      undoRedo: this.undoRedo,
+      persistence: this.persistence,
+    });
+
+    this.sessionSync = new SessionSyncController({
+      bridge: this.bridge,
+      scheduler: this.scheduler,
+      getActiveWorkspaceRoot: () => this.activeWorkspaceRoot,
+      getCurrentRev: () => this.persistence.getRev(),
+      getBoardContentHash: (id) => this.manifest.boards[id]?.contentHash ?? '',
+      onIngestToolResult: (res) => this.ingestToolResult(res),
+      onBoardsFetched: (boards) => {
+        for (const { id, cached } of boards) {
+          this.boardMounter.setHtmlCache(id, cached);
+          if (cached.sceneJson && this.manifest.boards[id]) {
+            const b = this.manifest.boards[id]!;
+            this.threePlane.upsertBoard(id, { x: b.x, y: b.y, w: b.w, h: b.h }, cached.sceneJson);
+          }
+          if (this.boardTiers.get(id) === 'lod2' || id === this.selectedBoardId) {
+            this.boardMounter.enqueueHydrate(id);
+          }
+        }
+        this.scheduleRender(true);
+      },
+      onSnapshotsFetched: (snapshots) => {
+        for (const { boardId, hash, dataUri } of snapshots) {
+          const img = new Image();
+          img.onload = () => {
+            if (this.disposed) return;
+            this.plane0.setThumbnailImage(boardId, hash, img, dataUri);
+            this.scheduleRender();
+          };
+          img.src = dataUri;
+          if (!dataUri.startsWith('data:image/svg+xml') && typeof createImageBitmap === 'function') {
+            void fetch(dataUri)
+              .then((r) => r.blob())
+              .then((blob) => createImageBitmap(blob))
+              .then((bmp) => {
+                if (this.disposed) {
+                  bmp.close();
+                  return;
+                }
+                this.bitmapCache.set(boardId, hash, bmp);
+                this.scheduleRender();
+              })
+              .catch(() => {});
+          }
+        }
+      },
+      onRemoteRevisionChanged: () => {
+        if (this.persistence.getPendingCount() > 0) return;
+        void this.reloadWorkspaceManifest();
+      },
+      onLoadError: (detail) => this.mobileUi.showErrorBanner(detail),
+      onLoadRecovered: () => this.mobileUi.hideErrorBanner(),
+    });
+
+    this.inspector = new InspectorPanelController({
+      layersTreeEl: document.getElementById('layers-tree') as HTMLElement,
+      inspectorDesignEl: document.getElementById('inspector-design-body') as HTMLElement,
+      inspectorTweaksEl: document.getElementById('inspector-tweaks-body') as HTMLElement,
+      getBoards: () => Object.values(this.manifest.boards),
+      getBoard: (id) => this.manifest.boards[id],
+      getMountedLayers: (id) => this.boardMounter.getMounted(id)?.layers ?? [],
+      getSelectedBoardId: () => this.selectedBoardId,
+      getSelectedUeId: () => this.selectedUeId,
+      getElementComputedStyle: (bid, uid) => {
+        const el = this.boardMounter.getMounted(bid)?.shadow.querySelector(`[data-ue-id="${CSS.escape(uid)}"]`);
+        return el instanceof HTMLElement ? window.getComputedStyle(el) : null;
+      },
+      getTweaksControls: () => this.tweaksControls,
+      onSelectBoard: (bid, uid) => this.selectBoard(bid, uid),
+      onPanToBoard: (bid) => {
+        const b = this.manifest.boards[bid];
+        if (b) this.panToBoard(b);
+      },
+      onSetBoardStatus: (bid, st) => void this.bulkSetBoardStatus([bid], st),
+      onBranchBoard: (bid) => {
+        const b = this.manifest.boards[bid];
+        if (b) void this.triggerBranchBoard(b);
+      },
+      onOpenDiff: (bid) => void this.openDiffModal({ mode: 'git', boardId: bid, gitRef: 'HEAD' }),
+      onTransformBoard: (bid, patch) => {
+        const b = this.manifest.boards[bid];
+        if (!b) return;
+        if (patch.x !== undefined || patch.y !== undefined) {
+          this.opEngine.applyBoardMoveOp(bid, patch.x ?? b.x, patch.y ?? b.y, 'immediate');
+        }
+        if (patch.w !== undefined || patch.h !== undefined) {
+          this.opEngine.applyBoardResizeOp(bid, patch.w ?? b.w, patch.h ?? b.h, 'immediate');
+        }
+      },
+      onApplyStyle: (bid, uid, styles, flush) => {
+        this.opEngine.applyElementStyleOp(bid, uid, styles, flush);
+        this.mobileUi.syncContextPropertyBarContent();
+      },
+      onApplyTweak: (key, value, flush) => {
+        this.opEngine.applyTweakOp(key, value, flush);
+        this.boardMounter.setTweaksControls(this.tweaksControls);
+      },
+    });
+
+    this.chrome = new ChromeController({
+      isMobileLayout: () => this.isMobileLayout,
+      getBoardCount: () => Object.values(this.manifest.boards).filter((b) => !b.hidden).length,
+      getProjectTitle: () => this.manifest.title,
+      getActivePack: () => this.manifest.activePacks?.[0],
+      getSurfaceMode: () => this.surfaceMode,
+      getUndoCount: () => this.undoRedo.getUndoCount(),
+      getRedoCount: () => this.undoRedo.getRedoCount(),
+      isLibraryVisible: () => Boolean(this.libraryView?.isVisible()),
+      onToggleLibrary: (open) => this.toggleLibraryView(open),
+      onOpenMobilePagesSheet: () => this.mobileUi.openHalfSheet('pages'),
+      onCreatePresetArtboard: (k) => void this.createPresetArtboard(k),
+      onPromptAgent: (p) => void this.handlePromptAgent(p),
+      onOpenDiff: () => {
+        const bid = this.selectedBoardId ?? Object.keys(this.manifest.boards)[0];
+        if (bid) void this.openDiffModal({ mode: 'git', boardId: bid, gitRef: 'HEAD' });
+        else this.chrome.showToast('Create or open a board first to compare Diff');
+      },
+      onToggleRawDom: () => {
+        this.showRawDom = !this.showRawDom;
+        for (const bid of this.boardMounter.getMountedIds()) this.reextractBoardLayers(bid);
+        this.inspector.renderLayersTree();
+        return this.showRawDom;
+      },
+      onSetTool: (tool) => this.setTool(tool),
+      onSetFlowMode: (mode) => {
+        this.flowMode = mode;
+        this.scheduleRender(true);
+      },
+      onSelectPack: (packId) => {
+        if (this.bridge.isConnected()) {
+          void this.scheduler.schedule('write', () =>
+            this.bridge.callServerTool('design_apply_pack', {
+              packId,
+              ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+            }),
+          );
+        }
+        this.chrome.showToast(`Pack: ${packId}`);
+      },
+      onToggleTheme: () => this.applyTheme(this.surfaceMode === 'dark' ? 'light' : 'dark'),
+      onUndo: () => this.opEngine.performUndo(),
+      onRedo: () => this.opEngine.performRedo(),
+      onZoomStep: (factor) => {
+        this.camera.applyZoomAt(this.viewportSize.w * 0.5, this.viewportSize.h * 0.5, factor, performance.now());
+        this.mobileUi.showZoomBadge(this.camera.state.z);
+        this.scheduleRender(true);
+      },
+      onZoomReset: () => {
+        this.camera.state = { ...this.camera.state, z: 1 };
+        this.mobileUi.showZoomBadge(1);
+        this.scheduleRender(true);
+      },
+      onZoomFit: () => this.fitAllBoards(),
+      onSwitchInspectorTab: (tab) => this.inspector.switchTab(tab),
+      onCloseCommentPopover: () => this.closeCommentPopover(),
+      onSubmitComment: (send) => void this.submitComment(send),
+      onExportFormat: (fmt) => void this.handleExportSelection(fmt),
+      onHandleEscape: () => {
+        if (this.mobileUi.handleEscape()) return;
+        this.chrome.toggleAskPopover(false);
+        this.closeCommentPopover();
+        this.selectBoard(null, null);
+      },
+      onAltKeyChange: (held) => this.gestures.setAltKeyHeld(held),
+      onSpaceKeyChange: (held) => this.gestures.setSpaceKeyHeld(held),
+      onPanelLayoutChanged: () => this.handleResize(),
+    });
+
+    this.mobileUi = new MobileUiController({
+      getViewportSize: () => this.viewportSize,
+      getCameraState: () => this.camera.state,
+      getVisibleBoards: () => this.getOrderedVisibleBoards(),
+      getBoardById: (id) => this.manifest.boards[id],
+      getSelectedBoardId: () => this.selectedBoardId,
+      getSelectedUeId: () => this.selectedUeId,
+      getSelectedElement: () => {
+        if (!this.selectedBoardId || !this.selectedUeId) return null;
+        const board = this.manifest.boards[this.selectedBoardId];
+        const mounted = this.boardMounter.getMounted(this.selectedBoardId);
+        const localRect = mounted?.localRectsByUeId.get(this.selectedUeId);
+        const el = mounted?.shadow.querySelector(`[data-ue-id="${CSS.escape(this.selectedUeId)}"]`);
+        return board && localRect && el instanceof HTMLElement ? { board, localRect, el } : null;
+      },
+      getTokensCss: () => this.tokensCss,
+      getPackCss: () => this.packCss,
+      getTweaksCss: () => formatTweaksCssBlock(this.tweaksControls),
+      getTweaksControls: () => this.tweaksControls,
+      getComments: () =>
+        Array.from(this.comments.values()).map((c) => ({
+          id: c.id,
+          screenLabel: c.anchor.screenLabel,
+          ueId: c.anchor.ueId,
+          text: c.messages[0]?.text ?? '',
+          resolved: c.resolved,
+        })),
+      getFlowEdgesForBoard: (bid) => Object.values(this.manifest.edges).filter((e) => e.sourceBoardId === bid),
+      getCachedBoardHtml: (bid) => this.boardMounter.getHtmlCache(bid),
+      getThumbnailDataUri: (bid) => this.plane0.getThumbnailImage(bid)?.dataUri,
+      isBoardMounted: (bid) => this.boardMounter.hasMounted(bid),
+      fetchBoardHtml: (bid) => this.sessionSync.fetchBoardsBatch([bid]),
+      onSelectAndPanBoard: (bid) => {
+        const b = this.manifest.boards[bid];
+        if (b) {
+          this.selectBoard(bid, null);
+          this.panToBoard(b);
+        }
+      },
+      onSetTool: (tool) => this.setTool(tool),
+      onArmInsertTool: (kind) => {
+        this.pendingInsertKind = kind;
+      },
+      onInsertElement: (bid, kind) => this.insertElementOnBoard(bid, kind),
+      onApplyStyle: (bid, uid, styles, flush) => {
+        this.opEngine.applyElementStyleOp(bid, uid, styles, flush);
+        this.mobileUi.syncContextPropertyBarContent();
+      },
+      onToggleLock: (bid, uid, locked) => {
+        this.opEngine.toggleElementLock(bid, uid, locked);
+        this.boardMounter.setElementLockedCached(bid, uid, locked);
+        this.mobileUi.syncContextPropertyBarContent();
+      },
+      onDeleteElement: (bid, uid) => this.opEngine.deleteElementOnBoard(bid, uid),
+      onApplyTweak: (k, v, flush) => {
+        this.opEngine.applyTweakOp(k, v, flush);
+        this.boardMounter.setTweaksControls(this.tweaksControls);
+      },
+      onExportFormat: (fmt) => void this.handleExportSelection(fmt),
+      onRetryLoad: () => void this.reloadWorkspaceManifest(),
+      onShowToast: (msg) => this.chrome.showToast(msg),
+      onRequestRender: () => this.scheduleRender(true),
+    });
+
+    this.gestures = new GestureController({
+      viewportEl: this.viewportEl,
+      camera: this.camera,
+      getViewportHeight: () => this.viewportSize.h,
+      isMobileLayout: () => this.isMobileLayout,
+      getTool: () => this.tool,
+      getPendingInsertKind: () => this.pendingInsertKind,
+      clearPendingInsertKind: () => {
+        this.pendingInsertKind = null;
+        this.mobileUi.syncMobileToolDockActive('select');
+      },
+      getBoard: (id) => this.manifest.boards[id],
+      getAllBoards: () => Object.values(this.manifest.boards),
+      getMountedBoard: (id) => this.boardMounter.getMounted(id),
+      getSelectedBoardId: () => this.selectedBoardId,
+      queryBoardsAtPoint: (wx, wy) => this.boardTree.queryPoint(wx, wy),
+      hitTestShadowElement: (bid, cx, cy, deep) => this.hitTestShadowElement(bid, cx, cy, deep),
+      onSelectBoard: (bid, uid) => this.selectBoard(bid, uid),
+      onFocusPager: (bid) => this.mobileUi.openFocusPager(bid, false),
+      onInsertElement: (bid, kind) => this.insertElementOnBoard(bid, kind),
+      onOpenCommentPopover: (bid, uid, wpt, spt) => this.openCommentPopover(bid, uid, wpt, spt),
+      onClosePopovers: () => {
+        this.chrome.toggleAskPopover(false);
+        this.mobileUi.closeContextPropPopover();
+      },
+      onBeginGestureTx: (k, lbl, h) => this.undoRedo.beginGesture(k, lbl, h),
+      onRecordGestureOp: (op) => {
+        this.undoRedo.recordGestureOp(op);
+        this.persistence.enqueue([op], 'debounced');
+      },
+      onCommitGestureTx: () => {
+        this.undoRedo.commitGesture();
+        this.chrome.syncUndoRedoButtons();
+      },
+      onPushCommittedOp: (lbl, op, h) => {
+        this.undoRedo.pushTransaction(lbl, [op], h);
+        this.persistence.enqueue([op], 'immediate');
+        this.chrome.syncUndoRedoButtons();
+      },
+      onExecuteLocalOp: (op) => this.opEngine.executeLocalOp(op),
+      onReextractBoardLayers: (bid) => this.reextractBoardLayers(bid),
+      onOrbit3dFocus: (bid) => this.threePlane.setFocusedBoard(bid),
+      onOrbit3dDelta: (bid, dy, dp) => {
+        this.threePlane.orbitBoard(bid, dy, dp);
+        this.scheduleRender();
+      },
+      onSetHoveredUeRectWorld: (rect) => {
+        this.hoveredUeRectWorld = rect;
+      },
+      onPanToBoard: (bid) => {
+        const b = this.manifest.boards[bid];
+        if (b) this.panToBoard(b);
+      },
+      onFitAllBoards: () => this.fitAllBoards(),
+      onShowZoomBadge: (z) => this.mobileUi.showZoomBadge(z),
+      onShowToast: (msg) => this.chrome.showToast(msg),
+      onRequestSyncAndRender: () => this.scheduleRender(true),
+      onRequestRender: () => this.scheduleRender(),
+    });
+
+    const libEl = document.getElementById('library-view');
+    if (libEl) {
+      this.libraryView = new LibraryViewController(libEl, {
+        onOpenBoardInCanvas: (bid) => {
+          this.toggleLibraryView(false);
+          const b = this.manifest.boards[bid];
+          if (b) {
+            this.selectBoard(bid, null);
+            this.panToBoard(b);
+          }
+        },
+        onSwitchToCanvas: () => this.toggleLibraryView(false),
+        onOpenCanvas: () => this.toggleLibraryView(false),
+        onSelectProject: (p) => void this.switchToProject(p),
+        onCompareBoards: (l, r) => void this.openDiffModal({ mode: 'boards', boardId: l, compareBoardId: r }),
+        onBulkSetStatus: (ids, st) => void this.bulkSetBoardStatus(ids, st),
+        onBulkExport: (ids, fmt) => this.requestBulkExport(ids, fmt),
+        getSnapshotBitmap: (bid, hash) => this.bitmapCache.get(bid, hash),
+        requestSnapshots: (ids) => void this.sessionSync.fetchSnapshotsBatch(ids),
+        onPromptAgent: (p) => this.handlePromptAgent(p),
+        onStartTemplate: (id, p) => this.handleStartTemplate(id, p),
+      });
+    }
+
+    const diffEl = document.getElementById('diff-overlay');
+    if (diffEl) {
+      this.diffView = new DiffViewCtrl(diffEl, {
+        canAttachToChat: () => this.bridge.canUpdateModelContext(),
+        onAttachDiscrepancies: async (block) => {
+          await this.bridge.updateModelContext([block]);
+          this.chrome.showToast('Attached diff discrepancies to Antigravity chat');
+        },
+        onClose: () => this.scheduleRender(),
+      });
+    }
+
+    this.applyTheme(detectPreferredTheme());
+    this.bindLifecycle();
+    this.handleResize();
+    void this.bootBridge();
+    this.scheduleRender(true);
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    if (this.rafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.ac.abort();
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    this.gestures.dispose();
+    this.sessionSync.dispose();
+    this.chrome.dispose();
+    this.mobileUi.dispose();
+    this.plane0.dispose();
+    this.boardMounter.dispose();
+    this.overlay.dispose();
+    this.threePlane.dispose();
+    this.libraryView?.dispose();
+    this.diffView?.dispose();
+    this.persistence.dispose();
+  }
+
+  private bindLifecycle(): void {
+    const { signal } = this.ac;
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.viewportEl);
+    }
+    window.addEventListener('resize', () => this.handleResize(), { signal });
+    window.addEventListener('pagehide', () => this.dispose(), { once: true, signal });
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden && this.rafId !== null && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(this.rafId);
+          this.rafId = null;
+        } else if (!document.hidden) {
+          this.scheduleRender(true);
+        }
+      },
+      { signal },
+    );
+  }
+
+  private handleResize(): void {
+    const rect = this.viewportEl.getBoundingClientRect();
+    this.viewportSize = { w: Math.max(1, rect.width), h: Math.max(1, rect.height) };
+    this.gestures.updateViewportRect({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.plane0.syncCanvasSize(this.viewportSize, dpr);
+    this.threePlane.resize(this.viewportSize.w, this.viewportSize.h, dpr);
+
+    // P1-6: Dynamically enforce mobile/desktop memory caps on boot & resize
+    this.isMobileLayout = detectMobileViewport(this.viewportSize.w);
+    const appEl = document.getElementById('app');
+    if (appEl) appEl.dataset.mobile = String(this.isMobileLayout);
+    const budget = resolveHydrationBudget(this.isMobileLayout);
+    this.hydrationPool.setBudget(budget);
+    this.bitmapCache.setMaxBytes(budget.maxBitmapBytes);
+    this.plane0.setMaxThumbnailImages(this.isMobileLayout ? 48 : 200);
+    this.boardMounter.setMaxHtmlCacheEntries(this.isMobileLayout ? 16 : 32);
+
+    this.mobileUi.handleViewportResize();
+    this.scheduleRender(true);
+  }
+
+  // P0-1: Demand-driven idle-gated rAF loop (zero CPU/GPU burn when idle or hidden)
+  private scheduleRender(syncSpatial = false): void {
+    this.needsRender = true;
+    if (syncSpatial) this.needsSpatialSync = true;
+    if (this.disposed || this.rafId !== null) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (typeof requestAnimationFrame !== 'function') return;
+    this.rafId = requestAnimationFrame((now) => this.onAnimationFrame(now));
+  }
+
+  private onAnimationFrame(now: number): void {
+    this.rafId = null;
+    if (this.disposed || (typeof document !== 'undefined' && document.hidden)) return;
+    const dtMs = Math.min(50, Math.max(1, now - this.lastFrameTime));
+    const dtSec = dtMs / 1000;
+    this.lastFrameTime = now;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+    const { changed: moved } = this.camera.tick(now, dtMs, dpr);
+    if (moved || this.needsSpatialSync) {
+      this.syncSpatialAndLod(now);
+      this.needsSpatialSync = false;
+      this.needsRender = true;
+    }
+
+    const hydrated = this.boardMounter.drainHydrationQueue({
+      boardsById: this.manifest.boards,
+      boardTiers: this.boardTiers,
+      selectedBoardId: this.selectedBoardId,
+      isGesturing: this.camera.isGesturing,
+      nowMs: now,
+    });
+    if (hydrated > 0) this.needsRender = true;
+
+    const has3dAnim = this.threePlane.hasActiveRotatingSlots();
+    if (this.needsRender || has3dAnim) {
+      this.renderFrame(dtSec);
+      this.needsRender = false;
+    }
+
+    if (
+      this.needsRender ||
+      this.needsSpatialSync ||
+      moved ||
+      this.camera.isGesturing ||
+      this.boardMounter.hasPendingHydrations() ||
+      has3dAnim
+    ) {
+      this.rafId = requestAnimationFrame((t) => this.onAnimationFrame(t));
+    }
+  }
+
+  // P0-2: Zero-reflow 4-plane frame pass
+  private renderFrame(dtSec: number): void {
+    const cam = this.camera.state;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const tf = formatWorldLayerTransform(cam, this.camera.isGesturing);
+    this.worldLayerEl.style.transform = tf.transform;
+    this.worldLayerEl.style.willChange = tf.willChange;
+
+    const useCanvasFlows =
+      this.camera.isGesturing || this.visibleFlows.length > FLOW_CANVAS_FALLBACK_THRESHOLD;
+    this.plane0.render({
+      viewport: this.viewportSize,
+      dpr,
+      camera: cam,
+      surfaceMode: this.surfaceMode,
+      totalBoardCount: Object.keys(this.manifest.boards).length,
+      visibleBoards: this.visibleBoards,
+      mountedBoardIds: new Set(this.boardMounter.getMountedIds()),
+      boardsById: this.manifest.boards,
+      fastFlows: useCanvasFlows ? this.visibleFlows : [],
+    });
+
+    this.threePlane.renderFrame(cam, dtSec);
+    setFlowSvgVisible(this.flowSvgEl, !useCanvasFlows);
+    if (!useCanvasFlows) {
+      const memoKey = `${cam.tx.toFixed(1)},${cam.ty.toFixed(1)},${cam.z.toFixed(3)},${this.flowMode},${this.selectedBoardId ?? ''},${this.visibleFlows.map((f) => f.routed.id).join(',')}`;
+      renderFlowSvg(this.flowSvgEl, this.visibleFlows, cam, memoKey);
+    }
+
+    const selBoard = this.selectedBoardId ? (this.manifest.boards[this.selectedBoardId] ?? null) : null;
+    const selMounted = this.selectedBoardId ? this.boardMounter.getMounted(this.selectedBoardId) : undefined;
+    const selLocalRect = this.selectedUeId ? (selMounted?.localRectsByUeId.get(this.selectedUeId) ?? null) : null;
+    this.overlay.render({
+      camera: cam,
+      viewport: this.viewportSize,
+      isGesturing: this.camera.isGesturing,
+      selectedBoard: selBoard,
+      selectedUeId: this.selectedUeId,
+      selectedUeLocalRect: selLocalRect,
+      isSelectedElementLocked:
+        this.selectedBoardId && this.selectedUeId
+          ? this.boardMounter.isElementLocked(this.selectedBoardId, this.selectedUeId)
+          : false,
+      altKeyHeld: this.gestures.isAltKeyHeld(),
+      hoveredUeRectWorld: this.hoveredUeRectWorld,
+      comments: this.comments.values(),
+      boardsById: this.manifest.boards,
+    });
+
+    this.mobileUi.positionContextPropertyBar();
+  }
+
+  private syncSpatialAndLod(nowMs: number): void {
+    const frustums = computeCullingFrustums(
+      this.camera.state,
+      this.viewportSize,
+      { vx: this.camera.vx, vy: this.camera.vy },
+    );
+    this.visibleBoards = this.boardTree.queryViewport(frustums.visible);
+    const visibleIdSet = new Set(this.visibleBoards.map((b) => b.id));
+    const prefetchBoards = this.boardTree.queryViewport(frustums.prefetch);
+
+    const desiredLod2 = new Set<string>();
+    const prefetchIds = new Set<string>();
+    const pinnedIds = new Set<string>();
+    if (this.selectedBoardId) pinnedIds.add(this.selectedBoardId);
+    const boardCenters = new Map<string, Point2D>();
+    const missingSnaps: string[] = [];
+    const missingHtml: string[] = [];
+
+    for (const entry of prefetchBoards) {
+      prefetchIds.add(entry.id);
+      boardCenters.set(entry.id, { x: entry.x + entry.w * 0.5, y: entry.y + entry.h * 0.5 });
+      const prevTier = this.boardTiers.get(entry.id) ?? 'lod0';
+      const nextTier = evaluateBoardLodTier(
+        entry.w * this.camera.state.z,
+        prevTier,
+        visibleIdSet.has(entry.id),
+        pinnedIds.has(entry.id),
+        this.camera.isGesturing,
+      );
+      this.boardTiers.set(entry.id, nextTier);
+
+      if (nextTier === 'lod2') {
+        desiredLod2.add(entry.id);
+        if (!this.boardMounter.hasHtmlCache(entry.id)) missingHtml.push(entry.id);
+      } else if (!this.plane0.hasThumbnailForHash(entry.id, entry.contentHash)) {
+        missingSnaps.push(entry.id);
+      }
+    }
+
+    const plan = this.hydrationPool.reconcile({
+      desiredLod2Ids: desiredLod2,
+      prefetchIds,
+      pinnedIds,
+      boardCenters,
+      viewportCenter: frustums.viewportCenterWorld,
+      nowMs,
+    });
+
+    for (const id of plan.toUnmount) this.boardMounter.unmountBoard(id);
+    for (const id of plan.toDemoteToLod1) this.boardMounter.unmountBoard(id);
+    for (const id of plan.toHydrate) {
+      if (this.boardMounter.hasHtmlCache(id)) this.boardMounter.enqueueHydrate(id);
+      else if (!missingHtml.includes(id)) missingHtml.push(id);
+    }
+
+    if (missingHtml.length > 0) void this.sessionSync.fetchBoardsBatch(missingHtml);
+    if (missingSnaps.length > 0) void this.sessionSync.fetchSnapshotsBatch(missingSnaps);
+
+    const journeyEdgeIds =
+      this.flowMode === 'journey' && this.selectedBoardId
+        ? computeJourneySubgraph(
+            this.selectedBoardId,
+            buildFlowEdgeIndex(Object.values(this.manifest.edges)),
+          ).edgeIds
+        : null;
+    this.visibleFlows = selectVisibleFlowEdges({
+      edgeTree: this.edgeTree,
+      visibleWorldAABB: frustums.visible,
+      mode: this.flowMode,
+      boardCount: Object.keys(this.manifest.boards).length,
+      zoom: this.camera.state.z,
+      selectedBoardId: this.selectedBoardId,
+      journeyEdgeIds,
+    });
+  }
+
+  private rebuildSpatialIndices(): void {
+    const entries: BoardSpatialEntry[] = [];
+    const rectMap = new Map<string, Rect2D>();
+    for (const b of Object.values(this.manifest.boards)) {
+      if (b.hidden) continue;
+      entries.push({
+        id: b.id,
+        label: b.label,
+        x: b.x,
+        y: b.y,
+        w: b.w,
+        h: b.h,
+        minX: b.x,
+        minY: b.y,
+        maxX: b.x + b.w,
+        maxY: b.y + b.h,
+        platform: b.platform,
+        dominantBg: b.dominantBg || '#FFFFFF',
+        contentHash: b.contentHash,
+        hasWebGL: b.renderMode === 'webgl-3d' || b.platform === '3d',
+        hidden: b.hidden,
+        locked: b.locked,
+      });
+      rectMap.set(b.id, { x: b.x, y: b.y, w: b.w, h: b.h });
+    }
+    this.boardTree.bulkLoad(entries);
+
+    const routed: RoutedFlowEdge[] = [];
+    for (const e of Object.values(this.manifest.edges)) {
+      const r = routeFlowEdge(e, rectMap, (bid, uid) => this.resolveHotspotWorldPort(bid, uid));
+      if (r) routed.push(r);
+    }
+    this.edgeTree.bulkLoad(routed);
+  }
+
+  private resolveHotspotWorldPort(boardId: string, ueId: string): Point2D | null {
+    const b = this.manifest.boards[boardId];
+    const local = this.boardMounter.getMounted(boardId)?.localRectsByUeId.get(ueId);
+    return b && local ? { x: b.x + local.x + local.w, y: b.y + local.y + local.h * 0.5 } : null;
+  }
+
+  private reextractBoardLayers(boardId: string): void {
+    const b = this.manifest.boards[boardId];
+    const m = this.boardMounter.getMounted(boardId);
+    if (!b || !m) return;
+    const res = this.boardMounter.extractLayersTwoPass(b, m.hostEl, m.shadow);
+    m.layers = res.layers;
+    m.localRectsByUeId = res.localRectsByUeId;
+    m.domNodeCount = res.domNodeCount;
+    m.lockedUeIds = res.lockedUeIds;
+  }
+
+  private hitTestShadowElement(boardId: string, clientX: number, clientY: number, deepSelect: boolean): string | null {
+    const shadow = this.boardMounter.getMounted(boardId)?.shadow;
+    if (!shadow || typeof shadow.elementsFromPoint !== 'function') return null;
+    const stack = shadow.elementsFromPoint(clientX, clientY);
+    for (const el of stack) {
+      if (el.getAttribute('data-ue-chrome') === 'true') continue;
+      const ueId = el.getAttribute('data-ue-id');
+      if (!ueId) continue;
+      if (!deepSelect && el.parentElement?.getAttribute('data-ue-component')) {
+        const compId = el.parentElement.getAttribute('data-ue-id');
+        if (compId) return compId;
+      }
+      return ueId;
+    }
+    return null;
+  }
+
+  private async bootBridge(): Promise<void> {
+    this.bridge.ontoolinput = () => this.chrome.updateSyncPill('saving', 'Loading workspace…');
+    this.bridge.ontoolresult = (result) => this.ingestToolResult(result);
+    this.bridge.onhostcontextchanged = (ctx) => {
+      if (ctx.theme === 'dark' || ctx.theme === 'light') this.applyTheme(ctx.theme);
+      this.scheduleRender();
+    };
+
+    try {
+      const { hostContext } = await this.bridge.connect();
+      this.applyTheme(detectPreferredTheme(hostContext.theme));
+      const canMsg = this.bridge.canSendMessage();
+      this.chrome.syncBridgeStatus(canMsg, this.bridge.canUpdateModelContext());
+      this.libraryView?.setCanMessageHost(canMsg);
+      this.mobileUi.hideErrorBanner();
+      this.toggleLibraryView(false);
+      this.chrome.syncEmptyCanvasState();
+      this.mobileUi.syncPagerCounterBadge();
+      this.sessionSync.startRevisionPoller();
+      if (this.bridge.getTransportKind() === 'native') {
+        await this.sessionSync.loadNativeManifest();
+      }
+    } catch (err) {
+      this.applyTheme(detectPreferredTheme());
+      this.chrome.syncBridgeStatus(false, false);
+      this.libraryView?.setCanMessageHost(false);
+      this.toggleLibraryView(false);
+      this.chrome.syncEmptyCanvasState();
+      this.chrome.updateSyncPill('saved', 'Offline Preview');
+      if (this.bridge.getTransportKind() === 'native') {
+        this.mobileUi.showErrorBanner(err instanceof Error ? err.message : 'Native host connection lost.');
+      }
+    }
+  }
+
+  private async reloadWorkspaceManifest(): Promise<void> {
+    if (!this.bridge.isConnected()) return;
+    if (this.bridge.getTransportKind() === 'native') {
+      await this.sessionSync.loadNativeManifest();
+      return;
+    }
+    try {
+      const res = await this.scheduler.schedule('inspect', () =>
+        this.bridge.callServerTool('design_open_canvas', {
+          ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+        }),
+      );
+      if (!res.isError) {
+        this.mobileUi.hideErrorBanner();
+        this.ingestToolResult(res);
+      }
+    } catch {
+      // Non-fatal reload retry
+    }
+  }
+
+  private ingestToolResult(result: ToolCallResult): void {
+    const sc = result.structuredContent;
+    if (!sc || typeof sc !== 'object') return;
+    const raw = (sc.manifest ?? sc) as Partial<CanvasManifestPayload> & { boards?: unknown };
+    if (!raw.boards || typeof raw.boards !== 'object') return;
+    if (typeof sc.workspaceRoot === 'string') this.activeWorkspaceRoot = sc.workspaceRoot;
+
+    const boardsRecord: Record<string, BoardManifestItem> = Array.isArray(raw.boards)
+      ? Object.fromEntries(
+          (raw.boards as BoardManifestItem[]).filter((b) => Boolean(b?.id)).map((b) => [b.id, b]),
+        )
+      : (raw.boards as Record<string, BoardManifestItem>);
+
+    const prevBoards = this.manifest.boards;
+    this.manifest = {
+      schemaVersion: raw.schemaVersion === 2 ? 2 : 1,
+      projectId: raw.projectId,
+      title: raw.title,
+      rev: typeof raw.rev === 'number' ? raw.rev : this.manifest.rev,
+      tokensHash: raw.tokensHash,
+      tweaksHash: raw.tweaksHash,
+      activePacks: Array.isArray(raw.activePacks) ? raw.activePacks : [],
+      defaultCamera: raw.defaultCamera,
+      sections: raw.sections ?? {},
+      boards: boardsRecord,
+      edges: (raw.edges as Record<string, FlowEdge> | undefined) ?? {},
+    };
+    this.persistence.setRev(this.manifest.rev);
+
+    if (typeof sc.tokensCss === 'string') {
+      this.tokensCss = sc.tokensCss;
+      this.boardMounter.setTokensCss(sc.tokensCss);
+    }
+    if (typeof sc.packCss === 'string') {
+      this.packCss = sc.packCss;
+      this.boardMounter.setPackCss(sc.packCss);
+    }
+    const rawTweaks = Array.isArray(sc.tweaks)
+      ? sc.tweaks
+      : (sc.tweaks as { controls?: unknown[] } | undefined)?.controls;
+    if (Array.isArray(rawTweaks)) {
+      this.tweaksControls = rawTweaks as TweakControlSpec[];
+      this.boardMounter.setTweaksControls(this.tweaksControls);
+      this.inspector.renderTweaksPanel();
+    }
+    if (sc.comments && typeof sc.comments === 'object') {
+      const threads = (sc.comments as { threads?: Record<string, CommentThreadRecord> }).threads ?? sc.comments;
+      this.comments.clear();
+      for (const [id, t] of Object.entries(threads as Record<string, CommentThreadRecord>)) {
+        if (t && typeof t === 'object' && t.anchor) this.comments.set(id, t);
+      }
+    }
+
+    for (const [bid, nextB] of Object.entries(this.manifest.boards)) {
+      const oldB = prevBoards[bid];
+      if (oldB && oldB.contentHash !== nextB.contentHash) {
+        this.undoRedo.markBoardExternallyModified(bid, nextB.contentHash);
+        this.boardMounter.deleteHtmlCache(bid);
+        this.plane0.deleteThumbnail(bid);
+        if (this.boardMounter.hasMounted(bid)) void this.sessionSync.fetchBoardsBatch([bid]);
+      }
+    }
+
+    const count = Object.keys(this.manifest.boards).length;
+    if (count > 25 && this.flowMode === 'all') {
+      this.flowMode = 'focus';
+      const sel = document.getElementById('select-flow-mode') as HTMLSelectElement | null;
+      if (sel) sel.value = 'focus';
+    }
+
+    this.rebuildSpatialIndices();
+    this.chrome.syncPackSelect();
+    this.chrome.syncEmptyCanvasState();
+    this.mobileUi.syncPagerCounterBadge();
+    if (Object.keys(prevBoards).length === 0 && count > 0) this.fitAllBoards();
+    this.inspector.renderLayersTree();
+    this.inspector.renderDesignInspector();
+    this.mobileUi.syncContextPropertyBarContent();
+    this.syncLibraryData();
+    this.chrome.updateSyncPill('saved');
+    this.scheduleRender(true);
+  }
+
+  private async dispatchApplyOps(baseRev: number, ops: DesignOp[]): Promise<ApplyOpsResponse> {
+    if (!this.bridge.isConnected()) return { rev: baseRev + 1 };
+    const res = await this.scheduler.schedule('write', () =>
+      this.bridge.callServerTool('design_app_apply_ops', {
+        baseRev,
+        ops: ops.map(toServerApplyOp),
+        ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+      }),
+    );
+    if (res.isError) {
+      throw new Error(String(res.content?.[0]?.text ?? 'design_app_apply_ops failed'));
+    }
+    const sc = (res.structuredContent ?? {}) as {
+      rev?: number;
+      boardHashes?: Record<string, string>;
+      conflict?: unknown;
+    };
+    if (sc.boardHashes) {
+      for (const [bid, hash] of Object.entries(sc.boardHashes)) {
+        const b = this.manifest.boards[bid];
+        if (b) b.contentHash = hash;
+      }
+    }
+    return {
+      rev: typeof sc.rev === 'number' ? sc.rev : baseRev + 1,
+      updatedHashes: sc.boardHashes,
+      conflict: Boolean(sc.conflict),
+    };
+  }
+
+  private setTool(tool: ToolMode): void {
+    this.tool = tool;
+    this.viewportEl.dataset.tool = tool;
+    this.chrome.syncToolButtons(tool);
+  }
+
+  private applyTheme(theme: 'light' | 'dark'): void {
+    this.surfaceMode = theme;
+    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.setAttribute('data-surface-mode', theme);
+    const appEl = document.getElementById('app');
+    if (appEl) appEl.dataset.theme = theme;
+    this.boardMounter.setSurfaceMode(theme);
+    this.chrome.syncSurfaceModeButton();
+    this.scheduleRender();
+  }
+
+  private selectBoard(boardId: string | null, ueId: string | null): void {
+    this.selectedBoardId = boardId;
+    this.selectedUeId = ueId;
+    this.threePlane.setFocusedBoard(boardId);
+    if (boardId && !this.boardMounter.hasMounted(boardId)) {
+      if (this.boardMounter.hasHtmlCache(boardId)) this.boardMounter.enqueueHydrate(boardId);
+      else void this.sessionSync.fetchBoardsBatch([boardId]);
+    }
+    this.inspector.renderLayersTree();
+    this.inspector.renderDesignInspector();
+    this.mobileUi.syncPagerCounterBadge();
+    this.mobileUi.syncContextPropertyBarContent();
+    this.scheduleRender(true);
+
+    if (boardId && this.bridge.canUpdateModelContext()) {
+      const board = this.manifest.boards[boardId];
+      if (board) {
+        const layer = ueId ? this.boardMounter.getMounted(boardId)?.layers.find((l) => l.ueId === ueId) : undefined;
+        const rect: Rect2D = layer?.localRect ?? { x: 0, y: 0, w: board.w, h: board.h };
+        const block = buildMentionedElementContextBlock({
+          board,
+          anchor: {
+            boardId: board.id,
+            screenLabel: board.label,
+            ueId: ueId ?? `board_${board.id}`,
+            astPath: layer?.astPath ?? 'root[0]',
+            fingerprint: {
+              tag: layer?.tag ?? 'section',
+              relRect: [rect.x / Math.max(1, board.w), rect.y / Math.max(1, board.h), rect.w / Math.max(1, board.w), rect.h / Math.max(1, board.h)],
+            },
+          },
+          layerName: layer?.name ?? board.label,
+          rect,
+          styleSummary: `board=${board.w}x${board.h}; platform=${board.platform}`,
+        });
+        void this.bridge.updateModelContext([block]).catch(() => {});
+      }
+    }
+  }
+
+  private insertElementOnBoard(boardId: string, kind: MobileInsertKind): void {
+    const board = this.manifest.boards[boardId];
+    if (!board) return;
+    if (isFrozenBoardStatus(normalizeBoardStatus(board.status))) {
+      this.chrome.showToast(`Board "${board.label}" is ${board.status} — branch first to edit`);
+      return;
+    }
+    const ueId = `${kind}-${createOpId('n').slice(-6)}`;
+    const defaults: Record<MobileInsertKind, { text?: string; styles: Record<string, string> }> = {
+      text: { text: 'New heading', styles: { 'font-size': '18px', 'font-weight': '600', color: '#18181B', margin: '12px 16px' } },
+      frame: { text: 'Container', styles: { padding: '16px', 'border-radius': '12px', border: '1px solid rgba(0,0,0,0.12)', background: '#FFFFFF', margin: '12px 16px' } },
+      rect: { styles: { width: '120px', height: '72px', 'border-radius': '10px', background: '#E4E4E7', margin: '12px 16px' } },
+      sticky: { text: 'Review note', styles: { padding: '10px 12px', 'border-radius': '10px', background: '#FEF3C7', color: '#78350F', 'font-size': '13px', margin: '12px 16px' } },
+    };
+    const spec = defaults[kind];
+    const op: DesignOp = {
+      opId: createOpId('ins'),
+      type: 'el.insert',
+      boardId: board.id,
+      ueId,
+      payload: { elementKind: kind, ueId, ...(spec.text ? { text: spec.text } : {}), styles: spec.styles, expectedContentHash: board.contentHash },
+      inverse: { ueId },
+    };
+    this.opEngine.executeLocalOp(op);
+    this.persistence.enqueue([op], 'immediate');
+    this.chrome.showToast(`Inserted ${kind}`);
+  }
+
+  private openCommentPopover(boardId: string, ueId: string | null, worldPt: Point2D, screenPt: Point2D): void {
+    const pop = document.getElementById('comment-popover');
+    if (!pop) return;
+    this.pendingCommentDraft = { boardId, ueId, worldPt };
+    const lbl = document.getElementById('comment-target-label');
+    if (lbl) lbl.textContent = `${this.manifest.boards[boardId]?.label ?? boardId}${ueId ? ` › ${ueId}` : ''}`;
+    pop.style.left = `${clampNumber(screenPt.x + 12, 12, Math.max(12, this.viewportSize.w - 284))}px`;
+    pop.style.top = `${clampNumber(screenPt.y + 12, 56, Math.max(56, this.viewportSize.h - 190))}px`;
+    pop.dataset.open = 'true';
+    (document.getElementById('comment-input') as HTMLTextAreaElement | null)?.focus();
+  }
+
+  private closeCommentPopover(): void {
+    this.pendingCommentDraft = null;
+    const pop = document.getElementById('comment-popover');
+    if (pop) pop.dataset.open = 'false';
+  }
+
+  private async submitComment(sendToAgent: boolean): Promise<void> {
+    const draft = this.pendingCommentDraft;
+    const input = document.getElementById('comment-input') as HTMLTextAreaElement | null;
+    const text = input?.value.trim() ?? '';
+    if (!draft || !text) return;
+    const board = this.manifest.boards[draft.boardId];
+    const thread: CommentThreadRecord = {
+      id: createOpId('cmt'),
+      anchor: {
+        boardId: draft.boardId,
+        screenLabel: board?.label ?? draft.boardId,
+        ueId: draft.ueId ?? `board_${draft.boardId}`,
+        astPath: 'root[0]',
+        fingerprint: { tag: 'div', relRect: [0, 0, 1, 1] },
+      },
+      worldPos: draft.worldPt,
+      resolved: false,
+      messages: [{ author: 'user', text, at: new Date().toISOString() }],
+    };
+    this.comments.set(thread.id, thread);
+    this.persistence.enqueue([{ opId: createOpId('cmt'), type: 'comment.create', boardId: draft.boardId, ueId: draft.ueId ?? undefined, payload: { thread }, inverse: { id: thread.id } }], 'immediate');
+    if (input) input.value = '';
+    this.closeCommentPopover();
+    this.syncLibraryData();
+    this.scheduleRender();
+    if (sendToAgent) await this.handlePromptAgent(`Review comment on ${thread.anchor.screenLabel} (${thread.anchor.ueId}): ${text}`);
+    else this.chrome.showToast('Comment saved');
+  }
+
+  private async handlePromptAgent(rawPrompt: string): Promise<void> {
+    const prompt = rawPrompt.trim();
+    if (!prompt) return;
+    if (this.bridge.canSendMessage()) {
+      await this.bridge.sendMessage(prompt);
+      this.chrome.showToast('Sent to Antigravity — generating in chat…');
+      return;
+    }
+    const res = await this.bridge.promptAgent(prompt, 'AGY Design Session', this.activeWorkspaceRoot);
+    if (res.dispatched) {
+      this.chrome.showToast('Started Antigravity conversation');
+      return;
+    }
+    await copyTextToClipboard(res.prompt || prompt);
+    this.chrome.showToast("Prompt copied — paste in Antigravity chat or open from '+' panel for live sync");
+  }
+
+  private async handleStartTemplate(templateId: string, prompt: string): Promise<void> {
+    if (this.bridge.canSendMessage()) {
+      await this.bridge.sendMessage(prompt);
+      this.chrome.showToast('Sent to Antigravity — generating in chat…');
+      return;
+    }
+    if ((templateId === 'mobile-ios' || templateId === 'web-saas' || templateId === 'custom-blank') && this.bridge.isConnected()) {
+      try {
+        const initRes = await this.scheduler.schedule('write', () => this.bridge.initStarterSpec(templateId, undefined, this.activeWorkspaceRoot));
+        if (!initRes.isError) {
+          await this.reloadWorkspaceManifest();
+          this.toggleLibraryView(false);
+        }
+      } catch {}
+    }
+    await this.handlePromptAgent(prompt);
+  }
+
+  private async createPresetArtboard(presetKey: string): Promise<void> {
+    const spec = EMPTY_ARTBOARD_PRESETS[presetKey as keyof typeof EMPTY_ARTBOARD_PRESETS];
+    if (!spec) return;
+    const count = Object.keys(this.manifest.boards).length;
+    const boardId = `${spec.preset}-${count + 1}`;
+    const label = `${String(count + 1).padStart(2, '0')} ${spec.label.replace(/^\d+\s+/, '')}`;
+    const html = spec.html.replace(spec.label, label);
+    const contentHash = fnv1aHash32(html);
+    const x = 80 + count * (spec.width + 80);
+    const y = 80;
+    if (this.bridge.isConnected()) {
+      try {
+        await this.scheduler.schedule('write', () =>
+          this.bridge.upsertBoard({ id: boardId, title: label, html, platform: spec.platform, width: spec.width, height: spec.height, x, y, workspaceRoot: this.activeWorkspaceRoot }),
+        );
+      } catch {}
+    }
+    this.manifest.boards[boardId] = {
+      id: boardId, label, file: `boards/${boardId}.html`, platform: spec.platform,
+      renderMode: 'shadow-static', x, y, w: spec.width, h: spec.height, contentHash, dominantBg: spec.dominantBg, status: 'draft',
+    };
+    this.boardMounter.setHtmlCache(boardId, { html, css: '', contentHash });
+    this.toggleLibraryView(false);
+    this.chrome.syncEmptyCanvasState();
+    this.rebuildSpatialIndices();
+    this.fitAllBoards();
+    this.selectBoard(boardId, null);
+    this.syncLibraryData();
+    this.chrome.showToast(`Created ${label} (${spec.width}×${spec.height})`);
+  }
+
+  private toggleLibraryView(open: boolean): void {
+    this.libraryView?.setVisible(open);
+    const appEl = document.getElementById('app');
+    if (appEl) appEl.dataset.view = open ? 'library' : 'canvas';
+    const libBtn = document.getElementById('btn-toggle-library');
+    if (libBtn) libBtn.dataset.active = String(open);
+    const canvasBtn = document.getElementById('btn-canvas-tab');
+    if (canvasBtn) canvasBtn.dataset.active = String(!open);
+    if (open) {
+      this.syncLibraryData();
+      void this.refreshProjectsList();
+    } else {
+      this.handleResize();
+    }
+  }
+
+  private syncLibraryData(): void {
+    if (!this.libraryView) return;
+    const commentCounts = new Map<string, number>();
+    for (const c of this.comments.values()) {
+      if (!c.resolved) commentCounts.set(c.anchor.boardId, (commentCounts.get(c.anchor.boardId) ?? 0) + 1);
+    }
+    const cards: LibraryBoardCard[] = Object.values(this.manifest.boards).map((b) => {
+      const status = normalizeBoardStatus(b.status);
+      return {
+        id: b.id, label: b.label, platform: b.platform, status,
+        tags: Array.isArray(b.tags) ? b.tags : [],
+        sectionId: b.sectionId, sectionTitle: b.sectionId ? this.manifest.sections?.[b.sectionId]?.title : undefined,
+        commentCount: commentCounts.get(b.id) ?? 0, dominantBg: b.dominantBg || '#FFFFFF',
+        contentHash: b.contentHash, w: b.w, h: b.h,
+        approvedModified: status === 'approved' && Boolean(b.approval?.approvedContentHash && b.approval.approvedContentHash !== b.contentHash),
+      };
+    });
+    this.libraryView.setData(cards, Object.values(this.manifest.edges));
+  }
+
+  private async refreshProjectsList(): Promise<void> {
+    if (!this.bridge.isConnected() || !this.libraryView) return;
+    try {
+      const res = await this.scheduler.schedule('inspect', () =>
+        this.bridge.callServerTool('design_app_list_projects', { ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}) }),
+      );
+      const sc = res.structuredContent as { projects?: Array<Record<string, unknown>>; activeProject?: string } | undefined;
+      if (Array.isArray(sc?.projects)) this.libraryView.setProjects(sc.projects.map(normalizeServerProjectSummary), sc.activeProject);
+    } catch {}
+  }
+
+  private async switchToProject(project: ProjectSummaryItem): Promise<void> {
+    if (!this.bridge.isConnected()) return;
+    this.activeWorkspaceRoot = project.rootPath;
+    this.boardMounter.reset();
+    this.plane0.clearThumbnails();
+    await this.reloadWorkspaceManifest();
+    this.chrome.showToast(`Switched project: ${project.title}`);
+  }
+
+  private async openDiffModal(params: { mode: 'git' | 'boards' | 'live'; boardId: string; compareBoardId?: string; gitRef?: string }): Promise<void> {
+    if (!this.diffView) return;
+    const base = this.manifest.boards[params.boardId];
+    if (!base) return;
+    if (this.bridge.isConnected()) {
+      try {
+        const res = await this.scheduler.schedule('inspect', () =>
+          this.bridge.callServerTool('design_app_get_diff_pair', {
+            ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+            ...params,
+            gitRef: params.gitRef ?? 'HEAD',
+          }),
+        );
+        if (res.structuredContent) {
+          this.diffView.open(
+            normalizeServerDiffPair(res.structuredContent as Record<string, unknown>, {
+              mode: params.mode,
+              leftLabel: params.gitRef ?? base.label,
+              rightLabel: params.compareBoardId ? (this.manifest.boards[params.compareBoardId]?.label ?? base.label) : `${base.label} (Working)`,
+              boardWidth: base.w,
+              boardHeight: base.h,
+            }),
+          );
+          return;
+        }
+      } catch {}
+    }
+    const l = this.boardMounter.getHtmlCache(params.boardId);
+    const rId = params.compareBoardId ?? params.boardId;
+    const r = this.boardMounter.getHtmlCache(rId);
+    this.diffView.open({
+      mode: params.mode, leftLabel: base.label, rightLabel: this.manifest.boards[rId]?.label ?? `${base.label} (Current)`,
+      leftHtml: l?.html, rightHtml: r?.html, leftCss: l?.css, rightCss: r?.css, boardWidth: base.w, boardHeight: base.h,
+    });
+  }
+
+  private async triggerBranchBoard(board: BoardManifestItem): Promise<void> {
+    const newId = `${board.id}_v2_${Date.now().toString(36).slice(-3)}`;
+    if (this.bridge.isConnected()) {
+      try {
+        const res = await this.scheduler.schedule('write', () =>
+          this.bridge.callServerTool('design_branch_board', {
+            ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+            sourceBoardId: board.id, newId, label: `${board.label} (Draft)`,
+          }),
+        );
+        if (!res.isError) {
+          this.chrome.showToast(`Branched draft copy: ${newId}`);
+          await this.reloadWorkspaceManifest();
+          this.selectBoard(newId, null);
+          return;
+        }
+      } catch {}
+      if (this.bridge.canSendMessage()) {
+        await this.bridge.sendMessage(`Branch approved board "${board.id}" (${board.label}) into an editable draft via design_branch_board.`);
+        this.chrome.showToast('Requested branch copy in conversation');
+        return;
+      }
+    }
+    this.chrome.showToast('Run design_branch_board to create an editable draft copy');
+  }
+
+  private async bulkSetBoardStatus(boardIds: string[], status: BoardLifecycleStatus): Promise<void> {
+    const ops: DesignOp[] = [];
+    for (const id of boardIds) {
+      const b = this.manifest.boards[id];
+      if (!b) continue;
+      const prev = normalizeBoardStatus(b.status);
+      b.status = status;
+      ops.push({ opId: createOpId('st'), type: 'board.setStatus', boardId: id, payload: { status }, inverse: { status: prev } });
+    }
+    if (ops.length > 0) {
+      this.persistence.enqueue(ops, 'immediate');
+      this.syncLibraryData();
+      this.inspector.renderDesignInspector();
+      this.scheduleRender();
+      this.chrome.showToast(`Updated ${ops.length} board(s) -> ${status}`);
+    }
+  }
+
+  private requestBulkExport(boardIds: string[], format: string): void {
+    if (this.bridge.canSendMessage()) {
+      void this.bridge.sendMessage(`Export boards [${boardIds.join(', ')}] as ${format} via design_export.`);
+      this.chrome.showToast(`Requested ${format} export for ${boardIds.length} boards`);
+    } else {
+      this.chrome.showToast(`Selected ${boardIds.length} boards — run design_export(format="${format}")`);
+    }
+  }
+
+  private async handleExportSelection(format: string): Promise<void> {
+    if (this.bridge.isConnected()) {
+      try {
+        this.chrome.showToast(`Exporting ${format}…`);
+        const res = await this.scheduler.schedule('inspect', () =>
+          this.bridge.callServerTool('design_export', {
+            format,
+            ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+            ...(format.startsWith('claude-') ? { privacyMode: 'block' } : {}),
+          }),
+        );
+        const sc = (res.structuredContent ?? {}) as Record<string, unknown>;
+        if (res.isError || sc.ok === false) {
+          const errText = String(sc.error ?? res.content?.[0]?.text ?? 'Export failed');
+          this.chrome.showToast(
+            sc.code === 'ERR_PRIVACY_BLOCKED' || /privacy/i.test(errText)
+              ? 'Export blocked by privacy scan — scrub sensitive data or use privacyMode="redact"'
+              : `Export failed: ${errText.slice(0, 80)}`,
+          );
+          return;
+        }
+        this.chrome.showToast(typeof sc.outputPath === 'string' ? `Exported ${format} → ${sc.outputPath}` : `Exported ${format}`);
+        return;
+      } catch (err) {
+        if (/ERR_PRIVACY_BLOCKED|privacy/i.test(err instanceof Error ? err.message : String(err))) {
+          this.chrome.showToast('Export blocked by privacy scan — scrub sensitive data or use privacyMode="redact"');
+          return;
+        }
+      }
+    }
+    if (this.bridge.canSendMessage()) {
+      await this.bridge.sendMessage(`Export the current design workspace as ${format}.`);
+      this.chrome.showToast(`Requested ${format} export`);
+    } else {
+      this.chrome.showToast(`Run design_export(format="${format}") in conversation`);
+    }
+  }
+
+  private fitBoundsWithSafeChrome(bounds: AABB, maxFitZoom = 1.0): CameraState {
+    const padTop = 88;
+    const padBottom = 88;
+    const padX = 48;
+    const availW = Math.max(80, this.viewportSize.w - padX * 2);
+    const availH = Math.max(80, this.viewportSize.h - padTop - padBottom);
+    const z = clampNumber(Math.min(availW / Math.max(1, bounds.maxX - bounds.minX), availH / Math.max(1, bounds.maxY - bounds.minY)), 0.05, maxFitZoom);
+    return {
+      z,
+      tx: padX + availW * 0.5 - (bounds.minX + bounds.maxX) * 0.5 * z,
+      ty: padTop + availH * 0.5 - (bounds.minY + bounds.maxY) * 0.5 * z,
+    };
+  }
+
+  private panToBoard(board: BoardManifestItem): void {
+    this.camera.state = this.fitBoundsWithSafeChrome({ minX: board.x, minY: board.y, maxX: board.x + board.w, maxY: board.y + board.h }, 1.0);
+    this.camera.markGestureActive(performance.now());
+    this.mobileUi.showZoomBadge(this.camera.state.z);
+    this.scheduleRender(true);
+  }
+
+  private fitAllBoards(): void {
+    const boards = this.getOrderedVisibleBoards();
+    if (boards.length === 0) return;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const b of boards) {
+      if (b.x < minX) minX = b.x;
+      if (b.y < minY) minY = b.y;
+      if (b.x + b.w > maxX) maxX = b.x + b.w;
+      if (b.y + b.h > maxY) maxY = b.y + b.h;
+    }
+    this.camera.state = this.fitBoundsWithSafeChrome({ minX, minY, maxX, maxY }, 1.0);
+    this.camera.markGestureActive(performance.now());
+    this.mobileUi.showZoomBadge(this.camera.state.z);
+    this.scheduleRender(true);
+  }
+
+  private getOrderedVisibleBoards(): BoardManifestItem[] {
+    return Object.values(this.manifest.boards)
+      .filter((b) => !b.hidden)
+      .sort((a, b) => (a.y !== b.y ? a.y - b.y : a.x - b.x));
+  }
+}
+
+// Auto-boot in browser context (guard allows safe Node ESM import in unit tests)
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const start = () => {
+    if (document.getElementById('viewport')) {
+      (window as unknown as Record<string, unknown>).__ANTIGRAVITY_CANVAS__ = new AntigravityCanvasApp();
+    }
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start, { once: true });
+  } else {
+    start();
+  }
+}

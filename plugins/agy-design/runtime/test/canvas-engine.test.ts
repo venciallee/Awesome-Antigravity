@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { bundleUiStyles } from '../scripts/build.mjs';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -796,7 +797,14 @@ describe('Visual YIQ Pixel-Diff, Structural data-ue-id Diff & Capability-Aware S
 describe('Apple x Linear Canvas-First Design Studio Shell, Presets & Antigravity Agent Bridge', () => {
   it('enforces index.html Apple x Linear neutral palette, canvas-first floating chrome, 1x4 empty picker, borderless ask popover, and offline CSP invariants', () => {
     const here = dirname(fileURLToPath(import.meta.url));
-    const html = readFileSync(resolve(here, '../ui/index.html'), 'utf8');
+    const uiDir = resolve(here, '../ui');
+    const html = readFileSync(resolve(uiDir, 'index.html'), 'utf8');
+    const css = bundleUiStyles(uiDir);
+    const combined = `${html}\n<style>\n${css}\n</style>`;
+
+    // Markup uses build-time modular CSS injection
+    assert.ok(html.includes('<!-- INJECT_STYLES -->'));
+    assert.ok(css.length > 1000, 'Expected modular ui/styles/*.css to bundle non-empty CSS');
 
     // Canvas-first default + empty-canvas state + floating chrome IDs
     assert.ok(html.includes('id="app" data-view="canvas" data-theme="dark" data-empty-canvas="true"'));
@@ -815,23 +823,23 @@ describe('Apple x Linear Canvas-First Design Studio Shell, Presets & Antigravity
     assert.ok(html.includes('id="bridge-status"'));
 
     // Single-layer borderless input inside #ask-popover (zero nested box-in-box)
-    assert.match(html, /#ask-agent-input\s*\{[^}]*border:\s*none\s*!important/s);
+    assert.match(css, /#ask-agent-input[\s\S]*?\{[^}]*border:\s*none\s*!important/s);
 
     // 1x4 horizontal grid on desktop and 2x2 on narrow viewports (zero 3+1 orphan row)
-    assert.match(html, /#empty-artboard-grid\s*\{[^}]*repeat\(4,\s*minmax\(0,\s*1fr\)\)/s);
-    assert.match(html, /repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+    assert.match(css, /#empty-artboard-grid\s*\{[^}]*repeat\(4,\s*minmax\(0,\s*1fr\)\)/s);
+    assert.match(css, /repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
 
     // Apple x Linear neutral dark (#111112) & light (#F5F5F7) surfaces — ZERO terracotta/cream/Georgia
-    assert.ok(html.includes('#111112'));
-    assert.ok(html.includes('#F5F5F7'));
-    assert.equal(/#d97757/i.test(html), false, 'Terracotta #D97757 must not appear in Apple x Linear Studio');
-    assert.equal(/#faf9f5|#fdf5e0/i.test(html), false, 'Warm cream must not appear in Apple x Linear Studio');
-    assert.equal(/\bGeorgia\b/i.test(html), false, 'Georgia serif must not appear in Apple x Linear Studio');
+    assert.ok(combined.includes('#111112'));
+    assert.ok(combined.includes('#F5F5F7'));
+    assert.equal(/#d97757/i.test(combined), false, 'Terracotta #D97757 must not appear in Apple x Linear Studio');
+    assert.equal(/#faf9f5|#fdf5e0/i.test(combined), false, 'Warm cream must not appear in Apple x Linear Studio');
+    assert.equal(/\bGeorgia\b/i.test(combined), false, 'Georgia serif must not appear in Apple x Linear Studio');
 
     // Offline CSP & privacy invariants
-    assert.equal(/<(?:script|link)\b[^>]*\b(?:src|href)\s*=\s*['"]https?:\/\//i.test(html), false);
-    assert.equal(/\blocalStorage\b|\bindexedDB\b/i.test(html), false);
-    assert.equal(/\beval\s*\(|new\s+Function\s*\(/i.test(html), false);
+    assert.equal(/<(?:script|link)\b[^>]*\b(?:src|href)\s*=\s*['"]https?:\/\//i.test(combined), false);
+    assert.equal(/\blocalStorage\b|\bindexedDB\b/i.test(combined), false);
+    assert.equal(/\beval\s*\(|new\s+Function\s*\(/i.test(combined), false);
   });
 
   it('defines all 4 instant empty-canvas artboard presets, host theme detection, and target-mode icons', () => {

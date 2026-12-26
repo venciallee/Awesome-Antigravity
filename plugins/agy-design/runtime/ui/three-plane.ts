@@ -302,6 +302,13 @@ export class SharedThreePlane {
     return this.slots.size;
   }
 
+  public hasActiveRotatingSlots(): boolean {
+    for (const slot of this.slots.values()) {
+      if (slot.focused && slot.spec.autoRotate !== false) return true;
+    }
+    return false;
+  }
+
   public getTotalVramBytes(): number {
     let total = 0;
     for (const slot of this.slots.values()) {
@@ -526,5 +533,28 @@ export class SharedThreePlane {
     }
 
     gl.disable(gl.SCISSOR_TEST);
+  }
+
+  /** P1-8: Release all WebGL buffers, program, context, and tracked 3D slots. */
+  public dispose(): void {
+    if (this.gl) {
+      if (this.cubeMesh) {
+        this.gl.deleteBuffer(this.cubeMesh.posBuf);
+        this.gl.deleteBuffer(this.cubeMesh.normBuf);
+        this.cubeMesh = null;
+      }
+      if (this.sphereMesh) {
+        this.gl.deleteBuffer(this.sphereMesh.posBuf);
+        this.gl.deleteBuffer(this.sphereMesh.normBuf);
+        this.sphereMesh = null;
+      }
+      if (this.program) {
+        this.gl.deleteProgram(this.program);
+        this.program = null;
+      }
+      this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+      this.gl = null;
+    }
+    this.slots.clear();
   }
 }

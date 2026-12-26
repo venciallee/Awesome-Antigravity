@@ -409,7 +409,7 @@ export function drawFlowsOnCanvas2D(
     const srcScreen = worldToScreen(item.routed.sourcePtWorld.x, item.routed.sourcePtWorld.y, cam);
     if (item.routed.decisionNodeWorld) {
       const decScreen = worldToScreen(item.routed.decisionNodeWorld.x, item.routed.decisionNodeWorld.y, cam);
-      ctx.strokeStyle = '#D97757';
+      ctx.strokeStyle = '#3B82F6';
       ctx.setLineDash([]);
       ctx.beginPath();
       ctx.moveTo(srcScreen.x, srcScreen.y);
@@ -421,7 +421,7 @@ export function drawFlowsOnCanvas2D(
       const seg = item.routed.segments[j];
       if (!seg) continue;
       ctx.strokeStyle =
-        seg.style === 'error' ? '#C2413B' : seg.style === 'secondary' ? '#6B7280' : '#D97757';
+        seg.style === 'error' ? '#C2413B' : seg.style === 'secondary' ? '#6B7280' : '#3B82F6';
       ctx.setLineDash(seg.style === 'secondary' ? [5, 4] : []);
 
       const pts = seg.points.map((p) => worldToScreen(p.x, p.y, cam));
@@ -448,18 +448,27 @@ export function drawFlowsOnCanvas2D(
   ctx.restore();
 }
 
-/** Render crisp screen-space SVG flow layer (<= 120 edges, interactive labels + arrowheads). */
-export function renderFlowSvg(
-  svgEl: SVGSVGElement,
-  visibleEdges: readonly VisibleFlowEdge[],
-  cam: CameraState,
-): void {
-  const ns = 'http://www.w3.org/2000/svg';
-  const frag = document.createDocumentFragment();
+interface FlowSvgRenderState {
+  defsEl: SVGDefsElement;
+  edgesGroupEl: SVGGElement;
+  lastKey: string;
+  visible: boolean;
+}
 
+const flowSvgStateMap = new WeakMap<SVGSVGElement, FlowSvgRenderState>();
+
+function ensureFlowSvgContainers(svgEl: SVGSVGElement): FlowSvgRenderState {
+  const existing = flowSvgStateMap.get(svgEl);
+  if (existing && existing.defsEl.parentNode === svgEl && existing.edgesGroupEl.parentNode === svgEl) {
+    return existing;
+  }
+
+  const ns = 'http://www.w3.org/2000/svg';
   const defs = document.createElementNS(ns, 'defs');
+  defs.setAttribute('id', 'flow-defs');
+
   const markerSpecs: Array<{ id: string; fill: string }> = [
-    { id: 'ag-arrow-primary', fill: '#D97757' },
+    { id: 'ag-arrow-primary', fill: '#3B82F6' },
     { id: 'ag-arrow-secondary', fill: '#6B7280' },
     { id: 'ag-arrow-error', fill: '#C2413B' },
   ];
@@ -480,7 +489,86 @@ export function renderFlowSvg(
     marker.appendChild(poly);
     defs.appendChild(marker);
   }
-  frag.appendChild(defs);
+
+  const edgesGroup = document.createElementNS(ns, 'g');
+  edgesGroup.setAttribute('id', 'flow-edges-group');
+  svgEl.replaceChildren(defs, edgesGroup);
+
+  const state: FlowSvgRenderState = {
+    defsEl: defs,
+    edgesGroupEl: edgesGroup,
+    lastKey: '',
+    visible: true,
+  };
+  flowSvgStateMap.set(svgEl, state);
+  return state;
+}
+
+function buildFlowSvgMemoKey(
+  visibleEdges: readonly VisibleFlowEdge[],
+  cam: CameraState,
+  extraKey?: string,
+): string {
+  const parts: string[] = [
+    cam.tx.toFixed(2),
+    cam.ty.toFixed(2),
+    cam.z.toFixed(4),
+    extraKey ?? '',
+    String(visibleEdges.length),
+  ];
+  for (let i = 0; i < visibleEdges.length; i++) {
+    const item = visibleEdges[i];
+    if (!item) continue;
+    parts.push(
+      `${item.routed.edgeId}:${item.opacity.toFixed(2)}:${item.highlighted ? 1 : 0}:${item.showLabels ? 1 : 0}:${item.routed.sourcePtWorld.x.toFixed(1)},${item.routed.sourcePtWorld.y.toFixed(1)}:${item.routed.segments.length}`,
+    );
+  }
+  return parts.join('|');
+}
+
+/** Toggle flow SVG visibility without destroying DOM nodes during active pan/zoom gestures. */
+export function setFlowSvgVisible(svgEl: SVGSVGElement, visible: boolean): void {
+  const state = flowSvgStateMap.get(svgEl);
+  if (state) {
+    if (state.visible === visible) return;
+    state.visible = visible;
+  }
+  svgEl.style.visibility = visible ? 'visible' : 'hidden';
+}
+
+/** Invalidate memoization cache for a flow SVG element (e.g., on workspace reset). */
+export function clearFlowSvgCache(svgEl: SVGSVGElement): void {
+  const state = flowSvgStateMap.get(svgEl);
+  if (!state) return;
+  state.lastKey = '';
+  state.edgesGroupEl.replaceChildren();
+}
+
+/**
+ * Render crisp screen-space SVG flow layer (<= 120 edges, interactive labels + arrowheads).
+ * Mounts `<defs>` ONCE and memoizes edge output so unchanged frames incur 0 DOM writes.
+ * Returns `true` when SVG edge DOM was updated, `false` on memoization hit.
+ */
+export function renderFlowSvg(
+  svgEl: SVGSVGElement,
+  visibleEdges: readonly VisibleFlowEdge[],
+  cam: CameraState,
+  memoKey?: string,
+): boolean {
+  const state = ensureFlowSvgContainers(svgEl);
+  if (!state.visible) {
+    state.visible = true;
+    svgEl.style.visibility = 'visible';
+  }
+
+  const nextKey = buildFlowSvgMemoKey(visibleEdges, cam, memoKey);
+  if (state.lastKey === nextKey) {
+    return false;
+  }
+  state.lastKey = nextKey;
+
+  const ns = 'http://www.w3.org/2000/svg';
+  const frag = document.createDocumentFragment();
 
   for (let i = 0; i < visibleEdges.length; i++) {
     const item = visibleEdges[i];
@@ -497,8 +585,8 @@ export function renderFlowSvg(
     dot.setAttribute('cx', srcS.x.toFixed(1));
     dot.setAttribute('cy', srcS.y.toFixed(1));
     dot.setAttribute('r', '3.5');
-    dot.setAttribute('fill', '#FAF9F5');
-    dot.setAttribute('stroke', '#D97757');
+    dot.setAttribute('fill', '#FFFFFF');
+    dot.setAttribute('stroke', '#3B82F6');
     dot.setAttribute('stroke-width', '1.8');
     g.appendChild(dot);
 
@@ -510,7 +598,7 @@ export function renderFlowSvg(
       trunk.setAttribute('y1', srcS.y.toFixed(1));
       trunk.setAttribute('x2', decS.x.toFixed(1));
       trunk.setAttribute('y2', decS.y.toFixed(1));
-      trunk.setAttribute('stroke', '#D97757');
+      trunk.setAttribute('stroke', '#3B82F6');
       trunk.setAttribute('stroke-width', '1.6');
       g.appendChild(trunk);
 
@@ -520,8 +608,8 @@ export function renderFlowSvg(
         'points',
         `${decS.x},${decS.y - r} ${decS.x + r},${decS.y} ${decS.x},${decS.y + r} ${decS.x - r},${decS.y}`,
       );
-      diamond.setAttribute('fill', '#FAF9F5');
-      diamond.setAttribute('stroke', '#D97757');
+      diamond.setAttribute('fill', '#FFFFFF');
+      diamond.setAttribute('stroke', '#3B82F6');
       diamond.setAttribute('stroke-width', '1.6');
       g.appendChild(diamond);
     }
@@ -533,7 +621,7 @@ export function renderFlowSvg(
       const d = segmentToScreenSvgPath(seg, cam);
       if (!d) continue;
 
-      const color = seg.style === 'error' ? '#C2413B' : seg.style === 'secondary' ? '#6B7280' : '#D97757';
+      const color = seg.style === 'error' ? '#C2413B' : seg.style === 'secondary' ? '#6B7280' : '#3B82F6';
       const markerId =
         seg.style === 'error'
           ? 'ag-arrow-error'
@@ -563,7 +651,7 @@ export function renderFlowSvg(
         rect.setAttribute('width', approxW.toFixed(1));
         rect.setAttribute('height', '20');
         rect.setAttribute('rx', '10');
-        rect.setAttribute('fill', '#FAF9F5');
+        rect.setAttribute('fill', '#FFFFFF');
         rect.setAttribute('stroke', color);
         rect.setAttribute('stroke-width', '1');
         g.appendChild(rect);
@@ -574,7 +662,7 @@ export function renderFlowSvg(
         text.setAttribute('text-anchor', 'middle');
         text.setAttribute('font-size', '10.5');
         text.setAttribute('font-family', 'system-ui, -apple-system, sans-serif');
-        text.setAttribute('fill', '#141413');
+        text.setAttribute('fill', '#18181B');
         text.textContent = pillText.length > 28 ? `${pillText.slice(0, 27)}…` : pillText;
         g.appendChild(text);
       }
@@ -583,5 +671,6 @@ export function renderFlowSvg(
     frag.appendChild(g);
   }
 
-  svgEl.replaceChildren(frag);
+  state.edgesGroupEl.replaceChildren(frag);
+  return true;
 }

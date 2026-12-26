@@ -300,9 +300,31 @@ function assertOfflineCspClean(html) {
   return byteLen;
 }
 
+export function bundleUiStyles(targetUiDir = uiDir) {
+  const stylesDir = join(targetUiDir, 'styles');
+  if (!existsSync(stylesDir)) return '';
+  const cssFiles = readdirSync(stylesDir)
+    .filter((name) => !name.startsWith('.') && name.endsWith('.css'))
+    .sort();
+  if (cssFiles.length === 0) return '';
+  const chunks = [];
+  for (const name of cssFiles) {
+    const content = readFileSync(join(stylesDir, name), 'utf8').trimEnd();
+    if (!content) continue;
+    chunks.push(`/* === ${name} === */\n${content}`);
+  }
+  return chunks.join('\n\n').replace(/<\/style>/gi, '<\\/style>');
+}
+
 function buildCanvasHtml() {
   const indexPath = join(uiDir, 'index.html');
   let html = existsSync(indexPath) ? readFileSync(indexPath, 'utf8') : getFallbackHtmlShell();
+
+  if (html.includes('<!-- INJECT_STYLES -->')) {
+    const stylesCss = bundleUiStyles(uiDir);
+    const stylesTag = stylesCss ? `<style>\n${stylesCss}\n</style>` : '';
+    html = html.replace('<!-- INJECT_STYLES -->', () => stylesTag);
+  }
 
   const startersBundle = bundleDirectoryToIife(startersDir, ['./index.js'], '__AG_STARTERS__');
   const uiBundle = bundleDirectoryToIife(uiDir, ['./canvas-app.js'], '__AG_CANVAS_APP__');

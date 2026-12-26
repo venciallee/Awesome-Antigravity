@@ -1,0 +1,205 @@
+/* ============================================================================
+ * 00-tokens.css — Design Tokens, Canonical Z-Index Ladder & Base Shell Reset
+ * Apple macOS x Linear Precision x Antigravity Native (Zero CDN / Zero Serif)
+ * ========================================================================== */
+
+:root,
+[data-theme="dark"] {
+  /* Drafting surfaces */
+  --ag-bg: var(--color-background-primary, #111112);
+  --ag-bg-sidebar: var(--color-background-secondary, #161618);
+  --ag-bg-panel: var(--color-background-tertiary, #18181B);
+  --ag-bg-elevated: rgba(255, 255, 255, 0.06);
+  --ag-bg-active: rgba(255, 255, 255, 0.11);
+  --ag-dot-color: rgba(255, 255, 255, 0.065);
+
+  /* Frosted glass & elevated card shadows */
+  --ag-glass-bg: rgba(24, 24, 27, 0.84);
+  --ag-glass-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 8px 28px rgba(0, 0, 0, 0.45);
+  --ag-card-bg: #18181B;
+  --ag-card-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 4px 16px rgba(0, 0, 0, 0.28);
+  --ag-card-hover-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.20),
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    0 12px 30px rgba(0, 0, 0, 0.45);
+
+  /* Inks & borders */
+  --ag-ink: var(--color-text-primary, #F4F4F5);
+  --ag-ink-secondary: var(--color-text-secondary, #A1A1AA);
+  --ag-ink-muted: #71717A;
+  --ag-border: var(--color-border-primary, rgba(255, 255, 255, 0.08));
+  --ag-border-strong: rgba(255, 255, 255, 0.16);
+
+  /* High-contrast monochrome primary CTA (immune to host token overrides) */
+  --ag-primary-bg: #F4F4F5;
+  --ag-primary-hover: #FFFFFF;
+  --ag-primary-ink: #09090B;
+  --ag-primary-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+
+  /* Subtle Apple/Linear cobalt for canvas selection & keyboard focus only */
+  --ag-accent: #3B82F6;
+  --ag-focus-ring: rgba(99, 102, 241, 0.45);
+
+  /* Semantic statuses */
+  --ag-ok: #34D399;
+  --ag-ok-soft: rgba(52, 211, 153, 0.14);
+  --ag-warn: #FBBF24;
+  --ag-warn-soft: rgba(251, 191, 36, 0.14);
+  --ag-danger: #F87171;
+  --ag-danger-soft: rgba(248, 113, 113, 0.14);
+
+  /* Wireframe preset illustration tokens */
+  --ag-wire-bg: rgba(255, 255, 255, 0.035);
+  --ag-wire-stroke: rgba(255, 255, 255, 0.16);
+  --ag-wire-fill: rgba(255, 255, 255, 0.09);
+
+  /* Typography (Latin-first CJK-safe Apple/Linear sans + mono) */
+  --ag-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter",
+    "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif;
+  --ag-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+
+  /* Canonical Z-Index Ladder (single source of truth across all layers) */
+  --z-empty-stage: 25;
+  --z-side-panel: 35;
+  --z-dock: 42;
+  --z-mobile-dock: 46;
+  --z-popover: 48;
+  --z-library: 50;
+  --z-context-bar: 52;
+  --z-context-popover: 53;
+  --z-zoom-badge: 55;
+  --z-topbar: 60;
+  --z-comment-popover: 60;
+  --z-diff: 65;
+  --z-error-banner: 66;
+  --z-sheet-backdrop: 68;
+  --z-sheet: 70;
+  --z-bulk-bar: 70;
+  --z-pager: 72;
+  --z-pager-nav: 74;
+  --z-toast: 80;
+}
+
+[data-theme="light"] {
+  --ag-bg: var(--color-background-primary, #F5F5F7);
+  --ag-bg-sidebar: var(--color-background-secondary, #EFEFF2);
+  --ag-bg-panel: var(--color-background-tertiary, #FFFFFF);
+  --ag-bg-elevated: rgba(0, 0, 0, 0.045);
+  --ag-bg-active: rgba(0, 0, 0, 0.08);
+  --ag-dot-color: rgba(0, 0, 0, 0.06);
+
+  --ag-glass-bg: rgba(255, 255, 255, 0.88);
+  --ag-glass-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.90),
+    0 4px 20px rgba(0, 0, 0, 0.06);
+  --ag-card-bg: #FFFFFF;
+  --ag-card-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.07),
+    0 2px 8px rgba(0, 0, 0, 0.04);
+  --ag-card-hover-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.16),
+    0 10px 26px rgba(0, 0, 0, 0.08);
+
+  --ag-ink: var(--color-text-primary, #18181B);
+  --ag-ink-secondary: var(--color-text-secondary, #52525B);
+  --ag-ink-muted: #71717A;
+  --ag-border: var(--color-border-primary, rgba(0, 0, 0, 0.08));
+  --ag-border-strong: rgba(0, 0, 0, 0.16);
+
+  --ag-primary-bg: #18181B;
+  --ag-primary-hover: #27272A;
+  --ag-primary-ink: #FFFFFF;
+  --ag-primary-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+
+  --ag-accent: #2563EB;
+  --ag-focus-ring: rgba(99, 102, 241, 0.35);
+
+  --ag-ok: #15803D;
+  --ag-ok-soft: rgba(21, 128, 61, 0.10);
+  --ag-warn: #B45309;
+  --ag-warn-soft: rgba(180, 83, 9, 0.10);
+  --ag-danger: #DC2626;
+  --ag-danger-soft: rgba(220, 38, 38, 0.10);
+
+  --ag-wire-bg: rgba(0, 0, 0, 0.025);
+  --ag-wire-stroke: rgba(0, 0, 0, 0.14);
+  --ag-wire-fill: rgba(0, 0, 0, 0.07);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ag-bg);
+  color: var(--ag-ink);
+  font-family: var(--ag-font);
+  font-size: 13px;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app,
+#app-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ag-bg);
+  color: var(--ag-ink);
+}
+
+/* Context-aware chrome visibility */
+#app[data-view="library"] .canvas-only,
+[data-view="library"] .canvas-only {
+  display: none !important;
+}
+
+#app[data-view="canvas"] .library-only {
+  display: none !important;
+}
+
+#app[data-empty-canvas="true"] .populated-only {
+  display: none !important;
+}
+
+/* Mobile-only controls hidden on desktop */
+.mobile-only {
+  display: none;
+}
+
+/* Shared borderless single-layer input reset (zero box-in-box double border) */
+#ask-agent-input,
+.lib-prompt-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: none !important;
+  outline: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--ag-ink);
+  font: inherit;
+  font-size: 13px;
+  user-select: text;
+}
+
+#ask-agent-input { height: 32px; }
+.lib-prompt-input { height: 30px; }
+
+#ask-agent-input::placeholder,
+.lib-prompt-input::placeholder {
+  color: var(--ag-ink-muted);
+}

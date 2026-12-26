@@ -771,7 +771,7 @@ export function createDesignMcpServer(opts?: {
       name: 'design_export',
       title: 'Export Design Artifact',
       description:
-        'Compile .design/ boards into pptx-editable, pptx-screenshots, pdf, standalone-html, review-bundle, handoff, figma-svg, figma-ir, claude-bundle, claude-canvas-html, claude-design-system, or claude-design (alias of claude-bundle). Claude Design formats default privacyMode to "block".',
+        'Compile .design/ boards into pptx-editable, pptx-screenshots, pdf, standalone-html, review-bundle, handoff, figma-svg, figma-ir, claude-bundle, claude-canvas-html, claude-design-system, or claude-design (alias of claude-bundle). Callable from both model and app UI (including mobile Share Sheet). Claude Design formats default privacyMode to "block".',
       inputSchema: {
         type: 'object',
         required: ['format'],
@@ -1480,7 +1480,8 @@ export function createDesignMcpServer(opts?: {
   server.registerTool(
     {
       name: 'design_app_get_snapshots',
-      description: 'App-only: fetch LOD-1 cached board snapshot data URIs.',
+      description:
+        'App-only: fetch guaranteed LOD-0/LOD-1 board thumbnail data URIs (.design/snapshots/, .design/.eval/latest/shots/, or deterministic miniature SVG preview fallback for every board).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1534,14 +1535,46 @@ export function createDesignMcpServer(opts?: {
   server.registerTool(
     {
       name: 'design_app_apply_ops',
-      description: 'App-only: eagerly persist zero-token canvas/text/style/tweak/token/comment ops with OCC.',
+      description:
+        'App-only: eagerly persist zero-token canvas/text/style/insert/delete/lock/tweak/token/comment ops with OCC (supports board.*, edge.*, el.setText, el.setStyle, el.insert, el.delete, el.toggleLock, tweak.set, token.set, comment.*, packs.set, camera.set).',
       inputSchema: {
         type: 'object',
         required: ['ops'],
         properties: {
           workspaceRoot: { type: 'string' },
           expectedRev: { type: 'number' },
-          ops: { type: 'array', items: { type: 'object' } },
+          ops: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                type: {
+                  type: 'string',
+                  enum: [
+                    'board.move',
+                    'board.resize',
+                    'board.lock',
+                    'board.hide',
+                    'board.delete',
+                    'edge.upsert',
+                    'edge.delete',
+                    'el.setText',
+                    'el.setStyle',
+                    'el.insert',
+                    'el.delete',
+                    'el.toggleLock',
+                    'tweak.set',
+                    'token.set',
+                    'comment.upsert',
+                    'comment.resolve',
+                    'packs.set',
+                    'camera.set',
+                  ],
+                },
+              },
+              additionalProperties: true,
+            },
+          },
         },
       },
       _meta: APP_ONLY_META,

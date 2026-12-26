@@ -4,1391 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>AGY Design Studio</title>
-  <style>
-    /* ========================================================================
-     * Apple macOS x Linear Precision x Antigravity Native Canvas-First Studio
-     * Strictly neutral drafting surfaces + floating frosted glass chrome +
-     * high-contrast monochrome primary actions (zero terracotta/orange noise).
-     * ====================================================================== */
-    :root,
-    [data-theme="dark"] {
-      --ag-bg: var(--color-background-primary, #111112);
-      --ag-bg-sidebar: var(--color-background-secondary, #161618);
-      --ag-bg-panel: var(--color-background-tertiary, #18181B);
-      --ag-bg-elevated: rgba(255, 255, 255, 0.06);
-      --ag-bg-active: rgba(255, 255, 255, 0.11);
-      --ag-dot-color: rgba(255, 255, 255, 0.065);
-
-      --ag-glass-bg: rgba(24, 24, 27, 0.84);
-      --ag-glass-shadow:
-        0 0 0 1px rgba(255, 255, 255, 0.08),
-        inset 0 1px 0 rgba(255, 255, 255, 0.07),
-        0 8px 28px rgba(0, 0, 0, 0.45);
-      --ag-card-bg: #18181B;
-      --ag-card-shadow:
-        0 0 0 1px rgba(255, 255, 255, 0.08),
-        inset 0 1px 0 rgba(255, 255, 255, 0.06),
-        0 4px 16px rgba(0, 0, 0, 0.28);
-      --ag-card-hover-shadow:
-        0 0 0 1px rgba(255, 255, 255, 0.20),
-        inset 0 1px 0 rgba(255, 255, 255, 0.10),
-        0 12px 30px rgba(0, 0, 0, 0.45);
-
-      --ag-ink: var(--color-text-primary, #F4F4F5);
-      --ag-ink-secondary: var(--color-text-secondary, #A1A1AA);
-      --ag-ink-muted: #71717A;
-      --ag-border: var(--color-border-primary, rgba(255, 255, 255, 0.08));
-      --ag-border-strong: rgba(255, 255, 255, 0.16);
-
-      /* High-contrast monochrome primary action */
-      --ag-primary-bg: #F4F4F5;
-      --ag-primary-hover: #FFFFFF;
-      --ag-primary-ink: #09090B;
-
-      /* Subtle Apple/Linear cobalt for canvas selection & keyboard focus only */
-      --ag-accent: #3B82F6;
-      --ag-focus-ring: rgba(99, 102, 241, 0.45);
-
-      --ag-ok: #34D399;
-      --ag-ok-soft: rgba(52, 211, 153, 0.14);
-      --ag-warn: #FBBF24;
-      --ag-warn-soft: rgba(251, 191, 36, 0.14);
-      --ag-danger: #F87171;
-      --ag-danger-soft: rgba(248, 113, 113, 0.14);
-
-      --ag-wire-bg: rgba(255, 255, 255, 0.035);
-      --ag-wire-stroke: rgba(255, 255, 255, 0.16);
-      --ag-wire-fill: rgba(255, 255, 255, 0.09);
-
-      --ag-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter",
-        "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif;
-      --ag-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
-    }
-
-    [data-theme="light"] {
-      --ag-bg: var(--color-background-primary, #F5F5F7);
-      --ag-bg-sidebar: var(--color-background-secondary, #EFEFF2);
-      --ag-bg-panel: var(--color-background-tertiary, #FFFFFF);
-      --ag-bg-elevated: rgba(0, 0, 0, 0.045);
-      --ag-bg-active: rgba(0, 0, 0, 0.08);
-      --ag-dot-color: rgba(0, 0, 0, 0.06);
-
-      --ag-glass-bg: rgba(255, 255, 255, 0.88);
-      --ag-glass-shadow:
-        0 0 0 1px rgba(0, 0, 0, 0.07),
-        inset 0 1px 0 rgba(255, 255, 255, 0.90),
-        0 4px 20px rgba(0, 0, 0, 0.06);
-      --ag-card-bg: #FFFFFF;
-      --ag-card-shadow:
-        0 0 0 1px rgba(0, 0, 0, 0.07),
-        0 2px 8px rgba(0, 0, 0, 0.04);
-      --ag-card-hover-shadow:
-        0 0 0 1px rgba(0, 0, 0, 0.16),
-        0 10px 26px rgba(0, 0, 0, 0.08);
-
-      --ag-ink: var(--color-text-primary, #18181B);
-      --ag-ink-secondary: var(--color-text-secondary, #52525B);
-      --ag-ink-muted: #71717A;
-      --ag-border: var(--color-border-primary, rgba(0, 0, 0, 0.08));
-      --ag-border-strong: rgba(0, 0, 0, 0.16);
-
-      --ag-primary-bg: #18181B;
-      --ag-primary-hover: #27272A;
-      --ag-primary-ink: #FFFFFF;
-
-      --ag-accent: #2563EB;
-      --ag-focus-ring: rgba(99, 102, 241, 0.35);
-
-      --ag-ok: #15803D;
-      --ag-ok-soft: rgba(21, 128, 61, 0.10);
-      --ag-warn: #B45309;
-      --ag-warn-soft: rgba(180, 83, 9, 0.10);
-      --ag-danger: #DC2626;
-      --ag-danger-soft: rgba(220, 38, 38, 0.10);
-
-      --ag-wire-bg: rgba(0, 0, 0, 0.025);
-      --ag-wire-stroke: rgba(0, 0, 0, 0.14);
-      --ag-wire-fill: rgba(0, 0, 0, 0.07);
-    }
-
-    *, *::before, *::after { box-sizing: border-box; }
-    [hidden] { display: none !important; }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: var(--ag-bg);
-      color: var(--ag-ink);
-      font-family: var(--ag-font);
-      font-size: 13px;
-      user-select: none;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    #app,
-    #app-shell {
-      position: relative;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: var(--ag-bg);
-      color: var(--ag-ink);
-    }
-
-    /* Context-aware chrome visibility */
-    #app[data-view="library"] .canvas-only,
-    [data-view="library"] .canvas-only {
-      display: none !important;
-    }
-
-    #app[data-view="canvas"] .library-only {
-      display: none !important;
-    }
-
-    #app[data-empty-canvas="true"] .populated-only {
-      display: none !important;
-    }
-
-    /* ========================================================================
-     * Floating Transparent Top Overlay (Two Compact Frosted Glass Pills)
-     * ====================================================================== */
-    #topbar {
-      position: absolute;
-      top: 12px;
-      left: 14px;
-      right: 14px;
-      height: 38px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      background: transparent;
-      border: none;
-      pointer-events: none;
-      z-index: 60;
-    }
-
-    .glass-pill {
-      pointer-events: auto;
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      height: 36px;
-      padding: 3px 5px;
-      border-radius: 10px;
-      background: var(--ag-glass-bg);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      box-shadow: var(--ag-glass-shadow);
-      min-width: 0;
-    }
-
-    .pill-sep {
-      width: 1px;
-      height: 16px;
-      background: var(--ag-border);
-      margin: 0 2px;
-      flex-shrink: 0;
-    }
-
-    /* Quiet Page Switcher Pill (`Page 1 ▾`) */
-    .tb-page-btn {
-      height: 28px;
-      padding: 0 9px;
-      border-radius: 7px;
-      border: none;
-      background: transparent;
-      color: var(--ag-ink);
-      font: inherit;
-      font-size: 12.5px;
-      font-weight: 500;
-      letter-spacing: -0.01em;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      white-space: nowrap;
-      cursor: pointer;
-      transition: background-color 140ms ease, color 140ms ease;
-    }
-    .tb-page-btn:hover { background: var(--ag-bg-elevated); }
-    .tb-page-btn[data-active="true"] { background: var(--ag-bg-active); }
-
-    :root[data-theme="light"] #btn-toggle-library,
-    [data-theme="light"] #btn-toggle-library {
-      color: #18181B;
-    }
-    :root[data-theme="dark"] #btn-toggle-library,
-    [data-theme="dark"] #btn-toggle-library {
-      color: #F4F4F5;
-    }
-
-    .tb-chevron {
-      opacity: 0.65;
-      font-size: 10px;
-      line-height: 1;
-    }
-
-    /* Subtle Connection Status Dot */
-    #bridge-status {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 0 7px 0 4px;
-      color: var(--ag-ink-secondary);
-      font-size: 11px;
-      font-weight: 500;
-      white-space: nowrap;
-    }
-
-    :root[data-theme="light"] #bridge-status,
-    [data-theme="light"] #bridge-status {
-      color: #52525B;
-    }
-    :root[data-theme="dark"] #bridge-status,
-    [data-theme="dark"] #bridge-status {
-      color: #A1A1AA;
-    }
-
-    .bridge-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 999px;
-      background: #71717A;
-      display: inline-block;
-      flex-shrink: 0;
-    }
-    :root[data-theme="light"] #bridge-status[data-mode="live"] .bridge-dot,
-    [data-theme="light"] #bridge-status[data-mode="live"] .bridge-dot { background: #15803D; }
-    :root[data-theme="dark"] #bridge-status[data-mode="live"] .bridge-dot,
-    [data-theme="dark"] #bridge-status[data-mode="live"] .bridge-dot { background: #34D399; }
-    #bridge-status-label { display: none; }
-    @media (min-width: 720px) {
-      #bridge-status-label { display: inline; }
-    }
-
-    /* Generic Quiet Buttons & Icon Buttons */
-    .tb-btn, .tb-select {
-      height: 28px;
-      padding: 0 8px;
-      border-radius: 7px;
-      border: 1px solid transparent;
-      background: transparent;
-      color: var(--ag-ink-secondary);
-      font: inherit;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-      white-space: nowrap;
-      transition: background-color 140ms ease, color 140ms ease;
-    }
-
-    .tb-btn:hover, .tb-select:hover {
-      background: var(--ag-bg-elevated);
-      color: var(--ag-ink);
-    }
-
-    .tb-btn[data-active="true"] {
-      background: var(--ag-bg-active);
-      color: var(--ag-ink);
-    }
-
-    .tb-btn:disabled {
-      opacity: 0.32;
-      cursor: default;
-      pointer-events: none;
-    }
-
-    .tb-icon-btn {
-      width: 30px;
-      height: 28px;
-      padding: 0;
-      border-radius: 7px;
-      color: var(--ag-ink-secondary);
-    }
-    .tb-icon-btn:hover { color: var(--ag-ink); }
-    .tb-icon-btn[data-active="true"] {
-      background: var(--ag-bg-active);
-      color: var(--ag-ink);
-    }
-
-    .tb-select {
-      max-width: 118px;
-      font-size: 11.5px;
-      color: var(--ag-ink-secondary);
-      padding: 0 6px;
-    }
-
-    .tb-btn:focus-visible,
-    .tb-page-btn:focus-visible,
-    .tb-select:focus-visible,
-    .artboard-preset-card:focus-visible,
-    .dock-ask-btn:focus-visible,
-    .ask-submit-btn:focus-visible {
-      outline: 2px solid var(--ag-focus-ring);
-      outline-offset: 2px;
-    }
-
-    #sync-pill {
-      font-size: 11px;
-      padding: 0 7px;
-      color: var(--ag-ink-muted);
-      white-space: nowrap;
-    }
-    #sync-pill[data-status="saved"] { color: var(--ag-ok); }
-    #sync-pill[data-status="saving"] { color: var(--ag-ink-secondary); }
-    #sync-pill[data-status="conflict"], #sync-pill[data-status="error"] { color: var(--ag-danger); }
-
-    /* ========================================================================
-     * Full-Bleed Infinite Drafting Canvas & Floating Glass Drawers
-     * ====================================================================== */
-    #workspace-main {
-      position: relative;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-    }
-
-    #viewport {
-      position: relative;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      touch-action: none;
-      contain: strict;
-      background-color: var(--ag-bg);
-      background-image: radial-gradient(circle, var(--ag-dot-color) 1px, transparent 1px);
-      background-size: 24px 24px;
-      cursor: default;
-    }
-    #viewport[data-tool="hand"] { cursor: grab; }
-    #viewport[data-panning="true"] { cursor: grabbing; }
-    #viewport[data-tool="comment"] { cursor: crosshair; }
-
-    #grid-canvas,
-    #three-shared-canvas,
-    #flow-svg,
-    #overlay-layer {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-    }
-
-    #world-layer {
-      position: absolute;
-      left: 0;
-      top: 0;
-      transform-origin: 0 0;
-    }
-
-    .artboard-host {
-      position: absolute;
-      left: 0;
-      top: 0;
-      contain: layout style paint size;
-      border-radius: 6px;
-      box-shadow: 0 0 0 1px var(--ag-border), 0 12px 32px rgba(0, 0, 0, 0.24);
-      background: #FFFFFF;
-      overflow: hidden;
-    }
-
-    /* Floating Glass Side Panels (Collapsed by default on empty canvas) */
-    .side-panel {
-      position: absolute;
-      top: 60px;
-      bottom: 72px;
-      left: 14px;
-      width: 240px;
-      border-radius: 12px;
-      background: var(--ag-glass-bg);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      box-shadow: var(--ag-glass-shadow);
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      z-index: 35;
-    }
-
-    .side-panel.right {
-      left: auto;
-      right: 14px;
-      width: 264px;
-    }
-
-    .side-panel[data-collapsed="true"] {
-      display: none;
-    }
-
-    .panel-header {
-      padding: 10px 12px;
-      border-bottom: 1px solid var(--ag-border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-weight: 600;
-      font-size: 11px;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: var(--ag-ink-muted);
-    }
-
-    .panel-subbar {
-      padding: 6px 10px;
-      border-bottom: 1px solid var(--ag-border);
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .panel-tabs {
-      display: flex;
-      gap: 4px;
-      padding: 6px 8px;
-      border-bottom: 1px solid var(--ag-border);
-    }
-
-    .panel-tab {
-      flex: 1;
-      height: 26px;
-      border: none;
-      border-radius: 6px;
-      background: transparent;
-      color: var(--ag-ink-secondary);
-      font: inherit;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-    }
-    .panel-tab[data-active="true"] {
-      background: var(--ag-bg-active);
-      color: var(--ag-ink);
-      font-weight: 600;
-    }
-
-    .panel-body {
-      flex: 1;
-      overflow-y: auto;
-      padding: 10px;
-    }
-
-    .layer-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 8px;
-      border-radius: 6px;
-      cursor: pointer;
-      color: var(--ag-ink);
-      font-size: 12px;
-    }
-    .layer-row:hover { background: var(--ag-bg-elevated); }
-    .layer-row[data-selected="true"] {
-      background: var(--ag-bg-active);
-      color: var(--ag-ink);
-      font-weight: 600;
-    }
-    .layer-kind {
-      font-family: var(--ag-mono);
-      font-size: 10px;
-      padding: 1px 5px;
-      border-radius: 4px;
-      background: var(--ag-bg-elevated);
-      color: var(--ag-ink-muted);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .prop-section {
-      margin-bottom: 14px;
-      padding-bottom: 12px;
-      border-bottom: 1px solid var(--ag-border);
-    }
-    .prop-title {
-      font-size: 10.5px;
-      font-weight: 600;
-      color: var(--ag-ink-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      margin-bottom: 8px;
-    }
-    .prop-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-    }
-    .prop-field {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .prop-field label {
-      font-size: 11px;
-      color: var(--ag-ink-secondary);
-    }
-    .prop-input {
-      height: 28px;
-      padding: 0 8px;
-      border: 1px solid var(--ag-border);
-      border-radius: 6px;
-      background: var(--ag-bg-elevated);
-      color: var(--ag-ink);
-      font: inherit;
-      font-size: 12px;
-      width: 100%;
-    }
-    .prop-input::placeholder { color: var(--ag-ink-muted); }
-
-    .align-matrix {
-      display: grid;
-      grid-template-columns: repeat(3, 24px);
-      gap: 3px;
-      padding: 4px;
-      background: var(--ag-bg-elevated);
-      border-radius: 7px;
-      width: fit-content;
-    }
-    .align-cell {
-      width: 24px;
-      height: 24px;
-      border-radius: 5px;
-      border: 1px solid transparent;
-      background: transparent;
-      cursor: pointer;
-      display: grid;
-      place-items: center;
-    }
-    .align-cell[data-active="true"] {
-      border-color: var(--ag-border-strong);
-      background: var(--ag-bg-active);
-    }
-
-    /* ========================================================================
-     * Centered Empty Canvas Artboard Picker (STRICT 1x4 Desktop / 2x2 Narrow)
-     * ====================================================================== */
-    #empty-canvas-stage {
-      position: absolute;
-      inset: 0;
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 64px 20px 92px;
-      pointer-events: none;
-      z-index: 25;
-    }
-
-    #app[data-view="canvas"][data-empty-canvas="true"] #empty-canvas-stage {
-      display: flex;
-    }
-
-    .empty-stage-inner {
-      pointer-events: auto;
-      width: 100%;
-      max-width: 660px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-    }
-
-    .empty-stage-title {
-      margin: 0;
-      font-size: 17px;
-      font-weight: 500;
-      letter-spacing: -0.02em;
-      line-height: 1.3;
-      color: var(--ag-ink);
-    }
-
-    .empty-stage-subtitle {
-      margin: 6px 0 24px;
-      font-size: 13px;
-      font-weight: 400;
-      line-height: 1.45;
-      color: var(--ag-ink-secondary);
-    }
-
-    #empty-artboard-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 14px;
-      width: 100%;
-      max-width: 660px;
-    }
-
-    @media (max-width: 560px) {
-      #empty-artboard-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        max-width: 340px;
-        gap: 12px;
-      }
-    }
-
-    .artboard-preset-card {
-      appearance: none;
-      border: none;
-      background: var(--ag-card-bg);
-      box-shadow: var(--ag-card-shadow);
-      border-radius: 12px;
-      padding: 14px 12px 13px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 10px;
-      color: var(--ag-ink);
-      font: inherit;
-      cursor: pointer;
-      transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease;
-    }
-
-    .artboard-preset-card:hover {
-      transform: translateY(-2px);
-      box-shadow: var(--ag-card-hover-shadow);
-    }
-
-    .artboard-preset-card:active {
-      transform: translateY(0) scale(0.985);
-    }
-
-    .preset-preview {
-      width: 100%;
-      height: 76px;
-      display: grid;
-      place-items: center;
-    }
-
-    .preset-meta {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 2px;
-      min-width: 0;
-    }
-
-    .preset-name {
-      font-size: 13px;
-      font-weight: 500;
-      letter-spacing: -0.01em;
-      color: var(--ag-ink);
-      white-space: nowrap;
-    }
-
-    .preset-dim {
-      font-family: var(--ag-mono);
-      font-size: 11px;
-      font-variant-numeric: tabular-nums;
-      color: var(--ag-ink-muted);
-      white-space: nowrap;
-    }
-
-    /* ========================================================================
-     * Floating Bottom Glass Dock + Single-Layer Borderless Ask Popover
-     * ====================================================================== */
-    #canvas-dock {
-      position: absolute;
-      left: 50%;
-      bottom: 18px;
-      transform: translateX(-50%);
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      height: 42px;
-      padding: 4px 6px;
-      border-radius: 9999px;
-      background: var(--ag-glass-bg);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      box-shadow: var(--ag-glass-shadow);
-      z-index: 42;
-      max-width: calc(100% - 24px);
-    }
-
-    .dock-sep {
-      width: 1px;
-      height: 18px;
-      background: var(--ag-border);
-      margin: 0 3px;
-      flex-shrink: 0;
-    }
-
-    #canvas-dock .tb-btn {
-      width: 32px;
-      height: 32px;
-      padding: 0;
-      border-radius: 9999px;
-      color: var(--ag-ink-secondary);
-    }
-    #canvas-dock .tb-btn:hover { color: var(--ag-ink); }
-    #canvas-dock .tb-btn[data-active="true"] {
-      background: var(--ag-bg-active);
-      color: var(--ag-ink);
-    }
-
-    #bottom-hud {
-      display: inline-flex;
-      align-items: center;
-      gap: 1px;
-    }
-
-    #bottom-hud #btn-zoom-reset {
-      width: auto;
-      padding: 0 8px;
-      font-family: var(--ag-mono);
-      font-size: 11px;
-      font-variant-numeric: tabular-nums;
-      color: var(--ag-ink-secondary);
-    }
-
-    #bottom-hud #btn-zoom-out,
-    #bottom-hud #btn-zoom-in,
-    #bottom-hud #btn-zoom-fit {
-      width: 26px;
-      height: 28px;
-      font-size: 11.5px;
-    }
-
-    /* Hide verbose zoom buttons on narrow viewports, keep 100% pill clean */
-    @media (max-width: 560px) {
-      #bottom-hud #btn-zoom-out,
-      #bottom-hud #btn-zoom-in,
-      #bottom-hud #btn-zoom-fit {
-        display: none;
-      }
-    }
-
-    #hud-stats {
-      display: none;
-    }
-
-    /* ONE High-Contrast Monochrome Primary CTA in Dock */
-    .dock-ask-btn {
-      height: 32px;
-      padding: 0 14px;
-      border-radius: 9999px;
-      border: none;
-      background: #F4F4F5;
-      color: #09090B;
-      font: inherit;
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      white-space: nowrap;
-      cursor: pointer;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
-      transition: background-color 140ms ease, transform 120ms ease;
-    }
-    .dock-ask-btn:hover { background: #FFFFFF; }
-    .dock-ask-btn:active { transform: scale(0.975); }
-
-    :root[data-theme="dark"] #btn-ask-agent,
-    [data-theme="dark"] #btn-ask-agent,
-    :root[data-theme="dark"] #ask-agent-submit,
-    [data-theme="dark"] #ask-agent-submit {
-      background: #F4F4F5 !important;
-      color: #09090B !important;
-    }
-    :root[data-theme="dark"] #btn-ask-agent:hover,
-    [data-theme="dark"] #btn-ask-agent:hover,
-    :root[data-theme="dark"] #ask-agent-submit:hover,
-    [data-theme="dark"] #ask-agent-submit:hover {
-      background: #FFFFFF !important;
-    }
-
-    :root[data-theme="light"] #btn-ask-agent,
-    [data-theme="light"] #btn-ask-agent,
-    :root[data-theme="light"] #ask-agent-submit,
-    [data-theme="light"] #ask-agent-submit {
-      background: #18181B !important;
-      color: #FFFFFF !important;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
-    }
-    :root[data-theme="light"] #btn-ask-agent:hover,
-    [data-theme="light"] #btn-ask-agent:hover,
-    :root[data-theme="light"] #ask-agent-submit:hover,
-    [data-theme="light"] #ask-agent-submit:hover {
-      background: #27272A !important;
-    }
-
-    /* Single-Layer Borderless Ask Popover Floating Above Dock */
-    #ask-popover {
-      position: absolute;
-      left: 50%;
-      bottom: 70px;
-      transform: translateX(-50%);
-      width: min(520px, calc(100% - 28px));
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 6px 6px 14px;
-      border-radius: 14px;
-      background: var(--ag-glass-bg);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      box-shadow: var(--ag-glass-shadow);
-      z-index: 48;
-    }
-
-    #ask-popover:focus-within {
-      box-shadow:
-        0 0 0 1px var(--ag-border-strong),
-        0 0 0 3px var(--ag-focus-ring),
-        0 12px 32px rgba(0, 0, 0, 0.32);
-    }
-
-    /* Strictly ZERO border/outline/background on inner input — no box-in-box! */
-    #ask-agent-input {
-      flex: 1;
-      min-width: 0;
-      height: 32px;
-      padding: 0;
-      margin: 0;
-      border: none !important;
-      outline: none !important;
-      background: transparent !important;
-      box-shadow: none !important;
-      color: var(--ag-ink);
-      font: inherit;
-      font-size: 13px;
-      user-select: text;
-    }
-
-    #ask-agent-input::placeholder {
-      color: var(--ag-ink-muted);
-    }
-
-    .ask-submit-btn {
-      width: 30px;
-      height: 30px;
-      border-radius: 9999px;
-      border: none;
-      background: var(--ag-primary-bg);
-      color: var(--ag-primary-ink);
-      display: grid;
-      place-items: center;
-      cursor: pointer;
-      flex-shrink: 0;
-      transition: background-color 140ms ease, transform 120ms ease;
-    }
-    .ask-submit-btn:hover { background: var(--ag-primary-hover); }
-    .ask-submit-btn:active { transform: scale(0.94); }
-
-    /* ========================================================================
-     * Selection Box, Resize Handles, Comments & Toast
-     * ====================================================================== */
-    .sel-box {
-      position: absolute;
-      border: 1.5px solid var(--ag-accent);
-      pointer-events: none;
-    }
-    .sel-label {
-      position: absolute;
-      left: 0;
-      top: -24px;
-      font-size: 11px;
-      font-weight: 500;
-      color: var(--ag-ink);
-      background: var(--ag-glass-bg);
-      backdrop-filter: blur(12px);
-      box-shadow: 0 0 0 1px var(--ag-border);
-      padding: 2px 8px;
-      border-radius: 6px;
-      white-space: nowrap;
-      pointer-events: auto;
-      cursor: grab;
-    }
-    .resize-handle {
-      position: absolute;
-      width: 8px;
-      height: 8px;
-      margin: -4px 0 0 -4px;
-      background: #FFFFFF;
-      border: 1.5px solid var(--ag-accent);
-      border-radius: 2px;
-      pointer-events: auto;
-    }
-    .resize-handle::after {
-      content: "";
-      position: absolute;
-      inset: -4px;
-    }
-
-    .comment-pin {
-      position: absolute;
-      width: 22px;
-      height: 22px;
-      margin: -11px 0 0 -11px;
-      border-radius: 50% 50% 50% 2px;
-      background: var(--ag-primary-bg);
-      color: var(--ag-primary-ink);
-      font-size: 10px;
-      font-weight: 700;
-      display: grid;
-      place-items: center;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
-      pointer-events: auto;
-      cursor: pointer;
-    }
-
-    #comment-popover {
-      position: absolute;
-      width: 272px;
-      background: var(--ag-glass-bg);
-      backdrop-filter: blur(16px);
-      box-shadow: var(--ag-glass-shadow);
-      border-radius: 12px;
-      padding: 12px;
-      display: none;
-      flex-direction: column;
-      gap: 8px;
-      z-index: 60;
-      pointer-events: auto;
-    }
-    #comment-popover[data-open="true"] { display: flex; }
-    #comment-popover textarea {
-      width: 100%;
-      min-height: 64px;
-      border: 1px solid var(--ag-border);
-      border-radius: 8px;
-      background: var(--ag-bg-elevated);
-      color: var(--ag-ink);
-      font: inherit;
-      padding: 8px;
-      resize: vertical;
-      user-select: text;
-    }
-
-    #toast {
-      position: fixed;
-      right: 16px;
-      bottom: 72px;
-      padding: 8px 13px;
-      border-radius: 10px;
-      background: var(--ag-primary-bg);
-      color: var(--ag-primary-ink);
-      font-size: 12px;
-      font-weight: 500;
-      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25);
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 160ms ease;
-      z-index: 80;
-      max-width: 360px;
-    }
-    #toast[data-visible="true"] { opacity: 1; }
-
-    /* Lifecycle Status Pills */
-    .status-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      font-size: 10.5px;
-      font-weight: 500;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: var(--ag-bg-elevated);
-      color: var(--ag-ink-secondary);
-    }
-    .status-in-review { color: var(--ag-warn); background: var(--ag-warn-soft); }
-    .status-approved { color: var(--ag-ok); background: var(--ag-ok-soft); }
-    .status-implemented { color: var(--ag-accent); background: rgba(59, 130, 246, 0.14); }
-    .status-archived { opacity: 0.6; }
-    .status-warn { color: var(--ag-warn); background: var(--ag-warn-soft); }
-
-    .frozen-banner {
-      padding: 10px;
-      border-radius: 9px;
-      border: 1px solid var(--ag-border);
-      background: var(--ag-bg-elevated);
-      margin-bottom: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      font-size: 11.5px;
-    }
-
-    /* ========================================================================
-     * On-Demand Floating Library Overlay & Diff Overlay (Same Neutral Palette)
-     * ====================================================================== */
-    #library-view,
-    #diff-overlay {
-      position: fixed;
-      inset: 0;
-      padding-top: 58px;
-      background: var(--ag-bg);
-      display: none;
-      z-index: 50;
-    }
-    #library-view[data-open="true"],
-    #diff-overlay[data-open="true"] { display: block; }
-    #diff-overlay { z-index: 65; padding-top: 0; }
-
-    .lib-shell {
-      display: grid;
-      grid-template-columns: 210px minmax(0, 1fr);
-      width: 100%;
-      height: 100%;
-      border-top: 1px solid var(--ag-border);
-    }
-
-    @media (max-width: 640px) {
-      .lib-shell { grid-template-columns: 1fr; }
-      .lib-rail { display: none; }
-    }
-
-    .lib-rail {
-      background: var(--ag-bg-sidebar);
-      border-right: 1px solid var(--ag-border);
-      display: flex;
-      flex-direction: column;
-      padding: 14px 10px;
-      gap: 16px;
-      overflow-y: auto;
-    }
-
-    .lib-rail-section { display: flex; flex-direction: column; gap: 4px; }
-    .lib-rail-heading {
-      padding: 0 10px 4px;
-      font-size: 10.5px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--ag-ink-muted);
-    }
-    .lib-rail-list { display: flex; flex-direction: column; gap: 2px; }
-
-    .lib-filter-btn {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      width: 100%;
-      padding: 7px 10px;
-      border: none;
-      border-radius: 7px;
-      background: transparent;
-      color: var(--ag-ink-secondary);
-      font: inherit;
-      font-size: 12.5px;
-      font-weight: 500;
-      cursor: pointer;
-      text-align: left;
-      transition: background-color 140ms ease, color 140ms ease;
-    }
-    .lib-filter-btn:hover { background: var(--ag-bg-elevated); color: var(--ag-ink); }
-    .lib-filter-btn[data-active="true"] {
-      background: var(--ag-bg-active);
-      color: var(--ag-ink);
-      font-weight: 600;
-    }
-
-    .lib-rail-count {
-      font-family: var(--ag-mono);
-      font-size: 11px;
-      color: var(--ag-ink-muted);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .lib-main {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      background: var(--ag-bg);
-    }
-
-    .lib-scroll {
-      flex: 1;
-      overflow-y: auto;
-      padding: 24px 32px 72px;
-    }
-
-    .lib-stage {
-      max-width: 920px;
-      margin: 0 auto;
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-    }
-
-    .lib-header-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      flex-wrap: wrap;
-    }
-
-    .lib-project-title {
-      margin: 0;
-      font-size: 18px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
-      color: var(--ag-ink);
-    }
-
-    .lib-header-controls {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex: 1;
-      justify-content: flex-end;
-      min-width: 240px;
-    }
-
-    .lib-search-wrap {
-      flex: 1;
-      max-width: 320px;
-      min-width: 160px;
-    }
-
-    .lib-search-input {
-      width: 100%;
-      height: 32px;
-      padding: 0 11px;
-      border-radius: 8px;
-      border: 1px solid var(--ag-border);
-      background: var(--ag-bg-panel);
-      color: var(--ag-ink);
-      font: inherit;
-      font-size: 12.5px;
-      user-select: text;
-    }
-    .lib-search-input::placeholder { color: var(--ag-ink-muted); }
-
-    .tb-segmented {
-      display: inline-flex;
-      align-items: center;
-      padding: 2px;
-      gap: 2px;
-      border-radius: 8px;
-      background: var(--ag-bg-sidebar);
-      border: 1px solid var(--ag-border);
-    }
-    .tb-seg-btn {
-      height: 26px;
-      padding: 0 10px;
-      border: none;
-      border-radius: 6px;
-      background: transparent;
-      color: var(--ag-ink-secondary);
-      font: inherit;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-    }
-    .tb-seg-btn[data-active="true"] {
-      background: var(--ag-bg-panel);
-      color: var(--ag-ink);
-      font-weight: 600;
-    }
-
-    /* Neutral Library Empty / Quick Cards (Strictly 2x2 grid, zero cream/orange) */
-    .lib-starter-hero {
-      background: var(--ag-card-bg);
-      box-shadow: var(--ag-card-shadow);
-      border-radius: 14px;
-      padding: 22px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .lib-starter-heading {
-      margin: 0;
-      font-size: 17px;
-      font-weight: 500;
-      letter-spacing: -0.02em;
-      color: var(--ag-ink);
-    }
-    .lib-prompt-bar {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 5px 5px 5px 12px;
-      border-radius: 10px;
-      background: var(--ag-bg-elevated);
-      box-shadow: 0 0 0 1px var(--ag-border);
-    }
-    .lib-prompt-input {
-      flex: 1;
-      min-width: 0;
-      height: 30px;
-      border: none !important;
-      outline: none !important;
-      background: transparent !important;
-      box-shadow: none !important;
-      color: var(--ag-ink);
-      font: inherit;
-      font-size: 13px;
-      user-select: text;
-    }
-    .lib-prompt-submit {
-      height: 30px;
-      padding: 0 13px;
-      border-radius: 7px;
-      border: none;
-      background: var(--ag-primary-bg);
-      color: var(--ag-primary-ink);
-      font: inherit;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .lib-starter-hint { margin: 0; font-size: 12px; color: var(--ag-ink-muted); }
-
-    .lib-starter-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
-    }
-    .lib-starter-card {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 8px;
-      padding: 16px;
-      border-radius: 12px;
-      border: none;
-      background: var(--ag-card-bg);
-      box-shadow: var(--ag-card-shadow);
-      color: var(--ag-ink);
-      text-align: left;
-      font: inherit;
-      cursor: pointer;
-      transition: transform 140ms ease, box-shadow 140ms ease;
-    }
-    .lib-starter-card:hover {
-      transform: translateY(-2px);
-      box-shadow: var(--ag-card-hover-shadow);
-    }
-    .lib-starter-icon {
-      width: 32px;
-      height: 32px;
-      border-radius: 8px;
-      background: var(--ag-bg-elevated);
-      display: grid;
-      place-items: center;
-      color: var(--ag-ink);
-    }
-    .lib-starter-title { font-size: 13px; font-weight: 600; color: var(--ag-ink); }
-    .lib-starter-desc { font-size: 12px; color: var(--ag-ink-secondary); }
-
-    .lib-filtered-empty {
-      border: 1px dashed var(--ag-border-strong);
-      border-radius: 12px;
-      padding: 32px 24px;
-      text-align: center;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 10px;
-      color: var(--ag-ink-secondary);
-    }
-
-    .lib-card {
-      background: var(--ag-card-bg);
-      box-shadow: var(--ag-card-shadow);
-      border-radius: 12px;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      cursor: pointer;
-      transition: transform 140ms ease, box-shadow 140ms ease;
-    }
-    .lib-card:hover { transform: translateY(-2px); box-shadow: var(--ag-card-hover-shadow); }
-    .lib-card[data-selected="true"] { box-shadow: 0 0 0 2px var(--ag-accent); }
-    .lib-card-thumb {
-      position: relative;
-      aspect-ratio: 16 / 10;
-      width: 100%;
-      overflow: hidden;
-      border-bottom: 1px solid var(--ag-border);
-    }
-    .lib-thumb-canvas { width: 100%; height: 100%; display: block; }
-    .lib-card-chk { position: absolute; top: 10px; left: 10px; width: 15px; height: 15px; cursor: pointer; }
-    .lib-card-meta { padding: 11px 13px; display: flex; flex-direction: column; gap: 5px; }
-    .lib-card-title { font-size: 13px; font-weight: 600; color: var(--ag-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .lib-card-sub { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ag-ink-muted); }
-    .lib-status-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--ag-ink-muted); display: inline-block; }
-    .lib-status-dot[data-status="approved"] { background: var(--ag-ok); }
-    .lib-status-dot[data-status="in-review"] { background: var(--ag-warn); }
-    .lib-status-dot[data-status="implemented"] { background: var(--ag-accent); }
-
-    .lib-swimlane { margin-bottom: 24px; }
-    .lib-lane-title { font-size: 13px; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
-    .lib-lane-row { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 8px; }
-    .lib-lane-row .lib-card { width: 260px; flex: 0 0 auto; }
-
-    .lib-bulk-bar {
-      position: fixed;
-      left: 50%;
-      bottom: 20px;
-      transform: translateX(-50%);
-      display: none;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 12px;
-      border-radius: 9999px;
-      background: var(--ag-glass-bg);
-      backdrop-filter: blur(16px);
-      box-shadow: var(--ag-glass-shadow);
-      z-index: 70;
-    }
-    .lib-bulk-bar[data-visible="true"] { display: flex; }
-
-    .lib-quick-composer { display: none; }
-    .lib-quick-composer[data-open="true"] { display: block; }
-
-    /* Visual & Structural Diff Overlay */
-    .diff-shell { display: grid; grid-template-rows: 44px 1fr; width: 100%; height: 100%; }
-    .diff-topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 14px;
-      border-bottom: 1px solid var(--ag-border);
-      background: var(--ag-bg-sidebar);
-    }
-    .diff-body { display: grid; grid-template-columns: 1fr 290px; overflow: hidden; }
-    .diff-stage-wrap { display: flex; flex-direction: column; overflow: hidden; }
-    .diff-controls {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      padding: 8px 14px;
-      border-bottom: 1px solid var(--ag-border);
-      background: var(--ag-bg-sidebar);
-    }
-    .diff-stage { flex: 1; overflow: auto; display: grid; place-items: center; padding: 16px; }
-    .diff-rail {
-      background: var(--ag-bg-sidebar);
-      border-left: 1px solid var(--ag-border);
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-    .diff-item {
-      padding: 9px;
-      border: 1px solid var(--ag-border);
-      border-radius: 8px;
-      margin-bottom: 8px;
-      background: var(--ag-bg-panel);
-      font-size: 11.5px;
-    }
-    .diff-before { color: var(--ag-danger); font-family: var(--ag-mono); font-size: 10.5px; margin-top: 3px; word-break: break-all; }
-    .diff-after { color: var(--ag-ok); font-family: var(--ag-mono); font-size: 10.5px; margin-top: 2px; word-break: break-all; }
-  </style>
+  <!-- INJECT_STYLES -->
 </head>
 <body>
   <div id="app" data-view="canvas" data-theme="dark" data-empty-canvas="true">
@@ -1403,15 +19,26 @@
           <button class="tb-page-btn library-only" id="btn-canvas-tab" data-active="false" title="Back to Canvas">
             ← Canvas
           </button>
-          <span class="pill-sep" aria-hidden="true"></span>
-          <span id="bridge-status" data-mode="standalone" title="Antigravity Host Connection">
+          <span class="pill-sep desktop-only" aria-hidden="true"></span>
+          <span id="bridge-status" class="desktop-only" data-mode="standalone" title="Antigravity Host Connection">
             <span class="bridge-dot"></span><span id="bridge-status-label">Standalone</span>
           </span>
-          <span class="canvas-only populated-only" id="sync-pill" data-status="saved">Saved</span>
+          <span class="canvas-only populated-only desktop-only" id="sync-pill" data-status="saved">Saved</span>
         </div>
 
         <div class="glass-pill">
-          <select class="tb-select canvas-only populated-only" id="select-pack" title="Active Design Pack">
+          <!-- Mobile Compact Action Group -->
+          <button class="tb-btn tb-icon-btn canvas-only populated-only mobile-only" id="btn-mobile-play" title="Play Prototype" aria-label="Play Prototype">▶</button>
+          <button class="tb-btn tb-icon-btn canvas-only populated-only mobile-only" id="btn-mobile-tweaks" title="Tweaks" aria-label="Open Tweaks">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><line x1="2.5" y1="4.5" x2="13.5" y2="4.5"/><circle cx="6" cy="4.5" r="1.5" fill="currentColor"/><line x1="2.5" y1="8" x2="13.5" y2="8"/><circle cx="10.5" cy="8" r="1.5" fill="currentColor"/><line x1="2.5" y1="11.5" x2="13.5" y2="11.5"/><circle cx="5" cy="11.5" r="1.5" fill="currentColor"/></svg>
+          </button>
+          <button class="tb-btn canvas-only populated-only mobile-only" id="btn-mobile-pager" title="Focus Pager" aria-label="Focus Pager" style="font-family:var(--ag-mono);font-size:11px;padding:0 8px;">1/1</button>
+          <button class="tb-btn tb-icon-btn canvas-only populated-only mobile-only" id="btn-mobile-share" title="Share & Export" aria-label="Share and Export">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10V2.5"/><polyline points="5 5.5 8 2.5 11 5.5"/><path d="M3.5 9.5v3a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg>
+          </button>
+
+          <!-- Desktop Controls -->
+          <select class="tb-select canvas-only populated-only desktop-only" id="select-pack" title="Active Design Pack">
             <option value="apple-ios@26-liquid-glass">iOS 26</option>
             <option value="android-m3@expressive">Android M3</option>
             <option value="miniprogram@wechat">MiniProgram</option>
@@ -1422,16 +49,16 @@
             <option value="dribbble-craft">Dribbble</option>
             <option value="swiss-technical">Swiss</option>
           </select>
-          <button class="tb-btn tb-icon-btn canvas-only" id="btn-toggle-layers" data-active="false" title="Layers" aria-label="Toggle Layers">
+          <button class="tb-btn tb-icon-btn canvas-only desktop-only" id="btn-toggle-layers" data-active="false" title="Layers" aria-label="Toggle Layers">
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="8 2 14 5.5 8 9 2 5.5 8 2"/><polyline points="2 8.5 8 12 14 8.5"/><polyline points="2 11.5 8 15 14 11.5"/></svg>
           </button>
-          <button class="tb-btn tb-icon-btn canvas-only" id="btn-toggle-inspector" data-active="false" title="Inspector & Tweaks" aria-label="Toggle Inspector">
+          <button class="tb-btn tb-icon-btn canvas-only desktop-only" id="btn-toggle-inspector" data-active="false" title="Inspector & Tweaks" aria-label="Toggle Inspector">
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><line x1="2.5" y1="4.5" x2="13.5" y2="4.5"/><circle cx="6" cy="4.5" r="1.5" fill="currentColor"/><line x1="2.5" y1="8" x2="13.5" y2="8"/><circle cx="10.5" cy="8" r="1.5" fill="currentColor"/><line x1="2.5" y1="11.5" x2="13.5" y2="11.5"/><circle cx="5" cy="11.5" r="1.5" fill="currentColor"/></svg>
           </button>
-          <button class="tb-btn tb-icon-btn canvas-only" id="btn-open-diff" title="Compare & Diff" aria-label="Compare and Diff">
+          <button class="tb-btn tb-icon-btn canvas-only desktop-only" id="btn-open-diff" title="Compare & Diff" aria-label="Compare and Diff">
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="2"/><line x1="8" y1="2.5" x2="8" y2="13.5"/></svg>
           </button>
-          <select class="tb-select canvas-only populated-only" id="select-export" title="Export Design">
+          <select class="tb-select canvas-only populated-only desktop-only" id="select-export" title="Export Design">
             <option value="">Export…</option>
             <option value="pptx-editable">PPTX (Editable)</option>
             <option value="pptx-screenshots">PPTX (Screenshots)</option>
@@ -1447,7 +74,7 @@
               <option value="claude-design-system">Claude Design System (.zip)</option>
             </optgroup>
           </select>
-          <span class="pill-sep canvas-only" aria-hidden="true"></span>
+          <span class="pill-sep canvas-only desktop-only" aria-hidden="true"></span>
           <button class="tb-btn tb-icon-btn" id="btn-surface-mode" title="Switch to Light Theme" aria-label="Switch Theme">☀</button>
           <button class="tb-btn tb-icon-btn populated-only" id="btn-new-design" title="New Artboard or Prompt" aria-label="New Design" hidden>+</button>
         </div>
@@ -1614,6 +241,66 @@
             <button type="button" class="dock-ask-btn" id="btn-ask-agent" title="Describe a design for Antigravity">Ask Antigravity</button>
           </div>
 
+          <!-- Transient Floating Zoom Badge -->
+          <div id="zoom-badge" data-visible="false" aria-live="polite">100%</div>
+
+          <!-- Floating Horizontal Scrollable Element Context Property Bar -->
+          <div id="context-prop-bar" data-open="false" role="toolbar" aria-label="Element Properties">
+            <button type="button" class="ctx-pill-btn" id="prop-type-pill" title="Element Type & Size">Body 15 ▾</button>
+            <span class="dock-sep" aria-hidden="true"></span>
+            <button type="button" class="ctx-pill-btn" id="prop-size-btn" title="Font Size">A</button>
+            <button type="button" class="ctx-pill-btn" id="prop-fill-btn" title="Fill Color"><span class="ctx-swatch" id="prop-fill-swatch"></span></button>
+            <button type="button" class="ctx-pill-btn" id="prop-align-btn" title="Text Align" aria-label="Align">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="2.5" y1="4" x2="13.5" y2="4"/><line x1="2.5" y1="8" x2="10.5" y2="8"/><line x1="2.5" y1="12" x2="12.5" y2="12"/></svg>
+            </button>
+            <button type="button" class="ctx-pill-btn" id="prop-radius-btn" title="Corner Radius" aria-label="Radius">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 12V7a4 4 0 0 1 4-4h5"/></svg>
+            </button>
+            <button type="button" class="ctx-pill-btn" id="prop-padding-btn" title="Padding" aria-label="Padding">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><rect x="5.5" y="5.5" width="5" height="5" rx="1"/></svg>
+            </button>
+            <span class="dock-sep" aria-hidden="true"></span>
+            <button type="button" class="ctx-pill-btn" id="prop-lock-btn" data-active="false" title="Lock / Unlock Element" aria-label="Lock Element">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="3.5" y="7.5" width="9" height="6" rx="1.5"/><path d="M5.5 7.5V5.5a2.5 2.5 0 0 1 5 0v2"/></svg>
+            </button>
+            <button type="button" class="ctx-pill-btn danger" id="prop-delete-btn" title="Delete Element" aria-label="Delete Element">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 4.5h10"/><path d="M6 4.5V3h4v1.5"/><path d="M4.5 4.5l.7 8.5h5.6l.7-8.5"/></svg>
+            </button>
+          </div>
+          <div id="context-prop-popover" data-open="false" role="dialog" aria-label="Property Picker"></div>
+
+          <!-- Mobile Bottom Floating 7-Tool Pill Dock (44pt hit targets) -->
+          <div id="mobile-tool-dock" class="canvas-only" role="toolbar" aria-label="Mobile Editing Tools">
+            <button type="button" class="mobile-tool-btn" data-mobile-tool="select" data-active="true" title="Select" aria-label="Select">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2.5L12.5 8.5L8.2 9.4L6.3 13.5L3.5 2.5Z"/></svg>
+            </button>
+            <button type="button" class="mobile-tool-btn" data-mobile-tool="hand" data-active="false" title="Hand Pan" aria-label="Hand Pan">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8V3.8a.9.9 0 1 1 1.8 0V7.5"/><path d="M7.8 7V3a.9.9 0 1 1 1.8 0v4.5"/><path d="M9.6 7.5V4.2a.9.9 0 1 1 1.8 0v4.5"/><path d="M11.4 8.5V6a.9.9 0 1 1 1.8 0v4.2a4.2 4.2 0 0 1-4.2 4.3H7.6a3.8 3.8 0 0 1-3.3-2l-1.5-2.6a.9.9 0 0 1 1.5-1l1.7 1.4"/></svg>
+            </button>
+            <button type="button" class="mobile-tool-btn" data-mobile-tool="text" data-active="false" title="Insert Text" aria-label="Insert Text">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 4V3h9v1"/><line x1="8" y1="3" x2="8" y2="13"/><line x1="6" y1="13" x2="10" y2="13"/></svg>
+            </button>
+            <button type="button" class="mobile-tool-btn" data-mobile-tool="frame" data-active="false" title="Insert Frame" aria-label="Insert Frame">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="5" y1="2" x2="5" y2="14"/><line x1="11" y1="2" x2="11" y2="14"/><line x1="2" y1="5" x2="14" y2="5"/><line x1="2" y1="11" x2="14" y2="11"/></svg>
+            </button>
+            <button type="button" class="mobile-tool-btn" data-mobile-tool="sticky" data-active="false" title="Insert Sticky Note" aria-label="Insert Sticky Note">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 3h10v7l-3 3H3V3z"/><path d="M10 10v3"/></svg>
+            </button>
+            <button type="button" class="mobile-tool-btn" data-mobile-tool="pen" data-active="false" title="Comment Pin" aria-label="Comment Pin">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5l2 2-7.5 7.5-3 1 1-3 7.5-7.5z"/></svg>
+            </button>
+            <button type="button" class="mobile-tool-btn" data-mobile-tool="shape" data-active="false" title="Insert Shape" aria-label="Insert Shape">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="10" height="10" rx="2.5"/></svg>
+            </button>
+          </div>
+
+          <!-- Crash / Offline Retry Banner -->
+          <div id="canvas-error-banner" data-open="false" role="alert">
+            <div class="error-banner-title">Couldn't load</div>
+            <div class="error-banner-detail" id="canvas-error-detail">Unable to load design workspace. Check connection and try again.</div>
+            <button type="button" class="dock-ask-btn" id="btn-retry-load">Try again</button>
+          </div>
+
           <div id="toast"></div>
         </main>
 
@@ -1631,6 +318,34 @@
       <!-- On-Demand Floating Library & Diff Overlays -->
       <div id="library-view" data-open="false"></div>
       <div id="diff-overlay" data-open="false"></div>
+
+      <!-- Mobile Half-Sheet Drawer (50vh: Pages, Tweaks, Comments, Share) -->
+      <div id="mobile-sheet-backdrop" data-open="false"></div>
+      <section id="mobile-half-sheet" data-open="false" data-sheet="none" role="dialog" aria-label="Mobile Sheet">
+        <div class="sheet-grabber" aria-hidden="true"></div>
+        <div class="sheet-header">
+          <span class="sheet-title" id="mobile-sheet-title">Pages</span>
+          <button type="button" class="tb-btn" id="btn-close-mobile-sheet" aria-label="Close Sheet">Done</button>
+        </div>
+        <div class="sheet-body" id="mobile-sheet-body"></div>
+      </section>
+
+      <!-- 1/N Focus Pager & Interactive Play Mode Overlay -->
+      <section id="focus-pager-overlay" data-open="false" data-play-mode="false" role="dialog" aria-label="Focus Pager">
+        <header class="pager-topbar">
+          <button type="button" class="tb-btn" id="btn-pager-close">← Canvas</button>
+          <span class="pager-title" id="pager-board-title">Board</span>
+          <div style="display:inline-flex;align-items:center;gap:6px;">
+            <span class="pager-counter" id="pager-counter">1 / 1</span>
+            <button type="button" class="tb-btn" id="btn-pager-play" data-active="false">Play ▶</button>
+          </div>
+        </header>
+        <div class="pager-stage" id="pager-stage"></div>
+        <div class="pager-nav-bar">
+          <button type="button" class="tb-btn" id="btn-pager-prev" aria-label="Previous Board">‹ Prev</button>
+          <button type="button" class="tb-btn" id="btn-pager-next" aria-label="Next Board">Next ›</button>
+        </div>
+      </section>
     </div>
   </div>
 

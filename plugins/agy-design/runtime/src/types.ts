@@ -34,7 +34,17 @@ export interface BoardSnapshotMeta {
   hash: string;
   w: number;
   h: number;
-  format: 'webp' | 'png' | 'svg';
+  format: 'webp' | 'png' | 'jpeg' | 'svg';
+}
+
+export interface BoardSnapshotEntry {
+  boardId: string;
+  hash: string;
+  mimeType: string;
+  dataUri: string;
+  source: 'snapshot' | 'eval-shot' | 'svg-preview';
+  width?: number;
+  height?: number;
 }
 
 export interface CodeRef {
@@ -258,6 +268,8 @@ export interface TweaksConfig {
   controls: TweakControl[];
 }
 
+export type ElementInsertKind = 'text' | 'frame' | 'rect' | 'sticky';
+
 export type ApplyOp =
   | { type: 'board.move'; boardId: string; x: number; y: number }
   | { type: 'board.resize'; boardId: string; w: number; h: number }
@@ -280,6 +292,29 @@ export type ApplyOp =
       styles: Record<string, string | null>;
       expectedContentHash?: string;
     }
+  | {
+      type: 'el.insert';
+      boardId: string;
+      parentUeId?: string;
+      elementKind: ElementInsertKind;
+      ueId?: string;
+      text?: string;
+      styles?: Record<string, string>;
+      expectedContentHash?: string;
+    }
+  | {
+      type: 'el.delete';
+      boardId: string;
+      ueId: string;
+      expectedContentHash?: string;
+    }
+  | {
+      type: 'el.toggleLock';
+      boardId: string;
+      ueId: string;
+      locked: boolean;
+      expectedContentHash?: string;
+    }
   | { type: 'tweak.set'; key: string; value: string | number | boolean }
   | { type: 'token.set'; tokenPath: string; cssVar?: string; value: string }
   | { type: 'comment.upsert'; thread: CommentThread }
@@ -295,6 +330,7 @@ export interface ApplyOpsResult {
   boardHashes: Record<string, string>;
   tokensHash: string;
   tweaksHash: string;
+  insertedUeIds?: string[];
   conflict?: {
     expectedRev?: number;
     actualRev: number;

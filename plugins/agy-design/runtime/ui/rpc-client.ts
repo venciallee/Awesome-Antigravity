@@ -63,15 +63,426 @@ export interface ModelContextBlock {
   _meta?: Record<string, unknown>;
 }
 
+export type TransportKind = 'mcp' | 'native' | 'standalone';
+
 export interface PostMessageTransport {
   postMessage: (message: unknown, targetOrigin: string) => void;
   addMessageListener: (handler: (event: { data: unknown }) => void) => () => void;
 }
 
+export interface NativeBridgeRequestPayload {
+  requestId: string;
+  jsonrpc: '2.0';
+  method: string;
+  params: Record<string, unknown>;
+}
+
+export interface NativeBridgeResolvePayload {
+  requestId: string;
+  result?: unknown;
+  error?: string | { message?: string; code?: number };
+}
+
+export interface NativeBridgeAdapter {
+  postMessage?: (message: unknown) => unknown;
+  callTool?: (name: string, args: Record<string, unknown>, requestId?: string) => unknown;
+  invoke?: (payload: NativeBridgeRequestPayload) => unknown;
+  hostContext?: HostContext;
+  hostCapabilities?: HostCapabilities;
+}
+
+export interface NativeBridgeGlobalLike {
+  __AGY_NATIVE_BRIDGE__?: NativeBridgeAdapter;
+  __AGY_NATIVE_BRIDGE_RESOLVE__?: (
+    requestIdOrEnvelope: string | NativeBridgeResolvePayload,
+    resultOrJson?: unknown,
+    errorOrJson?: unknown,
+  ) => void;
+  webkit?: {
+    messageHandlers?: {
+      agyDesign?: {
+        postMessage: (message: unknown) => void;
+      };
+    };
+  };
+  AgyDesignAndroid?: {
+    postMessage?: (messageJson: string) => void;
+    callTool?: (messageJson: string) => void;
+    invoke?: (messageJson: string) => void;
+  };
+}
+
+export type NativeHostKind = 'custom' | 'ios-wkwebview' | 'android-webview';
+
 interface PendingRpcRequest {
   resolve: (value: unknown) => void;
   reject: (err: Error) => void;
   timer?: ReturnType<typeof setTimeout>;
+}
+
+function getDefaultNativeGlobal(): NativeBridgeGlobalLike | null {
+  if (typeof window !== 'undefined') {
+    return window as unknown as NativeBridgeGlobalLike;
+  }
+  if (typeof globalThis !== 'undefined') {
+    return globalThis as unknown as NativeBridgeGlobalLike;
+  }
+  return null;
+}
+
+export function detectNativeBridgeHost(
+  hostGlobal?: NativeBridgeGlobalLike | null,
+): NativeHostKind | null {
+  const g = hostGlobal ?? getDefaultNativeGlobal();
+  if (!g) return null;
+  if (
+    g.__AGY_NATIVE_BRIDGE__ &&
+    typeof g.__AGY_NATIVE_BRIDGE__ === 'object' &&
+    (typeof g.__AGY_NATIVE_BRIDGE__.callTool === 'function' ||
+      typeof g.__AGY_NATIVE_BRIDGE__.invoke === 'function' ||
+      typeof g.__AGY_NATIVE_BRIDGE__.postMessage === 'function')
+  ) {
+    return 'custom';
+  }
+  if (typeof g.webkit?.messageHandlers?.agyDesign?.postMessage === 'function') {
+    return 'ios-wkwebview';
+  }
+  if (
+    g.AgyDesignAndroid &&
+    (typeof g.AgyDesignAndroid.postMessage === 'function' ||
+      typeof g.AgyDesignAndroid.invoke === 'function' ||
+      typeof g.AgyDesignAndroid.callTool === 'function')
+  ) {
+    return 'android-webview';
+  }
+  return null;
+}
+
+function tryParseJsonIfEncoded(val: unknown): unknown {
+  if (typeof val !== 'string') return val;
+  const trimmed = val.trim();
+  if (
+    (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+    (trimmed.startsWith('[') && trimmed.endsWith(']'))
+  ) {
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return val;
+    }
+  }
+  return val;
+}
+
+function isThenable(val: unknown): val is PromiseLike<unknown> {
+  return Boolean(val && (typeof val === 'object' || typeof val === 'function') && typeof (val as { then?: unknown }).then === 'function');
+}
+
+/**
+ * Native WebView bridge transport supporting:
+ * - `window.__AGY_NATIVE_BRIDGE__` (Promise-returning or async callback)
+ * - iOS WKWebView `window.webkit.messageHandlers.agyDesign.postMessage`
+ * - Android WebView `window.AgyDesignAndroid.postMessage` (JSON stringified)
+ * Responses resolve via `window.__AGY_NATIVE_BRIDGE_RESOLVE__(requestId, result, error?)`.
+ */
+export class NativeBridgeTransport {
+  public readonly hostKind: NativeHostKind;
+  private readonly hostGlobal: NativeBridgeGlobalLike;
+  private readonly pending = new Map<string, PendingRpcRequest>();
+  private nextSeq = 1;
+  private disposed = false;
+
+  constructor(hostGlobal?: NativeBridgeGlobalLike | null) {
+    const g = hostGlobal ?? getDefaultNativeGlobal();
+    const detected = detectNativeBridgeHost(g);
+    if (!g || !detected) {
+      throw new Error('No native bridge host available');
+    }
+    this.hostGlobal = g;
+    this.hostKind = detected;
+    this.installResolver();
+  }
+
+  public getHostContext(): HostContext | undefined {
+    return this.hostGlobal.__AGY_NATIVE_BRIDGE__?.hostContext;
+  }
+
+  public getHostCapabilities(): HostCapabilities | undefined {
+    return this.hostGlobal.__AGY_NATIVE_BRIDGE__?.hostCapabilities;
+  }
+
+  public getPendingCount(): number {
+    return this.pending.size;
+  }
+
+  public sendRequest(
+    method: string,
+    params: Record<string, unknown>,
+    timeoutMs = 30000,
+  ): Promise<unknown> {
+    if (this.disposed) {
+      return Promise.reject(new Error('Native bridge transport disposed'));
+    }
+
+    const requestId = `nb_${this.nextSeq++}_${Date.now().toString(36)}`;
+    const payload: NativeBridgeRequestPayload = {
+      requestId,
+      jsonrpc: '2.0',
+      method,
+      params,
+    };
+
+    return new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(requestId);
+        reject(new Error(`Native bridge timeout (${timeoutMs}ms): ${method}`));
+      }, timeoutMs);
+
+      this.pending.set(requestId, { resolve, reject, timer });
+
+      try {
+        const directReturn = this.dispatchToHost(payload);
+        if (isThenable(directReturn)) {
+          directReturn.then(
+            (val) => this.resolveRequest(requestId, val),
+            (err) =>
+              this.resolveRequest(
+                requestId,
+                undefined,
+                err instanceof Error ? err.message : String(err),
+              ),
+          );
+        }
+      } catch (err) {
+        const req = this.pending.get(requestId);
+        if (req) {
+          this.pending.delete(requestId);
+          if (req.timer) clearTimeout(req.timer);
+        }
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  }
+
+  public resolveRequest(requestId: string, result?: unknown, error?: unknown): boolean {
+    const req = this.pending.get(requestId);
+    if (!req) return false;
+    this.pending.delete(requestId);
+    if (req.timer) clearTimeout(req.timer);
+
+    if (error !== undefined && error !== null && error !== '') {
+      const parsedErr = tryParseJsonIfEncoded(error);
+      const msg =
+        typeof parsedErr === 'string'
+          ? parsedErr
+          : typeof parsedErr === 'object' && parsedErr !== null && 'message' in parsedErr
+            ? String((parsedErr as { message?: unknown }).message ?? 'Native bridge error')
+            : String(parsedErr);
+      req.reject(new Error(msg));
+      return true;
+    }
+
+    req.resolve(tryParseJsonIfEncoded(result));
+    return true;
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    for (const req of this.pending.values()) {
+      if (req.timer) clearTimeout(req.timer);
+      req.reject(new Error('Native bridge disposed'));
+    }
+    this.pending.clear();
+  }
+
+  private dispatchToHost(payload: NativeBridgeRequestPayload): unknown {
+    const adapter = this.hostGlobal.__AGY_NATIVE_BRIDGE__;
+    if (adapter && typeof adapter === 'object') {
+      if (payload.method === 'tools/call' && typeof adapter.callTool === 'function') {
+        return adapter.callTool(
+          String(payload.params.name ?? ''),
+          (payload.params.arguments ?? {}) as Record<string, unknown>,
+          payload.requestId,
+        );
+      }
+      if (typeof adapter.invoke === 'function') {
+        return adapter.invoke(payload);
+      }
+      if (typeof adapter.postMessage === 'function') {
+        return adapter.postMessage(payload);
+      }
+    }
+
+    const wkHandler = this.hostGlobal.webkit?.messageHandlers?.agyDesign;
+    if (wkHandler && typeof wkHandler.postMessage === 'function') {
+      wkHandler.postMessage(payload);
+      return undefined;
+    }
+
+    const android = this.hostGlobal.AgyDesignAndroid;
+    if (android) {
+      const json = JSON.stringify(payload);
+      if (typeof android.postMessage === 'function') {
+        android.postMessage(json);
+        return undefined;
+      }
+      if (typeof android.invoke === 'function') {
+        android.invoke(json);
+        return undefined;
+      }
+      if (typeof android.callTool === 'function') {
+        android.callTool(json);
+        return undefined;
+      }
+    }
+
+    throw new Error('Native bridge handler disappeared');
+  }
+
+  private installResolver(): void {
+    const prevResolver = this.hostGlobal.__AGY_NATIVE_BRIDGE_RESOLVE__;
+    this.hostGlobal.__AGY_NATIVE_BRIDGE_RESOLVE__ = (
+      requestIdOrEnvelope: string | NativeBridgeResolvePayload,
+      resultOrJson?: unknown,
+      errorOrJson?: unknown,
+    ) => {
+      let reqId = '';
+      let res = resultOrJson;
+      let err = errorOrJson;
+
+      if (typeof requestIdOrEnvelope === 'string') {
+        const maybeParsed = tryParseJsonIfEncoded(requestIdOrEnvelope);
+        if (maybeParsed && typeof maybeParsed === 'object' && 'requestId' in maybeParsed) {
+          const env = maybeParsed as NativeBridgeResolvePayload;
+          reqId = String(env.requestId ?? '');
+          res = env.result;
+          err = env.error;
+        } else {
+          reqId = requestIdOrEnvelope;
+        }
+      } else if (requestIdOrEnvelope && typeof requestIdOrEnvelope === 'object') {
+        reqId = String(requestIdOrEnvelope.requestId ?? '');
+        res = requestIdOrEnvelope.result;
+        err = requestIdOrEnvelope.error;
+      }
+
+      if (reqId && this.resolveRequest(reqId, res, err)) {
+        return;
+      }
+      if (typeof prevResolver === 'function') {
+        prevResolver(requestIdOrEnvelope, resultOrJson, errorOrJson);
+      }
+    };
+  }
+}
+
+export function createNativeBridgeTransport(
+  hostGlobal?: NativeBridgeGlobalLike | null,
+): NativeBridgeTransport | null {
+  const g = hostGlobal ?? getDefaultNativeGlobal();
+  if (!detectNativeBridgeHost(g)) return null;
+  return new NativeBridgeTransport(g);
+}
+
+export interface QueuedApplyOpsEntry {
+  args: Record<string, unknown>;
+  enqueuedAt: number;
+  attempts: number;
+  lastError?: string;
+}
+
+/**
+ * In-memory FIFO offline retry queue for `design_app_apply_ops` batches
+ * (strictly in-memory only to respect MCP App CSP sandbox).
+ */
+export class OfflineApplyOpsQueue {
+  private readonly maxEntries: number;
+  private readonly entries: QueuedApplyOpsEntry[] = [];
+
+  constructor(maxEntries = 200) {
+    this.maxEntries = Math.max(10, maxEntries);
+  }
+
+  public size(): number {
+    return this.entries.length;
+  }
+
+  public getEntries(): ReadonlyArray<QueuedApplyOpsEntry> {
+    return this.entries.slice();
+  }
+
+  public enqueue(args: Record<string, unknown>, lastError?: string): QueuedApplyOpsEntry {
+    const entry: QueuedApplyOpsEntry = {
+      args: { ...args },
+      enqueuedAt: Date.now(),
+      attempts: 1,
+      ...(lastError ? { lastError } : {}),
+    };
+    this.entries.push(entry);
+    while (this.entries.length > this.maxEntries) {
+      this.entries.shift();
+    }
+    return entry;
+  }
+
+  public clear(): void {
+    this.entries.length = 0;
+  }
+
+  public async flush(
+    send: (args: Record<string, unknown>) => Promise<ToolCallResult>,
+  ): Promise<{ flushed: number; remaining: number; errors: string[] }> {
+    let flushed = 0;
+    const errors: string[] = [];
+
+    while (this.entries.length > 0) {
+      const head = this.entries[0];
+      if (!head) break;
+      try {
+        const res = await send(head.args);
+        if (res?.isError) {
+          // Business rejection (e.g. ERR_BOARD_FROZEN) should not block later ops indefinitely
+          this.entries.shift();
+          const msg = res.content?.[0]?.text ?? 'apply_ops rejected by server';
+          errors.push(msg);
+          continue;
+        }
+        this.entries.shift();
+        flushed++;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        head.attempts++;
+        head.lastError = msg;
+        errors.push(msg);
+        break;
+      }
+    }
+
+    return { flushed, remaining: this.entries.length, errors };
+  }
+}
+
+function isRetryableOfflineError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  if (
+    msg.includes('err_board_frozen') ||
+    msg.includes('err_conflict') ||
+    msg.includes('err_privacy_blocked') ||
+    msg.includes('err_invalid')
+  ) {
+    return false;
+  }
+  return (
+    msg.includes('offline') ||
+    msg.includes('network') ||
+    msg.includes('timeout') ||
+    msg.includes('disconnect') ||
+    msg.includes('unavailable') ||
+    msg.includes('no mcp host transport') ||
+    msg.includes('bridge') ||
+    msg.includes('econn') ||
+    msg.includes('failed to fetch')
+  );
 }
 
 export function applyHostStyleVariablesToDocument(
@@ -121,7 +532,10 @@ export class McpAppBridge {
   private readonly appName: string;
   private readonly appVersion: string;
   private readonly transport: PostMessageTransport | null;
+  private readonly nativeTransport: NativeBridgeTransport | null;
+  private readonly transportKind: TransportKind;
   private readonly pending: Map<number, PendingRpcRequest>;
+  private readonly offlineApplyOpsQueue: OfflineApplyOpsQueue;
   private nextId = 1;
   private hostCapabilities: HostCapabilities = {};
   private hostContext: HostContext = {};
@@ -130,16 +544,60 @@ export class McpAppBridge {
 
   constructor(
     appInfo: { name: string; version: string },
-    transport?: PostMessageTransport | null,
+    transport?: PostMessageTransport | NativeBridgeTransport | null,
+    options?: { nativeGlobal?: NativeBridgeGlobalLike | null; maxOfflineOps?: number },
   ) {
     this.appName = appInfo.name;
     this.appVersion = appInfo.version;
-    this.transport = transport === undefined ? createBrowserTransport() : transport;
     this.pending = new Map<number, PendingRpcRequest>();
+    this.offlineApplyOpsQueue = new OfflineApplyOpsQueue(options?.maxOfflineOps ?? 200);
+
+    if (transport instanceof NativeBridgeTransport) {
+      this.nativeTransport = transport;
+      this.transport = null;
+      this.transportKind = 'native';
+    } else if (transport !== undefined) {
+      this.nativeTransport = null;
+      this.transport = transport;
+      this.transportKind = transport ? 'mcp' : 'standalone';
+    } else {
+      const autoNative = createNativeBridgeTransport(options?.nativeGlobal);
+      if (autoNative) {
+        this.nativeTransport = autoNative;
+        this.transport = null;
+        this.transportKind = 'native';
+      } else {
+        this.nativeTransport = null;
+        this.transport = createBrowserTransport();
+        this.transportKind = this.transport ? 'mcp' : 'standalone';
+      }
+    }
+  }
+
+  public getTransportKind(): TransportKind {
+    return this.transportKind;
   }
 
   public isConnected(): boolean {
     return this.connected;
+  }
+
+  public getOfflineApplyOpsCount(): number {
+    return this.offlineApplyOpsQueue.size();
+  }
+
+  public getOfflineApplyOpsQueue(): ReadonlyArray<QueuedApplyOpsEntry> {
+    return this.offlineApplyOpsQueue.getEntries();
+  }
+
+  public async flushOfflineApplyOps(): Promise<{
+    flushed: number;
+    remaining: number;
+    errors: string[];
+  }> {
+    return this.offlineApplyOpsQueue.flush((args) =>
+      this.dispatchRawServerTool('design_app_apply_ops', args),
+    );
   }
 
   public getHostCapabilities(): HostCapabilities {
@@ -159,6 +617,22 @@ export class McpAppBridge {
   }
 
   public async connect(): Promise<{ capabilities: HostCapabilities; hostContext: HostContext }> {
+    if (this.nativeTransport) {
+      this.hostCapabilities = {
+        serverTools: true,
+        message: true,
+        updateModelContext: false,
+        openLinks: true,
+        ...(this.nativeTransport.getHostCapabilities() ?? {}),
+      };
+      this.hostContext = {
+        ...(this.nativeTransport.getHostContext() ?? {}),
+      };
+      this.connected = true;
+      applyHostStyleVariablesToDocument(this.hostContext.styles?.variables, this.hostContext.theme);
+      return { capabilities: this.hostCapabilities, hostContext: this.hostContext };
+    }
+
     if (!this.transport) {
       this.connected = false;
       return { capabilities: this.hostCapabilities, hostContext: this.hostContext };
@@ -192,6 +666,7 @@ export class McpAppBridge {
       this.detachListener();
       this.detachListener = null;
     }
+    this.nativeTransport?.dispose();
     for (const req of this.pending.values()) {
       if (req.timer) clearTimeout(req.timer);
       req.reject(new Error('MCP bridge disposed'));
@@ -204,11 +679,61 @@ export class McpAppBridge {
     name: string,
     args: Record<string, unknown> = {},
   ): Promise<ToolCallResult> {
+    if (name === 'design_app_apply_ops') {
+      return this.callApplyOpsWithOfflineRetry(args);
+    }
+    return this.dispatchRawServerTool(name, args);
+  }
+
+  private async dispatchRawServerTool(
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<ToolCallResult> {
     const result = await this.sendRequest('tools/call', {
       name,
       arguments: args,
     });
     return (result ?? {}) as ToolCallResult;
+  }
+
+  private async callApplyOpsWithOfflineRetry(
+    args: Record<string, unknown>,
+  ): Promise<ToolCallResult> {
+    if (this.offlineApplyOpsQueue.size() > 0) {
+      const flushRes = await this.flushOfflineApplyOps();
+      if (flushRes.remaining > 0) {
+        this.offlineApplyOpsQueue.enqueue(args, flushRes.errors[0]);
+        return {
+          content: [{ type: 'text', text: 'Queued design_app_apply_ops for offline retry.' }],
+          structuredContent: {
+            queued: true,
+            offline: true,
+            queuedCount: this.offlineApplyOpsQueue.size(),
+          },
+          _meta: { offlineQueued: true },
+        };
+      }
+    }
+
+    try {
+      return await this.dispatchRawServerTool('design_app_apply_ops', args);
+    } catch (err) {
+      if (isRetryableOfflineError(err)) {
+        const reason = err instanceof Error ? err.message : String(err);
+        this.offlineApplyOpsQueue.enqueue(args, reason);
+        return {
+          content: [{ type: 'text', text: `Queued design_app_apply_ops for offline retry (${reason}).` }],
+          structuredContent: {
+            queued: true,
+            offline: true,
+            queuedCount: this.offlineApplyOpsQueue.size(),
+            reason,
+          },
+          _meta: { offlineQueued: true },
+        };
+      }
+      throw err;
+    }
   }
 
   public async promptAgent(
@@ -327,6 +852,9 @@ export class McpAppBridge {
   }
 
   public sendRequest(method: string, params: Record<string, unknown>, timeoutMs = 30000): Promise<unknown> {
+    if (this.nativeTransport) {
+      return this.nativeTransport.sendRequest(method, params, timeoutMs);
+    }
     if (!this.transport) {
       return Promise.reject(new Error(`No MCP host transport available for ${method}`));
     }
@@ -552,7 +1080,9 @@ export type DesignOpType =
   | 'el.setText'
   | 'el.setStyle'
   | 'el.reorder'
+  | 'el.insert'
   | 'el.delete'
+  | 'el.toggleLock'
   | 'comment.upsert'
   | 'packs.set'
   | 'camera.set';
@@ -828,21 +1358,59 @@ export interface ApplyOpsResponse {
   conflict?: boolean;
 }
 
+export function isPermanentPersistenceError(err: unknown): boolean {
+  if (
+    err &&
+    typeof err === 'object' &&
+    'retryable' in err &&
+    (err as { retryable?: unknown }).retryable === false
+  ) {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  const upper = msg.toUpperCase();
+  if (
+    upper.includes('ERR_BOARD_FROZEN') ||
+    upper.includes('OCC_CONFLICT') ||
+    upper.includes('ERR_CONFLICT') ||
+    upper.includes('ERR_PRIVACY_BLOCKED') ||
+    upper.includes('ERR_INVALID') ||
+    upper.includes('ERR_NOT_FOUND') ||
+    upper.includes('ERR_BOARD_NOT_FOUND') ||
+    upper.includes('ERR_FORBIDDEN')
+  ) {
+    return true;
+  }
+  // Match HTTP 4xx permanent client errors (excluding 408 Request Timeout and 429 Too Many Requests)
+  const http4xx = msg.match(/\b(?:http\s*|status\s*[:=]?\s*)?(4\d{2})\b/i);
+  if (http4xx && http4xx[1] && http4xx[1] !== '408' && http4xx[1] !== '429') {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Single-flight coalesced eager persistence queue for `design_app_apply_ops`.
  * - Immediate flush (`0ms`) on pointerup / blur / Enter / discrete edits.
  * - Debounced flush (`120ms`, maxWait `400ms`) on continuous scrub/typing.
  * - Strict single-flight serialized writes with OCC `baseRev` tracking.
+ * - Exponential backoff + permanent-error classification (P0-3: zero infinite retry spin).
  */
 export class EagerPersistenceQueue {
   private readonly dispatch: (baseRev: number, ops: DesignOp[]) => Promise<ApplyOpsResponse>;
   private readonly debounceMs: number;
   private readonly maxWaitMs: number;
+  private readonly maxRetries: number;
+  private readonly baseBackoffMs: number;
+  private readonly maxBackoffMs: number;
   private readonly onStatus?: (status: PersistenceStatus, detail?: string) => void;
 
   private baseRev: number;
   private pendingOps: DesignOp[] = [];
+  private quarantinedOps: DesignOp[] = [];
   private inFlight = false;
+  private consecutiveFailures = 0;
+  private retryExhausted = false;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private firstPendingAtMs = 0;
 
@@ -851,12 +1419,18 @@ export class EagerPersistenceQueue {
     dispatch: (baseRev: number, ops: DesignOp[]) => Promise<ApplyOpsResponse>;
     debounceMs?: number;
     maxWaitMs?: number;
+    maxRetries?: number;
+    baseBackoffMs?: number;
+    maxBackoffMs?: number;
     onStatus?: (status: PersistenceStatus, detail?: string) => void;
   }) {
     this.baseRev = params.initialRev;
     this.dispatch = params.dispatch;
     this.debounceMs = params.debounceMs ?? 120;
     this.maxWaitMs = params.maxWaitMs ?? 400;
+    this.maxRetries = Math.max(0, params.maxRetries ?? 5);
+    this.baseBackoffMs = Math.max(10, params.baseBackoffMs ?? 500);
+    this.maxBackoffMs = Math.max(this.baseBackoffMs, params.maxBackoffMs ?? 15000);
     this.onStatus = params.onStatus;
   }
 
@@ -874,12 +1448,29 @@ export class EagerPersistenceQueue {
     return this.pendingOps.length;
   }
 
+  public getConsecutiveFailures(): number {
+    return this.consecutiveFailures;
+  }
+
+  public getQuarantinedOps(): readonly DesignOp[] {
+    return this.quarantinedOps.slice();
+  }
+
+  public isRetryExhausted(): boolean {
+    return this.retryExhausted;
+  }
+
+  public dispose(): void {
+    this.clearTimer();
+  }
+
   public enqueue(ops: readonly DesignOp[], flushMode: 'immediate' | 'debounced' = 'debounced'): void {
     if (ops.length === 0) return;
     const now = Date.now();
     if (this.pendingOps.length === 0) {
       this.firstPendingAtMs = now;
     }
+    this.retryExhausted = false;
     this.pendingOps = mergeDesignOps([...this.pendingOps, ...ops]);
     this.onStatus?.('saving');
 
@@ -908,8 +1499,11 @@ export class EagerPersistenceQueue {
     this.firstPendingAtMs = 0;
     this.onStatus?.('saving');
 
+    let hadError = false;
     try {
       const res = await this.dispatch(this.baseRev, batch);
+      this.consecutiveFailures = 0;
+      this.retryExhausted = false;
       if (typeof res.rev === 'number' && res.rev >= this.baseRev) {
         this.baseRev = res.rev;
       }
@@ -919,12 +1513,39 @@ export class EagerPersistenceQueue {
         this.onStatus?.('saved');
       }
     } catch (err) {
-      // Re-prepend failed batch so edits are never silently dropped
-      this.pendingOps = mergeDesignOps([...batch, ...this.pendingOps]);
-      this.onStatus?.('error', err instanceof Error ? err.message : String(err));
+      hadError = true;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (isPermanentPersistenceError(err)) {
+        // Non-retryable permanent rejection (ERR_BOARD_FROZEN, OCC_CONFLICT, 4xx): quarantine and never spin
+        this.quarantinedOps.push(...batch);
+        if (this.quarantinedOps.length > 50) {
+          this.quarantinedOps.splice(0, this.quarantinedOps.length - 50);
+        }
+        this.consecutiveFailures = 0;
+        const isConflict = msg.toUpperCase().includes('CONFLICT');
+        this.onStatus?.(isConflict ? 'conflict' : 'error', msg);
+      } else {
+        // Transient error: re-prepend batch and schedule capped exponential backoff
+        this.pendingOps = mergeDesignOps([...batch, ...this.pendingOps]);
+        this.consecutiveFailures++;
+        this.onStatus?.('error', msg);
+
+        if (this.consecutiveFailures <= this.maxRetries) {
+          const delay = Math.min(
+            this.maxBackoffMs,
+            this.baseBackoffMs * Math.pow(2, this.consecutiveFailures - 1),
+          );
+          this.debounceTimer = setTimeout(() => {
+            this.debounceTimer = null;
+            void this.flushNow();
+          }, delay);
+        } else {
+          this.retryExhausted = true;
+        }
+      }
     } finally {
       this.inFlight = false;
-      if (this.pendingOps.length > 0 && !this.debounceTimer) {
+      if (!hadError && this.pendingOps.length > 0 && !this.debounceTimer) {
         // Flush any edits accumulated while single-flight RPC was running
         void this.flushNow();
       }

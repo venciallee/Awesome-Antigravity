@@ -1,0 +1,350 @@
+/**
+ * ChromeController (`runtime/ui/ue/chrome-controller.ts`)
+ *
+ * Pure UE view controller owning Desktop Topbar, Ask Popover, Empty Artboard
+ * Preset Cards, Comment Popover, Undo/Redo/Zoom/Theme controls, Sync Pill,
+ * Toast notifications, and Window Keyboard Shortcuts — backed by a single
+ * `AbortController` so `dispose()` removes 100% of DOM/window listeners.
+ */
+
+import type { FlowDisplayMode } from '../flow-layer.ts';
+import type { PersistenceStatus } from '../rpc-client.ts';
+import { TOAST_DEFAULT_DURATION_MS } from '../engine/constants.ts';
+import type { ToolMode } from '../engine/types.ts';
+import { getThemeToggleIcon } from './presets.ts';
+
+export interface ChromeControllerHost {
+  isMobileLayout: () => boolean;
+  getBoardCount: () => number;
+  getProjectTitle: () => string | undefined;
+  getActivePack: () => string | undefined;
+  getSurfaceMode: () => 'light' | 'dark';
+  getUndoCount: () => number;
+  getRedoCount: () => number;
+  isLibraryVisible: () => boolean;
+  onToggleLibrary: (open: boolean) => void;
+  onOpenMobilePagesSheet: () => void;
+  onCreatePresetArtboard: (presetKey: string) => void;
+  onPromptAgent: (prompt: string) => void;
+  onOpenDiff: () => void;
+  onToggleRawDom: () => boolean;
+  onSetTool: (tool: ToolMode) => void;
+  onSetFlowMode: (mode: FlowDisplayMode) => void;
+  onSelectPack: (packId: string) => void;
+  onToggleTheme: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onZoomStep: (factor: number) => void;
+  onZoomReset: () => void;
+  onZoomFit: () => void;
+  onSwitchInspectorTab: (tab: 'design' | 'tweaks') => void;
+  onCloseCommentPopover: () => void;
+  onSubmitComment: (sendToAgent: boolean) => void;
+  onExportFormat: (format: string) => void;
+  onHandleEscape: () => void;
+  onAltKeyChange: (held: boolean) => void;
+  onSpaceKeyChange: (held: boolean) => void;
+  onPanelLayoutChanged: () => void;
+}
+
+export class ChromeController {
+  private readonly host: ChromeControllerHost;
+  private readonly ac: AbortController;
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(host: ChromeControllerHost) {
+    this.host = host;
+    this.ac = new AbortController();
+    this.bindControls();
+  }
+
+  public dispose(): void {
+    this.ac.abort();
+    if (this.toastTimer) {
+      clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+  }
+
+  public syncEmptyCanvasState(): void {
+    const isEmpty = this.host.getBoardCount() === 0;
+    const appEl = document.getElementById('app');
+    if (appEl) appEl.dataset.emptyCanvas = String(isEmpty);
+    const newBtn = document.getElementById('btn-new-design') as HTMLButtonElement | null;
+    if (newBtn) newBtn.hidden = isEmpty;
+    const pageLabelEl = document.getElementById('page-switcher-label');
+    if (pageLabelEl) {
+      const title = this.host.getProjectTitle()?.trim();
+      pageLabelEl.textContent = title && title !== 'Untitled Design' && title.length <= 20 ? title : 'Page 1';
+    }
+  }
+
+  public syncBridgeStatus(isLiveChat: boolean, canUpdateContext: boolean): void {
+    const statusEl = document.getElementById('bridge-status');
+    const labelEl = document.getElementById('bridge-status-label');
+    if (statusEl) statusEl.dataset.mode = isLiveChat ? 'live' : 'standalone';
+    if (labelEl) labelEl.textContent = isLiveChat ? 'Live Chat' : 'Standalone';
+    const sendBtn = document.getElementById('btn-comment-send') as HTMLButtonElement | null;
+    if (sendBtn) sendBtn.style.display = isLiveChat || canUpdateContext ? 'inline-flex' : 'none';
+  }
+
+  public syncSurfaceModeButton(): void {
+    const mode = this.host.getSurfaceMode();
+    const btn = document.getElementById('btn-surface-mode');
+    if (btn) {
+      btn.textContent = getThemeToggleIcon(mode);
+      btn.title = mode === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme';
+    }
+  }
+
+  public syncPackSelect(): void {
+    const sel = document.getElementById('select-pack') as HTMLSelectElement | null;
+    const firstPack = this.host.getActivePack();
+    if (sel && firstPack) {
+      if (!Array.from(sel.options).some((o) => o.value === firstPack)) {
+        const opt = document.createElement('option');
+        opt.value = firstPack;
+        opt.textContent = firstPack;
+        sel.appendChild(opt);
+      }
+      sel.value = firstPack;
+    }
+  }
+
+  public syncUndoRedoButtons(): void {
+    const undoBtn = document.getElementById('btn-undo') as HTMLButtonElement | null;
+    const redoBtn = document.getElementById('btn-redo') as HTMLButtonElement | null;
+    if (undoBtn) undoBtn.disabled = this.host.getUndoCount() === 0;
+    if (redoBtn) redoBtn.disabled = this.host.getRedoCount() === 0;
+  }
+
+  public syncToolButtons(active: ToolMode): void {
+    const map: Array<[string, ToolMode]> = [
+      ['btn-tool-select', 'select'],
+      ['btn-tool-hand', 'hand'],
+      ['btn-tool-comment', 'comment'],
+    ];
+    for (const [id, tool] of map) {
+      const el = document.getElementById(id);
+      if (el) el.dataset.active = String(tool === active);
+    }
+  }
+
+  public updateSyncPill(status: PersistenceStatus, detail?: string): void {
+    const el = document.getElementById('sync-pill');
+    if (!el) return;
+    el.dataset.status = status;
+    el.textContent =
+      detail ??
+      (status === 'saved'
+        ? 'Saved'
+        : status === 'saving'
+          ? 'Saving…'
+          : status === 'conflict'
+            ? 'Conflict'
+            : 'Retry');
+  }
+
+  public toggleAskPopover(forceOpen?: boolean): void {
+    const popover = document.getElementById('ask-popover') as HTMLDivElement | null;
+    if (!popover) return;
+    const nextOpen = forceOpen !== undefined ? forceOpen : popover.hidden;
+    popover.hidden = !nextOpen;
+    if (nextOpen) {
+      const input = document.getElementById('ask-agent-input') as HTMLInputElement | null;
+      input?.focus();
+    }
+  }
+
+  public showToast(message: string, durationMs = TOAST_DEFAULT_DURATION_MS): void {
+    const toastEl = document.getElementById('toast');
+    if (!toastEl) return;
+    toastEl.textContent = message;
+    toastEl.dataset.visible = 'true';
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => {
+      toastEl.dataset.visible = 'false';
+    }, durationMs);
+  }
+
+  private submitAskPopover(): void {
+    const input = document.getElementById('ask-agent-input') as HTMLInputElement | null;
+    const text = input?.value.trim() ?? '';
+    if (!text) return;
+    if (input) input.value = '';
+    this.toggleAskPopover(false);
+    this.host.onPromptAgent(text);
+  }
+
+  private bindControls(): void {
+    const { signal } = this.ac;
+    const byId = (id: string) => document.getElementById(id);
+
+    byId('btn-toggle-library')?.addEventListener(
+      'click',
+      () => {
+        if (this.host.isMobileLayout() && this.host.getBoardCount() > 0) {
+          this.host.onOpenMobilePagesSheet();
+        } else {
+          this.host.onToggleLibrary(!this.host.isLibraryVisible());
+        }
+      },
+      { signal },
+    );
+
+    byId('btn-canvas-tab')?.addEventListener('click', () => this.host.onToggleLibrary(false), { signal });
+    byId('btn-new-design')?.addEventListener('click', () => this.toggleAskPopover(true), { signal });
+    byId('btn-ask-agent')?.addEventListener('click', () => this.toggleAskPopover(), { signal });
+    byId('ask-agent-submit')?.addEventListener('click', () => this.submitAskPopover(), { signal });
+    byId('ask-agent-input')?.addEventListener(
+      'keydown',
+      (e: KeyboardEvent) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          this.submitAskPopover();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          this.toggleAskPopover(false);
+        }
+      },
+      { signal },
+    );
+
+    const presetButtons = document.querySelectorAll<HTMLElement>('.artboard-preset-card[data-preset]');
+    for (let i = 0; i < presetButtons.length; i++) {
+      const btn = presetButtons[i]!;
+      btn.addEventListener(
+        'click',
+        () => {
+          if (btn.dataset.preset) this.host.onCreatePresetArtboard(btn.dataset.preset);
+        },
+        { signal },
+      );
+    }
+
+    byId('btn-open-diff')?.addEventListener('click', () => this.host.onOpenDiff(), { signal });
+
+    byId('btn-toggle-layers')?.addEventListener(
+      'click',
+      (e) => {
+        const panel = byId('layers-panel');
+        if (!panel) return;
+        const collapsed = panel.dataset.collapsed === 'true';
+        panel.dataset.collapsed = String(!collapsed);
+        (e.currentTarget as HTMLElement).dataset.active = String(collapsed);
+        this.host.onPanelLayoutChanged();
+      },
+      { signal },
+    );
+
+    byId('btn-toggle-inspector')?.addEventListener(
+      'click',
+      (e) => {
+        const panel = byId('inspector-panel');
+        if (!panel) return;
+        const collapsed = panel.dataset.collapsed === 'true';
+        panel.dataset.collapsed = String(!collapsed);
+        (e.currentTarget as HTMLElement).dataset.active = String(collapsed);
+        this.host.onPanelLayoutChanged();
+      },
+      { signal },
+    );
+
+    byId('btn-raw-dom')?.addEventListener(
+      'click',
+      (e) => {
+        const raw = this.host.onToggleRawDom();
+        (e.currentTarget as HTMLElement).textContent = raw ? 'Raw DOM' : 'Semantic';
+      },
+      { signal },
+    );
+
+    const setTool = (next: ToolMode) => {
+      this.host.onSetTool(next);
+      this.syncToolButtons(next);
+    };
+    byId('btn-tool-select')?.addEventListener('click', () => setTool('select'), { signal });
+    byId('btn-tool-hand')?.addEventListener('click', () => setTool('hand'), { signal });
+    byId('btn-tool-comment')?.addEventListener('click', () => setTool('comment'), { signal });
+
+    byId('select-flow-mode')?.addEventListener(
+      'change',
+      (e) => this.host.onSetFlowMode((e.target as HTMLSelectElement).value as FlowDisplayMode),
+      { signal },
+    );
+
+    byId('select-pack')?.addEventListener(
+      'change',
+      (e) => this.host.onSelectPack((e.target as HTMLSelectElement).value),
+      { signal },
+    );
+
+    byId('btn-surface-mode')?.addEventListener('click', () => this.host.onToggleTheme(), { signal });
+    byId('btn-undo')?.addEventListener('click', () => this.host.onUndo(), { signal });
+    byId('btn-redo')?.addEventListener('click', () => this.host.onRedo(), { signal });
+    byId('btn-zoom-in')?.addEventListener('click', () => this.host.onZoomStep(1.25), { signal });
+    byId('btn-zoom-out')?.addEventListener('click', () => this.host.onZoomStep(0.8), { signal });
+    byId('btn-zoom-reset')?.addEventListener('click', () => this.host.onZoomReset(), { signal });
+    byId('btn-zoom-fit')?.addEventListener('click', () => this.host.onZoomFit(), { signal });
+
+    byId('tab-design')?.addEventListener('click', () => this.host.onSwitchInspectorTab('design'), { signal });
+    byId('tab-tweaks')?.addEventListener('click', () => this.host.onSwitchInspectorTab('tweaks'), { signal });
+    byId('btn-comment-close')?.addEventListener('click', () => this.host.onCloseCommentPopover(), { signal });
+    byId('btn-comment-save')?.addEventListener('click', () => this.host.onSubmitComment(false), { signal });
+    byId('btn-comment-send')?.addEventListener('click', () => this.host.onSubmitComment(true), { signal });
+
+    byId('select-export')?.addEventListener(
+      'change',
+      (e) => {
+        const sel = e.target as HTMLSelectElement;
+        const fmt = sel.value;
+        sel.value = '';
+        if (fmt) this.host.onExportFormat(fmt);
+      },
+      { signal },
+    );
+
+    window.addEventListener(
+      'keydown',
+      (e: KeyboardEvent) => {
+        const tag = (e.target as HTMLElement)?.tagName;
+        const isEditingInput =
+          tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable;
+
+        if (e.key === 'Alt') this.host.onAltKeyChange(true);
+        if (e.code === 'Space' && !isEditingInput) this.host.onSpaceKeyChange(true);
+
+        if (e.key === 'Escape') {
+          this.toggleAskPopover(false);
+          this.host.onHandleEscape();
+          return;
+        }
+        if (isEditingInput) return;
+
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+          e.preventDefault();
+          if (e.shiftKey) this.host.onRedo();
+          else this.host.onUndo();
+        } else if (e.key.toLowerCase() === 'v') {
+          setTool('select');
+        } else if (e.key.toLowerCase() === 'h') {
+          setTool('hand');
+        } else if (e.key.toLowerCase() === 'c') {
+          setTool('comment');
+        } else if (e.shiftKey && e.key === '!') {
+          this.host.onZoomFit();
+        }
+      },
+      { signal },
+    );
+
+    window.addEventListener(
+      'keyup',
+      (e: KeyboardEvent) => {
+        if (e.key === 'Alt') this.host.onAltKeyChange(false);
+        if (e.code === 'Space') this.host.onSpaceKeyChange(false);
+      },
+      { signal },
+    );
+  }
+}

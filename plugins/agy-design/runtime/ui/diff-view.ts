@@ -7,6 +7,7 @@
 
 import type { Rect2D } from './camera.ts';
 import type { ModelContextBlock } from './rpc-client.ts';
+import { escapeHtml } from './ue/dom-utils.ts';
 
 export type VisualDiffMode = 'side-by-side' | 'curtain' | 'onion' | 'heatmap';
 
@@ -347,6 +348,7 @@ export interface DiffViewCallbacks {
 export class DiffViewController {
   private readonly rootEl: HTMLElement;
   private readonly cb: DiffViewCallbacks;
+  private readonly ac = new AbortController();
   private payload: DiffPairPayload | null = null;
   private visualMode: VisualDiffMode = 'curtain';
   private splitPct = 50;
@@ -367,6 +369,12 @@ export class DiffViewController {
     this.rootEl = rootEl;
     this.cb = callbacks;
     this.mountSkeleton();
+  }
+
+  public dispose(): void {
+    this.ac.abort();
+    this.payload = null;
+    this.rootEl.dataset.open = 'false';
   }
 
   public open(payload: DiffPairPayload): void {
@@ -432,25 +440,34 @@ export class DiffViewController {
       </div>
     `;
 
+    const sig = { signal: this.ac.signal };
     const modeBtns = this.rootEl.querySelectorAll('[data-dmode]');
     for (let i = 0; i < modeBtns.length; i++) {
       const btn = modeBtns[i] as HTMLElement;
-      btn.addEventListener('click', () => {
-        this.visualMode = (btn.dataset.dmode as VisualDiffMode) ?? 'curtain';
-        this.render();
-      });
+      btn.addEventListener(
+        'click',
+        () => {
+          this.visualMode = (btn.dataset.dmode as VisualDiffMode) ?? 'curtain';
+          this.render();
+        },
+        sig,
+      );
     }
 
-    this.rootEl.querySelector('#diff-btn-close')?.addEventListener('click', () => this.close());
-    this.rootEl.querySelector('#diff-btn-attach')?.addEventListener('click', () => {
-      if (!this.payload) return;
-      const block = buildDiffDiscrepancyContextBlock(
-        `${this.payload.leftLabel} vs ${this.payload.rightLabel}`,
-        this.structural.items,
-        this.lastMismatchRatio,
-      );
-      void this.cb.onAttachDiscrepancies(block);
-    });
+    this.rootEl.querySelector('#diff-btn-close')?.addEventListener('click', () => this.close(), sig);
+    this.rootEl.querySelector('#diff-btn-attach')?.addEventListener(
+      'click',
+      () => {
+        if (!this.payload) return;
+        const block = buildDiffDiscrepancyContextBlock(
+          `${this.payload.leftLabel} vs ${this.payload.rightLabel}`,
+          this.structural.items,
+          this.lastMismatchRatio,
+        );
+        void this.cb.onAttachDiscrepancies(block);
+      },
+      sig,
+    );
   }
 
   private render(): void {
@@ -744,18 +761,14 @@ export class DiffViewController {
       row.innerHTML = `
         <div style="display:flex;justify-content:space-between;gap:6px;">
           <span class="layer-kind">${item.kind}</span>
-          <span style="font-family:var(--ag-mono);font-size:10px;color:var(--ag-ink-muted);">${escapeDiffHtml(item.ueId)}</span>
+          <span style="font-family:var(--ag-mono);font-size:10px;color:var(--ag-ink-muted);">${escapeHtml(item.ueId)}</span>
         </div>
-        <div style="font-weight:600;margin-top:3px;">${escapeDiffHtml(item.label)}</div>
-        ${item.before ? `<div class="diff-before">- ${escapeDiffHtml(item.before)}</div>` : ''}
-        ${item.after ? `<div class="diff-after">+ ${escapeDiffHtml(item.after)}</div>` : ''}
+        <div style="font-weight:600;margin-top:3px;">${escapeHtml(item.label)}</div>
+        ${item.before ? `<div class="diff-before">- ${escapeHtml(item.before)}</div>` : ''}
+        ${item.after ? `<div class="diff-after">+ ${escapeHtml(item.after)}</div>` : ''}
       `;
       frag.appendChild(row);
     }
     listEl.replaceChildren(frag);
   }
-}
-
-function escapeDiffHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }

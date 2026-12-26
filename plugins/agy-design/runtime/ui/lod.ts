@@ -39,6 +39,21 @@ export const DEFAULT_HYDRATION_BUDGET: HydrationBudget = {
   hydrateFrameBudgetMs: 4.0,
 };
 
+/**
+ * Tight mobile memory budget designed to stay comfortably below iOS WKWebView
+ * Jetsam ceilings while keeping the active board + 1 warm neighbor hydrated.
+ */
+export const MOBILE_HYDRATION_BUDGET: HydrationBudget = {
+  maxLiveBoards: 2,
+  maxTotalDomNodes: 1500,
+  maxBitmapBytes: 32 * 1024 * 1024,
+  hydrateFrameBudgetMs: 4.0,
+};
+
+export function resolveHydrationBudget(isMobile: boolean): HydrationBudget {
+  return isMobile ? { ...MOBILE_HYDRATION_BUDGET } : { ...DEFAULT_HYDRATION_BUDGET };
+}
+
 // ±12% hysteresis thresholds (screen-space board width in CSS px)
 export const LOD0_TO_LOD1_UP_PX = 68;
 export const LOD1_TO_LOD0_DOWN_PX = 56;
@@ -152,13 +167,21 @@ export interface PoolReconcilePlan {
  * and total live DOM nodes (<= 6000) across any workspace size (50–500+ boards).
  */
 export class HydrationPool {
-  private readonly budget: HydrationBudget;
+  private budget: HydrationBudget;
   private readonly liveEntries: Map<string, HydratedEntry>;
   private totalDomNodes = 0;
 
   constructor(budget: Partial<HydrationBudget> = {}) {
     this.budget = { ...DEFAULT_HYDRATION_BUDGET, ...budget };
     this.liveEntries = new Map<string, HydratedEntry>();
+  }
+
+  public getBudget(): HydrationBudget {
+    return { ...this.budget };
+  }
+
+  public setBudget(budget: Partial<HydrationBudget>): void {
+    this.budget = { ...this.budget, ...budget };
   }
 
   public getLiveCount(): number {
@@ -358,13 +381,47 @@ interface BitmapCacheRecord<T extends DisposableBitmapLike> {
  * explicitly calling `.close()` on eviction to release GPU/RAM immediately.
  */
 export class BitmapLruCache<T extends DisposableBitmapLike> {
-  private readonly maxBytes: number;
+  private maxBytes: number;
   private readonly entries: Map<string, BitmapCacheRecord<T>>;
   private currentBytes = 0;
 
   constructor(maxBytes = DEFAULT_HYDRATION_BUDGET.maxBitmapBytes) {
     this.maxBytes = Math.max(1024, maxBytes);
     this.entries = new Map<string, BitmapCacheRecord<T>>();
+  }
+
+  public getMaxBytes(): number {
+    return this.maxBytes;
+  }
+
+  /**
+   * Dynamically adjust the byte budget (e.g., shrinking from 128 MiB desktop to
+   * 32 MiB mobile) and immediately evict + `.close()` oldest bitmaps until within cap.
+   */
+  public setMaxBytes(maxBytes: number): number {
+    this.maxBytes = Math.max(1024, maxBytes);
+    let evicted = 0;
+    while (this.currentBytes > this.maxBytes && this.entries.size > 0) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = this.entries.get(oldestKey);
+      if (oldest) {
+        this.currentBytes = Math.max(0, this.currentBytes - oldest.bytes);
+        oldest.bitmap.close?.();
+        evicted++;
+      }
+      this.entries.delete(oldestKey);
+    }
+    return evicted;
+  }
+
+  public delete(boardId: string): boolean {
+    const prev = this.entries.get(boardId);
+    if (!prev) return false;
+    this.currentBytes = Math.max(0, this.currentBytes - prev.bytes);
+    prev.bitmap.close?.();
+    this.entries.delete(boardId);
+    return true;
   }
 
   public getBytes(): number {
