@@ -20,6 +20,7 @@ export interface CdpProbeOptions {
   readonly activeRules: readonly PackRule[];
   readonly layers: readonly (1 | 3)[];
   readonly outputDir: string;
+  readonly staticFindingsByBoard?: Readonly<Record<string, readonly EvalFinding[]>>;
 }
 
 export interface CdpProbeOutcome {
@@ -252,35 +253,73 @@ export function buildDomAuditScript(
       if (overlaps.length >= 10) break;
     }
 
-    // 5. Text color + ancestor background samples for WCAG/APCA contrast
+    // 5. Text color + true back-to-front ancestor-chain alpha compositing for WCAG/APCA contrast
+    const parseRgba = (cssColor) => {
+      const m = /rgba?\\(\\s*([0-9.]+)[,\\s]+([0-9.]+)[,\\s]+([0-9.]+)(?:[,/\\s]+([0-9.]+%?))?\\s*\\)/.exec(cssColor || '');
+      if (!m) return null;
+      const r = Number(m[1]);
+      const g = Number(m[2]);
+      const b = Number(m[3]);
+      let a = 1;
+      if (m[4] !== undefined) {
+        a = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : Number(m[4]);
+      }
+      if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) || Number.isNaN(a)) return null;
+      return { r, g, b, a: Math.max(0, Math.min(1, a)) };
+    };
+
+    const effectiveBg = (el) => {
+      const layers = [];
+      let dynamicBg = false;
+      let cur = el;
+      while (cur && cur instanceof Element) {
+        const ccs = getComputedStyle(cur);
+        if ((ccs.backgroundImage && ccs.backgroundImage !== 'none') || (ccs.backdropFilter && ccs.backdropFilter !== 'none')) {
+          dynamicBg = true;
+        }
+        const rgba = parseRgba(ccs.backgroundColor);
+        if (rgba && rgba.a > 0) {
+          layers.push(rgba);
+          if (rgba.a >= 0.999) break;
+        }
+        cur = cur.parentElement;
+      }
+      if (layers.length === 0) {
+        return { bg: 'rgb(255, 255, 255)', dynamicBg };
+      }
+      const deepest = layers[layers.length - 1];
+      let out = deepest.a >= 0.999
+        ? { r: deepest.r, g: deepest.g, b: deepest.b }
+        : { r: 255, g: 255, b: 255 };
+      const startIdx = deepest.a >= 0.999 ? layers.length - 2 : layers.length - 1;
+      for (let idx = startIdx; idx >= 0; idx--) {
+        const fg = layers[idx];
+        out = {
+          r: fg.r * fg.a + out.r * (1 - fg.a),
+          g: fg.g * fg.a + out.g * (1 - fg.a),
+          b: fg.b * fg.a + out.b * (1 - fg.a),
+        };
+      }
+      return {
+        bg: 'rgb(' + Math.round(out.r) + ', ' + Math.round(out.g) + ', ' + Math.round(out.b) + ')',
+        dynamicBg,
+      };
+    };
+
     const textColorSamples = [];
     const seenEl = new Set();
     for (const p of primitives) {
       if (seenEl.has(p.el) || isIgnored(p.el, 'contrast')) continue;
       seenEl.add(p.el);
       const cs = getComputedStyle(p.el);
-      let bg = 'rgb(255, 255, 255)';
-      let dynamicBg = false;
-      let cur = p.el;
-      while (cur && cur instanceof Element) {
-        const ccs = getComputedStyle(cur);
-        if ((ccs.backgroundImage && ccs.backgroundImage !== 'none') || (ccs.backdropFilter && ccs.backdropFilter !== 'none')) {
-          dynamicBg = true;
-        }
-        const bgc = ccs.backgroundColor;
-        if (bgc && bgc !== 'rgba(0, 0, 0, 0)' && bgc !== 'transparent') {
-          bg = bgc;
-          break;
-        }
-        cur = cur.parentElement;
-      }
+      const resolved = effectiveBg(p.el);
       textColorSamples.push({
         ueId: p.ueId,
         fg: cs.color,
-        bg,
+        bg: resolved.bg,
         fontSize: parseFloat(cs.fontSize) || 16,
         fontWeight: parseInt(cs.fontWeight, 10) || 400,
-        dynamicBg,
+        dynamicBg: resolved.dynamicBg,
       });
       if (textColorSamples.length >= 60) break;
     }
@@ -463,11 +502,23 @@ export function buildDomAuditScript(
       const maxRowPoints = guardrails.maxDataPointsPerListRow ?? 4;
       const minProxRatio = guardrails.minSectionToItemGapRatio ?? 1.5;
 
-      // 8a. HIER-NEST-01: nested bordered card depth <= 1
+      // 8a. HIER-NEST-01: nested bordered card depth <= 1 (exempt device frames & viewport/layout shells)
+      const SHELL_TOKEN_RE = /(?:^|[-_\\s])(?:root|shell|stage|phone|device|frame|split|diff|viewport|mockup|bezel|window)(?:$|[-_\\s])/i;
+      const isShellContainer = (el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width >= boardW * 0.9) return true;
+        const tokens = [
+          typeof el.className === 'string' ? el.className : '',
+          el.id || '',
+          el.getAttribute('data-role') || '',
+        ].join(' ');
+        return SHELL_TOKEN_RE.test(tokens);
+      };
       const isBorderedCard = (el) => {
         if (!el || !(el instanceof Element) || !isVisible(el)) return false;
-        if (/^(?:INPUT|BUTTON|SELECT|TEXTAREA|A)$/.test(el.tagName)) return false;
+        if (/^(?:INPUT|BUTTON|SELECT|TEXTAREA|A|MAIN)$/.test(el.tagName)) return false;
         if (el.closest('[data-ue-chrome="true"]') || isIgnored(el, 'nest')) return false;
+        if (isShellContainer(el)) return false;
         const cs = getComputedStyle(el);
         const bw = Math.max(parseFloat(cs.borderTopWidth) || 0, parseFloat(cs.borderLeftWidth) || 0);
         const br = parseFloat(cs.borderTopLeftRadius) || 0;
@@ -1092,7 +1143,24 @@ export function buildDynamicTypeClampCheckScript(boardW: number, scale = 1.35): 
   })()`;
 }
 
-function buildContactSheetHtml(
+export function computeMergedBoardBadgeCounts(
+  staticFindings: readonly EvalFinding[],
+  cdpFindings: readonly EvalFinding[],
+): { p0: number; p1: number; p2: number } {
+  const dedup = new Map<string, EvalFinding>();
+  for (const f of [...staticFindings, ...cdpFindings]) {
+    const key = `${f.id}::${f.boardId}::${f.ueId ?? ''}`;
+    if (!dedup.has(key)) dedup.set(key, f);
+  }
+  const merged = Array.from(dedup.values());
+  return {
+    p0: merged.filter((f) => f.severity === 'P0').length,
+    p1: merged.filter((f) => f.severity === 'P1').length,
+    p2: merged.filter((f) => f.severity === 'P2').length,
+  };
+}
+
+export function buildContactSheetHtml(
   items: readonly { boardId: string; label: string; imageBase64: string; p0: number; p1: number }[],
 ): string {
   const cols = items.length >= 5 ? 3 : 2;
@@ -1434,14 +1502,14 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
         writeFileSync(shotPath, shotBuf);
         screenshots[board.id] = shotPath;
 
-        const p0 = boardFindings.filter((f) => f.severity === 'P0').length;
-        const p1 = boardFindings.filter((f) => f.severity === 'P1').length;
+        const staticForBoard = opts.staticFindingsByBoard?.[board.id] ?? [];
+        const badgeCounts = computeMergedBoardBadgeCounts(staticForBoard, boardFindings);
         contactItems.push({
           boardId: board.id,
           label: board.label,
           imageBase64: shotBuf.toString('base64'),
-          p0,
-          p1,
+          p0: badgeCounts.p0,
+          p1: badgeCounts.p1,
         });
 
         findings.push(...boardFindings);

@@ -199,6 +199,119 @@ type ToolMode = 'select' | 'hand' | 'comment';
 // Pure Helper Functions (Testable in Node without DOM)
 // ============================================================================
 
+export interface EmptyArtboardPreset {
+  preset: 'desktop' | 'phone' | 'slide' | 'doc';
+  label: string;
+  platform: 'web' | 'ios' | 'deck' | 'doc';
+  width: number;
+  height: number;
+  dominantBg: string;
+  html: string;
+}
+
+export const EMPTY_ARTBOARD_PRESETS: Readonly<Record<'desktop' | 'phone' | 'slide' | 'doc', EmptyArtboardPreset>> = {
+  desktop: {
+    preset: 'desktop',
+    label: '01 Desktop',
+    platform: 'web',
+    width: 1440,
+    height: 900,
+    dominantBg: '#FFFFFF',
+    html: `<div data-ue-id="root-desktop" data-screen-label="01 Desktop" style="width:100%;height:100%;background:#FFFFFF;color:#18181B;font-family:-apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;display:flex;flex-direction:column;">
+  <header data-ue-id="desktop-nav" style="height:56px;padding:0 28px;border-bottom:1px solid #E4E4E7;display:flex;align-items:center;justify-content:space-between;">
+    <span data-ue-id="desktop-brand" style="font-weight:600;font-size:14px;letter-spacing:-0.01em;">Workspace</span>
+    <span data-ue-id="desktop-nav-meta" style="font-size:12px;color:#71717A;">Desktop 1440×900</span>
+  </header>
+  <main data-ue-id="desktop-main" style="flex:1;padding:40px 48px;display:flex;flex-direction:column;gap:24px;">
+    <div data-ue-id="desktop-hero" style="display:flex;flex-direction:column;gap:8px;max-width:640px;">
+      <h1 data-ue-id="desktop-title" style="margin:0;font-size:28px;font-weight:600;letter-spacing:-0.025em;">Untitled Desktop Frame</h1>
+      <p data-ue-id="desktop-subtitle" style="margin:0;font-size:14px;line-height:1.5;color:#52525B;">Select any element to inspect Auto-Layout, or describe your layout in Ask Antigravity.</p>
+    </div>
+    <div data-ue-id="desktop-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;flex:1;">
+      <section data-ue-id="desktop-card-1" style="border:1px solid #E4E4E7;border-radius:12px;padding:20px;background:#FAFAFA;"></section>
+      <section data-ue-id="desktop-card-2" style="border:1px solid #E4E4E7;border-radius:12px;padding:20px;background:#FAFAFA;"></section>
+      <section data-ue-id="desktop-card-3" style="border:1px solid #E4E4E7;border-radius:12px;padding:20px;background:#FAFAFA;"></section>
+    </div>
+  </main>
+</div>`,
+  },
+  phone: {
+    preset: 'phone',
+    label: '01 Phone',
+    platform: 'ios',
+    width: 390,
+    height: 844,
+    dominantBg: '#FFFFFF',
+    html: `<div data-ue-id="root-phone" data-screen-label="01 Phone" style="width:100%;height:100%;background:#FFFFFF;color:#18181B;font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;display:flex;flex-direction:column;padding:54px 20px 34px;gap:16px;">
+  <header data-ue-id="phone-header" style="display:flex;flex-direction:column;gap:6px;">
+    <span data-ue-id="phone-kicker" style="font-size:11px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:#71717A;">Mobile · 390×844</span>
+    <h1 data-ue-id="phone-title" style="margin:0;font-size:28px;font-weight:700;letter-spacing:-0.025em;">Untitled Screen</h1>
+  </header>
+  <section data-ue-id="phone-hero-card" style="border:1px solid #E4E4E7;border-radius:18px;padding:18px;background:#F4F4F5;min-height:160px;display:flex;flex-direction:column;justify-content:flex-end;gap:4px;">
+    <span data-ue-id="phone-card-title" style="font-size:15px;font-weight:600;">Primary Module</span>
+    <span data-ue-id="phone-card-sub" style="font-size:13px;color:#52525B;">Ready for content or AI iteration</span>
+  </section>
+  <div data-ue-id="phone-list" style="display:flex;flex-direction:column;gap:10px;flex:1;">
+    <div data-ue-id="phone-row-1" style="height:56px;border:1px solid #E4E4E7;border-radius:14px;padding:0 16px;display:flex;align-items:center;font-size:14px;color:#52525B;">List Row 1</div>
+    <div data-ue-id="phone-row-2" style="height:56px;border:1px solid #E4E4E7;border-radius:14px;padding:0 16px;display:flex;align-items:center;font-size:14px;color:#52525B;">List Row 2</div>
+  </div>
+</div>`,
+  },
+  slide: {
+    preset: 'slide',
+    label: '01 Slide 16:9',
+    platform: 'deck',
+    width: 1280,
+    height: 720,
+    dominantBg: '#FFFFFF',
+    html: `<div data-ue-id="root-slide" data-screen-label="01 Slide 16:9" style="width:100%;height:100%;background:#FFFFFF;color:#18181B;font-family:-apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;padding:64px 72px;display:flex;flex-direction:column;justify-content:space-between;">
+  <span data-ue-id="slide-kicker" style="font-size:15px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:#71717A;">Slide 01 · 1280×720</span>
+  <div data-ue-id="slide-body" style="display:flex;flex-direction:column;gap:16px;max-width:860px;">
+    <h1 data-ue-id="slide-title" style="margin:0;font-size:52px;line-height:1.08;font-weight:600;letter-spacing:-0.03em;">Presentation Title</h1>
+    <p data-ue-id="slide-subtitle" style="margin:0;font-size:22px;line-height:1.45;color:#52525B;">Concise thesis statement ready for editable PPTX export.</p>
+  </div>
+  <footer data-ue-id="slide-footer" style="display:flex;justify-content:space-between;font-size:14px;color:#71717A;border-top:1px solid #E4E4E7;padding-top:16px;">
+    <span data-ue-id="slide-footer-left">AGY Design</span>
+    <span data-ue-id="slide-footer-right">01 / 01</span>
+  </footer>
+</div>`,
+  },
+  doc: {
+    preset: 'doc',
+    label: '01 Document',
+    platform: 'doc',
+    width: 816,
+    height: 1056,
+    dominantBg: '#FFFFFF',
+    html: `<div data-ue-id="root-doc" data-screen-label="01 Document" style="width:100%;height:100%;background:#FFFFFF;color:#18181B;font-family:-apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;padding:72px 68px;display:flex;flex-direction:column;gap:24px;">
+  <header data-ue-id="doc-header" style="border-bottom:1px solid #E4E4E7;padding-bottom:20px;display:flex;flex-direction:column;gap:8px;">
+    <span data-ue-id="doc-meta" style="font-size:12px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:#71717A;">Document · 816×1056</span>
+    <h1 data-ue-id="doc-title" style="margin:0;font-size:32px;font-weight:600;letter-spacing:-0.025em;">Untitled Document</h1>
+  </header>
+  <p data-ue-id="doc-lead" style="margin:0;font-size:15px;line-height:1.65;color:#3F3F46;">Structured one-pager or specification layout with crisp print margins and clean hierarchy.</p>
+  <section data-ue-id="doc-block" style="border:1px solid #E4E4E7;border-radius:10px;padding:20px;background:#FAFAFA;min-height:180px;"></section>
+</div>`,
+  },
+};
+
+/** Resolve initial theme from Antigravity host context, falling back to OS prefers-color-scheme. */
+export function detectPreferredTheme(
+  hostTheme?: 'light' | 'dark',
+  prefersDarkFallback?: boolean,
+): 'light' | 'dark' {
+  if (hostTheme === 'dark' || hostTheme === 'light') return hostTheme;
+  if (typeof prefersDarkFallback === 'boolean') return prefersDarkFallback ? 'dark' : 'light';
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'dark';
+}
+
+/** Target theme toggle icon: show Sun when currently dark (switch to light), Moon when currently light (switch to dark). */
+export function getThemeToggleIcon(currentTheme: 'light' | 'dark'): '☀' | '☾' {
+  return currentTheme === 'dark' ? '☀' : '☾';
+}
+
 export function fnv1aHash32(input: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i++) {
@@ -524,7 +637,7 @@ export class AntigravityCanvasApp {
   private tool: ToolMode = 'select';
   private flowMode: FlowDisplayMode = 'focus';
   private showRawDom = false;
-  private surfaceMode: 'light' | 'dark' = 'light';
+  private surfaceMode: 'light' | 'dark' = 'dark';
   private selectedBoardId: string | null = null;
   private selectedUeId: string | null = null;
   private hoveredUeRectWorld: Rect2D | null = null;
@@ -643,7 +756,9 @@ export class AntigravityCanvasApp {
         })
       : null;
 
-    this.applyTheme('light');
+    this.applyTheme(detectPreferredTheme());
+    this.syncEmptyCanvasState();
+    this.toggleLibraryView(false);
     this.bindToolbarAndShortcuts();
     this.bindCanvasEvents();
     this.bindResizeObserver();
@@ -671,8 +786,8 @@ export class AntigravityCanvasApp {
     };
 
     try {
-      const { capabilities, hostContext } = await this.bridge.connect();
-      this.applyTheme(hostContext.theme === 'dark' ? 'dark' : 'light');
+      const { hostContext } = await this.bridge.connect();
+      this.applyTheme(detectPreferredTheme(hostContext.theme));
 
       const canMessage = this.bridge.canSendMessage();
       const canUpdateContext = this.bridge.canUpdateModelContext();
@@ -680,20 +795,18 @@ export class AntigravityCanvasApp {
       this.syncBridgeStatus(canMessage);
       this.libraryView?.setCanMessageHost(canMessage);
 
-      // Capability-aware surface routing: `global` view (no chat capabilities) opens Full-Page Library
-      const initialView = resolveInitialSurfaceView(capabilities);
-      this.toggleLibraryView(initialView === 'library');
-      if (initialView === 'library') {
-        void this.refreshProjectsList();
-      }
+      // Canvas-first startup across BOTH global and aux_pane surfaces
+      this.toggleLibraryView(false);
+      this.syncEmptyCanvasState();
       this.startRevisionPoller();
     } catch {
       // Standalone browser preview mode without MCP parent host
-      this.applyTheme('light');
+      this.applyTheme(detectPreferredTheme());
       this.gateCapabilityButtons(false, false);
       this.syncBridgeStatus(false);
       this.libraryView?.setCanMessageHost(false);
-      this.toggleLibraryView(true);
+      this.toggleLibraryView(false);
+      this.syncEmptyCanvasState();
       this.updateSyncPill('saved', 'Offline Preview');
     }
   }
@@ -807,6 +920,104 @@ export class AntigravityCanvasApp {
     await this.handlePromptAgent(prompt);
   }
 
+  private syncEmptyCanvasState(): void {
+    const visibleCount = Object.values(this.manifest.boards).filter((b) => !b.hidden).length;
+    const isEmpty = visibleCount === 0;
+    const appEl = document.getElementById('app');
+    if (appEl) {
+      appEl.dataset.emptyCanvas = String(isEmpty);
+    }
+    const newBtn = document.getElementById('btn-new-design') as HTMLButtonElement | null;
+    if (newBtn) {
+      newBtn.hidden = isEmpty;
+    }
+    const pageLabelEl = document.getElementById('page-switcher-label');
+    if (pageLabelEl) {
+      const title = this.manifest.title?.trim();
+      pageLabelEl.textContent =
+        title && title !== 'Untitled Design' && title.length <= 20 ? title : 'Page 1';
+    }
+  }
+
+  private toggleAskPopover(forceOpen?: boolean): void {
+    const popover = document.getElementById('ask-popover') as HTMLDivElement | null;
+    if (!popover) return;
+    const nextOpen = forceOpen !== undefined ? forceOpen : popover.hidden;
+    popover.hidden = !nextOpen;
+    if (nextOpen) {
+      const input = document.getElementById('ask-agent-input') as HTMLInputElement | null;
+      input?.focus();
+    }
+  }
+
+  private async submitAskPopover(): Promise<void> {
+    const input = document.getElementById('ask-agent-input') as HTMLInputElement | null;
+    const text = input?.value.trim() ?? '';
+    if (!text) return;
+    if (input) input.value = '';
+    this.toggleAskPopover(false);
+    await this.handlePromptAgent(text);
+  }
+
+  private async createPresetArtboard(presetKey: string): Promise<void> {
+    const key = presetKey as keyof typeof EMPTY_ARTBOARD_PRESETS;
+    const spec = EMPTY_ARTBOARD_PRESETS[key];
+    if (!spec) return;
+
+    const existingCount = Object.keys(this.manifest.boards).length;
+    const boardId = `${spec.preset}-${existingCount + 1}`;
+    const label = `${String(existingCount + 1).padStart(2, '0')} ${spec.label.replace(/^\d+\s+/, '')}`;
+    const html = spec.html.replace(spec.label, label);
+    const contentHash = fnv1aHash32(html);
+    const x = 80 + existingCount * (spec.width + 80);
+    const y = 80;
+
+    if (this.bridge.isConnected()) {
+      try {
+        await this.scheduler.schedule('write', () =>
+          this.bridge.upsertBoard({
+            id: boardId,
+            title: label,
+            html,
+            platform: spec.platform,
+            width: spec.width,
+            height: spec.height,
+            x,
+            y,
+            workspaceRoot: this.activeWorkspaceRoot,
+          }),
+        );
+      } catch {
+        // Optimistic local mount still proceeds cleanly below
+      }
+    }
+
+    const created: BoardManifestItem = {
+      id: boardId,
+      label,
+      file: `boards/${boardId}.html`,
+      platform: spec.platform,
+      renderMode: 'shadow-static',
+      x,
+      y,
+      w: spec.width,
+      h: spec.height,
+      contentHash,
+      dominantBg: spec.dominantBg,
+      status: 'draft',
+    };
+    this.manifest.boards[boardId] = created;
+    this.htmlCache.set(boardId, { html, css: '', contentHash });
+
+    this.toggleLibraryView(false);
+    this.syncEmptyCanvasState();
+    this.rebuildSpatialIndices();
+    this.fitAllBoards();
+    this.selectBoard(boardId, null);
+    this.syncLibraryData();
+    this.showToast(`Created ${label} (${spec.width}×${spec.height})`);
+  }
+
   private ingestToolResult(result: ToolCallResult): void {
     const sc = result.structuredContent;
     if (!sc || typeof sc !== 'object') return;
@@ -878,6 +1089,7 @@ export class AntigravityCanvasApp {
 
     this.rebuildSpatialIndices();
     this.syncPackSelect();
+    this.syncEmptyCanvasState();
     if (Object.keys(prevBoards).length === 0 && boardCount > 0) {
       this.fitAllBoards();
     }
@@ -1689,16 +1901,18 @@ export class AntigravityCanvasApp {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    // Adaptive infinite dot grid
-    const rawStep = 24 * cam.z;
-    const step = rawStep < 12 ? rawStep * 4 : rawStep < 24 ? rawStep * 2 : rawStep;
-    if (step >= 10) {
-      const startX = ((cam.tx % step) + step) % step;
-      const startY = ((cam.ty % step) + step) % step;
-      ctx.fillStyle = this.surfaceMode === 'dark' ? 'rgba(255,255,255,0.12)' : 'rgba(20,20,19,0.12)';
-      for (let gx = startX; gx < w; gx += step) {
-        for (let gy = startY; gy < h; gy += step) {
-          ctx.fillRect(Math.round(gx), Math.round(gy), 1, 1);
+    // When boards exist, draw zoom-adaptive dot grid (empty canvas uses CSS #viewport 24px dot grid cleanly)
+    if (this.boardTree.size() > 0) {
+      const rawStep = 24 * cam.z;
+      const step = rawStep < 12 ? rawStep * 4 : rawStep < 24 ? rawStep * 2 : rawStep;
+      if (step >= 10) {
+        const startX = ((cam.tx % step) + step) % step;
+        const startY = ((cam.ty % step) + step) % step;
+        ctx.fillStyle = this.surfaceMode === 'dark' ? 'rgba(255,255,255,0.065)' : 'rgba(0,0,0,0.06)';
+        for (let gx = startX; gx < w; gx += step) {
+          for (let gy = startY; gy < h; gy += step) {
+            ctx.fillRect(Math.round(gx), Math.round(gy), 1, 1);
+          }
         }
       }
     }
@@ -2455,7 +2669,9 @@ export class AntigravityCanvasApp {
     );
 
     this.viewportEl.addEventListener('pointerdown', (e: PointerEvent) => {
-      if ((e.target as HTMLElement)?.closest('#comment-popover, #bottom-hud')) return;
+      if ((e.target as HTMLElement)?.closest('#comment-popover, #bottom-hud, #canvas-dock, #ask-popover, #empty-canvas-stage')) {
+        return;
+      }
       const rect = this.viewportEl.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
@@ -2833,7 +3049,7 @@ export class AntigravityCanvasApp {
     const byId = (id: string) => document.getElementById(id);
 
     byId('btn-toggle-library')?.addEventListener('click', () => {
-      this.toggleLibraryView(true);
+      this.toggleLibraryView(!this.libraryView?.isVisible());
     });
 
     byId('btn-canvas-tab')?.addEventListener('click', () => {
@@ -2841,9 +3057,35 @@ export class AntigravityCanvasApp {
     });
 
     byId('btn-new-design')?.addEventListener('click', () => {
-      this.toggleLibraryView(true);
-      this.libraryView?.focusComposer();
+      this.toggleAskPopover(true);
     });
+
+    byId('btn-ask-agent')?.addEventListener('click', () => {
+      this.toggleAskPopover();
+    });
+
+    byId('ask-agent-submit')?.addEventListener('click', () => {
+      void this.submitAskPopover();
+    });
+
+    byId('ask-agent-input')?.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void this.submitAskPopover();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.toggleAskPopover(false);
+      }
+    });
+
+    const presetButtons = document.querySelectorAll('.artboard-preset-card[data-preset]');
+    for (let i = 0; i < presetButtons.length; i++) {
+      const btn = presetButtons[i] as HTMLElement;
+      btn.addEventListener('click', () => {
+        const preset = btn.dataset.preset;
+        if (preset) void this.createPresetArtboard(preset);
+      });
+    }
 
     byId('btn-open-diff')?.addEventListener('click', () => {
       const targetId = this.selectedBoardId ?? Object.keys(this.manifest.boards)[0];
@@ -2981,6 +3223,14 @@ export class AntigravityCanvasApp {
         this.viewportEl.dataset.tool = 'hand';
       }
 
+      if (e.key === 'Escape') {
+        this.toggleAskPopover(false);
+        if (this.libraryView?.isVisible()) {
+          this.toggleLibraryView(false);
+        }
+        return;
+      }
+
       if (isEditingInput) return;
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
@@ -3083,9 +3333,27 @@ export class AntigravityCanvasApp {
     }
   }
 
+  private fitBoundsWithSafeChrome(bounds: AABB, maxFitZoom = 1.0): CameraState {
+    const padTop = 88;    // Clears floating top glass pill + artboard title label above frame
+    const padBottom = 88; // Clears floating #canvas-dock pill at bottom
+    const padX = 48;
+    const availW = Math.max(80, this.viewportSize.w - padX * 2);
+    const availH = Math.max(80, this.viewportSize.h - padTop - padBottom);
+    const bw = Math.max(1, bounds.maxX - bounds.minX);
+    const bh = Math.max(1, bounds.maxY - bounds.minY);
+    const z = clampNumber(Math.min(availW / bw, availH / bh), 0.05, maxFitZoom);
+    const cx = (bounds.minX + bounds.maxX) * 0.5;
+    const cy = (bounds.minY + bounds.maxY) * 0.5;
+    return {
+      z,
+      tx: padX + availW * 0.5 - cx * z,
+      ty: padTop + availH * 0.5 - cy * z,
+    };
+  }
+
   private panToBoard(board: BoardManifestItem): void {
     const bounds: AABB = { minX: board.x, minY: board.y, maxX: board.x + board.w, maxY: board.y + board.h };
-    this.camera.state = fitBoundsCamera(bounds, this.viewportSize, 72, 1.0);
+    this.camera.state = this.fitBoundsWithSafeChrome(bounds, 1.0);
     this.camera.markGestureActive(performance.now());
     this.needsSpatialSync = true;
     this.needsRender = true;
@@ -3101,7 +3369,7 @@ export class AntigravityCanvasApp {
       if (b.x + b.w > maxX) maxX = b.x + b.w;
       if (b.y + b.h > maxY) maxY = b.y + b.h;
     }
-    this.camera.state = fitBoundsCamera({ minX, minY, maxX, maxY }, this.viewportSize, 64, 1.0);
+    this.camera.state = this.fitBoundsWithSafeChrome({ minX, minY, maxX, maxY }, 1.0);
     this.camera.markGestureActive(performance.now());
     this.needsSpatialSync = true;
     this.needsRender = true;
@@ -3118,7 +3386,10 @@ export class AntigravityCanvasApp {
 
   private syncSurfaceModeButton(): void {
     const btn = document.getElementById('btn-surface-mode');
-    if (btn) btn.textContent = this.surfaceMode === 'dark' ? '☾' : '☀';
+    if (btn) {
+      btn.textContent = getThemeToggleIcon(this.surfaceMode);
+      btn.title = this.surfaceMode === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme';
+    }
   }
 
   private syncPackSelect(): void {

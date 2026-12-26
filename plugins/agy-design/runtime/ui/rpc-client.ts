@@ -264,6 +264,33 @@ export class McpAppBridge {
     });
   }
 
+  public async upsertBoard(params: {
+    id: string;
+    title: string;
+    html: string;
+    platform?: string;
+    width: number;
+    height: number;
+    x?: number;
+    y?: number;
+    workspaceRoot?: string;
+  }): Promise<ToolCallResult> {
+    return this.callServerTool('design_upsert_board', {
+      id: params.id,
+      label: params.title,
+      title: params.title,
+      html: params.html,
+      w: params.width,
+      h: params.height,
+      width: params.width,
+      height: params.height,
+      ...(params.platform ? { platform: params.platform } : {}),
+      ...(params.x !== undefined ? { x: params.x } : {}),
+      ...(params.y !== undefined ? { y: params.y } : {}),
+      ...(params.workspaceRoot ? { workspaceRoot: params.workspaceRoot } : {}),
+    });
+  }
+
   public async updateModelContext(content: ModelContextBlock[]): Promise<void> {
     if (!this.hostCapabilities.updateModelContext) return;
     await this.sendRequest('ui/update-model-context', { content });

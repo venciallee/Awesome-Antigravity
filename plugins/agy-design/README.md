@@ -11,7 +11,7 @@
 ### Capabilities
 
 - **Multi-Modal UE & Design Studio**: High-fidelity mobile UE (iOS HIG / Liquid Glass, Android Material 3 Expressive, WeChat/Alipay MiniProgram), responsive web frontends, wireframes & multi-screen flow storyboards, interactive prototypes, `1280×720` slide decks, print-ready documents & fliers, HTML emails, maps, timeline animations, and Three.js / Blender 3D scenes.
-- **High-Performance Local MCP App Canvas (`ui://agy-design/canvas.html`)**: 4-plane infinite canvas with STR R-Tree spatial culling, 4-tier LOD hysteresis, Open Shadow DOM isolation (`adoptedStyleSheets`), screen-space SVG flow connectors, Layer Inspector, Auto-Layout/Property panel, inline review comments, and zero-token Tweaks controls.
+- **Canvas-First Local Design Studio (`ui://agy-design/canvas.html`) & `/design` Instant Open**: Apple × Linear neutral precision studio adapting to Antigravity's host theme (`#111112` dark / `#F5F5F7` light subtle dot-grid drafting surface), with floating glass top pills, floating bottom dock, 1×4 instant artboard picker (`Desktop`, `Phone`, `Slide 16:9`, `Doc`), single-layer `Ask Antigravity` prompt popover (`design_app_prompt_agent` / `ui/message`), and `/design` slash command that opens the side-pane canvas as the very first action. Powered by a 4-plane infinite canvas with STR R-Tree spatial culling, 4-tier LOD hysteresis, Open Shadow DOM isolation (`adoptedStyleSheets`), screen-space SVG flow connectors, Layer Inspector, inline review comments, and zero-token Tweaks controls.
 - **6-Stack Codebase Design System Indexing & Drift Sync**: Deterministically scans Tailwind CSS v4/v3, CSS/SCSS/Less variables, SwiftUI (`Assets.xcassets` + Swift), Jetpack Compose / Android XML, Flutter `ThemeData`, and MiniProgram `app.wxss` into W3C DTCG `.design/tokens.json`, `.design/tokens.css`, `.design/DESIGN.md`, and 3-way SHA-256 drift reports (`.design/DESIGN-SYNC.md`).
 - **Extensible Versioned Design Packs (`packs/`)**: Declarative 4-file packs (`pack.json`, `tokens.css`, `tokens.json`, `guidance.md`, `rules.json`) with `extends` inheritance across 3 tiers (builtin < `~/.gemini/config/design-packs` < `<workspace>/.design/packs`). Ships with **10 packs**:
   - Platform packs (5): `apple-ios-base`, `apple-ios@26-liquid-glass`, `android-m3@expressive`, `miniprogram@wechat`, `web@wcag2.2`
@@ -46,11 +46,25 @@
    ```sh
    node plugins/agy-design/runtime/dist/doctor.js
    ```
-4. **Build & Test (contributors)**:
-   ```sh
-   node plugins/agy-design/runtime/scripts/build.mjs
-   node --test plugins/agy-design/runtime/test/*.test.ts
-   ```
+4. **Build, Test & 4-Layer Automated E2E / Eval Gate (contributors & CI)**:
+   Every PR and push to `main` runs a 4-layer zero-external-API verification pipeline (`.github/workflows/agy-design.yml`):
+   - **Layer 1 — Unit Tests & Deterministic Build**:
+     ```sh
+     node plugins/agy-design/runtime/scripts/build.mjs
+     node --test plugins/agy-design/runtime/test/*.test.ts
+     ```
+   - **Layer 2 — Live 34-Tool Stdio MCP E2E** (10 end-to-end functional scenarios covering protocol/CSP, 10 packs, UE spec co-authoring, codebase sync, freeze/branching, multi-format export, privacy/GC, and live probes):
+     ```sh
+     node plugins/agy-design/evals/run-e2e-mcp.mjs
+     ```
+   - **Layer 3 — Headless Chrome Design Studio UI E2E** (real CDP check of warm-paper Library minimalism, starter prompt bridge, Canvas floating dock, theme toggle, and mobile/desktop viewports):
+     ```sh
+     node plugins/agy-design/evals/run-e2e-browser.mjs --require-browser
+     ```
+   - **Layer 4 — Executable 16-Fixture Craft & Anti-Slop Benchmark Gate** (8 Gold positive fixtures + 8 Adversarial Trap fixtures verifying 100% rule-ID recall & Anti-Dribbblisation dual-score caps):
+     ```sh
+     node plugins/agy-design/evals/run-eval.mjs --benchmark-ci --require-browser
+     ```
 
 ### Local Workspace Layout (`.design/`)
 
@@ -87,7 +101,7 @@
 ### 核心能力
 
 - **全模态 UE 与设计创作**：支持移动端高保真 UE（iOS HIG / Liquid Glass、Android Material 3 Expressive、微信/支付宝小程序）、响应式 Web 前端、线框图与多屏交互流、可点击原型、`1280×720` 演示文稿、可打印文档与传单、HTML 邮件、地理地图、时间轴动效以及 Three.js / Blender 3D 场景。
-- **高性能本地 MCP App 画布（`ui://agy-design/canvas.html`）**：四平面无限画布，内置 STR R-Tree 空间裁剪、四级 LOD 滞后切换、Open Shadow DOM 隔离（`adoptedStyleSheets`）、屏幕空间 SVG 流程连线、图层树与 Auto-Layout 属性检查器、元素级评论以及零 Token 实时 Tweaks 调参面板。
+- **画布优先本地设计工作室（`ui://agy-design/canvas.html`）与 `/design` 秒开入口**：采用 Apple × Linear 极简中性精度风格并自动贴合 Antigravity 宿主主题（深色 `#111112` / 浅色 `#F5F5F7` 微点阵制图画布），配悬浮玻璃顶栏胶囊、底部悬浮画布工具栏、1×4 一键起手画板选择器（`Desktop`、`Phone`、`Slide 16:9`、`Doc`）、免 CLI 的单层 `Ask Antigravity` 提示词浮窗（`design_app_prompt_agent` / `ui/message`），以及在对话中输入 `/design` 即可作为首个动作秒开右侧 `aux_pane` 画布的快捷指令；底层搭载四平面无限画布、STR R-Tree 空间裁剪、四级 LOD 滞后切换、Open Shadow DOM 隔离、SVG 流程连线、图层检查器与零 Token 实时 Tweaks 调参面板。
 - **六栈代码库设计系统索引与双向漂移同步**：零 `eval` 确定性扫描 Tailwind CSS v4/v3、CSS/SCSS/Less 变量、SwiftUI（`Assets.xcassets` + Swift）、Jetpack Compose / Android XML、Flutter `ThemeData` 与小程序 `app.wxss`，输出 W3C DTCG `.design/tokens.json`、`.design/tokens.css`、精简 `.design/DESIGN.md` 以及三向 SHA-256 漂移报告（`.design/DESIGN-SYNC.md`）。
 - **可扩展版本化 Design Packs（`packs/`）**：声明式配置包（`pack.json`、`tokens.css`、`tokens.json`、`guidance.md`、`rules.json`），支持 `extends` 继承与三层优先级覆盖（内置 < `~/.gemini/config/design-packs` < `<workspace>/.design/packs`），开箱内置 **10 个规范/美学包**：
   - 平台规范包（5）：`apple-ios-base`、`apple-ios@26-liquid-glass`、`android-m3@expressive`、`miniprogram@wechat`、`web@wcag2.2`
@@ -113,11 +127,25 @@
    ```sh
    node plugins/agy-design/runtime/dist/doctor.js
    ```
-4. **构建与测试**：
-   ```sh
-   node plugins/agy-design/runtime/scripts/build.mjs
-   node --test plugins/agy-design/runtime/test/*.test.ts
-   ```
+4. **构建、测试与四层自动化 E2E / Eval CI 门禁**：
+   每次 PR 与 `main` 推送都会自动跑完四层免外部 LLM API 的确定性验收（`.github/workflows/agy-design.yml`）：
+   - **第 1 层 — 单元测试与确定性构建校验**：
+     ```sh
+     node plugins/agy-design/runtime/scripts/build.mjs
+     node --test plugins/agy-design/runtime/test/*.test.ts
+     ```
+   - **第 2 层 — 实时 34 工具 Stdio MCP 端到端测试**（10 个全链路功能场景：协议/CSP、10 规范包、UE 规范共创、代码漂移同步、定稿冻结与分支、多格式导出、隐私/GC 与实时探针）：
+     ```sh
+     node plugins/agy-design/evals/run-e2e-mcp.mjs
+     ```
+   - **第 3 层 — 无头 Chrome 设计工作室 UI 端到端测试**（真实 CDP 验收暖纸极简资产库、起手提示词桥接、画布底部悬浮胶囊、明暗切换与双端响应式）：
+     ```sh
+     node plugins/agy-design/evals/run-e2e-browser.mjs --require-browser
+     ```
+   - **第 4 层 — 16 题可执行审美与反 AI 敷衍基准门禁**（8 套 Gold 正向样板 100% 通过 + 8 套对抗陷阱 100% 命中预期规则 ID 与反 Dribbblisation 双分上限）：
+     ```sh
+     node plugins/agy-design/evals/run-eval.mjs --benchmark-ci --require-browser
+     ```
 
 ### 常见问题排查
 

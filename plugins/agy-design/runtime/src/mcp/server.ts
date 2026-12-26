@@ -534,6 +534,7 @@ export function createDesignMcpServer(opts?: {
           workspaceRoot: { type: 'string' },
           id: { type: 'string' },
           label: { type: 'string' },
+          title: { type: 'string' },
           platform: { type: 'string' },
           renderMode: { type: 'string' },
           html: { type: 'string' },
@@ -542,8 +543,15 @@ export function createDesignMcpServer(opts?: {
           y: { type: 'number' },
           w: { type: 'number' },
           h: { type: 'number' },
+          width: { type: 'number' },
+          height: { type: 'number' },
           frameChrome: { type: 'string' },
           dominantBg: { type: 'string' },
+        },
+      },
+      _meta: {
+        ui: {
+          visibility: ['model', 'app'],
         },
       },
     },
@@ -551,9 +559,27 @@ export function createDesignMcpServer(opts?: {
       const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
       const id = String(args.id ?? '').trim();
       if (!id) throw new Error('board id is required');
+      const resolvedLabel =
+        typeof args.label === 'string'
+          ? args.label
+          : typeof args.title === 'string'
+            ? args.title
+            : undefined;
+      const resolvedW =
+        typeof args.w === 'number'
+          ? args.w
+          : typeof args.width === 'number'
+            ? args.width
+            : undefined;
+      const resolvedH =
+        typeof args.h === 'number'
+          ? args.h
+          : typeof args.height === 'number'
+            ? args.height
+            : undefined;
       const { manifest, board } = upsertBoard(workspaceRoot, {
         id,
-        label: typeof args.label === 'string' ? args.label : undefined,
+        label: resolvedLabel,
         platform: typeof args.platform === 'string' ? (args.platform as BoardPlatform) : undefined,
         renderMode:
           typeof args.renderMode === 'string' ? (args.renderMode as BoardRenderMode) : undefined,
@@ -564,8 +590,8 @@ export function createDesignMcpServer(opts?: {
             : undefined,
         x: typeof args.x === 'number' ? args.x : undefined,
         y: typeof args.y === 'number' ? args.y : undefined,
-        w: typeof args.w === 'number' ? args.w : undefined,
-        h: typeof args.h === 'number' ? args.h : undefined,
+        w: resolvedW,
+        h: resolvedH,
         frameChrome: typeof args.frameChrome === 'string' ? args.frameChrome : undefined,
         dominantBg: typeof args.dominantBg === 'string' ? args.dominantBg : undefined,
       });
@@ -709,7 +735,24 @@ export function createDesignMcpServer(opts?: {
           : manifest.activePacks,
         pluginRoot,
       });
-      return okResult(res.summary, res as unknown as Record<string, unknown>);
+      const severityRank: Record<string, number> = { P0: 0, P1: 1, P2: 2 };
+      const sortedFindings = [...(res.findings ?? [])].sort(
+        (a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9),
+      );
+      const lines: string[] = [res.summary];
+      if (res.contactSheetPath) {
+        lines.push(`Contact sheet: ${res.contactSheetPath}`);
+      }
+      const maxInlineFindings = 12;
+      for (const f of sortedFindings.slice(0, maxInlineFindings)) {
+        const uePart = f.ueId ? ` (${f.ueId})` : '';
+        const fixPart = f.fixHint ? ` — Fix: ${f.fixHint}` : '';
+        lines.push(`- [${f.severity}] ${f.boardId} ${f.id}${uePart}: ${f.message}${fixPart}`);
+      }
+      if (sortedFindings.length > maxInlineFindings) {
+        lines.push(`...and ${sortedFindings.length - maxInlineFindings} more in .design/.eval/latest.json`);
+      }
+      return okResult(lines.join('\n'), res as unknown as Record<string, unknown>);
     },
   );
 

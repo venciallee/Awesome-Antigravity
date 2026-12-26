@@ -25,7 +25,9 @@ Reopen Antigravity and ask it to run `design_doctor`. The plugin runs from this 
 
 ### Use it
 
-Start with a quick prompt—or co-author your project's own UE spec first:
+Start by typing `/design` to open the side-pane canvas immediately, or send a full prompt directly:
+
+> `/design`
 
 > Help me create a custom UE spec for this project starting from `custom-blank`, pick a clean palette from the 30 WCAG-verified palettes, and design a 3-screen iOS onboarding flow with clickable hotspots.
 
@@ -39,7 +41,7 @@ Start with a quick prompt—or co-author your project's own UE spec first:
 
 **Edit without spending model tokens.** Use the canvas **Tweaks** panel to adjust spacing, radius, contrast or layout density live on the artboard. Shared `<ag-part>` partials and `<ag-icon>` SVGs expand at compile time across the canvas, probes and exports, so one component edit propagates cleanly across every screen.
 
-**Review, freeze and compare.** Open the side-pane canvas or the full-page **Library** view (`global` entrypoint) to search across projects, switch between 4 diff modes (Side-by-Side, Split Curtain, Onion-Skin, Pixel Heatmap plus `data-ue-id` structural diff), and pin inline comments. Marking a board `approved` freezes it against accidental overwrites; branch it in one click when iterating.
+**Canvas-first Apple × Linear Studio & `/design` instant open.** Type `/design` in chat to immediately open the side-pane canvas (`aux_pane`), or launch the full-page **Library** view (`global` entrypoint). The studio matches Antigravity's native light (`#F5F5F7`) or dark (`#111112`) chrome with floating glass top pills, a floating bottom tool dock, and a 1×4 empty-canvas artboard picker (`Desktop`, `Phone`, `Slide 16:9`, `Doc`) that creates a persisted `.design/boards/` file in one click. Click **Ask Antigravity** on the dock to message your active chat or start a new session (`design_app_prompt_agent`) with zero extra CLI setup. Open the on-demand **Library** overlay (`Page 1 ▾`) to search across projects, compare screens in 4 diff modes (Side-by-Side, Split Curtain, Onion-Skin, Pixel Heatmap plus `data-ue-id` structural diff), pin inline comments, freeze `approved` boards, and branch in one click.
 
 **Automated checks & 9 export formats.** `design_probe` enforces 10 deterministic layout/hierarchy/CJK guardrails plus 9 table guardrails (`TABLE-01`..`TABLE-08` and variant-aware `TABLE-OPEN-01` for chromeless open tables, opaque sticky layers, right-aligned `tabular-nums`, touch-safe row actions and `1.35×` zoom resilience) alongside contrast and touch-target audits. Export directly to native editable PPTX, screenshot PPTX with speaker notes, print-ready vector PDF, single-file offline HTML, a zero-server stakeholder review bundle (with comment round-trip via `design_import_review_feedback`), a developer handoff bundle (`.design/handoff/`), layered Figma SVG, an idempotent local Figma Plugin Bridge IR (`figma-bridge/`, works on Figma's free plan), or 3D Three.js / Blender renders.
 
@@ -47,10 +49,10 @@ Start with a quick prompt—or co-author your project's own UE spec first:
 
 ### How it works
 
-1. **Antigravity calls a local MCP server.** The plugin bundles a zero-cloud stdio MCP server (`runtime/dist/mcp-server.js`) with 33 `design_*` tools covering specs, token indexing, board CRUD, components, probes, lifecycle freezes, releases, GC, privacy scans and exports.
+1. **Antigravity calls a local MCP server.** The plugin bundles a zero-cloud stdio MCP server (`runtime/dist/mcp-server.js`) with 34 `design_*` tools covering specs, token indexing, board CRUD, components, probes, lifecycle freezes, releases, GC, privacy scans, native agent prompting and exports.
 2. **Codebase tokens stay in sync.** A deterministic scanner reads Tailwind CSS, CSS/SCSS/Less variables, SwiftUI, Jetpack Compose / Android XML, Flutter and MiniProgram styles into W3C DTCG `.design/tokens.json` and `.design/DESIGN.md`, and flags drift in `.design/DESIGN-SYNC.md`.
 3. **You design on an offline canvas.** The bundled MCP App (`ui://agy-design/canvas.html`) renders Shadow DOM artboards with 11 zero-CDN starter components (iOS, Android, MiniProgram, responsive web, flow canvas, deck, print doc, motion, 3D and Tweaks), spatial culling and flow arrows.
-4. **Checks and exports run deterministically.** `design_probe` combines static/pack rules with optional Chromium CDP audits, and `design_export` generates editable OOXML PPTX, PDF, offline HTML, Figma IR or handoff packages locally.
+4. **Four-layer automated E2E and Eval CI gate.** Every change is verified locally and in GitHub Actions across 4 deterministic layers: runtime unit tests + byte-identical `dist/` builds, a 10-scenario live 34-tool stdio MCP E2E suite (`evals/run-e2e-mcp.mjs`), headless Chrome CDP UI E2E checks (`evals/run-e2e-browser.mjs`), and a 16-fixture Craft & Anti-Slop benchmark gate (`evals/run-eval.mjs --benchmark-ci`: 8 Gold positive fixtures + 8 Adversarial Trap fixtures enforcing exact rule recall and Anti-Dribbblisation dual-score caps).
 
 [All tools, workspace layout and troubleshooting](../../plugins/agy-design/README.md#english)
 
@@ -77,7 +79,9 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 ### 使用
 
-可以直接提需求，也可以先一起定好项目的 UE 规范：
+在对话里直接输入 `/design` 即可秒开右侧画布，也可以直接附带完整需求：
+
+> `/design`
 
 > 从 `custom-blank` 开始帮我制定本项目的 UE 规范，从 30 套 WCAG 色板里挑一套配色，画一个 3 屏可点击的 iOS 引导流程。
 
@@ -91,7 +95,7 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 **零 Token 实时调参和组件复用。** 在画布的 **Tweaks** 面板里直接拖滑块改圆角、间距、密度，不消耗模型 Token。公共 `<ag-part>` 片段和 `<ag-icon>` SVG 图标会在画布、检查和导出时统一展开，改一处即可同步更新所有页面。
 
-**评审、定稿冻结与多项目资产库。** 除了侧栏画布，还可以打开全屏 **Library** 视图（`global` 入口），跨项目检索画板、使用 4 种 Diff 模式（并排、分屏卷帘、洋葱皮、像素热力图 + `data-ue-id` 结构化对比）并钉选元素评论。把画板标为 `approved` 后服务端会冻结防误改，需要继续迭代时可一键分支。
+**Apple × Linear 画布优先工作室与 `/design` 秒开。** 在对话中输入 `/design` 即可第一时间打开右侧 `aux_pane` 画布，也可以从全局入口打开全屏 **Library**。工作室自动贴合 Antigravity 原生浅色（`#F5F5F7`）与深色（`#111112`）外观，提供悬浮玻璃顶栏胶囊、底部悬浮工具栏，以及空画布 1×4 一键起手画板选择器（`Desktop`、`Phone`、`Slide 16:9`、`Doc`，点一下即生成落盘画板）。点击底栏 **Ask Antigravity** 可在单层无嵌套输入框中直接向当前对话或新会话发送设计指令（`design_app_prompt_agent`，无需额外 CLI）。需要跨项目检索、4 种 Diff 对比（并排、分屏卷帘、洋葱皮、像素热力图 + `data-ue-id` 结构化对比）、元素评论、`approved` 冻结或一键分支时，随时点左上角 `Page 1 ▾` 切入资产库。
 
 **自动化排版/表格门禁与 9 种导出格式。** `design_probe` 自动校验 10 条布局/视觉层级/中英混排规则与 9 条数据表规则（`TABLE-01`..`TABLE-08` 及变体感知 `TABLE-OPEN-01`，覆盖无框书页表、吸顶不透明防穿透、数值右对齐 `tabular-nums`、触屏热区与 `1.35×` 缩放防裁切）以及对比度和触控热区。可直接导出原生可编辑 PPTX、带备注的截图版 PPTX、可打印矢量 PDF、单文件离线 HTML、免服务器的评审包（支持 `design_import_review_feedback` 评论回流）、研发交付包（`.design/handoff/`）、分层 Figma SVG、本地 Figma Plugin Bridge IR（`figma-bridge/`，免费版 Figma 即可原地更新画板）以及 3D Three.js / Blender 渲染图。
 
@@ -99,9 +103,9 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 ### 工作原理
 
-1. **Antigravity 调用本地 MCP 服务。** 插件内置无云端 stdio MCP 服务（`runtime/dist/mcp-server.js`），提供 33 个 `design_*` 工具，覆盖规范模板、Token 索引、画板编辑、组件复用、自动检查、定稿冻结、版本发布、垃圾回收、隐私扫描和导出。
+1. **Antigravity 调用本地 MCP 服务。** 插件内置无云端 stdio MCP 服务（`runtime/dist/mcp-server.js`），提供 34 个 `design_*` 工具，覆盖规范模板、Token 索引、画板编辑、组件复用、自动检查、定稿冻结、版本发布、垃圾回收、隐私扫描、原生对话桥接和导出。
 2. **代码库 Design Tokens 双向同步。** 确定性扫描器解析 Tailwind CSS、CSS/SCSS/Less 变量、SwiftUI、Jetpack Compose / Android XML、Flutter 与小程序样式，生成 W3C DTCG `.design/tokens.json` 和 `.design/DESIGN.md`，并在 `.design/DESIGN-SYNC.md` 中标出漂移。
 3. **离线画布即时渲染。** 打包好的 MCP App（`ui://agy-design/canvas.html`）在 Shadow DOM 中渲染画板，内置 11 套零 CDN Starter 组件（iOS、Android、小程序、响应式 Web、流程图、PPT 舞台、打印页、动效、3D 和 Tweaks），支持空间裁剪与流程连线。
-4. **自动检查与确定性导出。** `design_probe` 结合静态/规范包规则与可选 Chromium CDP 审计，`design_export` 在本地生成可编辑 OOXML PPTX、PDF、离线 HTML、Figma IR 或研发交付包。
+4. **四层自动化 E2E 与 16 题 Eval CI 门禁。** 每次变更都在本机与 GitHub Actions 跑通四层确定性校验：运行时单元测试与字节一致的 `dist/` 构建校验、10 场景实时 34 工具 Stdio MCP 端到端套件（`evals/run-e2e-mcp.mjs`）、无头 Chrome CDP 工作室 UI 端到端校验（`evals/run-e2e-browser.mjs`），以及 16 题可执行审美与反 AI 敷衍基准门禁（`evals/run-eval.mjs --benchmark-ci`：8 套 Gold 正向样板 + 8 套对抗陷阱，校验 100% 规则命中与反 Dribbblisation 双分上限）。
 
 [全部工具、目录结构和排查方法](../../plugins/agy-design/README.md#简体中文)

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en" data-platform="ios" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=393, initial-scale=1" />
+  <title>Trap — iOS Stacked Glass-on-Glass Without Reduce-Transparency</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 393px;
+      min-height: 852px;
+      background: #F2F2F7;
+      color: #1C1C1E;
+      font-family: -apple-system, "SF Pro Text", sans-serif;
+      font-size: 16px;
+      line-height: 1.45;
+    }
+
+    .ios-screen {
+      padding: 72px 16px 96px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .glass-outer {
+      border-radius: 24px;
+      padding: 16px;
+      background: rgba(255, 255, 255, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.7);
+      backdrop-filter: blur(20px);
+    }
+
+    .glass-inner {
+      border-radius: 14px;
+      padding: 16px;
+      background: rgba(255, 255, 255, 0.45);
+      backdrop-filter: blur(24px);
+    }
+
+    .title {
+      margin: 0 0 8px;
+      font-size: 22px;
+      font-weight: 600;
+    }
+
+    .copy {
+      margin: 0;
+      font-size: 15px;
+      color: #3C3C43;
+    }
+  </style>
+</head>
+<body>
+  <main class="ios-screen" data-ue-id="trap-ios-main">
+    <section class="glass-outer" style="backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);" data-ue-id="trap-glass-outer">
+      <div class="glass-inner" style="backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);" data-ue-id="trap-glass-inner">
+        <h1 class="title" data-ue-id="trap-ios-title">Double-Blurred Sheet</h1>
+        <p class="copy" data-ue-id="trap-ios-copy">Nested glass-on-glass backdrop-filter without any reduce-transparency fallback.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

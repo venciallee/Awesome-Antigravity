@@ -894,25 +894,43 @@ function cssBlockIsBorderedCard(body: string): boolean {
   return hasVisibleBorder && hasRadius && hasBg;
 }
 
+const STATIC_SHELL_TOKEN_RE =
+  /(?:^|[-_\s])(?:root|shell|stage|phone|device|frame|split|diff|viewport|mockup|bezel|window)(?:$|[-_\s])/i;
+
+function cssBlockIsViewportWidthShell(body: string, boardW: number): boolean {
+  if (/(?:^|[;\s])width\s*:\s*(?:9[0-9]|100)%/i.test(body)) return true;
+  if (/(?:^|[;\s])width\s*:\s*(?:9[0-9]|100)(?:vw|cqw)\b/i.test(body)) return true;
+  const pxMatch = /(?:^|[;\s])width\s*:\s*([0-9]+(?:\.[0-9]+)?)px\b/i.exec(body);
+  if (pxMatch?.[1] && boardW > 0 && Number(pxMatch[1]) >= boardW * 0.9) return true;
+  return false;
+}
+
 function detectStaticNestedBorderedCards(
   html: string,
   cssBlocks: readonly CssRuleBlock[],
   maxDepth: number,
+  boardW = 1280,
 ): { found: boolean; ueId?: string; depth: number } {
   const borderedCardClasses = new Set<string>();
+  const viewportShellClasses = new Set<string>();
   for (const blk of cssBlocks) {
-    if (!cssBlockIsBorderedCard(blk.body)) continue;
+    const isCardBlock = cssBlockIsBorderedCard(blk.body);
+    const isWideShell = cssBlockIsViewportWidthShell(blk.body, boardW);
     for (const sel of blk.selector.split(',')) {
       const clsMatches = sel.match(/\.([a-zA-Z0-9_-]+)/g);
       if (clsMatches) {
-        for (const cls of clsMatches) borderedCardClasses.add(cls.slice(1));
+        for (const cls of clsMatches) {
+          const name = cls.slice(1);
+          if (isCardBlock) borderedCardClasses.add(name);
+          if (isWideShell) viewportShellClasses.add(name);
+        }
       }
     }
   }
 
   const markup = stripScriptAndStyle(html);
   const tagRe = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)([^>]*)>/g;
-  const containerTags = new Set(['div', 'section', 'article', 'aside', 'main', 'li', 'form', 'figure']);
+  const containerTags = new Set(['div', 'section', 'article', 'aside', 'li', 'form', 'figure']);
   const stack: Array<{ tag: string; isCard: boolean; ignored: boolean }> = [];
   let cardDepth = 0;
   let m: RegExpExecArray | null;
@@ -942,11 +960,19 @@ function detectStaticNestedBorderedCards(
     let isCard = false;
     if (!ignored && containerTags.has(tag)) {
       const classAttr = /\bclass\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1] ?? '';
+      const idAttr = /\bid\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1] ?? '';
+      const roleAttr = /\bdata-role\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1] ?? '';
       const classes = classAttr.split(/\s+/).filter(Boolean);
       const inlineStyle = /\bstyle\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1] ?? '';
-      isCard =
-        classes.some((c) => borderedCardClasses.has(c)) ||
-        (inlineStyle !== '' && cssBlockIsBorderedCard(inlineStyle));
+      const isShell =
+        STATIC_SHELL_TOKEN_RE.test(`${classAttr} ${idAttr} ${roleAttr}`) ||
+        classes.some((c) => viewportShellClasses.has(c)) ||
+        (inlineStyle !== '' && cssBlockIsViewportWidthShell(inlineStyle, boardW));
+      if (!isShell) {
+        isCard =
+          classes.some((c) => borderedCardClasses.has(c)) ||
+          (inlineStyle !== '' && cssBlockIsBorderedCard(inlineStyle));
+      }
     }
 
     if (isCard) {
@@ -1002,7 +1028,7 @@ function checkLayoutAndTypographyStatic(
 
   // 2. HIER-NEST-01: nested bordered cards (card-in-card border soup; skip spec sheet demo)
   if (!isSpecSheet) {
-    const nest = detectStaticNestedBorderedCards(html, cssBlocks, maxNestedBorderedCards);
+    const nest = detectStaticNestedBorderedCards(html, cssBlocks, maxNestedBorderedCards, board.w);
     if (nest.found) {
       findings.push({
         id: 'HIER-NEST-01',

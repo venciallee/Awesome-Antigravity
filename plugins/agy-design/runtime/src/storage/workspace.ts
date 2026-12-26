@@ -652,12 +652,13 @@ function defaultDimensionsForPlatform(platform: BoardPlatform): { w: number; h: 
 
 function nextAutoBoardPosition(manifest: CanvasManifest): { x: number; y: number } {
   const existing = Object.values(manifest.boards);
-  if (existing.length === 0) return { x: 80, y: 80 };
-  let maxRight = 80;
+  if (existing.length === 0) return { x: 0, y: 0 };
+  let maxRight = -Infinity;
   for (const b of existing) {
-    if (b.x + b.w > maxRight) maxRight = b.x + b.w;
+    const rightEdge = b.x + b.w;
+    if (rightEdge > maxRight) maxRight = rightEdge;
   }
-  return { x: maxRight + 80, y: 80 };
+  return { x: maxRight + 80, y: 0 };
 }
 
 export function upsertBoard(

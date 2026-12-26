@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en" data-platform="ios" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Gold iOS 26 Liquid Glass</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 393px;
+      min-height: 852px;
+      background: #f2f2f7;
+      color: #1c1c1e;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", system-ui, sans-serif;
+      font-size: 1rem;
+      line-height: 1.45;
+    }
+    .ios-screen {
+      display: flex;
+      flex-direction: column;
+      min-height: 852px;
+      padding: 64px 16px 116px;
+      gap: 24px;
+    }
+    .ios-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .ios-title {
+      margin: 0;
+      font-size: 2rem;
+      line-height: 1.18;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .ios-primary-btn {
+      min-width: 88px;
+      min-height: 44px;
+      padding: 0 16px;
+      border: 0;
+      border-radius: 9999px;
+      background: #0066cc;
+      color: #ffffff;
+      font-size: 0.9375rem;
+      font-weight: 600;
+    }
+    .ios-grouped {
+      background: #ffffff;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .ios-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      min-height: 56px;
+      padding: 12px 16px;
+      border-bottom: 1px solid #e5e5ea;
+    }
+    .ios-row:last-child { border-bottom: 0; }
+    .ios-row-title { font-size: 1rem; font-weight: 500; color: #1c1c1e; }
+    .ios-row-val { font-size: 0.9375rem; color: #58585e; font-variant-numeric: tabular-nums; }
+    .ios-tabbar-dock {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 38px;
+      display: flex;
+      justify-content: center;
+      background: transparent;
+      padding: 0 16px;
+    }
+    .ios-tabbar-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 8px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(28, 28, 30, 0.08);
+    }
+    .ios-tab-item {
+      min-width: 72px;
+      min-height: 44px;
+      border: 0;
+      border-radius: 9999px;
+      background: transparent;
+      color: #1c1c1e;
+      font-size: 0.8125rem;
+      font-weight: 500;
+    }
+    .ios-tab-item[aria-selected="true"] {
+      background: #ebebf0;
+      color: #0055b3;
+      font-weight: 600;
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      .ios-tabbar-pill { backdrop-filter: none; background: #ffffff; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none; animation: none; }
+    }
+  </style>
+</head>
+<body data-platform="ios" data-surface-mode="light">
+  <main class="ios-screen" data-ue-id="ios-root" data-layer="content">
+    <header class="ios-header" data-ue-id="ios-hdr">
+      <h1 class="ios-title" data-ue-id="ios-title">Portfolio</h1>
+      <button type="button" class="ios-primary-btn" data-ue-id="ios-add">Deposit</button>
+    </header>
+    <section class="ios-grouped" data-ue-id="ios-accounts">
+      <div class="ios-row" data-ue-id="ios-row-1">
+        <span class="ios-row-title">Checking Account</span>
+        <span class="ios-row-val">$14,820.00</span>
+      </div>
+      <div class="ios-row" data-ue-id="ios-row-2">
+        <span class="ios-row-title">Reserve Savings</span>
+        <span class="ios-row-val">$32,450.00</span>
+      </div>
+    </section>
+  </main>
+  <nav class="ios-tabbar-dock" data-role="tabbar" data-ue-id="ios-tabbar" aria-label="Primary">
+    <div class="ios-tabbar-pill">
+      <button type="button" role="tab" aria-selected="true" class="ios-tab-item" data-ue-id="tab-1">Home</button>
+      <button type="button" role="tab" aria-selected="false" class="ios-tab-item" data-ue-id="tab-2">Activity</button>
+      <button type="button" role="tab" aria-selected="false" class="ios-tab-item" data-ue-id="tab-3">Cards</button>
+      <button type="button" role="tab" aria-selected="false" class="ios-tab-item" data-ue-id="tab-4">Profile</button>
+    </div>
+  </nav>
+</body>
+</html>

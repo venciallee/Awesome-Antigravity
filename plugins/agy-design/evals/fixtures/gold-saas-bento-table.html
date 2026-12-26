@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Gold SaaS Bento & Operational Table</title>
+  <style>
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 64px; }
+    body {
+      margin: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #f6f6f4;
+      color: #141413;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", system-ui, sans-serif;
+      font-size: 0.9375rem;
+      line-height: 1.5;
+    }
+    .page {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 32px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+    .hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .hdr-title {
+      margin: 0;
+      font-size: 2rem;
+      line-height: 1.15;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+    .btn-primary {
+      min-height: 44px;
+      padding: 0 18px;
+      border: 0;
+      border-radius: 10px;
+      background: #1d4ed8;
+      color: #ffffff;
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+    .btn-primary:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .kpi-card {
+      background: #ffffff;
+      border: 1px solid #e4e1d7;
+      border-radius: 14px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .kpi-label { font-size: 0.8125rem; color: #52525b; font-weight: 500; }
+    .kpi-value { font-size: 1.75rem; font-weight: 700; font-variant-numeric: tabular-nums lining-nums; }
+    .tbl-shell {
+      background: #ffffff;
+      border: 1px solid #e4e1d7;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .tbl-scroll { overflow-x: auto; max-width: 100%; }
+    .tbl-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 0.875rem;
+    }
+    .tbl-table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      height: 42px;
+      padding: 0 16px;
+      background: #f7f7f5;
+      color: #52525b;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      text-align: left;
+      border-bottom: 1px solid #d1cfc5;
+    }
+    .tbl-table tbody td {
+      height: 44px;
+      padding: 0 16px;
+      background: #ffffff;
+      border-bottom: 1px solid #e4e1d7;
+      text-align: left;
+      vertical-align: middle;
+    }
+    .tbl-table .col-num {
+      text-align: right;
+      font-variant-numeric: tabular-nums lining-nums;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none; animation: none; }
+    }
+  </style>
+</head>
+<body data-platform="web" data-surface-mode="light">
+  <main class="page" data-ue-id="saas-root">
+    <header class="hdr" data-ue-id="saas-hdr">
+      <h1 class="hdr-title" data-ue-id="saas-title">Revenue Operations</h1>
+      <button type="button" class="btn-primary" data-ue-id="saas-cta">New Invoice</button>
+    </header>
+    <section class="kpi-grid" data-ue-id="saas-kpis">
+      <article class="kpi-card" data-ue-id="kpi-1">
+        <span class="kpi-label">Net Revenue</span>
+        <span class="kpi-value" data-metric="true">$48,920.00</span>
+      </article>
+      <article class="kpi-card" data-ue-id="kpi-2">
+        <span class="kpi-label">Active Accounts</span>
+        <span class="kpi-value" data-metric="true">1,284</span>
+      </article>
+      <article class="kpi-card" data-ue-id="kpi-3">
+        <span class="kpi-label">P95 Latency</span>
+        <span class="kpi-value" data-metric="true">142 ms</span>
+      </article>
+    </section>
+    <section class="tbl-shell" data-density="default" data-ue-id="saas-tbl-shell">
+      <div class="tbl-scroll" data-role="table-scroll">
+        <table class="tbl-table" data-table-variant="saas-operational" data-ue-id="saas-table">
+          <thead>
+            <tr>
+              <th>Invoice</th>
+              <th>Customer</th>
+              <th>Status</th>
+              <th class="col-num">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>INV-2041</td>
+              <td>Acme Cloud</td>
+              <td>Paid</td>
+              <td class="col-num">$1,240.00</td>
+            </tr>
+            <tr>
+              <td>INV-2042</td>
+              <td>Northwind Labs</td>
+              <td>Pending</td>
+              <td class="col-num">$890.50</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -5,9 +5,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import {
+  buildContactSheetHtml,
   buildDomAuditScript,
   buildDynamicTypeClampCheckScript,
+  computeMergedBoardBadgeCounts,
 } from '../src/eval/cdp-probes.ts';
 import {
   apcaContrastLc,
@@ -964,6 +967,262 @@ describe('Static Probes, Anti-Slop, Pack Rules, and Graceful Degraded Design Pro
       },
     });
     assert.doesNotThrow(() => new Function(`return ${tableAuditJs};`), 'extended buildDomAuditScript must be valid JS');
+  });
+
+  it('composites translucent ancestor backgrounds back-to-front, exempts device/root shells from HIER-NEST-01, skips CDP on layers:[1], and merges static+CDP contact sheet badge counts', async () => {
+    const webBoard: BoardEntry = {
+      id: 'dogfood-board',
+      label: '01 Dogfood',
+      file: 'boards/dogfood-board.html',
+      platform: 'web',
+      renderMode: 'shadow-static',
+      x: 0,
+      y: 0,
+      w: 1280,
+      h: 800,
+      contentHash: 'df1',
+    };
+
+    // (a) Execute buildDomAuditScript() against a mock DOM to verify back-to-front ancestor alpha compositing
+    const auditScript = buildDomAuditScript(webBoard, [], []);
+    class MockElement {
+      tagName: string;
+      className: string;
+      id = '';
+      parentElement: MockElement | null = null;
+      children: MockElement[] = [];
+      attrs: Record<string, string>;
+      styles: Record<string, string>;
+      rect: { left: number; top: number; right: number; bottom: number; width: number; height: number };
+      textContent: string;
+      constructor(
+        tagName: string,
+        opts: {
+          className?: string;
+          attrs?: Record<string, string>;
+          styles?: Record<string, string>;
+          rect?: { left: number; top: number; width: number; height: number };
+          textContent?: string;
+        } = {},
+      ) {
+        this.tagName = tagName.toUpperCase();
+        this.className = opts.className ?? '';
+        this.attrs = opts.attrs ?? {};
+        this.styles = {
+          display: 'block',
+          visibility: 'visible',
+          opacity: '1',
+          backgroundColor: 'rgba(0, 0, 0, 0)',
+          backgroundImage: 'none',
+          backdropFilter: 'none',
+          color: 'rgb(20, 20, 19)',
+          fontSize: '14px',
+          fontWeight: '500',
+          overflowX: 'visible',
+          overflowY: 'visible',
+          borderTopWidth: '0px',
+          borderLeftWidth: '0px',
+          borderTopLeftRadius: '0px',
+          ...(opts.styles ?? {}),
+        };
+        const r = opts.rect ?? { left: 20, top: 20, width: 120, height: 28 };
+        this.rect = { ...r, right: r.left + r.width, bottom: r.top + r.height };
+        this.textContent = opts.textContent ?? '';
+      }
+      appendChild(child: MockElement): MockElement {
+        child.parentElement = this;
+        this.children.push(child);
+        return child;
+      }
+      getAttribute(k: string): string | null {
+        return this.attrs[k] ?? null;
+      }
+      getBoundingClientRect() {
+        return this.rect;
+      }
+      closest(_sel: string): MockElement | null {
+        return null;
+      }
+      contains(other: MockElement): boolean {
+        let cur: MockElement | null = other;
+        while (cur) {
+          if (cur === this) return true;
+          cur = cur.parentElement;
+        }
+        return false;
+      }
+      matches(_sel: string): boolean {
+        return false;
+      }
+      querySelectorAll(_sel: string): MockElement[] {
+        return [];
+      }
+      querySelector(_sel: string): MockElement | null {
+        return null;
+      }
+    }
+
+    const htmlEl = new MockElement('html', { styles: { backgroundColor: 'rgb(255, 255, 255)' }, rect: { left: 0, top: 0, width: 1280, height: 800 } });
+    const bodyEl = htmlEl.appendChild(new MockElement('body', { styles: { backgroundColor: 'rgb(20, 20, 22)' }, rect: { left: 0, top: 0, width: 1280, height: 800 } }));
+    const darkPill = bodyEl.appendChild(new MockElement('span', {
+      attrs: { 'data-ue-id': 'dark-pill' },
+      styles: { backgroundColor: 'rgba(34, 197, 94, 0.12)', color: 'rgb(134, 239, 172)', fontSize: '13px', fontWeight: '500' },
+      rect: { left: 24, top: 24, width: 96, height: 24 },
+      textContent: 'Healthy',
+    }));
+    const lightCard = bodyEl.appendChild(new MockElement('div', {
+      className: 'white-panel',
+      styles: { backgroundColor: 'rgb(255, 255, 255)' },
+      rect: { left: 24, top: 100, width: 320, height: 120 },
+    }));
+    const paleText = lightCard.appendChild(new MockElement('p', {
+      attrs: { 'data-ue-id': 'pale-text' },
+      styles: { backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(163, 163, 163)', fontSize: '14px', fontWeight: '400' },
+      rect: { left: 40, top: 120, width: 200, height: 22 },
+      textContent: 'Low contrast copy',
+    }));
+
+    const textNodes = [
+      { nodeValue: 'Healthy', parentElement: darkPill },
+      { nodeValue: 'Low contrast copy', parentElement: paleText },
+    ];
+    let cursor = 0;
+    const mockCtx = {
+      Element: MockElement,
+      NodeFilter: { SHOW_TEXT: 4 },
+      getComputedStyle: (el: MockElement) => el.styles,
+      document: {
+        documentElement: Object.assign(htmlEl, { scrollWidth: 1280 }),
+        body: Object.assign(bodyEl, { scrollWidth: 1280 }),
+        fonts: [],
+        querySelectorAll: () => [],
+        querySelector: () => null,
+        createTreeWalker: () => ({ nextNode: () => textNodes[cursor++] ?? null }),
+        createRange: () => {
+          let targetEl: MockElement | null = null;
+          return {
+            selectNodeContents: (n: { parentElement: MockElement }) => { targetEl = n.parentElement; },
+            getClientRects: () => (targetEl ? [targetEl.rect] : []),
+          };
+        },
+      },
+    };
+    const auditRes = runInNewContext(auditScript, mockCtx) as {
+      textColorSamples: Array<{ ueId?: string; fg: string; bg: string; dynamicBg: boolean }>;
+    };
+    const darkSample = auditRes.textColorSamples.find((s) => s.ueId === 'dark-pill');
+    const paleSample = auditRes.textColorSamples.find((s) => s.ueId === 'pale-text');
+    assert.ok(darkSample && paleSample, 'both contrast samples must be collected');
+    assert.equal(darkSample.bg, 'rgb(22, 41, 31)', 'translucent dark pill must composite over #141416');
+    const darkContrast = evaluateContrast(parseCssColor(darkSample.fg)!, parseCssColor(darkSample.bg)!);
+    assert.ok(darkContrast.wcagRatio > 10, `expected #86EFAC over composited dark pill > 10:1, got ${darkContrast.wcagRatio}`);
+    const paleContrast = evaluateContrast(parseCssColor(paleSample.fg)!, parseCssColor(paleSample.bg)!);
+    assert.ok(paleContrast.wcagRatio < 3.0, `expected #A3A3A3 on #FFFFFF < 3.0:1, got ${paleContrast.wcagRatio}`);
+
+    // (b) Device/root shell exemption for HIER-NEST-01 (static + CDP) while genuine card-in-card still fails
+    const deviceShellHtml = `
+      <style>
+        .ag-ios-frame { border: 1px solid #d4d4d8; border-radius: 36px; background: #f2f2f7; padding: 20px; }
+        .kpi-card { border: 1px solid #e4e4e7; border-radius: 14px; background: #ffffff; padding: 16px; }
+        .ag-web-shell { border: 1px solid #d4d4d8; border-radius: 16px; background: #ffffff; width: 100%; padding: 20px; }
+      </style>
+      <div class="ag-ios-frame" data-ue-id="phone-shell">
+        <article class="kpi-card" data-ue-id="kpi-inside-phone">Balance $14,820</article>
+      </div>
+      <section class="ag-web-shell" data-ue-id="web-shell">
+        <article class="kpi-card" data-ue-id="kpi-inside-shell">Revenue $48,920</article>
+      </section>
+    `;
+    const shellRes = runStaticProbesForBoard({ board: webBoard, html: deviceShellHtml });
+    assert.equal(
+      shellRes.findings.some((f) => f.id === 'HIER-NEST-01'),
+      false,
+      'device frames (ag-ios-frame) and viewport shells (ag-web-shell) must not trigger HIER-NEST-01',
+    );
+
+    const trueNestedHtml = `
+      <style>
+        .outer-card { border: 1px solid #d4d4d8; border-radius: 16px; background: #ffffff; padding: 16px; }
+        .inner-card { border: 1px solid #d4d4d8; border-radius: 12px; background: #fafafa; padding: 12px; }
+      </style>
+      <section class="outer-card" data-ue-id="outer-1">
+        <article class="inner-card" data-ue-id="inner-1">Nested border soup</article>
+      </section>
+    `;
+    const nestedRes = runStaticProbesForBoard({ board: webBoard, html: trueNestedHtml });
+    assert.ok(
+      nestedRes.findings.some((f) => f.id === 'HIER-NEST-01' && f.severity === 'P0'),
+      'genuine card-in-card nesting must still fail HIER-NEST-01 P0',
+    );
+
+    // (c) layers: [1] skips CDP cleanly without launching Chrome (fast < 200ms, degradedReason: null)
+    const ws = makeTempWorkspace();
+    try {
+      mkdirSync(join(ws, '.design', 'boards'), { recursive: true });
+      const manifest: CanvasManifest = {
+        schemaVersion: 1,
+        projectId: 'layers1-proj',
+        title: 'Layers 1 Static Only',
+        rev: 1,
+        tokensHash: '',
+        tweaksHash: '',
+        activePacks: [],
+        defaultCamera: { tx: 0, ty: 0, z: 1 },
+        sections: {},
+        boards: {
+          'clean-b': {
+            id: 'clean-b',
+            label: 'Clean Board',
+            file: 'boards/clean-b.html',
+            platform: 'web',
+            renderMode: 'shadow-static',
+            x: 0,
+            y: 0,
+            w: 1280,
+            h: 800,
+            contentHash: 'c1',
+          },
+        },
+        edges: {},
+      };
+      writeFileSync(join(ws, '.design', 'canvas.json'), JSON.stringify(manifest, null, 2));
+      writeFileSync(
+        join(ws, '.design', 'boards', 'clean-b.html'),
+        `<main data-ue-id="m1"><h1 data-ue-id="h1">Fast static check</h1></main>`,
+      );
+      const t0 = Date.now();
+      const probeRes = await runDesignProbe(ws, { layers: [1], pluginRoot: PLUGIN_ROOT });
+      const elapsed = Date.now() - t0;
+      const latest = JSON.parse(readFileSync(join(ws, '.design', '.eval', 'latest.json'), 'utf8')) as {
+        engine: { chromiumAvailable: boolean; degradedReason: string | null; durationMs: number };
+        summary: string;
+      };
+      assert.equal(probeRes.passed, true);
+      assert.equal(latest.engine.chromiumAvailable, false);
+      assert.equal(latest.engine.degradedReason, null, 'explicit layers:[1] must not report degradedReason');
+      assert.equal(latest.engine.durationMs, 0);
+      assert.match(latest.summary, /\[static-only\]/);
+      assert.ok(elapsed < 1000, `layers:[1] must skip Chrome launch and complete quickly (took ${elapsed}ms)`);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
+
+    // (d) Unified contact sheet badge counts merge static + CDP findings with exact deduplication
+    const staticBoardFindings = [
+      { id: 'HIER-NEST-01', severity: 'P0' as const, boardId: 'b1', ueId: 'c1', message: 'nested', layer: 0 as const },
+      { id: 'TYPE-CJK-01', severity: 'P1' as const, boardId: 'b1', message: 'cjk', layer: 0 as const },
+    ];
+    const cdpBoardFindings = [
+      // Duplicate of static HIER-NEST-01 on same ueId -> must count once, not twice
+      { id: 'HIER-NEST-01', severity: 'P0' as const, boardId: 'b1', ueId: 'c1', message: 'nested', layer: 1 as const },
+      { id: 'L1-CON-WCAG', severity: 'P0' as const, boardId: 'b1', ueId: 't1', message: 'contrast', layer: 1 as const },
+    ];
+    const counts = computeMergedBoardBadgeCounts(staticBoardFindings, cdpBoardFindings);
+    assert.deepEqual(counts, { p0: 2, p1: 1, p2: 0 });
+    const sheetHtml = buildContactSheetHtml([
+      { boardId: 'b1', label: 'Board 1', imageBase64: '', p0: counts.p0, p1: counts.p1 },
+    ]);
+    assert.ok(sheetHtml.includes('P0:2 P1:1'), 'contact sheet tile badge must reflect merged static+CDP counts');
   });
 });
 

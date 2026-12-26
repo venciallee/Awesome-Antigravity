@@ -302,6 +302,7 @@ export async function runDesignProbe(
   }
 
   const allFindings                = [];
+  const staticFindingsByBoard                                = {};
   const htmlBoardsForCdp                                             = [];
   const perBoardMetrics                          = {};
 
@@ -358,14 +359,16 @@ export async function runDesignProbe(
       ueSpec,
     });
     allFindings.push(...staticRes.findings);
+    staticFindingsByBoard[board.id] = [...staticRes.findings];
     perBoardMetrics[board.id] = staticRes.metrics;
     htmlBoardsForCdp.push({ board, html: compiledHtml });
   }
 
   const layers = opts?.layers ?? [1, 3];
+  const staticOnlyRequested = !layers.includes(3);
   const edges             = loaded.edges;
   const cdpRes =
-    htmlBoardsForCdp.length > 0
+    htmlBoardsForCdp.length > 0 && !staticOnlyRequested
       ? await runCdpProbes({
           boards: htmlBoardsForCdp,
           edges,
@@ -376,10 +379,11 @@ export async function runDesignProbe(
           activeRules: packRules,
           layers,
           outputDir: runDir,
+          staticFindingsByBoard,
         })
       : {
           chromiumAvailable: false,
-          degradedReason: 'no-html-boards',
+          degradedReason: staticOnlyRequested ? undefined : 'no-html-boards',
           findings: [],
           screenshots: {},
           durationMs: 0,
@@ -411,7 +415,9 @@ export async function runDesignProbe(
 
   const modeTag = cdpRes.chromiumAvailable
     ? `CDP(${cdpRes.durationMs}ms)`
-    : `static-only(${cdpRes.degradedReason ?? 'degraded'})`;
+    : staticOnlyRequested
+      ? 'static-only'
+      : `static-only(${cdpRes.degradedReason ?? 'degraded'})`;
   const summary = `${passed ? 'PASS' : 'FAIL'} [${modeTag}] — ${targetBoards.length} board(s): ${p0Count} P0, ${p1Count} P1, ${p2Count} P2.`;
 
   const relToWs = (p        )         => relative(workspaceRoot, p).replace(/\\/g, '/');

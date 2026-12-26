@@ -420,6 +420,10 @@ describe('Build Bundler, Doctor & MCP JSON-RPC Server', () => {
     assert.ok(initSpecTool);
     assert.deepEqual((initSpecTool._meta?.ui as { visibility: string[] }).visibility, ['model', 'app']);
 
+    const upsertBoardTool = toolsRes.result.tools.find((t) => t.name === 'design_upsert_board');
+    assert.ok(upsertBoardTool);
+    assert.deepEqual((upsertBoardTool._meta?.ui as { visibility: string[] }).visibility, ['model', 'app']);
+
     // Verify design_app_prompt_agent gracefully falls back when LS env vars are absent
     const prevLs = process.env.ANTIGRAVITY_LS_ADDRESS;
     const prevCsrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
@@ -501,6 +505,60 @@ describe('Build Bundler, Doctor & MCP JSON-RPC Server', () => {
     assert.equal(opRes.result.structuredContent.ok, true);
     assert.equal(opRes.result.structuredContent.rev, hydrated.result.structuredContent.rev + 1);
     assert.match(readFileSync(join(ws, '.design', 'boards', 'b1.html'), 'utf8'), /Updated Live/);
+
+    // Smart auto-placement: first board at (0, 0), second board at (b1.x + b1.w + 80, 0), update preserves x/y
+    const b1Check = readManifest(ws).boards['b1']!;
+    assert.equal(b1Check.x, 0);
+    assert.equal(b1Check.y, 0);
+
+    const b2Res = (await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 9,
+      method: 'tools/call',
+      params: {
+        name: 'design_upsert_board',
+        arguments: {
+          id: 'b2',
+          platform: 'web',
+          w: 1280,
+          h: 800,
+          html: '<script src="https://cdn.example.com/slop.js"></script><div data-ue-id="bad">Eval</div>',
+        },
+      },
+    })) as { result: { structuredContent: { board: { x: number; y: number; w: number } } } };
+    assert.equal(b2Res.result.structuredContent.board.x, b1Check.x + b1Check.w + 80);
+    assert.equal(b2Res.result.structuredContent.board.y, 0);
+
+    // Updating existing board b2 without x/y preserves its existing coordinates
+    const b2UpdateRes = (await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 10,
+      method: 'tools/call',
+      params: {
+        name: 'design_upsert_board',
+        arguments: {
+          id: 'b2',
+          html: '<script src="https://cdn.example.com/slop.js"></script><div data-ue-id="bad">Updated Eval</div>',
+        },
+      },
+    })) as { result: { structuredContent: { board: { x: number; y: number } } } };
+    assert.equal(b2UpdateRes.result.structuredContent.board.x, b1Check.x + b1Check.w + 80);
+    assert.equal(b2UpdateRes.result.structuredContent.board.y, 0);
+
+    // Rich model-visible content in design_probe includes rule IDs, messages, and fixHints
+    const probeRes = (await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 11,
+      method: 'tools/call',
+      params: {
+        name: 'design_probe',
+        arguments: { boardIds: ['b2'], layers: [1] },
+      },
+    })) as { result: { content: Array<{ type: string; text: string }>; structuredContent: { passed: boolean } } };
+    assert.equal(probeRes.result.structuredContent.passed, false);
+    const probeText = probeRes.result.content[0]?.text ?? '';
+    assert.match(probeText, /\[P0\]\s+b2\s+L1-CSP-EXT/);
+    assert.match(probeText, /Fix:/);
   });
 });
 

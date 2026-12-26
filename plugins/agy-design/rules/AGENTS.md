@@ -10,7 +10,7 @@ All AGY Design work is 100% local-first inside `<workspace>/.design/` via the `a
 4. **Starter Web Components Over Hand-Drawn Chrome**: Never hand-draw phone bezels, Dynamic Islands, WeChat capsules, slide scalers, or timeline scrubbers. Always use built-in zero-CDN `<ag-*>` custom elements (`<ag-ios-frame>`, `<ag-android-frame>`, `<ag-miniprogram-frame>`, `<ag-web-shell>`, `<ag-window-frame>`, `<ag-flow-canvas>`, `<ag-deck-stage>`, `<ag-doc-page>`, `<ag-image-slot>`, `<ag-motion-stage>`, `<ag-three-stage>`, `<ag-tweaks-panel>`).
 5. **Canonical Slide & Print Geometry**: Slide decks default to `1280×720` (`9525 EMU/px` exact 13.33"×7.5" PPTX parity; body >= 18–24px, captions >= 14px). Print documents default to Letter/A4 with >= 12pt body floor.
 6. **CSP, Privacy & Persistence Hygiene**: Never emit external CDN `<script>`/`<link>`, `eval()`, or `localStorage`. Store Tweaks in `.design/tweaks.json` (`@layer tweaks`) and local assets in `.design/assets/`. Run `design_privacy_scan` before external sharing or export (`review-bundle`, PPTX, PDF, standalone HTML, Figma).
-7. **Live Canvas & Automated Verification**: Call `design_open_canvas` early to preview live in the side pane. Before finishing, run `design_probe` (and `design-verifier` for multi-board polish) and fix all P0 defects.
+7. **Live Canvas, `/design` & Automated Verification**: When `/design` is invoked (even empty), call `design_open_canvas` as the very first tool call to open the right `aux_pane` canvas immediately. Call `design_open_canvas` early in any design task, run `design_probe` (and `design-verifier` for multi-board polish) before finishing, and fix all P0 defects.
 
 ## Hard Anti-AI-Slop Invariants
 

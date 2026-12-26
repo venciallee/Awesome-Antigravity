@@ -14,14 +14,14 @@ defaults:
 jobs:
   runtime:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Tests, with an empty home directory
+      - name: Layer 1 - Unit tests with empty home directory
         env:
           HOME: ${{ runner.temp }}/home
         run: |
@@ -41,10 +41,33 @@ jobs:
             exit 1
           fi
 
-      - name: Offline eval harness reference and smoke checks
+      - name: Layer 2 - Live stdio 34-tool MCP E2E suite
+        run: node ../evals/run-e2e-mcp.mjs --summary-md "$GITHUB_STEP_SUMMARY"
+
+      - name: Detect Chrome/Chromium binary for browser gates
         run: |
+          chrome_bin=""
+          for candidate in google-chrome google-chrome-stable chromium chromium-browser; do
+            if resolved=$(command -v "$candidate" 2>/dev/null); then
+              chrome_bin="$resolved"
+              break
+            fi
+          done
+          if [ -z "$chrome_bin" ]; then
+            echo "::error::No Chrome/Chromium binary found on PATH (checked google-chrome, google-chrome-stable, chromium, chromium-browser)."
+            exit 1
+          fi
+          echo "Detected Chrome binary: $chrome_bin"
+          echo "CHROME_PATH=$chrome_bin" >> "$GITHUB_ENV"
+
+      - name: Layer 3 - Headless Chrome Design Studio UI E2E
+        run: node ../evals/run-e2e-browser.mjs --require-browser --summary-md "$GITHUB_STEP_SUMMARY"
+
+      - name: Layer 4 - Executable 16-fixture craft and anti-slop eval benchmark
+        run: |
+          node ../evals/run-eval.mjs --benchmark-ci --require-browser --summary-md "$GITHUB_STEP_SUMMARY"
           node ../evals/run-eval.mjs --list-refs
-          node ../evals/run-eval.mjs --smoke
+          node ../evals/run-eval.mjs --full
 
       - name: Blender runner Python syntax check
         run: |

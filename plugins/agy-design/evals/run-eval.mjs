@@ -4,6 +4,8 @@
  * Zero External Dependencies (Node 22+ ESM)
  *
  * Supports:
+ *   --benchmark-ci [--require-browser] [--summary-md <path>]
+ *                                       Run the executable 16-fixture CI benchmark suite (8 Gold + 8 Traps)
  *   --list-refs                         List all 24 Apple ADA + Dribbble reference benchmarks & local PNG slots
  *   --ref-eval [--references-dir <dir>] [--workspace <dir>]
  *                                       Run reference-anchored evaluation + Craft vs. Usability Dual Score
@@ -13,7 +15,16 @@
  *   --gate <baseline.json> <cand.json>  Evaluate statistical promotion gate
  */
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -403,11 +414,399 @@ export function evaluatePromotionGate(baseline, candidate) {
   };
 }
 
+async function loadRuntimeModule(relDistPath, relSrcPath) {
+  const distPath = join(__dirname, '..', 'runtime', 'dist', relDistPath);
+  const srcPath = join(__dirname, '..', 'runtime', 'src', relSrcPath);
+  return import(existsSync(distPath) ? distPath : srcPath);
+}
+
 async function loadProbeRunner() {
-  const evalEntry = join(__dirname, '..', 'runtime', 'dist', 'eval', 'index.js');
-  const evalEntryTs = join(__dirname, '..', 'runtime', 'src', 'eval', 'index.ts');
-  const modPath = existsSync(evalEntry) ? evalEntry : evalEntryTs;
-  return import(modPath);
+  return loadRuntimeModule('eval/index.js', 'eval/index.ts');
+}
+
+async function probeChromiumCdpAvailability() {
+  const { findChromiumBinary, RawCdpClient } = await loadRuntimeModule('export/cdp.js', 'export/cdp.ts');
+  const chromePath = findChromiumBinary();
+  if (!chromePath) {
+    return {
+      browserExecuted: false,
+      chromePath: null,
+      reason: 'No Chrome/Chromium binary found (set CHROME_PATH or AGY_CHROME_PATH).',
+    };
+  }
+  let client = null;
+  try {
+    client = new RawCdpClient({
+      chromePath,
+      width: 320,
+      height: 240,
+      timeoutMs: 4500,
+    });
+    await client.launch();
+    return { browserExecuted: true, chromePath };
+  } catch (err) {
+    return {
+      browserExecuted: false,
+      chromePath,
+      reason: err instanceof Error ? err.message : String(err),
+    };
+  } finally {
+    if (client) {
+      try {
+        await client.close();
+      } catch {
+        // ignore close error
+      }
+    }
+  }
+}
+
+function extractBodyColorPairFromHtml(html) {
+  const bodyBlock = /(?:html\s*,\s*)?body\s*\{([^}]*)\}/i.exec(html)?.[1] ?? html;
+  const bgMatch = /background(?:-color)?\s*:\s*(#[0-9a-fA-F]{3,8}|rgba?\([^)]+\))/i.exec(bodyBlock);
+  const fgMatch = /(?:^|[;\s])color\s*:\s*(#[0-9a-fA-F]{3,8}|rgba?\([^)]+\))/i.exec(bodyBlock);
+  return {
+    fg: fgMatch?.[1]?.trim() ?? '#A3A3A3',
+    bg: bgMatch?.[1]?.trim() ?? '#FFFFFF',
+  };
+}
+
+function runMathSelfChecks() {
+  // 1. Calibration 30-pair self-check (calibrated judge passes; biased 'always-A' judge fails)
+  const calSpec = loadCalibrationPairs();
+  const calibratedPreds = calSpec.pairs.map((p) => ({
+    id: p.id,
+    passAB: p.expectedWinner,
+    passBA: p.expectedWinner === 'A' ? 'B' : p.expectedWinner === 'B' ? 'A' : 'tie',
+  }));
+  const calGood = evaluateCalibrationSuite(calSpec, calibratedPreds);
+
+  const biasedPreds = calSpec.pairs.map((p) => ({
+    id: p.id,
+    passAB: 'A',
+    passBA: 'A',
+  }));
+  const calBiased = evaluateCalibrationSuite(calSpec, biasedPreds);
+
+  // 2. Bradley-Terry MLE + prompt-cluster bootstrap 95% CI ordering check
+  const synthMatches = [
+    { playerA: 'gold', playerB: 'mid', scoreA: 1.0, promptId: 'p1' },
+    { playerA: 'gold', playerB: 'mid', scoreA: 1.0, promptId: 'p2' },
+    { playerA: 'gold', playerB: 'mid', scoreA: 0.75, promptId: 'p3' },
+    { playerA: 'gold', playerB: 'trap', scoreA: 1.0, promptId: 'p4' },
+    { playerA: 'gold', playerB: 'trap', scoreA: 1.0, promptId: 'p5' },
+    { playerA: 'mid', playerB: 'trap', scoreA: 1.0, promptId: 'p6' },
+    { playerA: 'mid', playerB: 'trap', scoreA: 1.0, promptId: 'p7' },
+    { playerA: 'mid', playerB: 'trap', scoreA: 0.5, promptId: 'p8' },
+  ];
+  const btRatings = bootstrapBradleyTerry(synthMatches, { samples: 120, seed: 42 });
+  const btOrderingOk =
+    btRatings.gold.elo > btRatings.mid.elo &&
+    btRatings.mid.elo > btRatings.trap.elo &&
+    btRatings.gold.ciLow <= btRatings.gold.elo &&
+    btRatings.gold.elo <= btRatings.gold.ciHigh;
+
+  // 3. Promotion gate check (genuine lift promotes; modality cannibalism > 5% blocks)
+  const gatePass = evaluatePromotionGate(
+    { hpr: 0.96, elo: 1000, eloCiHigh: 1015, modalityHpr: { ios: 0.98, web: 0.96 }, medianTokens: 2000 },
+    { hpr: 0.98, elo: 1045, eloCiLow: 1025, modalityHpr: { ios: 0.98, web: 0.99 }, medianTokens: 2100 },
+  );
+  const gateBlock = evaluatePromotionGate(
+    { hpr: 0.96, elo: 1000, eloCiHigh: 1015, modalityHpr: { ios: 0.98, web: 0.96 }, medianTokens: 2000 },
+    { hpr: 0.97, elo: 1040, eloCiLow: 1020, modalityHpr: { ios: 0.90, web: 0.99 }, medianTokens: 2050 },
+  );
+
+  const passed =
+    calGood.evaluated === 30 &&
+    calGood.passed === true &&
+    calBiased.passed === false &&
+    btOrderingOk &&
+    gatePass.promote === true &&
+    gateBlock.promote === false;
+
+  return {
+    passed,
+    calibration30: {
+      evaluated: calGood.evaluated,
+      goodPassed: calGood.passed,
+      biasedRejected: !calBiased.passed,
+    },
+    bradleyTerryBootstrap: {
+      passed: btOrderingOk,
+      goldElo: btRatings.gold.elo,
+      midElo: btRatings.mid.elo,
+      trapElo: btRatings.trap.elo,
+    },
+    promotionGate: {
+      liftPromoted: gatePass.promote,
+      regressionBlocked: !gateBlock.promote,
+    },
+  };
+}
+
+function formatBenchmarkSummaryMarkdown(report) {
+  const lines = [
+    '## AGY Design — 16-Fixture Eval Benchmark Scorecard',
+    '',
+    `- **Status**: ${report.passed ? 'PASS' : 'FAIL'} (${report.passedFixtures}/${report.totalFixtures} fixtures)`,
+    `- **Mode**: \`${report.mode}\` (\`browserExecuted: ${report.browserExecuted}\`)`,
+    `- **Gold Positive**: ${report.goldPassed}/${report.goldTotal} | **Adversarial Traps**: ${report.trapPassed}/${report.trapTotal}`,
+    `- **Duration**: ${report.durationMs} ms`,
+  ];
+
+  if (report.browserSkipReason) {
+    const cleanReason = String(report.browserSkipReason).replace(/\s+/g, ' ').trim().slice(0, 220);
+    lines.push(`- **Browser Notice**: ${cleanReason}`);
+  }
+  if (report.dualScoreCheck) {
+    const d = report.dualScoreCheck;
+    lines.push(
+      `- **Anti-Dribbblisation Dual Score**: ${d.passed ? 'PASS' : 'FAIL'} (craft=${d.craftScore}, contrast=${d.wcagContrastMin}:1 -> composite=${d.compositeScore} <= 49, dualPassed=${d.dualPassed})`,
+    );
+  }
+  if (report.mathSelfChecks) {
+    const m = report.mathSelfChecks;
+    lines.push(
+      `- **Math Harness Self-Checks**: ${m.passed ? 'PASS' : 'FAIL'} (30 calibration pairs, BT-Elo bootstrap ordering, promotion gate)`,
+    );
+  }
+
+  lines.push(
+    '',
+    '| Fixture | Kind | Platform | Packs | P0 / P1 | Key Findings | Status |',
+    '| :--- | :--- | :--- | :--- | :---: | :--- | :---: |',
+  );
+
+  for (const r of report.results ?? []) {
+    const packs = (r.activePacks ?? []).join(', ');
+    const ids = (r.findingIds ?? []).slice(0, 4).join(', ') || 'none';
+    lines.push(
+      `| \`${r.id}\` | ${r.kind} | ${r.platform} | \`${packs}\` | ${r.p0Count} / ${r.p1Count} | \`${ids}\` | ${r.ok ? 'PASS' : 'FAIL'} |`,
+    );
+  }
+  lines.push('');
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Executable 16-fixture CI Benchmark Runner (8 Gold Positive + 8 Adversarial Traps).
+ * Enforces anti-silent-skip when `requireBrowser: true` (CI fail-loudly contract).
+ */
+export async function runBenchmarkCi(opts = {}) {
+  const startedAt = Date.now();
+  const requireBrowser = Boolean(opts.requireBrowser);
+  const summaryMdPath = opts.summaryMdPath ?? null;
+  const fixturesDir = opts.fixturesDir ?? join(__dirname, 'fixtures');
+  const pluginRoot = opts.pluginRoot ?? resolve(__dirname, '..');
+  const manifestPath = join(fixturesDir, 'manifest.json');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+
+  const prevAgyChrome = process.env.AGY_CHROME_PATH;
+  const hadAgyChrome = Object.prototype.hasOwnProperty.call(process.env, 'AGY_CHROME_PATH');
+
+  try {
+    // Forward CI's CHROME_PATH into AGY_CHROME_PATH when AGY_CHROME_PATH is unset
+    if (!hadAgyChrome && process.env.CHROME_PATH) {
+      process.env.AGY_CHROME_PATH = process.env.CHROME_PATH;
+    }
+
+    const browserProbe = await probeChromiumCdpAvailability();
+
+    if (requireBrowser && !browserProbe.browserExecuted) {
+      const failReport = {
+        suiteName: manifest.suiteName,
+        mode: 'browser-required-failed',
+        browserExecuted: false,
+        browserSkipReason: browserProbe.reason,
+        chromePath: browserProbe.chromePath,
+        passed: false,
+        totalFixtures: manifest.fixtures.length,
+        passedFixtures: 0,
+        goldTotal: manifest.counts?.gold ?? 8,
+        goldPassed: 0,
+        trapTotal: manifest.counts?.trap ?? 8,
+        trapPassed: 0,
+        dualScoreCheck: null,
+        mathSelfChecks: null,
+        durationMs: Date.now() - startedAt,
+        results: [],
+      };
+      if (summaryMdPath) {
+        mkdirSync(dirname(resolve(summaryMdPath)), { recursive: true });
+        appendFileSync(resolve(summaryMdPath), formatBenchmarkSummaryMarkdown(failReport), 'utf8');
+      }
+      return failReport;
+    }
+
+    // If browser is unavailable and --require-browser was NOT passed, disable per-fixture Chrome retries
+    // so static-only fallback executes deterministically in < 1s.
+    if (!browserProbe.browserExecuted) {
+      process.env.AGY_CHROME_PATH = '';
+    }
+
+    const { runDesignProbe } = await loadProbeRunner();
+    const { evaluateContrast, parseCssColor } = await loadRuntimeModule('eval/contrast.js', 'eval/contrast.ts');
+
+    const results = [];
+    let dualScoreCheck = null;
+
+    for (const fixture of manifest.fixtures) {
+      const htmlPath = join(fixturesDir, fixture.file);
+      const htmlContent = readFileSync(htmlPath, 'utf8');
+      const tmpWs = mkdtempSync(join(tmpdir(), `agy-bench-${fixture.id}-`));
+
+      try {
+        const designDir = join(tmpWs, '.design');
+        const boardsDir = join(designDir, 'boards');
+        mkdirSync(boardsDir, { recursive: true });
+
+        const boardFile = `boards/${fixture.id}.html`;
+        writeFileSync(join(designDir, boardFile), htmlContent, 'utf8');
+        const canvasManifest = {
+          version: 1,
+          name: `bench-${fixture.id}`,
+          activePacks: fixture.activePacks ?? [],
+          boards: {
+            [fixture.id]: {
+              id: fixture.id,
+              title: fixture.id,
+              file: boardFile,
+              platform: fixture.platform,
+              w: fixture.w,
+              h: fixture.h,
+              x: 0,
+              y: 0,
+            },
+          },
+          edges: [],
+        };
+        writeFileSync(join(designDir, 'canvas.json'), `${JSON.stringify(canvasManifest, null, 2)}\n`, 'utf8');
+
+        const probe = await runDesignProbe(tmpWs, {
+          boardIds: [fixture.id],
+          layers: [1, 3],
+          activePacks: fixture.activePacks ?? [],
+          pluginRoot,
+        });
+
+        const findingIds = Array.from(new Set(probe.findings.map((f) => f.id)));
+        const findingIdSet = new Set(findingIds);
+        let ok = false;
+        let expectedRuleIds = [];
+        let missingRuleIds = [];
+        const failureReasons = [];
+
+        if (fixture.kind === 'gold') {
+          ok = probe.passed === true && probe.p0Count === 0 && probe.p1Count === 0;
+          if (!ok) {
+            failureReasons.push(
+              `Gold fixture failed (passed=${probe.passed}, P0=${probe.p0Count}, P1=${probe.p1Count}, findings=${findingIds.join(',')})`,
+            );
+          }
+        } else {
+          expectedRuleIds = browserProbe.browserExecuted
+            ? (fixture.expectedRuleIdsBrowser ?? fixture.expectedRuleIdsStatic ?? [])
+            : (fixture.expectedRuleIdsStatic ?? []);
+          missingRuleIds = expectedRuleIds.filter((id) => !findingIdSet.has(id));
+          ok = probe.passed === false && missingRuleIds.length === 0;
+          if (probe.passed !== false) {
+            failureReasons.push('Trap fixture unexpectedly passed probe (expected passed=false).');
+          }
+          if (missingRuleIds.length > 0) {
+            failureReasons.push(`Missing expected trap rule IDs: ${missingRuleIds.join(', ')}`);
+          }
+        }
+
+        if (fixture.verifyDualScoreCap) {
+          const pair = extractBodyColorPairFromHtml(htmlContent);
+          const fgRgba = parseCssColor(pair.fg);
+          const bgRgba = parseCssColor(pair.bg);
+          const contrast = fgRgba && bgRgba ? evaluateContrast(fgRgba, bgRgba, 14, 200) : null;
+          const wcagContrastMin = contrast ? contrast.wcagRatio : 2.54;
+          const dual = computeCraftUsabilityDualScore({
+            craftScore: fixture.syntheticCraftScore ?? 95,
+            p0Count: probe.p0Count,
+            p1Count: probe.p1Count,
+            wcagContrastMin,
+            gate: { wcagNormalMin: 4.5, maxHorizontalOverflowPx: 1 },
+          });
+          const capOk = dual.dualPassed === false && dual.compositeScore <= 49;
+          dualScoreCheck = {
+            fixtureId: fixture.id,
+            passed: capOk,
+            wcagContrastMin,
+            ...dual,
+          };
+          if (!capOk) {
+            ok = false;
+            failureReasons.push(
+              `Dual-score cap failed (composite=${dual.compositeScore}, dualPassed=${dual.dualPassed}).`,
+            );
+          }
+        }
+
+        results.push({
+          id: fixture.id,
+          kind: fixture.kind,
+          platform: fixture.platform,
+          activePacks: fixture.activePacks ?? [],
+          ok,
+          probePassed: probe.passed,
+          p0Count: probe.p0Count,
+          p1Count: probe.p1Count,
+          findingIds,
+          expectedRuleIds,
+          missingRuleIds,
+          failureReasons,
+        });
+      } finally {
+        rmSync(tmpWs, { recursive: true, force: true });
+      }
+    }
+
+    const mathSelfChecks = runMathSelfChecks();
+    const goldResults = results.filter((r) => r.kind === 'gold');
+    const trapResults = results.filter((r) => r.kind === 'trap');
+    const goldPassed = goldResults.filter((r) => r.ok).length;
+    const trapPassed = trapResults.filter((r) => r.ok).length;
+    const passedFixtures = results.filter((r) => r.ok).length;
+    const allPassed =
+      passedFixtures === results.length &&
+      results.length === 16 &&
+      (dualScoreCheck === null || dualScoreCheck.passed) &&
+      mathSelfChecks.passed;
+
+    const report = {
+      suiteName: manifest.suiteName,
+      mode: browserProbe.browserExecuted ? 'browser-cdp' : 'static-only-fallback',
+      browserExecuted: browserProbe.browserExecuted,
+      ...(browserProbe.browserExecuted ? { chromePath: browserProbe.chromePath } : { browserSkipReason: browserProbe.reason }),
+      passed: allPassed,
+      totalFixtures: results.length,
+      passedFixtures,
+      goldTotal: goldResults.length,
+      goldPassed,
+      trapTotal: trapResults.length,
+      trapPassed,
+      dualScoreCheck,
+      mathSelfChecks,
+      durationMs: Date.now() - startedAt,
+      results,
+    };
+
+    if (summaryMdPath) {
+      mkdirSync(dirname(resolve(summaryMdPath)), { recursive: true });
+      appendFileSync(resolve(summaryMdPath), formatBenchmarkSummaryMarkdown(report), 'utf8');
+    }
+
+    return report;
+  } finally {
+    if (hadAgyChrome) {
+      process.env.AGY_CHROME_PATH = prevAgyChrome;
+    } else {
+      delete process.env.AGY_CHROME_PATH;
+    }
+  }
 }
 
 async function runCli() {
@@ -418,6 +817,7 @@ async function runCli() {
     console.log(
       [
         'AGY Design Offline Eval Harness',
+        '  node evals/run-eval.mjs --benchmark-ci [--require-browser] [--summary-md <path>]',
         '  node evals/run-eval.mjs --list-refs [--references-dir <dir>]',
         '  node evals/run-eval.mjs --ref-eval  [--references-dir <dir>] [--workspace <dir>]',
         '  node evals/run-eval.mjs --smoke     [--workspace <dir>]',
@@ -426,6 +826,22 @@ async function runCli() {
         '  node evals/run-eval.mjs --gate <baseline.json> <candidate.json>',
       ].join('\n'),
     );
+    return;
+  }
+
+  if (args.includes('--benchmark-ci')) {
+    const requireBrowser = args.includes('--require-browser');
+    const summaryIdx = args.indexOf('--summary-md');
+    const summaryMdPath =
+      summaryIdx !== -1 && args[summaryIdx + 1] ? args[summaryIdx + 1] : null;
+    const report = await runBenchmarkCi({
+      requireBrowser,
+      summaryMdPath,
+    });
+    console.log(JSON.stringify(report, null, 2));
+    if (!report.passed) {
+      process.exitCode = 1;
+    }
     return;
   }
 

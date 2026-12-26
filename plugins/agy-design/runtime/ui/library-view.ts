@@ -1,11 +1,9 @@
 /**
- * Full-Page Design Library & Starter Studio UI for Antigravity's `global` and `aux_pane` surfaces.
- * Features:
- * - Calm Warm Paper / Precision Dark studio layout (220px left rail + 960px centered stage)
- * - Inviting Warm Cream starter composer + 4 curated starter cards when workspace has 0 screens
+ * On-Demand Floating Design Library & Pages Overlay for AGY Design Studio.
+ * Matches the Apple macOS × Linear Precision neutral palette cleanly across dark & light modes:
  * - Multi-project switcher via `design_app_list_projects`
  * - Zero-dep <0.4ms fuzzy & faceted search (`status:`, `platform:`, `tag:`, `has:comments`, `has:drift`)
- * - Virtualized 3-column gallery grid (`<= 30` rendered cards at once) + Journey Swimlanes
+ * - Virtualized gallery grid (`<= 30` rendered cards at once) + Journey Swimlanes
  * - Lifecycle status indicators & floating bulk actions (Compare Diff, Approve, Archive, Export)
  */
 
@@ -85,9 +83,9 @@ export const LIBRARY_STARTER_TEMPLATES: readonly LibraryStarterTemplate[] = [
   {
     id: 'mobile-ios',
     title: 'iOS Mobile UE',
-    subtitle: 'Warm paper + Liquid Glass 3-screen flow',
+    subtitle: 'iOS 26 native 3-screen flow',
     defaultPrompt:
-      'Design a 3-screen iOS 26 mobile app flow (Home, Detail Sheet, Settings) using warm paper editorial craft and Liquid Glass floating controls. Initialize the mobile-ios UE Spec first.',
+      'Design a 3-screen iOS 26 mobile app flow (Home, Detail Sheet, Settings) following Apple HIG typography, safe areas, and native Liquid Glass controls. Initialize the mobile-ios UE Spec first.',
     iconSvg:
       '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="1.75" width="9" height="14.5" rx="2.2"/><line x1="7.75" y1="4.25" x2="10.25" y2="4.25"/><line x1="7.25" y1="14" x2="10.75" y2="14"/></svg>',
   },
@@ -105,7 +103,7 @@ export const LIBRARY_STARTER_TEMPLATES: readonly LibraryStarterTemplate[] = [
     title: '16:9 Pitch Deck',
     subtitle: '1280×720 editable PPTX slides',
     defaultPrompt:
-      'Create a 5-slide 16:9 executive pitch deck (1280×720, exportable to editable PPTX) using editorial paper craft with Title, Key Metrics, Architecture, Roadmap, and Closing slides.',
+      'Create a 5-slide 16:9 executive pitch deck (1280×720, exportable to editable PPTX) with clean neutral precision across Title, Key Metrics, Architecture, Roadmap, and Closing slides.',
     iconSvg:
       '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3.5" width="14" height="9.5" rx="1.8"/><line x1="6" y1="15.5" x2="12" y2="15.5"/><line x1="9" y1="13" x2="9" y2="15.5"/><line x1="5" y1="7" x2="10" y2="7"/><line x1="5" y1="9.75" x2="8.5" y2="9.75"/></svg>',
   },
@@ -498,6 +496,10 @@ export class LibraryViewController {
     this.renderProjectsRail();
     this.renderProjectTitle();
     this.syncQuickFilterButtons();
+    const headerControls = this.rootEl.querySelector('.lib-header-controls') as HTMLElement | null;
+    if (headerControls) {
+      headerControls.style.display = this.boards.length === 0 && !this.query.trim() ? 'none' : 'flex';
+    }
     this.renderQuickComposer();
     this.renderBoardArea();
     this.renderBulkBar();
@@ -659,7 +661,7 @@ export class LibraryViewController {
     this.quickComposerEl.innerHTML = `
       <div class="lib-starter-hero" style="padding:18px 20px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-          <span style="font-family:var(--ag-serif);font-size:16px;font-weight:600;">Prompt Antigravity for a new screen</span>
+          <span style="font-size:15px;font-weight:600;letter-spacing:-0.015em;">Prompt Antigravity for a new screen</span>
           <button class="tb-btn" id="lib-quick-close" style="height:24px;padding:0 8px;">Close</button>
         </div>
         <div class="lib-prompt-bar">

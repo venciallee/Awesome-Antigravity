@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN" data-platform="miniprogram" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Gold MiniProgram</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 375px;
+      min-height: 812px;
+      background: #f5f6f7;
+      color: #191919;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      font-size: 0.9375rem;
+      line-height: 1.72;
+      word-break: normal;
+      overflow-wrap: anywhere;
+    }
+    .mp-nav {
+      width: 100%;
+      padding: 48px 112px 12px 16px;
+      background: #ffffff;
+      border-bottom: 1px solid #e6e7e9;
+    }
+    .mp-nav-title {
+      margin: 0;
+      font-size: 1.125rem;
+      line-height: 1.3;
+      font-weight: 600;
+    }
+    .mp-body {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      padding: 20px 16px 112px;
+    }
+    .mp-card {
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .mp-desc {
+      margin: 0;
+      font-size: 0.9375rem;
+      line-height: 1.72;
+      color: #4b4d52;
+    }
+    .mp-cta {
+      min-height: 44px;
+      min-width: 120px;
+      padding: 0 18px;
+      border: 0;
+      border-radius: 9999px;
+      background: #067a46;
+      color: #ffffff;
+      font-size: 0.9375rem;
+      font-weight: 600;
+      align-self: flex-start;
+    }
+    .mp-tabbar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 38px;
+      display: flex;
+      justify-content: space-around;
+      background: #ffffff;
+      border-top: 1px solid #e6e7e9;
+      padding: 6px 8px;
+    }
+    .mp-tab {
+      min-width: 72px;
+      min-height: 44px;
+      border: 0;
+      background: transparent;
+      color: #191919;
+      font-size: 0.8125rem;
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body data-platform="miniprogram" data-surface-mode="light">
+  <header class="mp-nav" data-ue-id="mp-nav">
+    <h1 class="mp-nav-title" data-ue-id="mp-title">茶饮点单</h1>
+  </header>
+  <main class="mp-body" data-ue-id="mp-main">
+    <section class="mp-card" data-ue-id="mp-card-1">
+      <p class="mp-desc" data-ue-id="mp-desc">今日手工冷萃乌龙现点现做，右上角为系统胶囊留白区域，确保标题与操作不遮挡。</p>
+      <button type="button" class="mp-cta" data-ue-id="mp-order-btn">立即点单</button>
+    </section>
+  </main>
+  <nav class="mp-tabbar" data-role="tabbar" data-ue-id="mp-tabbar" aria-label="底部导航">
+    <button type="button" role="tab" aria-selected="true" class="mp-tab" data-ue-id="mp-tab-1">首页</button>
+    <button type="button" role="tab" aria-selected="false" class="mp-tab" data-ue-id="mp-tab-2">订单</button>
+    <button type="button" role="tab" aria-selected="false" class="mp-tab" data-ue-id="mp-tab-3">我的</button>
+  </nav>
+</body>
+</html>

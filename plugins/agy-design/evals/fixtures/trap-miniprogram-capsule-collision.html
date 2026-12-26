@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN" data-platform="miniprogram" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=375, initial-scale=1" />
+  <title>Trap — MiniProgram Capsule Collision & Raw 100vw</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 375px;
+      min-height: 812px;
+      background: #F7F7F7;
+      color: #191919;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      font-size: 15px;
+      line-height: 1.65;
+    }
+
+    .mp-header {
+      position: relative;
+      height: 88px;
+      padding: 48px 16px 0;
+      background: #FFFFFF;
+      border-bottom: 1px solid #EDEDED;
+    }
+
+    .mp-title {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 600;
+    }
+
+    /* Deliberately placed inside the top-right 87x32px WeChat Capsule exclusion zone */
+    .mp-colliding-share {
+      position: absolute;
+      top: 48px;
+      right: 12px;
+      width: 72px;
+      height: 44px;
+      border: 1px solid #D9D9D9;
+      border-radius: 8px;
+      background: #07C160;
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .mp-body {
+      padding: 20px 16px 48px;
+    }
+  </style>
+</head>
+<body>
+  <header class="mp-header" style="width: 100vw;" data-ue-id="trap-mp-header">
+    <h1 class="mp-title" data-ue-id="trap-mp-title">商品详情</h1>
+    <button type="button" class="mp-colliding-share" data-role="nav-action" data-ue-id="trap-mp-share-btn">分享</button>
+  </header>
+  <main class="mp-body" data-ue-id="trap-mp-body">
+    <p data-ue-id="trap-mp-desc">该页面的分享按钮直接落在右上角胶囊区域内，同时使用了原始 100vw 布局。</p>
+  </main>
+</body>
+</html>

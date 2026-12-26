@@ -42,8 +42,11 @@ import type { FlowEdge } from '../ui/flow-layer.ts';
 import { computeWebGLScissorRect, SharedThreePlane } from '../ui/three-plane.ts';
 import {
   buildMentionedElementContextBlock,
+  detectPreferredTheme,
+  EMPTY_ARTBOARD_PRESETS,
   formatOverrideCssBlock,
   formatTweaksCssBlock,
+  getThemeToggleIcon,
   normalizeServerDiffPair,
   normalizeServerProjectSummary,
   normalizeServerStructuralDiff,
@@ -790,32 +793,71 @@ describe('Visual YIQ Pixel-Diff, Structural data-ue-id Diff & Capability-Aware S
   });
 });
 
-describe('Redesigned Design Studio Shell, Starter Empty State & Antigravity Agent Bridge', () => {
-  it('enforces index.html warm-paper light/dark palette, context-aware library chrome, floating dock, and offline CSP invariants', () => {
+describe('Apple x Linear Canvas-First Design Studio Shell, Presets & Antigravity Agent Bridge', () => {
+  it('enforces index.html Apple x Linear neutral palette, canvas-first floating chrome, 1x4 empty picker, borderless ask popover, and offline CSP invariants', () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const html = readFileSync(resolve(here, '../ui/index.html'), 'utf8');
 
-    // Context-aware Library view hides all .canvas-only controls
-    assert.match(html, /#app\[data-view="library"\]\s+\.canvas-only/);
-    assert.ok(html.includes('id="app" data-view="library" data-theme="light"'));
+    // Canvas-first default + empty-canvas state + floating chrome IDs
+    assert.ok(html.includes('id="app" data-view="canvas" data-theme="dark" data-empty-canvas="true"'));
+    assert.ok(html.includes('id="empty-canvas-stage"'));
+    assert.ok(html.includes('id="empty-artboard-grid"'));
+    assert.ok(html.includes('data-preset="desktop"'));
+    assert.ok(html.includes('data-preset="phone"'));
+    assert.ok(html.includes('data-preset="slide"'));
+    assert.ok(html.includes('data-preset="doc"'));
+    assert.ok(html.includes('id="canvas-dock" class="canvas-only"'));
+    assert.ok(html.includes('id="btn-ask-agent"'));
+    assert.ok(html.includes('id="ask-popover"'));
+    assert.ok(html.includes('id="ask-agent-input"'));
+    assert.ok(html.includes('id="ask-agent-submit"'));
     assert.ok(html.includes('id="btn-canvas-tab"'));
     assert.ok(html.includes('id="bridge-status"'));
-    assert.ok(html.includes('id="btn-new-design"'));
-    assert.ok(html.includes('id="canvas-dock" class="canvas-only"'));
 
-    // Warm paper light (#FAF9F5) + Precision dark (#141413) + single terracotta primary CTA (#D97757)
-    assert.ok(html.includes('--ag-bg: #FAF9F5;'));
-    assert.ok(html.includes('--ag-bg: #141413;'));
-    assert.ok(html.includes('--ag-accent: #D97757;'));
-    assert.ok(html.includes('.tb-primary-cta'));
+    // Single-layer borderless input inside #ask-popover (zero nested box-in-box)
+    assert.match(html, /#ask-agent-input\s*\{[^}]*border:\s*none\s*!important/s);
 
-    // Single-line brand discipline
-    assert.match(html, /\.tb-brand\s*\{[^}]*white-space:\s*nowrap/s);
+    // 1x4 horizontal grid on desktop and 2x2 on narrow viewports (zero 3+1 orphan row)
+    assert.match(html, /#empty-artboard-grid\s*\{[^}]*repeat\(4,\s*minmax\(0,\s*1fr\)\)/s);
+    assert.match(html, /repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+
+    // Apple x Linear neutral dark (#111112) & light (#F5F5F7) surfaces — ZERO terracotta/cream/Georgia
+    assert.ok(html.includes('#111112'));
+    assert.ok(html.includes('#F5F5F7'));
+    assert.equal(/#d97757/i.test(html), false, 'Terracotta #D97757 must not appear in Apple x Linear Studio');
+    assert.equal(/#faf9f5|#fdf5e0/i.test(html), false, 'Warm cream must not appear in Apple x Linear Studio');
+    assert.equal(/\bGeorgia\b/i.test(html), false, 'Georgia serif must not appear in Apple x Linear Studio');
 
     // Offline CSP & privacy invariants
     assert.equal(/<(?:script|link)\b[^>]*\b(?:src|href)\s*=\s*['"]https?:\/\//i.test(html), false);
     assert.equal(/\blocalStorage\b|\bindexedDB\b/i.test(html), false);
     assert.equal(/\beval\s*\(|new\s+Function\s*\(/i.test(html), false);
+  });
+
+  it('defines all 4 instant empty-canvas artboard presets, host theme detection, and target-mode icons', () => {
+    assert.deepEqual(Object.keys(EMPTY_ARTBOARD_PRESETS), ['desktop', 'phone', 'slide', 'doc']);
+    assert.equal(EMPTY_ARTBOARD_PRESETS.desktop.width, 1440);
+    assert.equal(EMPTY_ARTBOARD_PRESETS.desktop.height, 900);
+    assert.equal(EMPTY_ARTBOARD_PRESETS.phone.width, 390);
+    assert.equal(EMPTY_ARTBOARD_PRESETS.phone.height, 844);
+    assert.equal(EMPTY_ARTBOARD_PRESETS.slide.width, 1280);
+    assert.equal(EMPTY_ARTBOARD_PRESETS.slide.height, 720);
+    assert.equal(EMPTY_ARTBOARD_PRESETS.doc.width, 816);
+    assert.equal(EMPTY_ARTBOARD_PRESETS.doc.height, 1056);
+
+    for (const preset of Object.values(EMPTY_ARTBOARD_PRESETS)) {
+      assert.ok(preset.html.includes('data-ue-id='), `Preset ${preset.preset} must include stable data-ue-id`);
+      assert.equal(/https?:\/\//i.test(preset.html), false, `Preset ${preset.preset} must be zero-CDN`);
+    }
+
+    assert.equal(detectPreferredTheme('dark', false), 'dark');
+    assert.equal(detectPreferredTheme('light', true), 'light');
+    assert.equal(detectPreferredTheme(undefined, true), 'dark');
+    assert.equal(detectPreferredTheme(undefined, false), 'light');
+
+    // Target theme icon: Sun when currently dark (switch to light), Moon when currently light (switch to dark)
+    assert.equal(getThemeToggleIcon('dark'), '☀');
+    assert.equal(getThemeToggleIcon('light'), '☾');
   });
 
   it('provides 4 curated starter cards and accurate empty-state gating in library-view.ts', () => {
@@ -834,7 +876,7 @@ describe('Redesigned Design Studio Shell, Starter Empty State & Antigravity Agen
     assert.equal(shouldShowLibraryEmptyStarter(3, ''), false);
   });
 
-  it('wires rpc-client canSendMessage/canUpdateModelContext, promptAgent (live + fallback), and initStarterSpec', async () => {
+  it('wires rpc-client canSendMessage/canUpdateModelContext, promptAgent (live + fallback), initStarterSpec, and upsertBoard', async () => {
     let listener: ((ev: { data: unknown }) => void) | null = null;
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
     let simulatePromptFailure = false;
@@ -851,7 +893,7 @@ describe('Redesigned Design Studio Shell, Starter Empty State & Antigravity Agen
               id: rec.id,
               result: {
                 hostCapabilities: { serverTools: true },
-                hostContext: { theme: 'light' },
+                hostContext: { theme: 'dark' },
               },
             },
           });
@@ -902,6 +944,26 @@ describe('Redesigned Design Studio Shell, Starter Empty State & Antigravity Agen
                 },
               },
             });
+            return;
+          }
+          if (toolName === 'design_upsert_board') {
+            listener?.({
+              data: {
+                jsonrpc: '2.0',
+                id: rec.id,
+                result: {
+                  structuredContent: {
+                    ok: true,
+                    board: {
+                      id: toolArgs.id,
+                      label: toolArgs.label ?? toolArgs.title,
+                      w: toolArgs.w ?? toolArgs.width,
+                      h: toolArgs.h ?? toolArgs.height,
+                    },
+                  },
+                },
+              },
+            });
           }
         }
       },
@@ -942,6 +1004,23 @@ describe('Redesigned Design Studio Shell, Starter Empty State & Antigravity Agen
     assert.ok(initCall);
     assert.equal((initCall.params.arguments as Record<string, unknown>).createSpecBoard, true);
     assert.equal((initCall.params.arguments as Record<string, unknown>).brandName, 'Acme Pay');
+
+    // upsertBoard forwards desktop preset cleanly to design_upsert_board
+    const upsertRes = await bridge.upsertBoard({
+      id: 'desktop-1',
+      title: '01 Desktop',
+      html: EMPTY_ARTBOARD_PRESETS.desktop.html,
+      platform: 'web',
+      width: 1440,
+      height: 900,
+    });
+    assert.equal((upsertRes.structuredContent?.board as { id?: string })?.id, 'desktop-1');
+    const upsertCall = calls.find(
+      (c) => c.method === 'tools/call' && c.params.name === 'design_upsert_board',
+    );
+    assert.ok(upsertCall);
+    assert.equal((upsertCall.params.arguments as Record<string, unknown>).w, 1440);
+    assert.equal((upsertCall.params.arguments as Record<string, unknown>).h, 900);
 
     bridge.dispose();
   });

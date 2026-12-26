@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en" data-platform="android" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Gold Android M3 Expressive</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 412px;
+      min-height: 915px;
+      background: #f7f2fa;
+      color: #1d1b20;
+      font-family: Roboto, -apple-system, "Segoe UI", "Noto Sans CJK SC", system-ui, sans-serif;
+      font-size: 1rem;
+      line-height: 1.5;
+    }
+    .m3-page {
+      display: flex;
+      flex-direction: column;
+      min-height: 915px;
+      padding: 40px 16px 120px;
+      gap: 24px;
+    }
+    .m3-title {
+      margin: 0;
+      font-size: 2rem;
+      line-height: 1.2;
+      font-weight: 600;
+    }
+    .m3-card {
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .m3-label { font-size: 0.875rem; color: #49454f; font-weight: 500; }
+    .m3-metric { font-size: 1.75rem; font-weight: 700; font-variant-numeric: tabular-nums; color: #1d1b20; }
+    .m3-fab {
+      position: fixed;
+      right: 16px;
+      bottom: 108px;
+      width: 56px;
+      height: 56px;
+      border: 0;
+      border-radius: 16px;
+      background: #5b3fa0;
+      color: #ffffff;
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+    .m3-nav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 28px;
+      height: 64px;
+      background: #ece6f0;
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      padding: 0 8px;
+    }
+    .m3-nav-btn {
+      min-width: 64px;
+      min-height: 48px;
+      border: 0;
+      border-radius: 16px;
+      background: transparent;
+      color: #1d1b20;
+      font-size: 0.8125rem;
+      font-weight: 500;
+    }
+    .m3-nav-btn[aria-selected="true"] {
+      background: #d8c8f5;
+      color: #21005d;
+      font-weight: 600;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none; animation: none; }
+    }
+  </style>
+</head>
+<body data-platform="android" data-surface-mode="light">
+  <main class="m3-page" data-ue-id="and-root">
+    <header data-ue-id="and-hdr">
+      <h1 class="m3-title" data-ue-id="and-title">Transit Pass</h1>
+    </header>
+    <section class="m3-card" data-role="card" data-ue-id="and-card-1">
+      <span class="m3-label">Metro Balance</span>
+      <span class="m3-metric">$42.50</span>
+    </section>
+  </main>
+  <button type="button" class="m3-fab" data-role="fab" data-ue-id="and-fab" aria-label="Add ticket">+</button>
+  <nav class="m3-nav" data-role="nav-bar" data-ue-id="and-nav" aria-label="Bottom Navigation">
+    <button type="button" role="tab" aria-selected="true" class="m3-nav-btn" data-ue-id="and-tab-1">Routes</button>
+    <button type="button" role="tab" aria-selected="false" class="m3-nav-btn" data-ue-id="and-tab-2">Passes</button>
+    <button type="button" role="tab" aria-selected="false" class="m3-nav-btn" data-ue-id="and-tab-3">Alerts</button>
+    <button type="button" role="tab" aria-selected="false" class="m3-nav-btn" data-ue-id="and-tab-4">Account</button>
+  </nav>
+</body>
+</html>
