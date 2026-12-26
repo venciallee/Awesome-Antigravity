@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { after, describe, it } from 'node:test';
 import { ensureDesignWorkspace, readManifest, upsertBoard, applyOps } from '../src/storage/workspace.ts';
 import { initUeSpecFromTemplate } from '../src/spec-template/index.ts';
-import { filterPackIdsForBoardPlatform, runDesignProbe } from '../src/eval/index.ts';
+import { filterPackIdsForBoardPlatform, runDesignProbe, sanitizeLogicJsForClassicScript } from '../src/eval/index.ts';
+import { isWebFocus02Applicable } from '../src/eval/cdp-probes.ts';
 import { isPackRuleApplicableToPlatform, runStaticProbesForBoard } from '../src/eval/static-probes.ts';
 import type { PackRule } from '../src/types.ts';
 
@@ -226,6 +227,78 @@ describe('Real-Host Fix 2: Multi-Platform Pack Rule Scoping (eval/index + static
     assert.ok(
       iosCraftFindings.length >= 1,
       `iOS board must still trigger IOS-CRAFT-07, got: ${JSON.stringify(probeRes.findings)}`,
+    );
+  });
+
+  it('[P1-3][P0-4] scopes WEB-FOCUS-02 away from iOS/Android bottom fixed bars/FABs and sanitizes ESM logicJs for probes', async () => {
+    // Geometry & platform unit checks for isWebFocus02Applicable
+    assert.equal(isWebFocus02Applicable('ios'), false);
+    assert.equal(isWebFocus02Applicable('android'), false);
+    assert.equal(isWebFocus02Applicable('miniprogram'), false);
+    assert.equal(isWebFocus02Applicable('web'), true);
+    assert.equal(isWebFocus02Applicable('web', { top: 0, height: 64, bottom: 64 }, 900), true);
+    assert.equal(isWebFocus02Applicable('web', { top: 820, height: 64, bottom: 884 }, 900), false);
+
+    // ESM export sanitization re-exported from eval/index.ts
+    assert.equal(
+      /^\s*export\b/m.test(sanitizeLogicJsForClassicScript('export function mount() { return 1; }')),
+      false,
+    );
+
+    const ws = makeTmp('ag-realhost-webfocus02-');
+    ensureDesignWorkspace(ws, {
+      title: 'Mobile Fixed TabBar + Web Sticky Header',
+      activePacks: ['apple-ios@26-liquid-glass', 'android-m3@expressive', 'web@wcag2.2'],
+    });
+
+    // iOS board with bottom-fixed tab bar & NO scroll-padding-top: must NOT trigger WEB-FOCUS-02!
+    upsertBoard(ws, {
+      id: 'ios-tabbar',
+      label: '01 iOS TabBar',
+      platform: 'ios',
+      html: '<main data-ue-id="ios-root"><h1 data-ue-id="ios-h1">Portfolio</h1><nav class="tabbar" data-ue-id="ios-nav"><button data-ue-id="ios-b1">Home</button></nav></main>',
+      css: '.tabbar { position: fixed; bottom: 20px; left: 20px; right: 20px; }',
+      logicJs: 'export function mountIos(root) { onAction("go", () => {}); return root; }',
+    });
+
+    // Android board with bottom-fixed FAB & NO scroll-padding-top: must NOT trigger WEB-FOCUS-02!
+    upsertBoard(ws, {
+      id: 'and-fab',
+      label: '02 Android FAB',
+      platform: 'android',
+      html: '<main data-ue-id="and-root"><h1 data-ue-id="and-h1">Transit</h1><button class="fab" data-ue-id="and-fab-btn">+</button></main>',
+      css: '.fab { position: fixed; bottom: 96px; right: 16px; }',
+    });
+
+    // Web board with sticky top header & NO scroll-padding-top: MUST still trigger WEB-FOCUS-02!
+    upsertBoard(ws, {
+      id: 'web-sticky',
+      label: '03 Web Sticky',
+      platform: 'web',
+      html: '<header class="top-nav" data-ue-id="web-hdr">Nav</header><main data-ue-id="web-root"><h1 data-ue-id="web-h1">Docs</h1></main>',
+      css: '.top-nav { position: sticky; top: 0; height: 56px; }',
+    });
+
+    const probeRes = await runDesignProbe(ws, {
+      pluginRoot: PLUGIN_ROOT,
+      activePacks: ['apple-ios@26-liquid-glass', 'android-m3@expressive', 'web@wcag2.2'],
+      layers: [1],
+    });
+
+    assert.equal(
+      probeRes.findings.some((f) => f.boardId === 'ios-tabbar' && f.id === 'WEB-FOCUS-02'),
+      false,
+      'iOS board with bottom-fixed tab bar must NOT trigger WEB-FOCUS-02',
+    );
+    assert.equal(
+      probeRes.findings.some((f) => f.boardId === 'and-fab' && f.id === 'WEB-FOCUS-02'),
+      false,
+      'Android board with bottom-fixed FAB must NOT trigger WEB-FOCUS-02',
+    );
+    assert.equal(
+      probeRes.findings.some((f) => f.boardId === 'web-sticky' && f.id === 'WEB-FOCUS-02'),
+      true,
+      'Web board with sticky header and no scroll-padding-top must still trigger WEB-FOCUS-02',
     );
   });
 });

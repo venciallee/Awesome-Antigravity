@@ -336,21 +336,45 @@
 .lib-quick-composer[data-open="true"] { display: block; }
 
 /* Visual & Structural Diff Overlay */
-.diff-shell { display: grid; grid-template-rows: 44px 1fr; width: 100%; height: 100%; }
-.diff-topbar {
+.diff-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+}
+.diff-topbar,
+.diff-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 14px;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 48px;
+  height: auto;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--ag-hairline);
   background: var(--ag-bg-sidebar);
 }
-.diff-body { display: grid; grid-template-columns: 1fr 290px; overflow: hidden; }
-.diff-stage-wrap { display: flex; flex-direction: column; overflow: hidden; }
+.diff-topbar .tb-group,
+.diff-header .tb-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.diff-topbar .tb-btn,
+.diff-header .tb-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.diff-body { display: grid; grid-template-columns: minmax(0, 1fr) 290px; overflow: hidden; }
+.diff-stage-wrap { display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
 .diff-controls {
   display: flex;
   align-items: center;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 12px;
   padding: 8px 14px;
   border-bottom: 1px solid var(--ag-hairline);
   background: var(--ag-bg-sidebar);
@@ -362,6 +386,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  min-width: 0;
 }
 .diff-item {
   padding: 9px;
@@ -373,6 +398,17 @@
 }
 .diff-before { color: var(--ag-danger); font-family: var(--ag-mono); font-size: 10.5px; margin-top: 3px; word-break: break-all; }
 .diff-after { color: var(--ag-ok); font-family: var(--ag-mono); font-size: 10.5px; margin-top: 2px; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .diff-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) 220px;
+  }
+  .diff-rail {
+    border-left: none;
+    border-top: 1px solid var(--ag-hairline);
+  }
+}
 
 @media (max-width: 639px) {
   .lib-shell { grid-template-columns: 1fr; }

@@ -47,7 +47,10 @@
         <aside class="side-panel" id="layers-panel" data-collapsed="true">
           <div class="panel-header">
             <span>Layers</span>
-            <button class="tb-btn" id="btn-raw-dom" style="height:22px;padding:0 7px;font-size:10.5px;">Semantic</button>
+            <div style="display:inline-flex;align-items:center;gap:4px;">
+              <button class="tb-btn" id="btn-raw-dom" style="height:22px;padding:0 7px;font-size:10.5px;">Semantic</button>
+              <button type="button" id="btn-close-layers" class="panel-close-btn" aria-label="Close layers" title="Close layers">×</button>
+            </div>
           </div>
           <div class="panel-subbar">
             <select class="tb-select" id="select-flow-mode" style="max-width:none;width:100%;" title="Flow Connector Mode">

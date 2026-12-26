@@ -554,7 +554,7 @@ export function createDesignMcpServer(opts
           logicJs: {
             type: 'string',
             description:
-              'Optional separated interaction/state controller JS persisted to .design/logic/<id>.js (bound via data-action / data-ue-id)',
+              'Optional separated interaction/state controller JS persisted to .design/logic/<id>.js. Executed inside a board-scoped controller with (boardRoot, onAction(action, handler)) bound via data-action / data-ue-id (top-level ESM export keywords are also automatically sanitized for classic scripts).',
           },
           sceneJson: { type: 'object' },
           x: { type: 'number' },
@@ -1202,7 +1202,7 @@ export function createDesignMcpServer(opts
       name: 'design_upsert_component',
       title: 'Create or Update Reusable Component',
       description:
-        'Save a reusable zero-CDN HTML partial under .design/components/<name>.html for <ag-part src="<name>"> reuse across screens.',
+        'Save a reusable zero-CDN HTML partial under .design/components/<name>.html (and optional separated .design/components/<name>.css) for <ag-part src="<name>"> reuse across screens.',
       inputSchema: {
         type: 'object',
         required: ['name', 'html'],
@@ -1210,6 +1210,10 @@ export function createDesignMcpServer(opts
           workspaceRoot: { type: 'string' },
           name: { type: 'string' },
           html: { type: 'string' },
+          css: {
+            type: 'string',
+            description: 'Optional separated component stylesheet persisted to .design/components/<name>.css',
+          },
           codeRef: { type: 'string' },
           version: { type: 'number' },
         },
@@ -1220,11 +1224,13 @@ export function createDesignMcpServer(opts
       const res = upsertComponent(workspaceRoot, {
         name: String(args.name ?? ''),
         html: String(args.html ?? ''),
+        css: typeof args.css === 'string' ? args.css : undefined,
         codeRef: typeof args.codeRef === 'string' ? args.codeRef : undefined,
         version: typeof args.version === 'number' ? args.version : undefined,
       });
+      const cssNote = res.cssFile ? `, css=${res.cssFile}` : '';
       return okResult(
-        `Saved component "${res.meta.name}" v${res.meta.version} (dependent boards: ${res.dependentBoardIds.length}).`,
+        `Saved component "${res.meta.name}" v${res.meta.version}${cssNote} (dependent boards: ${res.dependentBoardIds.length}).`,
         res                                      ,
       );
     },

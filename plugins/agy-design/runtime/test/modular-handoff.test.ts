@@ -8,10 +8,16 @@ import { join } from 'node:path';
 import { exportDesign } from '../src/export/index.ts';
 import {
   extractInlineScriptsFromHtml,
+  formatScreenLabel,
+  sortBoardsForHandoff,
   splitBoardViewHtmlAndCss,
   wrapBoardLogicController,
 } from '../src/export/handoff.ts';
-import { buildStandaloneOfflineHtml } from '../src/export/standalone-html.ts';
+import {
+  buildStandaloneOfflineHtml,
+  sanitizeLogicJsForClassicScript,
+  scopeBoardCssForStandalone,
+} from '../src/export/standalone-html.ts';
 
 function makeModularWorkspace(): string {
   const dir = mkdtempSync(join(tmpdir(), 'agy-modular-handoff-'));
@@ -328,6 +334,162 @@ test('standalone-html enforces strict internal 4-layer separation (head CSS orde
     const directScripts = Array.from(direct.html.matchAll(/<script>([\s\S]*?)<\/script>/gi));
     assert.equal(directScripts.length, 1);
     assert.doesNotThrow(() => new vm.Script(directScripts[0]?.[1] ?? ''));
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+test('[P0-4][P1-2][P2-6] standalone-html sanitizes ESM exports in logicJs, uses responsive mobile topbar + cobalt accent, and scopes per-board viewCss', () => {
+  const ws = mkdtempSync(join(tmpdir(), 'agy-standalone-c2-'));
+  try {
+    const esmLogic = [
+      'export const VERSION = 2;',
+      'export let clicks = 0;',
+      'export var legacyFlag = true;',
+      'export async function syncState() { return VERSION; }',
+      'export function mountCard(root) { return root; }',
+      'export default function initDefault() { return clicks; }',
+      'export { VERSION, clicks };',
+      'onAction("bump", () => { clicks += 1; });',
+    ].join('\n');
+
+    const sanitized = sanitizeLogicJsForClassicScript(esmLogic);
+    assert.equal(/^\s*export\b/m.test(sanitized), false, 'All top-level ESM export statements must be rewritten');
+    assert.doesNotThrow(() => new vm.Script(`((boardRoot) => { const onAction = () => {};\n${sanitized}\n})(null);`));
+
+    // Verify per-board CSS scoping prevents cross-board bleed while preserving @keyframes and @media
+    const scoped = scopeBoardCssForStandalone(
+      `
+      :root { --local: #111; }
+      body { background: #fff; }
+      .card, .header > h1 { color: red; }
+      @media (max-width: 600px) { .card { padding: 8px; } }
+      @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+      `,
+      'ios-01',
+    );
+    assert.ok(scoped.includes('.agy-board[data-board-id="ios-01"] { --local: #111; }'));
+    assert.ok(scoped.includes('.agy-board[data-board-id="ios-01"] { background: #fff; }'));
+    assert.ok(scoped.includes('.agy-board[data-board-id="ios-01"] .card, .agy-board[data-board-id="ios-01"] .header > h1'));
+    assert.ok(scoped.includes('@media (max-width: 600px)'));
+    assert.ok(scoped.includes('.agy-board[data-board-id="ios-01"] .card { padding: 8px; }'));
+    assert.ok(scoped.includes('@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }'));
+
+    const built = buildStandaloneOfflineHtml({
+      title: 'Responsive Multi-Board Studio',
+      rootDir: ws,
+      boards: [
+        {
+          id: 'ios-01',
+          title: '01 iOS Home',
+          widthPx: 390,
+          heightPx: 844,
+          html: '<div class="card" data-ue-id="ios-c">iOS</div>',
+          css: '.card { background: #FFFFFF; }',
+          logicJs: esmLogic,
+        },
+        {
+          id: 'mac-01',
+          title: '02 macOS Desk',
+          widthPx: 1440,
+          heightPx: 900,
+          html: '<div class="card" data-ue-id="mac-c">Mac</div>',
+          css: '.card { background: #18181B; }',
+          logicJs: 'export default { ready: true };',
+        },
+      ],
+    });
+
+    // Mobile topbar guard + cobalt accent (zero legacy #D97757 terracotta)
+    assert.ok(built.html.includes('white-space: nowrap; flex-shrink: 0;'));
+    assert.ok(built.html.includes('@media (max-width: 639px)'));
+    assert.ok(built.html.includes('--shell-accent: #3B82F6;'));
+    assert.equal(built.html.includes('#D97757'), false, 'Legacy terracotta accent must be removed');
+
+    // Scoped CSS prevents .card in mac-01 from bleeding into ios-01
+    assert.ok(built.html.includes('.agy-board[data-board-id="ios-01"] .card'));
+    assert.ok(built.html.includes('.agy-board[data-board-id="mac-01"] .card'));
+
+    // Single viewer <script> parses cleanly in classic script mode with ESM logicJs
+    const scriptMatches = Array.from(built.html.matchAll(/<script>([\s\S]*?)<\/script>/gi));
+    assert.equal(scriptMatches.length, 1);
+    assert.doesNotThrow(
+      () => new vm.Script(scriptMatches[0]?.[1] ?? ''),
+      'standalone-html viewer script must parse cleanly even when logicJs contains ESM exports',
+    );
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+test('[P2-5] handoff avoids duplicate numeric prefix in data-screen-label and sorts boards by (y, x) layout order', async () => {
+  assert.equal(formatScreenLabel(3, '01 iOS Portfolio Home'), '01 iOS Portfolio Home');
+  assert.equal(formatScreenLabel(1, 'Dashboard'), '1 Dashboard');
+
+  const sorted = sortBoardsForHandoff([
+    { id: 'and-01-home', title: '03 Android Home', x: 940, y: 0 },
+    { id: 'mac-01-workbench', title: '05 macOS Desk', x: 0, y: 995 },
+    { id: 'ios-01-home', title: '01 iOS Portfolio Home', x: 0, y: 0 },
+    { id: 'ios-02-detail', title: '02 iOS Detail', x: 470, y: 0 },
+  ]);
+  assert.deepEqual(
+    sorted.map((b) => b.id),
+    ['ios-01-home', 'ios-02-detail', 'and-01-home', 'mac-01-workbench'],
+  );
+
+  // Full exportHandoffBundle verification on workspace with out-of-order IDs
+  const ws = makeModularWorkspace();
+  try {
+    writeFileSync(
+      join(ws, '.design', 'canvas.json'),
+      JSON.stringify(
+        {
+          project: { name: 'Ordered Studio' },
+          boards: {
+            'and-01': {
+              id: 'and-01',
+              label: '02 Android Pass',
+              file: 'boards/settings.html',
+              platform: 'android',
+              renderMode: 'shadow-static',
+              x: 480,
+              y: 0,
+              w: 412,
+              h: 915,
+            },
+            'ios-01': {
+              id: 'ios-01',
+              label: '01 iOS Portfolio Home',
+              file: 'boards/dashboard.html',
+              platform: 'ios',
+              renderMode: 'shadow-static',
+              x: 0,
+              y: 0,
+              w: 390,
+              h: 844,
+            },
+          },
+          edges: {},
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+    const res = await exportDesign(ws, { format: 'handoff' });
+    const manifest = JSON.parse(readFileSync(join(res.outputPath, 'MANIFEST.json'), 'utf8')) as {
+      boards: Array<{ id: string }>;
+      modules: { views: Array<{ id: string }> };
+    };
+    assert.deepEqual(manifest.boards.map((b) => b.id), ['ios-01', 'and-01']);
+    assert.deepEqual(manifest.modules.views.map((v) => v.id), ['ios-01', 'and-01']);
+
+    const iosViewHtml = readFileSync(join(res.outputPath, 'views', 'ios-01.html'), 'utf8');
+    assert.ok(
+      iosViewHtml.includes('data-screen-label="01 iOS Portfolio Home"'),
+      'Must not double-prefix data-screen-label when title already begins with 01',
+    );
+    assert.equal(iosViewHtml.includes('data-screen-label="1 01 '), false);
   } finally {
     rmSync(ws, { recursive: true, force: true });
   }

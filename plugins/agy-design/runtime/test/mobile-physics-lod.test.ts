@@ -25,10 +25,12 @@ import {
 } from '../ui/lod.ts';
 
 import {
+  BoundedRpcScheduler,
   EagerPersistenceQueue,
   McpAppBridge,
   NativeBridgeTransport,
   OfflineApplyOpsQueue,
+  UndoRedoManager,
   createOpId,
   detectNativeBridgeHost,
   isPermanentPersistenceError,
@@ -40,11 +42,21 @@ import type {
   PostMessageTransport,
 } from '../ui/rpc-client.ts';
 
+import { STRTree } from '../ui/rtree.ts';
 import { buildFlowEdgeIndex, renderFlowSvg, selectVisibleFlowEdges } from '../ui/flow-layer.ts';
 import { Plane0Renderer, truncateCanvasText } from '../ui/engine/plane0-renderer.ts';
 import { OverlayRenderer } from '../ui/engine/overlay-renderer.ts';
 import { BoardMounter } from '../ui/engine/board-mounter.ts';
-import type { BoardManifestItem, CommentThreadRecord } from '../ui/engine/types.ts';
+import { OpEngine } from '../ui/engine/op-engine.ts';
+import { SessionSyncController } from '../ui/engine/session-sync.ts';
+import type { SharedAssetsPayload } from '../ui/engine/session-sync.ts';
+import type {
+  BoardManifestItem,
+  CanvasManifestPayload,
+  CommentThreadRecord,
+  MountedBoardState,
+  TweakControlSpec,
+} from '../ui/engine/types.ts';
 
 describe('Mobile Viewport Detection & TouchGestureTracker Physics', () => {
   it('detects mobile viewports by breakpoint (<640px) or coarse pointer', () => {
@@ -547,6 +559,10 @@ class MockDomNode {
 
   public getAttribute(name: string): string | null {
     return this.attrs.get(name) ?? null;
+  }
+
+  public removeAttribute(name: string): void {
+    this.attrs.delete(name);
   }
 
   public addEventListener(
@@ -1145,5 +1161,198 @@ describe('Wave 1B Perf Fixes: P0-3 Backoff, BitmapLruCache.setMaxBytes, Plane0Re
     assert.equal(titleCall.argCount, 3, 'fillText must not pass 4th maxWidth squash arg');
     assert.ok(titleCall.text.endsWith('…'), `Long title must be cleanly ellipsized, got "${titleCall.text}"`);
     p0.dispose();
+  });
+
+  it('P0-1 & P0-2: OpEngine.applyElementStyleOp updates overrideSheet + undo/persistence, and SessionSyncController hydrates shared assets', async () => {
+    // 1. P0-1 OpEngine tests
+    const board: BoardManifestItem = {
+      id: 'b1',
+      label: '01 Home',
+      file: 'boards/b1.html',
+      platform: 'ios',
+      x: 0,
+      y: 0,
+      w: 390,
+      h: 844,
+      contentHash: 'h_b1',
+      status: 'draft',
+    };
+    const manifest: CanvasManifestPayload = {
+      schemaVersion: 2,
+      rev: 1,
+      boards: { b1: board },
+      edges: {},
+    };
+
+    let lastReplacedSheetCss = '';
+    const overridesStyleEl = { textContent: '' };
+    const hostEl = { style: { transform: '', width: '', height: '' } };
+    const shadowInlineStyles = new Map<string, string>([['font-size', '26px']]);
+    const shadowEl = new MockDomNode('DIV');
+    shadowEl.textContent = 'Hello';
+    (shadowEl as unknown as { style: Record<string, unknown> }).style = {
+      getPropertyValue: (k: string) => shadowInlineStyles.get(k) ?? '',
+      setProperty: (k: string, v: string) => {
+        shadowInlineStyles.set(k, v);
+      },
+      removeProperty: (k: string) => {
+        shadowInlineStyles.delete(k);
+      },
+    };
+    const fakeMounted = {
+      boardId: 'b1',
+      hostEl,
+      shadow: { querySelector: () => shadowEl },
+      overridesStyleEl,
+      overrideSheet: {
+        replaceSync: (css: string) => {
+          lastReplacedSheetCss = css;
+        },
+      },
+      contentHash: 'h_b1',
+      domNodeCount: 5,
+      layers: [],
+      localRectsByUeId: new Map(),
+    } as unknown as MountedBoardState;
+
+    const localOverrides = new Map<string, Map<string, Record<string, string>>>();
+    const tweaksControls: TweakControlSpec[] = [
+      { key: 'radius', label: 'Radius', cssVar: '--ag-radius', type: 'range', value: 12, defaultValue: 12, unit: 'px' },
+    ];
+    const persistedOps: DesignOp[] = [];
+    let inspectorRenders = 0;
+    let canvasRenders = 0;
+    const undoRedo = new UndoRedoManager(50);
+    const persistence = new EagerPersistenceQueue({
+      initialRev: 1,
+      dispatch: async (_rev, ops) => {
+        persistedOps.push(...ops);
+        return { rev: 2 };
+      },
+    });
+
+    const opEngine = new OpEngine({
+      getManifest: () => manifest,
+      getBoardTree: () => new STRTree(9),
+      getEdgeTree: () => new STRTree(9),
+      getMountedBoard: (id) => (id === 'b1' ? fakeMounted : undefined),
+      getLocalOverrides: () => localOverrides,
+      getTweaksControls: () => tweaksControls,
+      getComments: () => new Map(),
+      getSelectedUeId: () => 'ue-title',
+      clearSelectedUeId: () => {},
+      onSelectBoard: () => {},
+      resolveHotspotWorldPort: () => null,
+      onReextractBoardLayers: () => {},
+      onRenderInspectorAndLayers: () => {
+        inspectorRenders++;
+      },
+      onSyncUndoRedoButtons: () => {},
+      onShowToast: () => {},
+      onRequestRender: () => {
+        canvasRenders++;
+      },
+      undoRedo,
+      persistence,
+    });
+
+    // Apply style edit via applyElementStyleOp -> beats pre-existing inline style="font-size:26px" and updates overrideSheet
+    opEngine.applyElementStyleOp('b1', 'ue-title', { color: '#2563EB', 'font-size': '28px' }, 'immediate');
+    assert.ok(lastReplacedSheetCss.includes('[data-ue-id="ue-title"]'));
+    assert.ok(lastReplacedSheetCss.includes('color: #2563EB;'));
+    assert.ok(lastReplacedSheetCss.includes('font-size: 28px;'));
+    assert.equal(shadowInlineStyles.get('font-size'), '28px', 'Inline style must update from 26px to 28px');
+    assert.equal(shadowInlineStyles.get('color'), '#2563EB');
+    assert.ok(inspectorRenders >= 1);
+    assert.equal(canvasRenders, 1);
+    assert.equal(undoRedo.getUndoCount(), 1);
+
+    // Undo cleanly restores pre-existing inline font-size:26px and removes newly added color
+    opEngine.performUndo();
+    assert.equal(lastReplacedSheetCss.includes('#2563EB'), false);
+    assert.equal(shadowInlineStyles.get('font-size'), '26px', 'Undo must restore original inline font-size:26px');
+    assert.equal(shadowInlineStyles.has('color'), false, 'Undo must remove newly added inline color');
+
+    // Board move & resize clamp to MIN_ARTBOARD_PX (160)
+    opEngine.applyBoardMoveOp('b1', 120, 80, 'immediate');
+    assert.equal(board.x, 120);
+    assert.equal(board.y, 80);
+    opEngine.applyBoardResizeOp('b1', 50, 90, 'immediate');
+    assert.equal(board.w, 160);
+    assert.equal(board.h, 160);
+
+    // Toggle lock & tweak op
+    opEngine.toggleElementLock('b1', 'ue-title', true);
+    assert.equal(shadowEl.getAttribute('data-ue-locked'), 'true');
+    opEngine.toggleElementLock('b1', 'ue-title', false);
+    assert.equal(shadowEl.getAttribute('data-ue-locked'), null);
+
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(persistedOps.some((o) => o.type === 'el.setStyle'));
+    assert.ok(persistedOps.some((o) => o.type === 'board.move'));
+    assert.ok(persistedOps.some((o) => o.type === 'board.resize'));
+    assert.ok(persistedOps.some((o) => o.type === 'el.toggleLock'));
+    persistence.dispose();
+
+    // 2. P0-2 SessionSyncController shared assets hydration from design_app_get_boards
+    const callOrder: string[] = [];
+    let hydratedShared: SharedAssetsPayload | null = null;
+    let hydratedBoardsCount = 0;
+
+    const mockGlobal: NativeBridgeGlobalLike = {
+      __AGY_NATIVE_BRIDGE__: {
+        callTool: async (name) => {
+          if (name === 'design_app_get_boards') {
+            return {
+              structuredContent: {
+                rev: 4,
+                boards: [{ boardId: 'b1', html: '<div data-ue-id="r">Hi</div>', css: '.r{}', contentHash: 'h1' }],
+                tokensCss: ':root { --ag-accent: #2563EB; }',
+                tweaks: { controls: [{ key: 'accent', label: 'Accent', type: 'color', value: '#2563EB', defaultValue: '#2563EB' }] },
+                tweaksCss: '@layer tweaks { :root { --ag-accent: #2563EB; } }',
+                comments: { threads: { c1: { id: 'c1', text: 'Tighten padding' } } },
+                resolvedPacks: { mergedTokensCss: '@layer pack { :root { --p: 1; } }' },
+              },
+            };
+          }
+          return { structuredContent: {} };
+        },
+      },
+    };
+
+    const bridge = new McpAppBridge({ name: 'agy-design', version: '0.1.0' }, undefined, { nativeGlobal: mockGlobal });
+    await bridge.connect();
+    const sync = new SessionSyncController({
+      bridge,
+      scheduler: new BoundedRpcScheduler(14),
+      getActiveWorkspaceRoot: () => '/tmp/ws',
+      getCurrentRev: () => 1,
+      getBoardContentHash: () => 'h1',
+      onIngestToolResult: () => {},
+      onSharedAssetsFetched: (shared) => {
+        callOrder.push('shared');
+        hydratedShared = shared;
+      },
+      onBoardsFetched: (boards) => {
+        callOrder.push('boards');
+        hydratedBoardsCount = boards.length;
+      },
+      onSnapshotsFetched: () => {},
+      onRemoteRevisionChanged: () => {},
+      onLoadError: () => {},
+      onLoadRecovered: () => {},
+    });
+
+    await sync.fetchBoardsBatch(['b1']);
+    assert.deepEqual(callOrder, ['shared', 'boards'], 'Shared assets must hydrate before mounting boards');
+    assert.equal(hydratedBoardsCount, 1);
+    assert.ok(hydratedShared);
+    assert.equal((hydratedShared as SharedAssetsPayload).tokensCss, ':root { --ag-accent: #2563EB; }');
+    assert.equal((hydratedShared as SharedAssetsPayload).packCss, '@layer pack { :root { --p: 1; } }');
+    assert.ok((hydratedShared as SharedAssetsPayload).tweaks);
+    assert.ok((hydratedShared as SharedAssetsPayload).comments);
+
+    sync.dispose();
+    bridge.dispose();
   });
 });

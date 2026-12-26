@@ -17,6 +17,8 @@ export interface HandoffBoard {
   title: string;
   platform: string;
   status?: string;
+  x?: number;
+  y?: number;
   widthPx: number;
   heightPx: number;
   safeAreaTop?: number;
@@ -25,6 +27,39 @@ export interface HandoffBoard {
   css?: string;
   logicJs?: string;
   sceneJson?: Record<string, unknown>;
+}
+
+/**
+ * Formats a `data-screen-label` attribute value without double-prefixing boards
+ * whose title already starts with a two-digit numeric prefix (e.g. `01 iOS Home`).
+ */
+export function formatScreenLabel(index1Based: number, title: string): string {
+  const clean = title.trim();
+  if (/^\d{2,}\s+/.test(clean)) return clean;
+  return `${index1Based} ${clean}`;
+}
+
+/**
+ * Sorts boards deterministically by canvas layout order `(y, x)` first, then
+ * natural title order, then `id` — avoiding arbitrary raw alphabetical ID order
+ * (e.g. `and-01` sorting ahead of `01 iOS`).
+ */
+export function sortBoardsForHandoff<
+  T extends Pick<HandoffBoard, 'id' | 'title' | 'x' | 'y'>,
+>(boards: readonly T[]): T[] {
+  return [...boards].sort((a, b) => {
+    const hasCoordsA = typeof a.x === 'number' && Number.isFinite(a.x) && typeof a.y === 'number' && Number.isFinite(a.y);
+    const hasCoordsB = typeof b.x === 'number' && Number.isFinite(b.x) && typeof b.y === 'number' && Number.isFinite(b.y);
+    if (hasCoordsA && hasCoordsB) {
+      if (a.y! !== b.y!) return a.y! - b.y!;
+      if (a.x! !== b.x!) return a.x! - b.x!;
+    } else if (hasCoordsA !== hasCoordsB) {
+      return hasCoordsA ? -1 : 1;
+    }
+    const titleCmp = a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' });
+    if (titleCmp !== 0) return titleCmp;
+    return a.id.localeCompare(b.id);
+  });
 }
 
 /**
@@ -574,11 +609,13 @@ export async function exportHandoffBundle(opts: {
     warnings.push('Chromium not found: handoff bundle generated without PNG screenshots (static geometry maps used).');
   }
 
+  const orderedBoards = sortBoardsForHandoff(opts.boards);
   const manifestBoards: Array<Record<string, unknown>> = [];
   const exportedControllers: string[] = [];
   try {
-    for (let idx = 0; idx < opts.boards.length; idx++) {
-      const board = opts.boards[idx]!;
+    for (let idx = 0; idx < orderedBoards.length; idx++) {
+      const board = orderedBoards[idx]!;
+      const screenLabel = formatScreenLabel(idx + 1, board.title);
       const semanticHtml = flattenAgyStartersToSemanticHtml(board.html, {
         label: board.title,
         screenIndex: idx + 1,
@@ -604,7 +641,7 @@ export async function exportHandoffBundle(opts: {
         ...(compCssLinks ? [compCssLinks] : []),
         `  <link rel="stylesheet" href="./${board.id}.css"/>`,
         `</head>`,
-        `<body data-board-id="${escapeXml(board.id)}" data-screen-label="${idx + 1} ${escapeXml(board.title)}"${bodyAttrStr}>`,
+        `<body data-board-id="${escapeXml(board.id)}" data-screen-label="${escapeXml(screenLabel)}"${bodyAttrStr}>`,
         split.viewBodyHtml,
         `</body>`,
         `</html>`,
@@ -627,7 +664,7 @@ export async function exportHandoffBundle(opts: {
         ...(compiledTokens.css ? [`  <style>${compiledTokens.css}</style>`] : []),
         ...(split.viewCss ? [`  <style>${split.viewCss}</style>`] : []),
         `</head>`,
-        `<body data-board-id="${escapeXml(board.id)}" data-screen-label="${idx + 1} ${escapeXml(board.title)}"${bodyAttrStr}>`,
+        `<body data-board-id="${escapeXml(board.id)}" data-screen-label="${escapeXml(screenLabel)}"${bodyAttrStr}>`,
         split.viewBodyHtml,
         `</body>`,
         `</html>`,
@@ -724,7 +761,7 @@ export async function exportHandoffBundle(opts: {
     modules: {
       tokens: ['tokens/tokens.css', 'tokens/tokens.json'],
       components: exportedComponents,
-      views: opts.boards.map((b) => ({ id: b.id, html: `views/${b.id}.html`, css: `views/${b.id}.css` })),
+      views: orderedBoards.map((b) => ({ id: b.id, html: `views/${b.id}.html`, css: `views/${b.id}.css` })),
       logic: {
         flows: 'logic/flows.json',
         controllers: exportedControllers,
@@ -785,7 +822,7 @@ export async function exportHandoffBundle(opts: {
     '## 2. Screen Inventory',
     '| Board ID | Title | Platform | Viewport | View | Logic Controller | Geometry Map |',
     '|---|---|---|---|---|---|---|',
-    ...opts.boards.map((b) => {
+    ...orderedBoards.map((b) => {
       const hasCtrl = exportedControllers.includes(`logic/${b.id}.controller.js`);
       return `| \`${b.id}\` | ${b.title} | ${b.platform} | ${b.widthPx}x${b.heightPx} | \`views/${b.id}.html\` | ${hasCtrl ? `\`logic/${b.id}.controller.js\`` : '-'} | \`geometry/${b.id}.map.json\` |`;
     }),

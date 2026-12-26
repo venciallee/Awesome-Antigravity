@@ -34,13 +34,31 @@ import { isPackRuleApplicableToPlatform } from './static-probes.js';
                                                
                                               
                                      
+                                                         
                               
  
+
+/**
+ * Returns true when WEB-FOCUS-02 ("Sticky/fixed header without scroll-padding-top")
+ * is applicable to a board/element. Mobile native platforms (iOS/Android/MiniProgram)
+ * use bottom-fixed tab bars and FABs, never web sticky keyboard headers; on web,
+ * only top-anchored sticky/fixed elements (rect.top < vh * 0.35) qualify.
+ */
+export function isWebFocus02Applicable(
+  platform        ,
+  rect                                                  ,
+  viewportHeight         ,
+)          {
+  if (String(platform).toLowerCase() !== 'web') return false;
+  if (!rect || !viewportHeight || viewportHeight <= 0) return true;
+  return rect.top < viewportHeight * 0.35 && rect.height > 0 && rect.height < viewportHeight * 0.5 && rect.bottom > 0;
+}
 
                               
                               
                                
                                  
+                                        
                                                                
                                                
                                  
@@ -1093,10 +1111,26 @@ export function buildDomAuditScript(
       }
     }
 
+    // 10. Top-anchored sticky/fixed header detection (for WEB-FOCUS-02 geometry scoping)
+    let hasTopStickyHeader = false;
+    if (platform === 'web') {
+      for (const el of document.querySelectorAll('*')) {
+        if (!isVisible(el)) continue;
+        const pos = getComputedStyle(el).position;
+        if (pos !== 'fixed' && pos !== 'sticky') continue;
+        const r = el.getBoundingClientRect();
+        if (r.top < boardH * 0.35 && r.height > 0 && r.height < boardH * 0.5 && r.bottom > 0) {
+          hasTopStickyHeader = true;
+          break;
+        }
+      }
+    }
+
     return {
       overflowX,
       scrollWidth,
       viewportWidth: boardW,
+      hasTopStickyHeader,
       brokenImages,
       emptySvgs,
       failedFonts,
@@ -1219,6 +1253,7 @@ export async function runCdpProbes(opts                 )                       
   const findings                = [];
   const screenshots                         = {};
   const snapshots                         = {};
+  const webFocus02ClearedBoardIds           = [];
   const contactItems                                                                                         = [];
 
   const shotsDir = join(opts.outputDir, 'shots');
@@ -1257,8 +1292,10 @@ export async function runCdpProbes(opts                 )                       
         const isMobile = board.platform === 'ios' || board.platform === 'android' || board.platform === 'miniprogram';
         await client.setViewport(board.w, board.h, 1, isMobile);
         const boardPackCss = item.mergedPackCss ?? opts.mergedPackCss ?? '';
-        const boardRules = (item.activeRules ?? opts.activeRules).filter((r) =>
-          isPackRuleApplicableToPlatform(r, board.platform),
+        const boardRules = (item.activeRules ?? opts.activeRules).filter(
+          (r) =>
+            isPackRuleApplicableToPlatform(r, board.platform) &&
+            (r.id !== 'WEB-FOCUS-02' || isWebFocus02Applicable(board.platform)),
         );
         const docHtml = wrapBoardHtmlForProbe(
           board,
@@ -1281,10 +1318,15 @@ export async function runCdpProbes(opts                 )                       
           });
         }
 
+        let clearWebFocus02ForBoard = !isWebFocus02Applicable(board.platform);
+
         if (runLayer1) {
           const audit = await client.evaluate                    (
             buildDomAuditScript(board, boardRules, opts.edges, opts.ueSpec),
           );
+          if (audit.hasTopStickyHeader === false) {
+            clearWebFocus02ForBoard = true;
+          }
 
           if (audit.overflowX) {
             boardFindings.push({
@@ -1557,7 +1599,12 @@ export async function runCdpProbes(opts                 )                       
           }
         }
 
-        const staticForBoard = opts.staticFindingsByBoard?.[board.id] ?? [];
+        if (clearWebFocus02ForBoard) {
+          webFocus02ClearedBoardIds.push(board.id);
+        }
+        const staticForBoard = (opts.staticFindingsByBoard?.[board.id] ?? []).filter(
+          (f) => !(clearWebFocus02ForBoard && f.id === 'WEB-FOCUS-02'),
+        );
         const badgeCounts = computeMergedBoardBadgeCounts(staticForBoard, boardFindings);
         contactItems.push({
           boardId: board.id,
@@ -1593,6 +1640,7 @@ export async function runCdpProbes(opts                 )                       
       screenshots,
       snapshots,
       contactSheetPath,
+      webFocus02ClearedBoardIds,
       durationMs: Date.now() - start,
     };
   } catch (err) {

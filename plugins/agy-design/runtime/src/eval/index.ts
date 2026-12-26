@@ -2,12 +2,15 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileBoard, compileBoardSource } from '../compiler/index.ts';
+import { sanitizeLogicJsForClassicScript } from '../export/standalone-html.ts';
 import { resolveActivePacks } from '../packs/index.ts';
 import type { BoardEntry, BoardPlatform, CanvasManifest, FlowEdge, PackRule, TweaksConfig } from '../types.ts';
-import { runCdpProbes } from './cdp-probes.ts';
+import { isWebFocus02Applicable, runCdpProbes } from './cdp-probes.ts';
 import type { CdpBoardInput } from './cdp-probes.ts';
 import { isPackRuleApplicableToPlatform, runStaticProbesForBoard } from './static-probes.ts';
 import type { EvalFinding, UeSpecData } from './static-probes.ts';
+
+export { sanitizeLogicJsForClassicScript };
 
 /**
  * Filter workspace active Design Packs for a specific board platform so platform-specific
@@ -335,8 +338,10 @@ export async function runDesignProbe(
     if (cached) return cached;
     const scopedIds = filterPackIdsForBoardPlatform(packIds, platform);
     const scopedResolved = resolveActivePacks(pluginRoot, workspaceRoot, scopedIds);
-    const rules = (scopedResolved.mergedRules as unknown as PackRule[]).filter((r) =>
-      isPackRuleApplicableToPlatform(r, platform),
+    const rules = (scopedResolved.mergedRules as unknown as PackRule[]).filter(
+      (r) =>
+        isPackRuleApplicableToPlatform(r, platform) &&
+        (r.id !== 'WEB-FOCUS-02' || isWebFocus02Applicable(platform)),
     );
     const entry = { rules, mergedPackCss: scopedResolved.mergedTokensCss };
     perPlatformPackCache.set(platform, entry);
@@ -385,7 +390,10 @@ export async function runDesignProbe(
         ? [compiled.layers.componentsCss, compiled.layers.boardCss].filter(Boolean).join('\n\n')
         : compiled.css;
       const styleBlock = boardCss.trim() ? `<style>\n${boardCss}\n</style>\n` : '';
-      const scriptBlock = compiled.js.trim() ? `\n<script>\n${compiled.js}\n</script>` : '';
+      const safeJs = sanitizeLogicJsForClassicScript(compiled.js).trim();
+      const scriptBlock = safeJs
+        ? `\n<script>\n((boardRoot) => {\n  const onAction = (action, handler) => {\n    boardRoot.addEventListener('click', (event) => {\n      const target = event.target && event.target.closest ? event.target.closest('[data-action="' + action + '"]') : null;\n      if (target && boardRoot.contains(target)) handler(event, target);\n    });\n  };\n${safeJs}\n})(document.body || document.documentElement);\n</script>`
+        : '';
       compiledHtml = `${styleBlock}${compiled.html}${scriptBlock}`;
     } catch {
       compiledHtml = rawContent;
@@ -441,9 +449,12 @@ export async function runDesignProbe(
 
   allFindings.push(...cdpRes.findings);
 
-  // Deduplicate findings by (id + boardId + ueId)
+  const webFocus02ClearedSet = new Set(cdpRes.webFocus02ClearedBoardIds ?? []);
+
+  // Deduplicate findings by (id + boardId + ueId), dropping WEB-FOCUS-02 when CDP confirmed no top-anchored sticky/fixed header
   const dedup = new Map<string, EvalFinding>();
   for (const f of allFindings) {
+    if (f.id === 'WEB-FOCUS-02' && webFocus02ClearedSet.has(f.boardId)) continue;
     const key = `${f.id}::${f.boardId}::${f.ueId ?? ''}`;
     if (!dedup.has(key)) dedup.set(key, f);
   }

@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { refreshSelfSupersededOps } from '../ui/canvas.ts';
 import { bundleUiStyles } from '../scripts/build.mjs';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -1043,5 +1044,37 @@ describe('Apple x Linear Canvas-First Design Studio Shell, Presets & Antigravity
     assert.equal((upsertCall.params.arguments as Record<string, unknown>).h, 900);
 
     bridge.dispose();
+  });
+
+  it('refreshes expectedContentHash for rapid self-superseded style ops while preserving external OCC protection', () => {
+    const selfSuperseded = new Set<string>(['b1:hash_A']);
+    const currentHashes: Record<string, string> = { b1: 'hash_B', b2: 'hash_EXT_NEW' };
+
+    const ops: DesignOp[] = [
+      {
+        opId: 'op-1',
+        type: 'el.setStyle',
+        boardId: 'b1',
+        payload: { ueId: 'mob-title', styles: { 'font-size': '30px' }, expectedContentHash: 'hash_A' },
+      },
+      {
+        opId: 'op-2',
+        type: 'el.setStyle',
+        boardId: 'b2',
+        payload: { ueId: 'desk-title', styles: { color: '#30D158' }, expectedContentHash: 'hash_EXT_OLD' },
+      },
+    ];
+
+    const refreshed = refreshSelfSupersededOps(ops, currentHashes, selfSuperseded);
+    assert.equal(
+      refreshed[0]?.payload.expectedContentHash,
+      'hash_B',
+      'Queued op carrying our own superseded hash_A must refresh to hash_B (no self-OCC)',
+    );
+    assert.equal(
+      refreshed[1]?.payload.expectedContentHash,
+      'hash_EXT_OLD',
+      'Op carrying externally superseded hash must NOT be rewritten so external OCC stays enforced',
+    );
   });
 });

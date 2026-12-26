@@ -254,4 +254,53 @@ describe('Modular 4-Layer Generated Code (Tokens + Components + Views + Logic)',
       rmSync(ws, { recursive: true, force: true });
     }
   });
+
+  it('[P0-3] design_upsert_component & upsertComponent persist separate .design/components/<name>.css and compile into <ag-part>', async () => {
+    const ws = makeTempWorkspace('agy-comp-css-');
+    try {
+      const server = createDesignMcpServer({ defaultWorkspaceRoot: ws });
+      const designDir = getDesignDir(ws);
+
+      const compRpc = (await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'design_upsert_component',
+          arguments: {
+            workspaceRoot: ws,
+            name: 'action-row',
+            html: '<button data-ue-id="row-btn" class="action-row">{{label|Action}}</button>',
+            css: '.action-row { min-height: 48px; padding: 12px 16px; border-radius: 12px; }',
+          },
+        },
+      })) as { result: { isError?: boolean; structuredContent: Record<string, unknown> } };
+
+      assert.ok(!compRpc.result.isError);
+      assert.equal(compRpc.result.structuredContent.cssFile, 'components/action-row.css');
+      const compCssPath = join(designDir, 'components', 'action-row.css');
+      assert.equal(existsSync(compCssPath), true);
+      assert.ok(readFileSync(compCssPath, 'utf8').includes('min-height: 48px'));
+
+      upsertBoard(ws, {
+        id: 'home',
+        label: '01 Home',
+        platform: 'ios',
+        html: '<main data-ue-id="home-root"><ag-part src="action-row" data-ue-id="row-1" prop-label="Open" /></main>',
+      });
+      const compiled1 = compileBoard(ws, 'home');
+      assert.ok(compiled1.css.includes('min-height: 48px'), 'Component sibling .css must compile into board CSS');
+
+      // Updating ONLY component css invalidates board cache automatically
+      upsertComponent(ws, {
+        name: 'action-row',
+        html: '<button data-ue-id="row-btn" class="action-row">{{label|Action}}</button>',
+        css: '.action-row { min-height: 56px; padding: 14px 16px; border-radius: 14px; }',
+      });
+      const compiled2 = compileBoard(ws, 'home');
+      assert.ok(compiled2.css.includes('min-height: 56px'), 'Cache must invalidate when component .css changes');
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
 });

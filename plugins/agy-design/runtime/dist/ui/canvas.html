@@ -672,7 +672,7 @@ html, body {
   font-family: var(--ag-mono);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: var(--ag-ink-muted);
+  color: var(--ag-ink-secondary);
   white-space: nowrap;
 }
 
@@ -683,7 +683,7 @@ html, body {
 
 .side-panel {
   position: absolute;
-  top: 58px;
+  top: 60px;
   bottom: 74px;
   left: 14px;
   width: 244px;
@@ -699,6 +699,38 @@ html, body {
   z-index: var(--z-side-panel);
   transform-origin: top left;
   animation: ag-spring-pop var(--ag-dur-med) var(--ag-ease-spring) both;
+}
+
+#layers-panel {
+  top: 60px;
+}
+
+.panel-close-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ag-ink-secondary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
+}
+.panel-close-btn:hover {
+  background: var(--ag-surface-2);
+  color: var(--ag-ink);
+}
+.panel-close-btn:active {
+  transform: scale(0.94);
 }
 
 .side-panel.right {
@@ -828,7 +860,8 @@ html, body {
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--ag-surface-2);
-  color: var(--ag-ink-muted);
+  border: 1px solid var(--ag-hairline);
+  color: var(--ag-ink-secondary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1807,21 +1840,45 @@ html, body {
 .lib-quick-composer[data-open="true"] { display: block; }
 
 /* Visual & Structural Diff Overlay */
-.diff-shell { display: grid; grid-template-rows: 44px 1fr; width: 100%; height: 100%; }
-.diff-topbar {
+.diff-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+}
+.diff-topbar,
+.diff-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 14px;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 48px;
+  height: auto;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--ag-hairline);
   background: var(--ag-bg-sidebar);
 }
-.diff-body { display: grid; grid-template-columns: 1fr 290px; overflow: hidden; }
-.diff-stage-wrap { display: flex; flex-direction: column; overflow: hidden; }
+.diff-topbar .tb-group,
+.diff-header .tb-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.diff-topbar .tb-btn,
+.diff-header .tb-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.diff-body { display: grid; grid-template-columns: minmax(0, 1fr) 290px; overflow: hidden; }
+.diff-stage-wrap { display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
 .diff-controls {
   display: flex;
   align-items: center;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 12px;
   padding: 8px 14px;
   border-bottom: 1px solid var(--ag-hairline);
   background: var(--ag-bg-sidebar);
@@ -1833,6 +1890,7 @@ html, body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  min-width: 0;
 }
 .diff-item {
   padding: 9px;
@@ -1844,6 +1902,17 @@ html, body {
 }
 .diff-before { color: var(--ag-danger); font-family: var(--ag-mono); font-size: 10.5px; margin-top: 3px; word-break: break-all; }
 .diff-after { color: var(--ag-ok); font-family: var(--ag-mono); font-size: 10.5px; margin-top: 2px; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .diff-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) 220px;
+  }
+  .diff-rail {
+    border-left: none;
+    border-top: 1px solid var(--ag-hairline);
+  }
+}
 
 @media (max-width: 639px) {
   .lib-shell { grid-template-columns: 1fr; }
@@ -2424,7 +2493,10 @@ html, body {
         <aside class="side-panel" id="layers-panel" data-collapsed="true">
           <div class="panel-header">
             <span>Layers</span>
-            <button class="tb-btn" id="btn-raw-dom" style="height:22px;padding:0 7px;font-size:10.5px;">Semantic</button>
+            <div style="display:inline-flex;align-items:center;gap:4px;">
+              <button class="tb-btn" id="btn-raw-dom" style="height:22px;padding:0 7px;font-size:10.5px;">Semantic</button>
+              <button type="button" id="btn-close-layers" class="panel-close-btn" aria-label="Close layers" title="Close layers">×</button>
+            </div>
           </div>
           <div class="panel-subbar">
             <select class="tb-select" id="select-flow-mode" style="max-width:none;width:100%;" title="Flow Connector Mode">
@@ -7235,6 +7307,27 @@ const { ChromeController } = __agReq("./ue/chrome-controller.js");
 const { copyTextToClipboard } = __agReq("./ue/dom-utils.js");
 const { InspectorPanelController } = __agReq("./ue/inspector-panel.js");
 const { detectPreferredTheme, EMPTY_ARTBOARD_PRESETS } = __agReq("./ue/presets.js");
+function refreshSelfSupersededOps(
+  ops                     ,
+  currentBoardHashes                                              ,
+  selfSupersededHashes                     ,
+)             {
+  return ops.map((op) => {
+    const bid = op.boardId;
+    const expected = typeof op.payload?.expectedContentHash === 'string' ? op.payload.expectedContentHash : undefined;
+    if (!bid || !expected) return op;
+    const latest = currentBoardHashes[bid];
+    if (!latest || latest === expected) return op;
+    if (!selfSupersededHashes.has(`${bid}:${expected}`)) return op;
+    return {
+      ...op,
+      payload: {
+        ...op.payload,
+        expectedContentHash: latest,
+      },
+    };
+  });
+}
 class AntigravityCanvasApp {
                    viewportEl             ;
                    worldLayerEl             ;
@@ -7273,6 +7366,7 @@ class AntigravityCanvasApp {
                    comments = new Map                             ();
                    localOverrides = new Map                                             ();
                    boardTiers = new Map                 ();
+                   selfSupersededHashes = new Set        ();
 
           viewportSize               = { w: 1200, h: 800 };
           isMobileLayout = false;
@@ -7394,6 +7488,7 @@ class AntigravityCanvasApp {
         }
         this.scheduleRender(true);
       },
+      onSharedAssetsFetched: (shared) => this.applySharedAssets(shared),
       onSnapshotsFetched: (snapshots) => {
         for (const { boardId, hash, dataUri } of snapshots) {
           const img = new Image();
@@ -7636,7 +7731,9 @@ class AntigravityCanvasApp {
         if (!panel) return;
         const collapsed = panel.dataset.collapsed === 'true';
         panel.dataset.collapsed = String(!collapsed);
-        this.handleResize();
+        this.worldLayerEl.addEventListener('focusin', () => this.scheduleRender(), { signal: this.ac.signal });
+    this.worldLayerEl.addEventListener('focusout', () => this.scheduleRender(), { signal: this.ac.signal });
+    this.handleResize();
       },
       onOpenDiff: () => {
         const bid = this.selectedBoardId ?? Object.keys(this.manifest.boards)[0];
@@ -7748,6 +7845,8 @@ class AntigravityCanvasApp {
 
     this.applyTheme(detectPreferredTheme());
     this.bindLifecycle();
+    this.worldLayerEl.addEventListener('focusin', () => this.scheduleRender(), { signal: this.ac.signal });
+    this.worldLayerEl.addEventListener('focusout', () => this.scheduleRender(), { signal: this.ac.signal });
     this.handleResize();
     void this.bootBridge();
     this.scheduleRender(true);
@@ -7944,6 +8043,13 @@ class AntigravityCanvasApp {
     const selBoard = this.selectedBoardId ? (this.manifest.boards[this.selectedBoardId] ?? null) : null;
     const selMounted = this.selectedBoardId ? this.boardMounter.getMounted(this.selectedBoardId) : undefined;
     const selLocalRect = this.selectedUeId ? (selMounted?.localRectsByUeId.get(this.selectedUeId) ?? null) : null;
+    const selDomEl =
+      selMounted && this.selectedUeId
+        ? selMounted.shadow.querySelector(`[data-ue-id="${CSS.escape(this.selectedUeId)}"]`)
+        : null;
+    const isInlineEditing =
+      selDomEl instanceof HTMLElement &&
+      (selDomEl.contentEditable === 'true' || selDomEl.contentEditable === 'plaintext-only');
     this.overlay.render({
       camera: cam,
       viewport: this.viewportSize,
@@ -7955,6 +8061,7 @@ class AntigravityCanvasApp {
         this.selectedBoardId && this.selectedUeId
           ? this.boardMounter.isElementLocked(this.selectedBoardId, this.selectedUeId)
           : false,
+      isInlineEditing,
       altKeyHeld: this.gestures.isAltKeyHeld(),
       hoveredUeRectWorld: this.hoveredUeRectWorld,
       comments: this.comments.values(),
@@ -8045,6 +8152,49 @@ class AntigravityCanvasApp {
       selectedBoardId: this.selectedBoardId,
       journeyEdgeIds,
     });
+  }
+
+          applySharedAssets(shared   
+                       
+                     
+                     
+                       
+                       
+   )       {
+    let changed = false;
+    if (typeof shared.tokensCss === 'string' && shared.tokensCss !== this.tokensCss) {
+      this.tokensCss = shared.tokensCss;
+      this.boardMounter.setTokensCss(shared.tokensCss);
+      changed = true;
+    }
+    if (typeof shared.packCss === 'string' && shared.packCss !== this.packCss) {
+      this.packCss = shared.packCss;
+      this.boardMounter.setPackCss(shared.packCss);
+      changed = true;
+    }
+    const rawTweaks = Array.isArray(shared.tweaks)
+      ? shared.tweaks
+      : (shared.tweaks                                        )?.controls;
+    if (Array.isArray(rawTweaks)) {
+      this.tweaksControls = rawTweaks                      ;
+      this.boardMounter.setTweaksControls(this.tweaksControls);
+      this.inspector.renderTweaksInspector();
+      this.mobileUi.refreshOpenSheet();
+      changed = true;
+    }
+    if (shared.comments && typeof shared.comments === 'object') {
+      const threads =
+        (shared.comments                                                     ).threads ?? shared.comments;
+      this.comments.clear();
+      for (const [id, t] of Object.entries(threads                                       )) {
+        if (t && typeof t === 'object' && t.anchor) this.comments.set(id, t);
+      }
+      this.mobileUi.refreshOpenSheet();
+      changed = true;
+    }
+    if (changed) {
+      this.scheduleRender(true);
+    }
   }
 
           rebuildSpatialIndices()       {
@@ -8201,33 +8351,20 @@ class AntigravityCanvasApp {
     };
     this.persistence.setRev(this.manifest.rev);
 
-    if (typeof sc.tokensCss === 'string') {
-      this.tokensCss = sc.tokensCss;
-      this.boardMounter.setTokensCss(sc.tokensCss);
-    }
-    if (typeof sc.packCss === 'string') {
-      this.packCss = sc.packCss;
-      this.boardMounter.setPackCss(sc.packCss);
-    }
-    const rawTweaks = Array.isArray(sc.tweaks)
-      ? sc.tweaks
-      : (sc.tweaks                                        )?.controls;
-    if (Array.isArray(rawTweaks)) {
-      this.tweaksControls = rawTweaks                      ;
-      this.boardMounter.setTweaksControls(this.tweaksControls);
-      this.inspector.renderTweaksPanel();
-    }
-    if (sc.comments && typeof sc.comments === 'object') {
-      const threads = (sc.comments                                                     ).threads ?? sc.comments;
-      this.comments.clear();
-      for (const [id, t] of Object.entries(threads                                       )) {
-        if (t && typeof t === 'object' && t.anchor) this.comments.set(id, t);
-      }
-    }
+    this.applySharedAssets({
+      tokensCss: typeof sc.tokensCss === 'string' ? sc.tokensCss : undefined,
+      packCss: typeof sc.packCss === 'string' ? sc.packCss : undefined,
+      tweaks: sc.tweaks,
+      comments: sc.comments,
+    });
 
     for (const [bid, nextB] of Object.entries(this.manifest.boards)) {
       const oldB = prevBoards[bid];
       if (oldB && oldB.contentHash !== nextB.contentHash) {
+        const prefix = `${bid}:`;
+        for (const key of Array.from(this.selfSupersededHashes)) {
+          if (key.startsWith(prefix)) this.selfSupersededHashes.delete(key);
+        }
         this.undoRedo.markBoardExternallyModified(bid, nextB.contentHash);
         this.boardMounter.deleteHtmlCache(bid);
         this.plane0.deleteThumbnail(bid);
@@ -8286,10 +8423,15 @@ class AntigravityCanvasApp {
 
           async dispatchApplyOps(baseRev        , ops            )                            {
     if (!this.bridge.isConnected()) return { rev: baseRev + 1 };
+    const currentHashes                                     = {};
+    for (const [bid, b] of Object.entries(this.manifest.boards)) {
+      currentHashes[bid] = b.contentHash;
+    }
+    const refreshedOps = refreshSelfSupersededOps(ops, currentHashes, this.selfSupersededHashes);
     const res = await this.scheduler.schedule('write', () =>
       this.bridge.callServerTool('design_app_apply_ops', {
         baseRev,
-        ops: ops.map(toServerApplyOp),
+        ops: refreshedOps.map(toServerApplyOp),
         ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
       }),
     );
@@ -8301,10 +8443,19 @@ class AntigravityCanvasApp {
                                            
                          
      ;
-    if (sc.boardHashes) {
+    if (sc.boardHashes && !sc.conflict) {
       for (const [bid, hash] of Object.entries(sc.boardHashes)) {
         const b = this.manifest.boards[bid];
-        if (b) b.contentHash = hash;
+        if (b) {
+          if (b.contentHash && b.contentHash !== hash) {
+            this.selfSupersededHashes.add(`${bid}:${b.contentHash}`);
+            if (this.selfSupersededHashes.size > 200) {
+              const oldest = this.selfSupersededHashes.values().next().value;
+              if (oldest !== undefined) this.selfSupersededHashes.delete(oldest);
+            }
+          }
+          b.contentHash = hash;
+        }
       }
     }
     return {
@@ -8599,7 +8750,9 @@ class AntigravityCanvasApp {
       this.syncLibraryData();
       void this.refreshProjectsList();
     } else {
-      this.handleResize();
+      this.worldLayerEl.addEventListener('focusin', () => this.scheduleRender(), { signal: this.ac.signal });
+    this.worldLayerEl.addEventListener('focusout', () => this.scheduleRender(), { signal: this.ac.signal });
+    this.handleResize();
     }
   }
 
@@ -8839,6 +8992,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 }
 
+exports["refreshSelfSupersededOps"] = refreshSelfSupersededOps;
 exports["AntigravityCanvasApp"] = AntigravityCanvasApp;
 
   });
@@ -9246,12 +9400,12 @@ class DiffViewController {
           mountSkeleton()       {
     this.rootEl.innerHTML = `
       <div class="diff-shell">
-        <div class="diff-topbar">
-          <div class="tb-group">
+        <div class="diff-topbar diff-header">
+          <div class="tb-group diff-header-title">
             <strong id="diff-title">Visual & Structural Diff</strong>
             <span id="diff-metric-pill" class="layer-kind">Ready</span>
           </div>
-          <div class="tb-group">
+          <div class="tb-group diff-header-actions">
             <button class="tb-btn" data-dmode="side-by-side">Side-by-Side</button>
             <button class="tb-btn" data-dmode="curtain" data-active="true">Split Curtain</button>
             <button class="tb-btn" data-dmode="onion">Onion-Skin</button>
@@ -9438,7 +9592,7 @@ class DiffViewController {
     if (this.visualMode === 'curtain') {
       const divider = document.createElement('div');
       divider.id = 'diff-curtain-line';
-      divider.style.cssText = `position:absolute;top:0;bottom:0;left:${this.splitPct}%;width:2px;background:#D97757;pointer-events:none;`;
+      divider.style.cssText = `position:absolute;top:0;bottom:0;left:${this.splitPct}%;width:2px;background:var(--ag-accent, #3B82F6);box-shadow:0 0 0 1px rgba(59,130,246,0.35);pointer-events:none;`;
       stack.appendChild(divider);
     }
 
@@ -9537,11 +9691,12 @@ class DiffViewController {
     const col = document.createElement('div');
     col.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
     const cap = document.createElement('div');
-    cap.style.cssText = 'font-size:11px;font-weight:600;color:var(--ag-ink-muted);';
+    cap.style.cssText = 'font-size:11px;font-weight:600;color:var(--ag-ink-secondary);';
     cap.textContent = label;
+    const hasContent = Boolean((html && html.trim().length > 0) || imgUri);
     const frame = document.createElement('div');
-    frame.style.cssText = `position:relative;width:${Math.round(w * this.zoom)}px;height:${Math.round(h * this.zoom)}px;box-shadow:0 6px 20px rgba(0,0,0,0.12);border-radius:6px;overflow:hidden;background:#FFF;`;
-    frame.appendChild(this.buildContentSurface(html, css, imgUri, w, h));
+    frame.style.cssText = `position:relative;width:${Math.round(w * this.zoom)}px;height:${Math.round(h * this.zoom)}px;box-shadow:0 6px 20px rgba(0,0,0,0.16);border-radius:8px;overflow:hidden;background:${hasContent ? '#FFF' : 'var(--ag-surface-2)'};`;
+    frame.appendChild(this.buildContentSurface(html, css, imgUri, w, h, label));
     col.append(cap, frame);
     return col;
   }
@@ -9552,10 +9707,30 @@ class DiffViewController {
     imgUri                    ,
     w        ,
     h        ,
+    emptyContextLabel         ,
   )              {
+    const hasHtml = Boolean(html && html.trim().length > 0);
+    if (!hasHtml && !imgUri) {
+      const emptyWrap = document.createElement('div');
+      emptyWrap.className = 'diff-empty-baseline';
+      emptyWrap.style.cssText =
+        'width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;' +
+        'gap:8px;padding:24px;text-align:center;background:var(--ag-surface-2);color:var(--ag-ink-secondary);' +
+        'border:1px dashed var(--ag-border-strong);border-radius:8px;box-sizing:border-box;';
+      const title = document.createElement('div');
+      title.style.cssText = 'font-size:13px;font-weight:600;color:var(--ag-ink);';
+      title.textContent = 'No prior snapshot in git HEAD';
+      const sub = document.createElement('div');
+      sub.style.cssText = 'font-size:11.5px;color:var(--ag-ink-secondary);max-width:240px;line-height:1.45;';
+      sub.textContent =
+        emptyContextLabel || 'Commit this board once or compare against another board to view visual diffs.';
+      emptyWrap.append(title, sub);
+      return emptyWrap;
+    }
+
     const wrap = document.createElement('div');
     wrap.style.cssText = `width:${w}px;height:${h}px;transform:scale(${this.zoom});transform-origin:0 0;background:#FFF;`;
-    if (imgUri && !html) {
+    if (imgUri && !hasHtml) {
       const img = document.createElement('img');
       img.src = imgUri;
       img.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block;';
@@ -10964,6 +11139,13 @@ function updateBoardSpatialIncremental(params
   }
   return { updatedEdgeCount };
 }
+
+function escapeAttrVal(value        )         {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(value);
+  }
+  return value.replace(/["\\]/g, '\\$&');
+}
 class OpEngine {
                    host              ;
 
@@ -11028,9 +11210,29 @@ class OpEngine {
           else curr[k] = v;
         }
         boardMap.set(op.ueId, curr);
-        const mounted = this.host.getMountedBoard(op.boardId);
+        const mounted = this.host.getMountedBoard(op.boardId)   
+                                                                   
+                     ;
         if (mounted) {
-          mounted.overridesStyleEl.textContent = formatOverrideCssBlock(boardMap);
+          const cssBlock = formatOverrideCssBlock(boardMap);
+          if (mounted.overrideSheet && typeof mounted.overrideSheet.replaceSync === 'function') {
+            mounted.overrideSheet.replaceSync(cssBlock);
+          } else {
+            mounted.overridesStyleEl.textContent = cssBlock;
+          }
+          // Mirror style overrides directly onto the mounted element so edits beat pre-existing inline `style="..."` at 0ms
+          const target = mounted.shadow.querySelector(
+            `[data-ue-id="${escapeAttrVal(op.ueId)}"]`,
+          )                      ;
+          if (target && target.style && typeof target.style.setProperty === 'function') {
+            for (const [prop, val] of Object.entries(incoming)) {
+              if (val === null || val === '') {
+                target.style.removeProperty(prop);
+              } else {
+                target.style.setProperty(prop, val);
+              }
+            }
+          }
         }
         this.host.onRenderInspectorAndLayers();
         this.host.onRequestRender();
@@ -11039,7 +11241,7 @@ class OpEngine {
       case 'el.setText': {
         if (!op.boardId || !op.ueId) return;
         const mounted = this.host.getMountedBoard(op.boardId);
-        const el = mounted?.shadow.querySelector(`[data-ue-id="${CSS.escape(op.ueId)}"]`)                      ;
+        const el = mounted?.shadow.querySelector(`[data-ue-id="${escapeAttrVal(op.ueId)}"]`)                      ;
         if (el) {
           el.textContent = String(op.payload.text ?? '');
         }
@@ -11059,7 +11261,7 @@ class OpEngine {
         const parentUeId = typeof op.payload.parentUeId === 'string' ? op.payload.parentUeId : undefined;
         const rootContainer =
           (parentUeId
-            ? (mounted.shadow.querySelector(`[data-ue-id="${CSS.escape(parentUeId)}"]`)                      )
+            ? (mounted.shadow.querySelector(`[data-ue-id="${escapeAttrVal(parentUeId)}"]`)                      )
             : null) ??
           (mounted.shadow.querySelector('div')                      );
         if (!rootContainer) return;
@@ -11091,7 +11293,7 @@ class OpEngine {
         const mounted = this.host.getMountedBoard(op.boardId);
         const board = manifest.boards[op.boardId];
         if (!mounted || !board) return;
-        const el = mounted.shadow.querySelector(`[data-ue-id="${CSS.escape(op.ueId)}"]`);
+        const el = mounted.shadow.querySelector(`[data-ue-id="${escapeAttrVal(op.ueId)}"]`);
         if (el) el.remove();
         this.host.getLocalOverrides().get(op.boardId)?.delete(op.ueId);
         if (this.host.getSelectedUeId() === op.ueId) {
@@ -11105,7 +11307,7 @@ class OpEngine {
       case 'el.toggleLock': {
         if (!op.boardId || !op.ueId) return;
         const mounted = this.host.getMountedBoard(op.boardId);
-        const el = mounted?.shadow.querySelector(`[data-ue-id="${CSS.escape(op.ueId)}"]`)                      ;
+        const el = mounted?.shadow.querySelector(`[data-ue-id="${escapeAttrVal(op.ueId)}"]`)                      ;
         if (el) {
           if (op.payload.locked) el.setAttribute('data-ue-locked', 'true');
           else el.removeAttribute('data-ue-locked');
@@ -11137,6 +11339,173 @@ class OpEngine {
       default:
         break;
     }
+  }
+
+         applyBoardMoveOp(
+    boardId        ,
+    x        ,
+    y        ,
+    flush                            = 'immediate',
+  )       {
+    const board = this.host.getManifest().boards[boardId];
+    if (!board) return;
+    const nextX = Math.round(x);
+    const nextY = Math.round(y);
+    const op           = {
+      opId: createOpId('mv'),
+      type: 'board.move',
+      boardId,
+      payload: { x: nextX, y: nextY },
+      inverse: { x: board.x, y: board.y },
+    };
+    this.executeLocalOp(op);
+    this.host.undoRedo.pushTransaction(`Move ${board.label}`, [op], { [boardId]: board.contentHash });
+    this.host.persistence.enqueue([op], flush);
+    this.host.onSyncUndoRedoButtons();
+  }
+
+         applyBoardResizeOp(
+    boardId        ,
+    w        ,
+    h        ,
+    flush                            = 'immediate',
+  )       {
+    const board = this.host.getManifest().boards[boardId];
+    if (!board) return;
+    const nextW = Math.max(MIN_ARTBOARD_PX, Math.round(w));
+    const nextH = Math.max(MIN_ARTBOARD_PX, Math.round(h));
+    const op           = {
+      opId: createOpId('rs'),
+      type: 'board.resize',
+      boardId,
+      payload: { w: nextW, h: nextH },
+      inverse: { w: board.w, h: board.h },
+    };
+    this.executeLocalOp(op);
+    this.host.undoRedo.pushTransaction(`Resize ${board.label}`, [op], { [boardId]: board.contentHash });
+    this.host.persistence.enqueue([op], flush);
+    this.host.onSyncUndoRedoButtons();
+  }
+
+         applyElementStyleOp(
+    boardId        ,
+    ueId        ,
+    styles                               ,
+    flush                            = 'debounced',
+  )       {
+    const board = this.host.getManifest().boards[boardId];
+    if (!board || !ueId) return;
+    const existing = this.host.getLocalOverrides().get(boardId)?.get(ueId) ?? {};
+    const mounted = this.host.getMountedBoard(boardId);
+    const target = mounted?.shadow.querySelector(
+      `[data-ue-id="${escapeAttrVal(ueId)}"]`,
+    )                      ;
+    const prevStyles                                = {};
+    for (const key of Object.keys(styles)) {
+      if (key in existing) {
+        prevStyles[key] = existing[key] ?? null;
+      } else if (target && target.style && typeof target.style.getPropertyValue === 'function') {
+        const inlineVal = target.style.getPropertyValue(key).trim();
+        prevStyles[key] = inlineVal || null;
+      } else {
+        prevStyles[key] = null;
+      }
+    }
+    const op           = {
+      opId: createOpId('st'),
+      type: 'el.setStyle',
+      boardId,
+      ueId,
+      payload: { styles: { ...styles }, expectedContentHash: board.contentHash },
+      inverse: { styles: prevStyles, expectedContentHash: board.contentHash },
+    };
+    this.executeLocalOp(op);
+    this.host.undoRedo.pushTransaction(`Style ${ueId}`, [op], { [boardId]: board.contentHash });
+    this.host.persistence.enqueue([op], flush);
+    this.host.onRenderInspectorAndLayers();
+    this.host.onSyncUndoRedoButtons();
+  }
+
+         applyElementTextOp(
+    boardId        ,
+    ueId        ,
+    text        ,
+    flush                            = 'immediate',
+  )       {
+    const board = this.host.getManifest().boards[boardId];
+    if (!board || !ueId) return;
+    const mounted = this.host.getMountedBoard(boardId);
+    const el = mounted?.shadow.querySelector(`[data-ue-id="${escapeAttrVal(ueId)}"]`)                      ;
+    const prevText = el?.textContent ?? '';
+    const op           = {
+      opId: createOpId('txt'),
+      type: 'el.setText',
+      boardId,
+      ueId,
+      payload: { text, expectedContentHash: board.contentHash },
+      inverse: { text: prevText, expectedContentHash: board.contentHash },
+    };
+    this.executeLocalOp(op);
+    this.host.undoRedo.pushTransaction(`Edit text ${ueId}`, [op], { [boardId]: board.contentHash });
+    this.host.persistence.enqueue([op], flush);
+    this.host.onSyncUndoRedoButtons();
+  }
+
+         applyTweakOp(
+    key        ,
+    value                           ,
+    flush                            = 'debounced',
+  )       {
+    if (!key) return;
+    const ctrl = this.host.getTweaksControls().find((c) => c.key === key);
+    const prevValue = ctrl ? ctrl.value : value;
+    const op           = {
+      opId: createOpId('twk'),
+      type: 'tweak.set',
+      payload: { key, value },
+      inverse: { key, value: prevValue },
+    };
+    this.executeLocalOp(op);
+    this.host.undoRedo.pushTransaction(`Tweak ${key}`, [op], {});
+    this.host.persistence.enqueue([op], flush);
+    this.host.onSyncUndoRedoButtons();
+    this.host.onRequestRender();
+  }
+
+         toggleElementLock(boardId        , ueId        , locked         )       {
+    const board = this.host.getManifest().boards[boardId];
+    if (!board || !ueId) return;
+    const op           = {
+      opId: createOpId('lk'),
+      type: 'el.toggleLock',
+      boardId,
+      ueId,
+      payload: { locked, expectedContentHash: board.contentHash },
+      inverse: { locked: !locked, expectedContentHash: board.contentHash },
+    };
+    this.executeLocalOp(op);
+    this.host.undoRedo.pushTransaction(`${locked ? 'Lock' : 'Unlock'} ${ueId}`, [op], {
+      [boardId]: board.contentHash,
+    });
+    this.host.persistence.enqueue([op], 'immediate');
+    this.host.onSyncUndoRedoButtons();
+  }
+
+         deleteElementOnBoard(boardId        , ueId        )       {
+    const board = this.host.getManifest().boards[boardId];
+    if (!board || !ueId) return;
+    const op           = {
+      opId: createOpId('del'),
+      type: 'el.delete',
+      boardId,
+      ueId,
+      payload: { expectedContentHash: board.contentHash },
+      inverse: { expectedContentHash: board.contentHash },
+    };
+    this.executeLocalOp(op);
+    this.host.undoRedo.pushTransaction(`Delete ${ueId}`, [op], { [boardId]: board.contentHash });
+    this.host.persistence.enqueue([op], 'immediate');
+    this.host.onSyncUndoRedoButtons();
   }
 
          applyBoardGeometryOp(
@@ -11219,6 +11588,7 @@ const { isFrozenBoardStatus, normalizeBoardStatus } = __agReq("./library-view.js
                               
                                      
                                    
+                            
                       
                                     
                                           
@@ -11390,6 +11760,7 @@ class OverlayRenderer {
       selectedUeId,
       selectedUeLocalRect,
       isSelectedElementLocked,
+      isInlineEditing,
       altKeyHeld,
       hoveredUeRectWorld,
       comments,
@@ -11479,7 +11850,8 @@ class OverlayRenderer {
         Boolean(selectedUeId) &&
         !selectedBoard.locked &&
         !isFrozen &&
-        !isSelectedElementLocked;
+        !isSelectedElementLocked &&
+        !isInlineEditing;
 
       if (this.lastBoardHandlesVisible !== showBoardHandles) {
         for (let i = 0; i < this.boardHandleEls.length; i++) {
@@ -12663,8 +13035,45 @@ class SessionSyncController {
           }),
         `boards:${needed.join(',')}`,
       );
-      const sc = res.structuredContent                                             ;
-      if (!sc?.boards || this.disposed) return;
+      const sc = res.structuredContent   
+           
+                                      
+                               
+                             
+                             
+                               
+                               
+                                                                             
+           
+                   ;
+      if (!sc || this.disposed) return;
+
+      const resolvedPackCss =
+        typeof sc.packCss === 'string'
+          ? sc.packCss
+          : typeof sc.resolvedPacks?.mergedCss === 'string'
+            ? sc.resolvedPacks.mergedCss
+            : typeof sc.resolvedPacks?.mergedTokensCss === 'string'
+              ? sc.resolvedPacks.mergedTokensCss
+              : undefined;
+
+      if (
+        sc.tokensCss !== undefined ||
+        resolvedPackCss !== undefined ||
+        sc.tweaks !== undefined ||
+        sc.tweaksCss !== undefined ||
+        sc.comments !== undefined
+      ) {
+        this.host.onSharedAssetsFetched?.({
+          ...(typeof sc.tokensCss === 'string' ? { tokensCss: sc.tokensCss } : {}),
+          ...(resolvedPackCss !== undefined ? { packCss: resolvedPackCss } : {}),
+          ...(sc.tweaks !== undefined ? { tweaks: sc.tweaks } : {}),
+          ...(typeof sc.tweaksCss === 'string' ? { tweaksCss: sc.tweaksCss } : {}),
+          ...(sc.comments !== undefined ? { comments: sc.comments } : {}),
+        });
+      }
+
+      if (!sc.boards) return;
 
       const fetched = normalizeBoardsBatchResponse(sc.boards, (id) => this.host.getBoardContentHash(id));
       if (fetched.length > 0) {
@@ -15115,6 +15524,12 @@ class MobileUiController {
     }
   }
 
+         refreshOpenSheet()       {
+    if (this.activeSheet) {
+      this.openHalfSheet(this.activeSheet);
+    }
+  }
+
          showErrorBanner(detail        )       {
     const banner = document.getElementById('canvas-error-banner');
     const detailEl = document.getElementById('canvas-error-detail');
@@ -15357,7 +15772,7 @@ class MobileUiController {
       const applySize = (next        ) => {
         currentSize = clampNumber(next, 11, 72);
         label.textContent = `${currentSize}px`;
-        this.host.onApplyStyle(board.id, ueId, { 'font-size': `${currentSize}px` }, 'immediate');
+        this.host.onApplyStyle(board.id, ueId, { 'font-size': `${currentSize}px` }, 'debounced');
       };
       minus.addEventListener('click', () => applySize(currentSize - 1));
       plus.addEventListener('click', () => applySize(currentSize + 1));
@@ -15454,7 +15869,7 @@ class MobileUiController {
           row.dataset.active = String(b.id === selectedId);
           const thumbUri = this.host.getThumbnailDataUri(b.id);
           const thumbHtml = thumbUri
-            ? `<img class="sheet-board-thumb" src="${thumbUri}" alt="" />`
+            ? `<img class="sheet-board-thumb" src="${thumbUri}" alt="" style="object-fit:contain;background:var(--ag-surface-0);padding:2px;" />`
             : `<span class="sheet-board-thumb" aria-hidden="true" style="display:grid;place-items:center;color:var(--ag-ink-muted);font-family:var(--ag-mono);font-size:9px;letter-spacing:0.04em;text-transform:uppercase;">${escapeHtml(b.platform.slice(0, 4))}</span>`;
           row.innerHTML =
             `${thumbHtml}` +
@@ -15550,6 +15965,45 @@ class MobileUiController {
             c.addEventListener('input', () => this.host.onApplyTweak(ctrl.key, c.value, 'debounced'));
             c.addEventListener('change', () => this.host.onApplyTweak(ctrl.key, c.value, 'immediate'));
             row.appendChild(c);
+          } else if (ctrl.type === 'boolean') {
+            row.style.cssText =
+              'display:flex;flex-direction:row;align-items:center;justify-content:space-between;padding:4px 0;';
+            const toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.setAttribute('role', 'switch');
+            let checked = Boolean(ctrl.value);
+            const syncSwitch = () => {
+              toggleBtn.setAttribute('aria-checked', String(checked));
+              toggleBtn.style.cssText =
+                `width:38px;height:22px;border-radius:9999px;border:1px solid var(--ag-hairline);padding:2px;` +
+                `display:inline-flex;align-items:center;cursor:pointer;transition:background-color 150ms ease;` +
+                `background:${checked ? 'var(--ag-accent)' : 'var(--ag-surface-3)'};` +
+                `justify-content:${checked ? 'flex-end' : 'flex-start'};`;
+            };
+            const knob = document.createElement('span');
+            knob.style.cssText =
+              'width:16px;height:16px;border-radius:9999px;background:#FFFFFF;box-shadow:0 1px 2px rgba(0,0,0,0.28);display:block;';
+            toggleBtn.appendChild(knob);
+            syncSwitch();
+            toggleBtn.addEventListener('click', () => {
+              checked = !checked;
+              syncSwitch();
+              this.host.onApplyTweak(ctrl.key, checked, 'immediate');
+            });
+            row.appendChild(toggleBtn);
+          } else if (ctrl.type === 'select' && Array.isArray(ctrl.options) && ctrl.options.length > 0) {
+            const sel = document.createElement('select');
+            sel.className = 'prop-input';
+            sel.style.height = '34px';
+            for (const optVal of ctrl.options) {
+              const opt = document.createElement('option');
+              opt.value = optVal;
+              opt.textContent = optVal;
+              if (String(ctrl.value) === optVal) opt.selected = true;
+              sel.appendChild(opt);
+            }
+            sel.addEventListener('change', () => this.host.onApplyTweak(ctrl.key, sel.value, 'immediate'));
+            row.appendChild(sel);
           } else {
             const inp = document.createElement('input');
             inp.className = 'prop-input';
@@ -15567,7 +16021,7 @@ class MobileUiController {
       if (threads.length === 0) {
         const empty = document.createElement('div');
         empty.style.cssText = 'color:var(--ag-ink-muted);font-size:12.5px;';
-        empty.textContent = 'No open comments. Select the Pen tool and tap any element to leave feedback.';
+        empty.textContent = 'No open comments. Select the Comment tool in the bottom dock and click any element to leave feedback.';
         bodyEl.appendChild(empty);
       } else {
         for (const t of threads) {
@@ -18734,6 +19188,19 @@ class ChromeController {
         const collapsed = panel.dataset.collapsed === 'true';
         panel.dataset.collapsed = String(!collapsed);
         (e.currentTarget               ).dataset.active = String(collapsed);
+        this.host.onPanelLayoutChanged();
+      },
+      { signal },
+    );
+
+    byId('btn-close-layers')?.addEventListener(
+      'click',
+      () => {
+        const panel = byId('layers-panel');
+        if (!panel) return;
+        panel.dataset.collapsed = 'true';
+        const toggleBtn = byId('btn-toggle-layers');
+        if (toggleBtn) toggleBtn.dataset.active = 'false';
         this.host.onPanelLayoutChanged();
       },
       { signal },

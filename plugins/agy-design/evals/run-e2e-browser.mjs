@@ -1407,14 +1407,16 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
         throw new Error(`More popover alignment/contrast failed: ${JSON.stringify(moreInfo)}`);
       }
 
-      // Also verify Live Tweaks popover opens cleanly
+      // Also verify Live Tweaks popover opens cleanly (with live hydrated controls or empty state)
       const tweaksOk = await cdp.evaluate(`(() => {
         const doc = document.getElementById('studio').contentDocument;
         doc.getElementById('btn-top-tweaks').click();
         const sheet = doc.getElementById('mobile-half-sheet');
-        return { open: sheet.dataset.open, sheet: sheet.dataset.sheet, hasCopy: (sheet.textContent || '').includes('No live tweaks yet') };
+        const controls = sheet.querySelectorAll('input, select, [role="switch"]').length;
+        const hasCopy = (sheet.textContent || '').includes('No live tweaks yet');
+        return { open: sheet.dataset.open, sheet: sheet.dataset.sheet, controls, hasCopy };
       })()`);
-      if (tweaksOk.open !== 'true' || tweaksOk.sheet !== 'tweaks' || !tweaksOk.hasCopy) {
+      if (tweaksOk.open !== 'true' || tweaksOk.sheet !== 'tweaks' || (tweaksOk.controls === 0 && !tweaksOk.hasCopy)) {
         throw new Error(`Tweaks popover check failed: ${JSON.stringify(tweaksOk)}`);
       }
 

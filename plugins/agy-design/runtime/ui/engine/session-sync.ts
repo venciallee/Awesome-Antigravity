@@ -78,6 +78,14 @@ export interface SnapshotEntryPayload {
   dataUri: string;
 }
 
+export interface SharedAssetsPayload {
+  tokensCss?: string;
+  packCss?: string;
+  tweaks?: unknown;
+  tweaksCss?: string;
+  comments?: unknown;
+}
+
 export interface SessionSyncHost {
   bridge: McpAppBridge;
   scheduler: BoundedRpcScheduler;
@@ -86,6 +94,7 @@ export interface SessionSyncHost {
   getBoardContentHash: (boardId: string) => string;
   onIngestToolResult: (result: ToolCallResult) => void;
   onBoardsFetched: (boards: Array<{ id: string; cached: CachedBoardHtml }>) => void;
+  onSharedAssetsFetched?: (shared: SharedAssetsPayload) => void;
   onSnapshotsFetched: (snapshots: SnapshotEntryPayload[]) => void;
   onRemoteRevisionChanged: (newRev: number, changedBoardIds: string[]) => void;
   onLoadError: (detail: string) => void;
@@ -236,8 +245,45 @@ export class SessionSyncController {
           }),
         `boards:${needed.join(',')}`,
       );
-      const sc = res.structuredContent as { boards?: RawBoardsPayload } | undefined;
-      if (!sc?.boards || this.disposed) return;
+      const sc = res.structuredContent as
+        | {
+            boards?: RawBoardsPayload;
+            tokensCss?: string;
+            packCss?: string;
+            tweaks?: unknown;
+            tweaksCss?: string;
+            comments?: unknown;
+            resolvedPacks?: { mergedCss?: string; mergedTokensCss?: string };
+          }
+        | undefined;
+      if (!sc || this.disposed) return;
+
+      const resolvedPackCss =
+        typeof sc.packCss === 'string'
+          ? sc.packCss
+          : typeof sc.resolvedPacks?.mergedCss === 'string'
+            ? sc.resolvedPacks.mergedCss
+            : typeof sc.resolvedPacks?.mergedTokensCss === 'string'
+              ? sc.resolvedPacks.mergedTokensCss
+              : undefined;
+
+      if (
+        sc.tokensCss !== undefined ||
+        resolvedPackCss !== undefined ||
+        sc.tweaks !== undefined ||
+        sc.tweaksCss !== undefined ||
+        sc.comments !== undefined
+      ) {
+        this.host.onSharedAssetsFetched?.({
+          ...(typeof sc.tokensCss === 'string' ? { tokensCss: sc.tokensCss } : {}),
+          ...(resolvedPackCss !== undefined ? { packCss: resolvedPackCss } : {}),
+          ...(sc.tweaks !== undefined ? { tweaks: sc.tweaks } : {}),
+          ...(typeof sc.tweaksCss === 'string' ? { tweaksCss: sc.tweaksCss } : {}),
+          ...(sc.comments !== undefined ? { comments: sc.comments } : {}),
+        });
+      }
+
+      if (!sc.boards) return;
 
       const fetched = normalizeBoardsBatchResponse(sc.boards, (id) => this.host.getBoardContentHash(id));
       if (fetched.length > 0) {

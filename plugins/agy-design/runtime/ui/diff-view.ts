@@ -411,12 +411,12 @@ export class DiffViewController {
   private mountSkeleton(): void {
     this.rootEl.innerHTML = `
       <div class="diff-shell">
-        <div class="diff-topbar">
-          <div class="tb-group">
+        <div class="diff-topbar diff-header">
+          <div class="tb-group diff-header-title">
             <strong id="diff-title">Visual & Structural Diff</strong>
             <span id="diff-metric-pill" class="layer-kind">Ready</span>
           </div>
-          <div class="tb-group">
+          <div class="tb-group diff-header-actions">
             <button class="tb-btn" data-dmode="side-by-side">Side-by-Side</button>
             <button class="tb-btn" data-dmode="curtain" data-active="true">Split Curtain</button>
             <button class="tb-btn" data-dmode="onion">Onion-Skin</button>
@@ -603,7 +603,7 @@ export class DiffViewController {
     if (this.visualMode === 'curtain') {
       const divider = document.createElement('div');
       divider.id = 'diff-curtain-line';
-      divider.style.cssText = `position:absolute;top:0;bottom:0;left:${this.splitPct}%;width:2px;background:#D97757;pointer-events:none;`;
+      divider.style.cssText = `position:absolute;top:0;bottom:0;left:${this.splitPct}%;width:2px;background:var(--ag-accent, #3B82F6);box-shadow:0 0 0 1px rgba(59,130,246,0.35);pointer-events:none;`;
       stack.appendChild(divider);
     }
 
@@ -702,11 +702,12 @@ export class DiffViewController {
     const col = document.createElement('div');
     col.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
     const cap = document.createElement('div');
-    cap.style.cssText = 'font-size:11px;font-weight:600;color:var(--ag-ink-muted);';
+    cap.style.cssText = 'font-size:11px;font-weight:600;color:var(--ag-ink-secondary);';
     cap.textContent = label;
+    const hasContent = Boolean((html && html.trim().length > 0) || imgUri);
     const frame = document.createElement('div');
-    frame.style.cssText = `position:relative;width:${Math.round(w * this.zoom)}px;height:${Math.round(h * this.zoom)}px;box-shadow:0 6px 20px rgba(0,0,0,0.12);border-radius:6px;overflow:hidden;background:#FFF;`;
-    frame.appendChild(this.buildContentSurface(html, css, imgUri, w, h));
+    frame.style.cssText = `position:relative;width:${Math.round(w * this.zoom)}px;height:${Math.round(h * this.zoom)}px;box-shadow:0 6px 20px rgba(0,0,0,0.16);border-radius:8px;overflow:hidden;background:${hasContent ? '#FFF' : 'var(--ag-surface-2)'};`;
+    frame.appendChild(this.buildContentSurface(html, css, imgUri, w, h, label));
     col.append(cap, frame);
     return col;
   }
@@ -717,10 +718,30 @@ export class DiffViewController {
     imgUri: string | undefined,
     w: number,
     h: number,
+    emptyContextLabel?: string,
   ): HTMLElement {
+    const hasHtml = Boolean(html && html.trim().length > 0);
+    if (!hasHtml && !imgUri) {
+      const emptyWrap = document.createElement('div');
+      emptyWrap.className = 'diff-empty-baseline';
+      emptyWrap.style.cssText =
+        'width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;' +
+        'gap:8px;padding:24px;text-align:center;background:var(--ag-surface-2);color:var(--ag-ink-secondary);' +
+        'border:1px dashed var(--ag-border-strong);border-radius:8px;box-sizing:border-box;';
+      const title = document.createElement('div');
+      title.style.cssText = 'font-size:13px;font-weight:600;color:var(--ag-ink);';
+      title.textContent = 'No prior snapshot in git HEAD';
+      const sub = document.createElement('div');
+      sub.style.cssText = 'font-size:11.5px;color:var(--ag-ink-secondary);max-width:240px;line-height:1.45;';
+      sub.textContent =
+        emptyContextLabel || 'Commit this board once or compare against another board to view visual diffs.';
+      emptyWrap.append(title, sub);
+      return emptyWrap;
+    }
+
     const wrap = document.createElement('div');
     wrap.style.cssText = `width:${w}px;height:${h}px;transform:scale(${this.zoom});transform-origin:0 0;background:#FFF;`;
-    if (imgUri && !html) {
+    if (imgUri && !hasHtml) {
       const img = document.createElement('img');
       img.src = imgUri;
       img.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block;';

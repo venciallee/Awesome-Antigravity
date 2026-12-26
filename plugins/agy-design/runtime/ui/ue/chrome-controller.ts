@@ -290,6 +290,19 @@ export class ChromeController {
       { signal },
     );
 
+    byId('btn-close-layers')?.addEventListener(
+      'click',
+      () => {
+        const panel = byId('layers-panel');
+        if (!panel) return;
+        panel.dataset.collapsed = 'true';
+        const toggleBtn = byId('btn-toggle-layers');
+        if (toggleBtn) toggleBtn.dataset.active = 'false';
+        this.host.onPanelLayoutChanged();
+      },
+      { signal },
+    );
+
     byId('btn-toggle-inspector')?.addEventListener(
       'click',
       (e) => {

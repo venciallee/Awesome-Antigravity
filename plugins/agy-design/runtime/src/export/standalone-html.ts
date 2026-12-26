@@ -60,6 +60,235 @@ const MIME_BY_EXT: Record<string, string> = {
   '.js': 'application/javascript',
 };
 
+/**
+ * Safely rewrites top-level ESM `export` statements into classic-script-compatible JS
+ * so separated `logic/<id>.js` controllers authored with ESM syntax never throw
+ * `SyntaxError: Unexpected token 'export'` inside classic `<script>` IIFEs in
+ * `design_probe` or `standalone-html`.
+ */
+export function sanitizeLogicJsForClassicScript(js: string): string {
+  if (!js || !/\bexport\b/.test(js)) return js;
+
+  // Strip multi-line `export { ... } [from '...'];` and `export * [as ns] from '...';`
+  let out = js.replace(
+    /^([ \t]*)export\s*\{[\s\S]*?\}(?:\s*from\s*["'][^"']+["'])?\s*;?/gm,
+    '$1/* export list stripped for classic script */',
+  );
+  out = out.replace(
+    /^([ \t]*)export\s*\*(?:\s+as\s+[a-zA-Z_$][\w$]*)?\s+from\s*["'][^"']+["']\s*;?/gm,
+    '$1/* export * stripped for classic script */',
+  );
+
+  // Rewrite `export default` declarations & expressions
+  out = out.replace(
+    /^([ \t]*)export\s+default\s+(async\s+function\b|function\b|class\b)/gm,
+    '$1$2',
+  );
+  out = out.replace(
+    /^([ \t]*)export\s+default\s+/gm,
+    '$1const __agyDefaultExport = ',
+  );
+
+  // Rewrite named `export async function / function / class / const / let / var`
+  out = out.replace(
+    /^([ \t]*)export\s+(?=(?:async\s+function\b|function\b|class\b|const\b|let\b|var\b))/gm,
+    '$1',
+  );
+
+  return out;
+}
+
+function prefixSingleSelector(rawSelector: string, scopePrefix: string): string {
+  const sel = rawSelector.trim();
+  if (!sel) return sel;
+  if (sel.startsWith(scopePrefix)) return sel;
+  if (/^(?:from|to|\d+(?:\.\d+)?%)$/i.test(sel)) return sel;
+
+  // Map document-root selectors (:root, html, body) onto the scoped board container
+  if (/^(?::root|html|body)$/i.test(sel)) return scopePrefix;
+  if (/^(?:html\s*,\s*body|body\s*,\s*html)$/i.test(sel)) return scopePrefix;
+
+  const replacedRoot = sel.replace(/^(?::root|html|body)(?=[\s>+~.:[#]|$)/i, scopePrefix);
+  if (replacedRoot !== sel) return replacedRoot;
+
+  return `${scopePrefix} ${sel}`;
+}
+
+function prefixSelectorList(selectorList: string, scopePrefix: string): string {
+  const parts: string[] = [];
+  let cur = '';
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let quote: string | null = null;
+
+  for (let i = 0; i < selectorList.length; i++) {
+    const ch = selectorList[i]!;
+    if (quote) {
+      cur += ch;
+      if (ch === '\\' && i + 1 < selectorList.length) {
+        cur += selectorList[++i]!;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      cur += ch;
+    } else if (ch === '(') {
+      parenDepth++;
+      cur += ch;
+    } else if (ch === ')') {
+      parenDepth = Math.max(0, parenDepth - 1);
+      cur += ch;
+    } else if (ch === '[') {
+      bracketDepth++;
+      cur += ch;
+    } else if (ch === ']') {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+      cur += ch;
+    } else if (ch === ',' && parenDepth === 0 && bracketDepth === 0) {
+      parts.push(prefixSingleSelector(cur, scopePrefix));
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) parts.push(prefixSingleSelector(cur, scopePrefix));
+  return parts.join(', ');
+}
+
+/**
+ * Scopes a board's view stylesheet under `.agy-board[data-board-id="<id>"]` so
+ * generic selectors (`.card`, `.header`, `:root`, `body`) from one board never
+ * bleed into other boards inside single-file `standalone-html` exports.
+ */
+export function scopeBoardCssForStandalone(css: string, boardId: string): string {
+  const trimmed = css.trim();
+  if (!trimmed) return '';
+  const safeId = boardId.replace(/["\\]/g, '\\$&');
+  const scopePrefix = `.agy-board[data-board-id="${safeId}"]`;
+
+  const scopeBlock = (input: string): string => {
+    let out = '';
+    let i = 0;
+    const len = input.length;
+
+    const skipComment = (): string => {
+      const end = input.indexOf('*/', i + 2);
+      const slice = end === -1 ? input.slice(i) : input.slice(i, end + 2);
+      i = end === -1 ? len : end + 2;
+      return slice;
+    };
+
+    const readBalancedBlock = (): string => {
+      // Assumes input[i] === '{'
+      const start = i;
+      let depth = 0;
+      let quote: string | null = null;
+      while (i < len) {
+        const ch = input[i]!;
+        if (quote) {
+          if (ch === '\\' && i + 1 < len) {
+            i += 2;
+            continue;
+          }
+          if (ch === quote) quote = null;
+          i++;
+          continue;
+        }
+        if (ch === '/' && input[i + 1] === '*') {
+          const end = input.indexOf('*/', i + 2);
+          i = end === -1 ? len : end + 2;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === '{') {
+          depth++;
+        } else if (ch === '}') {
+          depth--;
+          if (depth === 0) {
+            i++;
+            return input.slice(start + 1, i - 1);
+          }
+        }
+        i++;
+      }
+      return input.slice(start + 1);
+    };
+
+    while (i < len) {
+      // Preserve whitespace
+      if (/\s/.test(input[i]!)) {
+        out += input[i++];
+        continue;
+      }
+      // Preserve CSS comments
+      if (input[i] === '/' && input[i + 1] === '*') {
+        out += skipComment();
+        continue;
+      }
+
+      // Read prelude up to '{' or ';'
+      const preludeStart = i;
+      let quote: string | null = null;
+      while (i < len) {
+        const ch = input[i]!;
+        if (quote) {
+          if (ch === '\\' && i + 1 < len) {
+            i += 2;
+            continue;
+          }
+          if (ch === quote) quote = null;
+          i++;
+          continue;
+        }
+        if (ch === '/' && input[i + 1] === '*') {
+          const end = input.indexOf('*/', i + 2);
+          i = end === -1 ? len : end + 2;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+          i++;
+          continue;
+        }
+        if (ch === '{' || ch === ';') break;
+        i++;
+      }
+
+      const prelude = input.slice(preludeStart, i).trim();
+      if (i >= len) {
+        out += prelude;
+        break;
+      }
+      if (input[i] === ';') {
+        out += `${prelude};`;
+        i++;
+        continue;
+      }
+
+      // input[i] === '{'
+      const body = readBalancedBlock();
+      if (prelude.startsWith('@')) {
+        if (/^@(?:media|supports|layer|container|document)\b/i.test(prelude)) {
+          out += `${prelude} {\n${scopeBlock(body)}\n}`;
+        } else {
+          // @keyframes, @font-face, @page, @property, etc.
+          out += `${prelude} {${body}}`;
+        }
+      } else {
+        const scopedSel = prefixSelectorList(prelude, scopePrefix);
+        out += `${scopedSel} {${body}}`;
+      }
+    }
+    return out;
+  };
+
+  return scopeBlock(trimmed);
+}
+
 function getMimeType(filePath: string): string {
   return MIME_BY_EXT[extname(filePath).toLowerCase()] ?? 'application/octet-stream';
 }
@@ -268,7 +497,8 @@ export function buildStandaloneOfflineHtml(opts: {
       if (!viewCssParts.includes(block)) viewCssParts.push(block);
     }
     if (viewCssParts.length > 0) {
-      boardViewCssChunks.push(`/* View: ${board.id} */\n${viewCssParts.join('\n')}`);
+      const scopedBoardCss = scopeBoardCssForStandalone(viewCssParts.join('\n'), board.id);
+      boardViewCssChunks.push(`/* View: ${board.id} */\n${scopedBoardCss}`);
     }
 
     const logicParts = [
@@ -341,7 +571,7 @@ export function buildStandaloneOfflineHtml(opts: {
     <textarea id="agy-comment-text" placeholder="Describe feedback or requested change..."></textarea>
     <div style="display:flex;gap:8px;justify-content:flex-end;">
       <button id="agy-comment-cancel" type="button">Cancel</button>
-      <button id="agy-comment-save" type="button" style="background:#D97757;border-color:#D97757;">Save Pin</button>
+      <button id="agy-comment-save" type="button" style="background:#3B82F6;border-color:#3B82F6;color:#FFFFFF;">Save Pin</button>
     </div>
   </div>
 </div>`
@@ -349,7 +579,7 @@ export function buildStandaloneOfflineHtml(opts: {
 
   const controllerInitCode = boardControllers
     .map((ctrl) => {
-      const safeCode = ctrl.code.replace(/<\/script>/gi, '<\\/script>');
+      const safeCode = sanitizeLogicJsForClassicScript(ctrl.code).replace(/<\/script>/gi, '<\\/script>');
       return [
         `  try {`,
         `    const boardRoot = document.querySelector('.agy-board[data-board-id=' + ${JSON.stringify(JSON.stringify(ctrl.boardId))} + ']');`,
@@ -383,33 +613,44 @@ ${inlinedComponentsCss}
 /* === Layer 3: Board Views === */
 ${boardViewCssChunks.join('\n\n')}
 /* === Viewer Shell === */
-:root { --shell-bg: #141413; --shell-fg: #FAF9F5; --shell-accent: #D97757; }
+:root { --shell-bg: #111113; --shell-fg: #F4F4F5; --shell-accent: #3B82F6; }
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; height: 100%; background: var(--shell-bg); color: var(--shell-fg); font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
-.agy-topbar { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: rgba(20,20,19,0.92); border-bottom: 1px solid rgba(250,249,245,0.12); font-size: 13px; gap: 10px; }
-.agy-topbar button { background: rgba(250,249,245,0.1); color: inherit; border: 1px solid rgba(250,249,245,0.16); border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12px; }
-.agy-topbar button:hover, .agy-topbar button.is-on { background: var(--shell-accent); border-color: var(--shell-accent); }
-.agy-badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(217,119,87,0.2); border: 1px solid rgba(217,119,87,0.45); color: #F5B8A3; margin-left: 8px; }
+html, body { margin: 0; padding: 0; height: 100%; background: var(--shell-bg); color: var(--shell-fg); font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; overflow: hidden; }
+.agy-topbar { height: 44px; min-height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: rgba(17,17,19,0.94); border-bottom: 1px solid rgba(244,244,245,0.12); font-size: 13px; gap: 10px; }
+.agy-topbar-meta { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; overflow: hidden; }
+.agy-topbar-meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.agy-topbar-counter { opacity: 0.72; white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.agy-topbar-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.agy-topbar button { background: rgba(244,244,245,0.09); color: inherit; border: 1px solid rgba(244,244,245,0.16); border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12px; line-height: 1.25; white-space: nowrap; flex-shrink: 0; }
+.agy-topbar button:hover, .agy-topbar button.is-on { background: var(--shell-accent); border-color: var(--shell-accent); color: #FFFFFF; }
+.agy-badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(59,130,246,0.18); border: 1px solid rgba(59,130,246,0.45); color: #93C5FD; white-space: nowrap; flex-shrink: 0; }
+@media (max-width: 639px) {
+  .agy-topbar { padding: 0 10px; gap: 6px; font-size: 12px; }
+  .agy-topbar-actions { gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .agy-topbar-actions::-webkit-scrollbar { display: none; }
+  .agy-topbar button { padding: 4px 8px; font-size: 11px; }
+  #btn-back, #btn-notes, #btn-fs, .agy-badge { display: none; }
+}
 .agy-stage { position: relative; width: 100%; height: calc(100% - 44px); display: flex; align-items: center; justify-content: center; overflow: auto; }
-.agy-board { display: none; position: relative; background: #FAF9F5; color: #141413; box-shadow: 0 20px 60px rgba(0,0,0,0.45); transform-origin: center center; overflow: hidden; }
+.agy-board { display: none; position: relative; background: #FFFFFF; color: #111113; box-shadow: 0 20px 60px rgba(0,0,0,0.45); transform-origin: center center; overflow: hidden; }
 .agy-board.is-active { display: block; }
 body.is-comment-mode .agy-board { cursor: crosshair; }
 body.is-grid .agy-stage { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; padding: 20px; align-items: start; }
 body.is-grid .agy-board { display: block; width: 100% !important; height: 220px !important; cursor: pointer; border-radius: 8px; }
 .agy-pin-layer { position: absolute; inset: 0; pointer-events: none; z-index: 40; }
-.agy-pin { position: absolute; transform: translate(-50%, -50%); width: 24px; height: 24px; border-radius: 999px; background: #D97757; color: #FAF9F5; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; border: 2px solid #FAF9F5; box-shadow: 0 3px 10px rgba(0,0,0,0.35); pointer-events: auto; cursor: pointer; }
-.agy-notes { position: fixed; right: 16px; bottom: 16px; width: 340px; max-height: 45vh; overflow: auto; background: #1e1e1c; color: #FAF9F5; border: 1px solid rgba(250,249,245,0.18); border-radius: 10px; padding: 14px; font-size: 13px; line-height: 1.5; display: none; z-index: 99; }
+.agy-pin { position: absolute; transform: translate(-50%, -50%); width: 24px; height: 24px; border-radius: 999px; background: #3B82F6; color: #FFFFFF; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; border: 2px solid #FFFFFF; box-shadow: 0 3px 10px rgba(0,0,0,0.35); pointer-events: auto; cursor: pointer; }
+.agy-notes { position: fixed; right: 16px; bottom: 16px; width: 340px; max-height: 45vh; overflow: auto; background: #18181B; color: #F4F4F5; border: 1px solid rgba(244,244,245,0.18); border-radius: 10px; padding: 14px; font-size: 13px; line-height: 1.5; display: none; z-index: 99; }
 .agy-notes.open { display: block; }
-.agy-comment-modal { position: fixed; inset: 0; background: rgba(20,20,19,0.55); display: flex; align-items: center; justify-content: center; z-index: 120; }
-.agy-comment-card { width: 360px; background: #1e1e1c; color: #FAF9F5; border: 1px solid rgba(250,249,245,0.2); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
-.agy-comment-card input, .agy-comment-card textarea { width: 100%; border-radius: 8px; border: 1px solid rgba(250,249,245,0.2); background: #141413; color: #FAF9F5; padding: 8px; font: inherit; }
+.agy-comment-modal { position: fixed; inset: 0; background: rgba(17,17,19,0.58); display: flex; align-items: center; justify-content: center; z-index: 120; }
+.agy-comment-card { width: 360px; background: #18181B; color: #F4F4F5; border: 1px solid rgba(244,244,245,0.2); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.agy-comment-card input, .agy-comment-card textarea { width: 100%; border-radius: 8px; border: 1px solid rgba(244,244,245,0.2); background: #111113; color: #F4F4F5; padding: 8px; font: inherit; }
 .agy-comment-card textarea { min-height: 84px; resize: vertical; }
 </style>
 </head>
 <body>
 <header class="agy-topbar">
-  <div><strong id="agy-title"></strong> <span id="agy-counter" style="opacity:0.7;margin-left:8px;"></span>${reviewBadgeHtml}</div>
-  <div style="display:flex;gap:6px;">
+  <div class="agy-topbar-meta"><strong id="agy-title"></strong><span id="agy-counter" class="agy-topbar-counter"></span>${reviewBadgeHtml}</div>
+  <div class="agy-topbar-actions">
     <button id="btn-prev" title="Previous (Left Arrow)">Prev</button>
     <button id="btn-next" title="Next (Right Arrow)">Next</button>
     <button id="btn-back" title="Flow Back">Back</button>

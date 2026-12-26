@@ -375,6 +375,6 @@
   font-family: var(--ag-mono);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: var(--ag-ink-muted);
+  color: var(--ag-ink-secondary);
   white-space: nowrap;
 }

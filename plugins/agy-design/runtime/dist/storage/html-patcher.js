@@ -582,14 +582,160 @@ export async function getDiffPair(
   return result                                      ;
 }
 
+function findStyleAttrSpanInOpenTag(
+  openTag        ,
+)                                                                                         {
+  const len = openTag.length;
+  let i = 1; // skip '<'
+  while (i < len && isTagNameChar(openTag[i] )) i += 1;
+
+  while (i < len) {
+    while (i < len && isWhitespace(openTag[i] )) i += 1;
+    if (i >= len || openTag[i] === '>' || (openTag[i] === '/' && openTag[i + 1] === '>')) break;
+
+    const attrStart = i;
+    while (
+      i < len &&
+      !isWhitespace(openTag[i] ) &&
+      openTag[i] !== '=' &&
+      openTag[i] !== '>' &&
+      openTag[i] !== '/'
+    ) {
+      i += 1;
+    }
+    if (i === attrStart) {
+      i += 1;
+      continue;
+    }
+    const attrName = openTag.slice(attrStart, i).toLowerCase();
+    while (i < len && isWhitespace(openTag[i] )) i += 1;
+
+    let quote                 = '';
+    let rawValue = '';
+    if (i < len && openTag[i] === '=') {
+      i += 1;
+      while (i < len && isWhitespace(openTag[i] )) i += 1;
+      if (i < len && (openTag[i] === '"' || openTag[i] === "'")) {
+        quote = openTag[i]             ;
+        i += 1;
+        const valStart = i;
+        while (i < len && openTag[i] !== quote) i += 1;
+        rawValue = openTag.slice(valStart, i);
+        if (i < len && openTag[i] === quote) i += 1;
+      } else {
+        const valStart = i;
+        while (
+          i < len &&
+          !isWhitespace(openTag[i] ) &&
+          openTag[i] !== '>' &&
+          !(openTag[i] === '/' && openTag[i + 1] === '>')
+        ) {
+          i += 1;
+        }
+        rawValue = openTag.slice(valStart, i);
+      }
+    }
+
+    if (attrName === 'style') {
+      return { attrStart, attrEnd: i, quote, rawValue };
+    }
+  }
+  return null;
+}
+
+/**
+ * Keeps any existing inline `style="..."` attribute on `[data-ue-id="<ueId>"]` in sync
+ * with patched properties so stale inline declarations (e.g. `style="font-size:26px;"`)
+ * never override `<style id="ue-overrides">` across reloads or exports.
+ * Preserves all unrelated inline declarations including `url(data:image/svg+xml;base64,...)`.
+ */
+function syncInlineStyleAttributeInHtml(
+  html        ,
+  ueId        ,
+  styles                               ,
+)         {
+  const span = findElementSpanByUeId(html, ueId);
+  if (!span || !span.attrs.has('style')) return html;
+
+  const openTag = html.slice(span.openStart, span.openEnd);
+  const styleAttr = findStyleAttrSpanInOpenTag(openTag);
+  if (!styleAttr) return html;
+
+  const inlineDecls = parseCssDeclarations(styleAttr.rawValue);
+  if (inlineDecls.size === 0) return html;
+
+  const findExistingKey = (propLower        )                     => {
+    for (const k of inlineDecls.keys()) {
+      if (k.toLowerCase() === propLower) return k;
+    }
+    return undefined;
+  };
+
+  let changed = false;
+  for (const [prop, val] of Object.entries(styles)) {
+    const cleanProp = prop.trim();
+    if (!cleanProp) continue;
+    const lower = cleanProp.toLowerCase();
+    const existingKey = findExistingKey(lower);
+
+    if (existingKey !== undefined) {
+      if (val === null || val === '') {
+        inlineDecls.delete(existingKey);
+      } else {
+        inlineDecls.set(existingKey, val.trim());
+      }
+      changed = true;
+      continue;
+    }
+
+    // Handle shorthand/longhand collision (e.g. inline `background:` vs patched `background-color:`)
+    if (lower === 'background-color' && val !== null && val !== '') {
+      const bgKey = findExistingKey('background');
+      if (bgKey !== undefined) {
+        inlineDecls.set(cleanProp, val.trim());
+        changed = true;
+      }
+    } else if (lower === 'background' && val !== null && val !== '') {
+      const bgColKey = findExistingKey('background-color');
+      if (bgColKey !== undefined) {
+        inlineDecls.delete(bgColKey);
+        inlineDecls.set(cleanProp, val.trim());
+        changed = true;
+      }
+    }
+  }
+
+  if (!changed) return html;
+
+  const serialized = [...inlineDecls.entries()].map(([k, v]) => `${k}: ${v};`).join(' ');
+  let updatedOpenTag        ;
+  if (!serialized) {
+    // Remove empty style attribute cleanly along with a single leading space if present
+    const removeStart =
+      styleAttr.attrStart > 0 && isWhitespace(openTag[styleAttr.attrStart - 1] )
+        ? styleAttr.attrStart - 1
+        : styleAttr.attrStart;
+    updatedOpenTag = `${openTag.slice(0, removeStart)}${openTag.slice(styleAttr.attrEnd)}`;
+  } else {
+    const attrText =
+      styleAttr.quote === "'" && !serialized.includes("'")
+        ? `style='${serialized}'`
+        : `style="${escapeHtmlAttr(serialized)}"`;
+    updatedOpenTag = `${openTag.slice(0, styleAttr.attrStart)}${attrText}${openTag.slice(styleAttr.attrEnd)}`;
+  }
+
+  return `${html.slice(0, span.openStart)}${updatedOpenTag}${html.slice(span.openEnd)}`;
+}
+
 export function patchElementStylesInHtml(
   html        ,
   ueId        ,
   styles                               ,
 )         {
+  const syncedHtml = syncInlineStyleAttributeInHtml(html, ueId, styles);
   const selector = `[data-ue-id="${ueId}"]`;
-  const styleSpan = findStyleBlockSpan(html, 'ue-overrides');
-  let cssBody = styleSpan ? html.slice(styleSpan.openEnd, styleSpan.closeStart) : '';
+  const styleSpan = findStyleBlockSpan(syncedHtml, 'ue-overrides');
+  let cssBody = styleSpan ? syncedHtml.slice(styleSpan.openEnd, styleSpan.closeStart) : '';
 
   const existingRule = findCssRuleSpan(cssBody, selector);
   const declMap = existingRule
@@ -617,15 +763,15 @@ export function patchElementStylesInHtml(
 
   const newStyleTag = `<style id="ue-overrides">\n${cssBody}\n</style>`;
   if (styleSpan) {
-    return `${html.slice(0, styleSpan.openStart)}${newStyleTag}${html.slice(styleSpan.closeEnd)}`;
+    return `${syncedHtml.slice(0, styleSpan.openStart)}${newStyleTag}${syncedHtml.slice(styleSpan.closeEnd)}`;
   }
 
-  const tags = scanHtmlTags(html);
+  const tags = scanHtmlTags(syncedHtml);
   const headClose = tags.find((t) => t.kind === 'close' && t.tagName === 'head');
   if (headClose) {
-    return `${html.slice(0, headClose.start)}${newStyleTag}\n${html.slice(headClose.start)}`;
+    return `${syncedHtml.slice(0, headClose.start)}${newStyleTag}\n${syncedHtml.slice(headClose.start)}`;
   }
-  return `${html.trimEnd()}\n${newStyleTag}\n`;
+  return `${syncedHtml.trimEnd()}\n${newStyleTag}\n`;
 }
 
 export function patchElementTextInHtml(html        , ueId        , newText        )         {

@@ -20,6 +20,7 @@ export interface OverlayRenderInput {
   selectedUeId: string | null;
   selectedUeLocalRect: Rect2D | null;
   isSelectedElementLocked: boolean;
+  isInlineEditing?: boolean;
   altKeyHeld: boolean;
   hoveredUeRectWorld: Rect2D | null;
   comments: Iterable<CommentThreadRecord>;
@@ -192,6 +193,7 @@ export class OverlayRenderer {
       selectedUeId,
       selectedUeLocalRect,
       isSelectedElementLocked,
+      isInlineEditing,
       altKeyHeld,
       hoveredUeRectWorld,
       comments,
@@ -281,7 +283,8 @@ export class OverlayRenderer {
         Boolean(selectedUeId) &&
         !selectedBoard.locked &&
         !isFrozen &&
-        !isSelectedElementLocked;
+        !isSelectedElementLocked &&
+        !isInlineEditing;
 
       if (this.lastBoardHandlesVisible !== showBoardHandles) {
         for (let i = 0; i < this.boardHandleEls.length; i++) {

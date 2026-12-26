@@ -167,6 +167,12 @@ export class MobileUiController {
     }
   }
 
+  public refreshOpenSheet(): void {
+    if (this.activeSheet) {
+      this.openHalfSheet(this.activeSheet);
+    }
+  }
+
   public showErrorBanner(detail: string): void {
     const banner = document.getElementById('canvas-error-banner');
     const detailEl = document.getElementById('canvas-error-detail');
@@ -409,7 +415,7 @@ export class MobileUiController {
       const applySize = (next: number) => {
         currentSize = clampNumber(next, 11, 72);
         label.textContent = `${currentSize}px`;
-        this.host.onApplyStyle(board.id, ueId, { 'font-size': `${currentSize}px` }, 'immediate');
+        this.host.onApplyStyle(board.id, ueId, { 'font-size': `${currentSize}px` }, 'debounced');
       };
       minus.addEventListener('click', () => applySize(currentSize - 1));
       plus.addEventListener('click', () => applySize(currentSize + 1));
@@ -506,7 +512,7 @@ export class MobileUiController {
           row.dataset.active = String(b.id === selectedId);
           const thumbUri = this.host.getThumbnailDataUri(b.id);
           const thumbHtml = thumbUri
-            ? `<img class="sheet-board-thumb" src="${thumbUri}" alt="" />`
+            ? `<img class="sheet-board-thumb" src="${thumbUri}" alt="" style="object-fit:contain;background:var(--ag-surface-0);padding:2px;" />`
             : `<span class="sheet-board-thumb" aria-hidden="true" style="display:grid;place-items:center;color:var(--ag-ink-muted);font-family:var(--ag-mono);font-size:9px;letter-spacing:0.04em;text-transform:uppercase;">${escapeHtml(b.platform.slice(0, 4))}</span>`;
           row.innerHTML =
             `${thumbHtml}` +
@@ -602,6 +608,45 @@ export class MobileUiController {
             c.addEventListener('input', () => this.host.onApplyTweak(ctrl.key, c.value, 'debounced'));
             c.addEventListener('change', () => this.host.onApplyTweak(ctrl.key, c.value, 'immediate'));
             row.appendChild(c);
+          } else if (ctrl.type === 'boolean') {
+            row.style.cssText =
+              'display:flex;flex-direction:row;align-items:center;justify-content:space-between;padding:4px 0;';
+            const toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.setAttribute('role', 'switch');
+            let checked = Boolean(ctrl.value);
+            const syncSwitch = () => {
+              toggleBtn.setAttribute('aria-checked', String(checked));
+              toggleBtn.style.cssText =
+                `width:38px;height:22px;border-radius:9999px;border:1px solid var(--ag-hairline);padding:2px;` +
+                `display:inline-flex;align-items:center;cursor:pointer;transition:background-color 150ms ease;` +
+                `background:${checked ? 'var(--ag-accent)' : 'var(--ag-surface-3)'};` +
+                `justify-content:${checked ? 'flex-end' : 'flex-start'};`;
+            };
+            const knob = document.createElement('span');
+            knob.style.cssText =
+              'width:16px;height:16px;border-radius:9999px;background:#FFFFFF;box-shadow:0 1px 2px rgba(0,0,0,0.28);display:block;';
+            toggleBtn.appendChild(knob);
+            syncSwitch();
+            toggleBtn.addEventListener('click', () => {
+              checked = !checked;
+              syncSwitch();
+              this.host.onApplyTweak(ctrl.key, checked, 'immediate');
+            });
+            row.appendChild(toggleBtn);
+          } else if (ctrl.type === 'select' && Array.isArray(ctrl.options) && ctrl.options.length > 0) {
+            const sel = document.createElement('select');
+            sel.className = 'prop-input';
+            sel.style.height = '34px';
+            for (const optVal of ctrl.options) {
+              const opt = document.createElement('option');
+              opt.value = optVal;
+              opt.textContent = optVal;
+              if (String(ctrl.value) === optVal) opt.selected = true;
+              sel.appendChild(opt);
+            }
+            sel.addEventListener('change', () => this.host.onApplyTweak(ctrl.key, sel.value, 'immediate'));
+            row.appendChild(sel);
           } else {
             const inp = document.createElement('input');
             inp.className = 'prop-input';
@@ -619,7 +664,7 @@ export class MobileUiController {
       if (threads.length === 0) {
         const empty = document.createElement('div');
         empty.style.cssText = 'color:var(--ag-ink-muted);font-size:12.5px;';
-        empty.textContent = 'No open comments. Select the Pen tool and tap any element to leave feedback.';
+        empty.textContent = 'No open comments. Select the Comment tool in the bottom dock and click any element to leave feedback.';
         bodyEl.appendChild(empty);
       } else {
         for (const t of threads) {

@@ -4,7 +4,7 @@
 
 .side-panel {
   position: absolute;
-  top: 58px;
+  top: 60px;
   bottom: 74px;
   left: 14px;
   width: 244px;
@@ -20,6 +20,38 @@
   z-index: var(--z-side-panel);
   transform-origin: top left;
   animation: ag-spring-pop var(--ag-dur-med) var(--ag-ease-spring) both;
+}
+
+#layers-panel {
+  top: 60px;
+}
+
+.panel-close-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ag-ink-secondary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
+}
+.panel-close-btn:hover {
+  background: var(--ag-surface-2);
+  color: var(--ag-ink);
+}
+.panel-close-btn:active {
+  transform: scale(0.94);
 }
 
 .side-panel.right {
@@ -149,7 +181,8 @@
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--ag-surface-2);
-  color: var(--ag-ink-muted);
+  border: 1px solid var(--ag-hairline);
+  color: var(--ag-ink-secondary);
   font-variant-numeric: tabular-nums;
 }
 

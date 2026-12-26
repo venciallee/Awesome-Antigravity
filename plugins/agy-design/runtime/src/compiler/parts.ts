@@ -31,6 +31,11 @@ export function getComponentPath(workspaceRoot: string, name: string): string {
   return join(getDesignDir(workspaceRoot), 'components', `${safe}.html`);
 }
 
+export function getComponentCssPath(workspaceRoot: string, name: string): string {
+  const safe = sanitizeComponentName(name);
+  return join(getDesignDir(workspaceRoot), 'components', `${safe}.css`);
+}
+
 function getComponentMetaPath(workspaceRoot: string, name: string): string {
   const safe = sanitizeComponentName(name);
   return join(getDesignDir(workspaceRoot), 'components', `${safe}.meta.json`);
@@ -61,13 +66,15 @@ export function upsertComponent(
   input: {
     name: string;
     html: string;
+    css?: string;
     codeRef?: string;
     version?: number;
   },
-): { meta: ComponentMeta; dependentBoardIds: string[] } {
+): { meta: ComponentMeta; dependentBoardIds: string[]; cssFile?: string } {
   ensureDesignWorkspace(workspaceRoot);
   const safeName = sanitizeComponentName(input.name);
   const compPath = getComponentPath(workspaceRoot, safeName);
+  const compCssPath = getComponentCssPath(workspaceRoot, safeName);
   const metaPath = getComponentMetaPath(workspaceRoot, safeName);
 
   const prevMeta = existsSync(metaPath)
@@ -77,12 +84,25 @@ export function upsertComponent(
   const content = input.html.endsWith('\n') ? input.html : `${input.html}\n`;
   atomicWriteFile(compPath, content);
 
+  let cssFile: string | undefined;
+  let cssContentForHash = '';
+  if (typeof input.css === 'string') {
+    const trimmedCss = input.css.trim();
+    const cssOut = trimmedCss ? `${trimmedCss}\n` : '';
+    atomicWriteFile(compCssPath, cssOut);
+    cssFile = `components/${safeName}.css`;
+    cssContentForHash = cssOut;
+  } else if (existsSync(compCssPath)) {
+    cssFile = `components/${safeName}.css`;
+    cssContentForHash = readFileSync(compCssPath, 'utf8');
+  }
+
   const { props, slots } = extractPropsAndSlots(content);
   const meta: ComponentMeta = {
     name: safeName,
     file: `components/${safeName}.html`,
     version: input.version ?? (prevMeta ? prevMeta.version + 1 : 1),
-    contentHash: shortHash(content),
+    contentHash: shortHash(cssContentForHash ? `${content}\n/*css*/\n${cssContentForHash}` : content),
     ...(input.codeRef ?? prevMeta?.codeRef ? { codeRef: input.codeRef ?? prevMeta?.codeRef } : {}),
     props,
     slots,
@@ -92,7 +112,7 @@ export function upsertComponent(
 
   const deps = readPartDeps(workspaceRoot);
   const dependentBoardIds = [...(deps[safeName] ?? [])].sort();
-  return { meta, dependentBoardIds };
+  return { meta, dependentBoardIds, ...(cssFile ? { cssFile } : {}) };
 }
 
 export function listComponents(workspaceRoot: string): ComponentMeta[] {
@@ -185,8 +205,10 @@ export function computeReferencedComponentHashes(workspaceRoot: string, rawHtml:
   const pairs: string[] = [];
   for (const name of [...parts].sort()) {
     const p = getComponentPath(workspaceRoot, name);
-    const h = existsSync(p) ? shortHash(readFileSync(p, 'utf8')) : 'missing';
-    pairs.push(`${name}:${h}`);
+    const cp = getComponentCssPath(workspaceRoot, name);
+    const htmlHash = existsSync(p) ? shortHash(readFileSync(p, 'utf8')) : 'missing';
+    const cssHash = existsSync(cp) ? `:${shortHash(readFileSync(cp, 'utf8'))}` : '';
+    pairs.push(`${name}:${htmlHash}${cssHash}`);
   }
   return pairs.join('|');
 }
@@ -475,13 +497,20 @@ export function expandPartialsInHtml(
       const rawDef = readFileSync(compPath, 'utf8');
       const partHash = shortHash(rawDef);
 
-      // Extract component <style> blocks once per component name
+      // Extract component <style> blocks + sibling .design/components/<name>.css once per component name
       const extractedCss: string[] = [];
       let templateBody = rawDef.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (_m, css: string) => {
         const trimmed = css.trim();
         if (trimmed) extractedCss.push(trimmed);
         return '';
       });
+      const compCssPath = getComponentCssPath(workspaceRoot, partName);
+      if (existsSync(compCssPath)) {
+        const siblingCss = readFileSync(compCssPath, 'utf8').trim();
+        if (siblingCss && !extractedCss.includes(siblingCss)) {
+          extractedCss.push(siblingCss);
+        }
+      }
       templateBody = templateBody.replace(/<!--\s*@ag-component[\s\S]*?-->/gi, '').trim();
       if (extractedCss.length > 0 && !componentStyles.has(partName)) {
         componentStyles.set(partName, `/* component: ${partName} */\n${extractedCss.join('\n')}`);

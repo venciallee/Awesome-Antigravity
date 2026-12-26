@@ -390,3 +390,46 @@ describe('In-Bounds el.insert Positioning on Flex/100%-Height Slides & Presets',
     }
   });
 });
+
+describe('[P1-cascade] patchElementStylesInHtml Inline Style Synchronization', () => {
+  it('updates colliding inline font-size/color declarations in-place while preserving unrelated inline data-URI styles', () => {
+    const svgBg = 'url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg==")';
+    const html = [
+      '<main data-ue-id="root">',
+      `  <h1 data-ue-id="mob-title" data-note="style='ignore'" style='font-size: 26px; font-weight: 700; background-image: ${svgBg}; color: rgb(15, 23, 42);'>Pulse Wallet</h1>`,
+      '  <p data-ue-id="plain-text">No inline style here</p>',
+      '</main>',
+    ].join('\n');
+
+    // Patching font-size: 28px must update BOTH inline style AND <style id="ue-overrides">, preserving data-URI and data-note
+    const patched = patchElementStylesInHtml(html, 'mob-title', {
+      'font-size': '28px',
+      color: 'rgb(48, 209, 88)',
+    });
+    const span = findElementSpanByUeId(patched, 'mob-title');
+    assert.ok(span);
+    const inlineDecls = parseCssDeclarations(span.attrs.get('style') ?? '');
+    assert.equal(inlineDecls.get('font-size'), '28px');
+    assert.equal(inlineDecls.get('color'), 'rgb(48, 209, 88)');
+    assert.equal(inlineDecls.get('font-weight'), '700');
+    assert.equal(inlineDecls.get('background-image'), svgBg, 'data:image/svg+xml;base64,... must stay intact');
+    assert.equal(span.attrs.get('data-note'), "style='ignore'", 'Other attributes mentioning style= must not be corrupted');
+    assert.ok(patched.includes('<style id="ue-overrides">'));
+    assert.ok(patched.includes('font-size: 28px;'));
+
+    // Removing a property (null) deletes it from inline style too
+    const removed = patchElementStylesInHtml(patched, 'mob-title', { color: null });
+    const spanAfterRemove = findElementSpanByUeId(removed, 'mob-title');
+    assert.ok(spanAfterRemove);
+    const declsAfterRemove = parseCssDeclarations(spanAfterRemove.attrs.get('style') ?? '');
+    assert.equal(declsAfterRemove.has('color'), false);
+    assert.equal(declsAfterRemove.get('font-size'), '28px');
+
+    // Element WITHOUT an inline style attribute does NOT get an unnecessary inline style added
+    const plainPatched = patchElementStylesInHtml(removed, 'plain-text', { 'font-size': '18px' });
+    const plainSpan = findElementSpanByUeId(plainPatched, 'plain-text');
+    assert.ok(plainSpan);
+    assert.equal(plainSpan.attrs.has('style'), false);
+    assert.ok(plainPatched.includes('[data-ue-id="plain-text"]'));
+  });
+});

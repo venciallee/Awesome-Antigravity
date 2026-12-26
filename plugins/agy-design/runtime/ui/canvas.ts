@@ -85,6 +85,28 @@ import { copyTextToClipboard } from './ue/dom-utils.ts';
 import { InspectorPanelController } from './ue/inspector-panel.ts';
 import { detectPreferredTheme, EMPTY_ARTBOARD_PRESETS } from './ue/presets.ts';
 
+export function refreshSelfSupersededOps(
+  ops: readonly DesignOp[],
+  currentBoardHashes: Readonly<Record<string, string | undefined>>,
+  selfSupersededHashes: ReadonlySet<string>,
+): DesignOp[] {
+  return ops.map((op) => {
+    const bid = op.boardId;
+    const expected = typeof op.payload?.expectedContentHash === 'string' ? op.payload.expectedContentHash : undefined;
+    if (!bid || !expected) return op;
+    const latest = currentBoardHashes[bid];
+    if (!latest || latest === expected) return op;
+    if (!selfSupersededHashes.has(`${bid}:${expected}`)) return op;
+    return {
+      ...op,
+      payload: {
+        ...op.payload,
+        expectedContentHash: latest,
+      },
+    };
+  });
+}
+
 export class AntigravityCanvasApp {
   private readonly viewportEl: HTMLElement;
   private readonly worldLayerEl: HTMLElement;
@@ -123,6 +145,7 @@ export class AntigravityCanvasApp {
   private readonly comments = new Map<string, CommentThreadRecord>();
   private readonly localOverrides = new Map<string, Map<string, Record<string, string>>>();
   private readonly boardTiers = new Map<string, LodTier>();
+  private readonly selfSupersededHashes = new Set<string>();
 
   private viewportSize: ViewportSize = { w: 1200, h: 800 };
   private isMobileLayout = false;
@@ -244,6 +267,7 @@ export class AntigravityCanvasApp {
         }
         this.scheduleRender(true);
       },
+      onSharedAssetsFetched: (shared) => this.applySharedAssets(shared),
       onSnapshotsFetched: (snapshots) => {
         for (const { boardId, hash, dataUri } of snapshots) {
           const img = new Image();
@@ -486,7 +510,9 @@ export class AntigravityCanvasApp {
         if (!panel) return;
         const collapsed = panel.dataset.collapsed === 'true';
         panel.dataset.collapsed = String(!collapsed);
-        this.handleResize();
+        this.worldLayerEl.addEventListener('focusin', () => this.scheduleRender(), { signal: this.ac.signal });
+    this.worldLayerEl.addEventListener('focusout', () => this.scheduleRender(), { signal: this.ac.signal });
+    this.handleResize();
       },
       onOpenDiff: () => {
         const bid = this.selectedBoardId ?? Object.keys(this.manifest.boards)[0];
@@ -598,6 +624,8 @@ export class AntigravityCanvasApp {
 
     this.applyTheme(detectPreferredTheme());
     this.bindLifecycle();
+    this.worldLayerEl.addEventListener('focusin', () => this.scheduleRender(), { signal: this.ac.signal });
+    this.worldLayerEl.addEventListener('focusout', () => this.scheduleRender(), { signal: this.ac.signal });
     this.handleResize();
     void this.bootBridge();
     this.scheduleRender(true);
@@ -794,6 +822,13 @@ export class AntigravityCanvasApp {
     const selBoard = this.selectedBoardId ? (this.manifest.boards[this.selectedBoardId] ?? null) : null;
     const selMounted = this.selectedBoardId ? this.boardMounter.getMounted(this.selectedBoardId) : undefined;
     const selLocalRect = this.selectedUeId ? (selMounted?.localRectsByUeId.get(this.selectedUeId) ?? null) : null;
+    const selDomEl =
+      selMounted && this.selectedUeId
+        ? selMounted.shadow.querySelector(`[data-ue-id="${CSS.escape(this.selectedUeId)}"]`)
+        : null;
+    const isInlineEditing =
+      selDomEl instanceof HTMLElement &&
+      (selDomEl.contentEditable === 'true' || selDomEl.contentEditable === 'plaintext-only');
     this.overlay.render({
       camera: cam,
       viewport: this.viewportSize,
@@ -805,6 +840,7 @@ export class AntigravityCanvasApp {
         this.selectedBoardId && this.selectedUeId
           ? this.boardMounter.isElementLocked(this.selectedBoardId, this.selectedUeId)
           : false,
+      isInlineEditing,
       altKeyHeld: this.gestures.isAltKeyHeld(),
       hoveredUeRectWorld: this.hoveredUeRectWorld,
       comments: this.comments.values(),
@@ -895,6 +931,49 @@ export class AntigravityCanvasApp {
       selectedBoardId: this.selectedBoardId,
       journeyEdgeIds,
     });
+  }
+
+  private applySharedAssets(shared: {
+    tokensCss?: string;
+    packCss?: string;
+    tweaks?: unknown;
+    tweaksCss?: string;
+    comments?: unknown;
+  }): void {
+    let changed = false;
+    if (typeof shared.tokensCss === 'string' && shared.tokensCss !== this.tokensCss) {
+      this.tokensCss = shared.tokensCss;
+      this.boardMounter.setTokensCss(shared.tokensCss);
+      changed = true;
+    }
+    if (typeof shared.packCss === 'string' && shared.packCss !== this.packCss) {
+      this.packCss = shared.packCss;
+      this.boardMounter.setPackCss(shared.packCss);
+      changed = true;
+    }
+    const rawTweaks = Array.isArray(shared.tweaks)
+      ? shared.tweaks
+      : (shared.tweaks as { controls?: unknown[] } | undefined)?.controls;
+    if (Array.isArray(rawTweaks)) {
+      this.tweaksControls = rawTweaks as TweakControlSpec[];
+      this.boardMounter.setTweaksControls(this.tweaksControls);
+      this.inspector.renderTweaksInspector();
+      this.mobileUi.refreshOpenSheet();
+      changed = true;
+    }
+    if (shared.comments && typeof shared.comments === 'object') {
+      const threads =
+        (shared.comments as { threads?: Record<string, CommentThreadRecord> }).threads ?? shared.comments;
+      this.comments.clear();
+      for (const [id, t] of Object.entries(threads as Record<string, CommentThreadRecord>)) {
+        if (t && typeof t === 'object' && t.anchor) this.comments.set(id, t);
+      }
+      this.mobileUi.refreshOpenSheet();
+      changed = true;
+    }
+    if (changed) {
+      this.scheduleRender(true);
+    }
   }
 
   private rebuildSpatialIndices(): void {
@@ -1051,33 +1130,20 @@ export class AntigravityCanvasApp {
     };
     this.persistence.setRev(this.manifest.rev);
 
-    if (typeof sc.tokensCss === 'string') {
-      this.tokensCss = sc.tokensCss;
-      this.boardMounter.setTokensCss(sc.tokensCss);
-    }
-    if (typeof sc.packCss === 'string') {
-      this.packCss = sc.packCss;
-      this.boardMounter.setPackCss(sc.packCss);
-    }
-    const rawTweaks = Array.isArray(sc.tweaks)
-      ? sc.tweaks
-      : (sc.tweaks as { controls?: unknown[] } | undefined)?.controls;
-    if (Array.isArray(rawTweaks)) {
-      this.tweaksControls = rawTweaks as TweakControlSpec[];
-      this.boardMounter.setTweaksControls(this.tweaksControls);
-      this.inspector.renderTweaksPanel();
-    }
-    if (sc.comments && typeof sc.comments === 'object') {
-      const threads = (sc.comments as { threads?: Record<string, CommentThreadRecord> }).threads ?? sc.comments;
-      this.comments.clear();
-      for (const [id, t] of Object.entries(threads as Record<string, CommentThreadRecord>)) {
-        if (t && typeof t === 'object' && t.anchor) this.comments.set(id, t);
-      }
-    }
+    this.applySharedAssets({
+      tokensCss: typeof sc.tokensCss === 'string' ? sc.tokensCss : undefined,
+      packCss: typeof sc.packCss === 'string' ? sc.packCss : undefined,
+      tweaks: sc.tweaks,
+      comments: sc.comments,
+    });
 
     for (const [bid, nextB] of Object.entries(this.manifest.boards)) {
       const oldB = prevBoards[bid];
       if (oldB && oldB.contentHash !== nextB.contentHash) {
+        const prefix = `${bid}:`;
+        for (const key of Array.from(this.selfSupersededHashes)) {
+          if (key.startsWith(prefix)) this.selfSupersededHashes.delete(key);
+        }
         this.undoRedo.markBoardExternallyModified(bid, nextB.contentHash);
         this.boardMounter.deleteHtmlCache(bid);
         this.plane0.deleteThumbnail(bid);
@@ -1136,10 +1202,15 @@ export class AntigravityCanvasApp {
 
   private async dispatchApplyOps(baseRev: number, ops: DesignOp[]): Promise<ApplyOpsResponse> {
     if (!this.bridge.isConnected()) return { rev: baseRev + 1 };
+    const currentHashes: Record<string, string | undefined> = {};
+    for (const [bid, b] of Object.entries(this.manifest.boards)) {
+      currentHashes[bid] = b.contentHash;
+    }
+    const refreshedOps = refreshSelfSupersededOps(ops, currentHashes, this.selfSupersededHashes);
     const res = await this.scheduler.schedule('write', () =>
       this.bridge.callServerTool('design_app_apply_ops', {
         baseRev,
-        ops: ops.map(toServerApplyOp),
+        ops: refreshedOps.map(toServerApplyOp),
         ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
       }),
     );
@@ -1151,10 +1222,19 @@ export class AntigravityCanvasApp {
       boardHashes?: Record<string, string>;
       conflict?: unknown;
     };
-    if (sc.boardHashes) {
+    if (sc.boardHashes && !sc.conflict) {
       for (const [bid, hash] of Object.entries(sc.boardHashes)) {
         const b = this.manifest.boards[bid];
-        if (b) b.contentHash = hash;
+        if (b) {
+          if (b.contentHash && b.contentHash !== hash) {
+            this.selfSupersededHashes.add(`${bid}:${b.contentHash}`);
+            if (this.selfSupersededHashes.size > 200) {
+              const oldest = this.selfSupersededHashes.values().next().value;
+              if (oldest !== undefined) this.selfSupersededHashes.delete(oldest);
+            }
+          }
+          b.contentHash = hash;
+        }
       }
     }
     return {
@@ -1449,7 +1529,9 @@ export class AntigravityCanvasApp {
       this.syncLibraryData();
       void this.refreshProjectsList();
     } else {
-      this.handleResize();
+      this.worldLayerEl.addEventListener('focusin', () => this.scheduleRender(), { signal: this.ac.signal });
+    this.worldLayerEl.addEventListener('focusout', () => this.scheduleRender(), { signal: this.ac.signal });
+    this.handleResize();
     }
   }
 
