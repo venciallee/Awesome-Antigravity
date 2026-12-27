@@ -15,7 +15,7 @@ import type { BoardLifecycleStatus } from '../library-view.ts';
 import { formatStatusBadgeHtml, isFrozenBoardStatus, normalizeBoardStatus } from '../library-view.ts';
 import { MIN_ARTBOARD_PX } from '../engine/constants.ts';
 import type { BoardManifestItem, LayerNodeSummary, TweakControlSpec } from '../engine/types.ts';
-import { escapeHtml, makeNumericProp, makeTextProp } from './dom-utils.ts';
+import { escapeHtml, formatPlatformLabel, makeNumericProp, makeTextProp } from './dom-utils.ts';
 
 export interface InspectorPanelHost {
   layersTreeEl: HTMLElement;
@@ -63,7 +63,7 @@ export class InspectorPanelController {
       const row = document.createElement('div');
       row.className = 'layer-row';
       row.dataset.selected = String(board.id === selBoardId && selUeId === null);
-      row.innerHTML = `<span class="layer-kind">${escapeHtml(board.platform)}</span><span>${escapeHtml(board.label)}</span>`;
+      row.innerHTML = `<span class="layer-kind">${escapeHtml(formatPlatformLabel(board.platform, true))}</span><span>${escapeHtml(board.label)}</span>`;
       row.addEventListener('click', () => {
         this.host.onSelectBoard(board.id, null);
         this.host.onPanToBoard(board.id);

@@ -8,7 +8,7 @@
  */
 
 import type { FlowEdge } from './flow-layer.ts';
-import { escapeHtml } from './ue/dom-utils.ts';
+import { escapeHtml, formatPlatformLabel } from './ue/dom-utils.ts';
 
 export type BoardLifecycleStatus =
   | 'draft'
@@ -911,7 +911,7 @@ export class LibraryViewController {
         : card.status === 'in-review'
           ? 'In Review'
           : card.status.charAt(0).toUpperCase() + card.status.slice(1);
-    const metaParts = [escapeHtml(card.platform), escapeHtml(statusLabel)];
+    const metaParts = [escapeHtml(formatPlatformLabel(card.platform)), escapeHtml(statusLabel)];
     if (card.commentCount > 0) metaParts.push(`${card.commentCount} comments`);
 
     el.innerHTML = `

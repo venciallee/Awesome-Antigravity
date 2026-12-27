@@ -16,6 +16,27 @@ export function escapeHtmlAttr(text: string): string {
   return escapeHtml(text).replace(/'/g, '&#39;');
 }
 
+const PLATFORM_LABELS: Readonly<Record<string, { full: string; short: string }>> = {
+  ios: { full: 'iOS', short: 'iOS' },
+  macos: { full: 'macOS', short: 'macOS' },
+  android: { full: 'Android', short: 'Andr' },
+  miniprogram: { full: 'MiniProgram', short: 'Mini' },
+  web: { full: 'Web', short: 'Web' },
+  deck: { full: 'Slide', short: 'Deck' },
+  doc: { full: 'Doc', short: 'Doc' },
+  motion: { full: 'Motion', short: 'Anim' },
+  '3d': { full: '3D', short: '3D' },
+};
+
+export function formatPlatformLabel(platform: string, short = false): string {
+  const key = (platform || '').trim().toLowerCase();
+  const entry = PLATFORM_LABELS[key];
+  if (entry) return short ? entry.short : entry.full;
+  if (!key) return '';
+  const titled = key.charAt(0).toUpperCase() + key.slice(1);
+  return short ? titled.slice(0, 4) : titled;
+}
+
 const ELEMENT_KIND_LABELS: Readonly<Record<string, string>> = {
   rect: 'Rectangle',
   sticky: 'Sticky Note',

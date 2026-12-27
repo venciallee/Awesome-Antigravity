@@ -15,7 +15,7 @@
 import type { CameraState, Point2D, Rect2D, ViewportSize } from './camera.ts';
 import { clampNumber, projectWorldRectToScreen } from './camera.ts';
 import type { FlowEdge } from './flow-layer.ts';
-import { escapeHtml, formatElementDisplayName } from './ue/dom-utils.ts';
+import { escapeHtml, formatElementDisplayName, formatPlatformLabel } from './ue/dom-utils.ts';
 
 import { getThemeToggleIcon } from './ue/presets.ts';
 
@@ -619,14 +619,17 @@ export class MobileUiController {
           row.className = 'sheet-board-row';
           row.dataset.active = String(b.id === selectedId);
           const thumbUri = this.host.getThumbnailDataUri(b.id);
+          const platShort = formatPlatformLabel(b.platform, true);
+          const platFull = formatPlatformLabel(b.platform, false);
+          const dimUnit = b.platform.toLowerCase() === 'ios' ? ' pt' : '';
           const thumbHtml = thumbUri
             ? `<img class="sheet-board-thumb" src="${thumbUri}" alt="" style="object-fit:contain;background:var(--ag-surface-0);padding:2px;" />`
-            : `<span class="sheet-board-thumb" aria-hidden="true" style="display:grid;place-items:center;color:var(--ag-ink-muted);font-family:var(--ag-mono);font-size:9px;letter-spacing:0.04em;text-transform:uppercase;">${escapeHtml(b.platform.slice(0, 4))}</span>`;
+            : `<span class="sheet-board-thumb" aria-hidden="true" style="display:grid;place-items:center;color:var(--ag-ink-muted);font-family:var(--ag-mono);font-size:10px;font-weight:500;letter-spacing:0.01em;">${escapeHtml(platShort)}</span>`;
           row.innerHTML =
             `${thumbHtml}` +
             `<div style="flex:1;min-width:0;">` +
             `<div class="sheet-row-title" style="font-size:13px;font-weight:600;color:var(--ag-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.label)}</div>` +
-            `<div class="sheet-row-meta" style="font-size:11.5px;color:var(--ag-ink-secondary);">${escapeHtml(b.platform)} · ${b.w}×${b.h}</div>` +
+            `<div class="sheet-row-meta" style="font-size:11.5px;color:var(--ag-ink-secondary);">${escapeHtml(platFull)} · ${b.w}×${b.h}${dimUnit}</div>` +
             `</div><span style="font-size:12px;color:var(--ag-ink-muted);">↗</span>`;
           row.addEventListener('click', () => {
             this.closeHalfSheet();
