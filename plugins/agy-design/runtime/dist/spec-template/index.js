@@ -1270,7 +1270,7 @@ export function generateSpecSheetHtml(spec                )         {
     .swatch-chip { height: 48px; border-bottom: 1px solid var(${borderVar}); }
     .swatch-meta { padding: var(--space-2, 8px); min-width: 0; }
     .swatch-name { font-family: var(--font-mono); font-size: var(--text-caption, 12px); font-weight: 500; overflow-wrap: anywhere; }
-    .swatch-val, .type-nums { font-family: var(--font-mono); font-variant-numeric: tabular-nums lining-nums; font-size: 11px; color: var(${mutedVar}); overflow-wrap: anywhere; }
+    .swatch-val, .type-nums { font-family: var(--font-mono); font-variant-numeric: tabular-nums lining-nums; font-size: var(--text-caption, 12px); color: var(${mutedVar}); overflow-wrap: anywhere; }
     .type-list { display: flex; flex-direction: column; gap: var(--space-2, 8px); }
     .type-row { padding-bottom: var(--space-2, 8px); border-bottom: 1px solid var(${borderVar}); }
     .type-meta { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }

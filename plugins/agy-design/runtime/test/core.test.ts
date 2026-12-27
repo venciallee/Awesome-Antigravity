@@ -890,15 +890,18 @@ describe('UE Spec Template Compiler & MCP Tool', () => {
     assert.match(designMd, /\.ag-table-open/);
     assert.match(designMd, /\.ag-table-saas/);
 
-    // Built-in packs inventory (asserts all 10 packs including minimal-workbench & warm-async-workspace)
+    // Built-in packs inventory (asserts all 13 packs including organic-lifestyle, luxury-commerce, expressive-consumer)
     const prevEnv = process.env.AGY_DESIGN_PACKS_DIR;
     process.env.AGY_DESIGN_PACKS_DIR = join(ws, '.no-user-packs');
     try {
       const packs = listAvailablePacks(PLUGIN_ROOT, ws);
       const packIds = packs.map((p) => p.id);
-      assert.ok(packIds.length >= 10, `Expected >= 10 built-in packs, got ${packIds.length}: ${packIds.join(', ')}`);
+      assert.ok(packIds.length >= 13, `Expected >= 13 built-in packs, got ${packIds.length}: ${packIds.join(', ')}`);
       assert.ok(packIds.includes('minimal-workbench'), 'Expected minimal-workbench pack');
       assert.ok(packIds.includes('warm-async-workspace'), 'Expected warm-async-workspace pack');
+      assert.ok(packIds.includes('organic-lifestyle'), 'Expected organic-lifestyle pack');
+      assert.ok(packIds.includes('luxury-commerce'), 'Expected luxury-commerce pack');
+      assert.ok(packIds.includes('expressive-consumer'), 'Expected expressive-consumer pack');
     } finally {
       if (prevEnv === undefined) delete process.env.AGY_DESIGN_PACKS_DIR;
       else process.env.AGY_DESIGN_PACKS_DIR = prevEnv;

@@ -27,7 +27,7 @@ Co-define the project's choices with the user across **4 fast alignment prompts*
    - Surface hierarchy approach (1px crisp hairlines, tonal container steps, or subtle elevation; max 1 nested bordered card).
 4. **Motion Feel & Platform / Aesthetic Packs** (`motion` + `motionFeel` + optional `activePacks`):
    - Motion feel (`crisp` | `fluid` | `reduced` with `prefers-reduced-motion` instant fallback).
-   - Optional platform ergonomics pack (`apple-ios@26-liquid-glass`, `android-m3@expressive`, `web@wcag2.2`, `miniprogram@wechat`) and optional aesthetic packs (`editorial-paper`, `swiss-technical`, `dribbble-craft`, `minimal-workbench`, `warm-async-workspace`)—only when they match the project's target platform or aesthetic direction.
+   - Optional platform ergonomics pack (`apple-ios@26-liquid-glass`, `android-m3@expressive`, `web@wcag2.2`, `miniprogram@wechat`) and optional aesthetic pack matched to the domain (`minimal-workbench`, `editorial-paper`, `warm-async-workspace`, `swiss-technical`, `organic-lifestyle`, `luxury-commerce`, `expressive-consumer`, `dribbble-craft`)—or a fully custom `customSpec` extracted from user references when none of the built-in aesthetics fit.
 
 ---
 

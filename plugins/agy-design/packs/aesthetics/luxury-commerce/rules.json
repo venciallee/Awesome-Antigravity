@@ -1,0 +1,44 @@
+{
+  "packId": "luxury-commerce",
+  "rules": [
+    {
+      "id": "LC-CONTRAST-01",
+      "category": "accessibility",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Gallery monochrome ink contrast (WCAG 2.2 AA)",
+      "check": {
+        "type": "cdp-contrast",
+        "normalTextMin": 4.5,
+        "largeTextMin": 3.0,
+        "nonTextMin": 3.0
+      },
+      "message": "Text fails WCAG 4.5:1 contrast on Luxury Commerce gallery surface.",
+      "fixHint": "Use --lc-ink (#111111 / #F5F5F3) or --lc-ink-secondary (#52524E / #A6A5A0)."
+    },
+    {
+      "id": "LC-ACCENT-01",
+      "category": "color-restraint",
+      "layer": 1,
+      "severity": "P2",
+      "title": "Preserve quiet monochrome restraint (avoid multi-hue promo clutter)",
+      "check": {
+        "type": "cdp-accent-hue-count",
+        "selector": "button, a, [data-role='badge']",
+        "maxDistinctHues": 1,
+        "minSaturationPct": 45
+      },
+      "message": "Multiple saturated hues erode Quiet Gallery monochrome restraint.",
+      "fixHint": "Use monochrome primary buttons (--lc-accent) and keep product photography as the sole source of rich color."
+    }
+  ],
+  "vlmRubricExtensions": [
+    {
+      "id": "VLM-LC-01",
+      "title": "Gallery Editorial Drama & Zero Promo Clutter",
+      "weight": 1.3,
+      "criteria": "Crisp alabaster or matte obsidian stage, dramatic >=2.5x display typography, full-bleed product photography, monochrome primary CTAs, refined 0.5px hairlines, and zero loud discount sticker spam.",
+      "failSignals": ["Red/orange flash-sale badge clutter", "Rounded SaaS dashboard widgets inside a brand showcase", "Rainbow pill tags"]
+    }
+  ]
+}

@@ -37,8 +37,11 @@ const EXPECTED_PACKS = [
   'apple-ios@26-liquid-glass',
   'dribbble-craft',
   'editorial-paper',
+  'expressive-consumer',
+  'luxury-commerce',
   'minimal-workbench',
   'miniprogram@wechat',
+  'organic-lifestyle',
   'swiss-technical',
   'warm-async-workspace',
   'web@wcag2.2',
@@ -275,7 +278,7 @@ async function main() {
       for (const expected of EXPECTED_PACKS) {
         assert.ok(availableIds.includes(expected), `Missing pack: ${expected}`);
       }
-      assert.equal(availableIds.length, 10, `Expected 10 packs, got ${availableIds.length}`);
+      assert.equal(availableIds.length, 13, `Expected 13 packs, got ${availableIds.length}`);
       const warnings = packsData.resolved?.warnings ?? [];
       assert.equal(warnings.length, 0, `Unexpected pack resolve warnings: ${warnings.join('; ')}`);
 

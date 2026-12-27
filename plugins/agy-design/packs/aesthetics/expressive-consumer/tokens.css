@@ -1,0 +1,49 @@
+@layer pack {
+  :root,
+  :host,
+  [data-aesthetic="expressive-consumer"],
+  [data-surface-mode="light"] {
+    --ec-canvas: #f8fafc;
+    --ec-surface: #ffffff;
+    --ec-surface-alt: #eef2f7;
+    --ec-border: rgba(15, 23, 42, 0.10);
+    --ec-ink: #0f172a;
+    --ec-ink-secondary: #475569;
+    --ec-ink-muted: #64748b;
+    --ec-accent: #c84619;
+    --ec-accent-ink: #ffffff;
+    --ec-accent-soft: rgba(200, 70, 25, 0.10);
+    --ec-radius-sm: 12px;
+    --ec-radius-md: 18px;
+    --ec-radius-lg: 26px;
+    --ec-radius-pill: 9999px;
+    --ec-shadow-tactile: 0 2px 0 rgba(15, 23, 42, 0.08), 0 10px 24px rgba(15, 23, 42, 0.06);
+    --ec-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "SF Pro Display", "SF Pro Text",
+      "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif;
+
+    --bg-canvas: var(--ec-canvas);
+    --bg-primary: var(--ec-canvas);
+    --bg-secondary: var(--ec-surface);
+    --bg-subtle: var(--ec-surface-alt);
+    --text-primary: var(--ec-ink);
+    --text-secondary: var(--ec-ink-secondary);
+    --border-subtle: var(--ec-border);
+    --accent: var(--ec-accent);
+  }
+
+  :root[data-surface-mode="dark"],
+  :host([data-surface-mode="dark"]),
+  [data-aesthetic="expressive-consumer"][data-surface-mode="dark"] {
+    --ec-canvas: #0d111a;
+    --ec-surface: #151b28;
+    --ec-surface-alt: #1e2638;
+    --ec-border: rgba(248, 250, 252, 0.11);
+    --ec-ink: #f8fafc;
+    --ec-ink-secondary: #a5b4cc;
+    --ec-ink-muted: #8494ad;
+    --ec-accent: #ff7849;
+    --ec-accent-ink: #0d111a;
+    --ec-accent-soft: rgba(255, 120, 73, 0.16);
+    --ec-shadow-tactile: 0 2px 0 rgba(0, 0, 0, 0.45), 0 14px 30px rgba(0, 0, 0, 0.36);
+  }
+}
