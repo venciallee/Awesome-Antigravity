@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" data-platform="ios" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Trap: Fake Filled Rounded Back Pill on iOS</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; width: 393px; min-height: 852px; background: #f2f2f7; color: #1c1c1e; font-family: -apple-system, system-ui, sans-serif; font-size: 0.9375rem; line-height: 1.45; }
+    .screen { display: flex; flex-direction: column; min-height: 852px; padding: 62px 16px 104px; gap: 16px; }
+    .hdr { display: flex; justify-content: space-between; align-items: center; }
+    /* Trap: generic grey rounded pill labeled "Back" instead of native iOS < ParentTitle chevron bar */
+    .fake-back { min-height: 44px; min-width: 72px; padding: 0 16px; border: 0; border-radius: 9999px; background: #e5e5ea; color: #1c1c1e; font-weight: 600; font-size: 0.875rem; }
+    .card { background: #ffffff; border-radius: 16px; padding: 16px; }
+    .row { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #e5e5ea; }
+    .row:last-child { border-bottom: 0; }
+    .cta { position: fixed; left: 16px; right: 16px; bottom: 38px; min-height: 48px; border: 0; border-radius: 9999px; background: #0066cc; color: #ffffff; font-weight: 600; }
+  </style>
+</head>
+<body data-platform="ios" data-surface-mode="light">
+  <main class="screen" data-ue-id="trap-nav-root" data-layer="content">
+    <header class="hdr" data-ue-id="trap-nav-hdr">
+      <button type="button" class="fake-back" data-ue-id="trap-nav-back">Back</button>
+      <span style="color:#57575e;font-size:0.875rem;">Checking</span>
+    </header>
+    <h1 style="margin:0;font-size:1.875rem;" data-ue-id="trap-nav-bal">$14,820.00</h1>
+    <section class="card" data-ue-id="trap-nav-card-1">
+      <div class="row"><span>Client Retainer</span><span>+$6,500.00</span></div>
+      <div class="row"><span>Cloud Hosting</span><span>-$420.00</span></div>
+      <div class="row"><span>Equipment Supplier</span><span>-$1,240.00</span></div>
+    </section>
+    <section class="card" data-ue-id="trap-nav-card-2">
+      <div class="row"><span>Studio Lease</span><span>-$2,400.00</span></div>
+      <div class="row"><span>Reserve Auto-Sweep</span><span>-$1,500.00</span></div>
+    </section>
+  </main>
+  <button type="button" class="cta" data-ue-id="trap-nav-cta">Send Funds</button>
+</body>
+</html>

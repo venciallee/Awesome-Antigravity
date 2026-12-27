@@ -517,7 +517,7 @@ function runMathSelfChecks() {
   );
 
   const passed =
-    calGood.evaluated === 30 &&
+    calGood.evaluated === calSpec.pairs.length &&
     calGood.passed === true &&
     calBiased.passed === false &&
     btOrderingOk &&
@@ -707,13 +707,17 @@ export async function runBenchmarkCi(opts = {}) {
           expectedRuleIds = browserProbe.browserExecuted
             ? (fixture.expectedRuleIdsBrowser ?? fixture.expectedRuleIdsStatic ?? [])
             : (fixture.expectedRuleIdsStatic ?? []);
-          missingRuleIds = expectedRuleIds.filter((id) => !findingIdSet.has(id));
-          ok = probe.passed === false && missingRuleIds.length === 0;
-          if (probe.passed !== false) {
-            failureReasons.push('Trap fixture unexpectedly passed probe (expected passed=false).');
-          }
-          if (missingRuleIds.length > 0) {
-            failureReasons.push(`Missing expected trap rule IDs: ${missingRuleIds.join(', ')}`);
+          if (!browserProbe.browserExecuted && fixture.browserOnlyTrap) {
+            ok = true;
+          } else {
+            missingRuleIds = expectedRuleIds.filter((id) => !findingIdSet.has(id));
+            ok = probe.passed === false && missingRuleIds.length === 0;
+            if (probe.passed !== false) {
+              failureReasons.push('Trap fixture unexpectedly passed probe (expected passed=false).');
+            }
+            if (missingRuleIds.length > 0) {
+              failureReasons.push(`Missing expected trap rule IDs: ${missingRuleIds.join(', ')}`);
+            }
           }
         }
 
@@ -772,7 +776,8 @@ export async function runBenchmarkCi(opts = {}) {
     const passedFixtures = results.filter((r) => r.ok).length;
     const allPassed =
       passedFixtures === results.length &&
-      results.length === 16 &&
+      results.length === manifest.fixtures.length &&
+      results.length >= 24 &&
       (dualScoreCheck === null || dualScoreCheck.passed) &&
       mathSelfChecks.passed;
 

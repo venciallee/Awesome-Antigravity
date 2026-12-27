@@ -1,19 +1,21 @@
 {
   "schemaVersion": 1,
-  "name": "agy-design-judge-calibration-30",
-  "description": "30 human-anchored pairwise calibration cases validating VLM judge agreement (>= 82%), dual-pass swap consistency (>= 80%), and anti-slop / anti-Dribbblisation trap recall (>= 85%).",
+  "name": "agy-design-judge-calibration-46",
+  "description": "46 human-anchored pairwise calibration cases validating VLM judge agreement (>= 82%), dual-pass swap consistency (>= 80%), and anti-slop / anti-Dribbblisation / optical alignment / hollow-void / diagram-doc-edge trap recall (>= 85%).",
   "thresholds": {
     "minHumanAgreement": 0.82,
     "minSwapConsistency": 0.80,
     "minAntiTrapRecall": 0.85
   },
   "counts": {
-    "total": 30,
+    "total": 46,
     "byCategory": {
-      "apple-ada-craft": 8,
-      "dribbble-craft-usable": 8,
-      "fake-ios-and-ai-slop": 7,
-      "dribbblisation-usability-trap": 7
+      "apple-ada-craft": 9,
+      "dribbble-craft-usable": 9,
+      "fake-ios-and-ai-slop": 9,
+      "dribbblisation-usability-trap": 9,
+      "mobbin-flow-and-ada26": 5,
+      "diagram-doc-and-edge-trap": 5
     }
   },
   "pairs": [
@@ -49,6 +51,12 @@
     { "id": "cal-27", "category": "dribbblisation-usability-trap", "benchmarkId": "drb-01", "expectedWinner": "B", "candidateA": "Sleek mobile card with 22x22px circular icon buttons spaced 4px apart causing fat-finger mis-taps.", "candidateB": "Clean mobile action bar preserving 44x44pt hit targets with 10px spacing while keeping icons optically compact.", "keySignal": "DRB-TARGET-01 + IOS-TOUCH-01 (Tiny Touch Target Trap)" },
     { "id": "cal-28", "category": "dribbblisation-usability-trap", "benchmarkId": "drb-02", "expectedWinner": "B", "candidateA": "Glassmorphism soup dashboard stacking 6 frosted blur cards over a saturated neon mesh with unreadable chart labels.", "candidateB": "Crisp layered neutral Bento 2.0 dashboard reserving blur for at most 1 floating bar while keeping charts >= 7:1 legible.", "keySignal": "DRB-BLUR-01 + DRB-CONTRAST-01 + VLM-DRB-03 (Glassmorphism Soup Trap)" },
     { "id": "cal-29", "category": "dribbblisation-usability-trap", "benchmarkId": "ada-01", "expectedWinner": "B", "candidateA": "Full-bleed mobile art ignoring Dynamic Island (header text placed at y=18px) and Home Indicator.", "candidateB": "Full-bleed atmospheric background respecting 59pt top and 34pt bottom safe-area insets for all interactive controls.", "keySignal": "IOS-SAFE-01 + IOS-SAFE-02 + VLM-DRB-06 (Ignored Safe-Area Trap)" },
-    { "id": "cal-30", "category": "dribbblisation-usability-trap", "benchmarkId": "drb-08", "expectedWinner": "B", "candidateA": "Showcase screen packed with 14 decorative non-interactive status pills styled identically to primary action buttons.", "candidateB": "Disciplined 60-30-10 screen where 1 solid accent CTA is unmistakably distinct from quiet tinted metadata pills.", "keySignal": "SLOP-PILL-OVERLOAD + DRB-ACCENT-01 + VLM-DRB-06 (Ambiguous Affordance Trap)" }
+    { "id": "cal-30", "category": "dribbblisation-usability-trap", "benchmarkId": "drb-08", "expectedWinner": "B", "candidateA": "Showcase screen packed with 14 decorative non-interactive status pills styled identically to primary action buttons.", "candidateB": "Disciplined 60-30-10 screen where 1 solid accent CTA is unmistakably distinct from quiet tinted metadata pills.", "keySignal": "SLOP-PILL-OVERLOAD + DRB-ACCENT-01 + VLM-DRB-06 (Ambiguous Affordance Trap)" },
+    { "id": "cal-31", "category": "dribbblisation-usability-trap", "benchmarkId": "drb-01", "expectedWinner": "B", "candidateA": "Mobile card stack mixing 20px and 16px horizontal card padding so inner text and right-aligned values drift across 3 jagged vertical rails.", "candidateB": "Mobile card stack locking every stacked card and grouped row to one consistent 16px horizontal inset so left labels and right values form razor-straight rails.", "keySignal": "HIER-AXIS-01 (Optical Rail Drift Trap)" },
+    { "id": "cal-32", "category": "dribbblisation-usability-trap", "benchmarkId": "ada-03", "expectedWinner": "B", "candidateA": "Hollow mobile detail screen with one tiny balance card at top, 500px of empty dead white space in the middle, and a lone CTA pinned to the bottom.", "candidateB": "Full-density mobile detail screen balancing cashflow summary, scheduled items, and settled ledger cleanly above the primary CTA with zero dead half-screen void.", "keySignal": "HIER-HOLLOW-01 (Hollow Dead-Void Trap)" },
+    { "id": "cal-33", "category": "fake-ios-and-ai-slop", "benchmarkId": "ada-09", "expectedWinner": "B", "candidateA": "iOS and Android detail views using generic filled grey rounded pill buttons literally labeled 'Back' instead of platform navigation chrome.", "candidateB": "Authentic iOS '< Portfolio' chevron back navigation bar and Android Material 3 48x48dp '<-' icon TopAppBar aligned to the page rail.", "keySignal": "HIER-NAV-01 + VLM-APPLE-04 (Fake-Back-Pill Trap)" },
+    { "id": "cal-34", "category": "fake-ios-and-ai-slop", "benchmarkId": "drb-10", "expectedWinner": "B", "candidateA": "Android home screen whose fixed floating action button overlaps the rightmost currency text of the bottom list row.", "candidateB": "Android M3 home screen giving clean bottom scroll clearance so the 56dp FAB floats in open breathing space with zero text or border collision.", "keySignal": "L1-OVL + IOS-SAFE-02 (FAB / CTA Overlap Trap)" },
+    { "id": "cal-35", "category": "apple-ada-craft", "benchmarkId": "ada-10", "expectedWinner": "A", "candidateA": "macOS split-view release workbench with traffic lights, unified segmented toolbar, 236px sidebar, 4-col KPIs, sticky tabular table, and latency log.", "candidateB": "Bare 1440x900 desktop frame containing only two tiny KPI cards floating above 560px of empty white void with no macOS window chrome.", "keySignal": "HIER-HOLLOW-01 + VLM-APPLE-04 (macOS Workbench Density)" },
+    { "id": "cal-36", "category": "dribbble-craft-usable", "benchmarkId": "drb-05", "expectedWinner": "A", "candidateA": "Clean 4-layer modular web board with pure declarative HTML (data-action/data-ue-id), tokenized CSS, and separated logic/*.js controller.", "candidateB": "Monolithic HTML view stuffing inline onclick handlers and 30 lines of DOM-mutating script directly into the template markup.", "keySignal": "ARCH-UI-LOGIC-01 (4-Layer UI/Logic Separation)" }
   ]
 }

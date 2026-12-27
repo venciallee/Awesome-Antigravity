@@ -166,11 +166,11 @@ test('ARCH-COMP-MOD-01: flags > 500-line board without <ag-part> or external css
   assert.equal(cssFileFindings.filter((f) => f.id === 'ARCH-COMP-MOD-01').length, 0);
 });
 
-test('ARCH-UI-LOGIC-01: zero false positives across all 8 Gold benchmark fixtures', () => {
+test('ARCH-UI-LOGIC-01: zero false positives across all 10 Gold benchmark fixtures', () => {
   const goldFiles = readdirSync(fixturesDir)
     .filter((f) => f.startsWith('gold-') && f.endsWith('.html'))
     .sort();
-  assert.equal(goldFiles.length, 8, 'Expected 8 Gold benchmark fixtures');
+  assert.equal(goldFiles.length, 10, 'Expected 10 Gold benchmark fixtures');
 
   for (const file of goldFiles) {
     const html = readFileSync(join(fixturesDir, file), 'utf8');

@@ -1001,6 +1001,33 @@ export function buildDomAuditScript(
         }
       }
 
+      // 8f-4. HIER-NAV-01: reject fake rounded "Back" pill buttons on iOS/Android detail screens
+      if (platform === 'ios' || platform === 'android') {
+        for (const btn of document.querySelectorAll('button, a[role="button"], a')) {
+          if (!isVisible(btn) || btn.closest('[data-ue-chrome="true"]') || isIgnored(btn, 'nav')) continue;
+          const r = btn.getBoundingClientRect();
+          if (r.top >= 140 || r.left >= boardW * 0.45) continue;
+          const txt = (btn.textContent || '').trim();
+          if (!/^(?:back|返回)$/i.test(txt)) continue;
+          if (btn.querySelector('svg')) continue;
+          const cs = getComputedStyle(btn);
+          const bg = parseRgbSat(cs.backgroundColor);
+          const br = parseFloat(cs.borderTopLeftRadius) || 0;
+          if (bg.alpha >= 0.45 && br >= 12) {
+            hierarchyFindings.push({
+              id: 'HIER-NAV-01',
+              severity: 'P1',
+              ueId: getUeId(btn),
+              layer: 1,
+              category: 'platform-idiom',
+              message: 'Fake rounded pill "' + txt + '" button detected in mobile top navigation bar.',
+              fixHint: 'Replace generic filled "Back" pills with an authentic iOS "< ParentTitle" chevron navigation control or Android Material 3 48x48dp "<-" icon TopAppBar.',
+            });
+            break;
+          }
+        }
+      }
+
       // 8g. HIER-TABLE-01: numeric <td> right-aligned + tabular-nums (exempt editorial-open tables)
       const numCellRe = /^[$€£¥+\\-−]?\\d[\\d,.]*(?:%|ms|s|px|KB|MB|GB)?$/;
       for (const td of document.querySelectorAll('table td')) {

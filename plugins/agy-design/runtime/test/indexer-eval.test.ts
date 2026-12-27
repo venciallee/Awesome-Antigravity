@@ -1318,12 +1318,12 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
       assert.equal(b.antiDribbblisationGate['wcagNormalMin'], 4.5);
     }
 
-    // 30 calibration pairs anchored on valid reference benchmarks
+    // 36 calibration pairs anchored on valid reference benchmarks
     const cal = JSON.parse(readFileSync(calPath, 'utf8')) as {
       thresholds: { minHumanAgreement: number; minSwapConsistency: number; minAntiTrapRecall: number };
       pairs: Array<{ id: string; category: string; benchmarkId: string; expectedWinner: 'A' | 'B' }>;
     };
-    assert.equal(cal.pairs.length, 30);
+    assert.equal(cal.pairs.length, 36);
     assert.ok(cal.thresholds.minHumanAgreement >= 0.82);
     assert.ok(cal.thresholds.minSwapConsistency >= 0.8);
     for (const p of cal.pairs) {
@@ -1431,7 +1431,7 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
     assert.equal(listOut.totalBenchmarks, 24);
     assert.equal(listOut.appleAdaCount, 12);
     assert.equal(listOut.dribbbleCount, 12);
-    assert.equal(listOut.calibrationPairs, 30);
+    assert.equal(listOut.calibrationPairs, 36);
     assert.equal(listOut.localScreenshotsPresent, 0);
 
     const smokeOut = JSON.parse(execFileSync(process.execPath, [cliPath, '--smoke'], { encoding: 'utf8' })) as {
@@ -1448,6 +1448,6 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
     };
     assert.equal(refEvalOut.mode, 'rubric-anchored');
     assert.equal(refEvalOut.totalBenchmarks, 24);
-    assert.equal(refEvalOut.calibrationPairsLoaded, 30);
+    assert.equal(refEvalOut.calibrationPairsLoaded, 36);
   });
 });

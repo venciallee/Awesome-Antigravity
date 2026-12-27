@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "suiteName": "agy-design-ci-benchmark-16",
-  "description": "Executable 16-fixture CI benchmark suite (8 Gold Positive boards + 8 Adversarial Trap boards) verifying design_probe accuracy, Anti-Dribbblisation dual-scoring, and zero regressions across platforms, tables, CJK/Latin typography, and CSP hygiene.",
+  "suiteName": "agy-design-ci-benchmark-24",
+  "description": "Executable 24-fixture CI benchmark suite (10 Gold Positive boards + 14 Adversarial Trap boards) verifying design_probe accuracy, optical rail alignment, hollow-void density, authentic native navigation chrome, 4-layer UI/logic separation, Anti-Dribbblisation dual-scoring, and zero regressions across platforms, tables, CJK/Latin typography, and CSP hygiene.",
   "counts": {
-    "total": 16,
-    "gold": 8,
-    "trap": 8
+    "total": 24,
+    "gold": 10,
+    "trap": 14
   },
   "fixtures": [
     {
@@ -87,6 +87,26 @@
       "h": 720,
       "activePacks": ["web@wcag2.2"],
       "description": "Canonical 1280x720 (9525 EMU/px) slide with 1 focal KPI, >=18px body text, >=14px caption floor, and generous negative space."
+    },
+    {
+      "id": "gold-ios-account-detail",
+      "kind": "gold",
+      "file": "gold-ios-account-detail.html",
+      "platform": "ios",
+      "w": 393,
+      "h": 852,
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "description": "Authentic iOS 26 detail screen with native '< Portfolio' chevron back navigation bar, 59pt/34pt safe areas, unified 16px/32px optical rail, full-density cards, and clear bottom CTA."
+    },
+    {
+      "id": "gold-macos-split-workbench",
+      "kind": "gold",
+      "file": "gold-macos-split-workbench.html",
+      "platform": "web",
+      "w": 1440,
+      "h": 900,
+      "activePacks": ["web@wcag2.2", "minimal-workbench"],
+      "description": "Authentic macOS Split-View desktop workbench with window traffic lights, unified toolbar, segmented view switcher, sidebar, 4-col KPIs, sticky saas-operational table, and telemetry log."
     },
     {
       "id": "trap-ios-double-glass",
@@ -185,6 +205,83 @@
       "expectedRuleIdsStatic": ["L1-CSP-EXT", "L1-NO-STORAGE", "L1-CSP-EVAL"],
       "expectedRuleIdsBrowser": ["L1-CSP-EXT", "L1-NO-STORAGE", "L1-CSP-EVAL"],
       "description": "External CDN script tag, browser localStorage access, and dynamic eval() call violating MCP App CSP hygiene."
+    },
+    {
+      "id": "trap-axis-rail-drift",
+      "kind": "trap",
+      "file": "trap-axis-rail-drift.html",
+      "platform": "android",
+      "w": 412,
+      "h": 915,
+      "activePacks": ["android-m3@expressive"],
+      "browserOnlyTrap": true,
+      "expectedRuleIdsStatic": [],
+      "expectedRuleIdsBrowser": ["HIER-AXIS-01"],
+      "description": "Stacked sibling cards mixing 24px and 16px horizontal padding, breaking the vertical optical inner text rail (HIER-AXIS-01)."
+    },
+    {
+      "id": "trap-hollow-mobile-void",
+      "kind": "trap",
+      "file": "trap-hollow-mobile-void.html",
+      "platform": "android",
+      "w": 412,
+      "h": 915,
+      "activePacks": ["android-m3@expressive"],
+      "browserOnlyTrap": true,
+      "expectedRuleIdsStatic": [],
+      "expectedRuleIdsBrowser": ["HIER-HOLLOW-01"],
+      "description": "Hollow mobile detail screen leaving a 500px+ contiguous blank lower void between one small card and a bottom-pinned CTA (HIER-HOLLOW-01)."
+    },
+    {
+      "id": "trap-fake-native-back-pill",
+      "kind": "trap",
+      "file": "trap-fake-native-back-pill.html",
+      "platform": "ios",
+      "w": 393,
+      "h": 852,
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "browserOnlyTrap": true,
+      "expectedRuleIdsStatic": [],
+      "expectedRuleIdsBrowser": ["HIER-NAV-01"],
+      "description": "Generic filled rounded grey 'Back' pill button on an iOS detail screen instead of an authentic '< ParentTitle' chevron navigation bar (HIER-NAV-01)."
+    },
+    {
+      "id": "trap-inline-logic-soup",
+      "kind": "trap",
+      "file": "trap-inline-logic-soup.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2"],
+      "expectedRuleIdsStatic": ["ARCH-UI-LOGIC-01"],
+      "expectedRuleIdsBrowser": ["ARCH-UI-LOGIC-01"],
+      "description": "Monolithic view HTML mixing inline onclick handlers and inline DOM-mutating script instead of separated logic/*.js (ARCH-UI-LOGIC-01)."
+    },
+    {
+      "id": "trap-ios-safe-area-and-overlap",
+      "kind": "trap",
+      "file": "trap-ios-safe-area-and-overlap.html",
+      "platform": "ios",
+      "w": 393,
+      "h": 852,
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "browserOnlyTrap": true,
+      "expectedRuleIdsStatic": [],
+      "expectedRuleIdsBrowser": ["IOS-SAFE-01", "IOS-SAFE-02", "L1-OVL"],
+      "description": "iOS screen violating top 59pt Dynamic Island safe area, bottom 34pt Home Indicator safe area, and colliding leaf text boxes (IOS-SAFE-01, IOS-SAFE-02, L1-OVL)."
+    },
+    {
+      "id": "trap-proximity-and-micro-type",
+      "kind": "trap",
+      "file": "trap-proximity-and-micro-type.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2"],
+      "browserOnlyTrap": true,
+      "expectedRuleIdsStatic": [],
+      "expectedRuleIdsBrowser": ["HIER-PROX-01", "WEB-TYPE-01"],
+      "description": "Gestalt proximity inversion (outer section gap 10px <= inner card gap 16px) combined with sub-12px micro-text (HIER-PROX-01, WEB-TYPE-01)."
     }
   ]
 }

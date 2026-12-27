@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Trap: Gestalt Proximity Inversion and Sub-12px Micro-Type</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; width: 1280px; min-height: 800px; background: #ffffff; color: #141413; font-family: -apple-system, system-ui, sans-serif; padding: 32px; }
+    /* Trap 1: outer section gap (10px) <= inner card gap (16px) -> HIER-PROX-01 */
+    .stack { display: flex; flex-direction: column; gap: 10px; }
+    .group { display: flex; flex-direction: column; gap: 16px; border: 1px solid #e4e4e7; border-radius: 12px; padding: 16px; }
+    /* Trap 2: 10px micro label violates 12px web floor -> WEB-TYPE-01 */
+    .micro { font-size: 10px; color: #52525b; text-transform: uppercase; }
+  </style>
+</head>
+<body data-platform="web" data-surface-mode="light">
+  <main class="stack" data-ue-id="trap-prox-root">
+    <section class="group" data-ue-id="trap-prox-g1">
+      <span class="micro" data-ue-id="trap-micro-1">Tiny 10px Eyebrow Label</span>
+      <h1 style="margin:0;font-size:1.75rem;">Telemetry Overview</h1>
+      <p style="margin:0;">Outer stack spacing is tighter than internal card spacing.</p>
+    </section>
+    <section class="group" data-ue-id="trap-prox-g2">
+      <span class="micro" data-ue-id="trap-micro-2">Cluster Metrics</span>
+      <div>Active Nodes: 42</div>
+      <div>Median Latency: 4.8 ms</div>
+    </section>
+  </main>
+</body>
+</html>
