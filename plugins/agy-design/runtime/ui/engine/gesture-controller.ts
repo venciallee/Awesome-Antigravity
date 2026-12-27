@@ -96,6 +96,7 @@ export class GestureController {
   private dragSession: DragSession = null;
   private altKeyHeld = false;
   private spaceKeyHeld = false;
+  private lastHoverKey = '';
 
   constructor(host: GestureControllerHost, touchTracker?: TouchGestureTracker) {
     this.host = host;
@@ -211,6 +212,18 @@ export class GestureController {
         }
         this.dragSession = null;
         vp.dataset.panning = 'false';
+      },
+      { signal },
+    );
+
+    vp.addEventListener(
+      'pointerleave',
+      () => {
+        if (this.lastHoverKey) {
+          this.lastHoverKey = '';
+          this.host.onSetHoveredUeRectWorld(null);
+          this.host.onRequestRender();
+        }
       },
       { signal },
     );
@@ -422,18 +435,38 @@ export class GestureController {
     }
 
     if (!this.dragSession) {
-      const selBoardId = this.host.getSelectedBoardId();
-      if (this.altKeyHeld && selBoardId) {
-        const board = this.host.getBoard(selBoardId);
-        const mounted = this.host.getMountedBoard(selBoardId);
-        if (board && mounted) {
-          const hId = this.host.hitTestShadowElement(board.id, e.clientX, e.clientY, true);
-          const local = hId ? mounted.localRectsByUeId.get(hId) : undefined;
-          this.host.onSetHoveredUeRectWorld(
-            local ? { x: board.x + local.x, y: board.y + local.y, w: local.w, h: local.h } : null,
-          );
-          this.host.onRequestRender();
+      const targetEl = e.target as HTMLElement | null;
+      const tool = this.host.getTool();
+      if (
+        e.pointerType !== 'touch' &&
+        !this.spaceKeyHeld &&
+        (tool === 'select' || tool === 'comment') &&
+        !targetEl?.closest(INTERACTIVE_CHROME_SELECTOR)
+      ) {
+        const wpHover = screenToWorld(sx, sy, this.host.camera.state);
+        const hits = this.host.queryBoardsAtPoint(wpHover.x, wpHover.y);
+        const topBoard = hits[hits.length - 1];
+        if (topBoard) {
+          const mounted = this.host.getMountedBoard(topBoard.id);
+          const hId = mounted
+            ? this.host.hitTestShadowElement(topBoard.id, e.clientX, e.clientY, this.altKeyHeld || e.metaKey || e.ctrlKey)
+            : null;
+          const local = hId && mounted ? mounted.localRectsByUeId.get(hId) : undefined;
+          const nextKey = local ? `${topBoard.id}:${hId}` : '';
+          if (nextKey !== this.lastHoverKey) {
+            this.lastHoverKey = nextKey;
+            this.host.onSetHoveredUeRectWorld(
+              local ? { x: topBoard.x + local.x, y: topBoard.y + local.y, w: local.w, h: local.h } : null,
+            );
+            this.host.onRequestRender();
+          }
+          return;
         }
+      }
+      if (this.lastHoverKey) {
+        this.lastHoverKey = '';
+        this.host.onSetHoveredUeRectWorld(null);
+        this.host.onRequestRender();
       }
       return;
     }

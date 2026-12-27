@@ -2,6 +2,14 @@
  * 30-overlay-pins.css — Selection Handles, Context Bar, Pins, Zoom Badge & Toast
  * ========================================================================== */
 
+.hover-box {
+  position: absolute;
+  border: 1px solid rgba(59, 130, 246, 0.58);
+  background: rgba(59, 130, 246, 0.045);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
 .sel-box {
   position: absolute;
   border: 1.5px solid var(--ag-accent);
@@ -257,19 +265,30 @@
 
 #comment-popover {
   position: absolute;
-  width: 304px;
-  background: var(--ag-surface-1);
-  backdrop-filter: var(--ag-glass-blur);
-  -webkit-backdrop-filter: var(--ag-glass-blur);
-  border: 0.5px solid var(--ag-hairline);
-  box-shadow: var(--ag-glass-shadow);
-  border-radius: 16px;
-  padding: 12px 14px 10px;
+  width: 288px;
+  background: rgba(28, 28, 32, 0.92);
+  backdrop-filter: saturate(190%) blur(26px);
+  -webkit-backdrop-filter: saturate(190%) blur(26px);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.50),
+    0 2px 8px rgba(0, 0, 0, 0.28),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.16);
+  border-radius: 13px;
+  padding: 9px 11px 8px;
   display: none;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
   z-index: var(--z-comment-popover);
   pointer-events: auto;
+}
+[data-theme="light"] #comment-popover {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(0, 0, 0, 0.10);
+  box-shadow:
+    0 16px 38px rgba(0, 0, 0, 0.14),
+    0 2px 8px rgba(0, 0, 0, 0.06),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.90);
 }
 #comment-popover[data-open="true"] {
   display: flex;
@@ -280,40 +299,39 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 .comment-pop-title-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  flex: 1;
   min-width: 0;
 }
 .comment-pop-dot {
-  width: 7px;
-  height: 7px;
+  width: 5px;
+  height: 5px;
   border-radius: 999px;
   background: var(--ag-accent);
-  box-shadow: 0 0 0 2.5px rgba(59, 130, 246, 0.22);
   flex-shrink: 0;
 }
 #comment-anchor-label {
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -0.01em;
   color: var(--ag-ink);
-  opacity: 0.86;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .comment-close-btn {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border: none;
-  border-radius: 999px;
-  background: var(--ag-surface-2);
-  color: var(--ag-ink-secondary);
-  font-size: 13px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ag-ink-muted);
+  font-size: 14px;
   line-height: 1;
   display: inline-grid;
   place-items: center;
@@ -322,7 +340,7 @@
   transition: background-color var(--ag-dur-fast) var(--ag-ease-out), color var(--ag-dur-fast) var(--ag-ease-out);
 }
 .comment-close-btn:hover {
-  background: var(--ag-surface-3);
+  background: var(--ag-surface-2);
   color: var(--ag-ink);
 }
 
@@ -330,15 +348,16 @@
 #comment-popover textarea,
 #comment-input {
   width: 100%;
-  min-height: 62px;
+  min-height: 36px;
+  max-height: 120px;
   border: none;
   border-radius: 0;
   background: transparent;
   color: var(--ag-ink);
   font: inherit;
-  font-size: 13px;
-  line-height: 1.5;
-  padding: 2px 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding: 1px 0;
   resize: none;
   outline: none;
   box-shadow: none;
@@ -359,41 +378,61 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 8px;
-  border-top: 0.5px solid var(--ag-hairline);
+  padding-top: 2px;
 }
 .comment-kbd-hint {
   font-family: var(--ag-mono);
   font-size: 10.5px;
   font-weight: 500;
-  color: var(--ag-ink);
-  opacity: 0.78;
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: var(--ag-surface-3);
-  border: 0.5px solid var(--ag-hairline);
+  color: var(--ag-ink-muted);
+  opacity: 0.65;
   letter-spacing: 0.02em;
 }
 .comment-pop-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
 }
 .comment-note-btn {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 0.5px solid var(--ag-hairline);
-  background: var(--ag-surface-2);
-  color: var(--ag-ink);
+  height: 25px;
+  padding: 0 7px;
+  margin-left: -7px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ag-ink-secondary);
   font: inherit;
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color var(--ag-dur-fast) var(--ag-ease-out), color var(--ag-dur-fast) var(--ag-ease-out);
+}
+.comment-note-btn:hover {
+  background: var(--ag-surface-2);
+  color: var(--ag-ink);
+}
+.comment-note-btn:active { transform: scale(0.97); }
+
+.comment-send-btn {
+  height: 25px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: none;
+  background: var(--ag-primary-bg);
+  color: var(--ag-primary-ink);
+  box-shadow: var(--ag-primary-shadow);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
   transition: background-color var(--ag-dur-fast) var(--ag-ease-out), transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
-.comment-note-btn:hover { background: var(--ag-surface-3); }
-.comment-note-btn:active { transform: scale(0.96); }
+.comment-send-btn:hover { background: var(--ag-primary-hover); }
+.comment-send-btn:active { transform: scale(0.96); }
 
 /* Crash / Offline Retry Banner */
 #canvas-error-banner {

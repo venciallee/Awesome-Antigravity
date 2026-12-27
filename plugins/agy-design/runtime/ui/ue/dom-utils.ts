@@ -68,6 +68,13 @@ export function formatElementDisplayName(ueId: string, element?: Element | null)
   if (rawText.length > 0 && rawText.length <= 28) {
     return rawText;
   }
+  if (element && typeof element.querySelector === 'function') {
+    const heading = element.querySelector('h1, h2, h3, h4, strong');
+    const headingText = (heading?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (headingText.length > 0 && headingText.length <= 28) {
+      return headingText;
+    }
+  }
   const explicitKind = (element?.getAttribute?.('data-ue-kind') ?? '').trim().toLowerCase();
   if (explicitKind && ELEMENT_KIND_LABELS[explicitKind]) {
     return ELEMENT_KIND_LABELS[explicitKind]!;

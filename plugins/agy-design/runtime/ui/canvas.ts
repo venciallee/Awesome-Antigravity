@@ -17,7 +17,7 @@
  */
 
 import type { CameraState, Point2D, Rect2D, ViewportSize } from './camera.ts';
-import { CameraController, clampNumber, formatWorldLayerTransform } from './camera.ts';
+import { CameraController, clampNumber, formatWorldLayerTransform, screenToWorld } from './camera.ts';
 import type { DiffViewController } from './diff-view.ts';
 import { DiffViewController as DiffViewCtrl } from './diff-view.ts';
 import {
@@ -1065,18 +1065,59 @@ export class AntigravityCanvasApp {
   }
 
   private hitTestShadowElement(boardId: string, clientX: number, clientY: number, deepSelect: boolean): string | null {
-    const shadow = this.boardMounter.getMounted(boardId)?.shadow;
-    if (!shadow || typeof shadow.elementsFromPoint !== 'function') return null;
-    const stack = shadow.elementsFromPoint(clientX, clientY);
-    for (const el of stack) {
-      if (el.getAttribute('data-ue-chrome') === 'true') continue;
-      const ueId = el.getAttribute('data-ue-id');
-      if (!ueId) continue;
-      if (!deepSelect && el.parentElement?.getAttribute('data-ue-component')) {
-        const compId = el.parentElement.getAttribute('data-ue-id');
-        if (compId) return compId;
+    const mounted = this.boardMounter.getMounted(boardId);
+    const board = this.manifest.boards[boardId];
+    const shadow = mounted?.shadow;
+    const SVG_CHILD_RE = /^(?:path|circle|rect|line|polyline|polygon|ellipse|g|use|defs|stop)$/i;
+
+    if (shadow && typeof shadow.elementsFromPoint === 'function') {
+      const stack = shadow.elementsFromPoint(clientX, clientY);
+      for (const rawEl of stack) {
+        if (rawEl.getAttribute('data-ue-chrome') === 'true') continue;
+        let el: Element | null = rawEl;
+        if (SVG_CHILD_RE.test(el.tagName)) {
+          const svgHost = el.closest('svg');
+          el = svgHost?.parentElement ?? svgHost ?? el;
+        }
+        const candidate = el.hasAttribute('data-ue-id') ? el : el.closest('[data-ue-id]');
+        if (!candidate || candidate.getAttribute('data-ue-chrome') === 'true') continue;
+        const ueId = candidate.getAttribute('data-ue-id');
+        if (!ueId) continue;
+        if (!deepSelect && candidate.parentElement?.getAttribute('data-ue-component')) {
+          const compId = candidate.parentElement.getAttribute('data-ue-id');
+          if (compId) return compId;
+        }
+        // Skip outer full-board wrapper if a smaller nested element exists in localRects
+        const lr = mounted?.localRectsByUeId.get(ueId);
+        if (board && lr && lr.w >= board.w * 0.94 && lr.h >= board.h * 0.94 && stack.length > 1) {
+          continue;
+        }
+        return ueId;
       }
-      return ueId;
+    }
+
+    // Fallback: world-space bounding-box hit test (accurate across scaled Shadow DOM & thin headings)
+    if (mounted && board && mounted.localRectsByUeId.size > 0) {
+      const vpRect = this.gestures.getCachedViewportRect();
+      const wp = screenToWorld(clientX - vpRect.left, clientY - vpRect.top, this.camera.state);
+      const lx = wp.x - board.x;
+      const ly = wp.y - board.y;
+      const slop = Math.min(8, 3 / Math.max(0.25, this.camera.state.z));
+      let bestId: string | null = null;
+      let bestArea = Infinity;
+      for (const [uid, r] of mounted.localRectsByUeId.entries()) {
+        if (r.w < 4 || r.h < 4) continue;
+        // Skip full-board root wrapper so inner cards/text win cleanly
+        if (r.w >= board.w * 0.94 && r.h >= board.h * 0.94) continue;
+        if (lx >= r.x - slop && lx <= r.x + r.w + slop && ly >= r.y - slop && ly <= r.y + r.h + slop) {
+          const area = r.w * r.h;
+          if (area < bestArea) {
+            bestArea = area;
+            bestId = uid;
+          }
+        }
+      }
+      if (bestId) return bestId;
     }
     return null;
   }
@@ -1486,12 +1527,16 @@ export class AntigravityCanvasApp {
     const lbl = document.getElementById('comment-anchor-label') ?? document.getElementById('comment-target-label');
     const mounted = ueId ? this.boardMounter.getMounted(boardId) : undefined;
     const targetEl = mounted && ueId ? mounted.shadow.querySelector(`[data-ue-id="${ueId.replace(/"/g, '\\"')}"]`) : null;
+    const boardLabel = this.manifest.boards[boardId]?.label ?? boardId;
     const friendlyTarget = ueId ? formatElementDisplayName(ueId, targetEl) : '';
-    if (lbl) lbl.textContent = `${this.manifest.boards[boardId]?.label ?? boardId}${friendlyTarget ? ` › ${friendlyTarget}` : ''}`;
+    if (lbl) {
+      lbl.textContent = friendlyTarget ? `${friendlyTarget} · ${boardLabel}` : boardLabel;
+      lbl.title = friendlyTarget ? `${boardLabel} › ${friendlyTarget}` : boardLabel;
+    }
 
     // macOS NSPopover smart dock & viewport-edge avoidance (never overlaps #canvas-dock or topbar)
-    const popW = 304;
-    const popH = 176;
+    const popW = 288;
+    const popH = 128;
     const topSafe = 62;
     const bottomSafe = Math.max(topSafe + popH, this.viewportSize.h - 84);
     const preferBelow = screenPt.y + 14 + popH <= bottomSafe;

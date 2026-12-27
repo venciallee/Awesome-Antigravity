@@ -1267,6 +1267,14 @@ html, body {
  * 30-overlay-pins.css — Selection Handles, Context Bar, Pins, Zoom Badge & Toast
  * ========================================================================== */
 
+.hover-box {
+  position: absolute;
+  border: 1px solid rgba(59, 130, 246, 0.58);
+  background: rgba(59, 130, 246, 0.045);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
 .sel-box {
   position: absolute;
   border: 1.5px solid var(--ag-accent);
@@ -1522,19 +1530,30 @@ html, body {
 
 #comment-popover {
   position: absolute;
-  width: 304px;
-  background: var(--ag-surface-1);
-  backdrop-filter: var(--ag-glass-blur);
-  -webkit-backdrop-filter: var(--ag-glass-blur);
-  border: 0.5px solid var(--ag-hairline);
-  box-shadow: var(--ag-glass-shadow);
-  border-radius: 16px;
-  padding: 12px 14px 10px;
+  width: 288px;
+  background: rgba(28, 28, 32, 0.92);
+  backdrop-filter: saturate(190%) blur(26px);
+  -webkit-backdrop-filter: saturate(190%) blur(26px);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.50),
+    0 2px 8px rgba(0, 0, 0, 0.28),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.16);
+  border-radius: 13px;
+  padding: 9px 11px 8px;
   display: none;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
   z-index: var(--z-comment-popover);
   pointer-events: auto;
+}
+[data-theme="light"] #comment-popover {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(0, 0, 0, 0.10);
+  box-shadow:
+    0 16px 38px rgba(0, 0, 0, 0.14),
+    0 2px 8px rgba(0, 0, 0, 0.06),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.90);
 }
 #comment-popover[data-open="true"] {
   display: flex;
@@ -1545,40 +1564,39 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 .comment-pop-title-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  flex: 1;
   min-width: 0;
 }
 .comment-pop-dot {
-  width: 7px;
-  height: 7px;
+  width: 5px;
+  height: 5px;
   border-radius: 999px;
   background: var(--ag-accent);
-  box-shadow: 0 0 0 2.5px rgba(59, 130, 246, 0.22);
   flex-shrink: 0;
 }
 #comment-anchor-label {
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -0.01em;
   color: var(--ag-ink);
-  opacity: 0.86;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .comment-close-btn {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border: none;
-  border-radius: 999px;
-  background: var(--ag-surface-2);
-  color: var(--ag-ink-secondary);
-  font-size: 13px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ag-ink-muted);
+  font-size: 14px;
   line-height: 1;
   display: inline-grid;
   place-items: center;
@@ -1587,7 +1605,7 @@ html, body {
   transition: background-color var(--ag-dur-fast) var(--ag-ease-out), color var(--ag-dur-fast) var(--ag-ease-out);
 }
 .comment-close-btn:hover {
-  background: var(--ag-surface-3);
+  background: var(--ag-surface-2);
   color: var(--ag-ink);
 }
 
@@ -1595,15 +1613,16 @@ html, body {
 #comment-popover textarea,
 #comment-input {
   width: 100%;
-  min-height: 62px;
+  min-height: 36px;
+  max-height: 120px;
   border: none;
   border-radius: 0;
   background: transparent;
   color: var(--ag-ink);
   font: inherit;
-  font-size: 13px;
-  line-height: 1.5;
-  padding: 2px 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding: 1px 0;
   resize: none;
   outline: none;
   box-shadow: none;
@@ -1624,41 +1643,61 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 8px;
-  border-top: 0.5px solid var(--ag-hairline);
+  padding-top: 2px;
 }
 .comment-kbd-hint {
   font-family: var(--ag-mono);
   font-size: 10.5px;
   font-weight: 500;
-  color: var(--ag-ink);
-  opacity: 0.78;
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: var(--ag-surface-3);
-  border: 0.5px solid var(--ag-hairline);
+  color: var(--ag-ink-muted);
+  opacity: 0.65;
   letter-spacing: 0.02em;
 }
 .comment-pop-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
 }
 .comment-note-btn {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 0.5px solid var(--ag-hairline);
-  background: var(--ag-surface-2);
-  color: var(--ag-ink);
+  height: 25px;
+  padding: 0 7px;
+  margin-left: -7px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ag-ink-secondary);
   font: inherit;
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color var(--ag-dur-fast) var(--ag-ease-out), color var(--ag-dur-fast) var(--ag-ease-out);
+}
+.comment-note-btn:hover {
+  background: var(--ag-surface-2);
+  color: var(--ag-ink);
+}
+.comment-note-btn:active { transform: scale(0.97); }
+
+.comment-send-btn {
+  height: 25px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: none;
+  background: var(--ag-primary-bg);
+  color: var(--ag-primary-ink);
+  box-shadow: var(--ag-primary-shadow);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
   transition: background-color var(--ag-dur-fast) var(--ag-ease-out), transform var(--ag-dur-fast) var(--ag-ease-spring);
 }
-.comment-note-btn:hover { background: var(--ag-surface-3); }
-.comment-note-btn:active { transform: scale(0.96); }
+.comment-send-btn:hover { background: var(--ag-primary-hover); }
+.comment-send-btn:active { transform: scale(0.96); }
 
 /* Crash / Offline Retry Banner */
 #canvas-error-banner {
@@ -2824,12 +2863,12 @@ html, body {
               </div>
               <button type="button" class="comment-close-btn" id="btn-comment-close" aria-label="Close comment">×</button>
             </div>
-            <textarea id="comment-input" placeholder="Describe the change for this element…"></textarea>
+            <textarea id="comment-input" rows="2" placeholder="Describe the change for this element…"></textarea>
             <div class="comment-pop-footer">
-              <span class="comment-kbd-hint" aria-hidden="true">⌘↵</span>
+              <button type="button" class="comment-note-btn" id="btn-comment-save">Save note</button>
               <div class="comment-pop-actions">
-                <button type="button" class="comment-note-btn" id="btn-comment-save">Save Note</button>
-                <button type="button" class="dock-ask-btn" id="btn-comment-send" style="height:28px;padding:0 12px;">Send to Agent</button>
+                <span class="comment-kbd-hint" aria-hidden="true">⌘↵</span>
+                <button type="button" class="comment-send-btn" id="btn-comment-send">Send</button>
               </div>
             </div>
           </div>
@@ -7518,7 +7557,7 @@ exports["MOBILE_VIEWPORT_BREAKPOINT_PX"] = MOBILE_VIEWPORT_BREAKPOINT_PX;
  *
  * Zero external CDN, zero browser storage, zero dynamic code execution.
  */
-const { CameraController, clampNumber, formatWorldLayerTransform } = __agReq("./camera.js");
+const { CameraController, clampNumber, formatWorldLayerTransform, screenToWorld } = __agReq("./camera.js");
 const { DiffViewController: DiffViewCtrl } = __agReq("./diff-view.js");
 const {
   FLOW_CANVAS_FALLBACK_THRESHOLD,
@@ -8550,18 +8589,59 @@ class AntigravityCanvasApp {
   }
 
           hitTestShadowElement(boardId        , clientX        , clientY        , deepSelect         )                {
-    const shadow = this.boardMounter.getMounted(boardId)?.shadow;
-    if (!shadow || typeof shadow.elementsFromPoint !== 'function') return null;
-    const stack = shadow.elementsFromPoint(clientX, clientY);
-    for (const el of stack) {
-      if (el.getAttribute('data-ue-chrome') === 'true') continue;
-      const ueId = el.getAttribute('data-ue-id');
-      if (!ueId) continue;
-      if (!deepSelect && el.parentElement?.getAttribute('data-ue-component')) {
-        const compId = el.parentElement.getAttribute('data-ue-id');
-        if (compId) return compId;
+    const mounted = this.boardMounter.getMounted(boardId);
+    const board = this.manifest.boards[boardId];
+    const shadow = mounted?.shadow;
+    const SVG_CHILD_RE = /^(?:path|circle|rect|line|polyline|polygon|ellipse|g|use|defs|stop)$/i;
+
+    if (shadow && typeof shadow.elementsFromPoint === 'function') {
+      const stack = shadow.elementsFromPoint(clientX, clientY);
+      for (const rawEl of stack) {
+        if (rawEl.getAttribute('data-ue-chrome') === 'true') continue;
+        let el                 = rawEl;
+        if (SVG_CHILD_RE.test(el.tagName)) {
+          const svgHost = el.closest('svg');
+          el = svgHost?.parentElement ?? svgHost ?? el;
+        }
+        const candidate = el.hasAttribute('data-ue-id') ? el : el.closest('[data-ue-id]');
+        if (!candidate || candidate.getAttribute('data-ue-chrome') === 'true') continue;
+        const ueId = candidate.getAttribute('data-ue-id');
+        if (!ueId) continue;
+        if (!deepSelect && candidate.parentElement?.getAttribute('data-ue-component')) {
+          const compId = candidate.parentElement.getAttribute('data-ue-id');
+          if (compId) return compId;
+        }
+        // Skip outer full-board wrapper if a smaller nested element exists in localRects
+        const lr = mounted?.localRectsByUeId.get(ueId);
+        if (board && lr && lr.w >= board.w * 0.94 && lr.h >= board.h * 0.94 && stack.length > 1) {
+          continue;
+        }
+        return ueId;
       }
-      return ueId;
+    }
+
+    // Fallback: world-space bounding-box hit test (accurate across scaled Shadow DOM & thin headings)
+    if (mounted && board && mounted.localRectsByUeId.size > 0) {
+      const vpRect = this.gestures.getCachedViewportRect();
+      const wp = screenToWorld(clientX - vpRect.left, clientY - vpRect.top, this.camera.state);
+      const lx = wp.x - board.x;
+      const ly = wp.y - board.y;
+      const slop = Math.min(8, 3 / Math.max(0.25, this.camera.state.z));
+      let bestId                = null;
+      let bestArea = Infinity;
+      for (const [uid, r] of mounted.localRectsByUeId.entries()) {
+        if (r.w < 4 || r.h < 4) continue;
+        // Skip full-board root wrapper so inner cards/text win cleanly
+        if (r.w >= board.w * 0.94 && r.h >= board.h * 0.94) continue;
+        if (lx >= r.x - slop && lx <= r.x + r.w + slop && ly >= r.y - slop && ly <= r.y + r.h + slop) {
+          const area = r.w * r.h;
+          if (area < bestArea) {
+            bestArea = area;
+            bestId = uid;
+          }
+        }
+      }
+      if (bestId) return bestId;
     }
     return null;
   }
@@ -8971,12 +9051,16 @@ class AntigravityCanvasApp {
     const lbl = document.getElementById('comment-anchor-label') ?? document.getElementById('comment-target-label');
     const mounted = ueId ? this.boardMounter.getMounted(boardId) : undefined;
     const targetEl = mounted && ueId ? mounted.shadow.querySelector(`[data-ue-id="${ueId.replace(/"/g, '\\"')}"]`) : null;
+    const boardLabel = this.manifest.boards[boardId]?.label ?? boardId;
     const friendlyTarget = ueId ? formatElementDisplayName(ueId, targetEl) : '';
-    if (lbl) lbl.textContent = `${this.manifest.boards[boardId]?.label ?? boardId}${friendlyTarget ? ` › ${friendlyTarget}` : ''}`;
+    if (lbl) {
+      lbl.textContent = friendlyTarget ? `${friendlyTarget} · ${boardLabel}` : boardLabel;
+      lbl.title = friendlyTarget ? `${boardLabel} › ${friendlyTarget}` : boardLabel;
+    }
 
     // macOS NSPopover smart dock & viewport-edge avoidance (never overlaps #canvas-dock or topbar)
-    const popW = 304;
-    const popH = 176;
+    const popW = 288;
+    const popH = 128;
     const topSafe = 62;
     const bottomSafe = Math.max(topSafe + popH, this.viewportSize.h - 84);
     const preferBelow = screenPt.y + 14 + popH <= bottomSafe;
@@ -11052,6 +11136,7 @@ class GestureController {
           dragSession              = null;
           altKeyHeld = false;
           spaceKeyHeld = false;
+          lastHoverKey = '';
 
   constructor(host                       , touchTracker                      ) {
     this.host = host;
@@ -11167,6 +11252,18 @@ class GestureController {
         }
         this.dragSession = null;
         vp.dataset.panning = 'false';
+      },
+      { signal },
+    );
+
+    vp.addEventListener(
+      'pointerleave',
+      () => {
+        if (this.lastHoverKey) {
+          this.lastHoverKey = '';
+          this.host.onSetHoveredUeRectWorld(null);
+          this.host.onRequestRender();
+        }
       },
       { signal },
     );
@@ -11378,18 +11475,38 @@ class GestureController {
     }
 
     if (!this.dragSession) {
-      const selBoardId = this.host.getSelectedBoardId();
-      if (this.altKeyHeld && selBoardId) {
-        const board = this.host.getBoard(selBoardId);
-        const mounted = this.host.getMountedBoard(selBoardId);
-        if (board && mounted) {
-          const hId = this.host.hitTestShadowElement(board.id, e.clientX, e.clientY, true);
-          const local = hId ? mounted.localRectsByUeId.get(hId) : undefined;
-          this.host.onSetHoveredUeRectWorld(
-            local ? { x: board.x + local.x, y: board.y + local.y, w: local.w, h: local.h } : null,
-          );
-          this.host.onRequestRender();
+      const targetEl = e.target                      ;
+      const tool = this.host.getTool();
+      if (
+        e.pointerType !== 'touch' &&
+        !this.spaceKeyHeld &&
+        (tool === 'select' || tool === 'comment') &&
+        !targetEl?.closest(INTERACTIVE_CHROME_SELECTOR)
+      ) {
+        const wpHover = screenToWorld(sx, sy, this.host.camera.state);
+        const hits = this.host.queryBoardsAtPoint(wpHover.x, wpHover.y);
+        const topBoard = hits[hits.length - 1];
+        if (topBoard) {
+          const mounted = this.host.getMountedBoard(topBoard.id);
+          const hId = mounted
+            ? this.host.hitTestShadowElement(topBoard.id, e.clientX, e.clientY, this.altKeyHeld || e.metaKey || e.ctrlKey)
+            : null;
+          const local = hId && mounted ? mounted.localRectsByUeId.get(hId) : undefined;
+          const nextKey = local ? `${topBoard.id}:${hId}` : '';
+          if (nextKey !== this.lastHoverKey) {
+            this.lastHoverKey = nextKey;
+            this.host.onSetHoveredUeRectWorld(
+              local ? { x: topBoard.x + local.x, y: topBoard.y + local.y, w: local.w, h: local.h } : null,
+            );
+            this.host.onRequestRender();
+          }
+          return;
         }
+      }
+      if (this.lastHoverKey) {
+        this.lastHoverKey = '';
+        this.host.onSetHoveredUeRectWorld(null);
+        this.host.onRequestRender();
       }
       return;
     }
@@ -12194,6 +12311,7 @@ class OverlayRenderer {
 
   // Pooled persistent DOM nodes (allocated ONCE in constructor, never torn down per frame)
                    selBoxEl                ;
+                   hoverBoxEl                ;
                    selLabelEl                ;
                    selLabelTextEl                 ;
                    selFocusBtnEl                   ;
@@ -12219,6 +12337,10 @@ class OverlayRenderer {
           lastRedlineVisible = false;
           lastRedlineTransform = '';
           lastRedlineText = '';
+          lastHoverVisible = false;
+          lastHoverTransform = '';
+          lastHoverW = '';
+          lastHoverH = '';
           lastSelectionScreenRect                = null;
           totalDomNodesCreated = 0;
 
@@ -12227,7 +12349,12 @@ class OverlayRenderer {
     this.doc = opts.documentRef ?? (overlayEl.ownerDocument || document);
     this.onPinClick = opts.onPinClick;
 
-    // 1. Pooled Selection Box + Label + Focus Button
+    // 1. Pooled Selection Box + Live Hover Outline + Label + Focus Button
+    this.hoverBoxEl = this.createEl('div', 'hover-box');
+    this.hoverBoxEl.style.left = '0px';
+    this.hoverBoxEl.style.top = '0px';
+    this.hoverBoxEl.style.display = 'none';
+
     this.selBoxEl = this.createEl('div', 'sel-box');
     this.selBoxEl.style.left = '0px';
     this.selBoxEl.style.top = '0px';
@@ -12276,7 +12403,7 @@ class OverlayRenderer {
       'position:absolute;left:0px;top:0px;display:none;background:#C2413B;color:#FFF;' +
       'font-size:10px;padding:1px 5px;border-radius:4px;font-family:var(--ag-mono);pointer-events:none;';
 
-    this.overlayEl.append(this.selBoxEl, this.redlineBadgeEl);
+    this.overlayEl.append(this.hoverBoxEl, this.selBoxEl, this.redlineBadgeEl);
 
     // 5. Single delegated click listener for all pooled comment pins (zero per-frame closures)
     if (typeof this.overlayEl.addEventListener === 'function') {
@@ -12505,6 +12632,45 @@ class OverlayRenderer {
         this.redlineBadgeEl.style.display = 'none';
         this.lastRedlineVisible = false;
       }
+    }
+
+    // Live Hover Outline (zero-allocation pooled box in Select/Comment modes)
+    const showHover =
+      Boolean(hoveredUeRectWorld) &&
+      !(
+        selectedBoard &&
+        selectedUeId &&
+        selectedUeLocalRect &&
+        hoveredUeRectWorld &&
+        Math.abs(hoveredUeRectWorld.x - (selectedBoard.x + selectedUeLocalRect.x)) < 0.5 &&
+        Math.abs(hoveredUeRectWorld.y - (selectedBoard.y + selectedUeLocalRect.y)) < 0.5 &&
+        Math.abs(hoveredUeRectWorld.w - selectedUeLocalRect.w) < 0.5 &&
+        Math.abs(hoveredUeRectWorld.h - selectedUeLocalRect.h) < 0.5
+      );
+    if (showHover && hoveredUeRectWorld) {
+      const hs = projectWorldRectToScreen(hoveredUeRectWorld, cam);
+      if (!this.lastHoverVisible) {
+        this.hoverBoxEl.style.display = 'block';
+        this.lastHoverVisible = true;
+      }
+      const nextTransform = `translate3d(${hs.x.toFixed(2)}px, ${hs.y.toFixed(2)}px, 0)`;
+      if (this.lastHoverTransform !== nextTransform) {
+        this.hoverBoxEl.style.transform = nextTransform;
+        this.lastHoverTransform = nextTransform;
+      }
+      const nextW = `${hs.w.toFixed(2)}px`;
+      if (this.lastHoverW !== nextW) {
+        this.hoverBoxEl.style.width = nextW;
+        this.lastHoverW = nextW;
+      }
+      const nextH = `${hs.h.toFixed(2)}px`;
+      if (this.lastHoverH !== nextH) {
+        this.hoverBoxEl.style.height = nextH;
+        this.lastHoverH = nextH;
+      }
+    } else if (this.lastHoverVisible) {
+      this.hoverBoxEl.style.display = 'none';
+      this.lastHoverVisible = false;
     }
 
     // Reconcile pooled comment pins via translate3d
@@ -19795,7 +19961,7 @@ class ChromeController {
     const sendBtn = document.getElementById('btn-comment-send')                            ;
     if (sendBtn) {
       sendBtn.style.display = 'inline-flex';
-      sendBtn.textContent = isLiveChat ? 'Send to Agent' : 'Copy for Chat';
+      sendBtn.textContent = isLiveChat ? 'Send' : 'Copy';
     }
     const askInput = document.getElementById('ask-agent-input')                           ;
     if (askInput) {
@@ -20295,6 +20461,13 @@ function formatElementDisplayName(ueId        , element                 )       
   const rawText = (element?.textContent ?? '').replace(/\s+/g, ' ').trim();
   if (rawText.length > 0 && rawText.length <= 28) {
     return rawText;
+  }
+  if (element && typeof element.querySelector === 'function') {
+    const heading = element.querySelector('h1, h2, h3, h4, strong');
+    const headingText = (heading?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (headingText.length > 0 && headingText.length <= 28) {
+      return headingText;
+    }
   }
   const explicitKind = (element?.getAttribute?.('data-ue-kind') ?? '').trim().toLowerCase();
   if (explicitKind && ELEMENT_KIND_LABELS[explicitKind]) {

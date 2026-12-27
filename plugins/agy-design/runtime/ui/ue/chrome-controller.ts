@@ -98,7 +98,7 @@ export class ChromeController {
     const sendBtn = document.getElementById('btn-comment-send') as HTMLButtonElement | null;
     if (sendBtn) {
       sendBtn.style.display = 'inline-flex';
-      sendBtn.textContent = isLiveChat ? 'Send to Agent' : 'Copy for Chat';
+      sendBtn.textContent = isLiveChat ? 'Send' : 'Copy';
     }
     const askInput = document.getElementById('ask-agent-input') as HTMLInputElement | null;
     if (askInput) {

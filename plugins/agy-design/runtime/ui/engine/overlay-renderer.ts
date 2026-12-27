@@ -64,6 +64,7 @@ export class OverlayRenderer {
 
   // Pooled persistent DOM nodes (allocated ONCE in constructor, never torn down per frame)
   private readonly selBoxEl: HTMLDivElement;
+  private readonly hoverBoxEl: HTMLDivElement;
   private readonly selLabelEl: HTMLDivElement;
   private readonly selLabelTextEl: HTMLSpanElement;
   private readonly selFocusBtnEl: HTMLButtonElement;
@@ -89,6 +90,10 @@ export class OverlayRenderer {
   private lastRedlineVisible = false;
   private lastRedlineTransform = '';
   private lastRedlineText = '';
+  private lastHoverVisible = false;
+  private lastHoverTransform = '';
+  private lastHoverW = '';
+  private lastHoverH = '';
   private lastSelectionScreenRect: Rect2D | null = null;
   private totalDomNodesCreated = 0;
 
@@ -97,7 +102,12 @@ export class OverlayRenderer {
     this.doc = opts.documentRef ?? (overlayEl.ownerDocument || document);
     this.onPinClick = opts.onPinClick;
 
-    // 1. Pooled Selection Box + Label + Focus Button
+    // 1. Pooled Selection Box + Live Hover Outline + Label + Focus Button
+    this.hoverBoxEl = this.createEl('div', 'hover-box');
+    this.hoverBoxEl.style.left = '0px';
+    this.hoverBoxEl.style.top = '0px';
+    this.hoverBoxEl.style.display = 'none';
+
     this.selBoxEl = this.createEl('div', 'sel-box');
     this.selBoxEl.style.left = '0px';
     this.selBoxEl.style.top = '0px';
@@ -146,7 +156,7 @@ export class OverlayRenderer {
       'position:absolute;left:0px;top:0px;display:none;background:#C2413B;color:#FFF;' +
       'font-size:10px;padding:1px 5px;border-radius:4px;font-family:var(--ag-mono);pointer-events:none;';
 
-    this.overlayEl.append(this.selBoxEl, this.redlineBadgeEl);
+    this.overlayEl.append(this.hoverBoxEl, this.selBoxEl, this.redlineBadgeEl);
 
     // 5. Single delegated click listener for all pooled comment pins (zero per-frame closures)
     if (typeof this.overlayEl.addEventListener === 'function') {
@@ -375,6 +385,45 @@ export class OverlayRenderer {
         this.redlineBadgeEl.style.display = 'none';
         this.lastRedlineVisible = false;
       }
+    }
+
+    // Live Hover Outline (zero-allocation pooled box in Select/Comment modes)
+    const showHover =
+      Boolean(hoveredUeRectWorld) &&
+      !(
+        selectedBoard &&
+        selectedUeId &&
+        selectedUeLocalRect &&
+        hoveredUeRectWorld &&
+        Math.abs(hoveredUeRectWorld.x - (selectedBoard.x + selectedUeLocalRect.x)) < 0.5 &&
+        Math.abs(hoveredUeRectWorld.y - (selectedBoard.y + selectedUeLocalRect.y)) < 0.5 &&
+        Math.abs(hoveredUeRectWorld.w - selectedUeLocalRect.w) < 0.5 &&
+        Math.abs(hoveredUeRectWorld.h - selectedUeLocalRect.h) < 0.5
+      );
+    if (showHover && hoveredUeRectWorld) {
+      const hs = projectWorldRectToScreen(hoveredUeRectWorld, cam);
+      if (!this.lastHoverVisible) {
+        this.hoverBoxEl.style.display = 'block';
+        this.lastHoverVisible = true;
+      }
+      const nextTransform = `translate3d(${hs.x.toFixed(2)}px, ${hs.y.toFixed(2)}px, 0)`;
+      if (this.lastHoverTransform !== nextTransform) {
+        this.hoverBoxEl.style.transform = nextTransform;
+        this.lastHoverTransform = nextTransform;
+      }
+      const nextW = `${hs.w.toFixed(2)}px`;
+      if (this.lastHoverW !== nextW) {
+        this.hoverBoxEl.style.width = nextW;
+        this.lastHoverW = nextW;
+      }
+      const nextH = `${hs.h.toFixed(2)}px`;
+      if (this.lastHoverH !== nextH) {
+        this.hoverBoxEl.style.height = nextH;
+        this.lastHoverH = nextH;
+      }
+    } else if (this.lastHoverVisible) {
+      this.hoverBoxEl.style.display = 'none';
+      this.lastHoverVisible = false;
     }
 
     // Reconcile pooled comment pins via translate3d

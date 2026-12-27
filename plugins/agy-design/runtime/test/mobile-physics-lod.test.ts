@@ -46,6 +46,7 @@ import { STRTree } from '../ui/rtree.ts';
 import { buildFlowEdgeIndex, renderFlowSvg, selectVisibleFlowEdges } from '../ui/flow-layer.ts';
 import { Plane0Renderer, truncateCanvasText } from '../ui/engine/plane0-renderer.ts';
 import { OverlayRenderer } from '../ui/engine/overlay-renderer.ts';
+import { formatElementDisplayName } from '../ui/ue/dom-utils.ts';
 import { BoardMounter } from '../ui/engine/board-mounter.ts';
 import { OpEngine } from '../ui/engine/op-engine.ts';
 import { SessionSyncController } from '../ui/engine/session-sync.ts';
@@ -894,6 +895,10 @@ describe('Wave 1B Perf Fixes: P0-3 Backoff, BitmapLruCache.setMaxBytes, Plane0Re
     assert.equal(r1.domCreationsThisFrame, 1);
     assert.equal(r1.visiblePinCount, 1);
     assert.ok(r1.selectionScreenRect);
+    const hoverBoxNode = overlayEl.children.find((c) => c.className === 'hover-box');
+    assert.ok(hoverBoxNode, 'Pooled hover-box should be mounted in constructor');
+    assert.equal(hoverBoxNode.style.display, 'block', 'Hover box shows when hovering a non-selected element');
+    assert.ok(hoverBoxNode.style.transform?.startsWith('translate3d('), 'Hover box positions via translate3d');
 
     // Frames 2..20 pan/zoom -> STRICTLY ZERO DOM node creations!
     for (let i = 0; i < 19; i++) {
@@ -926,6 +931,16 @@ describe('Wave 1B Perf Fixes: P0-3 Backoff, BitmapLruCache.setMaxBytes, Plane0Re
     overlayEl.dispatchClick(pinNode);
     assert.equal(clickedThreadId, '', 'Disposed renderer must abort delegated click listener');
     assert.equal(renderer.getPooledPinCount(), 0);
+
+    // formatElementDisplayName prefers inner heading over long card body or raw ueId suffix
+    const cardEl = {
+      tagName: 'ARTICLE',
+      textContent: '方案 B · 推荐 Linear 轻双色玻璃体 1.45px 描边叠加 14% 透光填色，更有实体玻璃层感与层次',
+      getAttribute: () => null,
+      querySelector: (sel: string) =>
+        sel.includes('h2') ? { textContent: 'Linear 轻双色玻璃体' } : null,
+    } as unknown as Element;
+    assert.equal(formatElementDisplayName('dir-b-card-bar', cardEl), 'Linear 轻双色玻璃体');
   });
 
   it('P1-4 & P1-8: memoizes renderFlowSvg with static <defs> and bounds BoardMounter htmlCache LRU', () => {
