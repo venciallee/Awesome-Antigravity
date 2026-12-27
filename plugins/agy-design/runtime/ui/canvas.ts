@@ -1500,7 +1500,9 @@ export class AntigravityCanvasApp {
     const label = `${String(count + 1).padStart(2, '0')} ${spec.label.replace(/^\d+\s+/, '')}`;
     const html = spec.html.replace(spec.label, label);
     const contentHash = fnv1aHash32(html);
-    const x = 80 + count * (spec.width + 80);
+    const existingBoards = Object.values(this.manifest.boards).filter((b) => !b.hidden);
+    const maxRight = existingBoards.reduce((acc, b) => Math.max(acc, b.x + b.w), 0);
+    const x = existingBoards.length === 0 ? 80 : maxRight + 80;
     const y = 80;
     if (this.bridge.isConnected()) {
       try {

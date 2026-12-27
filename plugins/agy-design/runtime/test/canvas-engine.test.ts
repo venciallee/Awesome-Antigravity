@@ -859,8 +859,8 @@ describe('Apple x Linear Canvas-First Design Studio Shell, Presets & Antigravity
     assert.deepEqual(Object.keys(EMPTY_ARTBOARD_PRESETS), ['desktop', 'phone', 'slide', 'doc']);
     assert.equal(EMPTY_ARTBOARD_PRESETS.desktop.width, 1440);
     assert.equal(EMPTY_ARTBOARD_PRESETS.desktop.height, 900);
-    assert.equal(EMPTY_ARTBOARD_PRESETS.phone.width, 390);
-    assert.equal(EMPTY_ARTBOARD_PRESETS.phone.height, 844);
+    assert.equal(EMPTY_ARTBOARD_PRESETS.phone.width, 393);
+    assert.equal(EMPTY_ARTBOARD_PRESETS.phone.height, 852);
     assert.equal(EMPTY_ARTBOARD_PRESETS.slide.width, 1280);
     assert.equal(EMPTY_ARTBOARD_PRESETS.slide.height, 720);
     assert.equal(EMPTY_ARTBOARD_PRESETS.doc.width, 816);

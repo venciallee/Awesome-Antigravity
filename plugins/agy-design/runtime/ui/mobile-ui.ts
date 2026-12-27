@@ -541,7 +541,7 @@ export class MobileUiController {
       presetStrip.style.cssText = 'display:none;grid-template-columns:1fr 1fr;gap:6px;';
       for (const p of [
         { key: 'desktop', label: 'Desktop', dim: '1440×900' },
-        { key: 'phone', label: 'Phone', dim: '390×844' },
+        { key: 'phone', label: 'Phone', dim: '393×852 pt' },
         { key: 'slide', label: 'Slide 16:9', dim: '1280×720' },
         { key: 'doc', label: 'Doc', dim: '816×1056' },
       ]) {
