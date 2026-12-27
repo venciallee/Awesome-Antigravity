@@ -59,6 +59,9 @@ Run visual inspection ONLY for: newly created boards, major layout rewrites, Lay
     8. `HIER-TABLE-01` & `HIER-DENSE-01` (`P1`): Numeric table columns 100% right-aligned + `tabular-nums`; zero `grid-auto-flow: dense`.
     9. `TYPE-CJK-01/02` (`P1`): Latin fonts precede CJK fonts; CJK prose `line-height >= 1.55` (`1.65–1.75` target), `<= 14px` CJK weight `<= 600`, zero `word-break: break-all`.
     10. `TYPE-CLAMP-01` (`P0`/`P1`): Zero rigid `height:` on `-webkit-line-clamp` and zero clipping/overflow at `1.35×` Dynamic Type scale.
+    11. `HIER-AXIS-01` (`P1`): Vertically stacked sibling cards/sections MUST share a single outer and inner optical text rail (`<= 3.5px` drift; never mix `20px` and `16px` horizontal padding across stacked cards).
+    12. `HIER-HOLLOW-01` (`P1`): Non-deck/non-empty-state screens MUST maintain authentic product density (no contiguous vertical dead-void `>= 42%` of usable viewport height and vertical content coverage `>= 36%`).
+- **Authentic Native Navigation Chrome**: Reject fake rounded `"Back"` pill buttons on iOS & Android detail views. Require authentic iOS `< ParentTitle` chevron back navigation bars (with SF optical alignment + Liquid Glass floating chrome where earned), Android Material 3 `←` icon TopAppBar (`48×48dp` target), and authentic macOS Split-View window/toolbar/sidebar density on desktop workbenches.
 - **3-Archetype Table Spectrum (`TABLE-01`..`TABLE-08` + `TABLE-OPEN-01`)**:
   - Pick the right archetype first, then enforce its matching rules (NEVER mix archetypes!):
     1. **`editorial-open`** (`data-table-variant="editorial-open"`, 2–3 col chat/doc/status tables): Chromeless & flush-left with surrounding prose — transparent `th` background, zero vertical cell borders, zero outer card wrapper, `vertical-align: top` natural wrapping, `16–24px` gutter, `12–16px` row padding, no bottom border on last row (`TABLE-OPEN-01`, **exempt** from enterprise sticky/right-align/zebra probes!).

@@ -754,6 +754,253 @@ export function buildDomAuditScript(
         });
       }
 
+      // 8f-2. HIER-AXIS-01: optical inner/outer text-rail alignment across vertically stacked sibling cards
+      const maxAxisDriftPx = guardrails.maxAxisDriftPx ?? 3.5;
+      const axisCandidates = new Map();
+      const cardVisuals = [];
+      for (const el of document.querySelectorAll('div, section, article, aside, ul, ol')) {
+        if (!isVisible(el) || el.closest('[data-ue-chrome="true"]') || isIgnored(el, 'axis')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.height < 40 || r.height >= boardH * 0.78 || r.width < 160 || r.top >= boardH || r.bottom <= 0) continue;
+        const axisTokens = [
+          typeof el.className === 'string' ? el.className : '',
+          el.id || '',
+          el.getAttribute('data-role') || '',
+        ].join(' ');
+        if (SHELL_TOKEN_RE.test(axisTokens)) continue;
+        const cs = getComputedStyle(el);
+        if (cs.position === 'fixed' || cs.position === 'sticky' || cs.position === 'absolute') continue;
+        const bw = Math.max(parseFloat(cs.borderTopWidth) || 0, parseFloat(cs.borderLeftWidth) || 0);
+        const bg = parseRgbSat(cs.backgroundColor);
+        const hasSurface = bw >= 0.5 || bg.alpha >= 0.85;
+        if (!hasSurface) continue;
+        const parent = el.parentElement;
+        if (!parent || !isVisible(parent)) continue;
+        const pr = parent.getBoundingClientRect();
+        if (pr.width <= 0 || r.width < pr.width * 0.72) continue;
+        if (!axisCandidates.has(parent)) axisCandidates.set(parent, []);
+        axisCandidates.get(parent).push({ el, r, cs });
+      }
+      const mediaRects = [];
+      for (const m of document.querySelectorAll('svg, img, [data-role="avatar"], [data-role="icon"]')) {
+        if (!isVisible(m) || m.closest('[data-ue-chrome="true"]') || isIgnored(m, 'axis')) continue;
+        const mr = m.getBoundingClientRect();
+        if (mr.width > 4 && mr.height > 4) mediaRects.push({ el: m, left: mr.left, right: mr.right, top: mr.top, bottom: mr.bottom });
+      }
+      let axisReported = false;
+      for (const [, group] of axisCandidates.entries()) {
+        if (axisReported || group.length < 2) continue;
+        group.sort((a, b) => a.r.top - b.r.top);
+        const stacked = [];
+        for (const item of group) {
+          if (stacked.length === 0) {
+            stacked.push(item);
+          } else {
+            const prev = stacked[stacked.length - 1];
+            if (item.r.top >= prev.r.bottom - 2 && Math.abs(item.r.left - prev.r.left) <= 36) {
+              stacked.push(item);
+            }
+          }
+        }
+        if (stacked.length < 2) continue;
+        const outerLefts = stacked.map((s) => s.r.left);
+        const outerRights = stacked.map((s) => s.r.right);
+        const outerLeftDrift = Math.max(...outerLefts) - Math.min(...outerLefts);
+        const outerRightDrift = Math.max(...outerRights) - Math.min(...outerRights);
+        if (outerLeftDrift > maxAxisDriftPx || outerRightDrift > maxAxisDriftPx) {
+          hierarchyFindings.push({
+            id: 'HIER-AXIS-01',
+            severity: 'P1',
+            ueId: getUeId(stacked[1].el) || getUeId(stacked[0].el),
+            layer: 1,
+            category: 'alignment',
+            message: 'Stacked cards drift on outer column rail (left drift ' + Math.round(outerLeftDrift) + 'px, right drift ' + Math.round(outerRightDrift) + 'px; max ' + maxAxisDriftPx + 'px).',
+            fixHint: 'Align all stacked sibling cards to the exact same outer horizontal margin/grid column.',
+          });
+          axisReported = true;
+          break;
+        }
+        const innerLeftSamples = [];
+        const innerRightSamples = [];
+        for (const item of stacked) {
+          const padL = parseFloat(item.cs.paddingLeft) || 0;
+          const padR = parseFloat(item.cs.paddingRight) || 0;
+          const borderL = parseFloat(item.cs.borderLeftWidth) || 0;
+          const borderR = parseFloat(item.cs.borderRightWidth) || 0;
+          let railL = null;
+          let railR = null;
+          if (padL >= 4 && padL <= 48) {
+            railL = item.r.left + borderL + padL;
+          } else {
+            const kids = Array.from(item.el.children).filter((k) => isVisible(k) && !isIgnored(k, 'axis'));
+            const kidLefts = [];
+            for (const k of kids) {
+              const kr = k.getBoundingClientRect();
+              const kcs = getComputedStyle(k);
+              const kPadL = parseFloat(kcs.paddingLeft) || 0;
+              const kBorderL = parseFloat(kcs.borderLeftWidth) || 0;
+              const inset = (kr.left + kBorderL + kPadL) - item.r.left;
+              if (inset >= 4 && inset <= 48) kidLefts.push(kr.left + kBorderL + kPadL);
+            }
+            if (kidLefts.length > 0) railL = Math.min(...kidLefts);
+          }
+          if (padR >= 4 && padR <= 48) {
+            railR = item.r.right - borderR - padR;
+          } else {
+            const kids = Array.from(item.el.children).filter((k) => isVisible(k) && !isIgnored(k, 'axis'));
+            const kidRights = [];
+            for (const k of kids) {
+              const kr = k.getBoundingClientRect();
+              const kcs = getComputedStyle(k);
+              const kPadR = parseFloat(kcs.paddingRight) || 0;
+              const kBorderR = parseFloat(kcs.borderRightWidth) || 0;
+              const inset = item.r.right - (kr.right - kBorderR - kPadR);
+              if (inset >= 4 && inset <= 48) kidRights.push(kr.right - kBorderR - kPadR);
+            }
+            if (kidRights.length > 0) railR = Math.max(...kidRights);
+          }
+          if (railL !== null) innerLeftSamples.push({ el: item.el, x: railL });
+          if (railR !== null) innerRightSamples.push({ el: item.el, x: railR });
+        }
+        if (innerLeftSamples.length >= 2) {
+          const minX = Math.min(...innerLeftSamples.map((s) => s.x));
+          const maxX = Math.max(...innerLeftSamples.map((s) => s.x));
+          const drift = maxX - minX;
+          if (drift > maxAxisDriftPx) {
+            const offender = innerLeftSamples.reduce((a, b) => (b.x > a.x ? b : a));
+            hierarchyFindings.push({
+              id: 'HIER-AXIS-01',
+              severity: 'P1',
+              ueId: getUeId(offender.el),
+              layer: 1,
+              category: 'alignment',
+              message: 'Stacked cards drift by ' + Math.round(drift) + 'px on inner left text rail (' + Math.round(minX) + 'px vs ' + Math.round(maxX) + 'px; max ' + maxAxisDriftPx + 'px).',
+              fixHint: 'Use one consistent horizontal card padding token (e.g. 16px across all stacked cards and list containers) so inner text shares a single vertical optical axis.',
+            });
+            axisReported = true;
+            break;
+          }
+        }
+        if (!axisReported && innerRightSamples.length >= 2) {
+          const minR = Math.min(...innerRightSamples.map((s) => s.x));
+          const maxR = Math.max(...innerRightSamples.map((s) => s.x));
+          const drift = maxR - minR;
+          if (drift > maxAxisDriftPx) {
+            const offender = innerRightSamples.reduce((a, b) => (b.x < a.x ? b : a));
+            hierarchyFindings.push({
+              id: 'HIER-AXIS-01',
+              severity: 'P1',
+              ueId: getUeId(offender.el),
+              layer: 1,
+              category: 'alignment',
+              message: 'Stacked cards drift by ' + Math.round(drift) + 'px on inner right value rail (' + Math.round(minR) + 'px vs ' + Math.round(maxR) + 'px; max ' + maxAxisDriftPx + 'px).',
+              fixHint: 'Keep right-edge padding identical across stacked cards and list rows so trailing values and badges align vertically.',
+            });
+            axisReported = true;
+            break;
+          }
+        }
+      }
+
+      // 8f-3. HIER-HOLLOW-01: prevent hollow dead-void screens (>= 42% contiguous vertical blank gap or < 36% vertical content fill)
+      const isIntentionalSparse =
+        platform === 'deck' ||
+        boardH < 400 ||
+        Boolean(document.querySelector('[data-role="empty-state"], [data-role="table-empty"], [data-modality="wireframe"], [data-eval-ignore*="hollow"]'));
+      if (!isIntentionalSparse) {
+        const maxVoidRatioLimit = (guardrails.maxContiguousVoidPct ?? 42) / 100;
+        const minCoverageLimit = (guardrails.minVerticalCoveragePct ?? 36) / 100;
+        const safeTop = platform === 'ios' ? 44 : platform === 'android' ? 24 : 0;
+        const safeBottom = boardH - (platform === 'ios' ? 34 : 0);
+        const usableH = Math.max(1, safeBottom - safeTop);
+
+        const measureHollowInScope = (scopeRoot, scopeLabel) => {
+          const intervals = [];
+          const pushRect = (top, bottom) => {
+            const y0 = Math.max(safeTop, Math.min(safeBottom, top));
+            const y1 = Math.max(safeTop, Math.min(safeBottom, bottom));
+            if (y1 - y0 >= 2) intervals.push([y0, y1]);
+          };
+          for (const p of primitives) {
+            if (!scopeRoot.contains(p.el) || isIgnored(p.el, 'hollow')) continue;
+            pushRect(p.top, p.bottom);
+          }
+          for (const el of scopeRoot.querySelectorAll('img, svg, canvas, video, button, input, select, textarea, table, li, article, section, div')) {
+            if (!isVisible(el) || el.closest('[data-ue-chrome="true"]') || isIgnored(el, 'hollow')) continue;
+            const r = el.getBoundingClientRect();
+            if (r.top >= safeBottom || r.bottom <= safeTop) continue;
+            if (r.height >= boardH * 0.8) continue;
+            const tag = el.tagName;
+            if (/^(?:IMG|SVG|CANVAS|VIDEO|BUTTON|INPUT|SELECT|TEXTAREA|TABLE|LI)$/.test(tag)) {
+              pushRect(r.top, r.bottom);
+            } else if (r.height >= 24 && r.width >= 60) {
+              const cs = getComputedStyle(el);
+              const bw = Math.max(parseFloat(cs.borderTopWidth) || 0, parseFloat(cs.borderBottomWidth) || 0);
+              const bg = parseRgbSat(cs.backgroundColor);
+              if (bw >= 0.5 || (bg.alpha >= 0.85 && cs.backgroundColor !== getComputedStyle(document.body).backgroundColor)) {
+                pushRect(r.top, r.bottom);
+              }
+            }
+          }
+          if (intervals.length === 0) return null;
+          intervals.sort((a, b) => a[0] - b[0]);
+          const merged = [intervals[0].slice()];
+          for (let i = 1; i < intervals.length; i++) {
+            const last = merged[merged.length - 1];
+            if (intervals[i][0] <= last[1] + 4) {
+              last[1] = Math.max(last[1], intervals[i][1]);
+            } else {
+              merged.push(intervals[i].slice());
+            }
+          }
+          let coveredH = 0;
+          let maxGap = 0;
+          for (let i = 0; i < merged.length; i++) {
+            coveredH += merged[i][1] - merged[i][0];
+            if (i > 0) {
+              maxGap = Math.max(maxGap, merged[i][0] - merged[i - 1][1]);
+            }
+          }
+          const trailingGap = safeBottom - merged[merged.length - 1][1];
+          maxGap = Math.max(maxGap, trailingGap);
+          const voidRatio = maxGap / usableH;
+          const covRatio = coveredH / usableH;
+          if (voidRatio >= maxVoidRatioLimit || covRatio < minCoverageLimit) {
+            return {
+              scopeLabel,
+              ueId: getUeId(scopeRoot),
+              voidPct: Math.round(voidRatio * 100),
+              maxGapPx: Math.round(maxGap),
+              covPct: Math.round(covRatio * 100),
+            };
+          }
+          return null;
+        };
+
+        const mainPane = document.querySelector('main, [role="main"], [data-role="main-pane"]');
+        let hollowHit = null;
+        if (mainPane && isVisible(mainPane)) {
+          const mr = mainPane.getBoundingClientRect();
+          if (mr.width >= boardW * 0.5 && mr.height >= boardH * 0.6) {
+            hollowHit = measureHollowInScope(mainPane, 'main pane');
+          }
+        }
+        if (!hollowHit && document.body) {
+          hollowHit = measureHollowInScope(document.body, 'viewport');
+        }
+        if (hollowHit) {
+          hierarchyFindings.push({
+            id: 'HIER-HOLLOW-01',
+            severity: 'P1',
+            ueId: hollowHit.ueId,
+            layer: 1,
+            category: 'hierarchy',
+            message: 'Hollow dead-space detected in ' + hollowHit.scopeLabel + ': largest contiguous empty void is ' + hollowHit.maxGapPx + 'px (' + hollowHit.voidPct + '% of viewport, max ' + Math.round(maxVoidRatioLimit * 100) + '%; vertical content coverage ' + hollowHit.covPct + '%).',
+            fixHint: 'Populate the screen with authentic domain modules (summary metrics, activity feed, secondary controls, or contextual detail cards) so the viewport does not leave a giant blank half-screen.',
+          });
+        }
+      }
+
       // 8g. HIER-TABLE-01: numeric <td> right-aligned + tabular-nums (exempt editorial-open tables)
       const numCellRe = /^[$€£¥+\\-−]?\\d[\\d,.]*(?:%|ms|s|px|KB|MB|GB)?$/;
       for (const td of document.querySelectorAll('table td')) {
@@ -1203,6 +1450,9 @@ export function buildContactSheetHtml(
   items                                                                                            ,
 )         {
   const cols = items.length >= 5 ? 3 : 2;
+  const rows = Math.max(1, Math.ceil(items.length / cols));
+  const stageH = rows === 1 ? 820 : 390;
+  const imgMaxH = stageH - 28;
   const cards = items
     .map(
       (item) => `<div class="cell">
@@ -1210,7 +1460,9 @@ export function buildContactSheetHtml(
         <span class="title">${item.boardId} — ${item.label}</span>
         <span class="badge ${item.p0 > 0 ? 'p0' : item.p1 > 0 ? 'p1' : 'ok'}">P0:${item.p0} P1:${item.p1}</span>
       </div>
-      <img src="data:image/jpeg;base64,${item.imageBase64}" alt="${item.boardId}" />
+      <div class="stage">
+        <img src="data:image/jpeg;base64,${item.imageBase64}" alt="${item.boardId}" />
+      </div>
     </div>`,
     )
     .join('\n');
@@ -1220,15 +1472,19 @@ export function buildContactSheetHtml(
 <head>
 <meta charset="utf-8" />
 <style>
-  body { margin: 0; padding: 16px; background: #141413; color: #faf9f5; font-family: system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 1280px; height: 960px; overflow: hidden; background: #111113; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  body { padding: 16px; }
   .grid { display: grid; grid-template-columns: repeat(${cols}, minmax(0, 1fr)); gap: 14px; }
-  .cell { background: #1f1f1d; border: 1px solid #353532; border-radius: 10px; overflow: hidden; }
-  .hdr { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; font-size: 12px; font-weight: 600; }
-  .badge { padding: 2px 6px; border-radius: 999px; font-size: 11px; }
-  .badge.ok { background: #1f4d36; color: #a7f3d0; }
-  .badge.p1 { background: #5c3d12; color: #fde68a; }
-  .badge.p0 { background: #6e1d1d; color: #fecaca; }
-  img { display: block; width: 100%; height: auto; max-height: 440px; object-fit: contain; background: #0b0b0a; }
+  .cell { display: flex; flex-direction: column; min-width: 0; background: #18181b; border: 1px solid #2b2b30; border-radius: 12px; overflow: hidden; }
+  .hdr { flex: 0 0 36px; height: 36px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 12px; font-size: 12px; font-weight: 600; border-bottom: 1px solid #26262b; background: #1c1c20; }
+  .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #f4f4f5; }
+  .badge { flex-shrink: 0; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .badge.ok { background: #143d2b; color: #86efac; }
+  .badge.p1 { background: #52340f; color: #fde68a; }
+  .badge.p0 { background: #5f1818; color: #fecaca; }
+  .stage { flex: 0 0 ${stageH}px; height: ${stageH}px; max-height: ${stageH}px; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: 14px; background: #0c0c0e; }
+  .stage img { display: block; max-width: 100%; max-height: ${imgMaxH}px; width: auto; height: auto; object-fit: contain; border-radius: 6px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45); }
 </style>
 </head>
 <body><div class="grid">${cards}</div></body>

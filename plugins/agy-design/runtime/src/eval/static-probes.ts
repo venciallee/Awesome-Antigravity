@@ -52,6 +52,9 @@ export interface LayoutAndTypographyGuardrailsConfig {
     readonly tabularNums?: boolean;
   };
   readonly dynamicTypeScaleResilience?: number;
+  readonly maxAxisDriftPx?: number;
+  readonly maxContiguousVoidPct?: number;
+  readonly minVerticalCoveragePct?: number;
 }
 
 export interface EditorialOpenTableRulesConfig {

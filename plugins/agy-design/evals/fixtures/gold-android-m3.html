@@ -31,11 +31,21 @@
     .m3-card {
       background: #ffffff;
       border-radius: 16px;
-      padding: 20px;
+      padding: 16px;
       display: flex;
       flex-direction: column;
       gap: 8px;
     }
+    .m3-list-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 0;
+      border-bottom: 1px solid #ece6f0;
+      font-size: 0.9375rem;
+    }
+    .m3-list-row:last-child { border-bottom: 0; padding-bottom: 0; }
+    .m3-list-meta { font-size: 0.8125rem; color: #49454f; font-variant-numeric: tabular-nums; }
     .m3-label { font-size: 0.875rem; color: #49454f; font-weight: 500; }
     .m3-metric { font-size: 1.75rem; font-weight: 700; font-variant-numeric: tabular-nums; color: #1d1b20; }
     .m3-fab {
@@ -89,8 +99,21 @@
       <h1 class="m3-title" data-ue-id="and-title">Transit Pass</h1>
     </header>
     <section class="m3-card" data-role="card" data-ue-id="and-card-1">
-      <span class="m3-label">Metro Balance</span>
+      <span class="m3-label">Metro Balance · Zone 1-3</span>
       <span class="m3-metric">$42.50</span>
+      <span class="m3-list-meta">Auto-reload active below $15.00</span>
+    </section>
+    <section class="m3-card" data-role="card" data-ue-id="and-card-2">
+      <span class="m3-label">Live Departures</span>
+      <div class="m3-list-row" data-ue-id="and-dep-1"><span>Express Line A · Platform 2</span><span class="m3-list-meta">4 min</span></div>
+      <div class="m3-list-row" data-ue-id="and-dep-2"><span>Harbor Ferry · Pier 4</span><span class="m3-list-meta">12 min</span></div>
+      <div class="m3-list-row" data-ue-id="and-dep-3"><span>Crosstown Bus 18</span><span class="m3-list-meta">17 min</span></div>
+    </section>
+    <section class="m3-card" data-role="card" data-ue-id="and-card-3">
+      <span class="m3-label">Recent Trips</span>
+      <div class="m3-list-row" data-ue-id="and-trip-1"><span>Central Station · Today 08:42</span><span class="m3-list-meta">-$2.75</span></div>
+      <div class="m3-list-row" data-ue-id="and-trip-2"><span>Waterfront Pier · Yesterday</span><span class="m3-list-meta">-$3.50</span></div>
+      <div class="m3-list-row" data-ue-id="and-trip-3"><span>Auto-Reload · Visa 4021</span><span class="m3-list-meta">+$25.00</span></div>
     </section>
   </main>
   <button type="button" class="m3-fab" data-role="fab" data-ue-id="and-fab" aria-label="Add ticket">+</button>

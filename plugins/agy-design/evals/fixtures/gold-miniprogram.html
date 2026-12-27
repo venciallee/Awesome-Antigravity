@@ -49,6 +49,15 @@
       line-height: 1.72;
       color: #4b4d52;
     }
+    .mp-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 0;
+      border-bottom: 1px solid #edeef0;
+    }
+    .mp-item:last-child { border-bottom: 0; padding-bottom: 0; }
+    .mp-price { font-weight: 600; color: #191919; font-variant-numeric: tabular-nums; }
     .mp-cta {
       min-height: 44px;
       min-width: 120px;
@@ -91,6 +100,16 @@
     <section class="mp-card" data-ue-id="mp-card-1">
       <p class="mp-desc" data-ue-id="mp-desc">今日手工冷萃乌龙现点现做，右上角为系统胶囊留白区域，确保标题与操作不遮挡。</p>
       <button type="button" class="mp-cta" data-ue-id="mp-order-btn">立即点单</button>
+    </section>
+    <section class="mp-card" data-ue-id="mp-card-menu">
+      <div class="mp-item" data-ue-id="mp-item-1"><span>高山冷萃乌龙 · 大杯少冰</span><span class="mp-price">¥18.00</span></div>
+      <div class="mp-item" data-ue-id="mp-item-2"><span>桂花龙井轻乳茶 · 标准糖</span><span class="mp-price">¥21.00</span></div>
+      <div class="mp-item" data-ue-id="mp-item-3"><span>鲜橙茉莉绿茶 · 去冰</span><span class="mp-price">¥19.00</span></div>
+      <div class="mp-item" data-ue-id="mp-item-4"><span>白桃乌龙气泡水 · 少糖</span><span class="mp-price">¥16.00</span></div>
+    </section>
+    <section class="mp-card" data-ue-id="mp-card-pickup">
+      <div class="mp-item" data-ue-id="mp-store"><span>取餐门店 · 静安嘉里中心店</span><span class="mp-desc">约 6 分钟</span></div>
+      <div class="mp-item" data-ue-id="mp-coupon"><span>会员权益 · 满 30 减 5 可用</span><span class="mp-desc">已自动抵扣</span></div>
     </section>
   </main>
   <nav class="mp-tabbar" data-role="tabbar" data-ue-id="mp-tabbar" aria-label="底部导航">
