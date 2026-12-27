@@ -20,6 +20,7 @@ Use this skill whenever the user invokes `/design` (with or without a prompt).
   - Reply in **1 short sentence** inviting the user to pick a starter artboard (`Desktop`, `Phone`, `Slide 16:9`, or `Doc`) on the right canvas or describe what they want designed here in chat.
 - **Brief provided (`/design <request>`)**:
   1. Ground tokens quickly: call `design_index_system` if the workspace has source code and `.design/tokens.css` does not yet exist, or `design_init_spec_from_template` when starting a net-new project without `.design/ue-spec.json`.
+     - **Clean, Refined Color Guidance**: Aim for quiet, timeless color hierarchy rather than rigid color bans — let nuanced neutral surfaces (warm paper/alabaster in light mode; matte obsidian/graphite in dark mode) + `0.5px` hairlines carry ~95% of the canvas. For minimalist, pro, or Linear/Apple-inspired products, prefer **high-contrast monochrome primary actions** (crisp white on dark obsidian or deep charcoal on light paper) or a single restrained, domain-authentic accent (`<= 5%` surface area) instead of defaulting reflexively to loud saturated indigo/purple buttons. Reserve semantic hues strictly for small status indicators and real alerts.
   2. Apply the **P9 Design RFC & Divergent Strategy Gate** below for complex greenfield product briefs (skip for single-component tweaks or surgical fixes).
   3. Follow the **4-Layer Modular Generated-Code Standard**:
      - **Layer 1 (Tokens)**: bind styles to `var(--*)` from `.design/tokens.css` + `ue-spec.json`.
