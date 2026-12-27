@@ -103,6 +103,8 @@ export interface MobileUiHost {
   getActiveWorkspaceRoot?: () => string | undefined;
   onRefreshProjects?: () => void;
   onSelectProject?: (project: { id: string; title: string; rootPath: string; boardCount: number; updatedAt?: string }) => void;
+  onOpenProjectsHub?: () => void;
+  onOpenNewProject?: () => void;
   isLiveChat?: () => boolean;
   onSendAllComments?: () => void;
   onCreatePresetArtboard?: (presetKey: string) => void;
@@ -513,8 +515,8 @@ export class MobileUiController {
       const allBoards = this.host.getVisibleBoards();
       if (titleEl) titleEl.textContent = projects.length > 1 ? `Projects & Pages` : `Pages (${pages.length})`;
 
-      // Cross-Conversation Projects Switcher (rendered cleanly when >1 workspace/scratch project exists)
-      if (projects.length > 1) {
+      // Cross-Conversation Projects Switcher (`Projects (N)` + `+ New` + `All Projects & Drafts →`)
+      if (projects.length >= 1 || this.host.onOpenProjectsHub) {
         const projSection = document.createElement('div');
         projSection.className = 'sheet-projects-section';
         projSection.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding-bottom:8px;border-bottom:0.5px solid var(--ag-hairline);';
@@ -524,49 +526,88 @@ export class MobileUiController {
         projLabel.style.cssText = 'font-size:10.5px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--ag-ink-muted);';
         projLabel.textContent = `Projects (${projects.length})`;
         projHdr.appendChild(projLabel);
+
+        if (this.host.onOpenNewProject) {
+          const newProjBtn = document.createElement('button');
+          newProjBtn.type = 'button';
+          newProjBtn.id = 'btn-pages-new-project';
+          newProjBtn.className = 'comment-note-btn';
+          newProjBtn.style.cssText = 'height:22px;padding:0 8px;font-size:11px;font-weight:600;';
+          newProjBtn.textContent = '+ New';
+          newProjBtn.addEventListener('click', () => {
+            this.closeHalfSheet();
+            this.host.onOpenNewProject?.();
+          });
+          projHdr.appendChild(newProjBtn);
+        }
         projSection.appendChild(projHdr);
 
-        const projList = document.createElement('div');
-        projList.style.cssText = 'display:flex;flex-direction:column;gap:4px;max-height:152px;overflow-y:auto;';
-        for (let idx = 0; idx < projects.length; idx++) {
-          const proj = projects[idx]!;
-          const isCurrentProj = activeRoot
-            ? proj.rootPath === activeRoot
-            : idx === 0;
-          const projBtn = document.createElement('button');
-          projBtn.type = 'button';
-          projBtn.className = 'sheet-project-row';
-          projBtn.dataset.projectRoot = proj.rootPath;
-          projBtn.dataset.active = String(isCurrentProj);
-          projBtn.title = proj.rootPath;
-          projBtn.style.cssText =
-            `display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:6px 8px;min-height:32px;border-radius:9px;cursor:pointer;text-align:left;` +
-            `border:1px solid ${isCurrentProj ? 'var(--ag-accent)' : 'var(--ag-hairline)'};` +
-            `background:${isCurrentProj ? 'var(--ag-surface-3)' : 'var(--ag-surface-2)'};` +
-            `color:var(--ag-ink);font:inherit;transition:background-color 140ms ease,border-color 140ms ease;`;
+        if (projects.length > 0) {
+          const projList = document.createElement('div');
+          projList.style.cssText = 'display:flex;flex-direction:column;gap:4px;max-height:132px;overflow-y:auto;';
+          for (let idx = 0; idx < projects.length; idx++) {
+            const proj = projects[idx]!;
+            const isCurrentProj = activeRoot
+              ? proj.rootPath === activeRoot
+              : idx === 0;
+            const projBtn = document.createElement('button');
+            projBtn.type = 'button';
+            projBtn.className = 'sheet-project-row';
+            projBtn.dataset.projectRoot = proj.rootPath;
+            projBtn.dataset.active = String(isCurrentProj);
+            projBtn.title = proj.rootPath;
+            projBtn.style.cssText =
+              `display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:6px 8px;min-height:30px;border-radius:9px;cursor:pointer;text-align:left;` +
+              `border:1px solid ${isCurrentProj ? 'var(--ag-accent)' : 'var(--ag-hairline)'};` +
+              `background:${isCurrentProj ? 'var(--ag-surface-3)' : 'var(--ag-surface-2)'};` +
+              `color:var(--ag-ink);font:inherit;transition:background-color 140ms ease,border-color 140ms ease;`;
 
-          const titleSpan = document.createElement('span');
-          titleSpan.style.cssText =
-            'flex:1;min-width:0;font-size:12.5px;font-weight:' +
-            (isCurrentProj ? '600' : '500') +
-            ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
-          titleSpan.textContent = proj.title || proj.id;
-
-          const countBadge = document.createElement('span');
-          countBadge.style.cssText =
-            'font-family:var(--ag-mono);font-size:10.5px;color:var(--ag-ink-secondary);padding:1px 6px;border-radius:999px;background:var(--ag-surface-2);flex-shrink:0;';
-          countBadge.textContent = `${proj.boardCount}`;
-
-          projBtn.append(titleSpan, countBadge);
-          projBtn.addEventListener('click', () => {
-            if (!isCurrentProj) {
-              this.host.onSelectProject?.(proj);
+            const leftWrap = document.createElement('span');
+            leftWrap.style.cssText = 'display:inline-flex;align-items:center;gap:6px;flex:1;min-width:0;';
+            if (isCurrentProj) {
+              const dot = document.createElement('span');
+              dot.style.cssText =
+                'width:6px;height:6px;border-radius:9999px;background:var(--ag-ok);box-shadow:0 0 0 2px var(--ag-ok-soft);flex-shrink:0;';
+              leftWrap.appendChild(dot);
             }
-            this.closeHalfSheet();
-          });
-          projList.appendChild(projBtn);
+            const titleSpan = document.createElement('span');
+            titleSpan.style.cssText =
+              'flex:1;min-width:0;font-size:12.5px;font-weight:' +
+              (isCurrentProj ? '600' : '500') +
+              ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+            titleSpan.textContent = proj.title || proj.id;
+            leftWrap.appendChild(titleSpan);
+
+            const countBadge = document.createElement('span');
+            countBadge.style.cssText =
+              'font-family:var(--ag-mono);font-size:10.5px;color:var(--ag-ink-secondary);padding:1px 6px;border-radius:999px;background:var(--ag-surface-2);flex-shrink:0;';
+            countBadge.textContent = `${proj.boardCount}`;
+
+            projBtn.append(leftWrap, countBadge);
+            projBtn.addEventListener('click', () => {
+              if (!isCurrentProj) {
+                this.host.onSelectProject?.(proj);
+              }
+              this.closeHalfSheet();
+            });
+            projList.appendChild(projBtn);
+          }
+          projSection.appendChild(projList);
         }
-        projSection.appendChild(projList);
+
+        if (this.host.onOpenProjectsHub) {
+          const hubLinkBtn = document.createElement('button');
+          hubLinkBtn.type = 'button';
+          hubLinkBtn.id = 'btn-pages-open-hub';
+          hubLinkBtn.style.cssText =
+            'display:flex;align-items:center;justify-content:space-between;width:100%;padding:6px 8px;margin-top:2px;min-height:28px;border-radius:8px;border:none;background:transparent;color:var(--ag-ink);font:inherit;font-size:12px;font-weight:500;cursor:pointer;text-align:left;';
+          hubLinkBtn.innerHTML = `<span>All Projects &amp; Drafts</span><span aria-hidden="true" style="color:var(--ag-ink-secondary);">→</span>`;
+          hubLinkBtn.addEventListener('click', () => {
+            this.closeHalfSheet();
+            this.host.onOpenProjectsHub?.();
+          });
+          projSection.appendChild(hubLinkBtn);
+        }
         bodyEl.appendChild(projSection);
       }
 

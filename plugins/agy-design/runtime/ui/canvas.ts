@@ -69,7 +69,7 @@ import {
 } from './lod.ts';
 import type { MobileInsertKind } from './mobile-ui.ts';
 import { MobileUiController } from './mobile-ui.ts';
-import type { ApplyOpsResponse, DesignOp, ToolCallResult } from './rpc-client.ts';
+import type { ApplyOpsResponse, DesignOp, ModelContextBlock, ToolCallResult } from './rpc-client.ts';
 import {
   BoundedRpcScheduler,
   createOpId,
@@ -84,6 +84,8 @@ import { ChromeController } from './ue/chrome-controller.ts';
 import { copyTextToClipboard, formatElementDisplayName } from './ue/dom-utils.ts';
 import { InspectorPanelController } from './ue/inspector-panel.ts';
 import { detectPreferredTheme, EMPTY_ARTBOARD_PRESETS } from './ue/presets.ts';
+import type { HubDraftItem, HubDraftsPayload, HubProjectItem, HubTab } from './ue/projects-hub-controller.ts';
+import { normalizeHubProject, ProjectsHubController } from './ue/projects-hub-controller.ts';
 
 export function refreshSelfSupersededOps(
   ops: readonly DesignOp[],
@@ -136,6 +138,7 @@ export class AntigravityCanvasApp {
   private readonly chrome: ChromeController;
   private readonly mobileUi: MobileUiController;
   private readonly libraryView: LibraryViewController | null = null;
+  private readonly projectsHub: ProjectsHubController | null = null;
   private readonly diffView: DiffViewController | null = null;
 
   private manifest: CanvasManifestPayload = { schemaVersion: 1, rev: 0, boards: {}, edges: {} };
@@ -146,6 +149,8 @@ export class AntigravityCanvasApp {
   private readonly localOverrides = new Map<string, Map<string, Record<string, string>>>();
   private readonly boardTiers = new Map<string, LodTier>();
   private readonly selfSupersededHashes = new Set<string>();
+  private readonly pendingArrivalBoardIds = new Set<string>();
+  private readonly arrivalPulseTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   private viewportSize: ViewportSize = { w: 1200, h: 800 };
   private isMobileLayout = false;
@@ -156,7 +161,9 @@ export class AntigravityCanvasApp {
   private showRawDom = false;
   private activeWorkspaceRoot: string | undefined = undefined;
   private availableProjects: ProjectSummaryItem[] = [];
+  private hubProjects: HubProjectItem[] = [];
   private projectsDigest = '';
+  private hasAutoOpenedHub = false;
   private activePageId = 'page-1';
   private selectedBoardId: string | null = null;
   private selectedUeId: string | null = null;
@@ -202,6 +209,10 @@ export class AntigravityCanvasApp {
             this.inspector.renderLayersTree();
             this.inspector.renderDesignInspector();
             this.mobileUi.syncContextPropertyBarContent();
+          }
+          if (this.pendingArrivalBoardIds.has(boardId)) {
+            this.pendingArrivalBoardIds.delete(boardId);
+            this.triggerBoardArrivalPulse(boardId);
           }
           this.scheduleRender();
         },
@@ -430,6 +441,7 @@ export class AntigravityCanvasApp {
       onSubmitComment: (send) => void this.submitComment(send),
       onExportFormat: (fmt) => void this.handleExportSelection(fmt),
       onHandleEscape: () => {
+        if (this.projectsHub?.handleEscape()) return;
         if (this.mobileUi.handleEscape()) return;
         this.chrome.toggleAskPopover(false);
         this.closeCommentPopover();
@@ -549,6 +561,8 @@ export class AntigravityCanvasApp {
       getActiveWorkspaceRoot: () => this.activeWorkspaceRoot,
       onRefreshProjects: () => void this.refreshProjectsList(),
       onSelectProject: (p) => void this.switchToProject(p),
+      onOpenProjectsHub: () => void this.openProjectsHub('projects'),
+      onOpenNewProject: () => this.openNewProjectModal(),
       isLiveChat: () => this.bridge.canSendMessage(),
       onSendAllComments: () => void this.sendAllCommentsToAgent(),
     });
@@ -637,6 +651,39 @@ export class AntigravityCanvasApp {
       });
     }
 
+    const hubEl = document.getElementById('projects-hub-overlay');
+    if (hubEl) {
+      this.projectsHub = new ProjectsHubController(hubEl, {
+        getSurfaceMode: () => this.surfaceMode,
+        getCurrentWorkspaceRoot: () => this.activeWorkspaceRoot,
+        isLiveChat: () => this.bridge.canSendMessage(),
+        onToggleTheme: () => this.applyTheme(this.surfaceMode === 'dark' ? 'light' : 'dark'),
+        onCloseHub: () => {
+          this.handleResize();
+          this.scheduleRender(true);
+        },
+        onRefreshProjects: (includeArchived) => this.fetchHubProjects(includeArchived),
+        onRefreshDrafts: (filters) => this.fetchHubDrafts(filters),
+        onOpenProjectCanvas: (proj, focusBoardId) =>
+          this.switchToProject(
+            { id: proj.slug, title: proj.title, rootPath: proj.rootPath, boardCount: proj.boardCount, updatedAt: proj.updatedAt },
+            focusBoardId,
+          ),
+        onBindProjectToChat: (proj) => this.bindActiveProjectToChat(proj, { toast: true }),
+        onStartChatForProject: (proj) => this.startChatForProject(proj),
+        onCreateProject: (params) => this.createDesignProject(params),
+        onManageProject: (params) => this.manageDesignProject(params),
+        onBulkUpdateBoards: (params) => this.bulkUpdateCrossProjectBoards(params),
+        onShowToast: (msg, dur) => this.chrome.showToast(msg, dur),
+      });
+    }
+
+    document.getElementById('btn-open-hub')?.addEventListener(
+      'click',
+      () => void this.openProjectsHub('projects'),
+      { signal: this.ac.signal },
+    );
+
     const diffEl = document.getElementById('diff-overlay');
     if (diffEl) {
       this.diffView = new DiffViewCtrl(diffEl, {
@@ -676,7 +723,10 @@ export class AntigravityCanvasApp {
     this.boardMounter.dispose();
     this.overlay.dispose();
     this.threePlane.dispose();
+    for (const timer of this.arrivalPulseTimers.values()) clearTimeout(timer);
+    this.arrivalPulseTimers.clear();
     this.libraryView?.dispose();
+    this.projectsHub?.dispose();
     this.diffView?.dispose();
     this.persistence.dispose();
   }
@@ -1185,6 +1235,7 @@ export class AntigravityCanvasApp {
     const raw = (sc.manifest ?? sc) as Partial<CanvasManifestPayload> & { boards?: unknown };
     if (!raw.boards || typeof raw.boards !== 'object') return;
     if (typeof sc.workspaceRoot === 'string') this.activeWorkspaceRoot = sc.workspaceRoot;
+    else if (typeof sc.activeProjectRoot === 'string') this.activeWorkspaceRoot = sc.activeProjectRoot;
 
     const rawBoardsRecord: Record<string, BoardManifestItem> = Array.isArray(raw.boards)
       ? Object.fromEntries(
@@ -1193,14 +1244,19 @@ export class AntigravityCanvasApp {
       : (raw.boards as Record<string, BoardManifestItem>);
 
     const prevBoards = this.manifest.boards;
+    const hadBoardsBefore = Object.keys(prevBoards).length > 0;
     const prevActiveIds = new Set(this.getOrderedVisibleBoards().map((b) => b.id));
     const boardsRecord: Record<string, BoardManifestItem> = {};
+    const arrivedBoardIds: string[] = [];
     for (const [id, b] of Object.entries(rawBoardsRecord)) {
       const prev = prevBoards[id];
       boardsRecord[id] =
         !b.pageId && prev?.pageId
           ? { ...b, pageId: prev.pageId }
           : b;
+      if (hadBoardsBefore && (!prev || prev.contentHash !== b.contentHash)) {
+        arrivedBoardIds.push(id);
+      }
     }
 
     const mergedPages =
@@ -1267,7 +1323,12 @@ export class AntigravityCanvasApp {
     this.rebuildSpatialIndices();
     this.chrome.syncPackSelect();
     this.chrome.syncEmptyCanvasState();
+    this.syncTopbarProjectLabel();
     this.mobileUi.syncPagerCounterBadge();
+
+    for (const bid of arrivedBoardIds) {
+      this.triggerBoardArrivalPulse(bid);
+    }
 
     const focusBoardId =
       typeof (sc as Record<string, unknown>).focusBoardId === 'string'
@@ -1372,6 +1433,7 @@ export class AntigravityCanvasApp {
     if (appEl) appEl.dataset.theme = theme;
     this.boardMounter.setSurfaceMode(theme);
     this.chrome.syncSurfaceModeButton();
+    this.projectsHub?.syncThemeButton();
     this.scheduleRender();
   }
 
@@ -1410,7 +1472,9 @@ export class AntigravityCanvasApp {
           rect,
           styleSummary: `board=${board.w}x${board.h}; platform=${board.platform}`,
         });
-        void this.bridge.updateModelContext([block]).catch(() => {});
+        const projBlock = this.buildActiveProjectContextBlock();
+        const blocks: ModelContextBlock[] = projBlock ? [projBlock, block] : [block];
+        void this.bridge.updateModelContext(blocks).catch(() => {});
       }
     }
   }
@@ -1789,31 +1853,395 @@ export class AntigravityCanvasApp {
     this.libraryView.setData(cards, Object.values(this.manifest.edges));
   }
 
+  private syncTopbarProjectLabel(): void {
+    const pageLabelEl = document.getElementById('page-switcher-label');
+    const dotEl = document.getElementById('hud-project-dot');
+    const activeProj = this.hubProjects.find((p) => p.rootPath === this.activeWorkspaceRoot);
+    const pageName = this.getPagesList().find((p) => p.id === this.activePageId)?.name?.trim() || 'Page 1';
+    const rawTitle = (activeProj?.title || this.manifest.title || '').trim();
+    const isMeaningfulTitle =
+      Boolean(rawTitle) &&
+      rawTitle !== 'Untitled Design' &&
+      rawTitle !== 'Page 1' &&
+      rawTitle.toLowerCase() !== pageName.toLowerCase();
+    if (pageLabelEl) {
+      pageLabelEl.textContent = isMeaningfulTitle ? `${rawTitle} · ${pageName}` : pageName;
+    }
+    if (dotEl) {
+      dotEl.dataset.active = String(Boolean(this.activeWorkspaceRoot && (this.hubProjects.length > 0 || this.bridge.canSendMessage())));
+    }
+  }
+
+  private triggerBoardArrivalPulse(boardId: string): void {
+    const hostEl = this.worldLayerEl.querySelector<HTMLElement>(
+      `.artboard-host[data-board-id="${CSS.escape(boardId)}"]`,
+    );
+    if (!hostEl) {
+      this.pendingArrivalBoardIds.add(boardId);
+      return;
+    }
+    this.pendingArrivalBoardIds.delete(boardId);
+    const prevTimer = this.arrivalPulseTimers.get(boardId);
+    if (prevTimer) clearTimeout(prevTimer);
+    hostEl.dataset.justSynced = 'false';
+    void hostEl.offsetWidth;
+    hostEl.dataset.justSynced = 'true';
+    const timer = setTimeout(() => {
+      hostEl.dataset.justSynced = 'false';
+      this.arrivalPulseTimers.delete(boardId);
+    }, 560);
+    this.arrivalPulseTimers.set(boardId, timer);
+  }
+
+  private buildActiveProjectContextBlock(override?: {
+    title: string;
+    rootPath: string;
+    boardCount: number;
+  }): ModelContextBlock | null {
+    const rootPath = override?.rootPath ?? this.activeWorkspaceRoot;
+    if (!rootPath) return null;
+    const matched = this.hubProjects.find((p) => p.rootPath === rootPath);
+    const title = override?.title || matched?.title || this.manifest.title || 'Design Project';
+    const boardCount = override?.boardCount ?? matched?.boardCount ?? Object.keys(this.manifest.boards).length;
+    return {
+      type: 'text',
+      text: [
+        '<active-design-project>',
+        `title: ${title}`,
+        `workspaceRoot: ${rootPath}`,
+        `boardCount: ${boardCount}`,
+        '</active-design-project>',
+      ].join('\n'),
+      _meta: {
+        'com.google.antigravity/ui': {
+          label: `Project: ${title}`,
+          description: `${rootPath} · ${boardCount} ${boardCount === 1 ? 'board' : 'boards'}`,
+          group: { label: 'Active Design Project' },
+        },
+      },
+    };
+  }
+
+  private async bindActiveProjectToChat(
+    project: { title: string; rootPath: string; boardCount?: number },
+    opts?: { toast?: boolean },
+  ): Promise<void> {
+    this.activeWorkspaceRoot = project.rootPath;
+    if (this.bridge.isConnected()) {
+      try {
+        await this.scheduler.schedule('write', () =>
+          this.bridge.callServerTool('design_app_set_active_project', {
+            workspaceRoot: project.rootPath,
+          }),
+        );
+      } catch {
+        // Non-fatal if backend is an older harness mock
+      }
+    }
+    if (this.bridge.canUpdateModelContext()) {
+      const block = this.buildActiveProjectContextBlock({
+        title: project.title,
+        rootPath: project.rootPath,
+        boardCount: project.boardCount ?? Object.keys(this.manifest.boards).length,
+      });
+      if (block) {
+        void this.bridge.updateModelContext([block]).catch(() => {});
+      }
+    }
+    this.syncTopbarProjectLabel();
+    if (opts?.toast) {
+      this.chrome.showToast(`Bound "${project.title}" to Chat`, 2800);
+    }
+  }
+
+  private async openProjectsHub(tab: HubTab = 'projects'): Promise<void> {
+    if (!this.projectsHub) return;
+    this.closeAllPopovers();
+    this.toggleLibraryView(false);
+    await this.projectsHub.open(tab);
+  }
+
+  private openNewProjectModal(): void {
+    if (!this.projectsHub) return;
+    this.closeAllPopovers();
+    this.toggleLibraryView(false);
+    this.projectsHub.openNewProjectModal();
+  }
+
+  private async fetchHubProjects(includeArchived: boolean): Promise<{
+    activeProjectRoot?: string;
+    projects: HubProjectItem[];
+  }> {
+    if (!this.bridge.isConnected()) {
+      return { activeProjectRoot: this.activeWorkspaceRoot, projects: this.hubProjects };
+    }
+    const res = await this.scheduler.schedule('inspect', () =>
+      this.bridge.callServerTool('design_app_list_projects', {
+        ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+        ...(includeArchived ? { includeArchived: true } : {}),
+      }),
+    );
+    const sc = (res.structuredContent ?? {}) as {
+      projects?: Array<Record<string, unknown>>;
+      activeProject?: string;
+      activeProjectRoot?: string;
+    };
+    const rawList = Array.isArray(sc.projects) ? sc.projects : [];
+    const hubList = rawList.map(normalizeHubProject);
+    const summaryList = rawList.map(normalizeServerProjectSummary);
+    this.hubProjects = hubList;
+    this.availableProjects = summaryList;
+    this.libraryView?.setProjects(summaryList, sc.activeProject);
+    if (typeof sc.activeProjectRoot === 'string' && sc.activeProjectRoot) {
+      this.activeWorkspaceRoot = sc.activeProjectRoot;
+    }
+    this.syncTopbarProjectLabel();
+    return {
+      activeProjectRoot:
+        typeof sc.activeProjectRoot === 'string' ? sc.activeProjectRoot : this.activeWorkspaceRoot,
+      projects: hubList,
+    };
+  }
+
+  private async fetchHubDrafts(filters: {
+    status?: string;
+    platform?: string;
+    projectRoot?: string;
+    query?: string;
+  }): Promise<HubDraftsPayload> {
+    if (this.bridge.isConnected()) {
+      try {
+        const res = await this.scheduler.schedule('inspect', () =>
+          this.bridge.callServerTool('design_app_list_all_drafts', {
+            ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+            ...(filters.status ? { status: filters.status } : {}),
+            ...(filters.platform ? { platform: filters.platform } : {}),
+            ...(filters.projectRoot ? { projectRoot: filters.projectRoot } : {}),
+            ...(filters.query ? { query: filters.query } : {}),
+          }),
+        );
+        const sc = (res.structuredContent ?? {}) as Partial<HubDraftsPayload>;
+        if (Array.isArray(sc.drafts)) {
+          return {
+            totalCount: typeof sc.totalCount === 'number' ? sc.totalCount : sc.drafts.length,
+            statusCounts: {
+              all: sc.statusCounts?.all ?? sc.drafts.length,
+              draft: sc.statusCounts?.draft ?? 0,
+              'in-review': sc.statusCounts?.['in-review'] ?? 0,
+              approved: sc.statusCounts?.approved ?? 0,
+              archived: sc.statusCounts?.archived ?? 0,
+            },
+            drafts: sc.drafts as HubDraftItem[],
+          };
+        }
+      } catch {
+        // Fall through to local manifest fallback
+      }
+    }
+    const localDrafts: HubDraftItem[] = Object.values(this.manifest.boards).map((b) => ({
+      boardId: b.id,
+      label: b.label,
+      platform: b.platform,
+      status: normalizeBoardStatus(b.status),
+      w: b.w,
+      h: b.h,
+      dominantBg: b.dominantBg,
+      commentCount: 0,
+      projectRoot: this.activeWorkspaceRoot ?? '.',
+      projectTitle: this.manifest.title || 'Workspace',
+      projectSlug: this.manifest.projectId || 'default',
+      projectSource: 'standalone',
+    }));
+    const q = (filters.query ?? '').trim().toLowerCase();
+    const filtered = localDrafts.filter((d) => {
+      if (filters.status && d.status !== filters.status) return false;
+      if (filters.platform && d.platform !== filters.platform) return false;
+      if (filters.projectRoot && d.projectRoot !== filters.projectRoot) return false;
+      if (q && !d.label.toLowerCase().includes(q) && !d.projectTitle.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    return {
+      totalCount: localDrafts.length,
+      statusCounts: {
+        all: localDrafts.length,
+        draft: localDrafts.filter((d) => d.status === 'draft').length,
+        'in-review': localDrafts.filter((d) => d.status === 'in-review').length,
+        approved: localDrafts.filter((d) => d.status === 'approved').length,
+        archived: localDrafts.filter((d) => d.status === 'archived').length,
+      },
+      drafts: filtered,
+    };
+  }
+
+  private async startChatForProject(project: HubProjectItem): Promise<void> {
+    await this.bindActiveProjectToChat(project);
+    const prompt = `Continue designing in project "${project.title}" (workspaceRoot: ${project.rootPath}).`;
+    if (this.bridge.canSendMessage()) {
+      try {
+        await this.bridge.sendNewChatMessage(prompt);
+        this.chrome.showToast(`Started new chat for "${project.title}"`, 3200);
+        return;
+      } catch {
+        // Fallback to standard message
+        await this.bridge.sendMessage(prompt);
+        this.chrome.showToast(`Bound "${project.title}" in chat`, 3200);
+        return;
+      }
+    }
+    const res = await this.bridge.promptAgent(prompt, project.title, project.rootPath);
+    if (res.dispatched) {
+      this.chrome.showToast(`Started Antigravity chat for "${project.title}"`, 3200);
+    } else {
+      await copyTextToClipboard(res.prompt || prompt);
+      this.chrome.showToast('Bound as active project — switch to any Chat and run /design', 3800);
+    }
+  }
+
+  private async createDesignProject(params: {
+    name: string;
+    storage: 'standalone' | 'repo';
+    platform?: string;
+  }): Promise<{ ok: boolean; error?: string }> {
+    if (!this.bridge.isConnected()) {
+      return { ok: false, error: 'Offline preview cannot create workspace directories' };
+    }
+    try {
+      const res = await this.scheduler.schedule('write', () =>
+        this.bridge.callServerTool('design_create_project', {
+          name: params.name,
+          storage: params.storage,
+          ...(params.storage === 'repo' && this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+          ...(params.platform ? { platform: params.platform } : {}),
+        }),
+      );
+      if (res.isError) {
+        return { ok: false, error: String(res.content?.[0]?.text ?? 'Create project failed') };
+      }
+      const sc = (res.structuredContent ?? {}) as {
+        ok?: boolean;
+        workspaceRoot?: string;
+        activeProjectRoot?: string;
+        project?: Record<string, unknown>;
+        manifest?: Partial<CanvasManifestPayload>;
+      };
+      const newRoot = sc.activeProjectRoot || sc.workspaceRoot;
+      if (newRoot) {
+        this.activeWorkspaceRoot = newRoot;
+      }
+      this.manifest = { schemaVersion: 2, rev: 0, title: params.name, boards: {}, edges: {} };
+      this.activePageId = 'page-1';
+      this.selectedBoardId = null;
+      this.selectedUeId = null;
+      this.comments.clear();
+      this.localOverrides.clear();
+      this.boardMounter.reset();
+      this.plane0.clearThumbnails();
+
+      if (sc.manifest && typeof sc.manifest === 'object') {
+        this.ingestToolResult(res);
+      } else {
+        await this.reloadWorkspaceManifest();
+      }
+      await this.bindActiveProjectToChat({
+        title: params.name,
+        rootPath: this.activeWorkspaceRoot ?? '',
+        boardCount: Object.keys(this.manifest.boards).length,
+      });
+      void this.refreshProjectsList();
+      this.chrome.showToast(`Created project: ${params.name}`, 3000);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  private async manageDesignProject(params: {
+    workspaceRoot: string;
+    action: 'rename' | 'archive' | 'unarchive' | 'delete';
+    title?: string;
+  }): Promise<{ ok: boolean; error?: string }> {
+    if (!this.bridge.isConnected()) return { ok: false, error: 'Not connected to workspace' };
+    try {
+      const res = await this.scheduler.schedule('write', () =>
+        this.bridge.callServerTool('design_app_manage_project', params),
+      );
+      if (res.isError) {
+        return { ok: false, error: String(res.content?.[0]?.text ?? 'Project action failed') };
+      }
+      const sc = (res.structuredContent ?? {}) as { activeProjectRoot?: string };
+      if (params.action === 'rename' && params.workspaceRoot === this.activeWorkspaceRoot && params.title) {
+        this.manifest.title = params.title;
+        this.syncTopbarProjectLabel();
+      }
+      if (typeof sc.activeProjectRoot === 'string' && sc.activeProjectRoot && sc.activeProjectRoot !== this.activeWorkspaceRoot) {
+        this.activeWorkspaceRoot = sc.activeProjectRoot;
+        await this.reloadWorkspaceManifest();
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  private async bulkUpdateCrossProjectBoards(params: {
+    action: 'approve' | 'archive' | 'delete' | 'move';
+    items: Array<{ projectRoot: string; boardId: string }>;
+    targetProjectRoot?: string;
+  }): Promise<{ ok: boolean; updatedCount?: number; errors?: string[] }> {
+    if (!this.bridge.isConnected()) return { ok: false, errors: ['Not connected to workspace'] };
+    try {
+      const res = await this.scheduler.schedule('write', () =>
+        this.bridge.callServerTool('design_app_bulk_update_boards', params),
+      );
+      const sc = (res.structuredContent ?? {}) as {
+        ok?: boolean;
+        updatedCount?: number;
+        errors?: string[];
+      };
+      const touchedCurrent =
+        Boolean(this.activeWorkspaceRoot) &&
+        (params.targetProjectRoot === this.activeWorkspaceRoot ||
+          params.items.some((it) => it.projectRoot === this.activeWorkspaceRoot));
+      if (touchedCurrent) {
+        await this.reloadWorkspaceManifest();
+      }
+      return {
+        ok: sc.ok !== false && !res.isError,
+        updatedCount: typeof sc.updatedCount === 'number' ? sc.updatedCount : params.items.length,
+        errors: Array.isArray(sc.errors) ? sc.errors : [],
+      };
+    } catch (err) {
+      return { ok: false, errors: [err instanceof Error ? err.message : String(err)] };
+    }
+  }
+
   private async refreshProjectsList(): Promise<void> {
     if (!this.bridge.isConnected()) return;
     try {
-      const res = await this.scheduler.schedule('inspect', () =>
-        this.bridge.callServerTool('design_app_list_projects', { ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}) }),
-      );
-      const sc = res.structuredContent as { projects?: Array<Record<string, unknown>>; activeProject?: string } | undefined;
-      if (Array.isArray(sc?.projects)) {
-        const next = sc.projects.map(normalizeServerProjectSummary);
-        const digest = next.map((p) => `${p.rootPath}:${p.title}:${p.boardCount}`).join('|');
-        this.availableProjects = next;
-        this.libraryView?.setProjects(next, sc.activeProject);
-        if (digest !== this.projectsDigest) {
-          this.projectsDigest = digest;
-          if (this.mobileUi.isSheetOpen('pages')) {
-            this.mobileUi.refreshOpenSheet();
-          }
+      const { activeProjectRoot, projects: hubList } = await this.fetchHubProjects(false);
+      this.projectsHub?.setProjectsSnapshot(hubList, activeProjectRoot);
+      const digest = this.availableProjects.map((p) => `${p.rootPath}:${p.title}:${p.boardCount}`).join('|');
+      if (digest !== this.projectsDigest) {
+        this.projectsDigest = digest;
+        if (this.mobileUi.isSheetOpen('pages')) {
+          this.mobileUi.refreshOpenSheet();
         }
+      }
+      // Auto-open Projects Hub ONLY in global Studio mode when >= 2 active projects exist (preserves B1-B7 100%)
+      if (
+        !this.hasAutoOpenedHub &&
+        !this.bridge.canSendMessage() &&
+        hubList.filter((p) => !p.archived).length >= 2
+      ) {
+        this.hasAutoOpenedHub = true;
+        void this.openProjectsHub('projects');
       }
     } catch {}
   }
 
-  private async switchToProject(project: ProjectSummaryItem): Promise<void> {
+  private async switchToProject(project: ProjectSummaryItem, focusBoardId?: string): Promise<void> {
     if (!this.bridge.isConnected()) return;
-    this.activeWorkspaceRoot = project.rootPath;
+    await this.bindActiveProjectToChat(project);
     this.manifest = { schemaVersion: 1, rev: 0, boards: {}, edges: {} };
     this.activePageId = 'page-1';
     this.selectedBoardId = null;
@@ -1823,8 +2251,22 @@ export class AntigravityCanvasApp {
     this.boardMounter.reset();
     this.plane0.clearThumbnails();
     await this.reloadWorkspaceManifest();
-    this.fitAllBoards();
+    if (focusBoardId && this.manifest.boards[focusBoardId]) {
+      const targetBoard = this.manifest.boards[focusBoardId]!;
+      const defaultPageId = this.getPagesList()[0]?.id ?? 'page-1';
+      if (targetBoard.pageId && targetBoard.pageId !== this.activePageId) {
+        this.selectPage(targetBoard.pageId);
+      } else if (!targetBoard.pageId && this.activePageId !== defaultPageId) {
+        this.selectPage(defaultPageId);
+      }
+      this.selectBoard(focusBoardId, null);
+      this.panToBoard(targetBoard);
+      this.triggerBoardArrivalPulse(focusBoardId);
+    } else {
+      this.fitAllBoards();
+    }
     this.chrome.syncEmptyCanvasState();
+    this.syncTopbarProjectLabel();
     this.chrome.showToast(`Switched project: ${project.title}`);
     void this.refreshProjectsList();
   }
@@ -2026,6 +2468,7 @@ export class AntigravityCanvasApp {
     this.selectedUeId = null;
     this.rebuildSpatialIndices();
     this.chrome.syncEmptyCanvasState();
+    this.syncTopbarProjectLabel();
     this.mobileUi.syncPagerCounterBadge();
     this.mobileUi.syncContextPropertyBarContent();
     this.inspector.renderLayersTree();
@@ -2062,6 +2505,7 @@ export class AntigravityCanvasApp {
       'immediate',
     );
     this.chrome.syncEmptyCanvasState();
+    this.syncTopbarProjectLabel();
   }
 
   private deletePage(pageId: string): void {
@@ -2082,6 +2526,7 @@ export class AntigravityCanvasApp {
     else {
       this.rebuildSpatialIndices();
       this.chrome.syncEmptyCanvasState();
+      this.syncTopbarProjectLabel();
       this.scheduleRender(true);
     }
     this.chrome.showToast('Page removed');

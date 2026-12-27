@@ -7,7 +7,9 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
+  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -17,10 +19,20 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import type {
   BoardEntry,
   BoardMetaSidecar,
+  BoardPlatform,
+  BoardStatus,
   CanvasManifest,
   CommentsFile,
+  CrossProjectDraftItem,
+  DraftStatusCounts,
   FlowEdge,
+  ListAllDraftsResult,
+  ProjectManageAction,
   ProjectManifestV2,
+  ProjectPreviewBoard,
+  ProjectRegistryFile,
+  ProjectRegistryRecord,
+  ProjectSource,
   ProjectSummary,
   SessionState,
   TweaksConfig,
@@ -747,7 +759,7 @@ export async function migrateTopologyToV2(
   };
 }
 
-function isEphemeralTempPath(targetPath: string): boolean {
+export function isEphemeralTempPath(targetPath: string): boolean {
   const abs = resolve(targetPath);
   const sysTmp = resolve(tmpdir());
   return (
@@ -760,11 +772,31 @@ function isEphemeralTempPath(targetPath: string): boolean {
   );
 }
 
+export function hasExplicitRegistryOverride(): boolean {
+  return (
+    Boolean(process.env.AGY_DESIGN_REGISTRY_PATH) ||
+    Boolean(process.env.AGY_DESIGN_PROJECTS_DIR) ||
+    Boolean(process.env.AGY_DESIGN_SCRATCH_DIR)
+  );
+}
+
 function getRecentProjectsRegistryPath(): string | null {
   const override = process.env.AGY_DESIGN_REGISTRY_PATH;
   if (override === 'none' || override === 'off') return null;
   if (override && override.trim()) return resolve(override.trim());
   return join(homedir(), '.gemini', 'antigravity', 'agy-design-projects.json');
+}
+
+export function getStandaloneProjectsDir(): string | null {
+  const override = process.env.AGY_DESIGN_PROJECTS_DIR;
+  if (override === 'none' || override === 'off') return null;
+  if (override && override.trim()) return resolve(override.trim());
+  const regOverride = process.env.AGY_DESIGN_REGISTRY_PATH;
+  if (regOverride === 'none' || regOverride === 'off') return null;
+  if (regOverride && regOverride.trim()) {
+    return join(dirname(resolve(regOverride.trim())), 'design-projects');
+  }
+  return join(homedir(), '.gemini', 'antigravity', 'design-projects');
 }
 
 function getScratchProjectsDir(): string | null {
@@ -775,43 +807,203 @@ function getScratchProjectsDir(): string | null {
   return join(homedir(), '.gemini', 'antigravity', 'scratch');
 }
 
-interface RecentProjectRecord {
-  rootPath: string;
-  updatedAt: string;
+function isStrictDescendantPath(childPath: string, parentPath: string | null): boolean {
+  if (!parentPath) return false;
+  const absChild = resolve(childPath);
+  const absParent = resolve(parentPath);
+  if (absChild === absParent) return false;
+  const prefix = absParent.endsWith(sep) ? absParent : `${absParent}${sep}`;
+  if (!absChild.startsWith(prefix)) return false;
+  // Verify real paths too when both exist on disk to prevent symlink escapes
+  if (existsSync(absChild) && existsSync(absParent)) {
+    try {
+      const realChild = realpathSync(absChild);
+      const realParent = realpathSync(absParent);
+      if (realChild === realParent) return false;
+      const realPrefix = realParent.endsWith(sep) ? realParent : `${realParent}${sep}`;
+      if (!realChild.startsWith(realPrefix)) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
-export function recordRecentProject(workspaceRoot: string): void {
+export function detectProjectSource(rootPath: string): ProjectSource {
+  const absRoot = resolve(rootPath);
+  const standaloneDir = getStandaloneProjectsDir();
+  const scratchDir = getScratchProjectsDir();
+
+  // If strictly inside a managed standalone/scratch folder and not itself a git repo, treat as standalone
+  if (
+    (isStrictDescendantPath(absRoot, standaloneDir) || isStrictDescendantPath(absRoot, scratchDir)) &&
+    !existsSync(join(absRoot, '.git'))
+  ) {
+    return 'standalone';
+  }
+
+  const home = resolve(homedir());
+  let cursor = absRoot;
+  for (let depth = 0; depth < 20; depth += 1) {
+    if (cursor === home && absRoot !== home) break;
+    if (existsSync(join(cursor, '.git'))) {
+      return 'repo';
+    }
+    const parent = dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
+  }
+  return 'standalone';
+}
+
+function readProjectRegistry(): ProjectRegistryFile {
+  const registryPath = getRecentProjectsRegistryPath();
+  if (!registryPath || !existsSync(registryPath)) {
+    return { schemaVersion: 2, projects: [] };
+  }
+  try {
+    const raw = JSON.parse(readFileSync(registryPath, 'utf8')) as Partial<ProjectRegistryFile>;
+    const seen = new Set<string>();
+    const projects: ProjectRegistryRecord[] = [];
+    if (Array.isArray(raw?.projects)) {
+      for (const item of raw.projects) {
+        if (!item || typeof item.rootPath !== 'string' || !item.rootPath.trim()) continue;
+        const abs = resolve(item.rootPath);
+        if (seen.has(abs)) continue;
+        seen.add(abs);
+        projects.push({
+          rootPath: abs,
+          ...(typeof item.title === 'string' && item.title.trim() ? { title: item.title.trim() } : {}),
+          ...(item.source === 'repo' || item.source === 'standalone' ? { source: item.source } : {}),
+          ...(typeof item.archived === 'boolean' ? { archived: item.archived } : {}),
+          updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : new Date(0).toISOString(),
+        });
+      }
+    }
+    const activeProjectRoot =
+      typeof raw?.activeProjectRoot === 'string' && raw.activeProjectRoot.trim()
+        ? resolve(raw.activeProjectRoot)
+        : undefined;
+    return {
+      schemaVersion: 2,
+      ...(activeProjectRoot ? { activeProjectRoot } : {}),
+      projects,
+    };
+  } catch {
+    return { schemaVersion: 2, projects: [] };
+  }
+}
+
+function writeProjectRegistry(registry: ProjectRegistryFile): void {
+  const registryPath = getRecentProjectsRegistryPath();
+  if (!registryPath) return;
+  const payload: ProjectRegistryFile = {
+    schemaVersion: 2,
+    ...(registry.activeProjectRoot ? { activeProjectRoot: resolve(registry.activeProjectRoot) } : {}),
+    projects: registry.projects.slice(0, 60),
+  };
+  atomicWriteJson(registryPath, payload);
+}
+
+export function readActiveProjectRoot(): string | undefined {
+  const registryPath = getRecentProjectsRegistryPath();
+  if (!registryPath) return undefined;
+  const registry = readProjectRegistry();
+  if (!registry.activeProjectRoot) return undefined;
+  const abs = resolve(registry.activeProjectRoot);
+  if (!hasExplicitRegistryOverride() && isEphemeralTempPath(abs)) return undefined;
+  if (!isWorkspaceInitialized(abs)) return undefined;
+  return abs;
+}
+
+export function recordRecentProject(
+  workspaceRoot: string,
+  opts?: {
+    title?: string;
+    source?: ProjectSource;
+    archived?: boolean;
+    setActive?: boolean;
+  },
+): void {
   const registryPath = getRecentProjectsRegistryPath();
   if (!registryPath) return;
   const absRoot = resolve(workspaceRoot);
-  if (!process.env.AGY_DESIGN_REGISTRY_PATH && isEphemeralTempPath(absRoot)) return;
+  if (!hasExplicitRegistryOverride() && isEphemeralTempPath(absRoot)) return;
   const designDir = getDesignDir(absRoot);
   if (!existsSync(join(designDir, 'canvas.json')) && !existsSync(join(designDir, 'project.json'))) {
     return;
   }
   try {
-    let entries: RecentProjectRecord[] = [];
-    if (existsSync(registryPath)) {
-      const raw = JSON.parse(readFileSync(registryPath, 'utf8')) as { projects?: RecentProjectRecord[] };
-      if (Array.isArray(raw?.projects)) {
-        entries = raw.projects.filter(
-          (item): item is RecentProjectRecord =>
-            Boolean(item && typeof item.rootPath === 'string' && item.rootPath.trim().length > 0),
-        );
+    const registry = readProjectRegistry();
+    const existing = registry.projects.find((e) => resolve(e.rootPath) === absRoot);
+    let manifestTitle = opts?.title;
+    if (!manifestTitle) {
+      try {
+        manifestTitle = readManifest(absRoot).title;
+      } catch {
+        manifestTitle = existing?.title;
       }
     }
     const now = new Date().toISOString();
-    const next: RecentProjectRecord[] = [
-      { rootPath: absRoot, updatedAt: now },
-      ...entries.filter((e) => resolve(e.rootPath) !== absRoot),
-    ].slice(0, 30);
-    atomicWriteJson(registryPath, { schemaVersion: 1, projects: next });
+    const nextRecord: ProjectRegistryRecord = {
+      rootPath: absRoot,
+      ...(manifestTitle ? { title: manifestTitle } : {}),
+      source: opts?.source ?? existing?.source ?? detectProjectSource(absRoot),
+      ...(opts?.archived !== undefined
+        ? { archived: opts.archived }
+        : existing?.archived !== undefined
+          ? { archived: existing.archived }
+          : {}),
+      updatedAt: now,
+    };
+    const nextProjects: ProjectRegistryRecord[] = [
+      nextRecord,
+      ...registry.projects.filter((e) => resolve(e.rootPath) !== absRoot),
+    ].slice(0, 60);
+    writeProjectRegistry({
+      schemaVersion: 2,
+      ...(opts?.setActive
+        ? { activeProjectRoot: absRoot }
+        : registry.activeProjectRoot
+          ? { activeProjectRoot: registry.activeProjectRoot }
+          : {}),
+      projects: nextProjects,
+    });
   } catch {
     // Non-fatal: registry persistence must never break design tools
   }
 }
 
-function summarizeDesignRoot(slug: string, designDir: string): ProjectSummary | null {
+function getLatestBoardMtimeIso(workspaceRoot: string, board: BoardEntry, fallbackIso?: string): string | undefined {
+  let latestMs = 0;
+
+  const candidates: string[] = [];
+  try {
+    candidates.push(resolveDesignPath(workspaceRoot, board.file));
+  } catch {
+    // Ignore invalid path
+  }
+  if (detectTopologyFormat(workspaceRoot) === 2) {
+    candidates.push(boardMetaPathV2(workspaceRoot, board.id));
+  }
+  for (const p of candidates) {
+    try {
+      if (existsSync(p)) {
+        const ms = statSync(p).mtimeMs;
+        if (ms > latestMs) latestMs = ms;
+      }
+    } catch {
+      // Skip unreadable file
+    }
+  }
+  return latestMs > 0 ? new Date(latestMs).toISOString() : fallbackIso;
+}
+
+function summarizeDesignRoot(
+  slug: string,
+  designDir: string,
+  meta?: { source?: ProjectSource; archived?: boolean },
+): ProjectSummary | null {
   const projectJson = join(designDir, 'project.json');
   const canvasJson = join(designDir, 'canvas.json');
   const isV2 = existsSync(projectJson);
@@ -824,35 +1016,370 @@ function summarizeDesignRoot(slug: string, designDir: string): ProjectSummary | 
     : (JSON.parse(readFileSync(canvasJson, 'utf8')) as CanvasManifest);
   const boards = Object.values(manifest.boards ?? {});
   const platforms = [...new Set(boards.map((b) => b.platform))].sort();
-  let updatedAt: string | undefined;
+  let updatedAtMs = 0;
   try {
-    updatedAt = statSync(isV2 ? projectJson : canvasJson).mtime.toISOString();
+    updatedAtMs = Math.max(updatedAtMs, statSync(isV2 ? projectJson : canvasJson).mtimeMs);
   } catch {
-    updatedAt = undefined;
+    // Ignore
   }
+  for (const b of boards) {
+    const bIso = getLatestBoardMtimeIso(fakeWorkspaceRoot, b);
+    if (bIso) {
+      const ms = Date.parse(bIso);
+      if (!Number.isNaN(ms) && ms > updatedAtMs) updatedAtMs = ms;
+    }
+  }
+  const updatedAt = updatedAtMs > 0 ? new Date(updatedAtMs).toISOString() : undefined;
+
+  const visibleBoards = boards.filter((b) => !b.hidden && b.status !== 'archived');
+  const previewSource = visibleBoards.length > 0 ? visibleBoards : boards;
+  const previewBoards: ProjectPreviewBoard[] = previewSource.slice(0, 2).map((b) => ({
+    id: b.id,
+    label: b.label,
+    platform: b.platform,
+    w: b.w,
+    h: b.h,
+    ...(b.dominantBg ? { dominantBg: b.dominantBg } : {}),
+    status: b.status ?? 'draft',
+  }));
+
+  const source: ProjectSource = meta?.source ?? detectProjectSource(fakeWorkspaceRoot);
+  const archived = Boolean(meta?.archived);
+
   return {
     slug,
     title: manifest.title ?? slug,
     designDir,
     rootPath: fakeWorkspaceRoot,
+    source,
+    archived,
     formatVersion: isV2 ? 2 : 1,
     boardCount: boards.length,
     approvedCount: boards.filter((b) => b.status === 'approved').length,
+    inReviewCount: boards.filter((b) => b.status === 'in-review').length,
     draftCount: boards.filter((b) => !b.status || b.status === 'draft').length,
     platforms,
     activePacks: manifest.activePacks ?? [],
     ...(updatedAt ? { updatedAt } : {}),
+    previewBoards,
   };
+}
+
+function defaultPacksForPlatform(platform?: BoardPlatform): string[] {
+  switch (platform) {
+    case 'android':
+      return ['android-m3@expressive'];
+    case 'miniprogram':
+      return ['miniprogram@wechat'];
+    case 'web':
+    case 'deck':
+    case 'doc':
+    case 'motion':
+    case '3d':
+      return ['web@wcag2.2'];
+    case 'ios':
+    default:
+      return ['apple-ios@26-liquid-glass'];
+  }
+}
+
+function slugifyProjectName(name: string): string {
+  const ascii = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  if (ascii.length > 0) return ascii;
+  return `project-${shortHash(name).slice(0, 8)}`;
+}
+
+export function createDesignProject(input: {
+  name: string;
+  workspaceRoot?: string;
+  storage?: ProjectSource;
+  platform?: BoardPlatform;
+  activePacks?: string[];
+  defaultWorkspaceRoot?: string;
+}): {
+  ok: true;
+  workspaceRoot: string;
+  activeProjectRoot: string;
+  project: ProjectSummary;
+  manifest: CanvasManifest;
+} {
+  const trimmedName = String(input.name ?? '').trim();
+  if (!trimmedName) {
+    throw new Error('Project name is required');
+  }
+  const slug = slugifyProjectName(trimmedName);
+  const requestedStorage: ProjectSource =
+    input.storage === 'repo'
+      ? 'repo'
+      : input.storage === 'standalone'
+        ? 'standalone'
+        : input.workspaceRoot
+          ? detectProjectSource(input.workspaceRoot)
+          : 'standalone';
+
+  let targetRoot: string;
+  if (requestedStorage === 'repo') {
+    const candidate = input.workspaceRoot?.trim() || input.defaultWorkspaceRoot?.trim() || process.cwd();
+    targetRoot = resolve(candidate);
+  } else if (input.workspaceRoot && input.workspaceRoot.trim() && input.storage !== 'standalone') {
+    targetRoot = resolve(input.workspaceRoot.trim());
+  } else if (input.workspaceRoot && input.workspaceRoot.trim() && !getStandaloneProjectsDir()) {
+    targetRoot = resolve(input.workspaceRoot.trim());
+  } else {
+    const baseDir = getStandaloneProjectsDir();
+    if (!baseDir) {
+      throw new Error('Standalone projects directory is disabled; pass an explicit workspaceRoot.');
+    }
+    mkdirSync(baseDir, { recursive: true });
+    let candidate = join(baseDir, slug);
+    let suffix = 2;
+    while (existsSync(candidate) && isWorkspaceInitialized(candidate)) {
+      candidate = join(baseDir, `${slug}-${suffix}`);
+      suffix += 1;
+    }
+    targetRoot = resolve(candidate);
+  }
+
+  mkdirSync(targetRoot, { recursive: true });
+  const packs =
+    Array.isArray(input.activePacks) && input.activePacks.length > 0
+      ? input.activePacks
+      : defaultPacksForPlatform(input.platform);
+
+  const alreadyInit = isWorkspaceInitialized(targetRoot);
+  const manifest = ensureDesignWorkspace(targetRoot, {
+    title: trimmedName,
+    activePacks: packs,
+  });
+
+  if (alreadyInit) {
+    let dirty = false;
+    if (manifest.title !== trimmedName) {
+      manifest.title = trimmedName;
+      dirty = true;
+    }
+    if (Array.isArray(input.activePacks) && input.activePacks.length > 0) {
+      manifest.activePacks = [...input.activePacks];
+      dirty = true;
+    }
+    if (dirty) {
+      manifest.rev += 1;
+      writeManifestBack(targetRoot, manifest, { projectDirty: true, touchedBoardIds: [] });
+    }
+  }
+
+  const finalSource: ProjectSource = requestedStorage === 'repo' ? 'repo' : detectProjectSource(targetRoot);
+  recordRecentProject(targetRoot, {
+    title: trimmedName,
+    source: finalSource,
+    archived: false,
+    setActive: true,
+  });
+
+  const finalManifest = readManifest(targetRoot);
+  const project = summarizeDesignRoot(basename(targetRoot) || slug, getDesignDir(targetRoot), {
+    source: finalSource,
+    archived: false,
+  });
+  if (!project) {
+    throw new Error(`Failed to initialize design project at ${targetRoot}`);
+  }
+
+  return {
+    ok: true,
+    workspaceRoot: targetRoot,
+    activeProjectRoot: targetRoot,
+    project,
+    manifest: finalManifest,
+  };
+}
+
+export function setActiveProject(workspaceRoot: string): {
+  ok: true;
+  activeProjectRoot: string;
+  project: ProjectSummary;
+  manifest: CanvasManifest;
+} {
+  const absRoot = resolve(workspaceRoot);
+  if (!isWorkspaceInitialized(absRoot)) {
+    throw new Error(`Design project not found at ${absRoot}`);
+  }
+  const manifest = readManifest(absRoot);
+  const registry = readProjectRegistry();
+  const existing = registry.projects.find((p) => resolve(p.rootPath) === absRoot);
+  const source: ProjectSource = existing?.source ?? detectProjectSource(absRoot);
+
+  recordRecentProject(absRoot, {
+    title: manifest.title,
+    source,
+    setActive: true,
+  });
+
+  const project = summarizeDesignRoot(basename(absRoot) || 'project', getDesignDir(absRoot), {
+    source,
+    archived: Boolean(existing?.archived),
+  });
+  if (!project) {
+    throw new Error(`Failed to summarize design project at ${absRoot}`);
+  }
+  return {
+    ok: true,
+    activeProjectRoot: absRoot,
+    project,
+    manifest,
+  };
+}
+
+function pickNextActiveProjectRoot(projects: ProjectRegistryRecord[], excludeRoot: string): string | undefined {
+  const absExclude = resolve(excludeRoot);
+  for (const rec of projects) {
+    const abs = resolve(rec.rootPath);
+    if (abs === absExclude) continue;
+    if (rec.archived) continue;
+    if (isWorkspaceInitialized(abs)) return abs;
+  }
+  return undefined;
+}
+
+export function manageDesignProject(input: {
+  workspaceRoot: string;
+  action: ProjectManageAction;
+  title?: string;
+}): {
+  ok: true;
+  action: ProjectManageAction;
+  workspaceRoot: string;
+  activeProjectRoot?: string;
+  deletedFromDisk?: boolean;
+} {
+  const absRoot = resolve(input.workspaceRoot);
+  const registry = readProjectRegistry();
+  const now = new Date().toISOString();
+
+  if (input.action === 'rename') {
+    const nextTitle = String(input.title ?? '').trim();
+    if (!nextTitle) {
+      throw new Error('New project title is required for rename');
+    }
+    if (!isWorkspaceInitialized(absRoot)) {
+      throw new Error(`Design project not found at ${absRoot}`);
+    }
+    const manifest = readManifest(absRoot);
+    manifest.title = nextTitle;
+    manifest.rev += 1;
+    writeManifestBack(absRoot, manifest, { projectDirty: true, touchedBoardIds: [] });
+    recordRecentProject(absRoot, { title: nextTitle });
+    const active = readActiveProjectRoot();
+    return {
+      ok: true,
+      action: 'rename',
+      workspaceRoot: absRoot,
+      ...(active ? { activeProjectRoot: active } : {}),
+    };
+  }
+
+  if (input.action === 'archive' || input.action === 'unarchive') {
+    const archived = input.action === 'archive';
+    const existing = registry.projects.find((p) => resolve(p.rootPath) === absRoot);
+    let title = existing?.title;
+    if (!title && isWorkspaceInitialized(absRoot)) {
+      try {
+        title = readManifest(absRoot).title;
+      } catch {
+        // Ignore
+      }
+    }
+    const updatedRecord: ProjectRegistryRecord = {
+      rootPath: absRoot,
+      ...(title ? { title } : {}),
+      source: existing?.source ?? detectProjectSource(absRoot),
+      archived,
+      updatedAt: now,
+    };
+    const nextProjects = [
+      ...registry.projects.filter((p) => resolve(p.rootPath) !== absRoot),
+      updatedRecord,
+    ];
+    let nextActive = registry.activeProjectRoot ? resolve(registry.activeProjectRoot) : undefined;
+    if (archived && nextActive === absRoot) {
+      nextActive = pickNextActiveProjectRoot(nextProjects, absRoot);
+    }
+    writeProjectRegistry({
+      schemaVersion: 2,
+      ...(nextActive ? { activeProjectRoot: nextActive } : {}),
+      projects: nextProjects,
+    });
+    return {
+      ok: true,
+      action: input.action,
+      workspaceRoot: absRoot,
+      ...(nextActive ? { activeProjectRoot: nextActive } : {}),
+    };
+  }
+
+  if (input.action === 'delete') {
+    const remaining = registry.projects.filter((p) => resolve(p.rootPath) !== absRoot);
+    let nextActive = registry.activeProjectRoot ? resolve(registry.activeProjectRoot) : undefined;
+    if (nextActive === absRoot) {
+      nextActive = pickNextActiveProjectRoot(remaining, absRoot);
+    }
+    writeProjectRegistry({
+      schemaVersion: 2,
+      ...(nextActive ? { activeProjectRoot: nextActive } : {}),
+      projects: remaining,
+    });
+
+    // Safe deletion: ONLY delete on disk if strictly inside design-projects/ or scratch/ AND NOT a git repo!
+    const standaloneDir = getStandaloneProjectsDir();
+    const scratchDir = getScratchProjectsDir();
+    const insideManagedDir =
+      isStrictDescendantPath(absRoot, standaloneDir) || isStrictDescendantPath(absRoot, scratchDir);
+    const hasOwnGit = existsSync(join(absRoot, '.git'));
+    let deletedFromDisk = false;
+    if (insideManagedDir && !hasOwnGit && existsSync(absRoot)) {
+      rmSync(absRoot, { recursive: true, force: true });
+      deletedFromDisk = true;
+    }
+
+    return {
+      ok: true,
+      action: 'delete',
+      workspaceRoot: absRoot,
+      deletedFromDisk,
+      ...(nextActive ? { activeProjectRoot: nextActive } : {}),
+    };
+  }
+
+  throw new Error(`Unsupported project management action: ${String(input.action)}`);
 }
 
 export async function listProjects(
   workspaceRoot: string,
-): Promise<{ projects: Array<Record<string, unknown>>; activeProject?: string }> {
+  opts?: { includeArchived?: boolean },
+): Promise<{
+  projects: Array<Record<string, unknown>>;
+  activeProject?: string;
+  activeProjectRoot?: string;
+}> {
   const absWorkspaceRoot = resolve(workspaceRoot);
   const designDir = getDesignDir(absWorkspaceRoot);
   const projects: ProjectSummary[] = [];
   const seenDesignDirs = new Set<string>();
   let activeProject: string | undefined;
+
+  // Discover cross-conversation projects from local registry, standalone design-projects/, & scratch/.
+  // Skip global host discovery when inspecting isolated ephemeral temp workspaces in unit tests
+  // unless an explicit registry/projects/scratch override is configured.
+  const allowGlobalDiscovery = !isEphemeralTempPath(absWorkspaceRoot) || hasExplicitRegistryOverride();
+  const registry = allowGlobalDiscovery ? readProjectRegistry() : { schemaVersion: 2 as const, projects: [] };
+  const registryByRoot = new Map<string, ProjectRegistryRecord>();
+  for (const rec of registry.projects) {
+    registryByRoot.set(resolve(rec.rootPath), rec);
+  }
 
   const pushUnique = (summary: ProjectSummary | null): boolean => {
     if (!summary) return false;
@@ -863,7 +1390,11 @@ export async function listProjects(
     return true;
   };
 
-  const rootSummary = summarizeDesignRoot('default', designDir);
+  const rootMeta = registryByRoot.get(absWorkspaceRoot);
+  const rootSummary = summarizeDesignRoot('default', designDir, {
+    source: rootMeta?.source,
+    archived: rootMeta?.archived,
+  });
   if (pushUnique(rootSummary)) {
     activeProject = rootSummary!.slug;
   }
@@ -899,22 +1430,18 @@ export async function listProjects(
   const session = readSessionState(absWorkspaceRoot);
   if (session.activeProject) activeProject = session.activeProject;
 
-  // Discover cross-conversation projects from local recent registry & scratch/ directory.
-  // Skip global host discovery when inspecting isolated ephemeral temp workspaces in unit tests
-  // unless an explicit registry/scratch override is configured.
-  const allowGlobalDiscovery =
-    !isEphemeralTempPath(absWorkspaceRoot) ||
-    Boolean(process.env.AGY_DESIGN_REGISTRY_PATH) ||
-    Boolean(process.env.AGY_DESIGN_SCRATCH_DIR);
-
   const externalProjects: ProjectSummary[] = [];
-  const collectExternalRoot = (rootCandidate: string): void => {
+  const collectExternalRoot = (rootCandidate: string, forcedSource?: ProjectSource): void => {
     try {
       const absCandidate = resolve(rootCandidate);
       const candDesignDir = getDesignDir(absCandidate);
       if (seenDesignDirs.has(resolve(candDesignDir))) return;
       const slug = basename(absCandidate) || 'project';
-      const summary = summarizeDesignRoot(slug, candDesignDir);
+      const rec = registryByRoot.get(absCandidate);
+      const summary = summarizeDesignRoot(slug, candDesignDir, {
+        source: rec?.source ?? forcedSource,
+        archived: rec?.archived,
+      });
       if (summary) {
         seenDesignDirs.add(resolve(summary.designDir));
         externalProjects.push(summary);
@@ -925,19 +1452,24 @@ export async function listProjects(
   };
 
   if (allowGlobalDiscovery) {
-    const registryPath = getRecentProjectsRegistryPath();
-    if (registryPath && existsSync(registryPath)) {
+    for (const rec of registry.projects) {
+      collectExternalRoot(rec.rootPath, rec.source);
+    }
+
+    const standaloneDir = getStandaloneProjectsDir();
+    if (standaloneDir && existsSync(standaloneDir)) {
       try {
-        const raw = JSON.parse(readFileSync(registryPath, 'utf8')) as { projects?: RecentProjectRecord[] };
-        if (Array.isArray(raw?.projects)) {
-          for (const rec of raw.projects) {
-            if (rec && typeof rec.rootPath === 'string') {
-              collectExternalRoot(rec.rootPath);
-            }
+        for (const name of readdirSync(standaloneDir).slice(0, 60)) {
+          const sub = join(standaloneDir, name);
+          try {
+            if (!statSync(sub).isDirectory()) continue;
+            collectExternalRoot(sub, 'standalone');
+          } catch {
+            // Skip unreadable entry
           }
         }
       } catch {
-        // Ignore malformed registry
+        // Skip unreadable standalone dir
       }
     }
 
@@ -949,7 +1481,7 @@ export async function listProjects(
           const sub = join(scratchDir, name);
           try {
             if (!statSync(sub).isDirectory()) continue;
-            collectExternalRoot(sub);
+            collectExternalRoot(sub, 'standalone');
           } catch {
             // Skip unreadable entry
           }
@@ -963,9 +1495,115 @@ export async function listProjects(
   externalProjects.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
   projects.push(...externalProjects);
 
+  const visibleProjects = opts?.includeArchived ? projects : projects.filter((p) => !p.archived);
+  const globalActive = allowGlobalDiscovery ? readActiveProjectRoot() : undefined;
+  const activeProjectRoot =
+    globalActive ??
+    (rootSummary && !rootSummary.archived ? absWorkspaceRoot : visibleProjects[0]?.rootPath);
+
   return {
-    projects: projects as unknown as Array<Record<string, unknown>>,
+    projects: visibleProjects as unknown as Array<Record<string, unknown>>,
     ...(activeProject ? { activeProject } : {}),
+    ...(activeProjectRoot ? { activeProjectRoot } : {}),
+  };
+}
+
+export async function listAllDrafts(
+  workspaceRoot: string,
+  opts?: {
+    status?: string;
+    platform?: string;
+    projectRoot?: string;
+    query?: string;
+  },
+): Promise<ListAllDraftsResult> {
+  const listed = await listProjects(workspaceRoot, { includeArchived: false });
+  const projects = listed.projects as unknown as ProjectSummary[];
+  const filterProjectRoot = opts?.projectRoot?.trim() ? resolve(opts.projectRoot.trim()) : undefined;
+  const filterPlatform = opts?.platform?.trim().toLowerCase() || undefined;
+  const filterQuery = opts?.query?.trim().toLowerCase() || undefined;
+  const filterStatus = opts?.status?.trim().toLowerCase() || undefined;
+
+  const scopedItems: CrossProjectDraftItem[] = [];
+
+  for (const proj of projects) {
+    if (!proj.rootPath) continue;
+    const absProjRoot = resolve(proj.rootPath);
+    if (filterProjectRoot && absProjRoot !== filterProjectRoot) continue;
+    try {
+      const manifest = readManifest(absProjRoot);
+      const comments = readComments(absProjRoot);
+      const commentCounts = new Map<string, number>();
+      for (const th of Object.values(comments.threads ?? {})) {
+        if (th.resolved) continue;
+        const bId = th.anchor?.boardId;
+        if (!bId) continue;
+        commentCounts.set(bId, (commentCounts.get(bId) ?? 0) + 1);
+      }
+
+      for (const board of Object.values(manifest.boards ?? {})) {
+        if (filterPlatform && filterPlatform !== 'all' && board.platform.toLowerCase() !== filterPlatform) {
+          continue;
+        }
+        const status: BoardStatus = board.status ?? 'draft';
+        if (filterQuery) {
+          const hay = `${board.label} ${board.id} ${proj.title} ${proj.slug} ${board.platform}`.toLowerCase();
+          if (!hay.includes(filterQuery)) continue;
+        }
+        const updatedAt = getLatestBoardMtimeIso(absProjRoot, board, proj.updatedAt);
+        scopedItems.push({
+          boardId: board.id,
+          label: board.label,
+          platform: board.platform,
+          status,
+          w: board.w,
+          h: board.h,
+          ...(board.dominantBg ? { dominantBg: board.dominantBg } : {}),
+          ...(updatedAt ? { updatedAt } : {}),
+          commentCount: commentCounts.get(board.id) ?? 0,
+          projectRoot: absProjRoot,
+          projectTitle: proj.title,
+          projectSlug: proj.slug,
+          projectSource: proj.source ?? 'standalone',
+        });
+      }
+    } catch {
+      // Skip unreadable project gracefully
+    }
+  }
+
+  const statusCounts: DraftStatusCounts = {
+    all: 0,
+    draft: 0,
+    'in-review': 0,
+    approved: 0,
+    implemented: 0,
+    archived: 0,
+  };
+  for (const item of scopedItems) {
+    statusCounts[item.status] = (statusCounts[item.status] ?? 0) + 1;
+    if (item.status !== 'archived') {
+      statusCounts.all += 1;
+    }
+  }
+
+  const drafts = scopedItems.filter((item) => {
+    if (!filterStatus || filterStatus === 'all') {
+      return item.status !== 'archived';
+    }
+    return item.status === filterStatus;
+  });
+
+  drafts.sort((a, b) => {
+    const cmp = (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '');
+    if (cmp !== 0) return cmp;
+    return a.boardId.localeCompare(b.boardId);
+  });
+
+  return {
+    totalCount: drafts.length,
+    statusCounts,
+    drafts,
   };
 }
 

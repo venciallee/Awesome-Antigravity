@@ -1,8 +1,9 @@
-import { existsSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { extname, join, resolve } from 'node:path';
 import type {
   ApplyOp, ApplyOpsResult, BoardEntry, BoardPlatform,
-  BoardRenderMode, BoardStatus, CameraState, CanvasManifest,
+  BoardRenderMode, BoardStatus, BulkBoardAction, BulkBoardTarget,
+  BulkUpdateBoardsResult, CameraState, CanvasManifest,
 } from '../types.ts';
 import {
   applyBoardOrElementOp, createBoardHtmlReader,
@@ -13,7 +14,7 @@ import {
   defaultTokensJson, detectTopologyFormat, ensureDesignWorkspace, getDesignDir,
   isWorkspaceInitialized, makeBoardUid, persistBoardSidecarV2, readBoardMetaV2,
   readBoardSource, readComments, readManifest, readProjectV2Header, readSessionState, readTweaks,
-  resolveDesignPath, shortHash, withBoardLock, writeComments,
+  recordRecentProject, resolveDesignPath, shortHash, withBoardLock, writeComments,
   writeManifestBack, writeSessionState,
 } from './topology.ts';
 
@@ -22,10 +23,12 @@ export { escapeHtmlText } from '../shared/escape.ts';
 export {
   DESIGN_DIR_NAME, DEFAULT_DESIGN_GITIGNORE, sha256Hex, shortHash, makeBoardUid,
   getDesignDir, resolveDesignPath, recursiveSortKeys, atomicWriteFile, atomicWriteJson,
-  ensureDesignGitignore, detectTopologyFormat, readSessionState, writeSessionState,
+  ensureDesignGitignore, detectTopologyFormat, isWorkspaceInitialized, readSessionState, writeSessionState,
   acquireBoardLock, withBoardLock, assertBoardMutable, compileTokensToCss, compileTweaksToCss,
   ensureDesignWorkspace, readManifest, readTweaks, readComments, readTokensCss,
   readBoardSource, migrateTopologyToV2, listProjects, recordRecentProject, relativeFromDesign,
+  isEphemeralTempPath, hasExplicitRegistryOverride, getStandaloneProjectsDir, detectProjectSource,
+  readActiveProjectRoot, createDesignProject, setActiveProject, manageDesignProject, listAllDrafts,
 } from './topology.ts';
 export {
   computeStructuralDiff, getDiffPair, patchElementStylesInHtml, patchElementTextInHtml,
@@ -1005,5 +1008,222 @@ export function applyOps(
     tokensHash: manifest.tokensHash,
     tweaksHash: manifest.tweaksHash,
     ...(insertedUeIds.length > 0 ? { insertedUeIds } : {}),
+  };
+}
+
+function removeBoardFilesAndManifestEntry(
+  workspaceRoot: string,
+  boardId: string,
+  opts?: { allowFrozen?: boolean },
+): void {
+  const manifest = readManifest(workspaceRoot);
+  const b = manifest.boards[boardId] as ModularBoardEntry | undefined;
+  if (!b) {
+    throw new Error(`Board not found: ${boardId}`);
+  }
+  if (!opts?.allowFrozen) {
+    assertBoardMutable(b);
+  }
+  const fullPath = resolveDesignPath(workspaceRoot, b.file);
+  if (existsSync(fullPath)) unlinkSync(fullPath);
+  const safeId = sanitizeBoardFileId(b.id);
+  const cssPath = resolveDesignPath(workspaceRoot, b.cssFile ?? `boards/${safeId}.css`);
+  if (existsSync(cssPath)) unlinkSync(cssPath);
+  const logicPath = resolveDesignPath(workspaceRoot, b.logicFile ?? `logic/${safeId}.js`);
+  if (existsSync(logicPath)) unlinkSync(logicPath);
+  const commentsShard = join(getDesignDir(workspaceRoot), 'boards', `${safeId}.comments.json`);
+  if (existsSync(commentsShard)) unlinkSync(commentsShard);
+
+  delete manifest.boards[boardId];
+  let edgesDirty = false;
+  for (const [edgeId, edge] of Object.entries(manifest.edges)) {
+    if (edge.sourceBoardId === boardId) {
+      delete manifest.edges[edgeId];
+      edgesDirty = true;
+    } else {
+      const filtered = edge.branches.filter((br) => br.targetBoardId !== boardId);
+      if (filtered.length !== edge.branches.length) {
+        edgesDirty = true;
+        if (filtered.length === 0) {
+          delete manifest.edges[edgeId];
+        } else {
+          edge.branches = filtered;
+        }
+      }
+    }
+  }
+  manifest.rev += 1;
+  writeManifestBack(workspaceRoot, manifest, {
+    touchedBoardIds: [boardId],
+    edgesDirty,
+  });
+}
+
+export async function bulkUpdateBoards(input: {
+  action: BulkBoardAction;
+  items: BulkBoardTarget[];
+  targetProjectRoot?: string;
+}): Promise<BulkUpdateBoardsResult> {
+  const action = input.action;
+  const items = Array.isArray(input.items) ? input.items : [];
+  const errors: Array<{ projectRoot: string; boardId: string; error: string }> = [];
+  let updatedCount = 0;
+
+  let resolvedTarget: string | undefined;
+  if (action === 'move') {
+    if (!input.targetProjectRoot || !input.targetProjectRoot.trim()) {
+      throw new Error('targetProjectRoot is required for move action');
+    }
+    resolvedTarget = resolve(input.targetProjectRoot.trim());
+    if (!isWorkspaceInitialized(resolvedTarget)) {
+      throw new Error(`Target design project not found at ${resolvedTarget}`);
+    }
+  }
+
+  for (const item of items) {
+    const projectRoot = typeof item?.projectRoot === 'string' ? resolve(item.projectRoot) : '';
+    const boardId = typeof item?.boardId === 'string' ? item.boardId.trim() : '';
+    if (!projectRoot || !boardId) {
+      errors.push({
+        projectRoot: String(item?.projectRoot ?? ''),
+        boardId: String(item?.boardId ?? ''),
+        error: 'Both projectRoot and boardId are required',
+      });
+      continue;
+    }
+
+    try {
+      if (!isWorkspaceInitialized(projectRoot)) {
+        throw new Error(`Design project not found at ${projectRoot}`);
+      }
+
+      if (action === 'approve') {
+        await setBoardStatus(projectRoot, boardId, 'approved', { by: 'user' });
+        recordRecentProject(projectRoot);
+        updatedCount += 1;
+      } else if (action === 'archive') {
+        await setBoardStatus(projectRoot, boardId, 'archived', { by: 'user' });
+        recordRecentProject(projectRoot);
+        updatedCount += 1;
+      } else if (action === 'delete') {
+        removeBoardFilesAndManifestEntry(projectRoot, boardId, { allowFrozen: false });
+        recordRecentProject(projectRoot);
+        updatedCount += 1;
+      } else if (action === 'move') {
+        const dstRoot = resolvedTarget!;
+        if (dstRoot === projectRoot) {
+          throw new Error('Source and target project are identical');
+        }
+        const bundle = readBoardBundle(projectRoot, boardId);
+        const srcBoard = bundle.board;
+        const dstManifestBefore = readManifest(dstRoot);
+
+        let targetBoardId = boardId;
+        if (dstManifestBefore.boards[targetBoardId]) {
+          let suffix = 2;
+          while (dstManifestBefore.boards[`${boardId}-${suffix}`]) {
+            suffix += 1;
+          }
+          targetBoardId = `${boardId}-${suffix}`;
+        }
+
+        // Copy referenced components if missing in target project
+        if (bundle.components.length > 0) {
+          const dstCompDir = join(getDesignDir(dstRoot), 'components');
+          mkdirSync(dstCompDir, { recursive: true });
+          for (const comp of bundle.components) {
+            const dstHtml = join(dstCompDir, `${comp.name}.html`);
+            const srcHtml = join(getDesignDir(projectRoot), 'components', `${comp.name}.html`);
+            if (!existsSync(dstHtml) && existsSync(srcHtml)) {
+              atomicWriteFile(dstHtml, readFileSync(srcHtml));
+            }
+            const dstCss = join(dstCompDir, `${comp.name}.css`);
+            const srcCss = join(getDesignDir(projectRoot), 'components', `${comp.name}.css`);
+            if (!existsSync(dstCss) && existsSync(srcCss)) {
+              atomicWriteFile(dstCss, readFileSync(srcCss));
+            }
+          }
+        }
+
+        // Persist copied board into destination FIRST (copy-before-delete safety)
+        const sceneJson =
+          srcBoard.renderMode === 'webgl-3d'
+            ? (JSON.parse(bundle.html) as Record<string, unknown>)
+            : undefined;
+        const { manifest: dstManifest, board: created } = upsertBoard(dstRoot, {
+          id: targetBoardId,
+          label: srcBoard.label,
+          platform: srcBoard.platform,
+          renderMode: srcBoard.renderMode,
+          ...(sceneJson ? { sceneJson } : { html: bundle.html }),
+          ...(bundle.cssFile ? { css: bundle.css } : {}),
+          ...(bundle.logicFile ? { logicJs: bundle.logicJs } : {}),
+          w: srcBoard.w,
+          h: srcBoard.h,
+          frameChrome: srcBoard.frameChrome,
+          dominantBg: srcBoard.dominantBg,
+          tags: srcBoard.tags,
+        });
+
+        // Preserve board lifecycle & traceability metadata on destination board
+        created.status = srcBoard.status ?? 'draft';
+        created.zone = srcBoard.zone ?? 'canonical';
+        if (srcBoard.approvedContentHash) created.approvedContentHash = srcBoard.approvedContentHash;
+        if (srcBoard.approvedAt) created.approvedAt = srcBoard.approvedAt;
+        if (srcBoard.approvedBy) created.approvedBy = srcBoard.approvedBy;
+        if (srcBoard.statusNote) created.statusNote = srcBoard.statusNote;
+        if (srcBoard.locked !== undefined) created.locked = srcBoard.locked;
+        if (srcBoard.hidden !== undefined) created.hidden = srcBoard.hidden;
+        if (srcBoard.branchedFrom) created.branchedFrom = srcBoard.branchedFrom;
+        if (srcBoard.codeRefs) created.codeRefs = srcBoard.codeRefs;
+        if (srcBoard.ticketRefs) created.ticketRefs = srcBoard.ticketRefs;
+        dstManifest.boards[targetBoardId] = created;
+        writeManifestBack(dstRoot, dstManifest, { touchedBoardIds: [targetBoardId] });
+
+        // Migrate comments anchored to moved board
+        const srcComments = readComments(projectRoot);
+        const movedThreadIds: string[] = [];
+        const dstComments = readComments(dstRoot);
+        for (const [tid, th] of Object.entries(srcComments.threads)) {
+          if (th.anchor?.boardId === boardId) {
+            dstComments.threads[tid] = {
+              ...th,
+              anchor: { ...th.anchor, boardId: targetBoardId },
+            };
+            movedThreadIds.push(tid);
+          }
+        }
+        if (movedThreadIds.length > 0) {
+          dstComments.rev += 1;
+          writeComments(dstRoot, dstComments);
+          for (const tid of movedThreadIds) {
+            delete srcComments.threads[tid];
+          }
+          srcComments.rev += 1;
+          writeComments(projectRoot, srcComments);
+        }
+
+        // Now safely remove source board files & manifest entry
+        removeBoardFilesAndManifestEntry(projectRoot, boardId, { allowFrozen: true });
+        recordRecentProject(dstRoot);
+        recordRecentProject(projectRoot);
+        updatedCount += 1;
+      } else {
+        throw new Error(`Unsupported bulk action: ${String(action)}`);
+      }
+    } catch (err) {
+      errors.push({
+        projectRoot,
+        boardId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    action,
+    updatedCount,
+    errors,
   };
 }

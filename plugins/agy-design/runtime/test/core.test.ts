@@ -411,7 +411,7 @@ describe('Build Bundler, Doctor & MCP JSON-RPC Server', () => {
       };
     };
 
-    assert.equal(toolsRes.result.tools.length, 35, `Expected 35 registered MCP tools, got ${toolsRes.result.tools.length}`);
+    assert.equal(toolsRes.result.tools.length, 40, `Expected 40 registered MCP tools, got ${toolsRes.result.tools.length}`);
 
     const openTool = toolsRes.result.tools.find((t) => t.name === 'design_open_canvas');
     assert.ok(openTool);
@@ -421,10 +421,14 @@ describe('Build Bundler, Doctor & MCP JSON-RPC Server', () => {
     assert.equal(agUi.entrypoints[1]?.type, 'global');
 
     const appOnlyTools = toolsRes.result.tools.filter((t) => t.name.startsWith('design_app_'));
-    assert.equal(appOnlyTools.length, 8);
+    assert.equal(appOnlyTools.length, 12);
     for (const tool of appOnlyTools) {
       assert.deepEqual((tool._meta?.ui as { visibility: string[] }).visibility, ['app']);
     }
+
+    const createProjectTool = toolsRes.result.tools.find((t) => t.name === 'design_create_project');
+    assert.ok(createProjectTool, 'design_create_project must be registered');
+    assert.deepEqual((createProjectTool._meta?.ui as { visibility: string[] }).visibility, ['model', 'app']);
 
     const initSpecTool = toolsRes.result.tools.find((t) => t.name === 'design_init_spec_from_template');
     assert.ok(initSpecTool);

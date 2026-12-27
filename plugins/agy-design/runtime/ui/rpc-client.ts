@@ -855,6 +855,10 @@ export class McpAppBridge {
     return (res ?? {}) as Record<string, unknown>;
   }
 
+  public async sendNewChatMessage(text: string): Promise<Record<string, unknown>> {
+    return this.sendMessage(text, { target: 'new' });
+  }
+
   public sendRequest(method: string, params: Record<string, unknown>, timeoutMs = 30000): Promise<unknown> {
     if (this.nativeTransport) {
       return this.nativeTransport.sendRequest(method, params, timeoutMs);

@@ -19,6 +19,9 @@ Use this skill whenever the user invokes `/design` (with or without a prompt).
 - **No brief provided (`/design` alone)**:
   - Reply in **1 short sentence** inviting the user to pick a starter artboard (`Desktop`, `Phone`, `Slide 16:9`, or `Doc`) on the right canvas or describe what they want designed here in chat.
 - **Brief provided (`/design <request>`)**:
+  0. **Active Project Binding**:
+     - If the user attached a `Project:` context pill or has an active project bound from Design Studio (returned in `design_open_canvas`), reuse that project's `workspaceRoot` for all board, token, and export calls instead of inventing ad-hoc scratch paths.
+     - When the user asks to start a brand-new named project, call `design_create_project` first so it is created, registered, and bound cleanly.
   1. **Scenario → Style DNA Routing (Prevent One-Style-Fits-All)**: Match aesthetic pack, palette mood, typography scale, and density to the user's actual domain and intent rather than defaulting to one dark/gray template:
      - **Pro Tools / Developer / Agent / Keyboard Workbench** → `minimal-workbench` (or `swiss-technical`), monochrome high-contrast primary actions, `0.5px` hairlines, `pro-1125` or `balanced-1200` scale.
      - **Writing / Knowledge / Notes / Personal Companion** → `editorial-paper` or `warm-async-workspace`, warm paper `#FAF9F5`, chromeless open lists, `editorial-1250` scale.

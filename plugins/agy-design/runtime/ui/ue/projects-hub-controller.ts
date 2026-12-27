@@ -1,0 +1,1511 @@
+/**
+ * Projects & Drafts Hub Controller (`runtime/ui/ue/projects-hub-controller.ts`).
+ *
+ * Owns `#projects-hub-overlay`:
+ * - Sticky Studio header with recessed sliding-pill segmented switcher (`Projects` / `Drafts`, 200ms spring thumb),
+ *   live search (`⌘K`), Dark/Light theme toggle, and monochrome `+ New Project` CTA.
+ * - Projects View: `Active in Chat` spotlight bar (`Start Chat` + `Open Canvas →`), source filter chips,
+ *   3-col responsive Project Cards with crisp dark/light miniature phone/web/slide thumbnails and per-card `⋯` menu.
+ * - All Drafts View: status tabs (`All`, `Draft`, `In Review`, `Approved`), Project/Platform/Sort filters,
+ *   4-col responsive multi-select Draft Cards, and floating Liquid Glass Bulk Action Dock.
+ * - macOS Spring Modals (`+ New Project`, `Rename Project`, `Move Drafts`, `Delete Confirm`) — zero `window.prompt`/`confirm`.
+ *
+ * Zero external CDN, zero browser storage, zero dynamic eval.
+ */
+
+import { escapeHtml, escapeHtmlAttr, formatPlatformLabel } from './dom-utils.ts';
+
+export type HubTab = 'projects' | 'drafts';
+export type HubSourceFilter = 'all' | 'repo' | 'standalone';
+export type HubDraftStatusFilter = 'all' | 'draft' | 'in-review' | 'approved';
+export type HubDraftSortMode = 'updated' | 'name' | 'project';
+
+export interface HubPreviewBoard {
+  id: string;
+  label: string;
+  platform: string;
+  w: number;
+  h: number;
+  dominantBg?: string;
+  status?: string;
+}
+
+export interface HubProjectItem {
+  slug: string;
+  title: string;
+  rootPath: string;
+  source: 'repo' | 'standalone';
+  archived?: boolean;
+  boardCount: number;
+  draftCount: number;
+  inReviewCount: number;
+  approvedCount: number;
+  platforms: string[];
+  updatedAt?: string;
+  previewBoards: HubPreviewBoard[];
+}
+
+export interface HubDraftItem {
+  boardId: string;
+  label: string;
+  platform: string;
+  status: string;
+  w: number;
+  h: number;
+  dominantBg?: string;
+  updatedAt?: string;
+  commentCount: number;
+  projectRoot: string;
+  projectTitle: string;
+  projectSlug: string;
+  projectSource: 'repo' | 'standalone';
+}
+
+export interface HubDraftsPayload {
+  totalCount: number;
+  statusCounts: {
+    all: number;
+    draft: number;
+    'in-review': number;
+    approved: number;
+    archived: number;
+  };
+  drafts: HubDraftItem[];
+}
+
+export interface ProjectsHubHost {
+  getSurfaceMode: () => 'light' | 'dark';
+  getCurrentWorkspaceRoot: () => string | undefined;
+  isLiveChat: () => boolean;
+  onToggleTheme: () => void;
+  onCloseHub: () => void;
+  onRefreshProjects: (includeArchived: boolean) => Promise<{
+    activeProjectRoot?: string;
+    projects: HubProjectItem[];
+  }>;
+  onRefreshDrafts: (filters: {
+    status?: string;
+    platform?: string;
+    projectRoot?: string;
+    query?: string;
+  }) => Promise<HubDraftsPayload>;
+  onOpenProjectCanvas: (project: HubProjectItem, focusBoardId?: string) => Promise<void>;
+  onBindProjectToChat: (project: HubProjectItem) => Promise<void>;
+  onStartChatForProject: (project: HubProjectItem) => Promise<void>;
+  onCreateProject: (params: {
+    name: string;
+    storage: 'standalone' | 'repo';
+    platform?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  onManageProject: (params: {
+    workspaceRoot: string;
+    action: 'rename' | 'archive' | 'unarchive' | 'delete';
+    title?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  onBulkUpdateBoards: (params: {
+    action: 'approve' | 'archive' | 'delete' | 'move';
+    items: Array<{ projectRoot: string; boardId: string }>;
+    targetProjectRoot?: string;
+  }) => Promise<{ ok: boolean; updatedCount?: number; errors?: string[] }>;
+  onShowToast: (msg: string, durationMs?: number) => void;
+}
+
+type ActiveModalState =
+  | null
+  | { kind: 'new-project'; name: string; storage: 'standalone' | 'repo'; platform: string; busy?: boolean }
+  | { kind: 'rename-project'; project: HubProjectItem; title: string; busy?: boolean }
+  | { kind: 'delete-project'; project: HubProjectItem; busy?: boolean }
+  | { kind: 'move-drafts'; items: HubDraftItem[]; targetProjectRoot: string; busy?: boolean }
+  | { kind: 'delete-drafts'; items: HubDraftItem[]; busy?: boolean };
+
+function isLightHexOrRgb(bg?: string): boolean {
+  if (!bg) return false;
+  const trimmed = bg.trim().toLowerCase();
+  if (trimmed === '#fff' || trimmed === '#ffffff' || trimmed === 'white') {
+    return true;
+  }
+  const hex6 = /^#([0-9a-f]{6})$/.exec(trimmed);
+  if (hex6?.[1]) {
+    const r = parseInt(hex6[1].slice(0, 2), 16);
+    const g = parseInt(hex6[1].slice(2, 4), 16);
+    const b = parseInt(hex6[1].slice(4, 6), 16);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 175;
+  }
+  const hex3 = /^#([0-9a-f]{3})$/.exec(trimmed);
+  if (hex3?.[1]) {
+    const r = parseInt(hex3[1][0]! + hex3[1][0]!, 16);
+    const g = parseInt(hex3[1][1]! + hex3[1][1]!, 16);
+    const b = parseInt(hex3[1][2]! + hex3[1][2]!, 16);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 175;
+  }
+  const rgb = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(trimmed);
+  if (rgb) {
+    return 0.2126 * Number(rgb[1]) + 0.7152 * Number(rgb[2]) + 0.0722 * Number(rgb[3]) > 175;
+  }
+  return false;
+}
+
+function isPhoneGeometry(platform: string, w: number, h: number): boolean {
+  const p = (platform || '').toLowerCase();
+  if (p === 'ios' || p === 'android' || p === 'miniprogram') return true;
+  return h > 0 && w > 0 && h > w * 1.28;
+}
+
+export function formatRelativeTime(iso?: string): string {
+  if (!iso) return 'Just now';
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return 'Recently';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days === 1) return 'Yesterday';
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  return `${months}mo ago`;
+}
+
+function formatCompactPath(fullPath: string): string {
+  const clean = (fullPath || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  const parts = clean.split('/').filter(Boolean);
+  if (parts.length <= 2) return clean || '.';
+  return parts.slice(-2).join('/');
+}
+
+function normalizeDraftStatus(raw?: string): 'draft' | 'in-review' | 'approved' | 'archived' {
+  const s = (raw || 'draft').toLowerCase();
+  if (s === 'in-review' || s === 'review') return 'in-review';
+  if (s === 'approved' || s === 'implemented') return 'approved';
+  if (s === 'archived') return 'archived';
+  return 'draft';
+}
+
+function formatStatusLabel(status: string): string {
+  const s = normalizeDraftStatus(status);
+  if (s === 'in-review') return 'In Review';
+  if (s === 'approved') return 'Approved';
+  if (s === 'archived') return 'Archived';
+  return 'Draft';
+}
+
+function draftKey(item: { projectRoot: string; boardId: string }): string {
+  return `${item.projectRoot}::${item.boardId}`;
+}
+
+export function normalizeHubProject(raw: Record<string, unknown>): HubProjectItem {
+  const slug = String(raw.slug ?? raw.id ?? 'default');
+  const title = String(raw.title ?? raw.slug ?? 'Workspace');
+  const rawDesignDir = typeof raw.designDir === 'string' ? raw.designDir : '';
+  const derivedRoot = rawDesignDir.replace(/[/\\]\.design[/\\]?$/, '') || rawDesignDir || '.';
+  const rootPath = typeof raw.rootPath === 'string' && raw.rootPath ? raw.rootPath : derivedRoot;
+  const source: 'repo' | 'standalone' = raw.source === 'repo' ? 'repo' : 'standalone';
+  const sc = (raw.statusCounts && typeof raw.statusCounts === 'object'
+    ? (raw.statusCounts as Record<string, unknown>)
+    : {}) as Record<string, unknown>;
+  const boardCount = typeof raw.boardCount === 'number' ? raw.boardCount : 0;
+  const draftCount =
+    typeof raw.draftCount === 'number'
+      ? raw.draftCount
+      : typeof sc.draft === 'number'
+        ? sc.draft
+        : 0;
+  const inReviewCount =
+    typeof raw.inReviewCount === 'number'
+      ? raw.inReviewCount
+      : typeof sc['in-review'] === 'number'
+        ? sc['in-review']
+        : 0;
+  const approvedCount =
+    typeof raw.approvedCount === 'number'
+      ? raw.approvedCount
+      : typeof sc.approved === 'number'
+        ? sc.approved
+        : 0;
+  const platforms = Array.isArray(raw.platforms)
+    ? raw.platforms.filter((p): p is string => typeof p === 'string' && p.length > 0)
+    : [];
+  const previewBoards: HubPreviewBoard[] = Array.isArray(raw.previewBoards)
+    ? raw.previewBoards
+        .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object'))
+        .map((b) => ({
+          id: String(b.id ?? ''),
+          label: String(b.label ?? b.id ?? ''),
+          platform: String(b.platform ?? 'web'),
+          w: typeof b.w === 'number' ? b.w : 1280,
+          h: typeof b.h === 'number' ? b.h : 800,
+          dominantBg: typeof b.dominantBg === 'string' ? b.dominantBg : undefined,
+          status: typeof b.status === 'string' ? b.status : undefined,
+        }))
+    : [];
+  return {
+    slug,
+    title,
+    rootPath,
+    source,
+    archived: Boolean(raw.archived),
+    boardCount,
+    draftCount,
+    inReviewCount,
+    approvedCount,
+    platforms,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+    previewBoards,
+  };
+}
+
+export class ProjectsHubController {
+  private readonly root: HTMLElement;
+  private readonly host: ProjectsHubHost;
+  private readonly ac = new AbortController();
+
+  private openState = false;
+  private activeTab: HubTab = 'projects';
+  private sourceFilter: HubSourceFilter = 'all';
+  private includeArchived = false;
+  private draftStatusFilter: HubDraftStatusFilter = 'all';
+  private draftProjectFilter = 'all';
+  private draftPlatformFilter = 'all';
+  private draftSort: HubDraftSortMode = 'updated';
+  private searchQuery = '';
+
+  private activeProjectRoot: string | undefined;
+  private projects: HubProjectItem[] = [];
+  private draftsPayload: HubDraftsPayload = {
+    totalCount: 0,
+    statusCounts: { all: 0, draft: 0, 'in-review': 0, approved: 0, archived: 0 },
+    drafts: [],
+  };
+  private readonly selectedDraftKeys = new Set<string>();
+  private openCardMenuRoot: string | null = null;
+  private modal: ActiveModalState = null;
+  private loadingDrafts = false;
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(root: HTMLElement, host: ProjectsHubHost) {
+    this.root = root;
+    this.host = host;
+    this.buildShellDom();
+    this.bindEvents();
+  }
+
+  public dispose(): void {
+    this.ac.abort();
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
+  }
+
+  public isOpen(): boolean {
+    return this.openState;
+  }
+
+  public getProjects(): readonly HubProjectItem[] {
+    return this.projects;
+  }
+
+  public getActiveProjectRoot(): string | undefined {
+    return this.activeProjectRoot ?? this.host.getCurrentWorkspaceRoot();
+  }
+
+  public setProjectsSnapshot(projects: HubProjectItem[], activeProjectRoot?: string): void {
+    this.projects = projects;
+    if (activeProjectRoot) this.activeProjectRoot = activeProjectRoot;
+    this.syncHeaderCounts();
+    if (this.openState && this.activeTab === 'projects') {
+      this.renderBody();
+    }
+  }
+
+  public syncThemeButton(): void {
+    const btn = this.root.querySelector<HTMLButtonElement>('#hub-btn-theme');
+    if (!btn) return;
+    const isDark = this.host.getSurfaceMode() === 'dark';
+    btn.title = isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme';
+    btn.setAttribute('aria-label', btn.title);
+    btn.innerHTML = isDark
+      ? `<svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.45"/><path d="M10 2.75v1.8M10 15.45v1.8M2.75 10h1.8M15.45 10h1.8M4.88 4.88l1.27 1.27M13.85 13.85l1.27 1.27M15.12 4.88l-1.27 1.27M6.15 13.85l-1.27 1.27" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`
+      : `<svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M15.8 12.2A6.5 6.5 0 0 1 7.8 4.2a6.5 6.5 0 1 0 8 8Z" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/></svg>`;
+  }
+
+  public async open(tab: HubTab = 'projects'): Promise<void> {
+    this.openState = true;
+    this.activeTab = tab;
+    this.openCardMenuRoot = null;
+    this.root.dataset.open = 'true';
+    this.root.dataset.tab = tab;
+    this.syncThemeButton();
+    this.syncTabButtons();
+    this.renderBody();
+    requestAnimationFrame(() => this.updateSegmentedThumb());
+
+    await this.refreshData();
+  }
+
+  public openNewProjectModal(): void {
+    if (!this.openState) {
+      this.openState = true;
+      this.root.dataset.open = 'true';
+      this.root.dataset.tab = this.activeTab;
+      this.syncThemeButton();
+      this.syncTabButtons();
+      this.renderBody();
+      requestAnimationFrame(() => this.updateSegmentedThumb());
+      void this.refreshData();
+    }
+    this.modal = {
+      kind: 'new-project',
+      name: '',
+      storage: 'standalone',
+      platform: '',
+    };
+    this.renderModal();
+  }
+
+  public close(): void {
+    if (!this.openState) return;
+    this.openState = false;
+    this.openCardMenuRoot = null;
+    this.modal = null;
+    this.root.dataset.open = 'false';
+    this.renderModal();
+    this.host.onCloseHub();
+  }
+
+  public handleEscape(): boolean {
+    if (!this.openState) return false;
+    if (this.modal) {
+      this.modal = null;
+      this.renderModal();
+      return true;
+    }
+    if (this.openCardMenuRoot) {
+      this.openCardMenuRoot = null;
+      this.renderBody();
+      return true;
+    }
+    this.close();
+    return true;
+  }
+
+  public async refreshData(): Promise<void> {
+    try {
+      const projRes = await this.host.onRefreshProjects(this.includeArchived);
+      this.projects = projRes.projects;
+      if (projRes.activeProjectRoot) this.activeProjectRoot = projRes.activeProjectRoot;
+    } catch {
+      // Keep last known project list on transient error
+    }
+
+    await this.refreshDraftsOnly();
+    this.syncHeaderCounts();
+    if (this.openState) {
+      this.renderBody();
+      requestAnimationFrame(() => this.updateSegmentedThumb());
+    }
+  }
+
+  private async refreshDraftsOnly(): Promise<void> {
+    this.loadingDrafts = true;
+    try {
+      const res = await this.host.onRefreshDrafts({
+        ...(this.draftStatusFilter !== 'all' ? { status: this.draftStatusFilter } : {}),
+        ...(this.draftPlatformFilter !== 'all' ? { platform: this.draftPlatformFilter } : {}),
+        ...(this.draftProjectFilter !== 'all' ? { projectRoot: this.draftProjectFilter } : {}),
+        ...(this.searchQuery.trim() ? { query: this.searchQuery.trim() } : {}),
+      });
+      this.draftsPayload = res;
+      // Prune stale selections no longer in returned drafts
+      const validKeys = new Set(res.drafts.map(draftKey));
+      for (const k of Array.from(this.selectedDraftKeys)) {
+        if (!validKeys.has(k)) this.selectedDraftKeys.delete(k);
+      }
+    } catch {
+      // Keep previous drafts snapshot
+    } finally {
+      this.loadingDrafts = false;
+    }
+  }
+
+  private switchTab(tab: HubTab): void {
+    if (this.activeTab === tab) return;
+    this.activeTab = tab;
+    this.openCardMenuRoot = null;
+    this.root.dataset.tab = tab;
+    this.syncTabButtons();
+    this.updateSegmentedThumb();
+    this.renderBody();
+    if (tab === 'drafts') {
+      void this.refreshDraftsOnly().then(() => {
+        this.syncHeaderCounts();
+        if (this.openState && this.activeTab === 'drafts') this.renderBody();
+      });
+    }
+  }
+
+  private buildShellDom(): void {
+    this.root.innerHTML = `
+      <header class="hub-topbar">
+        <div class="hub-topbar-left">
+          <div class="hub-brand">
+            <span class="hub-brand-mark" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 20 20" fill="none">
+                <rect x="3" y="3" width="14" height="14" rx="4" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.5"/>
+                <circle cx="10" cy="10" r="2.75" fill="currentColor"/>
+              </svg>
+            </span>
+            <span>Design Studio</span>
+          </div>
+          <span class="hub-divider-v" aria-hidden="true"></span>
+          <nav class="hub-seg" id="hub-nav-seg" aria-label="Studio Sections">
+            <span class="hub-seg-thumb" id="hub-seg-thumb" aria-hidden="true"></span>
+            <button type="button" class="hub-seg-btn" id="hub-tab-projects" data-tab="projects" data-active="true">
+              <span>Projects</span>
+              <span class="hub-seg-count" id="hub-count-projects">0</span>
+            </button>
+            <button type="button" class="hub-seg-btn" id="hub-tab-drafts" data-tab="drafts" data-active="false">
+              <span>Drafts</span>
+              <span class="hub-seg-count" id="hub-count-drafts">0</span>
+            </button>
+          </nav>
+        </div>
+
+        <label class="hub-search" for="hub-search-input">
+          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="9" cy="9" r="5.5" fill="currentColor" fill-opacity="0.10" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M13.2 13.2L16.8 16.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          <input id="hub-search-input" class="hub-search-input" type="search" placeholder="Search projects &amp; drafts…" autocomplete="off" />
+          <button type="button" id="hub-search-clear" class="hub-search-clear" hidden aria-label="Clear search">×</button>
+          <span class="hub-kbd" aria-hidden="true">⌘K</span>
+        </label>
+
+        <div class="hub-topbar-right">
+          <button type="button" class="hub-ghost-btn" id="hub-btn-back-canvas" title="Return to Canvas">Canvas →</button>
+          <button type="button" class="hub-icon-btn" id="hub-btn-theme" aria-label="Toggle theme" title="Toggle Dark / Light"></button>
+          <button type="button" class="hub-primary-btn" id="hub-btn-new-project">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 3.25V12.75M3.25 8H12.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+            <span>New Project</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="hub-scroll" id="hub-scroll">
+        <main class="hub-main" id="hub-main"></main>
+      </div>
+
+      <aside class="hub-bulk-dock" id="hub-bulk-dock" data-open="false" aria-label="Bulk draft actions">
+        <span class="bulk-count" id="hub-bulk-count">0 selected</span>
+        <button type="button" class="bulk-btn bulk-btn--primary" data-bulk-action="open">Open in Canvas</button>
+        <button type="button" class="bulk-btn" data-bulk-action="move">Move to Project…</button>
+        <button type="button" class="bulk-btn" data-bulk-action="approve">Approve</button>
+        <button type="button" class="bulk-btn" data-bulk-action="archive">Archive</button>
+        <button type="button" class="bulk-btn bulk-btn--danger" data-bulk-action="delete">Delete</button>
+        <button type="button" class="bulk-btn" data-bulk-action="clear">Clear</button>
+      </aside>
+
+      <div class="hub-modal-backdrop" id="hub-modal-backdrop" data-open="false"></div>
+    `;
+    this.syncThemeButton();
+  }
+
+  private bindEvents(): void {
+    const { signal } = this.ac;
+
+    this.root.querySelector('#hub-tab-projects')?.addEventListener('click', () => this.switchTab('projects'), { signal });
+    this.root.querySelector('#hub-tab-drafts')?.addEventListener('click', () => this.switchTab('drafts'), { signal });
+    this.root.querySelector('#hub-btn-back-canvas')?.addEventListener('click', () => this.close(), { signal });
+    this.root.querySelector('#hub-btn-theme')?.addEventListener('click', () => {
+      this.host.onToggleTheme();
+      this.syncThemeButton();
+    }, { signal });
+    this.root.querySelector('#hub-btn-new-project')?.addEventListener('click', () => this.openNewProjectModal(), { signal });
+
+    const searchInput = this.root.querySelector<HTMLInputElement>('#hub-search-input');
+    const clearBtn = this.root.querySelector<HTMLButtonElement>('#hub-search-clear');
+    searchInput?.addEventListener(
+      'input',
+      () => {
+        this.searchQuery = searchInput.value;
+        if (clearBtn) clearBtn.hidden = !this.searchQuery;
+        if (this.activeTab === 'projects') {
+          this.renderBody();
+        } else {
+          if (this.searchTimer) clearTimeout(this.searchTimer);
+          this.searchTimer = setTimeout(() => {
+            void this.refreshDraftsOnly().then(() => {
+              this.syncHeaderCounts();
+              if (this.openState && this.activeTab === 'drafts') this.renderBody();
+            });
+          }, 120);
+        }
+      },
+      { signal },
+    );
+    clearBtn?.addEventListener(
+      'click',
+      () => {
+        if (searchInput) {
+          searchInput.value = '';
+          searchInput.focus();
+        }
+        this.searchQuery = '';
+        if (clearBtn) clearBtn.hidden = true;
+        if (this.activeTab === 'projects') {
+          this.renderBody();
+        } else {
+          void this.refreshDraftsOnly().then(() => {
+            this.syncHeaderCounts();
+            if (this.openState && this.activeTab === 'drafts') this.renderBody();
+          });
+        }
+      },
+      { signal },
+    );
+
+    // Bulk Action Dock bindings
+    const dock = this.root.querySelector<HTMLElement>('#hub-bulk-dock');
+    dock?.addEventListener(
+      'click',
+      (ev) => {
+        const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-bulk-action]');
+        if (!btn) return;
+        const action = btn.dataset.bulkAction;
+        if (action) void this.handleBulkAction(action);
+      },
+      { signal },
+    );
+
+    // Close card menu on outside click inside overlay
+    this.root.addEventListener(
+      'click',
+      (ev) => {
+        if (!this.openCardMenuRoot) return;
+        const target = ev.target as HTMLElement | null;
+        if (target?.closest('.proj-card-menu') || target?.closest('.proj-more-btn')) return;
+        this.openCardMenuRoot = null;
+        this.renderBody();
+      },
+      { signal },
+    );
+
+    // Modal backdrop click-away
+    const modalBackdrop = this.root.querySelector<HTMLElement>('#hub-modal-backdrop');
+    modalBackdrop?.addEventListener(
+      'click',
+      (ev) => {
+        if (ev.target === modalBackdrop && this.modal && !this.modal.busy) {
+          this.modal = null;
+          this.renderModal();
+        }
+      },
+      { signal },
+    );
+
+    // Capture Cmd/Ctrl+K while Hub is open so search focuses cleanly without opening Ask popover behind Hub
+    window.addEventListener(
+      'keydown',
+      (ev: KeyboardEvent) => {
+        if (!this.openState) return;
+        if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          const inp = this.root.querySelector<HTMLInputElement>('#hub-search-input');
+          inp?.focus();
+          inp?.select();
+        }
+      },
+      { capture: true, signal },
+    );
+
+    window.addEventListener('resize', () => {
+      if (this.openState) this.updateSegmentedThumb();
+    }, { signal });
+  }
+
+  private syncTabButtons(): void {
+    const pBtn = this.root.querySelector<HTMLElement>('#hub-tab-projects');
+    const dBtn = this.root.querySelector<HTMLElement>('#hub-tab-drafts');
+    if (pBtn) pBtn.dataset.active = String(this.activeTab === 'projects');
+    if (dBtn) dBtn.dataset.active = String(this.activeTab === 'drafts');
+  }
+
+  private syncHeaderCounts(): void {
+    const pCount = this.root.querySelector('#hub-count-projects');
+    const dCount = this.root.querySelector('#hub-count-drafts');
+    const visibleProjects = this.projects.filter((p) => !p.archived).length;
+    if (pCount) pCount.textContent = String(visibleProjects || this.projects.length);
+    const totalDrafts =
+      this.draftsPayload.statusCounts.all > 0
+        ? this.draftsPayload.statusCounts.all
+        : this.projects.reduce((acc, p) => acc + p.boardCount, 0);
+    if (dCount) dCount.textContent = String(totalDrafts);
+  }
+
+  private updateSegmentedThumb(): void {
+    const thumb = this.root.querySelector<HTMLElement>('#hub-seg-thumb');
+    const activeBtn = this.root.querySelector<HTMLElement>(
+      this.activeTab === 'projects' ? '#hub-tab-projects' : '#hub-tab-drafts',
+    );
+    if (!thumb || !activeBtn) return;
+    const left = activeBtn.offsetLeft;
+    const width = activeBtn.offsetWidth;
+    if (width <= 0) return;
+    thumb.style.width = `${width}px`;
+    thumb.style.transform = `translateX(${left}px)`;
+  }
+
+  private syncBulkDock(): void {
+    const dock = this.root.querySelector<HTMLElement>('#hub-bulk-dock');
+    const countEl = this.root.querySelector<HTMLElement>('#hub-bulk-count');
+    if (!dock || !countEl) return;
+    const count = this.activeTab === 'drafts' ? this.selectedDraftKeys.size : 0;
+    countEl.textContent = `${count} selected`;
+    dock.dataset.open = String(count > 0);
+  }
+
+  private getActiveProject(): HubProjectItem | undefined {
+    const root = this.getActiveProjectRoot();
+    if (root) {
+      const exact = this.projects.find((p) => p.rootPath === root);
+      if (exact) return exact;
+    }
+    return this.projects.find((p) => !p.archived) ?? this.projects[0];
+  }
+
+  private renderBody(): void {
+    const main = this.root.querySelector<HTMLElement>('#hub-main');
+    if (!main) return;
+    this.syncHeaderCounts();
+    if (this.activeTab === 'projects') {
+      this.renderProjectsView(main);
+    } else {
+      this.renderDraftsView(main);
+    }
+    this.syncBulkDock();
+  }
+
+  // --------------------------------------------------------------------------
+  // Projects View
+  // --------------------------------------------------------------------------
+
+  private renderProjectsView(main: HTMLElement): void {
+    const q = this.searchQuery.trim().toLowerCase();
+    const nonArchived = this.projects.filter((p) => !p.archived);
+    const repoCount = nonArchived.filter((p) => p.source === 'repo').length;
+    const standaloneCount = nonArchived.filter((p) => p.source === 'standalone').length;
+    const totalBoards = nonArchived.reduce((acc, p) => acc + p.boardCount, 0);
+    const totalDrafts = nonArchived.reduce((acc, p) => acc + p.draftCount, 0);
+
+    const filtered = this.projects.filter((p) => {
+      if (!this.includeArchived && p.archived) return false;
+      if (this.sourceFilter !== 'all' && p.source !== this.sourceFilter) return false;
+      if (!q) return true;
+      return (
+        p.title.toLowerCase().includes(q) ||
+        p.slug.toLowerCase().includes(q) ||
+        p.rootPath.toLowerCase().includes(q) ||
+        p.platforms.some((pl) => pl.toLowerCase().includes(q)) ||
+        p.previewBoards.some((b) => b.label.toLowerCase().includes(q))
+      );
+    });
+
+    const activeProj = this.getActiveProject();
+    const activeRoot = activeProj?.rootPath;
+
+    const boundStripHtml = activeProj
+      ? `
+        <section class="bound-strip" aria-label="Active chat project">
+          <div class="bound-strip-left">
+            <span class="hub-live-dot" aria-hidden="true"></span>
+            <span class="bound-tag">Active in Chat</span>
+            <span class="bound-name">${escapeHtml(activeProj.title)}</span>
+            <span class="bound-path" title="${escapeHtmlAttr(activeProj.rootPath)}">${escapeHtml(formatCompactPath(activeProj.rootPath))}</span>
+          </div>
+          <div class="bound-strip-actions">
+            <button type="button" class="hub-ghost-btn" id="hub-bound-start-chat">Start Chat</button>
+            <button type="button" class="hub-primary-btn" id="hub-bound-open-canvas">Open Canvas →</button>
+          </div>
+        </section>
+      `
+      : '';
+
+    const cardsHtml =
+      filtered.length === 0
+        ? `
+          <div class="hub-empty-state">
+            <div class="hub-empty-title">${q ? 'No matching projects' : 'No design projects yet'}</div>
+            <div class="hub-empty-sub">${
+              q
+                ? 'Try clearing your search filter or switching between Code Repo and Standalone workspaces.'
+                : 'Create your first workspace to organize artboards, tokens, and drafts across conversations.'
+            }</div>
+            <button type="button" class="hub-primary-btn" data-empty-new-project="true">+ New Project</button>
+          </div>
+        `
+        : `<section class="projects-grid" aria-label="Projects grid">${filtered
+            .map((p) => this.renderProjectCardHtml(p, Boolean(activeRoot && p.rootPath === activeRoot)))
+            .join('')}</section>`;
+
+    main.innerHTML = `
+      <div class="hub-head-row">
+        <div>
+          <h1 class="hub-title">Design Projects</h1>
+          <p class="hub-subtitle">${nonArchived.length} ${nonArchived.length === 1 ? 'project' : 'projects'} · ${totalBoards} ${totalBoards === 1 ? 'board' : 'boards'} · ${totalDrafts} active ${totalDrafts === 1 ? 'draft' : 'drafts'} across repositories &amp; standalone workspaces</p>
+        </div>
+        <div class="hub-filters" role="group" aria-label="Filter projects">
+          <button type="button" class="hub-chip" data-source-filter="all" data-active="${this.sourceFilter === 'all'}">All (${nonArchived.length})</button>
+          <button type="button" class="hub-chip" data-source-filter="repo" data-active="${this.sourceFilter === 'repo'}">Code Repo (${repoCount})</button>
+          <button type="button" class="hub-chip" data-source-filter="standalone" data-active="${this.sourceFilter === 'standalone'}">Standalone (${standaloneCount})</button>
+          <button type="button" class="hub-chip" data-toggle-archived="true" data-active="${this.includeArchived}">${this.includeArchived ? 'Showing Archived' : 'Archived'}</button>
+        </div>
+      </div>
+      ${boundStripHtml}
+      ${cardsHtml}
+    `;
+
+    // Wire source filter pills
+    main.querySelectorAll<HTMLButtonElement>('[data-source-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.sourceFilter = (btn.dataset.sourceFilter as HubSourceFilter) ?? 'all';
+        this.renderBody();
+      });
+    });
+
+    main.querySelector<HTMLButtonElement>('[data-toggle-archived]')?.addEventListener('click', () => {
+      this.includeArchived = !this.includeArchived;
+      void this.refreshData();
+    });
+
+    main.querySelector<HTMLButtonElement>('[data-empty-new-project]')?.addEventListener('click', () => {
+      this.openNewProjectModal();
+    });
+
+    if (activeProj) {
+      main.querySelector('#hub-bound-open-canvas')?.addEventListener('click', () => {
+        void this.openProjectAndClose(activeProj);
+      });
+      main.querySelector('#hub-bound-start-chat')?.addEventListener('click', () => {
+        void this.host.onStartChatForProject(activeProj);
+      });
+    }
+
+    // Wire project cards & menus
+    main.querySelectorAll<HTMLElement>('.proj-card').forEach((card) => {
+      const rootPath = card.dataset.projectRoot ?? '';
+      const proj = this.projects.find((p) => p.rootPath === rootPath);
+      if (!proj) return;
+
+      card.addEventListener('click', (ev) => {
+        const target = ev.target as HTMLElement | null;
+        if (target?.closest('.proj-more-btn') || target?.closest('.proj-card-menu')) return;
+        void this.openProjectAndClose(proj);
+      });
+
+      card.querySelector<HTMLButtonElement>('.proj-more-btn')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.openCardMenuRoot = this.openCardMenuRoot === proj.rootPath ? null : proj.rootPath;
+        this.renderBody();
+      });
+
+      card.querySelectorAll<HTMLButtonElement>('[data-proj-action]').forEach((item) => {
+        item.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const action = item.dataset.projAction;
+          this.openCardMenuRoot = null;
+          if (action === 'open') {
+            void this.openProjectAndClose(proj);
+          } else if (action === 'bind') {
+            void this.bindProject(proj);
+          } else if (action === 'rename') {
+            this.modal = { kind: 'rename-project', project: proj, title: proj.title };
+            this.renderModal();
+          } else if (action === 'archive' || action === 'unarchive') {
+            void this.runManageProject(proj.rootPath, action);
+          } else if (action === 'delete') {
+            this.modal = { kind: 'delete-project', project: proj };
+            this.renderModal();
+          }
+        });
+      });
+    });
+  }
+
+  private renderProjectCardHtml(proj: HubProjectItem, isBound: boolean): string {
+    const firstBoard = proj.previewBoards[0];
+    const stageIsLight = firstBoard ? isLightHexOrRgb(firstBoard.dominantBg) : false;
+    const sourceLabel = proj.archived
+      ? 'Archived'
+      : proj.source === 'repo'
+        ? 'Code Repo'
+        : 'Standalone';
+    const platSummary =
+      proj.platforms.length > 0
+        ? proj.platforms
+            .slice(0, 2)
+            .map((p) => formatPlatformLabel(p, false))
+            .join(' · ')
+        : firstBoard
+          ? formatPlatformLabel(firstBoard.platform, false)
+          : 'Canvas';
+
+    const statusLine =
+      proj.draftCount > 0
+        ? `<span><span class="hub-dot hub-dot--draft"></span>${proj.draftCount} ${proj.draftCount === 1 ? 'draft' : 'drafts'}</span>`
+        : proj.inReviewCount > 0
+          ? `<span><span class="hub-dot hub-dot--review"></span>${proj.inReviewCount} in review</span>`
+          : proj.approvedCount > 0
+            ? `<span><span class="hub-dot hub-dot--approved"></span>${proj.approvedCount} approved</span>`
+            : `<span>Ready</span>`;
+
+    const menuOpen = this.openCardMenuRoot === proj.rootPath;
+    const menuHtml = menuOpen
+      ? `
+        <div class="proj-card-menu" role="menu" aria-label="Project actions">
+          <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="open"><span>Open Canvas</span><span>→</span></button>
+          <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="bind"><span>Use in Chat</span></button>
+          <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="rename"><span>Rename…</span></button>
+          <div class="proj-menu-sep"></div>
+          <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="${proj.archived ? 'unarchive' : 'archive'}"><span>${proj.archived ? 'Unarchive' : 'Archive'}</span></button>
+          <button type="button" class="proj-menu-item proj-menu-item--danger" role="menuitem" data-proj-action="delete"><span>Delete…</span></button>
+        </div>
+      `
+      : '';
+
+    return `
+      <article class="proj-card" data-project-root="${escapeHtmlAttr(proj.rootPath)}" data-source="${proj.source}" data-bound="${isBound}" data-archived="${Boolean(proj.archived)}">
+        <div class="proj-stage ${stageIsLight ? 'proj-stage--light' : ''}">
+          ${isBound ? `<span class="proj-stage-label"><span class="hub-live-dot" aria-hidden="true"></span>Bound to Chat</span>` : ''}
+          <span class="proj-source-text">${escapeHtml(sourceLabel)}</span>
+          ${this.renderProjectMiniatures(proj.previewBoards, stageIsLight)}
+        </div>
+        <div class="proj-meta">
+          <div class="proj-meta-top">
+            <span class="proj-name" title="${escapeHtmlAttr(proj.title)}">${escapeHtml(proj.title)}</span>
+            <span class="proj-top-right">
+              <span class="proj-time">${escapeHtml(formatRelativeTime(proj.updatedAt))}</span>
+              <button type="button" class="proj-more-btn" aria-label="Project options" aria-expanded="${menuOpen}" title="More actions">
+                <svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4.75" cy="10" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="15.25" cy="10" r="1.4"/></svg>
+              </button>
+            </span>
+          </div>
+          <div class="proj-meta-sub">
+            <span class="proj-counts">
+              <span>${proj.boardCount} ${proj.boardCount === 1 ? 'board' : 'boards'}</span>
+              ${statusLine}
+            </span>
+            <span class="plat-text">${escapeHtml(platSummary)}</span>
+          </div>
+        </div>
+        ${menuHtml}
+      </article>
+    `;
+  }
+
+  private renderProjectMiniatures(boards: HubPreviewBoard[], fallbackLight: boolean): string {
+    if (boards.length === 0) {
+      return `
+        <div class="mini-empty-artboard" aria-hidden="true">
+          <span>Empty canvas</span>
+        </div>
+      `;
+    }
+    const phones = boards.filter((b) => isPhoneGeometry(b.platform, b.w, b.h));
+    if (phones.length > 0 && phones.length >= Math.min(boards.length, 2) - 0.5) {
+      return phones
+        .slice(0, 2)
+        .map((b, idx) => {
+          const light = isLightHexOrRgb(b.dominantBg) || fallbackLight;
+          return `
+            <div class="mini-phone ${light ? 'mini-phone--light' : ''}" aria-hidden="true">
+              <div class="mini-island"></div>
+              <div class="mini-h ${light ? 'mini-h--dark' : ''}"></div>
+              <div class="mini-block ${light ? 'mini-block--light' : ''}">
+                <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w70"></div>
+                <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w45"></div>
+              </div>
+              <div class="mini-block ${light ? 'mini-block--light' : ''}">
+                <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w70"></div>
+              </div>
+              ${idx === 0 ? `<div class="mini-btn ${light ? 'mini-btn--dark' : ''}"></div>` : ''}
+            </div>
+          `;
+        })
+        .join('');
+    }
+    const lead = boards[0]!;
+    const light = isLightHexOrRgb(lead.dominantBg) || fallbackLight;
+    return `
+      <div class="mini-web ${light ? 'mini-web--paper' : ''}" aria-hidden="true">
+        <div class="mini-h ${light ? 'mini-h--dark' : ''}" style="width:46%"></div>
+        <div class="mini-3col">
+          <div class="mini-col-item ${light ? 'mini-col-item--light' : ''}">
+            <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w70"></div>
+            <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w45"></div>
+          </div>
+          <div class="mini-col-item ${light ? 'mini-col-item--light' : 'mini-col-item--selected'}">
+            <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w70"></div>
+            <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w45"></div>
+          </div>
+          <div class="mini-col-item ${light ? 'mini-col-item--light' : ''}">
+            <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w70"></div>
+            <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w45"></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // --------------------------------------------------------------------------
+  // All Drafts View
+  // --------------------------------------------------------------------------
+
+  private renderDraftsView(main: HTMLElement): void {
+    const counts = this.draftsPayload.statusCounts;
+    const rawDrafts = this.draftsPayload.drafts.slice();
+
+    // Client-side sort (server already filtered by status/platform/project/query)
+    if (this.draftSort === 'name') {
+      rawDrafts.sort((a, b) => a.label.localeCompare(b.label));
+    } else if (this.draftSort === 'project') {
+      rawDrafts.sort((a, b) => a.projectTitle.localeCompare(b.projectTitle) || a.label.localeCompare(b.label));
+    } else {
+      rawDrafts.sort((a, b) => Date.parse(b.updatedAt ?? '') - Date.parse(a.updatedAt ?? ''));
+    }
+
+    const platformOptions = Array.from(
+      new Set([
+        ...this.projects.flatMap((p) => p.platforms),
+        ...this.draftsPayload.drafts.map((d) => d.platform),
+      ].filter(Boolean)),
+    ).sort();
+
+    const projectOptionsHtml = [
+      `<option value="all"${this.draftProjectFilter === 'all' ? ' selected' : ''}>All Projects</option>`,
+      ...this.projects.map(
+        (p) =>
+          `<option value="${escapeHtmlAttr(p.rootPath)}"${this.draftProjectFilter === p.rootPath ? ' selected' : ''}>${escapeHtml(p.title)}</option>`,
+      ),
+    ].join('');
+
+    const platformOptionsHtml = [
+      `<option value="all"${this.draftPlatformFilter === 'all' ? ' selected' : ''}>All Platforms</option>`,
+      ...platformOptions.map(
+        (pl) =>
+          `<option value="${escapeHtmlAttr(pl)}"${this.draftPlatformFilter === pl ? ' selected' : ''}>${escapeHtml(formatPlatformLabel(pl, false))}</option>`,
+      ),
+    ].join('');
+
+    const gridHtml =
+      rawDrafts.length === 0
+        ? `
+          <div class="hub-empty-state">
+            <div class="hub-empty-title">${this.loadingDrafts ? 'Loading drafts…' : 'No matching drafts or boards'}</div>
+            <div class="hub-empty-sub">Adjust your status, project, platform, or search filters to view boards across all workspaces.</div>
+          </div>
+        `
+        : `<section class="drafts-grid" aria-label="Cross-project drafts grid">${rawDrafts
+            .map((d) => this.renderDraftCardHtml(d))
+            .join('')}</section>`;
+
+    main.innerHTML = `
+      <div>
+        <h1 class="hub-title">All Drafts &amp; Boards</h1>
+        <p class="hub-subtitle">Unified across ${this.projects.length} ${this.projects.length === 1 ? 'project' : 'projects'} — locate, review, move, or clean up drafts from any conversation</p>
+      </div>
+
+      <div class="drafts-toolbar">
+        <div class="status-tabs" role="group" aria-label="Filter by status">
+          <button type="button" class="hub-chip" data-draft-status="all" data-active="${this.draftStatusFilter === 'all'}">All ${counts.all}</button>
+          <button type="button" class="hub-chip" data-draft-status="draft" data-active="${this.draftStatusFilter === 'draft'}"><span class="hub-dot hub-dot--draft"></span>Draft ${counts.draft}</button>
+          <button type="button" class="hub-chip" data-draft-status="in-review" data-active="${this.draftStatusFilter === 'in-review'}"><span class="hub-dot hub-dot--review"></span>In Review ${counts['in-review']}</button>
+          <button type="button" class="hub-chip" data-draft-status="approved" data-active="${this.draftStatusFilter === 'approved'}"><span class="hub-dot hub-dot--approved"></span>Approved ${counts.approved}</button>
+        </div>
+        <div class="drafts-select-group">
+          <select id="hub-drafts-project-filter" class="hub-select" aria-label="Filter by project">${projectOptionsHtml}</select>
+          <select id="hub-drafts-platform-filter" class="hub-select" aria-label="Filter by platform">${platformOptionsHtml}</select>
+          <select id="hub-drafts-sort" class="hub-select" aria-label="Sort drafts">
+            <option value="updated"${this.draftSort === 'updated' ? ' selected' : ''}>Sort: Last edited</option>
+            <option value="name"${this.draftSort === 'name' ? ' selected' : ''}>Sort: Name A–Z</option>
+            <option value="project"${this.draftSort === 'project' ? ' selected' : ''}>Sort: Project</option>
+          </select>
+        </div>
+      </div>
+
+      ${gridHtml}
+    `;
+
+    // Wire status tabs
+    main.querySelectorAll<HTMLButtonElement>('[data-draft-status]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.draftStatusFilter = (btn.dataset.draftStatus as HubDraftStatusFilter) ?? 'all';
+        void this.refreshDraftsOnly().then(() => this.renderBody());
+      });
+    });
+
+    main.querySelector<HTMLSelectElement>('#hub-drafts-project-filter')?.addEventListener('change', (ev) => {
+      this.draftProjectFilter = (ev.target as HTMLSelectElement).value;
+      void this.refreshDraftsOnly().then(() => this.renderBody());
+    });
+    main.querySelector<HTMLSelectElement>('#hub-drafts-platform-filter')?.addEventListener('change', (ev) => {
+      this.draftPlatformFilter = (ev.target as HTMLSelectElement).value;
+      void this.refreshDraftsOnly().then(() => this.renderBody());
+    });
+    main.querySelector<HTMLSelectElement>('#hub-drafts-sort')?.addEventListener('change', (ev) => {
+      this.draftSort = (ev.target as HTMLSelectElement).value as HubDraftSortMode;
+      this.renderBody();
+    });
+
+    // Wire draft card selection & open-in-canvas
+    main.querySelectorAll<HTMLElement>('.draft-card').forEach((card) => {
+      const key = card.dataset.draftKey ?? '';
+      const draft = rawDrafts.find((d) => draftKey(d) === key);
+      if (!draft) return;
+
+      const toggleSelect = () => {
+        if (this.selectedDraftKeys.has(key)) this.selectedDraftKeys.delete(key);
+        else this.selectedDraftKeys.add(key);
+        card.dataset.selected = String(this.selectedDraftKeys.has(key));
+        this.syncBulkDock();
+      };
+
+      card.addEventListener('click', (ev) => {
+        const target = ev.target as HTMLElement | null;
+        if (target?.closest('.draft-name-btn')) return;
+        toggleSelect();
+      });
+
+      card.addEventListener('dblclick', () => {
+        void this.openDraftInCanvas(draft);
+      });
+
+      card.querySelector<HTMLButtonElement>('.draft-name-btn')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        void this.openDraftInCanvas(draft);
+      });
+    });
+  }
+
+  private renderDraftCardHtml(draft: HubDraftItem): string {
+    const key = draftKey(draft);
+    const selected = this.selectedDraftKeys.has(key);
+    const light = isLightHexOrRgb(draft.dominantBg);
+    const phone = isPhoneGeometry(draft.platform, draft.w, draft.h);
+    const status = normalizeDraftStatus(draft.status);
+    const dotClass =
+      status === 'in-review'
+        ? 'hub-dot--review'
+        : status === 'approved'
+          ? 'hub-dot--approved'
+          : status === 'archived'
+            ? 'hub-dot--archived'
+            : 'hub-dot--draft';
+
+    const thumbMini = phone
+      ? `<div class="t-phone ${light ? 't-phone--light' : ''}" aria-hidden="true"><div class="t-bar ${light ? 't-bar--dark' : ''}"></div><div class="t-box ${light ? 't-box--light' : ''}"></div><div class="t-box ${light ? 't-box--light' : ''}"></div></div>`
+      : `<div class="t-desktop ${light ? 't-desktop--paper' : ''}" aria-hidden="true"><div class="t-bar ${light ? 't-bar--dark' : ''}"></div><div class="t-row"><div class="t-box ${light ? 't-box--light' : ''}"></div><div class="t-box ${light ? 't-box--light' : ''}"></div><div class="t-box ${light ? 't-box--light' : ''}"></div></div></div>`;
+
+    const metaRight = `${formatPlatformLabel(draft.platform, false) || 'Board'} · ${formatRelativeTime(draft.updatedAt)}`;
+
+    return `
+      <article class="draft-card" data-draft-key="${escapeHtmlAttr(key)}" data-status="${status}" data-selected="${selected}">
+        <div class="draft-thumb ${light ? 'draft-thumb--light' : ''}">
+          <span class="draft-check" role="checkbox" aria-checked="${selected}" aria-label="Select ${escapeHtmlAttr(draft.label)}">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <path d="M2.5 6.2L5 8.7L9.5 3.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span class="draft-proj-label" title="${escapeHtmlAttr(draft.projectTitle)}">${escapeHtml(draft.projectTitle)}</span>
+          ${thumbMini}
+        </div>
+        <div class="draft-body">
+          <button type="button" class="draft-name-btn" title="Open ${escapeHtmlAttr(draft.label)} in Canvas">${escapeHtml(draft.label)}</button>
+          <div class="draft-foot">
+            <span class="draft-status-text"><span class="hub-dot ${dotClass}"></span>${escapeHtml(formatStatusLabel(status))}</span>
+            <span>${escapeHtml(metaRight)}</span>
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
+  // --------------------------------------------------------------------------
+  // Modals (+ New Project, Rename, Move, Delete Confirm)
+  // --------------------------------------------------------------------------
+
+  private renderModal(): void {
+    const backdrop = this.root.querySelector<HTMLElement>('#hub-modal-backdrop');
+    if (!backdrop) return;
+    if (!this.modal) {
+      backdrop.dataset.open = 'false';
+      backdrop.replaceChildren();
+      return;
+    }
+
+    backdrop.dataset.open = 'true';
+    const state = this.modal;
+
+    if (state.kind === 'new-project') {
+      backdrop.innerHTML = `
+        <div class="hub-modal-card" role="dialog" aria-modal="true" aria-label="Create Design Project">
+          <h2 class="hub-modal-title">New Design Project</h2>
+          <label class="hub-modal-field">
+            <span>Project name</span>
+            <input id="hub-new-proj-name" class="hub-modal-input" type="text" placeholder="e.g. Billing Console Redesign" value="${escapeHtmlAttr(state.name)}" />
+          </label>
+          <div class="hub-modal-field">
+            <span>Storage location</span>
+            <div class="hub-filters" role="group" aria-label="Storage location">
+              <button type="button" class="hub-chip" data-new-storage="standalone" data-active="${state.storage === 'standalone'}">Standalone</button>
+              <button type="button" class="hub-chip" data-new-storage="repo" data-active="${state.storage === 'repo'}">Link Current Repo</button>
+            </div>
+          </div>
+          <div class="hub-modal-field">
+            <span>Primary platform (optional)</span>
+            <div class="hub-filters" role="group" aria-label="Platform">
+              <button type="button" class="hub-chip" data-new-plat="" data-active="${state.platform === ''}">Auto</button>
+              <button type="button" class="hub-chip" data-new-plat="web" data-active="${state.platform === 'web'}">Web</button>
+              <button type="button" class="hub-chip" data-new-plat="ios" data-active="${state.platform === 'ios'}">iOS</button>
+              <button type="button" class="hub-chip" data-new-plat="macos" data-active="${state.platform === 'macos'}">macOS</button>
+              <button type="button" class="hub-chip" data-new-plat="deck" data-active="${state.platform === 'deck'}">Slide</button>
+            </div>
+          </div>
+          <div class="hub-modal-footer">
+            <button type="button" class="hub-ghost-btn" id="hub-modal-cancel">Cancel</button>
+            <button type="button" class="hub-primary-btn" id="hub-modal-submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Creating…' : 'Create &amp; Open'}</button>
+          </div>
+        </div>
+      `;
+
+      const nameInput = backdrop.querySelector<HTMLInputElement>('#hub-new-proj-name');
+      nameInput?.focus();
+      nameInput?.addEventListener('input', () => {
+        if (this.modal?.kind === 'new-project') this.modal.name = nameInput.value;
+      });
+      nameInput?.addEventListener('keydown', (ev) => {
+        if (ev.isComposing || ev.keyCode === 229) return;
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          void this.submitNewProjectModal();
+        }
+      });
+
+      backdrop.querySelectorAll<HTMLButtonElement>('[data-new-storage]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (this.modal?.kind !== 'new-project') return;
+          this.modal.storage = btn.dataset.newStorage === 'repo' ? 'repo' : 'standalone';
+          this.renderModal();
+        });
+      });
+
+      backdrop.querySelectorAll<HTMLButtonElement>('[data-new-plat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (this.modal?.kind !== 'new-project') return;
+          this.modal.platform = btn.dataset.newPlat ?? '';
+          this.renderModal();
+        });
+      });
+
+      backdrop.querySelector('#hub-modal-cancel')?.addEventListener('click', () => {
+        this.modal = null;
+        this.renderModal();
+      });
+      backdrop.querySelector('#hub-modal-submit')?.addEventListener('click', () => {
+        void this.submitNewProjectModal();
+      });
+      return;
+    }
+
+    if (state.kind === 'rename-project') {
+      backdrop.innerHTML = `
+        <div class="hub-modal-card" role="dialog" aria-modal="true" aria-label="Rename Project">
+          <h2 class="hub-modal-title">Rename Project</h2>
+          <label class="hub-modal-field">
+            <span>New project title</span>
+            <input id="hub-rename-input" class="hub-modal-input" type="text" value="${escapeHtmlAttr(state.title)}" />
+          </label>
+          <div class="hub-modal-footer">
+            <button type="button" class="hub-ghost-btn" id="hub-modal-cancel">Cancel</button>
+            <button type="button" class="hub-primary-btn" id="hub-modal-submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Saving…' : 'Save Name'}</button>
+          </div>
+        </div>
+      `;
+      const input = backdrop.querySelector<HTMLInputElement>('#hub-rename-input');
+      input?.focus();
+      input?.select();
+      input?.addEventListener('input', () => {
+        if (this.modal?.kind === 'rename-project') this.modal.title = input.value;
+      });
+      const submit = async () => {
+        if (this.modal?.kind !== 'rename-project' || this.modal.busy) return;
+        const nextTitle = this.modal.title.trim();
+        if (!nextTitle) return;
+        this.modal.busy = true;
+        this.renderModal();
+        await this.runManageProject(this.modal.project.rootPath, 'rename', nextTitle);
+        this.modal = null;
+        this.renderModal();
+      };
+      input?.addEventListener('keydown', (ev) => {
+        if (ev.isComposing || ev.keyCode === 229) return;
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          void submit();
+        }
+      });
+      backdrop.querySelector('#hub-modal-cancel')?.addEventListener('click', () => {
+        this.modal = null;
+        this.renderModal();
+      });
+      backdrop.querySelector('#hub-modal-submit')?.addEventListener('click', () => void submit());
+      return;
+    }
+
+    if (state.kind === 'delete-project') {
+      backdrop.innerHTML = `
+        <div class="hub-modal-card" role="dialog" aria-modal="true" aria-label="Delete Project">
+          <h2 class="hub-modal-title">Delete "${escapeHtml(state.project.title)}"?</h2>
+          <p class="hub-modal-desc">This removes the project's <code>.design</code> workspace and its ${state.project.boardCount} ${state.project.boardCount === 1 ? 'board' : 'boards'}. This action cannot be undone.</p>
+          <div class="hub-modal-footer">
+            <button type="button" class="hub-ghost-btn" id="hub-modal-cancel">Cancel</button>
+            <button type="button" class="hub-ghost-btn hub-ghost-btn--danger" id="hub-modal-submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Deleting…' : 'Delete Project'}</button>
+          </div>
+        </div>
+      `;
+      backdrop.querySelector('#hub-modal-cancel')?.addEventListener('click', () => {
+        this.modal = null;
+        this.renderModal();
+      });
+      backdrop.querySelector('#hub-modal-submit')?.addEventListener('click', async () => {
+        if (this.modal?.kind !== 'delete-project' || this.modal.busy) return;
+        this.modal.busy = true;
+        this.renderModal();
+        await this.runManageProject(this.modal.project.rootPath, 'delete');
+        this.modal = null;
+        this.renderModal();
+      });
+      return;
+    }
+
+    if (state.kind === 'move-drafts') {
+      const targets = this.projects.filter((p) => !p.archived);
+      const listHtml = targets
+        .map(
+          (p) => `
+            <button type="button" class="hub-chip" style="justify-content:space-between;height:36px;width:100%;" data-move-target="${escapeHtmlAttr(p.rootPath)}" data-active="${state.targetProjectRoot === p.rootPath}">
+              <span>${escapeHtml(p.title)}</span>
+              <span style="font-size:11px;opacity:0.7;">${p.boardCount} boards</span>
+            </button>
+          `,
+        )
+        .join('');
+      backdrop.innerHTML = `
+        <div class="hub-modal-card" role="dialog" aria-modal="true" aria-label="Move Drafts to Project">
+          <h2 class="hub-modal-title">Move ${state.items.length} ${state.items.length === 1 ? 'draft' : 'drafts'} to…</h2>
+          <div class="hub-modal-list">${listHtml}</div>
+          <div class="hub-modal-footer">
+            <button type="button" class="hub-ghost-btn" id="hub-modal-cancel">Cancel</button>
+            <button type="button" class="hub-primary-btn" id="hub-modal-submit" ${state.busy || !state.targetProjectRoot ? 'disabled' : ''}>${state.busy ? 'Moving…' : 'Move Here'}</button>
+          </div>
+        </div>
+      `;
+      backdrop.querySelectorAll<HTMLButtonElement>('[data-move-target]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (this.modal?.kind !== 'move-drafts') return;
+          this.modal.targetProjectRoot = btn.dataset.moveTarget ?? '';
+          this.renderModal();
+        });
+      });
+      backdrop.querySelector('#hub-modal-cancel')?.addEventListener('click', () => {
+        this.modal = null;
+        this.renderModal();
+      });
+      backdrop.querySelector('#hub-modal-submit')?.addEventListener('click', async () => {
+        if (this.modal?.kind !== 'move-drafts' || this.modal.busy || !this.modal.targetProjectRoot) return;
+        this.modal.busy = true;
+        this.renderModal();
+        await this.executeBulkRpc('move', this.modal.items, this.modal.targetProjectRoot);
+        this.modal = null;
+        this.renderModal();
+      });
+      return;
+    }
+
+    if (state.kind === 'delete-drafts') {
+      backdrop.innerHTML = `
+        <div class="hub-modal-card" role="dialog" aria-modal="true" aria-label="Delete Selected Drafts">
+          <h2 class="hub-modal-title">Delete ${state.items.length} selected ${state.items.length === 1 ? 'draft' : 'drafts'}?</h2>
+          <p class="hub-modal-desc">Selected boards will be permanently removed from their projects.</p>
+          <div class="hub-modal-footer">
+            <button type="button" class="hub-ghost-btn" id="hub-modal-cancel">Cancel</button>
+            <button type="button" class="hub-ghost-btn hub-ghost-btn--danger" id="hub-modal-submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Deleting…' : 'Delete'}</button>
+          </div>
+        </div>
+      `;
+      backdrop.querySelector('#hub-modal-cancel')?.addEventListener('click', () => {
+        this.modal = null;
+        this.renderModal();
+      });
+      backdrop.querySelector('#hub-modal-submit')?.addEventListener('click', async () => {
+        if (this.modal?.kind !== 'delete-drafts' || this.modal.busy) return;
+        this.modal.busy = true;
+        this.renderModal();
+        await this.executeBulkRpc('delete', this.modal.items);
+        this.modal = null;
+        this.renderModal();
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Action Handlers
+  // --------------------------------------------------------------------------
+
+  private async openProjectAndClose(proj: HubProjectItem, focusBoardId?: string): Promise<void> {
+    this.activeProjectRoot = proj.rootPath;
+    this.close();
+    await this.host.onOpenProjectCanvas(proj, focusBoardId);
+  }
+
+  private async openDraftInCanvas(draft: HubDraftItem): Promise<void> {
+    const existing = this.projects.find((p) => p.rootPath === draft.projectRoot);
+    const targetProject: HubProjectItem = existing ?? {
+      slug: draft.projectSlug,
+      title: draft.projectTitle,
+      rootPath: draft.projectRoot,
+      source: draft.projectSource,
+      boardCount: 1,
+      draftCount: 1,
+      inReviewCount: 0,
+      approvedCount: 0,
+      platforms: [draft.platform],
+      previewBoards: [],
+    };
+    await this.openProjectAndClose(targetProject, draft.boardId);
+  }
+
+  private async bindProject(proj: HubProjectItem): Promise<void> {
+    this.activeProjectRoot = proj.rootPath;
+    await this.host.onBindProjectToChat(proj);
+    this.renderBody();
+  }
+
+  private async submitNewProjectModal(): Promise<void> {
+    if (this.modal?.kind !== 'new-project' || this.modal.busy) return;
+    const name = this.modal.name.trim();
+    if (!name) {
+      this.host.onShowToast('Enter a project name first');
+      this.root.querySelector<HTMLInputElement>('#hub-new-proj-name')?.focus();
+      return;
+    }
+    this.modal.busy = true;
+    this.renderModal();
+    const res = await this.host.onCreateProject({
+      name,
+      storage: this.modal.storage,
+      ...(this.modal.platform ? { platform: this.modal.platform } : {}),
+    });
+    if (res.ok) {
+      this.modal = null;
+      this.close();
+    } else {
+      if (this.modal?.kind === 'new-project') {
+        this.modal.busy = false;
+        this.renderModal();
+      }
+      this.host.onShowToast(res.error || 'Could not create project');
+    }
+  }
+
+  private async runManageProject(
+    workspaceRoot: string,
+    action: 'rename' | 'archive' | 'unarchive' | 'delete',
+    title?: string,
+  ): Promise<void> {
+    const res = await this.host.onManageProject({ workspaceRoot, action, title });
+    if (!res.ok) {
+      this.host.onShowToast(res.error || `Failed to ${action} project`);
+      return;
+    }
+    const label =
+      action === 'rename'
+        ? `Renamed to "${title}"`
+        : action === 'archive'
+          ? 'Project archived'
+          : action === 'unarchive'
+            ? 'Project restored'
+            : 'Project deleted';
+    this.host.onShowToast(label);
+    await this.refreshData();
+  }
+
+  private getSelectedDraftItems(): HubDraftItem[] {
+    return this.draftsPayload.drafts.filter((d) => this.selectedDraftKeys.has(draftKey(d)));
+  }
+
+  private async handleBulkAction(action: string): Promise<void> {
+    if (action === 'clear') {
+      this.selectedDraftKeys.clear();
+      this.renderBody();
+      return;
+    }
+    const items = this.getSelectedDraftItems();
+    if (items.length === 0) return;
+
+    if (action === 'open') {
+      await this.openDraftInCanvas(items[0]!);
+      return;
+    }
+    if (action === 'move') {
+      const firstOther = this.projects.find((p) => !p.archived && p.rootPath !== items[0]!.projectRoot) ?? this.projects[0];
+      this.modal = {
+        kind: 'move-drafts',
+        items,
+        targetProjectRoot: firstOther?.rootPath ?? '',
+      };
+      this.renderModal();
+      return;
+    }
+    if (action === 'delete') {
+      this.modal = { kind: 'delete-drafts', items };
+      this.renderModal();
+      return;
+    }
+    if (action === 'approve' || action === 'archive') {
+      await this.executeBulkRpc(action, items);
+    }
+  }
+
+  private async executeBulkRpc(
+    action: 'approve' | 'archive' | 'delete' | 'move',
+    items: HubDraftItem[],
+    targetProjectRoot?: string,
+  ): Promise<void> {
+    const res = await this.host.onBulkUpdateBoards({
+      action,
+      items: items.map((d) => ({ projectRoot: d.projectRoot, boardId: d.boardId })),
+      ...(targetProjectRoot ? { targetProjectRoot } : {}),
+    });
+    if (!res.ok && (!res.updatedCount || res.updatedCount === 0)) {
+      this.host.onShowToast(res.errors?.[0] || `Bulk ${action} failed`);
+      return;
+    }
+    const n = res.updatedCount ?? items.length;
+    this.selectedDraftKeys.clear();
+    const verb =
+      action === 'approve'
+        ? 'Approved'
+        : action === 'archive'
+          ? 'Archived'
+          : action === 'move'
+            ? 'Moved'
+            : 'Deleted';
+    this.host.onShowToast(`${verb} ${n} ${n === 1 ? 'board' : 'boards'}`);
+    await this.refreshData();
+  }
+}

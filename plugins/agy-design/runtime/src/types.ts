@@ -201,18 +201,95 @@ export interface WorkspaceIndex {
   projects: WorkspaceProjectRef[];
 }
 
+export type ProjectSource = 'repo' | 'standalone';
+
+export type ProjectManageAction = 'rename' | 'archive' | 'unarchive' | 'delete';
+
+export interface ProjectPreviewBoard {
+  id: string;
+  label: string;
+  platform: BoardPlatform;
+  w: number;
+  h: number;
+  dominantBg?: string;
+  status?: BoardStatus;
+}
+
+export interface ProjectRegistryRecord {
+  rootPath: string;
+  title?: string;
+  source?: ProjectSource;
+  archived?: boolean;
+  updatedAt: string;
+}
+
+export interface ProjectRegistryFile {
+  schemaVersion: 1 | 2;
+  activeProjectRoot?: string;
+  projects: ProjectRegistryRecord[];
+}
+
 export interface ProjectSummary {
   slug: string;
   title: string;
   designDir: string;
   rootPath?: string;
+  source?: ProjectSource;
+  archived?: boolean;
   formatVersion: 1 | 2;
   boardCount: number;
   approvedCount: number;
+  inReviewCount?: number;
   draftCount: number;
   platforms: string[];
   activePacks: string[];
   updatedAt?: string;
+  previewBoards?: ProjectPreviewBoard[];
+}
+
+export interface CrossProjectDraftItem {
+  boardId: string;
+  label: string;
+  platform: BoardPlatform;
+  status: BoardStatus;
+  w: number;
+  h: number;
+  dominantBg?: string;
+  updatedAt?: string;
+  commentCount: number;
+  projectRoot: string;
+  projectTitle: string;
+  projectSlug: string;
+  projectSource: ProjectSource;
+}
+
+export interface DraftStatusCounts {
+  all: number;
+  draft: number;
+  'in-review': number;
+  approved: number;
+  implemented: number;
+  archived: number;
+}
+
+export interface ListAllDraftsResult {
+  totalCount: number;
+  statusCounts: DraftStatusCounts;
+  drafts: CrossProjectDraftItem[];
+}
+
+export type BulkBoardAction = 'approve' | 'archive' | 'delete' | 'move';
+
+export interface BulkBoardTarget {
+  projectRoot: string;
+  boardId: string;
+}
+
+export interface BulkUpdateBoardsResult {
+  ok: boolean;
+  action: BulkBoardAction;
+  updatedCount: number;
+  errors: Array<{ projectRoot: string; boardId: string; error: string }>;
 }
 
 export interface ElementAnchorFingerprint {

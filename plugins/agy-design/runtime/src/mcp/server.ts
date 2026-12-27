@@ -7,29 +7,43 @@ import type {
   BoardPlatform,
   BoardRenderMode,
   BoardStatus,
+  BulkBoardAction,
+  BulkBoardTarget,
   CanvasManifest,
   ClaudeImportMode,
   ExportFormat,
+  ProjectManageAction,
+  ProjectSource,
 } from '../types.ts';
 import { importFromClaudeDesign } from '../import/claude-design.ts';
 import {
   applyOps,
   branchBoard,
+  bulkUpdateBoards,
   compileTweaksToCss,
   copyBoard,
+  createDesignProject,
+  detectProjectSource,
   ensureDesignWorkspace,
   getDiffPair,
+  hasExplicitRegistryOverride,
+  isEphemeralTempPath,
+  isWorkspaceInitialized,
+  listAllDrafts,
   listProjects,
   listSnapshots,
+  manageDesignProject,
   migrateTopologyToV2,
   patchBoard,
   promoteExploration,
+  readActiveProjectRoot,
   readAssetChunk,
   readComments,
   readManifest,
   readTokensCss,
   readTweaks,
   recordRecentProject,
+  setActiveProject,
   setBoardStatus,
   upsertBoard,
 } from '../storage/workspace.ts';
@@ -263,7 +277,11 @@ function getDefaultPluginRoot(): string {
   return resolve(here, '..', '..', '..');
 }
 
-function resolveWorkspaceRoot(args: Record<string, unknown>, fallbackRoot: string): string {
+function resolveWorkspaceRoot(
+  args: Record<string, unknown>,
+  fallbackRoot: string,
+  opts?: { isOpenCanvas?: boolean },
+): string {
   if (typeof args.workspaceRoot === 'string' && args.workspaceRoot.trim()) {
     return resolve(args.workspaceRoot);
   }
@@ -273,7 +291,21 @@ function resolveWorkspaceRoot(args: Record<string, unknown>, fallbackRoot: strin
   if (process.env.AGY_DESIGN_WORKSPACE) {
     return resolve(process.env.AGY_DESIGN_WORKSPACE);
   }
-  return resolve(fallbackRoot);
+  const absFallback = resolve(fallbackRoot);
+  const allowActiveResolution = !isEphemeralTempPath(absFallback) || hasExplicitRegistryOverride();
+  if (allowActiveResolution) {
+    const activeRoot = readActiveProjectRoot();
+    if (activeRoot) {
+      if (opts?.isOpenCanvas) {
+        return activeRoot;
+      }
+      // Unbound neutral workspace (no .design/ and no .git) resolves to active project
+      if (!isWorkspaceInitialized(absFallback) && detectProjectSource(absFallback) !== 'repo') {
+        return activeRoot;
+      }
+    }
+  }
+  return absFallback;
 }
 
 function buildCompactOpenManifest(
@@ -281,9 +313,11 @@ function buildCompactOpenManifest(
   manifest: CanvasManifest,
   availablePackIds: string[],
   focusBoardId?: string,
+  activeProjectRoot?: string,
 ): Record<string, unknown> {
   const fullPayload: Record<string, unknown> = {
     workspaceRoot,
+    ...(activeProjectRoot ? { activeProjectRoot } : {}),
     manifest,
     availablePackIds,
     ...(focusBoardId ? { focusBoardId } : {}),
@@ -310,6 +344,7 @@ function buildCompactOpenManifest(
   }
   return {
     workspaceRoot,
+    ...(activeProjectRoot ? { activeProjectRoot } : {}),
     truncatedManifest: true,
     manifest: {
       schemaVersion: manifest.schemaVersion,
@@ -402,17 +437,79 @@ export function createDesignMcpServer(opts?: {
       _meta: OPEN_CANVAS_META,
     },
     async (args) => {
-      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot, { isOpenCanvas: true });
       const manifest = ensureDesignWorkspace(workspaceRoot, {
         title: typeof args.title === 'string' ? args.title : undefined,
       });
       recordRecentProject(workspaceRoot);
+      const allowActive = !isEphemeralTempPath(workspaceRoot) || hasExplicitRegistryOverride();
+      const activeProjectRoot = (allowActive ? readActiveProjectRoot() : undefined) ?? workspaceRoot;
       const focusBoardId = typeof args.focusBoardId === 'string' ? args.focusBoardId : undefined;
       const availablePackIds = listAvailablePacks(pluginRoot, workspaceRoot).map((p) => p.id);
-      const compact = buildCompactOpenManifest(workspaceRoot, manifest, availablePackIds, focusBoardId);
+      const compact = buildCompactOpenManifest(
+        workspaceRoot,
+        manifest,
+        availablePackIds,
+        focusBoardId,
+        activeProjectRoot,
+      );
       const boardCount = Object.keys(manifest.boards).length;
       const summary = `Opened "${manifest.title}" (rev ${manifest.rev}, ${boardCount} boards, packs: ${manifest.activePacks.join(', ') || 'none'}).`;
       return okResult(summary, compact);
+    },
+  );
+
+  // 1b. Create New Design Project (visible to model + app)
+  server.registerTool(
+    {
+      name: 'design_create_project',
+      title: 'Create Design Project',
+      description:
+        'Create and register a new standalone or repo-linked AGY Design project, bind it as the active project, and return its manifest and summary.',
+      inputSchema: {
+        type: 'object',
+        required: ['name'],
+        properties: {
+          name: { type: 'string', description: 'Human-readable project name' },
+          workspaceRoot: {
+            type: 'string',
+            description: 'Optional target directory (used when linking a repo or choosing a custom root)',
+          },
+          storage: {
+            type: 'string',
+            enum: ['standalone', 'repo'],
+            description: 'Storage mode: standalone (default) or repo',
+          },
+          platform: {
+            type: 'string',
+            description: 'Default platform (ios, android, miniprogram, web, deck, doc, motion, 3d)',
+          },
+          activePacks: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional initial design pack IDs',
+          },
+        },
+      },
+      _meta: { ui: { visibility: ['model', 'app'] } },
+    },
+    async (args) => {
+      const storage: ProjectSource | undefined =
+        args.storage === 'repo' || args.storage === 'standalone' ? args.storage : undefined;
+      const res = createDesignProject({
+        name: String(args.name ?? ''),
+        workspaceRoot: typeof args.workspaceRoot === 'string' ? args.workspaceRoot : undefined,
+        storage,
+        platform: typeof args.platform === 'string' ? (args.platform as BoardPlatform) : undefined,
+        activePacks: Array.isArray(args.activePacks)
+          ? args.activePacks.filter((x): x is string => typeof x === 'string')
+          : undefined,
+        defaultWorkspaceRoot,
+      });
+      return okResult(
+        `Created project "${res.project.title}" at ${res.workspaceRoot} (${res.project.source}).`,
+        res as unknown as Record<string, unknown>,
+      );
     },
   );
 
@@ -1667,14 +1764,141 @@ export function createDesignMcpServer(opts?: {
       description: 'App-only: list single/multi-project/federated design projects for the global Design Library.',
       inputSchema: {
         type: 'object',
-        properties: { workspaceRoot: { type: 'string' } },
+        properties: {
+          workspaceRoot: { type: 'string' },
+          includeArchived: { type: 'boolean' },
+        },
       },
       _meta: APP_ONLY_META,
     },
     async (args) => {
       const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
-      const res = await listProjects(workspaceRoot);
+      const res = await listProjects(workspaceRoot, {
+        includeArchived: args.includeArchived === true,
+      });
       return okResult(`Found ${res.projects.length} design projects`, res as unknown as Record<string, unknown>);
+    },
+  );
+
+  server.registerTool(
+    {
+      name: 'design_app_set_active_project',
+      description: 'App-only: persist activeProjectRoot in the global registry and return the bound project summary and manifest.',
+      inputSchema: {
+        type: 'object',
+        required: ['workspaceRoot'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+        },
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const res = setActiveProject(String(args.workspaceRoot ?? ''));
+      return okResult(
+        `Active project bound to "${res.project.title}" (${res.activeProjectRoot}).`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  server.registerTool(
+    {
+      name: 'design_app_manage_project',
+      description: 'App-only: rename, archive, unarchive, or safely delete a registered design project.',
+      inputSchema: {
+        type: 'object',
+        required: ['workspaceRoot', 'action'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          action: { type: 'string', enum: ['rename', 'archive', 'unarchive', 'delete'] },
+          title: { type: 'string' },
+        },
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const action = String(args.action ?? '') as ProjectManageAction;
+      const res = manageDesignProject({
+        workspaceRoot: String(args.workspaceRoot ?? ''),
+        action,
+        title: typeof args.title === 'string' ? args.title : undefined,
+      });
+      return okResult(
+        `Project ${res.action} completed for ${res.workspaceRoot}.`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  server.registerTool(
+    {
+      name: 'design_app_list_all_drafts',
+      description: 'App-only: aggregate boards across all non-archived design projects with filtering and status counts.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          workspaceRoot: { type: 'string' },
+          status: { type: 'string' },
+          platform: { type: 'string' },
+          projectRoot: { type: 'string' },
+          query: { type: 'string' },
+        },
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const res = await listAllDrafts(workspaceRoot, {
+        status: typeof args.status === 'string' ? args.status : undefined,
+        platform: typeof args.platform === 'string' ? args.platform : undefined,
+        projectRoot: typeof args.projectRoot === 'string' ? args.projectRoot : undefined,
+        query: typeof args.query === 'string' ? args.query : undefined,
+      });
+      return okResult(
+        `Found ${res.totalCount} drafts across projects.`,
+        res as unknown as Record<string, unknown>,
+      );
+    },
+  );
+
+  server.registerTool(
+    {
+      name: 'design_app_bulk_update_boards',
+      description: 'App-only: bulk approve, archive, delete, or safely move boards across design projects.',
+      inputSchema: {
+        type: 'object',
+        required: ['action', 'items'],
+        properties: {
+          action: { type: 'string', enum: ['approve', 'archive', 'delete', 'move'] },
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['projectRoot', 'boardId'],
+              properties: {
+                projectRoot: { type: 'string' },
+                boardId: { type: 'string' },
+              },
+            },
+          },
+          targetProjectRoot: { type: 'string' },
+        },
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const action = String(args.action ?? '') as BulkBoardAction;
+      const items = Array.isArray(args.items) ? (args.items as BulkBoardTarget[]) : [];
+      const res = await bulkUpdateBoards({
+        action,
+        items,
+        targetProjectRoot: typeof args.targetProjectRoot === 'string' ? args.targetProjectRoot : undefined,
+      });
+      return okResult(
+        `Bulk ${res.action}: updated ${res.updatedCount} boards (${res.errors.length} errors).`,
+        res as unknown as Record<string, unknown>,
+      );
     },
   );
 

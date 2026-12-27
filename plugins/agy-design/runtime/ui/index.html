@@ -11,8 +11,11 @@
     <div id="app-shell">
       <!-- Floating Transparent Top Overlay: Ultra-Clean Apple x Linear 2-Pill Bar -->
       <header id="topbar">
-        <div class="glass-pill">
-          <button class="tb-page-btn" id="btn-toggle-library" data-active="false" title="Pages & Boards">
+        <div class="glass-pill" id="canvas-hud">
+          <button type="button" class="tb-btn tb-hub-back-btn" id="btn-open-hub" data-tip="All Projects &amp; Drafts" aria-label="All Projects &amp; Drafts">←</button>
+          <span class="hub-pill-sep" aria-hidden="true"></span>
+          <button class="tb-page-btn" id="btn-toggle-library" data-active="false" title="Projects, Pages &amp; Boards">
+            <span class="hud-live-dot" id="hud-project-dot" data-active="false" aria-hidden="true"></span>
             <span id="page-switcher-label">Page 1</span>
             <span class="tb-chevron" aria-hidden="true">▾</span>
           </button>
@@ -280,8 +283,9 @@
         </aside>
       </div>
 
-      <!-- On-Demand Floating Library & Diff Overlays -->
+      <!-- On-Demand Floating Library, Projects Hub & Diff Overlays -->
       <div id="library-view" data-open="false"></div>
+      <section id="projects-hub-overlay" data-open="false" data-tab="projects" aria-label="Projects &amp; Drafts Hub"></section>
       <div id="diff-overlay" data-open="false"></div>
 
       <!-- Mobile Half-Sheet Drawer (50vh: Pages, Tweaks, Comments, Share) -->
