@@ -11,6 +11,7 @@ import type { FlowDisplayMode } from '../flow-layer.ts';
 import type { PersistenceStatus } from '../rpc-client.ts';
 import { TOAST_DEFAULT_DURATION_MS } from '../engine/constants.ts';
 import type { ToolMode } from '../engine/types.ts';
+import { copyTextToClipboard } from './dom-utils.ts';
 import { getThemeToggleIcon } from './presets.ts';
 
 export interface ChromeControllerHost {
@@ -29,7 +30,7 @@ export interface ChromeControllerHost {
   onInsertDockElement?: (kind: 'text' | 'frame' | 'rect' | 'sticky') => void;
   onBeforeOpenAsk?: () => void;
   onCreatePresetArtboard: (presetKey: string) => void;
-  onPromptAgent: (prompt: string) => void;
+  onPromptAgent: (prompt: string) => boolean | Promise<boolean> | void;
   onOpenDiff: () => void;
   onToggleRawDom: () => boolean;
   onSetTool: (tool: ToolMode) => void;
@@ -55,6 +56,8 @@ export class ChromeController {
   private readonly host: ChromeControllerHost;
   private readonly ac: AbortController;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private askBusy = false;
+  private askCopyPayload = '';
 
   constructor(host: ChromeControllerHost) {
     this.host = host;
@@ -84,12 +87,20 @@ export class ChromeController {
   }
 
   public syncBridgeStatus(isLiveChat: boolean, canUpdateContext: boolean): void {
+    const appEl = document.getElementById('app');
+    if (appEl) appEl.dataset.liveChat = String(isLiveChat);
     const statusEl = document.getElementById('bridge-status');
     const labelEl = document.getElementById('bridge-status-label');
     if (statusEl) statusEl.dataset.mode = isLiveChat ? 'live' : 'standalone';
     if (labelEl) labelEl.textContent = isLiveChat ? 'Live Chat' : 'Standalone';
     const sendBtn = document.getElementById('btn-comment-send') as HTMLButtonElement | null;
     if (sendBtn) sendBtn.style.display = isLiveChat || canUpdateContext ? 'inline-flex' : 'none';
+    const askInput = document.getElementById('ask-agent-input') as HTMLInputElement | null;
+    if (askInput) {
+      askInput.placeholder = isLiveChat
+        ? 'Describe a screen, layout, or change...'
+        : 'Describe a design (use /design side pane for live AI)...';
+    }
   }
 
   public syncSurfaceModeButton(): void {
@@ -164,11 +175,44 @@ export class ChromeController {
     const nextOpen = forceOpen !== undefined ? forceOpen : popover.hidden;
     if (nextOpen) {
       this.host.onBeforeOpenAsk?.();
+    } else {
+      this.setAskStatus(null);
+      this.setAskBusy(false);
     }
     popover.hidden = !nextOpen;
     if (nextOpen) {
       const input = document.getElementById('ask-agent-input') as HTMLInputElement | null;
       input?.focus();
+    }
+  }
+
+  public setAskBusy(busy: boolean): void {
+    this.askBusy = busy;
+    const btn = document.getElementById('ask-agent-submit') as HTMLButtonElement | null;
+    if (btn) btn.disabled = busy;
+  }
+
+  public setAskStatus(
+    message: string | null,
+    opts?: { showCopy?: boolean; copyText?: string; copyLabel?: string },
+  ): void {
+    const row = document.getElementById('ask-status-row') as HTMLDivElement | null;
+    const textEl = document.getElementById('ask-status-text') as HTMLSpanElement | null;
+    const copyBtn = document.getElementById('ask-copy-btn') as HTMLButtonElement | null;
+    if (!row || !textEl) return;
+    if (!message) {
+      row.hidden = true;
+      textEl.textContent = '';
+      this.askCopyPayload = '';
+      if (copyBtn) copyBtn.hidden = true;
+      return;
+    }
+    row.hidden = false;
+    textEl.textContent = message;
+    this.askCopyPayload = opts?.copyText ?? '';
+    if (copyBtn) {
+      copyBtn.hidden = !opts?.showCopy;
+      copyBtn.textContent = opts?.copyLabel ?? 'Copy';
     }
   }
 
@@ -183,13 +227,25 @@ export class ChromeController {
     }, durationMs);
   }
 
-  private submitAskPopover(): void {
+  private async submitAskPopover(): Promise<void> {
+    if (this.askBusy) return;
     const input = document.getElementById('ask-agent-input') as HTMLInputElement | null;
     const text = input?.value.trim() ?? '';
     if (!text) return;
-    if (input) input.value = '';
-    this.toggleAskPopover(false);
-    this.host.onPromptAgent(text);
+    this.setAskStatus(null);
+    this.setAskBusy(true);
+    try {
+      const dispatched = await this.host.onPromptAgent(text);
+      if (dispatched !== false) {
+        if (input) input.value = '';
+        this.toggleAskPopover(false);
+      }
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Unable to reach Antigravity.';
+      this.setAskStatus(reason, { showCopy: true, copyText: text });
+    } finally {
+      this.setAskBusy(false);
+    }
   }
 
   private bindControls(): void {
@@ -248,13 +304,33 @@ export class ChromeController {
     byId('btn-canvas-tab')?.addEventListener('click', () => this.host.onToggleLibrary(false), { signal });
     byId('btn-new-design')?.addEventListener('click', () => this.toggleAskPopover(true), { signal });
     byId('btn-ask-agent')?.addEventListener('click', () => this.toggleAskPopover(), { signal });
-    byId('ask-agent-submit')?.addEventListener('click', () => this.submitAskPopover(), { signal });
+    byId('ask-agent-submit')?.addEventListener('click', () => void this.submitAskPopover(), { signal });
+    byId('ask-copy-btn')?.addEventListener(
+      'click',
+      () => {
+        const input = byId('ask-agent-input') as HTMLInputElement | null;
+        const payload = this.askCopyPayload || input?.value.trim() || '';
+        if (!payload) return;
+        const btn = byId('ask-copy-btn') as HTMLButtonElement | null;
+        void copyTextToClipboard(payload).then((ok) => {
+          if (btn) btn.textContent = ok ? 'Copied ✓' : 'Select & ⌘C';
+          if (ok) {
+            this.showToast('Prompt copied — paste into Antigravity chat', 3200);
+          } else if (input) {
+            input.focus();
+            input.select();
+          }
+        });
+      },
+      { signal },
+    );
     byId('ask-agent-input')?.addEventListener(
       'keydown',
       (e: KeyboardEvent) => {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') {
           e.preventDefault();
-          this.submitAskPopover();
+          void this.submitAskPopover();
         } else if (e.key === 'Escape') {
           e.preventDefault();
           this.toggleAskPopover(false);

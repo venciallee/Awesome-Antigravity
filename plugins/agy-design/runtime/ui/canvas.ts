@@ -376,7 +376,7 @@ export class AntigravityCanvasApp {
       },
       onBeforeOpenAsk: () => this.closeAllPopovers('ask'),
       onCreatePresetArtboard: (k) => void this.createPresetArtboard(k),
-      onPromptAgent: (p) => void this.handlePromptAgent(p),
+      onPromptAgent: (p) => this.handlePromptAgent(p),
       onOpenDiff: () => {
         const bid = this.selectedBoardId ?? Object.keys(this.manifest.boards)[0];
         if (bid) void this.openDiffModal({ mode: 'git', boardId: bid, gitRef: 'HEAD' });
@@ -1457,21 +1457,62 @@ export class AntigravityCanvasApp {
     else this.chrome.showToast('Comment saved');
   }
 
-  private async handlePromptAgent(rawPrompt: string): Promise<void> {
+  private formatPromptWithContext(prompt: string): string {
+    if (!this.selectedBoardId) return prompt;
+    const board = this.manifest.boards[this.selectedBoardId];
+    if (!board) return prompt;
+    const target = this.selectedUeId
+      ? `${board.label} (${board.id}, ${board.w}×${board.h}, element: ${this.selectedUeId})`
+      : `${board.label} (${board.id}, ${board.w}×${board.h})`;
+    return `${prompt}\n\n[AGY Design · Active board: ${target}]`;
+  }
+
+  private async handlePromptAgent(rawPrompt: string): Promise<boolean> {
     const prompt = rawPrompt.trim();
-    if (!prompt) return;
+    if (!prompt) return false;
+    const enrichedPrompt = this.formatPromptWithContext(prompt);
+
     if (this.bridge.canSendMessage()) {
-      await this.bridge.sendMessage(prompt);
-      this.chrome.showToast('Sent to Antigravity — generating in chat…');
-      return;
+      try {
+        const sendRes = await this.bridge.sendMessage(enrichedPrompt);
+        if (sendRes && (sendRes as { isError?: boolean }).isError) {
+          this.chrome.setAskStatus(
+            'Antigravity chat declined this message. Copy and paste it into chat.',
+            { showCopy: true, copyText: enrichedPrompt },
+          );
+          return false;
+        }
+        this.chrome.showToast('Sent to Antigravity chat', 3200);
+        return true;
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : 'Unable to send to chat.';
+        this.chrome.setAskStatus(`Send failed (${reason}). Copy and paste into chat.`, {
+          showCopy: true,
+          copyText: enrichedPrompt,
+        });
+        return false;
+      }
     }
-    const res = await this.bridge.promptAgent(prompt, 'AGY Design Session', this.activeWorkspaceRoot);
+
+    const res = await this.bridge.promptAgent(enrichedPrompt, 'AGY Design Session', this.activeWorkspaceRoot);
     if (res.dispatched) {
-      this.chrome.showToast('Started Antigravity conversation');
-      return;
+      this.chrome.showToast('Started Antigravity conversation', 3200);
+      return true;
     }
-    await copyTextToClipboard(res.prompt || prompt);
-    this.chrome.showToast("Prompt copied — paste in Antigravity chat or open from '+' panel for live sync");
+
+    const fallbackText = res.prompt || enrichedPrompt;
+    const copied = await copyTextToClipboard(fallbackText);
+    this.chrome.setAskStatus(
+      copied
+        ? 'Standalone Studio has no linked chat. Prompt copied — paste into chat, or run /design in a chat side pane for live AI.'
+        : 'Standalone Studio has no linked chat. Open /design in a chat side pane for live AI, or click Copy.',
+      {
+        showCopy: true,
+        copyText: fallbackText,
+        copyLabel: copied ? 'Copied ✓' : 'Copy',
+      },
+    );
+    return false;
   }
 
   private async handleStartTemplate(templateId: string, prompt: string): Promise<void> {

@@ -170,10 +170,16 @@
 
           <!-- Single-Layer Borderless Ask Antigravity Popover (Hidden by default) -->
           <div id="ask-popover" hidden role="dialog" aria-label="Ask Antigravity">
-            <input id="ask-agent-input" type="text" placeholder="Describe a screen, layout, or change..." autocomplete="off" />
-            <button type="button" class="ask-submit-btn" id="ask-agent-submit" title="Send to Antigravity" aria-label="Send prompt">
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="13" x2="8" y2="3.5"/><polyline points="4 7.5 8 3.5 12 7.5"/></svg>
-            </button>
+            <div class="ask-input-row">
+              <input id="ask-agent-input" type="text" placeholder="Describe a screen, layout, or change..." autocomplete="off" />
+              <button type="button" class="ask-submit-btn" id="ask-agent-submit" title="Send to Antigravity" aria-label="Send prompt">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="13" x2="8" y2="3.5"/><polyline points="4 7.5 8 3.5 12 7.5"/></svg>
+              </button>
+            </div>
+            <div id="ask-status-row" class="ask-status-row" hidden role="status" aria-live="polite">
+              <span id="ask-status-text" class="ask-status-text"></span>
+              <button type="button" id="ask-copy-btn" class="ask-copy-btn" hidden>Copy</button>
+            </div>
           </div>
 
           <!-- Sleek Floating Bottom Glass Dock (Simple & Beauty: 6 tools + Ask) -->

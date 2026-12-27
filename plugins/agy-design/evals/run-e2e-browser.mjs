@@ -352,16 +352,24 @@ function buildHostHarnessHtml() {
             return;
           }
           if (toolName === 'design_app_prompt_agent') {
+            const forceFallback = params.get('promptFallback') === '1';
             postToApp({
               jsonrpc: '2.0',
               id: msg.id,
               result: {
-                structuredContent: {
-                  dispatched: true,
-                  mode: 'conversation_service',
-                  conversationId: 'conv_e2e_1',
-                  prompt: String(toolArgs.prompt || '')
-                }
+                structuredContent: forceFallback
+                  ? {
+                      dispatched: false,
+                      mode: 'clipboard_fallback',
+                      prompt: String(toolArgs.prompt || ''),
+                      reason: 'Local Antigravity ConversationService environment variables are not set.'
+                    }
+                  : {
+                      dispatched: true,
+                      mode: 'conversation_service',
+                      conversationId: 'conv_e2e_1',
+                      prompt: String(toolArgs.prompt || '')
+                    }
               }
             });
             return;
@@ -973,6 +981,34 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
         throw new Error('Global Ask Antigravity submit did not invoke design_app_prompt_agent');
       }
 
+      // Verify real-world standalone global fallback (dispatched=false): popover MUST stay open with inline status + Copy button
+      await cdp.navigate(`${baseUrl}/?mode=global&theme=dark&promptFallback=1`);
+      const fallbackCheck = await cdp.evaluate(`(async () => {
+        const doc = document.getElementById('studio').contentDocument;
+        doc.getElementById('btn-ask-agent').click();
+        const input = doc.getElementById('ask-agent-input');
+        input.value = 'Redesign checkout card';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        doc.getElementById('ask-agent-submit').click();
+        await new Promise((r) => setTimeout(r, 260));
+        return {
+          popoverHidden: doc.getElementById('ask-popover').hidden,
+          inputValue: input.value,
+          statusHidden: doc.getElementById('ask-status-row').hidden,
+          statusText: doc.getElementById('ask-status-text').textContent || '',
+          copyHidden: doc.getElementById('ask-copy-btn').hidden,
+        };
+      })()`);
+      if (fallbackCheck.popoverHidden) {
+        throw new Error('Standalone Ask popover silently closed when design_app_prompt_agent returned dispatched=false');
+      }
+      if (fallbackCheck.inputValue !== 'Redesign checkout card') {
+        throw new Error(`Standalone Ask lost user prompt text: ${JSON.stringify(fallbackCheck.inputValue)}`);
+      }
+      if (fallbackCheck.statusHidden || !fallbackCheck.statusText.includes('/design') || fallbackCheck.copyHidden) {
+        throw new Error(`Standalone Ask fallback missing status/copy UI: ${JSON.stringify(fallbackCheck)}`);
+      }
+
       // Verify aux_pane live chat dispatches ui/message
       await cdp.navigate(`${baseUrl}/?mode=aux_pane&theme=dark`);
       await cdp.evaluate(`(() => {
@@ -989,7 +1025,7 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
       if (!Array.isArray(auxMsgCalls) || auxMsgCalls.length === 0) {
         throw new Error('aux_pane Ask Antigravity submit did not dispatch ui/message');
       }
-      return `borderTopWidth=0px; global->design_app_prompt_agent OK; aux_pane->ui/message OK`;
+      return `borderTopWidth=0px; global->design_app_prompt_agent OK; standalone fallback preserves prompt+copy OK; aux_pane->ui/message OK`;
     });
 
     // B4: Instant Artboard Creation + Light/Dark Theme Toggle via More Popover
