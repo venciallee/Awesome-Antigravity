@@ -13,17 +13,21 @@
 
 :root,
 [data-theme="dark"] {
-  /* Strict Semantic 4-Tier Surface Ladder */
+  /* Strict Semantic 4-Tier macOS Liquid Glass Surface Ladder */
   --ag-surface-0: #0E0E10;
-  --ag-surface-1: rgba(28, 28, 31, 0.88);
-  --ag-surface-2: rgba(255, 255, 255, 0.055);
-  --ag-surface-3: rgba(255, 255, 255, 0.12);
-  --ag-hairline: rgba(255, 255, 255, 0.10);
-  --ag-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+  --ag-surface-1: rgba(34, 34, 38, 0.72);
+  --ag-surface-2: rgba(255, 255, 255, 0.065);
+  --ag-surface-3: rgba(255, 255, 255, 0.13);
+  --ag-hairline: rgba(255, 255, 255, 0.12);
+  --ag-specular:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.04);
 
-  /* Toast obsidian surface (never glaring white on dark canvas) */
-  --ag-toast-bg: rgba(28, 28, 31, 0.94);
+  /* Toast & Tooltip obsidian surfaces (never glaring white on dark canvas) */
+  --ag-toast-bg: rgba(26, 26, 30, 0.88);
   --ag-toast-ink: #F5F5F7;
+  --ag-tooltip-bg: rgba(22, 22, 25, 0.94);
+  --ag-tooltip-ink: #F5F5F7;
 
   /* Drafting canvas & compatibility aliases (decoupled from host --color-* so Studio Dark/Light toggles never invert) */
   --ag-bg: #111112;
@@ -33,22 +37,27 @@
   --ag-bg-active: var(--ag-surface-3);
   --ag-dot-color: rgba(255, 255, 255, 0.065);
 
-  /* Frosted macOS glass & elevated card shadows */
+  /* Frosted macOS Liquid Glass & multi-layer stage shadows */
   --ag-glass-bg: var(--ag-surface-1);
-  --ag-glass-blur: saturate(180%) blur(24px);
+  --ag-glass-blur: saturate(200%) blur(28px);
   --ag-glass-shadow:
-    0 0 0 1px var(--ag-hairline),
+    0 0 0 0.5px rgba(255, 255, 255, 0.14),
     var(--ag-specular),
-    0 12px 32px rgba(0, 0, 0, 0.44);
-  --ag-card-bg: #1C1C1F;
+    0 18px 42px rgba(0, 0, 0, 0.46),
+    0 2px 8px rgba(0, 0, 0, 0.28);
+  --ag-board-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    0 2px 6px rgba(0, 0, 0, 0.30),
+    0 22px 54px rgba(0, 0, 0, 0.46);
+  --ag-card-bg: rgba(28, 28, 32, 0.84);
   --ag-card-shadow:
-    0 0 0 1px var(--ag-hairline),
+    0 0 0 0.5px var(--ag-hairline),
     var(--ag-specular),
     0 4px 16px rgba(0, 0, 0, 0.28);
   --ag-card-hover-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.20),
+    0 0 0 0.5px rgba(255, 255, 255, 0.24),
     var(--ag-specular),
-    0 12px 30px rgba(0, 0, 0, 0.45);
+    0 14px 32px rgba(0, 0, 0, 0.46);
 
   /* High-contrast inks & hairlines */
   --ag-ink: #F4F4F5;
@@ -115,14 +124,18 @@
 
 [data-theme="light"] {
   --ag-surface-0: #F5F5F7;
-  --ag-surface-1: rgba(255, 255, 255, 0.90);
-  --ag-surface-2: rgba(0, 0, 0, 0.035);
-  --ag-surface-3: rgba(0, 0, 0, 0.07);
-  --ag-hairline: rgba(0, 0, 0, 0.08);
-  --ag-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.90);
+  --ag-surface-1: rgba(255, 255, 255, 0.74);
+  --ag-surface-2: rgba(0, 0, 0, 0.042);
+  --ag-surface-3: rgba(0, 0, 0, 0.08);
+  --ag-hairline: rgba(0, 0, 0, 0.085);
+  --ag-specular:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -0.5px 0 rgba(0, 0, 0, 0.03);
 
-  --ag-toast-bg: #1D1D1F;
+  --ag-toast-bg: rgba(29, 29, 31, 0.90);
   --ag-toast-ink: #F5F5F7;
+  --ag-tooltip-bg: rgba(29, 29, 31, 0.94);
+  --ag-tooltip-ink: #F5F5F7;
 
   --ag-bg: #F5F5F7;
   --ag-bg-sidebar: #EFEFF2;
@@ -133,16 +146,23 @@
 
   --ag-glass-bg: var(--ag-surface-1);
   --ag-glass-shadow:
-    0 0 0 1px var(--ag-hairline),
+    0 0 0 0.5px rgba(0, 0, 0, 0.09),
     var(--ag-specular),
-    0 8px 28px rgba(0, 0, 0, 0.08);
-  --ag-card-bg: #FFFFFF;
+    0 12px 32px rgba(0, 0, 0, 0.09),
+    0 2px 6px rgba(0, 0, 0, 0.04);
+  --ag-board-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.08),
+    0 2px 6px rgba(0, 0, 0, 0.05),
+    0 18px 44px rgba(0, 0, 0, 0.09);
+  --ag-card-bg: rgba(255, 255, 255, 0.88);
   --ag-card-shadow:
-    0 0 0 1px var(--ag-hairline),
+    0 0 0 0.5px var(--ag-hairline),
+    var(--ag-specular),
     0 2px 8px rgba(0, 0, 0, 0.04);
   --ag-card-hover-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.16),
-    0 10px 26px rgba(0, 0, 0, 0.08);
+    0 0 0 0.5px rgba(0, 0, 0, 0.16),
+    var(--ag-specular),
+    0 10px 26px rgba(0, 0, 0, 0.09);
 
   --ag-ink: #18181B;
   --ag-ink-secondary: #52525B;
@@ -371,7 +391,7 @@ html, body {
   line-height: 1;
 }
 
-/* Subtle Connection Status Dot */
+/* Subtle Connection Status Dot (hidden in standalone mode so zero visual noise) */
 #bridge-status {
   display: inline-flex;
   align-items: center;
@@ -381,6 +401,12 @@ html, body {
   font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
+}
+#bridge-status[data-mode="standalone"] {
+  display: none;
+}
+#topbar .glass-pill:has(#bridge-status[data-mode="standalone"]) .pill-sep {
+  display: none;
 }
 
 .bridge-dot {
@@ -393,6 +419,7 @@ html, body {
 }
 #bridge-status[data-mode="live"] .bridge-dot {
   background: var(--ag-ok);
+  box-shadow: 0 0 0 2.5px var(--ag-ok-soft);
 }
 
 #bridge-status-label { display: none; }
@@ -549,10 +576,63 @@ html, body {
   left: 0;
   top: 0;
   contain: layout style paint size;
-  border-radius: 6px;
-  box-shadow: 0 0 0 1px var(--ag-hairline), 0 12px 32px rgba(0, 0, 0, 0.24);
+  border-radius: 10px;
+  box-shadow: var(--ag-board-shadow);
   background: #FFFFFF;
   overflow: hidden;
+}
+
+/* Native macOS Keycap Hover Tooltips (Zero JS overhead, instant hover clarity) */
+[data-tip] {
+  position: relative;
+}
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 9px);
+  transform: translateX(-50%) translateY(4px) scale(0.96);
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--ag-tooltip-bg);
+  color: var(--ag-tooltip-ink);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
+  font-family: var(--ag-font);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    opacity 120ms var(--ag-ease-out) 140ms,
+    transform 160ms var(--ag-ease-spring) 140ms;
+  z-index: 95;
+}
+#topbar [data-tip]::after {
+  bottom: auto;
+  top: calc(100% + 9px);
+  transform: translateX(-50%) translateY(-4px) scale(0.96);
+}
+#topbar .glass-pill:last-child [data-tip]:last-child::after {
+  left: auto;
+  right: 0;
+  transform: translateY(-4px) scale(0.96);
+}
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+#topbar .glass-pill:last-child [data-tip]:last-child:hover::after,
+#topbar .glass-pill:last-child [data-tip]:last-child:focus-visible::after {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+#app[data-mobile="true"] [data-tip]::after {
+  display: none;
 }
 
 /* ============================================================================
@@ -1436,17 +1516,17 @@ html, body {
 
 #comment-popover {
   position: absolute;
-  width: 284px;
+  width: 304px;
   background: var(--ag-surface-1);
   backdrop-filter: var(--ag-glass-blur);
   -webkit-backdrop-filter: var(--ag-glass-blur);
-  border: 1px solid var(--ag-hairline);
+  border: 0.5px solid var(--ag-hairline);
   box-shadow: var(--ag-glass-shadow);
-  border-radius: 14px;
-  padding: 14px;
+  border-radius: 16px;
+  padding: 12px 14px 10px;
   display: none;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   z-index: var(--z-comment-popover);
   pointer-events: auto;
 }
@@ -1455,24 +1535,73 @@ html, body {
   animation: ag-spring-pop var(--ag-dur-med) var(--ag-ease-spring) both;
 }
 
+.comment-pop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.comment-pop-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.comment-pop-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ag-accent);
+  box-shadow: 0 0 0 2.5px rgba(59, 130, 246, 0.22);
+  flex-shrink: 0;
+}
+#comment-anchor-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ag-ink);
+  opacity: 0.86;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.comment-close-btn {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 999px;
+  background: var(--ag-surface-2);
+  color: var(--ag-ink-secondary);
+  font-size: 13px;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--ag-dur-fast) var(--ag-ease-out), color var(--ag-dur-fast) var(--ag-ease-out);
+}
+.comment-close-btn:hover {
+  background: var(--ag-surface-3);
+  color: var(--ag-ink);
+}
+
+/* Borderless immersive macOS popover editor (zero box-inside-box, zero native resize handle) */
 #comment-popover textarea,
 #comment-input {
   width: 100%;
-  min-height: 72px;
-  border: 1px solid var(--ag-hairline);
-  border-radius: 10px;
-  background: var(--ag-surface-2);
+  min-height: 62px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
   color: var(--ag-ink);
   font: inherit;
-  font-size: 12.5px;
-  line-height: 1.45;
-  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 2px 0;
   resize: none;
   outline: none;
+  box-shadow: none;
   user-select: text;
-  transition:
-    border-color var(--ag-dur-fast) var(--ag-ease-out),
-    box-shadow var(--ag-dur-fast) var(--ag-ease-out);
 }
 #comment-popover textarea::placeholder,
 #comment-input::placeholder {
@@ -1480,9 +1609,50 @@ html, body {
 }
 #comment-popover textarea:focus,
 #comment-input:focus {
-  border-color: var(--ag-border-strong);
-  box-shadow: 0 0 0 2px var(--ag-focus-ring);
+  border: none;
+  box-shadow: none;
 }
+
+.comment-pop-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--ag-hairline);
+}
+.comment-kbd-hint {
+  font-family: var(--ag-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ag-ink);
+  opacity: 0.78;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--ag-surface-3);
+  border: 0.5px solid var(--ag-hairline);
+  letter-spacing: 0.02em;
+}
+.comment-pop-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.comment-note-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 0.5px solid var(--ag-hairline);
+  background: var(--ag-surface-2);
+  color: var(--ag-ink);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--ag-dur-fast) var(--ag-ease-out), transform var(--ag-dur-fast) var(--ag-ease-spring);
+}
+.comment-note-btn:hover { background: var(--ag-surface-3); }
+.comment-note-btn:active { transform: scale(0.96); }
 
 /* Crash / Offline Retry Banner */
 #canvas-error-banner {
@@ -2511,17 +2681,17 @@ html, body {
         </div>
 
         <div class="glass-pill">
-          <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-play" title="Play & Focus" aria-label="Play Prototype">
+          <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-play" data-tip="Play & Focus" aria-label="Play Prototype">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 3.2c0-.6.65-.96 1.16-.64l7.2 4.8a.75.75 0 0 1 0 1.28l-7.2 4.8A.75.75 0 0 1 4.5 12.8V3.2z"/></svg>
           </button>
-          <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-tweaks" title="Tweaks" aria-label="Live Tweaks">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><line x1="2.5" y1="4.5" x2="13.5" y2="4.5"/><circle cx="6" cy="4.5" r="1.5" fill="currentColor"/><line x1="2.5" y1="8" x2="13.5" y2="8"/><circle cx="10.5" cy="8" r="1.5" fill="currentColor"/><line x1="2.5" y1="11.5" x2="13.5" y2="11.5"/><circle cx="5" cy="11.5" r="1.5" fill="currentColor"/></svg>
+          <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-tweaks" data-tip="Live Tweaks" aria-label="Live Tweaks">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"><line x1="2.5" y1="4.5" x2="13.5" y2="4.5"/><circle cx="6" cy="4.5" r="1.5" fill="currentColor"/><line x1="2.5" y1="8" x2="13.5" y2="8"/><circle cx="10.5" cy="8" r="1.5" fill="currentColor"/><line x1="2.5" y1="11.5" x2="13.5" y2="11.5"/><circle cx="5" cy="11.5" r="1.5" fill="currentColor"/></svg>
           </button>
-          <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-share" title="Share & Export" aria-label="Share and Export">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10V2.5"/><polyline points="5 5.5 8 2.5 11 5.5"/><path d="M3.5 9.5v3a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg>
+          <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-share" data-tip="Share & Export" aria-label="Share and Export">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10V2.5"/><polyline points="5 5.5 8 2.5 11 5.5"/><path d="M3.5 9.5v3a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg>
           </button>
-          <button class="tb-btn tb-icon-btn" id="btn-top-more" title="More Actions" aria-label="More Actions">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="12.5" cy="8" r="1.25"/></svg>
+          <button class="tb-btn tb-icon-btn" id="btn-top-more" data-tip="More" aria-label="More Actions">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>
           </button>
         </div>
       </header>
@@ -2639,16 +2809,22 @@ html, body {
             </div>
           </section>
 
-          <!-- Comment Pin Popover -->
-          <div id="comment-popover" data-open="false">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong id="comment-anchor-label" style="font-size:11.5px;">Comment</strong>
-              <button class="tb-btn" id="btn-comment-close" style="height:22px;padding:0 6px;">×</button>
+          <!-- macOS NSPopover Comment Composer -->
+          <div id="comment-popover" data-open="false" role="dialog" aria-label="Element Comment">
+            <div class="comment-pop-header">
+              <div class="comment-pop-title-wrap">
+                <span class="comment-pop-dot" aria-hidden="true"></span>
+                <strong id="comment-anchor-label">Comment</strong>
+              </div>
+              <button type="button" class="comment-close-btn" id="btn-comment-close" aria-label="Close comment">×</button>
             </div>
             <textarea id="comment-input" placeholder="Describe the change for this element…"></textarea>
-            <div style="display:flex;gap:6px;justify-content:flex-end;">
-              <button class="tb-btn" id="btn-comment-save">Pin</button>
-              <button class="dock-ask-btn" id="btn-comment-send" style="height:28px;padding:0 12px;">Send to Agent</button>
+            <div class="comment-pop-footer">
+              <span class="comment-kbd-hint" aria-hidden="true">⌘↵</span>
+              <div class="comment-pop-actions">
+                <button type="button" class="comment-note-btn" id="btn-comment-save">Save Note</button>
+                <button type="button" class="dock-ask-btn" id="btn-comment-send" style="height:28px;padding:0 12px;">Send to Agent</button>
+              </div>
             </div>
           </div>
 
@@ -2666,28 +2842,28 @@ html, body {
             </div>
           </div>
 
-          <!-- Sleek Floating Bottom Glass Dock (Simple & Beauty: 6 tools + Ask) -->
+          <!-- Sleek Floating Bottom Glass Dock (macOS SF-weight icons + Keycap Tooltips) -->
           <div id="canvas-dock" class="canvas-only" role="toolbar" aria-label="Canvas Controls">
-            <button class="tb-btn" id="btn-tool-select" data-active="true" title="Select (V)" aria-label="Select Tool">
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2.5L12.5 8.5L8.2 9.4L6.3 13.5L3.5 2.5Z"/></svg>
+            <button class="tb-btn" id="btn-tool-select" data-active="true" data-tip="Select  V" aria-label="Select Tool">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2.5L12.5 8.5L8.2 9.4L6.3 13.5L3.5 2.5Z"/></svg>
             </button>
-            <button class="tb-btn" id="btn-tool-hand" data-active="false" title="Hand Pan (H / Space)" aria-label="Pan Tool">
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8V3.8a.9.9 0 1 1 1.8 0V7.5"/><path d="M7.8 7V3a.9.9 0 1 1 1.8 0v4.5"/><path d="M9.6 7.5V4.2a.9.9 0 1 1 1.8 0v4.5"/><path d="M11.4 8.5V6a.9.9 0 1 1 1.8 0v4.2a4.2 4.2 0 0 1-4.2 4.3H7.6a3.8 3.8 0 0 1-3.3-2l-1.5-2.6a.9.9 0 0 1 1.5-1l1.7 1.4"/></svg>
+            <button class="tb-btn" id="btn-tool-hand" data-active="false" data-tip="Hand  H" aria-label="Pan Tool">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8V3.8a.9.9 0 1 1 1.8 0V7.5"/><path d="M7.8 7V3a.9.9 0 1 1 1.8 0v4.5"/><path d="M9.6 7.5V4.2a.9.9 0 1 1 1.8 0v4.5"/><path d="M11.4 8.5V6a.9.9 0 1 1 1.8 0v4.2a4.2 4.2 0 0 1-4.2 4.3H7.6a3.8 3.8 0 0 1-3.3-2l-1.5-2.6a.9.9 0 0 1 1.5-1l1.7 1.4"/></svg>
             </button>
-            <button class="tb-btn populated-only" data-dock-insert="text" title="Insert Text" aria-label="Insert Text">
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3.5 4V3h9v1"/><line x1="8" y1="3" x2="8" y2="13"/><line x1="6" y1="13" x2="10" y2="13"/></svg>
+            <button class="tb-btn populated-only" data-dock-insert="text" data-tip="Text  T" aria-label="Insert Text">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 4V3h9v1"/><line x1="8" y1="3" x2="8" y2="13"/><line x1="6" y1="13" x2="10" y2="13"/></svg>
             </button>
-            <button class="tb-btn populated-only" data-dock-insert="sticky" title="Insert Sticky Note" aria-label="Insert Sticky Note">
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M3 3h10v7l-3 3H3V3z"/><path d="M10 10v3"/></svg>
+            <button class="tb-btn populated-only" data-dock-insert="sticky" data-tip="Note  N" aria-label="Insert Sticky Note">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3 3h10v7l-3 3H3V3z"/><path d="M10 10v3"/></svg>
             </button>
-            <button class="tb-btn populated-only" data-dock-insert="rect" title="Insert Shape" aria-label="Insert Shape">
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="3" width="10" height="10" rx="2.5"/></svg>
+            <button class="tb-btn populated-only" data-dock-insert="rect" data-tip="Shape  R" aria-label="Insert Shape">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55"><rect x="3" y="3" width="10" height="10" rx="2.5"/></svg>
             </button>
-            <button class="tb-btn" id="btn-tool-comment" data-active="false" title="Comment (C)" aria-label="Comment Tool">
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13l1.1-2.7A5.2 5.2 0 1 1 8 13.2a5.3 5.3 0 0 1-2.2-.5L3 13Z"/></svg>
+            <button class="tb-btn" id="btn-tool-comment" data-active="false" data-tip="Comment  C" aria-label="Comment Tool">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13l1.1-2.7A5.2 5.2 0 1 1 8 13.2a5.3 5.3 0 0 1-2.2-.5L3 13Z"/></svg>
             </button>
             <span class="dock-sep" aria-hidden="true"></span>
-            <button type="button" class="dock-ask-btn" id="btn-ask-agent" title="Describe a design for Antigravity">Ask</button>
+            <button type="button" class="dock-ask-btn" id="btn-ask-agent" data-tip="Ask Antigravity  ⌘K">Ask</button>
           </div>
 
           <!-- Transient Floating Zoom Badge (Appears on zoom/fit; click to Fit All) -->
@@ -7420,6 +7596,7 @@ class AntigravityCanvasApp {
           flowMode                  = 'all';
           showRawDom = false;
           activeWorkspaceRoot                     = undefined;
+          activePageId = 'page-1';
           selectedBoardId                = null;
           selectedUeId                = null;
           lastFocusBoardId                = null;
@@ -7475,7 +7652,8 @@ class AntigravityCanvasApp {
     this.overlay = new OverlayRenderer(overlayEl, {
       onPinClick: (thread) => {
         this.selectBoard(thread.anchor.boardId, thread.anchor.ueId);
-        this.chrome.showToast(`Comment (${thread.anchor.screenLabel}): ${thread.messages[0]?.text ?? ''}`);
+        const body = thread.text || (thread                                                      ).messages?.[0]?.text || '';
+        this.chrome.showToast(`Note (${thread.anchor.screenLabel}): ${body}`, 3400);
       },
     });
 
@@ -7613,7 +7791,8 @@ class AntigravityCanvasApp {
 
     this.chrome = new ChromeController({
       isMobileLayout: () => this.isMobileLayout,
-      getBoardCount: () => Object.values(this.manifest.boards).filter((b) => !b.hidden).length,
+      getBoardCount: () => this.getOrderedVisibleBoards().length,
+      getActivePageName: () => this.getPagesList().find((p) => p.id === this.activePageId)?.name,
       getProjectTitle: () => this.manifest.title,
       getActivePack: () => this.manifest.activePacks?.[0],
       getSurfaceMode: () => this.surfaceMode,
@@ -7724,7 +7903,7 @@ class AntigravityCanvasApp {
           id: c.id,
           screenLabel: c.anchor.screenLabel,
           ueId: c.anchor.ueId,
-          text: c.messages[0]?.text ?? '',
+          text: c.text || (c                                                      ).messages?.[0]?.text || '',
           resolved: c.resolved,
         })),
       getFlowEdgesForBoard: (bid) => Object.values(this.manifest.edges).filter((e) => e.sourceBoardId === bid),
@@ -7789,6 +7968,24 @@ class AntigravityCanvasApp {
       onRedo: () => this.opEngine.performRedo(),
       onZoomFit: () => this.fitAllBoards(),
       onBeforeOpenOverlay: (kind) => this.closeAllPopovers(kind === 'prop-popover' ? 'context' : kind),
+      getPages: () => {
+        const pages = this.getPagesList();
+        const defaultId = pages[0]?.id ?? 'page-1';
+        return pages.map((pg) => ({
+          id: pg.id,
+          name: pg.name,
+          boardCount: Object.values(this.manifest.boards).filter(
+            (b) => !b.hidden && (b.pageId ?? defaultId) === pg.id,
+          ).length,
+        }));
+      },
+      getActivePageId: () => this.activePageId,
+      onSelectPage: (pageId) => this.selectPage(pageId),
+      onAddPage: () => this.addPage(),
+      onRenamePage: (pageId, name) => this.renamePage(pageId, name),
+      onDeletePage: (pageId) => this.deletePage(pageId),
+      isLiveChat: () => this.bridge.canSendMessage(),
+      onSendAllComments: () => void this.sendAllCommentsToAgent(),
     });
 
     this.gestures = new GestureController({
@@ -8244,8 +8441,12 @@ class AntigravityCanvasApp {
           rebuildSpatialIndices()       {
     const entries                      = [];
     const rectMap = new Map                ();
-    for (const b of Object.values(this.manifest.boards)) {
-      if (b.hidden) continue;
+    const activeBoards = this.getOrderedVisibleBoards();
+    const activeIds = new Set(activeBoards.map((b) => b.id));
+    for (const mountedId of this.boardMounter.getMountedIds()) {
+      if (!activeIds.has(mountedId)) this.boardMounter.unmountBoard(mountedId);
+    }
+    for (const b of activeBoards) {
       entries.push({
         id: b.id,
         label: b.label,
@@ -8389,10 +8590,18 @@ class AntigravityCanvasApp {
       tweaksHash: raw.tweaksHash,
       activePacks: Array.isArray(raw.activePacks) ? raw.activePacks : [],
       defaultCamera: raw.defaultCamera,
+      pages:
+        Array.isArray(raw.pages) && raw.pages.length > 0
+          ? raw.pages
+          : this.manifest.pages,
       sections: raw.sections ?? {},
       boards: boardsRecord,
       edges: (raw.edges                                        ) ?? {},
     };
+    const pages = this.getPagesList();
+    if (!pages.some((p) => p.id === this.activePageId)) {
+      this.activePageId = pages[0]?.id ?? 'page-1';
+    }
     this.persistence.setRev(this.manifest.rev);
 
     this.applySharedAssets({
@@ -8681,8 +8890,19 @@ class AntigravityCanvasApp {
     const targetEl = mounted && ueId ? mounted.shadow.querySelector(`[data-ue-id="${ueId.replace(/"/g, '\\"')}"]`) : null;
     const friendlyTarget = ueId ? formatElementDisplayName(ueId, targetEl) : '';
     if (lbl) lbl.textContent = `${this.manifest.boards[boardId]?.label ?? boardId}${friendlyTarget ? ` › ${friendlyTarget}` : ''}`;
-    pop.style.left = `${clampNumber(screenPt.x + 12, 12, Math.max(12, this.viewportSize.w - 284))}px`;
-    pop.style.top = `${clampNumber(screenPt.y + 12, 56, Math.max(56, this.viewportSize.h - 190))}px`;
+
+    // macOS NSPopover smart dock & viewport-edge avoidance (never overlaps #canvas-dock or topbar)
+    const popW = 304;
+    const popH = 176;
+    const topSafe = 62;
+    const bottomSafe = Math.max(topSafe + popH, this.viewportSize.h - 84);
+    const preferBelow = screenPt.y + 14 + popH <= bottomSafe;
+    const rawTop = preferBelow ? screenPt.y + 14 : screenPt.y - popH - 14;
+    const left = clampNumber(screenPt.x + 12, 14, Math.max(14, this.viewportSize.w - popW - 14));
+    const top = clampNumber(rawTop, topSafe, Math.max(topSafe, bottomSafe - popH));
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+    pop.style.transformOrigin = preferBelow ? 'top left' : 'bottom left';
     pop.dataset.open = 'true';
     (document.getElementById('comment-input')                              )?.focus();
   }
@@ -8699,6 +8919,9 @@ class AntigravityCanvasApp {
     const text = input?.value.trim() ?? '';
     if (!draft || !text) return;
     const board = this.manifest.boards[draft.boardId];
+    const now = new Date().toISOString();
+    const relX = board ? clampNumber((draft.worldPt.x - board.x) / Math.max(1, board.w), 0.04, 0.96) : 0.5;
+    const relY = board ? clampNumber((draft.worldPt.y - board.y) / Math.max(1, board.h), 0.04, 0.96) : 0.5;
     const thread                      = {
       id: createOpId('cmt'),
       anchor: {
@@ -8708,18 +8931,66 @@ class AntigravityCanvasApp {
         astPath: 'root[0]',
         fingerprint: { tag: 'div', relRect: [0, 0, 1, 1] },
       },
-      worldPos: draft.worldPt,
+      relX,
+      relY,
+      text,
       resolved: false,
-      messages: [{ author: 'user', text, at: new Date().toISOString() }],
+      createdAt: now,
+      updatedAt: now,
+      replies: [],
     };
+    const formattedPrompt = `Review note on ${thread.anchor.screenLabel} (${formatElementDisplayName(thread.anchor.ueId)}, ${thread.anchor.ueId}): ${text}`;
+
+    // Run synchronous clipboard copy inside user click/key gesture when standalone
+    let copiedInGesture = false;
+    if (sendToAgent && !this.bridge.canSendMessage()) {
+      copiedInGesture = await copyTextToClipboard(formattedPrompt);
+    }
+
     this.comments.set(thread.id, thread);
-    this.persistence.enqueue([{ opId: createOpId('cmt'), type: 'comment.create', boardId: draft.boardId, ueId: draft.ueId ?? undefined, payload: { thread }, inverse: { id: thread.id } }], 'immediate');
+    this.persistence.enqueue(
+      [{ opId: createOpId('cmt'), type: 'comment.upsert', boardId: draft.boardId, ueId: draft.ueId ?? undefined, payload: { thread }, inverse: { id: thread.id } }],
+      'immediate',
+    );
     if (input) input.value = '';
     this.closeCommentPopover();
     this.syncLibraryData();
     this.scheduleRender();
-    if (sendToAgent) await this.handlePromptAgent(`Review comment on ${thread.anchor.screenLabel} (${thread.anchor.ueId}): ${text}`);
-    else this.chrome.showToast('Comment saved');
+
+    if (sendToAgent) {
+      if (this.bridge.canSendMessage()) {
+        await this.handlePromptAgent(formattedPrompt);
+      } else {
+        this.chrome.showToast(
+          copiedInGesture
+            ? 'Note saved & copied — paste in chat, or open /design side pane for live AI'
+            : 'Note saved — open /design in a chat side pane to send live to Antigravity',
+          3600,
+        );
+      }
+    } else {
+      this.chrome.showToast('Note saved on board');
+    }
+  }
+
+          async sendAllCommentsToAgent()                {
+    const open = Array.from(this.comments.values()).filter((c) => !c.resolved);
+    if (open.length === 0) return;
+    const lines = open.map(
+      (c, i) => `${i + 1}. [${c.anchor.screenLabel} · ${formatElementDisplayName(c.anchor.ueId)} (${c.anchor.ueId})]: ${c.text}`,
+    );
+    const batchPrompt = `Apply these ${open.length} design review notes to the active boards:\n${lines.join('\n')}`;
+    if (this.bridge.canSendMessage()) {
+      await this.handlePromptAgent(batchPrompt);
+    } else {
+      const ok = await copyTextToClipboard(batchPrompt);
+      this.chrome.showToast(
+        ok
+          ? `Copied ${open.length} review notes — paste into Antigravity chat`
+          : 'Open /design in a chat side pane to send review notes live',
+        3600,
+      );
+    }
   }
 
           formatPromptWithContext(prompt        )         {
@@ -8806,20 +9077,21 @@ class AntigravityCanvasApp {
     const label = `${String(count + 1).padStart(2, '0')} ${spec.label.replace(/^\d+\s+/, '')}`;
     const html = spec.html.replace(spec.label, label);
     const contentHash = fnv1aHash32(html);
-    const existingBoards = Object.values(this.manifest.boards).filter((b) => !b.hidden);
+    const existingBoards = this.getOrderedVisibleBoards();
     const maxRight = existingBoards.reduce((acc, b) => Math.max(acc, b.x + b.w), 0);
     const x = existingBoards.length === 0 ? 80 : maxRight + 80;
     const y = 80;
+    const pageId = this.activePageId;
     if (this.bridge.isConnected()) {
       try {
         await this.scheduler.schedule('write', () =>
-          this.bridge.upsertBoard({ id: boardId, title: label, html, platform: spec.platform, width: spec.width, height: spec.height, x, y, workspaceRoot: this.activeWorkspaceRoot }),
+          this.bridge.upsertBoard({ id: boardId, title: label, html, platform: spec.platform, width: spec.width, height: spec.height, x, y, pageId, workspaceRoot: this.activeWorkspaceRoot }),
         );
       } catch {}
     }
     this.manifest.boards[boardId] = {
       id: boardId, label, file: `boards/${boardId}.html`, platform: spec.platform,
-      renderMode: 'shadow-static', x, y, w: spec.width, h: spec.height, contentHash, dominantBg: spec.dominantBg, status: 'draft',
+      renderMode: 'shadow-static', x, y, w: spec.width, h: spec.height, contentHash, pageId, dominantBg: spec.dominantBg, status: 'draft',
     };
     this.boardMounter.setHtmlCache(boardId, { html, css: '', contentHash });
     this.toggleLibraryView(false);
@@ -9064,9 +9336,92 @@ class AntigravityCanvasApp {
     this.scheduleRender(true);
   }
 
+          getPagesList()                                                      {
+    if (Array.isArray(this.manifest.pages) && this.manifest.pages.length > 0) {
+      return this.manifest.pages;
+    }
+    return [{ id: 'page-1', name: 'Page 1', order: 0 }];
+  }
+
+          ensureManifestPages()                                                      {
+    if (!Array.isArray(this.manifest.pages) || this.manifest.pages.length === 0) {
+      this.manifest.pages = [{ id: 'page-1', name: 'Page 1', order: 0 }];
+    }
+    return this.manifest.pages;
+  }
+
+          selectPage(pageId        )       {
+    const pages = this.getPagesList();
+    if (!pages.some((p) => p.id === pageId)) return;
+    this.activePageId = pageId;
+    this.selectedBoardId = null;
+    this.selectedUeId = null;
+    this.rebuildSpatialIndices();
+    this.chrome.syncEmptyCanvasState();
+    this.mobileUi.syncPagerCounterBadge();
+    this.inspector.renderLayersTree();
+    this.inspector.renderDesignInspector();
+    if (this.getOrderedVisibleBoards().length > 0) this.fitAllBoards();
+    this.scheduleRender(true);
+  }
+
+          addPage()       {
+    const pages = this.ensureManifestPages();
+    const nextNum = pages.length + 1;
+    let id = `page-${nextNum}`;
+    while (pages.some((p) => p.id === id)) id = `page-${Date.now().toString(36)}`;
+    const newPage = { id, name: `Page ${nextNum}`, order: pages.length };
+    pages.push(newPage);
+    this.persistence.enqueue(
+      [{ opId: createOpId('pg'), type: 'page.upsert', payload: { page: newPage }, inverse: { pageId: newPage.id } }],
+      'immediate',
+    );
+    this.selectPage(newPage.id);
+    this.chrome.showToast(`Created ${newPage.name}`);
+  }
+
+          renamePage(pageId        , nextName        )       {
+    const clean = nextName.trim();
+    if (!clean) return;
+    const pages = this.ensureManifestPages();
+    const target = pages.find((p) => p.id === pageId);
+    if (!target) return;
+    const prevName = target.name;
+    target.name = clean;
+    this.persistence.enqueue(
+      [{ opId: createOpId('pg'), type: 'page.upsert', payload: { page: { ...target } }, inverse: { page: { ...target, name: prevName } } }],
+      'immediate',
+    );
+    this.chrome.syncEmptyCanvasState();
+  }
+
+          deletePage(pageId        )       {
+    const pages = this.ensureManifestPages();
+    if (pages.length <= 1) return;
+    const remaining = pages.filter((p) => p.id !== pageId);
+    if (remaining.length === 0) return;
+    const fallbackId = remaining[0] .id;
+    for (const b of Object.values(this.manifest.boards)) {
+      if (b.pageId === pageId) b.pageId = fallbackId;
+    }
+    this.manifest.pages = remaining;
+    this.persistence.enqueue(
+      [{ opId: createOpId('pg'), type: 'page.delete', payload: { pageId }, inverse: {} }],
+      'immediate',
+    );
+    if (this.activePageId === pageId) this.selectPage(fallbackId);
+    else {
+      this.rebuildSpatialIndices();
+      this.chrome.syncEmptyCanvasState();
+      this.scheduleRender(true);
+    }
+    this.chrome.showToast('Page removed');
+  }
+
           getOrderedVisibleBoards()                      {
+    const defaultPageId = this.getPagesList()[0]?.id ?? 'page-1';
     return Object.values(this.manifest.boards)
-      .filter((b) => !b.hidden)
+      .filter((b) => !b.hidden && (b.pageId ?? defaultPageId) === this.activePageId)
       .sort((a, b) => (a.y !== b.y ? a.y - b.y : a.x - b.x));
   }
 }
@@ -12792,6 +13147,10 @@ function toServerApplyOp(op          )                          {
       return { type: 'tweak.set', key: p.key, value: p.value };
     case 'comment.upsert':
       return { type: 'comment.upsert', thread: p.thread };
+    case 'page.upsert':
+      return { type: 'page.upsert', page: p.page };
+    case 'page.delete':
+      return { type: 'page.delete', pageId: p.pageId };
     case 'board.setStatus':
       return { type: 'board.setStatus', boardId: op.boardId, status: p.status };
     case 'camera.set':
@@ -13302,6 +13661,7 @@ exports["SESSION_SNAPSHOT_BATCH_SIZE"] = SESSION_SNAPSHOT_BATCH_SIZE;
             
             
                       
+                  
                      
                       
                                 
@@ -13315,6 +13675,12 @@ exports["SESSION_SNAPSHOT_BATCH_SIZE"] = SESSION_SNAPSHOT_BATCH_SIZE;
                    
  
 
+                                 
+             
+               
+                 
+ 
+
                                         
                        
                      
@@ -13324,6 +13690,7 @@ exports["SESSION_SNAPSHOT_BATCH_SIZE"] = SESSION_SNAPSHOT_BATCH_SIZE;
                       
                          
                               
+                           
                                                                            
                                             
                                   
@@ -15959,13 +16326,113 @@ class MobileUiController {
     bodyEl.replaceChildren();
 
     if (sheet === 'pages') {
+      const pages = this.host.getPages?.() ?? [{ id: 'page-1', name: 'Page 1', boardCount: this.host.getVisibleBoards().length }];
+      const activePageId = this.host.getActivePageId?.() ?? pages[0]?.id ?? 'page-1';
       const allBoards = this.host.getVisibleBoards();
-      if (titleEl) titleEl.textContent = `Pages (${allBoards.length})`;
+      if (titleEl) titleEl.textContent = `Pages (${pages.length})`;
+
+      // macOS Multi-Page Switcher Section (+ Add page, Switch, Inline Rename, Delete)
+      const pagesSection = document.createElement('div');
+      pagesSection.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding-bottom:8px;border-bottom:0.5px solid var(--ag-hairline);';
+      const pagesHdr = document.createElement('div');
+      pagesHdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:0 2px 2px;';
+      const pagesLabel = document.createElement('span');
+      pagesLabel.style.cssText = 'font-size:10.5px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--ag-ink-muted);';
+      pagesLabel.textContent = 'Pages';
+      const addPageBtn = document.createElement('button');
+      addPageBtn.type = 'button';
+      addPageBtn.id = 'btn-add-page';
+      addPageBtn.className = 'comment-note-btn';
+      addPageBtn.style.cssText = 'height:24px;padding:0 9px;font-size:11px;font-weight:600;';
+      addPageBtn.textContent = '+ Add page';
+      addPageBtn.addEventListener('click', () => {
+        this.host.onAddPage?.();
+        this.openHalfSheet('pages');
+      });
+      pagesHdr.append(pagesLabel, addPageBtn);
+      pagesSection.appendChild(pagesHdr);
+
+      for (const pg of pages) {
+        const isCurrent = pg.id === activePageId;
+        const pRow = document.createElement('div');
+        pRow.className = 'sheet-page-row';
+        pRow.dataset.pageId = pg.id;
+        pRow.dataset.active = String(isCurrent);
+        pRow.style.cssText =
+          `display:flex;align-items:center;gap:6px;padding:6px 8px;min-height:32px;border-radius:9px;cursor:pointer;` +
+          `border:1px solid ${isCurrent ? 'var(--ag-accent)' : 'var(--ag-hairline)'};` +
+          `background:${isCurrent ? 'var(--ag-surface-3)' : 'var(--ag-surface-2)'};` +
+          `transition:background-color 140ms ease,border-color 140ms ease;`;
+
+        const nameBtn = document.createElement('button');
+        nameBtn.type = 'button';
+        nameBtn.className = 'sheet-row-title';
+        nameBtn.style.cssText =
+          'flex:1;min-width:0;border:none;background:transparent;padding:0;text-align:left;cursor:pointer;font:inherit;font-size:12.5px;font-weight:' +
+          (isCurrent ? '600' : '500') +
+          ';color:var(--ag-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        nameBtn.textContent = pg.name;
+        nameBtn.addEventListener('click', () => {
+          this.host.onSelectPage?.(pg.id);
+          this.openHalfSheet('pages');
+        });
+        nameBtn.addEventListener('dblclick', (ev) => {
+          ev.stopPropagation();
+          const edit = document.createElement('input');
+          edit.type = 'text';
+          edit.className = 'prop-input';
+          edit.value = pg.name;
+          edit.style.cssText = 'height:24px;font-size:12px;padding:0 6px;flex:1;';
+          const commit = () => {
+            const val = edit.value.trim();
+            if (val && val !== pg.name) this.host.onRenamePage?.(pg.id, val);
+            this.openHalfSheet('pages');
+          };
+          edit.addEventListener('blur', commit);
+          edit.addEventListener('keydown', (ke) => {
+            if (ke.isComposing || ke.keyCode === 229) return;
+            if (ke.key === 'Enter') { ke.preventDefault(); edit.blur(); }
+            if (ke.key === 'Escape') { this.openHalfSheet('pages'); }
+          });
+          nameBtn.replaceWith(edit);
+          edit.focus();
+          edit.select();
+        });
+
+        const countSpan = document.createElement('span');
+        countSpan.className = 'sheet-row-meta';
+        countSpan.style.cssText = 'font-family:var(--ag-mono);font-size:10.5px;color:var(--ag-ink-secondary);padding:1px 6px;border-radius:999px;background:var(--ag-surface-2);';
+        countSpan.textContent = String(pg.boardCount);
+
+        pRow.append(nameBtn, countSpan);
+
+        if (pages.length > 1) {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'comment-close-btn';
+          delBtn.style.cssText = 'width:18px;height:18px;font-size:11px;';
+          delBtn.title = `Delete ${pg.name}`;
+          delBtn.setAttribute('aria-label', `Delete ${pg.name}`);
+          delBtn.textContent = '×';
+          delBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            this.host.onDeletePage?.(pg.id);
+            this.openHalfSheet('pages');
+          });
+          pRow.appendChild(delBtn);
+        }
+        pagesSection.appendChild(pRow);
+      }
+
+      const boardsHdr = document.createElement('div');
+      boardsHdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:4px 2px 0;';
+      boardsHdr.innerHTML = `<span style="font-size:10.5px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--ag-ink-muted);">Boards (${allBoards.length})</span>`;
+
       const search = document.createElement('input');
       search.type = 'search';
       search.className = 'prop-input';
       search.placeholder = 'Filter boards…';
-      search.style.height = '34px';
+      search.style.height = '32px';
       const listWrap = document.createElement('div');
       listWrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
 
@@ -16002,7 +16469,7 @@ class MobileUiController {
       renderList('');
 
       const newWrap = document.createElement('div');
-      newWrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px solid var(--ag-hairline);';
+      newWrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;padding-top:6px;border-top:0.5px solid var(--ag-hairline);';
       const newBtn = document.createElement('button');
       newBtn.type = 'button';
       newBtn.id = 'btn-pages-new-artboard';
@@ -16032,7 +16499,7 @@ class MobileUiController {
         presetStrip.style.display = open ? 'none' : 'grid';
       });
       newWrap.append(newBtn, presetStrip);
-      bodyEl.append(search, listWrap, newWrap);
+      bodyEl.append(pagesSection, boardsHdr, search, listWrap, newWrap);
     } else if (sheet === 'tweaks') {
       if (titleEl) titleEl.textContent = 'Live Tweaks';
       const ctrls = this.host.getTweaksControls();
@@ -16131,21 +16598,34 @@ class MobileUiController {
       }
     } else if (sheet === 'comments') {
       const threads = this.host.getComments().filter((t) => !t.resolved);
-      if (titleEl) titleEl.textContent = `Comments (${threads.length})`;
+      if (titleEl) titleEl.textContent = `Notes (${threads.length})`;
       if (threads.length === 0) {
         const empty = document.createElement('div');
-        empty.style.cssText = 'color:var(--ag-ink-muted);font-size:12.5px;';
-        empty.textContent = 'No open comments. Select the Comment tool in the bottom dock and click any element to leave feedback.';
+        empty.style.cssText = 'color:var(--ag-ink-muted);font-size:12.5px;line-height:1.5;padding:8px 2px;';
+        empty.textContent = 'No open notes yet. Press C (Comment tool) and click any element to leave targeted feedback.';
         bodyEl.appendChild(empty);
       } else {
         for (const t of threads) {
           const item = document.createElement('div');
           item.className = 'diff-item';
           item.innerHTML =
-            `<div style="font-weight:600;margin-bottom:4px;">${escapeHtml(t.screenLabel)} · ${escapeHtml(formatElementDisplayName(t.ueId))}</div>` +
-            `<div>${escapeHtml(t.text)}</div>`;
+            `<div style="font-weight:600;font-size:12px;margin-bottom:3px;color:var(--ag-ink);">${escapeHtml(t.screenLabel)} › ${escapeHtml(formatElementDisplayName(t.ueId))}</div>` +
+            `<div style="font-size:12.5px;color:var(--ag-ink-secondary);line-height:1.45;">${escapeHtml(t.text)}</div>`;
           bodyEl.appendChild(item);
         }
+        const batchBtn = document.createElement('button');
+        batchBtn.type = 'button';
+        batchBtn.id = 'btn-comments-send-all';
+        batchBtn.className = 'dock-ask-btn';
+        batchBtn.style.cssText = 'width:100%;justify-content:center;margin-top:6px;height:34px;';
+        batchBtn.textContent = this.host.isLiveChat?.()
+          ? `Send All ${threads.length} Notes to Agent`
+          : `Copy All ${threads.length} Notes for Chat`;
+        batchBtn.addEventListener('click', () => {
+          this.closeHalfSheet();
+          this.host.onSendAllComments?.();
+        });
+        bodyEl.appendChild(batchBtn);
       }
     } else if (sheet === 'share') {
       if (titleEl) titleEl.textContent = 'Share';
@@ -16216,6 +16696,18 @@ class MobileUiController {
         this.host.onToggleLayers?.();
       });
 
+      const openNotesCount = this.host.getComments().filter((t) => !t.resolved).length;
+      const notesBtn = document.createElement('button');
+      notesBtn.type = 'button';
+      notesBtn.id = 'btn-more-comments';
+      notesBtn.className = 'sheet-share-btn';
+      notesBtn.innerHTML =
+        `<span class="sheet-row-title" style="font-weight:500;color:var(--ag-ink);">Review Notes</span>` +
+        `<span class="sheet-row-meta" style="font-size:11.5px;color:var(--ag-ink-secondary);">${openNotesCount > 0 ? `${openNotesCount} open` : '0'}</span>`;
+      notesBtn.addEventListener('click', () => {
+        this.openHalfSheet('comments');
+      });
+
       const diffBtn = document.createElement('button');
       diffBtn.type = 'button';
       diffBtn.id = 'btn-more-diff';
@@ -16270,7 +16762,7 @@ class MobileUiController {
       });
 
       undoRedoRow.append(undoBtn, redoBtn);
-      bodyEl.append(themeBtn, layersBtn, diffBtn, newArtboardBtn, undoRedoRow);
+      bodyEl.append(themeBtn, layersBtn, notesBtn, diffBtn, newArtboardBtn, undoRedoRow);
     }
   }
 
@@ -17357,6 +17849,7 @@ class McpAppBridge {
                    
                
                
+                    
                            
    )                          {
     return this.callServerTool('design_upsert_board', {
@@ -17371,6 +17864,7 @@ class McpAppBridge {
       ...(params.platform ? { platform: params.platform } : {}),
       ...(params.x !== undefined ? { x: params.x } : {}),
       ...(params.y !== undefined ? { y: params.y } : {}),
+      ...(params.pageId ? { pageId: params.pageId } : {}),
       ...(params.workspaceRoot ? { workspaceRoot: params.workspaceRoot } : {}),
     });
   }
@@ -17643,6 +18137,8 @@ class BoundedRpcScheduler {
                
                    
                     
+                 
+                 
                
                  
 
@@ -19100,12 +19596,13 @@ class ChromeController {
     if (newBtn) newBtn.hidden = isEmpty;
     const pageLabelEl = document.getElementById('page-switcher-label');
     if (pageLabelEl) {
+      const pageName = this.host.getActivePageName?.()?.trim();
       const title = this.host.getProjectTitle()?.trim();
-      pageLabelEl.textContent = title && title !== 'Untitled Design' && title.length <= 20 ? title : 'Page 1';
+      pageLabelEl.textContent = pageName || (title && title !== 'Untitled Design' && title.length <= 20 ? title : 'Page 1');
     }
   }
 
-         syncBridgeStatus(isLiveChat         , canUpdateContext         )       {
+         syncBridgeStatus(isLiveChat         , _canUpdateContext         )       {
     const appEl = document.getElementById('app');
     if (appEl) appEl.dataset.liveChat = String(isLiveChat);
     const statusEl = document.getElementById('bridge-status');
@@ -19113,7 +19610,10 @@ class ChromeController {
     if (statusEl) statusEl.dataset.mode = isLiveChat ? 'live' : 'standalone';
     if (labelEl) labelEl.textContent = isLiveChat ? 'Live Chat' : 'Standalone';
     const sendBtn = document.getElementById('btn-comment-send')                            ;
-    if (sendBtn) sendBtn.style.display = isLiveChat || canUpdateContext ? 'inline-flex' : 'none';
+    if (sendBtn) {
+      sendBtn.style.display = 'inline-flex';
+      sendBtn.textContent = isLiveChat ? 'Send to Agent' : 'Copy for Chat';
+    }
     const askInput = document.getElementById('ask-agent-input')                           ;
     if (askInput) {
       askInput.placeholder = isLiveChat
@@ -19457,6 +19957,20 @@ class ChromeController {
     byId('btn-comment-close')?.addEventListener('click', () => this.host.onCloseCommentPopover(), { signal });
     byId('btn-comment-save')?.addEventListener('click', () => this.host.onSubmitComment(false), { signal });
     byId('btn-comment-send')?.addEventListener('click', () => this.host.onSubmitComment(true), { signal });
+    byId('comment-input')?.addEventListener(
+      'keydown',
+      (e               ) => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+          e.preventDefault();
+          this.host.onSubmitComment(true);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          this.host.onCloseCommentPopover();
+        }
+      },
+      { signal },
+    );
 
     byId('select-export')?.addEventListener(
       'change',
@@ -19479,6 +19993,11 @@ class ChromeController {
         if (e.key === 'Alt') this.host.onAltKeyChange(true);
         if (e.code === 'Space' && !isEditingInput) this.host.onSpaceKeyChange(true);
 
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          this.toggleAskPopover();
+          return;
+        }
         if (e.key === 'Escape') {
           this.toggleAskPopover(false);
           this.host.onHandleEscape();
@@ -19499,6 +20018,12 @@ class ChromeController {
           setTool('hand');
         } else if (e.key.toLowerCase() === 'c') {
           setTool('comment');
+        } else if (e.key.toLowerCase() === 't') {
+          this.host.onInsertDockElement?.('text');
+        } else if (e.key.toLowerCase() === 'n') {
+          this.host.onInsertDockElement?.('sticky');
+        } else if (e.key.toLowerCase() === 'r') {
+          this.host.onInsertDockElement?.('rect');
         } else if (e.shiftKey && e.key === '!') {
           this.host.onZoomFit();
         }

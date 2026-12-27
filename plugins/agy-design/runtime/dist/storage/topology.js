@@ -382,6 +382,7 @@ export function writeManifestBack(
         tokensHash: manifest.tokensHash,
         tweaksHash: manifest.tweaksHash,
         activePacks: manifest.activePacks,
+        ...(manifest.pages ? { pages: manifest.pages } : {}),
         sections: manifest.sections,
       };
       atomicWriteJson(join(designDir, 'project.json'), projectV2);
@@ -524,6 +525,7 @@ function readManifestV2(workspaceRoot        )                 {
     tweaksHash: proj.tweaksHash,
     activePacks: proj.activePacks ?? [],
     defaultCamera: session.camera,
+    ...(Array.isArray(proj.pages) && proj.pages.length > 0 ? { pages: proj.pages } : {}),
     sections: proj.sections ?? {},
     boards,
     edges,
@@ -707,6 +709,7 @@ export async function migrateTopologyToV2(
     tokensHash: manifest.tokensHash,
     tweaksHash: manifest.tweaksHash,
     activePacks: manifest.activePacks,
+    ...(manifest.pages ? { pages: manifest.pages } : {}),
     sections: manifest.sections,
   };
   atomicWriteJson(join(targetDesignDir, 'project.json'), projectV2);

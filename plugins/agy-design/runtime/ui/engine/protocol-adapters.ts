@@ -231,6 +231,10 @@ export function toServerApplyOp(op: DesignOp): Record<string, unknown> {
       return { type: 'tweak.set', key: p.key, value: p.value };
     case 'comment.upsert':
       return { type: 'comment.upsert', thread: p.thread };
+    case 'page.upsert':
+      return { type: 'page.upsert', page: p.page };
+    case 'page.delete':
+      return { type: 'page.delete', pageId: p.pageId };
     case 'board.setStatus':
       return { type: 'board.setStatus', boardId: op.boardId, status: p.status };
     case 'camera.set':

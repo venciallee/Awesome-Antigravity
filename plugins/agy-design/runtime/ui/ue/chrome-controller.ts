@@ -17,6 +17,7 @@ import { getThemeToggleIcon } from './presets.ts';
 export interface ChromeControllerHost {
   isMobileLayout: () => boolean;
   getBoardCount: () => number;
+  getActivePageName?: () => string | undefined;
   getProjectTitle: () => string | undefined;
   getActivePack: () => string | undefined;
   getSurfaceMode: () => 'light' | 'dark';
@@ -81,12 +82,13 @@ export class ChromeController {
     if (newBtn) newBtn.hidden = isEmpty;
     const pageLabelEl = document.getElementById('page-switcher-label');
     if (pageLabelEl) {
+      const pageName = this.host.getActivePageName?.()?.trim();
       const title = this.host.getProjectTitle()?.trim();
-      pageLabelEl.textContent = title && title !== 'Untitled Design' && title.length <= 20 ? title : 'Page 1';
+      pageLabelEl.textContent = pageName || (title && title !== 'Untitled Design' && title.length <= 20 ? title : 'Page 1');
     }
   }
 
-  public syncBridgeStatus(isLiveChat: boolean, canUpdateContext: boolean): void {
+  public syncBridgeStatus(isLiveChat: boolean, _canUpdateContext: boolean): void {
     const appEl = document.getElementById('app');
     if (appEl) appEl.dataset.liveChat = String(isLiveChat);
     const statusEl = document.getElementById('bridge-status');
@@ -94,7 +96,10 @@ export class ChromeController {
     if (statusEl) statusEl.dataset.mode = isLiveChat ? 'live' : 'standalone';
     if (labelEl) labelEl.textContent = isLiveChat ? 'Live Chat' : 'Standalone';
     const sendBtn = document.getElementById('btn-comment-send') as HTMLButtonElement | null;
-    if (sendBtn) sendBtn.style.display = isLiveChat || canUpdateContext ? 'inline-flex' : 'none';
+    if (sendBtn) {
+      sendBtn.style.display = 'inline-flex';
+      sendBtn.textContent = isLiveChat ? 'Send to Agent' : 'Copy for Chat';
+    }
     const askInput = document.getElementById('ask-agent-input') as HTMLInputElement | null;
     if (askInput) {
       askInput.placeholder = isLiveChat
@@ -438,6 +443,20 @@ export class ChromeController {
     byId('btn-comment-close')?.addEventListener('click', () => this.host.onCloseCommentPopover(), { signal });
     byId('btn-comment-save')?.addEventListener('click', () => this.host.onSubmitComment(false), { signal });
     byId('btn-comment-send')?.addEventListener('click', () => this.host.onSubmitComment(true), { signal });
+    byId('comment-input')?.addEventListener(
+      'keydown',
+      (e: KeyboardEvent) => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+          e.preventDefault();
+          this.host.onSubmitComment(true);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          this.host.onCloseCommentPopover();
+        }
+      },
+      { signal },
+    );
 
     byId('select-export')?.addEventListener(
       'change',
@@ -460,6 +479,11 @@ export class ChromeController {
         if (e.key === 'Alt') this.host.onAltKeyChange(true);
         if (e.code === 'Space' && !isEditingInput) this.host.onSpaceKeyChange(true);
 
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          this.toggleAskPopover();
+          return;
+        }
         if (e.key === 'Escape') {
           this.toggleAskPopover(false);
           this.host.onHandleEscape();
@@ -480,6 +504,12 @@ export class ChromeController {
           setTool('hand');
         } else if (e.key.toLowerCase() === 'c') {
           setTool('comment');
+        } else if (e.key.toLowerCase() === 't') {
+          this.host.onInsertDockElement?.('text');
+        } else if (e.key.toLowerCase() === 'n') {
+          this.host.onInsertDockElement?.('sticky');
+        } else if (e.key.toLowerCase() === 'r') {
+          this.host.onInsertDockElement?.('rect');
         } else if (e.shiftKey && e.key === '!') {
           this.host.onZoomFit();
         }

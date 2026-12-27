@@ -20,6 +20,7 @@ export interface BoardManifestItem {
   w: number;
   h: number;
   contentHash: string;
+  pageId?: string;
   sectionId?: string;
   dominantBg?: string;
   status?: BoardLifecycleStatus;
@@ -33,6 +34,12 @@ export interface BoardManifestItem {
   hidden?: boolean;
 }
 
+export interface CanvasPageItem {
+  id: string;
+  name: string;
+  order?: number;
+}
+
 export interface CanvasManifestPayload {
   schemaVersion: 1 | 2;
   projectId?: string;
@@ -42,6 +49,7 @@ export interface CanvasManifestPayload {
   tweaksHash?: string;
   activePacks?: string[];
   defaultCamera?: CameraState;
+  pages?: CanvasPageItem[];
   sections?: Record<string, { id: string; title: string; color?: string }>;
   boards: Record<string, BoardManifestItem>;
   edges: Record<string, FlowEdge>;

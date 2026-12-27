@@ -93,6 +93,14 @@ export interface MobileUiHost {
   onToggleTheme?: () => void;
   onToggleLayers?: () => void;
   onOpenDiff?: () => void;
+  getPages?: () => Array<{ id: string; name: string; boardCount: number }>;
+  getActivePageId?: () => string;
+  onSelectPage?: (pageId: string) => void;
+  onAddPage?: () => void;
+  onRenamePage?: (pageId: string, name: string) => void;
+  onDeletePage?: (pageId: string) => void;
+  isLiveChat?: () => boolean;
+  onSendAllComments?: () => void;
   onCreatePresetArtboard?: (presetKey: string) => void;
   onUndo?: () => void;
   onRedo?: () => void;
@@ -488,13 +496,113 @@ export class MobileUiController {
     bodyEl.replaceChildren();
 
     if (sheet === 'pages') {
+      const pages = this.host.getPages?.() ?? [{ id: 'page-1', name: 'Page 1', boardCount: this.host.getVisibleBoards().length }];
+      const activePageId = this.host.getActivePageId?.() ?? pages[0]?.id ?? 'page-1';
       const allBoards = this.host.getVisibleBoards();
-      if (titleEl) titleEl.textContent = `Pages (${allBoards.length})`;
+      if (titleEl) titleEl.textContent = `Pages (${pages.length})`;
+
+      // macOS Multi-Page Switcher Section (+ Add page, Switch, Inline Rename, Delete)
+      const pagesSection = document.createElement('div');
+      pagesSection.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding-bottom:8px;border-bottom:0.5px solid var(--ag-hairline);';
+      const pagesHdr = document.createElement('div');
+      pagesHdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:0 2px 2px;';
+      const pagesLabel = document.createElement('span');
+      pagesLabel.style.cssText = 'font-size:10.5px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--ag-ink-muted);';
+      pagesLabel.textContent = 'Pages';
+      const addPageBtn = document.createElement('button');
+      addPageBtn.type = 'button';
+      addPageBtn.id = 'btn-add-page';
+      addPageBtn.className = 'comment-note-btn';
+      addPageBtn.style.cssText = 'height:24px;padding:0 9px;font-size:11px;font-weight:600;';
+      addPageBtn.textContent = '+ Add page';
+      addPageBtn.addEventListener('click', () => {
+        this.host.onAddPage?.();
+        this.openHalfSheet('pages');
+      });
+      pagesHdr.append(pagesLabel, addPageBtn);
+      pagesSection.appendChild(pagesHdr);
+
+      for (const pg of pages) {
+        const isCurrent = pg.id === activePageId;
+        const pRow = document.createElement('div');
+        pRow.className = 'sheet-page-row';
+        pRow.dataset.pageId = pg.id;
+        pRow.dataset.active = String(isCurrent);
+        pRow.style.cssText =
+          `display:flex;align-items:center;gap:6px;padding:6px 8px;min-height:32px;border-radius:9px;cursor:pointer;` +
+          `border:1px solid ${isCurrent ? 'var(--ag-accent)' : 'var(--ag-hairline)'};` +
+          `background:${isCurrent ? 'var(--ag-surface-3)' : 'var(--ag-surface-2)'};` +
+          `transition:background-color 140ms ease,border-color 140ms ease;`;
+
+        const nameBtn = document.createElement('button');
+        nameBtn.type = 'button';
+        nameBtn.className = 'sheet-row-title';
+        nameBtn.style.cssText =
+          'flex:1;min-width:0;border:none;background:transparent;padding:0;text-align:left;cursor:pointer;font:inherit;font-size:12.5px;font-weight:' +
+          (isCurrent ? '600' : '500') +
+          ';color:var(--ag-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        nameBtn.textContent = pg.name;
+        nameBtn.addEventListener('click', () => {
+          this.host.onSelectPage?.(pg.id);
+          this.openHalfSheet('pages');
+        });
+        nameBtn.addEventListener('dblclick', (ev) => {
+          ev.stopPropagation();
+          const edit = document.createElement('input');
+          edit.type = 'text';
+          edit.className = 'prop-input';
+          edit.value = pg.name;
+          edit.style.cssText = 'height:24px;font-size:12px;padding:0 6px;flex:1;';
+          const commit = () => {
+            const val = edit.value.trim();
+            if (val && val !== pg.name) this.host.onRenamePage?.(pg.id, val);
+            this.openHalfSheet('pages');
+          };
+          edit.addEventListener('blur', commit);
+          edit.addEventListener('keydown', (ke) => {
+            if (ke.isComposing || ke.keyCode === 229) return;
+            if (ke.key === 'Enter') { ke.preventDefault(); edit.blur(); }
+            if (ke.key === 'Escape') { this.openHalfSheet('pages'); }
+          });
+          nameBtn.replaceWith(edit);
+          edit.focus();
+          edit.select();
+        });
+
+        const countSpan = document.createElement('span');
+        countSpan.className = 'sheet-row-meta';
+        countSpan.style.cssText = 'font-family:var(--ag-mono);font-size:10.5px;color:var(--ag-ink-secondary);padding:1px 6px;border-radius:999px;background:var(--ag-surface-2);';
+        countSpan.textContent = String(pg.boardCount);
+
+        pRow.append(nameBtn, countSpan);
+
+        if (pages.length > 1) {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'comment-close-btn';
+          delBtn.style.cssText = 'width:18px;height:18px;font-size:11px;';
+          delBtn.title = `Delete ${pg.name}`;
+          delBtn.setAttribute('aria-label', `Delete ${pg.name}`);
+          delBtn.textContent = '×';
+          delBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            this.host.onDeletePage?.(pg.id);
+            this.openHalfSheet('pages');
+          });
+          pRow.appendChild(delBtn);
+        }
+        pagesSection.appendChild(pRow);
+      }
+
+      const boardsHdr = document.createElement('div');
+      boardsHdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:4px 2px 0;';
+      boardsHdr.innerHTML = `<span style="font-size:10.5px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--ag-ink-muted);">Boards (${allBoards.length})</span>`;
+
       const search = document.createElement('input');
       search.type = 'search';
       search.className = 'prop-input';
       search.placeholder = 'Filter boards…';
-      search.style.height = '34px';
+      search.style.height = '32px';
       const listWrap = document.createElement('div');
       listWrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
 
@@ -531,7 +639,7 @@ export class MobileUiController {
       renderList('');
 
       const newWrap = document.createElement('div');
-      newWrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px solid var(--ag-hairline);';
+      newWrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;padding-top:6px;border-top:0.5px solid var(--ag-hairline);';
       const newBtn = document.createElement('button');
       newBtn.type = 'button';
       newBtn.id = 'btn-pages-new-artboard';
@@ -561,7 +669,7 @@ export class MobileUiController {
         presetStrip.style.display = open ? 'none' : 'grid';
       });
       newWrap.append(newBtn, presetStrip);
-      bodyEl.append(search, listWrap, newWrap);
+      bodyEl.append(pagesSection, boardsHdr, search, listWrap, newWrap);
     } else if (sheet === 'tweaks') {
       if (titleEl) titleEl.textContent = 'Live Tweaks';
       const ctrls = this.host.getTweaksControls();
@@ -660,21 +768,34 @@ export class MobileUiController {
       }
     } else if (sheet === 'comments') {
       const threads = this.host.getComments().filter((t) => !t.resolved);
-      if (titleEl) titleEl.textContent = `Comments (${threads.length})`;
+      if (titleEl) titleEl.textContent = `Notes (${threads.length})`;
       if (threads.length === 0) {
         const empty = document.createElement('div');
-        empty.style.cssText = 'color:var(--ag-ink-muted);font-size:12.5px;';
-        empty.textContent = 'No open comments. Select the Comment tool in the bottom dock and click any element to leave feedback.';
+        empty.style.cssText = 'color:var(--ag-ink-muted);font-size:12.5px;line-height:1.5;padding:8px 2px;';
+        empty.textContent = 'No open notes yet. Press C (Comment tool) and click any element to leave targeted feedback.';
         bodyEl.appendChild(empty);
       } else {
         for (const t of threads) {
           const item = document.createElement('div');
           item.className = 'diff-item';
           item.innerHTML =
-            `<div style="font-weight:600;margin-bottom:4px;">${escapeHtml(t.screenLabel)} · ${escapeHtml(formatElementDisplayName(t.ueId))}</div>` +
-            `<div>${escapeHtml(t.text)}</div>`;
+            `<div style="font-weight:600;font-size:12px;margin-bottom:3px;color:var(--ag-ink);">${escapeHtml(t.screenLabel)} › ${escapeHtml(formatElementDisplayName(t.ueId))}</div>` +
+            `<div style="font-size:12.5px;color:var(--ag-ink-secondary);line-height:1.45;">${escapeHtml(t.text)}</div>`;
           bodyEl.appendChild(item);
         }
+        const batchBtn = document.createElement('button');
+        batchBtn.type = 'button';
+        batchBtn.id = 'btn-comments-send-all';
+        batchBtn.className = 'dock-ask-btn';
+        batchBtn.style.cssText = 'width:100%;justify-content:center;margin-top:6px;height:34px;';
+        batchBtn.textContent = this.host.isLiveChat?.()
+          ? `Send All ${threads.length} Notes to Agent`
+          : `Copy All ${threads.length} Notes for Chat`;
+        batchBtn.addEventListener('click', () => {
+          this.closeHalfSheet();
+          this.host.onSendAllComments?.();
+        });
+        bodyEl.appendChild(batchBtn);
       }
     } else if (sheet === 'share') {
       if (titleEl) titleEl.textContent = 'Share';
@@ -745,6 +866,18 @@ export class MobileUiController {
         this.host.onToggleLayers?.();
       });
 
+      const openNotesCount = this.host.getComments().filter((t) => !t.resolved).length;
+      const notesBtn = document.createElement('button');
+      notesBtn.type = 'button';
+      notesBtn.id = 'btn-more-comments';
+      notesBtn.className = 'sheet-share-btn';
+      notesBtn.innerHTML =
+        `<span class="sheet-row-title" style="font-weight:500;color:var(--ag-ink);">Review Notes</span>` +
+        `<span class="sheet-row-meta" style="font-size:11.5px;color:var(--ag-ink-secondary);">${openNotesCount > 0 ? `${openNotesCount} open` : '0'}</span>`;
+      notesBtn.addEventListener('click', () => {
+        this.openHalfSheet('comments');
+      });
+
       const diffBtn = document.createElement('button');
       diffBtn.type = 'button';
       diffBtn.id = 'btn-more-diff';
@@ -799,7 +932,7 @@ export class MobileUiController {
       });
 
       undoRedoRow.append(undoBtn, redoBtn);
-      bodyEl.append(themeBtn, layersBtn, diffBtn, newArtboardBtn, undoRedoRow);
+      bodyEl.append(themeBtn, layersBtn, notesBtn, diffBtn, newArtboardBtn, undoRedoRow);
     }
   }
 

@@ -30,6 +30,12 @@ export interface CanvasSection {
   color: string;
 }
 
+export interface CanvasPage {
+  id: string;
+  name: string;
+  order?: number;
+}
+
 export interface BoardSnapshotMeta {
   hash: string;
   w: number;
@@ -83,6 +89,7 @@ export interface BoardEntry {
   w: number;
   h: number;
   contentHash: string;
+  pageId?: string;
   sectionId?: string;
   frameChrome?: string;
   dominantBg?: string;
@@ -156,6 +163,7 @@ export interface CanvasManifest {
   tweaksHash: string;
   activePacks: string[];
   defaultCamera: CameraState;
+  pages?: CanvasPage[];
   sections: Record<string, CanvasSection>;
   boards: Record<string, BoardEntry>;
   edges: Record<string, FlowEdge>;
@@ -168,6 +176,7 @@ export interface ProjectManifestV2 {
   tokensHash: string;
   tweaksHash: string;
   activePacks: string[];
+  pages?: CanvasPage[];
   sections: Record<string, CanvasSection>;
 }
 
@@ -319,6 +328,8 @@ export type ApplyOp =
   | { type: 'token.set'; tokenPath: string; cssVar?: string; value: string }
   | { type: 'comment.upsert'; thread: CommentThread }
   | { type: 'comment.resolve'; threadId: string; resolved: boolean }
+  | { type: 'page.upsert'; page: CanvasPage }
+  | { type: 'page.delete'; pageId: string }
   | { type: 'packs.set'; activePacks: string[] }
   | { type: 'camera.set'; camera: CameraState };
 

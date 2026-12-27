@@ -250,6 +250,7 @@ export function upsertBoard(
     y?: number;
     w?: number;
     h?: number;
+    pageId?: string;
     sectionId?: string;
     frameChrome?: string;
     dominantBg?: string;
@@ -339,6 +340,7 @@ export function upsertBoard(
       w,
       h,
       contentHash,
+      pageId: input.pageId ?? existing?.pageId,
       sectionId: input.sectionId ?? existing?.sectionId,
       frameChrome: input.frameChrome ?? existing?.frameChrome,
       dominantBg: input.dominantBg ?? existing?.dominantBg ?? '#FAF9F5',
@@ -893,6 +895,41 @@ export function applyOps(
           thread.resolved = op.resolved;
           thread.updatedAt = new Date().toISOString();
           commentsDirty = true;
+        }
+        break;
+      }
+      case 'page.upsert': {
+        const pages = Array.isArray(manifest.pages) && manifest.pages.length > 0
+          ? [...manifest.pages]
+          : [{ id: 'page-1', name: 'Page 1', order: 0 }];
+        const idx = pages.findIndex((p) => p.id === op.page.id);
+        const nextPage = {
+          id: op.page.id,
+          name: op.page.name.trim() || 'Untitled Page',
+          order: op.page.order ?? (idx >= 0 ? pages[idx]!.order : pages.length),
+        };
+        if (idx >= 0) pages[idx] = nextPage;
+        else pages.push(nextPage);
+        manifest.pages = pages;
+        projectDirty = true;
+        manifestDirty = true;
+        break;
+      }
+      case 'page.delete': {
+        if (Array.isArray(manifest.pages) && manifest.pages.length > 1) {
+          const remaining = manifest.pages.filter((p) => p.id !== op.pageId);
+          if (remaining.length > 0) {
+            const fallbackPageId = remaining[0]!.id;
+            for (const b of Object.values(manifest.boards)) {
+              if (b.pageId === op.pageId) {
+                b.pageId = fallbackPageId;
+                changedBoardIds.add(b.id);
+              }
+            }
+            manifest.pages = remaining;
+            projectDirty = true;
+            manifestDirty = true;
+          }
         }
         break;
       }

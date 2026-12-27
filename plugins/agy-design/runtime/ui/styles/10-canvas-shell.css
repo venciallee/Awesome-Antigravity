@@ -74,7 +74,7 @@
   line-height: 1;
 }
 
-/* Subtle Connection Status Dot */
+/* Subtle Connection Status Dot (hidden in standalone mode so zero visual noise) */
 #bridge-status {
   display: inline-flex;
   align-items: center;
@@ -84,6 +84,12 @@
   font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
+}
+#bridge-status[data-mode="standalone"] {
+  display: none;
+}
+#topbar .glass-pill:has(#bridge-status[data-mode="standalone"]) .pill-sep {
+  display: none;
 }
 
 .bridge-dot {
@@ -96,6 +102,7 @@
 }
 #bridge-status[data-mode="live"] .bridge-dot {
   background: var(--ag-ok);
+  box-shadow: 0 0 0 2.5px var(--ag-ok-soft);
 }
 
 #bridge-status-label { display: none; }
@@ -252,10 +259,63 @@
   left: 0;
   top: 0;
   contain: layout style paint size;
-  border-radius: 6px;
-  box-shadow: 0 0 0 1px var(--ag-hairline), 0 12px 32px rgba(0, 0, 0, 0.24);
+  border-radius: 10px;
+  box-shadow: var(--ag-board-shadow);
   background: #FFFFFF;
   overflow: hidden;
+}
+
+/* Native macOS Keycap Hover Tooltips (Zero JS overhead, instant hover clarity) */
+[data-tip] {
+  position: relative;
+}
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 9px);
+  transform: translateX(-50%) translateY(4px) scale(0.96);
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--ag-tooltip-bg);
+  color: var(--ag-tooltip-ink);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
+  font-family: var(--ag-font);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    opacity 120ms var(--ag-ease-out) 140ms,
+    transform 160ms var(--ag-ease-spring) 140ms;
+  z-index: 95;
+}
+#topbar [data-tip]::after {
+  bottom: auto;
+  top: calc(100% + 9px);
+  transform: translateX(-50%) translateY(-4px) scale(0.96);
+}
+#topbar .glass-pill:last-child [data-tip]:last-child::after {
+  left: auto;
+  right: 0;
+  transform: translateY(-4px) scale(0.96);
+}
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+#topbar .glass-pill:last-child [data-tip]:last-child:hover::after,
+#topbar .glass-pill:last-child [data-tip]:last-child:focus-visible::after {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+#app[data-mobile="true"] [data-tip]::after {
+  display: none;
 }
 
 /* ============================================================================

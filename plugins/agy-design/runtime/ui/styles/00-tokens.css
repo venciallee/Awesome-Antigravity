@@ -5,17 +5,21 @@
 
 :root,
 [data-theme="dark"] {
-  /* Strict Semantic 4-Tier Surface Ladder */
+  /* Strict Semantic 4-Tier macOS Liquid Glass Surface Ladder */
   --ag-surface-0: #0E0E10;
-  --ag-surface-1: rgba(28, 28, 31, 0.88);
-  --ag-surface-2: rgba(255, 255, 255, 0.055);
-  --ag-surface-3: rgba(255, 255, 255, 0.12);
-  --ag-hairline: rgba(255, 255, 255, 0.10);
-  --ag-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+  --ag-surface-1: rgba(34, 34, 38, 0.72);
+  --ag-surface-2: rgba(255, 255, 255, 0.065);
+  --ag-surface-3: rgba(255, 255, 255, 0.13);
+  --ag-hairline: rgba(255, 255, 255, 0.12);
+  --ag-specular:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.04);
 
-  /* Toast obsidian surface (never glaring white on dark canvas) */
-  --ag-toast-bg: rgba(28, 28, 31, 0.94);
+  /* Toast & Tooltip obsidian surfaces (never glaring white on dark canvas) */
+  --ag-toast-bg: rgba(26, 26, 30, 0.88);
   --ag-toast-ink: #F5F5F7;
+  --ag-tooltip-bg: rgba(22, 22, 25, 0.94);
+  --ag-tooltip-ink: #F5F5F7;
 
   /* Drafting canvas & compatibility aliases (decoupled from host --color-* so Studio Dark/Light toggles never invert) */
   --ag-bg: #111112;
@@ -25,22 +29,27 @@
   --ag-bg-active: var(--ag-surface-3);
   --ag-dot-color: rgba(255, 255, 255, 0.065);
 
-  /* Frosted macOS glass & elevated card shadows */
+  /* Frosted macOS Liquid Glass & multi-layer stage shadows */
   --ag-glass-bg: var(--ag-surface-1);
-  --ag-glass-blur: saturate(180%) blur(24px);
+  --ag-glass-blur: saturate(200%) blur(28px);
   --ag-glass-shadow:
-    0 0 0 1px var(--ag-hairline),
+    0 0 0 0.5px rgba(255, 255, 255, 0.14),
     var(--ag-specular),
-    0 12px 32px rgba(0, 0, 0, 0.44);
-  --ag-card-bg: #1C1C1F;
+    0 18px 42px rgba(0, 0, 0, 0.46),
+    0 2px 8px rgba(0, 0, 0, 0.28);
+  --ag-board-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    0 2px 6px rgba(0, 0, 0, 0.30),
+    0 22px 54px rgba(0, 0, 0, 0.46);
+  --ag-card-bg: rgba(28, 28, 32, 0.84);
   --ag-card-shadow:
-    0 0 0 1px var(--ag-hairline),
+    0 0 0 0.5px var(--ag-hairline),
     var(--ag-specular),
     0 4px 16px rgba(0, 0, 0, 0.28);
   --ag-card-hover-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.20),
+    0 0 0 0.5px rgba(255, 255, 255, 0.24),
     var(--ag-specular),
-    0 12px 30px rgba(0, 0, 0, 0.45);
+    0 14px 32px rgba(0, 0, 0, 0.46);
 
   /* High-contrast inks & hairlines */
   --ag-ink: #F4F4F5;
@@ -107,14 +116,18 @@
 
 [data-theme="light"] {
   --ag-surface-0: #F5F5F7;
-  --ag-surface-1: rgba(255, 255, 255, 0.90);
-  --ag-surface-2: rgba(0, 0, 0, 0.035);
-  --ag-surface-3: rgba(0, 0, 0, 0.07);
-  --ag-hairline: rgba(0, 0, 0, 0.08);
-  --ag-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.90);
+  --ag-surface-1: rgba(255, 255, 255, 0.74);
+  --ag-surface-2: rgba(0, 0, 0, 0.042);
+  --ag-surface-3: rgba(0, 0, 0, 0.08);
+  --ag-hairline: rgba(0, 0, 0, 0.085);
+  --ag-specular:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -0.5px 0 rgba(0, 0, 0, 0.03);
 
-  --ag-toast-bg: #1D1D1F;
+  --ag-toast-bg: rgba(29, 29, 31, 0.90);
   --ag-toast-ink: #F5F5F7;
+  --ag-tooltip-bg: rgba(29, 29, 31, 0.94);
+  --ag-tooltip-ink: #F5F5F7;
 
   --ag-bg: #F5F5F7;
   --ag-bg-sidebar: #EFEFF2;
@@ -125,16 +138,23 @@
 
   --ag-glass-bg: var(--ag-surface-1);
   --ag-glass-shadow:
-    0 0 0 1px var(--ag-hairline),
+    0 0 0 0.5px rgba(0, 0, 0, 0.09),
     var(--ag-specular),
-    0 8px 28px rgba(0, 0, 0, 0.08);
-  --ag-card-bg: #FFFFFF;
+    0 12px 32px rgba(0, 0, 0, 0.09),
+    0 2px 6px rgba(0, 0, 0, 0.04);
+  --ag-board-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.08),
+    0 2px 6px rgba(0, 0, 0, 0.05),
+    0 18px 44px rgba(0, 0, 0, 0.09);
+  --ag-card-bg: rgba(255, 255, 255, 0.88);
   --ag-card-shadow:
-    0 0 0 1px var(--ag-hairline),
+    0 0 0 0.5px var(--ag-hairline),
+    var(--ag-specular),
     0 2px 8px rgba(0, 0, 0, 0.04);
   --ag-card-hover-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.16),
-    0 10px 26px rgba(0, 0, 0, 0.08);
+    0 0 0 0.5px rgba(0, 0, 0, 0.16),
+    var(--ag-specular),
+    0 10px 26px rgba(0, 0, 0, 0.09);
 
   --ag-ink: #18181B;
   --ag-ink-secondary: #52525B;

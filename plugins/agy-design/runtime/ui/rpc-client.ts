@@ -800,6 +800,7 @@ export class McpAppBridge {
     height: number;
     x?: number;
     y?: number;
+    pageId?: string;
     workspaceRoot?: string;
   }): Promise<ToolCallResult> {
     return this.callServerTool('design_upsert_board', {
@@ -814,6 +815,7 @@ export class McpAppBridge {
       ...(params.platform ? { platform: params.platform } : {}),
       ...(params.x !== undefined ? { x: params.x } : {}),
       ...(params.y !== undefined ? { y: params.y } : {}),
+      ...(params.pageId ? { pageId: params.pageId } : {}),
       ...(params.workspaceRoot ? { workspaceRoot: params.workspaceRoot } : {}),
     });
   }
@@ -1086,6 +1088,8 @@ export type DesignOpType =
   | 'el.delete'
   | 'el.toggleLock'
   | 'comment.upsert'
+  | 'page.upsert'
+  | 'page.delete'
   | 'packs.set'
   | 'camera.set';
 

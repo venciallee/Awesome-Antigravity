@@ -155,6 +155,7 @@ export class AntigravityCanvasApp {
   private flowMode: FlowDisplayMode = 'all';
   private showRawDom = false;
   private activeWorkspaceRoot: string | undefined = undefined;
+  private activePageId = 'page-1';
   private selectedBoardId: string | null = null;
   private selectedUeId: string | null = null;
   private lastFocusBoardId: string | null = null;
@@ -210,7 +211,8 @@ export class AntigravityCanvasApp {
     this.overlay = new OverlayRenderer(overlayEl, {
       onPinClick: (thread) => {
         this.selectBoard(thread.anchor.boardId, thread.anchor.ueId);
-        this.chrome.showToast(`Comment (${thread.anchor.screenLabel}): ${thread.messages[0]?.text ?? ''}`);
+        const body = thread.text || (thread as unknown as { messages?: Array<{ text?: string }> }).messages?.[0]?.text || '';
+        this.chrome.showToast(`Note (${thread.anchor.screenLabel}): ${body}`, 3400);
       },
     });
 
@@ -348,7 +350,8 @@ export class AntigravityCanvasApp {
 
     this.chrome = new ChromeController({
       isMobileLayout: () => this.isMobileLayout,
-      getBoardCount: () => Object.values(this.manifest.boards).filter((b) => !b.hidden).length,
+      getBoardCount: () => this.getOrderedVisibleBoards().length,
+      getActivePageName: () => this.getPagesList().find((p) => p.id === this.activePageId)?.name,
       getProjectTitle: () => this.manifest.title,
       getActivePack: () => this.manifest.activePacks?.[0],
       getSurfaceMode: () => this.surfaceMode,
@@ -459,7 +462,7 @@ export class AntigravityCanvasApp {
           id: c.id,
           screenLabel: c.anchor.screenLabel,
           ueId: c.anchor.ueId,
-          text: c.messages[0]?.text ?? '',
+          text: c.text || (c as unknown as { messages?: Array<{ text?: string }> }).messages?.[0]?.text || '',
           resolved: c.resolved,
         })),
       getFlowEdgesForBoard: (bid) => Object.values(this.manifest.edges).filter((e) => e.sourceBoardId === bid),
@@ -524,6 +527,24 @@ export class AntigravityCanvasApp {
       onRedo: () => this.opEngine.performRedo(),
       onZoomFit: () => this.fitAllBoards(),
       onBeforeOpenOverlay: (kind) => this.closeAllPopovers(kind === 'prop-popover' ? 'context' : kind),
+      getPages: () => {
+        const pages = this.getPagesList();
+        const defaultId = pages[0]?.id ?? 'page-1';
+        return pages.map((pg) => ({
+          id: pg.id,
+          name: pg.name,
+          boardCount: Object.values(this.manifest.boards).filter(
+            (b) => !b.hidden && (b.pageId ?? defaultId) === pg.id,
+          ).length,
+        }));
+      },
+      getActivePageId: () => this.activePageId,
+      onSelectPage: (pageId) => this.selectPage(pageId),
+      onAddPage: () => this.addPage(),
+      onRenamePage: (pageId, name) => this.renamePage(pageId, name),
+      onDeletePage: (pageId) => this.deletePage(pageId),
+      isLiveChat: () => this.bridge.canSendMessage(),
+      onSendAllComments: () => void this.sendAllCommentsToAgent(),
     });
 
     this.gestures = new GestureController({
@@ -979,8 +1000,12 @@ export class AntigravityCanvasApp {
   private rebuildSpatialIndices(): void {
     const entries: BoardSpatialEntry[] = [];
     const rectMap = new Map<string, Rect2D>();
-    for (const b of Object.values(this.manifest.boards)) {
-      if (b.hidden) continue;
+    const activeBoards = this.getOrderedVisibleBoards();
+    const activeIds = new Set(activeBoards.map((b) => b.id));
+    for (const mountedId of this.boardMounter.getMountedIds()) {
+      if (!activeIds.has(mountedId)) this.boardMounter.unmountBoard(mountedId);
+    }
+    for (const b of activeBoards) {
       entries.push({
         id: b.id,
         label: b.label,
@@ -1124,10 +1149,18 @@ export class AntigravityCanvasApp {
       tweaksHash: raw.tweaksHash,
       activePacks: Array.isArray(raw.activePacks) ? raw.activePacks : [],
       defaultCamera: raw.defaultCamera,
+      pages:
+        Array.isArray(raw.pages) && raw.pages.length > 0
+          ? raw.pages
+          : this.manifest.pages,
       sections: raw.sections ?? {},
       boards: boardsRecord,
       edges: (raw.edges as Record<string, FlowEdge> | undefined) ?? {},
     };
+    const pages = this.getPagesList();
+    if (!pages.some((p) => p.id === this.activePageId)) {
+      this.activePageId = pages[0]?.id ?? 'page-1';
+    }
     this.persistence.setRev(this.manifest.rev);
 
     this.applySharedAssets({
@@ -1416,8 +1449,19 @@ export class AntigravityCanvasApp {
     const targetEl = mounted && ueId ? mounted.shadow.querySelector(`[data-ue-id="${ueId.replace(/"/g, '\\"')}"]`) : null;
     const friendlyTarget = ueId ? formatElementDisplayName(ueId, targetEl) : '';
     if (lbl) lbl.textContent = `${this.manifest.boards[boardId]?.label ?? boardId}${friendlyTarget ? ` › ${friendlyTarget}` : ''}`;
-    pop.style.left = `${clampNumber(screenPt.x + 12, 12, Math.max(12, this.viewportSize.w - 284))}px`;
-    pop.style.top = `${clampNumber(screenPt.y + 12, 56, Math.max(56, this.viewportSize.h - 190))}px`;
+
+    // macOS NSPopover smart dock & viewport-edge avoidance (never overlaps #canvas-dock or topbar)
+    const popW = 304;
+    const popH = 176;
+    const topSafe = 62;
+    const bottomSafe = Math.max(topSafe + popH, this.viewportSize.h - 84);
+    const preferBelow = screenPt.y + 14 + popH <= bottomSafe;
+    const rawTop = preferBelow ? screenPt.y + 14 : screenPt.y - popH - 14;
+    const left = clampNumber(screenPt.x + 12, 14, Math.max(14, this.viewportSize.w - popW - 14));
+    const top = clampNumber(rawTop, topSafe, Math.max(topSafe, bottomSafe - popH));
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+    pop.style.transformOrigin = preferBelow ? 'top left' : 'bottom left';
     pop.dataset.open = 'true';
     (document.getElementById('comment-input') as HTMLTextAreaElement | null)?.focus();
   }
@@ -1434,6 +1478,9 @@ export class AntigravityCanvasApp {
     const text = input?.value.trim() ?? '';
     if (!draft || !text) return;
     const board = this.manifest.boards[draft.boardId];
+    const now = new Date().toISOString();
+    const relX = board ? clampNumber((draft.worldPt.x - board.x) / Math.max(1, board.w), 0.04, 0.96) : 0.5;
+    const relY = board ? clampNumber((draft.worldPt.y - board.y) / Math.max(1, board.h), 0.04, 0.96) : 0.5;
     const thread: CommentThreadRecord = {
       id: createOpId('cmt'),
       anchor: {
@@ -1443,18 +1490,66 @@ export class AntigravityCanvasApp {
         astPath: 'root[0]',
         fingerprint: { tag: 'div', relRect: [0, 0, 1, 1] },
       },
-      worldPos: draft.worldPt,
+      relX,
+      relY,
+      text,
       resolved: false,
-      messages: [{ author: 'user', text, at: new Date().toISOString() }],
+      createdAt: now,
+      updatedAt: now,
+      replies: [],
     };
+    const formattedPrompt = `Review note on ${thread.anchor.screenLabel} (${formatElementDisplayName(thread.anchor.ueId)}, ${thread.anchor.ueId}): ${text}`;
+
+    // Run synchronous clipboard copy inside user click/key gesture when standalone
+    let copiedInGesture = false;
+    if (sendToAgent && !this.bridge.canSendMessage()) {
+      copiedInGesture = await copyTextToClipboard(formattedPrompt);
+    }
+
     this.comments.set(thread.id, thread);
-    this.persistence.enqueue([{ opId: createOpId('cmt'), type: 'comment.create', boardId: draft.boardId, ueId: draft.ueId ?? undefined, payload: { thread }, inverse: { id: thread.id } }], 'immediate');
+    this.persistence.enqueue(
+      [{ opId: createOpId('cmt'), type: 'comment.upsert', boardId: draft.boardId, ueId: draft.ueId ?? undefined, payload: { thread }, inverse: { id: thread.id } }],
+      'immediate',
+    );
     if (input) input.value = '';
     this.closeCommentPopover();
     this.syncLibraryData();
     this.scheduleRender();
-    if (sendToAgent) await this.handlePromptAgent(`Review comment on ${thread.anchor.screenLabel} (${thread.anchor.ueId}): ${text}`);
-    else this.chrome.showToast('Comment saved');
+
+    if (sendToAgent) {
+      if (this.bridge.canSendMessage()) {
+        await this.handlePromptAgent(formattedPrompt);
+      } else {
+        this.chrome.showToast(
+          copiedInGesture
+            ? 'Note saved & copied — paste in chat, or open /design side pane for live AI'
+            : 'Note saved — open /design in a chat side pane to send live to Antigravity',
+          3600,
+        );
+      }
+    } else {
+      this.chrome.showToast('Note saved on board');
+    }
+  }
+
+  private async sendAllCommentsToAgent(): Promise<void> {
+    const open = Array.from(this.comments.values()).filter((c) => !c.resolved);
+    if (open.length === 0) return;
+    const lines = open.map(
+      (c, i) => `${i + 1}. [${c.anchor.screenLabel} · ${formatElementDisplayName(c.anchor.ueId)} (${c.anchor.ueId})]: ${c.text}`,
+    );
+    const batchPrompt = `Apply these ${open.length} design review notes to the active boards:\n${lines.join('\n')}`;
+    if (this.bridge.canSendMessage()) {
+      await this.handlePromptAgent(batchPrompt);
+    } else {
+      const ok = await copyTextToClipboard(batchPrompt);
+      this.chrome.showToast(
+        ok
+          ? `Copied ${open.length} review notes — paste into Antigravity chat`
+          : 'Open /design in a chat side pane to send review notes live',
+        3600,
+      );
+    }
   }
 
   private formatPromptWithContext(prompt: string): string {
@@ -1541,20 +1636,21 @@ export class AntigravityCanvasApp {
     const label = `${String(count + 1).padStart(2, '0')} ${spec.label.replace(/^\d+\s+/, '')}`;
     const html = spec.html.replace(spec.label, label);
     const contentHash = fnv1aHash32(html);
-    const existingBoards = Object.values(this.manifest.boards).filter((b) => !b.hidden);
+    const existingBoards = this.getOrderedVisibleBoards();
     const maxRight = existingBoards.reduce((acc, b) => Math.max(acc, b.x + b.w), 0);
     const x = existingBoards.length === 0 ? 80 : maxRight + 80;
     const y = 80;
+    const pageId = this.activePageId;
     if (this.bridge.isConnected()) {
       try {
         await this.scheduler.schedule('write', () =>
-          this.bridge.upsertBoard({ id: boardId, title: label, html, platform: spec.platform, width: spec.width, height: spec.height, x, y, workspaceRoot: this.activeWorkspaceRoot }),
+          this.bridge.upsertBoard({ id: boardId, title: label, html, platform: spec.platform, width: spec.width, height: spec.height, x, y, pageId, workspaceRoot: this.activeWorkspaceRoot }),
         );
       } catch {}
     }
     this.manifest.boards[boardId] = {
       id: boardId, label, file: `boards/${boardId}.html`, platform: spec.platform,
-      renderMode: 'shadow-static', x, y, w: spec.width, h: spec.height, contentHash, dominantBg: spec.dominantBg, status: 'draft',
+      renderMode: 'shadow-static', x, y, w: spec.width, h: spec.height, contentHash, pageId, dominantBg: spec.dominantBg, status: 'draft',
     };
     this.boardMounter.setHtmlCache(boardId, { html, css: '', contentHash });
     this.toggleLibraryView(false);
@@ -1799,9 +1895,92 @@ export class AntigravityCanvasApp {
     this.scheduleRender(true);
   }
 
+  private getPagesList(): Array<{ id: string; name: string; order?: number }> {
+    if (Array.isArray(this.manifest.pages) && this.manifest.pages.length > 0) {
+      return this.manifest.pages;
+    }
+    return [{ id: 'page-1', name: 'Page 1', order: 0 }];
+  }
+
+  private ensureManifestPages(): Array<{ id: string; name: string; order?: number }> {
+    if (!Array.isArray(this.manifest.pages) || this.manifest.pages.length === 0) {
+      this.manifest.pages = [{ id: 'page-1', name: 'Page 1', order: 0 }];
+    }
+    return this.manifest.pages;
+  }
+
+  private selectPage(pageId: string): void {
+    const pages = this.getPagesList();
+    if (!pages.some((p) => p.id === pageId)) return;
+    this.activePageId = pageId;
+    this.selectedBoardId = null;
+    this.selectedUeId = null;
+    this.rebuildSpatialIndices();
+    this.chrome.syncEmptyCanvasState();
+    this.mobileUi.syncPagerCounterBadge();
+    this.inspector.renderLayersTree();
+    this.inspector.renderDesignInspector();
+    if (this.getOrderedVisibleBoards().length > 0) this.fitAllBoards();
+    this.scheduleRender(true);
+  }
+
+  private addPage(): void {
+    const pages = this.ensureManifestPages();
+    const nextNum = pages.length + 1;
+    let id = `page-${nextNum}`;
+    while (pages.some((p) => p.id === id)) id = `page-${Date.now().toString(36)}`;
+    const newPage = { id, name: `Page ${nextNum}`, order: pages.length };
+    pages.push(newPage);
+    this.persistence.enqueue(
+      [{ opId: createOpId('pg'), type: 'page.upsert', payload: { page: newPage }, inverse: { pageId: newPage.id } }],
+      'immediate',
+    );
+    this.selectPage(newPage.id);
+    this.chrome.showToast(`Created ${newPage.name}`);
+  }
+
+  private renamePage(pageId: string, nextName: string): void {
+    const clean = nextName.trim();
+    if (!clean) return;
+    const pages = this.ensureManifestPages();
+    const target = pages.find((p) => p.id === pageId);
+    if (!target) return;
+    const prevName = target.name;
+    target.name = clean;
+    this.persistence.enqueue(
+      [{ opId: createOpId('pg'), type: 'page.upsert', payload: { page: { ...target } }, inverse: { page: { ...target, name: prevName } } }],
+      'immediate',
+    );
+    this.chrome.syncEmptyCanvasState();
+  }
+
+  private deletePage(pageId: string): void {
+    const pages = this.ensureManifestPages();
+    if (pages.length <= 1) return;
+    const remaining = pages.filter((p) => p.id !== pageId);
+    if (remaining.length === 0) return;
+    const fallbackId = remaining[0]!.id;
+    for (const b of Object.values(this.manifest.boards)) {
+      if (b.pageId === pageId) b.pageId = fallbackId;
+    }
+    this.manifest.pages = remaining;
+    this.persistence.enqueue(
+      [{ opId: createOpId('pg'), type: 'page.delete', payload: { pageId }, inverse: {} }],
+      'immediate',
+    );
+    if (this.activePageId === pageId) this.selectPage(fallbackId);
+    else {
+      this.rebuildSpatialIndices();
+      this.chrome.syncEmptyCanvasState();
+      this.scheduleRender(true);
+    }
+    this.chrome.showToast('Page removed');
+  }
+
   private getOrderedVisibleBoards(): BoardManifestItem[] {
+    const defaultPageId = this.getPagesList()[0]?.id ?? 'page-1';
     return Object.values(this.manifest.boards)
-      .filter((b) => !b.hidden)
+      .filter((b) => !b.hidden && (b.pageId ?? defaultPageId) === this.activePageId)
       .sort((a, b) => (a.y !== b.y ? a.y - b.y : a.x - b.x));
   }
 }

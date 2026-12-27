@@ -563,6 +563,7 @@ export function createDesignMcpServer(opts
           h: { type: 'number' },
           width: { type: 'number' },
           height: { type: 'number' },
+          pageId: { type: 'string' },
           frameChrome: { type: 'string' },
           dominantBg: { type: 'string' },
         },
@@ -612,6 +613,7 @@ export function createDesignMcpServer(opts
         y: typeof args.y === 'number' ? args.y : undefined,
         w: resolvedW,
         h: resolvedH,
+        pageId: typeof args.pageId === 'string' ? args.pageId : undefined,
         frameChrome: typeof args.frameChrome === 'string' ? args.frameChrome : undefined,
         dominantBg: typeof args.dominantBg === 'string' ? args.dominantBg : undefined,
       });
