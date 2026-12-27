@@ -840,7 +840,12 @@ export class AntigravityCanvasApp {
       renderFlowSvg(this.flowSvgEl, this.visibleFlows, cam, memoKey);
     }
 
-    const selBoard = this.selectedBoardId ? (this.manifest.boards[this.selectedBoardId] ?? null) : null;
+    const rawSelBoard = this.selectedBoardId ? (this.manifest.boards[this.selectedBoardId] ?? null) : null;
+    const defaultPageId = this.getPagesList()[0]?.id ?? 'page-1';
+    const selBoard =
+      rawSelBoard && !rawSelBoard.hidden && (rawSelBoard.pageId ?? defaultPageId) === this.activePageId
+        ? rawSelBoard
+        : null;
     const selMounted = this.selectedBoardId ? this.boardMounter.getMounted(this.selectedBoardId) : undefined;
     const selLocalRect = this.selectedUeId ? (selMounted?.localRectsByUeId.get(this.selectedUeId) ?? null) : null;
     const selDomEl =
@@ -1133,13 +1138,28 @@ export class AntigravityCanvasApp {
     if (!raw.boards || typeof raw.boards !== 'object') return;
     if (typeof sc.workspaceRoot === 'string') this.activeWorkspaceRoot = sc.workspaceRoot;
 
-    const boardsRecord: Record<string, BoardManifestItem> = Array.isArray(raw.boards)
+    const rawBoardsRecord: Record<string, BoardManifestItem> = Array.isArray(raw.boards)
       ? Object.fromEntries(
           (raw.boards as BoardManifestItem[]).filter((b) => Boolean(b?.id)).map((b) => [b.id, b]),
         )
       : (raw.boards as Record<string, BoardManifestItem>);
 
     const prevBoards = this.manifest.boards;
+    const prevActiveIds = new Set(this.getOrderedVisibleBoards().map((b) => b.id));
+    const boardsRecord: Record<string, BoardManifestItem> = {};
+    for (const [id, b] of Object.entries(rawBoardsRecord)) {
+      const prev = prevBoards[id];
+      boardsRecord[id] =
+        !b.pageId && prev?.pageId
+          ? { ...b, pageId: prev.pageId }
+          : b;
+    }
+
+    const mergedPages =
+      Array.isArray(raw.pages) && raw.pages.length > 0
+        ? raw.pages
+        : this.manifest.pages;
+
     this.manifest = {
       schemaVersion: raw.schemaVersion === 2 ? 2 : 1,
       projectId: raw.projectId,
@@ -1149,10 +1169,7 @@ export class AntigravityCanvasApp {
       tweaksHash: raw.tweaksHash,
       activePacks: Array.isArray(raw.activePacks) ? raw.activePacks : [],
       defaultCamera: raw.defaultCamera,
-      pages:
-        Array.isArray(raw.pages) && raw.pages.length > 0
-          ? raw.pages
-          : this.manifest.pages,
+      pages: mergedPages,
       sections: raw.sections ?? {},
       boards: boardsRecord,
       edges: (raw.edges as Record<string, FlowEdge> | undefined) ?? {},
@@ -1160,6 +1177,14 @@ export class AntigravityCanvasApp {
     const pages = this.getPagesList();
     if (!pages.some((p) => p.id === this.activePageId)) {
       this.activePageId = pages[0]?.id ?? 'page-1';
+    }
+    const defaultPageId = pages[0]?.id ?? 'page-1';
+    if (this.selectedBoardId) {
+      const sb = this.manifest.boards[this.selectedBoardId];
+      if (!sb || sb.hidden || (sb.pageId ?? defaultPageId) !== this.activePageId) {
+        this.selectedBoardId = null;
+        this.selectedUeId = null;
+      }
     }
     this.persistence.setRev(this.manifest.rev);
 
@@ -1202,11 +1227,18 @@ export class AntigravityCanvasApp {
         : typeof (raw as Record<string, unknown>).focusBoardId === 'string'
           ? String((raw as Record<string, unknown>).focusBoardId)
           : null;
-    const prevWasEmpty = Object.keys(prevBoards).length === 0;
+    const activePageBoards = this.getOrderedVisibleBoards();
+    const prevWasEmpty = Object.keys(prevBoards).length === 0 || prevActiveIds.size === 0;
+    const selectedBoardMoved =
+      this.selectedBoardId &&
+      prevBoards[this.selectedBoardId] &&
+      this.manifest.boards[this.selectedBoardId] &&
+      (prevBoards[this.selectedBoardId]!.x !== this.manifest.boards[this.selectedBoardId]!.x ||
+        prevBoards[this.selectedBoardId]!.y !== this.manifest.boards[this.selectedBoardId]!.y);
     if (focusBoardId && this.manifest.boards[focusBoardId] && (prevWasEmpty || focusBoardId !== this.lastFocusBoardId)) {
       this.lastFocusBoardId = focusBoardId;
       this.panToBoard(this.manifest.boards[focusBoardId]!);
-    } else if (prevWasEmpty && count > 0) {
+    } else if ((prevWasEmpty && activePageBoards.length > 0) || selectedBoardMoved) {
       this.fitAllBoards();
     }
 
@@ -1638,14 +1670,19 @@ export class AntigravityCanvasApp {
     const contentHash = fnv1aHash32(html);
     const existingBoards = this.getOrderedVisibleBoards();
     const maxRight = existingBoards.reduce((acc, b) => Math.max(acc, b.x + b.w), 0);
-    const x = existingBoards.length === 0 ? 80 : maxRight + 80;
-    const y = 80;
+    let x = existingBoards.length === 0 ? 80 : maxRight + 80;
+    let y = 80;
     const pageId = this.activePageId;
     if (this.bridge.isConnected()) {
       try {
-        await this.scheduler.schedule('write', () =>
+        const upRes = await this.scheduler.schedule('write', () =>
           this.bridge.upsertBoard({ id: boardId, title: label, html, platform: spec.platform, width: spec.width, height: spec.height, x, y, pageId, workspaceRoot: this.activeWorkspaceRoot }),
         );
+        const srvBoard = (upRes?.structuredContent as { board?: { x?: number; y?: number } } | undefined)?.board;
+        if (typeof srvBoard?.x === 'number' && typeof srvBoard?.y === 'number') {
+          x = srvBoard.x;
+          y = srvBoard.y;
+        }
       } catch {}
     }
     this.manifest.boards[boardId] = {
@@ -1918,6 +1955,7 @@ export class AntigravityCanvasApp {
     this.rebuildSpatialIndices();
     this.chrome.syncEmptyCanvasState();
     this.mobileUi.syncPagerCounterBadge();
+    this.mobileUi.syncContextPropertyBarContent();
     this.inspector.renderLayersTree();
     this.inspector.renderDesignInspector();
     if (this.getOrderedVisibleBoards().length > 0) this.fitAllBoards();

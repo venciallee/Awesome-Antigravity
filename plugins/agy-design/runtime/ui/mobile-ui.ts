@@ -517,7 +517,7 @@ export class MobileUiController {
       addPageBtn.textContent = '+ Add page';
       addPageBtn.addEventListener('click', () => {
         this.host.onAddPage?.();
-        this.openHalfSheet('pages');
+        this.closeHalfSheet();
       });
       pagesHdr.append(pagesLabel, addPageBtn);
       pagesSection.appendChild(pagesHdr);

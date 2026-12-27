@@ -62,6 +62,21 @@ describe('Real-Host Fix 1: Board Auto-Overlap Guard (upsertBoard)', () => {
     assert.equal(b2.x, b1.x + b1.w + 80);
     assert.equal(b2.y, 0);
 
+    // A board created on Page 2 at (80, 80) must NOT collide with Page 1 boards
+    applyOps(ws, [{ type: 'page.upsert', page: { id: 'page-2', name: 'Page 2', order: 1 } }]);
+    const { board: p2 } = upsertBoard(ws, {
+      id: '03-page2-phone',
+      label: '03 Phone',
+      platform: 'ios',
+      pageId: 'page-2',
+      x: 80,
+      y: 80,
+      html: '<main data-ue-id="p2-root"></main>',
+    });
+    assert.equal(p2.pageId, 'page-2');
+    assert.equal(p2.x, 80);
+    assert.equal(p2.y, 80);
+
     // Updating an existing board keeps its coordinates intact
     const { board: b1Updated } = upsertBoard(ws, {
       id: '01-mobile-overview',

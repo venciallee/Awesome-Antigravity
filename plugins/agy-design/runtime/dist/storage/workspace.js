@@ -58,8 +58,16 @@ function defaultDimensionsForPlatform(platform               )                  
   }
 }
 
-function nextAutoBoardPosition(manifest                )                           {
-  const existing = Object.values(manifest.boards);
+function resolveBoardPageId(manifest                , pageId         )         {
+  const defaultPageId = manifest.pages?.[0]?.id ?? 'page-1';
+  return pageId?.trim() || defaultPageId;
+}
+
+function nextAutoBoardPosition(manifest                , pageId         )                           {
+  const targetPageId = resolveBoardPageId(manifest, pageId);
+  const existing = Object.values(manifest.boards).filter(
+    (b) => !b.hidden && resolveBoardPageId(manifest, b.pageId) === targetPageId,
+  );
   if (existing.length === 0) return { x: 0, y: 0 };
   let maxRight = -Infinity;
   for (const b of existing) {
@@ -72,9 +80,12 @@ function nextAutoBoardPosition(manifest                )                        
 function hasVisibleBoardOverlap(
   manifest                ,
   rect                                                ,
+  pageId         ,
 )          {
+  const targetPageId = resolveBoardPageId(manifest, pageId);
   for (const b of Object.values(manifest.boards)) {
     if (b.hidden) continue;
+    if (resolveBoardPageId(manifest, b.pageId) !== targetPageId) continue;
     const overlapX = Math.min(rect.x + rect.w, b.x + b.w) - Math.max(rect.x, b.x);
     const overlapY = Math.min(rect.y + rect.h, b.y + b.h) - Math.max(rect.y, b.y);
     if (overlapX >= 1 && overlapY >= 1) return true;
@@ -270,10 +281,11 @@ export function upsertBoard(
     const dims = defaultDimensionsForPlatform(platform);
     const w = input.w ?? existing?.w ?? dims.w;
     const h = input.h ?? existing?.h ?? dims.h;
-    const autoPos = nextAutoBoardPosition(manifest);
+    const targetPageId = input.pageId ?? existing?.pageId;
+    const autoPos = nextAutoBoardPosition(manifest, targetPageId);
     let x = input.x ?? (existing ? existing.x : autoPos.x);
     let y = input.y ?? (existing ? existing.y : autoPos.y);
-    if (!existing && !input.allowOverlap && hasVisibleBoardOverlap(manifest, { x, y, w, h })) {
+    if (!existing && !input.allowOverlap && hasVisibleBoardOverlap(manifest, { x, y, w, h }, targetPageId)) {
       x = autoPos.x;
       y = autoPos.y;
     }
