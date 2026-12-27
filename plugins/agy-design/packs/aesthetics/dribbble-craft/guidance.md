@@ -42,3 +42,11 @@ Aesthetic pack encoding top-1% studio visual craft across Mobile, Web/Product, T
 | `-0.04em` display × `+0.08em` eyebrow × `tabular-nums` | `9–11px` micro-labels and fragile `100–200` hairline weights |
 | Zero-shift `GRAD` hover, fast springs, `:focus-visible` | Dead-end static cards missing empty/loading/error states |
 | Touch-safe progressive chrome + authentic safe areas | Hover-only critical actions or `< 44pt` touch targets |
+
+## 80 -> 95 Craft Elevation (ADA 2026 & Mobbin Benchmarks)
+
+- **Bespoke Micro-Iconography & Semantic Status Glyphs:** Eliminate text-only nav chrome, raw monochrome status cells, and iconless inspector rows; pair stroke-matched `14–20px` inline SVGs (SF-style symbols, partial-circle workflow glyphs) with calm tinted dot indicators (`>= 4.5:1` ink) while avoiding badge/pill walls.
+- **Cohesive Brand Materiality Over Sterile Shells:** Reject interchangeable gray-and-white boilerplate; anchor each screen in domain-authentic materiality (unified full-canvas palettes, environment-driven tones, feathered documentary framing, or disciplined 4-tier OKLCH ladders).
+- **Domain-Native Tactile Controls & Calibrated Data Viz:** Upgrade flat toy polylines and thin static bars into purposeful domain instruments with axis ticks, focal markers, tactile ruler wheels, or orbital/spatial indicators.
+- **Living Pre-Data Spatial Previews:** Turn empty, calibrating, and locked states into living spatial previews — shaded translucent chart previews with range tabs and circular progress rings (`Origin`), plus subtle ambient tonal differentiation and domain icons for `Locked` vs. `Calibrating` (`Ultrahuman`).
+- **Dual-Channel Accessibility & Inline Step Guidance:** Pair every semantic color with a second channel (numeral, glyph, or inline action/audio cue) and replace detached onboarding banners with inline collapsible progress checklists (`N of M steps left`) anchored to real setup steps.

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Gold Technical Architecture SVG Diagram</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #FAF9F5;
+      color: #141413;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      font-size: 15px;
+      line-height: 1.55;
+    }
+    .canvas-shell {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 40px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+    .doc-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 1px solid #D1CFC5;
+      padding-bottom: 16px;
+    }
+    .doc-title {
+      margin: 0;
+      font-family: ui-serif, Georgia, serif;
+      font-size: 28px;
+      font-weight: 600;
+      color: #141413;
+    }
+    .doc-meta {
+      font-size: 13px;
+      color: #52504A;
+    }
+    .diagram-frame {
+      background: #FFFFFF;
+      border: 1px solid #D1CFC5;
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .diagram-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .edge-label {
+      font-size: 12px;
+      font-weight: 500;
+      fill: #52504A;
+      paint-order: stroke;
+      stroke: #FAF9F5;
+      stroke-width: 5px;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .notes-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .note-item {
+      padding: 16px 0;
+      border-top: 1px solid #D1CFC5;
+    }
+    .note-title {
+      margin: 0 0 6px;
+      font-size: 15px;
+      font-weight: 600;
+      color: #141413;
+    }
+    .note-copy {
+      margin: 0;
+      font-size: 14px;
+      color: #4C4B45;
+      line-height: 1.6;
+    }
+  </style>
+</head>
+<body data-platform="web" data-surface-mode="light">
+  <main class="canvas-shell" data-ue-id="diag-gold-root">
+    <header class="doc-hdr" data-ue-id="diag-gold-hdr">
+      <h1 class="doc-title" data-ue-id="diag-gold-title">Event Dispatch &amp; Durable Queue Topology</h1>
+      <span class="doc-meta" data-ue-id="diag-gold-meta">RFC-042 · Orthogonal 80/20 Spec</span>
+    </header>
+
+    <section class="diagram-frame" data-ue-id="diag-gold-frame">
+      <svg class="diagram-svg" data-diagram="true" data-ue-id="diag-gold-svg" viewBox="0 0 960 360" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Orthogonal event dispatch architecture diagram">
+        <defs>
+          <marker id="arrow-neutral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#73726C" />
+          </marker>
+          <marker id="arrow-clay" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#D97757" />
+          </marker>
+        </defs>
+        <rect x="0" y="0" width="960" height="360" rx="10" fill="#FAF9F5" />
+
+        <text x="36" y="42" font-size="13" font-weight="600" fill="#52504A">1. Ingress</text>
+        <text x="312" y="42" font-size="13" font-weight="600" fill="#52504A">2. Validation &amp; Routing</text>
+        <text x="688" y="42" font-size="13" font-weight="600" fill="#52504A">3. Durable Storage</text>
+
+        <rect x="36" y="74" width="196" height="64" rx="8" fill="#EBF1F8" stroke="#759AC8" stroke-width="1.5" />
+        <text x="134" y="101" text-anchor="middle" font-size="13" font-weight="600" fill="#141413">API Gateway</text>
+        <text x="134" y="121" text-anchor="middle" font-size="12" fill="#4C4B45">TLS termination · auth</text>
+
+        <rect x="312" y="74" width="216" height="64" rx="8" fill="#FCEEE8" stroke="#D97757" stroke-width="1.6" />
+        <text x="420" y="101" text-anchor="middle" font-size="13" font-weight="600" fill="#141413">Policy Router</text>
+        <text x="420" y="121" text-anchor="middle" font-size="12" fill="#4C4B45">Idempotency · rate quota</text>
+
+        <rect x="688" y="74" width="224" height="64" rx="8" fill="#141413" stroke="#141413" stroke-width="1.5" />
+        <text x="800" y="101" text-anchor="middle" font-size="13" font-weight="600" fill="#FAF9F5">Write-Ahead Log</text>
+        <text x="800" y="121" text-anchor="middle" font-size="12" fill="#C9B98A">Source of truth · fsync</text>
+
+        <rect x="312" y="232" width="216" height="64" rx="8" fill="#EAF2EF" stroke="#6E9888" stroke-width="1.5" />
+        <text x="420" y="259" text-anchor="middle" font-size="13" font-weight="600" fill="#141413">Async Worker Pool</text>
+        <text x="420" y="279" text-anchor="middle" font-size="12" fill="#4C4B45">Bounded concurrency</text>
+
+        <rect x="688" y="232" width="224" height="64" rx="8" fill="#EFEEE6" stroke="#8F8E85" stroke-width="1.5" />
+        <text x="800" y="259" text-anchor="middle" font-size="13" font-weight="600" fill="#141413">Audit Projection</text>
+        <text x="800" y="279" text-anchor="middle" font-size="12" fill="#4C4B45">Read-optimized index</text>
+
+        <line x1="232" y1="106" x2="310" y2="106" stroke="#73726C" stroke-width="1.5" marker-end="url(#arrow-neutral)" />
+        <text x="271" y="98" text-anchor="middle" class="edge-label">validate</text>
+
+        <line x1="528" y1="106" x2="686" y2="106" stroke="#D97757" stroke-width="1.6" marker-end="url(#arrow-clay)" />
+        <text x="607" y="98" text-anchor="middle" class="edge-label">append sync</text>
+
+        <line x1="420" y1="138" x2="420" y2="230" stroke="#73726C" stroke-width="1.5" marker-end="url(#arrow-neutral)" />
+        <text x="420" y="186" text-anchor="middle" class="edge-label">dispatch job</text>
+
+        <line x1="528" y1="264" x2="686" y2="264" stroke="#73726C" stroke-width="1.5" marker-end="url(#arrow-neutral)" />
+        <text x="607" y="256" text-anchor="middle" class="edge-label">project async</text>
+
+        <line x1="800" y1="138" x2="800" y2="230" stroke="#D97757" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-clay)" />
+        <text x="800" y="186" text-anchor="middle" class="edge-label">replay stream</text>
+      </svg>
+    </section>
+
+    <section class="notes-grid" data-ue-id="diag-gold-notes">
+      <article class="note-item" data-ue-id="diag-note-1">
+        <h2 class="note-title">Zero Edge Crossings</h2>
+        <p class="note-copy">Aligned column centers keep all vertical and horizontal edges orthogonal inside dedicated whitespace corridors.</p>
+      </article>
+      <article class="note-item" data-ue-id="diag-note-2">
+        <h2 class="note-title">80/20 Semantic Color</h2>
+        <p class="note-copy">Muted warm neutral containers frame one terracotta routing focal point and one dark slate storage anchor.</p>
+      </article>
+      <article class="note-item" data-ue-id="diag-note-3">
+        <h2 class="note-title">Legible Edge Halos</h2>
+        <p class="note-copy">Every connector label carries a paint-order canvas stroke halo so lines never slice through text glyphs.</p>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

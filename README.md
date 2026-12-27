@@ -43,7 +43,7 @@ It taps through your app on a simulator while you watch live.
 
 **[Design UI, mobile UE and decks locally](docs/guides/agy-design.md#english)**
 
-Co-author UE specs, draw on a local canvas, check WCAG contrast and export to PPTX, PDF or Figma.
+Co-author UE specs, explore divergent directions on a local canvas, run craft and WCAG checks, and export to PPTX, PDF or Figma.
 
 **Works in:** Antigravity<br>
 **Needs:** Node.js 22+. Chrome and Blender are optional.
@@ -197,7 +197,7 @@ Gemini 写代码，你的 Agent 负责验收，没过就发回去返工。
 
 **[本地画移动端 UE、前端与 PPT 设计稿](docs/guides/agy-design.md#中文)**
 
-在本地画布里共创 UE 规范、画多屏界面与演示文稿，自动检查对比度并导出 PPTX、PDF 或 Figma。
+在本地画布里共创 UE 规范与多方向方案、画多屏界面与演示文稿，自动检查体验与对比度并导出 PPTX、PDF 或 Figma。
 
 **在哪里用**：Antigravity<br>
 **还需要**：Node.js 22 及以上；Chrome 和 Blender 可选

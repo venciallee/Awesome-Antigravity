@@ -1655,6 +1655,442 @@ export function checkArchitectureSeparation(
   return findings;
 }
 
+function parseHexToRgb(hex        )                                             {
+  const clean = hex.replace(/^#/, '').trim();
+  if (clean.length === 3) {
+    return {
+      r: parseInt(clean[0]  + clean[0] , 16),
+      g: parseInt(clean[1]  + clean[1] , 16),
+      b: parseInt(clean[2]  + clean[2] , 16),
+    };
+  }
+  if (clean.length === 6) {
+    return {
+      r: parseInt(clean.slice(0, 2), 16),
+      g: parseInt(clean.slice(2, 4), 16),
+      b: parseInt(clean.slice(4, 6), 16),
+    };
+  }
+  return null;
+}
+
+function rgbToHsl(r        , g        , b        )                                      {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+  else if (max === gn) h = ((bn - rn) / d + 2) / 6;
+  else h = ((rn - gn) / d + 4) / 6;
+  return { h: h * 360, s, l };
+}
+
+function segmentsStrictlyIntersect(
+  a                                                    ,
+  b                                                    ,
+)          {
+  const eps = 2;
+  const sharesEndpoint =
+    (Math.hypot(a.x1 - b.x1, a.y1 - b.y1) <= eps) ||
+    (Math.hypot(a.x1 - b.x2, a.y1 - b.y2) <= eps) ||
+    (Math.hypot(a.x2 - b.x1, a.y2 - b.y1) <= eps) ||
+    (Math.hypot(a.x2 - b.x2, a.y2 - b.y2) <= eps);
+  if (sharesEndpoint) return false;
+
+  const cross = (ax        , ay        , bx        , by        , cx        , cy        )         =>
+    (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+
+  const d1 = cross(a.x1, a.y1, a.x2, a.y2, b.x1, b.y1);
+  const d2 = cross(a.x1, a.y1, a.x2, a.y2, b.x2, b.y2);
+  const d3 = cross(b.x1, b.y1, b.x2, b.y2, a.x1, a.y1);
+  const d4 = cross(b.x1, b.y1, b.x2, b.y2, a.x2, a.y2);
+
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+
+function segmentPiercesRectInterior(
+  seg                                                    ,
+  rect                                                ,
+)          {
+  const margin = 4;
+  const rx1 = rect.x + margin;
+  const ry1 = rect.y + margin;
+  const rx2 = rect.x + rect.w - margin;
+  const ry2 = rect.y + rect.h - margin;
+  if (rx2 <= rx1 || ry2 <= ry1) return false;
+
+  // Parametric Liang-Barsky clipping against shrunk interior box
+  const dx = seg.x2 - seg.x1;
+  const dy = seg.y2 - seg.y1;
+  let t0 = 0;
+  let t1 = 1;
+  const checks                          = [
+    [-dx, seg.x1 - rx1],
+    [dx, rx2 - seg.x1],
+    [-dy, seg.y1 - ry1],
+    [dy, ry2 - seg.y1],
+  ];
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < 1e-6) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  // Ignore tiny touches near endpoints; require meaningful traversal inside the box
+  return t1 - t0 > 0.08 && t0 > 0.02 && t1 < 0.98;
+}
+
+function checkTechnicalDiagramStatic(board            , html        )                {
+  const findings                = [];
+  const svgRe = /<svg\b([^>]*)>([\s\S]*?)<\/svg>/gi;
+  let sm                        ;
+
+  while ((sm = svgRe.exec(html)) !== null) {
+    const svgAttrs = sm[1] ?? '';
+    const svgInner = sm[2] ?? '';
+    const isExplicitDiagram = /\bdata-diagram\s*=\s*["']true["']/i.test(svgAttrs);
+    const rectTags = svgInner.match(/<rect\b[^>]*>/gi) ?? [];
+    const edgeCount = (svgInner.match(/<(?:line|polyline|path)\b[^>]*>/gi) ?? []).length;
+
+    if (!isExplicitDiagram && !(rectTags.length >= 4 && edgeCount >= 2)) continue;
+
+    const reasons           = [];
+    const nodeRects                                                        = [];
+    const saturatedHueBuckets = new Set        ();
+
+    for (const rTag of rectTags) {
+      const x = Number(/\bx\s*=\s*["'](-?[0-9.]+)["']/i.exec(rTag)?.[1] ?? '0');
+      const y = Number(/\by\s*=\s*["'](-?[0-9.]+)["']/i.exec(rTag)?.[1] ?? '0');
+      const w = Number(/\bwidth\s*=\s*["']([0-9.]+)["']/i.exec(rTag)?.[1] ?? '0');
+      const h = Number(/\bheight\s*=\s*["']([0-9.]+)["']/i.exec(rTag)?.[1] ?? '0');
+      const isCanvasBg = w >= 500 && h >= 300;
+      if (!isCanvasBg && w >= 40 && h >= 20) {
+        nodeRects.push({ x, y, w, h });
+        const fillHex = /\bfill\s*=\s*["'](#[0-9a-fA-F]{3,6})["']/i.exec(rTag)?.[1];
+        if (fillHex) {
+          const rgb = parseHexToRgb(fillHex);
+          if (rgb) {
+            const hsl = rgbToHsl(rgb.r, rgb.g, rgb.b);
+            if (hsl.s > 0.72 && hsl.l > 0.15 && hsl.l < 0.85) {
+              saturatedHueBuckets.add(Math.floor(hsl.h / 30));
+            }
+          }
+        }
+      }
+    }
+
+    const lines                                                            = [];
+    const lineRe = /<line\b([^>]*)>/gi;
+    let lm                        ;
+    while ((lm = lineRe.exec(svgInner)) !== null) {
+      const attrs = lm[1] ?? '';
+      const x1 = Number(/\bx1\s*=\s*["'](-?[0-9.]+)["']/i.exec(attrs)?.[1]);
+      const y1 = Number(/\by1\s*=\s*["'](-?[0-9.]+)["']/i.exec(attrs)?.[1]);
+      const x2 = Number(/\bx2\s*=\s*["'](-?[0-9.]+)["']/i.exec(attrs)?.[1]);
+      const y2 = Number(/\by2\s*=\s*["'](-?[0-9.]+)["']/i.exec(attrs)?.[1]);
+      if ([x1, y1, x2, y2].every((n) => Number.isFinite(n))) {
+        lines.push({ x1, y1, x2, y2 });
+      }
+    }
+
+    let crossingPairs = 0;
+    for (let i = 0; i < lines.length; i += 1) {
+      for (let j = i + 1; j < lines.length; j += 1) {
+        if (segmentsStrictlyIntersect(lines[i] , lines[j] )) {
+          crossingPairs += 1;
+        }
+      }
+    }
+    if (crossingPairs > 0) {
+      reasons.push(`${crossingPairs} crossing diagram edge pair(s)`);
+    }
+
+    const piercingCount = lines.filter((seg) =>
+      nodeRects.some((rect) => segmentPiercesRectInterior(seg, rect)),
+    ).length;
+    if (piercingCount > 0) {
+      reasons.push(`${piercingCount} edge line(s) piercing through node rectangle interiors`);
+    }
+
+    if (saturatedHueBuckets.size >= 4) {
+      reasons.push(`${saturatedHueBuckets.size} distinct high-saturation rainbow node fills (violates 80/20 color restraint)`);
+    }
+
+    if (reasons.length > 0) {
+      const ueId = /\bdata-ue-id\s*=\s*["']([^"']+)["']/i.exec(svgAttrs)?.[1];
+      findings.push({
+        id: 'DIAG-SVG-01',
+        severity: 'P1',
+        boardId: board.id,
+        ...(ueId ? { ueId } : {}),
+        layer: 0,
+        category: 'diagram',
+        message: `Technical SVG diagram craft violation: ${reasons.join('; ')}.`,
+        fixHint:
+          'Use orthogonal zero-crossing corridors, keep edges outside node interiors, apply an 80/20 muted palette with 1-2 semantic focal hues, and add paint-order stroke halos to edge labels.',
+      });
+      break;
+    }
+  }
+
+  return findings;
+}
+
+function checkTechDocsWallStatic(board            , html        , css        )                {
+  const findings                = [];
+  const markup = stripScriptAndStyle(html);
+  const pRe = /<p\b([^>]*)>([\s\S]*?)<\/p>/gi;
+  let pm                        ;
+  let maxParaChars = 0;
+  let maxParaWords = 0;
+  let longParaCount = 0;
+
+  while ((pm = pRe.exec(markup)) !== null) {
+    const text = (pm[2] ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    if (text.length > maxParaChars) maxParaChars = text.length;
+    const words = text.split(/\s+/).length;
+    if (words > maxParaWords) maxParaWords = words;
+    if (text.length >= 220) longParaCount += 1;
+  }
+
+  const reasons           = [];
+  if (maxParaChars >= 750 || maxParaWords >= 125) {
+    reasons.push(`unbroken wall-of-text paragraph (${maxParaChars} chars / ${maxParaWords} words)`);
+  }
+
+  const isTechDoc = /\bdata-doc-type\s*=\s*["']tech-docs["']/i.test(markup) || board.platform === 'doc';
+  if (isTechDoc && (longParaCount >= 2 || maxParaChars >= 450)) {
+    const cleanedCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    const cssBlocks = parseSimpleCssRuleBlocks(cleanedCss);
+    const proseBlocks = cssBlocks.filter((b) =>
+      /\b(?:prose|doc-body|doc-content|article|p)\b/i.test(b.selector),
+    );
+    const hasOverwideMeasure = proseBlocks.some((b) => {
+      if (/max-width\s*:\s*none\b/i.test(b.body)) return true;
+      const chM = /max-width\s*:\s*([0-9]+(?:\.[0-9]+)?)ch\b/i.exec(b.body);
+      if (chM?.[1] && Number(chM[1]) >= 90) return true;
+      const pxM = /max-width\s*:\s*([0-9]+(?:\.[0-9]+)?)px\b/i.exec(b.body);
+      if (pxM?.[1] && Number(pxM[1]) >= 1000) return true;
+      return false;
+    });
+    if (hasOverwideMeasure) {
+      reasons.push('prose container max-width exceeds comfortable reading measure (>= 90ch / >= 1000px or none)');
+    }
+  }
+
+  if (reasons.length > 0) {
+    findings.push({
+      id: 'DOCS-WALL-01',
+      severity: 'P1',
+      boardId: board.id,
+      layer: 0,
+      category: 'readability',
+      message: `Technical documentation readability defect: ${reasons.join('; ')}.`,
+      fixHint:
+        'Break long prose into scannable 3-5 line paragraphs with subheadings/code/callouts and constrain prose measure to 60-75ch.',
+    });
+  }
+
+  return findings;
+}
+
+function checkFlowEdgeStatesStatic(board            , html        , css        )                {
+  const findings                = [];
+  const markup = stripScriptAndStyle(html);
+  const cleanedCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const cssBlocks = parseSimpleCssRuleBlocks(cleanedCss);
+
+  // 1. FLOW-EMPTY-01 (P1): Actionable Empty State Rule (explain context + provide CTA or calibration/unlock prerequisite)
+  const emptyRe =
+    /<(section|div|article|main|aside)\b([^>]*(?:data-state\s*=\s*["']empty["']|class\s*=\s*["'][^"']*\bempty-state\b[^"']*["'])[^>]*)>([\s\S]*?)<\/\1>/gi;
+  let em                        ;
+  while ((em = emptyRe.exec(markup)) !== null) {
+    const attrs = em[2] ?? '';
+    const inner = em[3] ?? '';
+    const text = inner.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const hasCta =
+      /<button\b/i.test(inner) ||
+      /<a\b[^>]*\bhref\s*=/i.test(inner) ||
+      /\brole\s*=\s*["']button["']/i.test(inner) ||
+      /\bdata-action\s*=/i.test(inner);
+    const hasPrerequisiteGuidance =
+      /\bdata-empty-reason\s*=\s*["'](?:calibrating|locked)["']/i.test(attrs) ||
+      /\b(?:calibrat|unlock|takes\s+a\s+week|minimum\s+of|available\s+after)\b/i.test(text);
+
+    const emptyReasons           = [];
+    if (text.length < 24) {
+      emptyReasons.push(`bare stub copy ("${text.slice(0, 32)}") without plain-language explanation`);
+    }
+    if (!hasCta && !hasPrerequisiteGuidance) {
+      emptyReasons.push('missing primary next-step CTA or explicit unlock/calibration prerequisite');
+    }
+
+    if (emptyReasons.length > 0) {
+      const ueId = /\bdata-ue-id\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
+      findings.push({
+        id: 'FLOW-EMPTY-01',
+        severity: 'P1',
+        boardId: board.id,
+        ...(ueId ? { ueId } : {}),
+        layer: 0,
+        category: 'flow-state',
+        message: `Dead-end empty state detected: ${emptyReasons.join('; ')}.`,
+        fixHint:
+          'Follow the 3-part empty-state pattern: explain why the view is empty in plain language, add a calm visual anchor, and provide a clear primary CTA or unlock condition.',
+      });
+      break;
+    }
+  }
+
+  // 2. FLOW-PAYWALL-01 (P0): Dark-pattern paywall (obscured dismiss control or microscopic/faded billing terms)
+  const hasPaywall =
+    /\bdata-pattern\s*=\s*["']paywall["']/i.test(markup) ||
+    /\bclass\s*=\s*["'][^"']*\bpaywall\b/i.test(markup);
+
+  if (hasPaywall) {
+    const paywallReasons           = [];
+    for (const blk of cssBlocks) {
+      const sel = blk.selector.toLowerCase();
+      if (/\b(?:dismiss|paywall-close|close-btn)\b/.test(sel)) {
+        const opM = /opacity\s*:\s*([0-9.]+)/i.exec(blk.body);
+        if (opM?.[1] && Number(opM[1]) < 0.35) {
+          paywallReasons.push(`dismiss control opacity ${opM[1]} < 0.35 (hidden close dark pattern)`);
+        }
+        const fsM = /font-size\s*:\s*([0-9.]+)px\b/i.exec(blk.body);
+        if (fsM?.[1] && Number(fsM[1]) < 11) {
+          paywallReasons.push(`dismiss control font-size ${fsM[1]}px < 11px`);
+        }
+        const dimM = /(?:^|[;\s])(?:width|height)\s*:\s*([0-9.]+)px\b/i.exec(blk.body);
+        if (dimM?.[1] && Number(dimM[1]) < 20) {
+          paywallReasons.push(`dismiss control size ${dimM[1]}px < 20px`);
+        }
+        if (/pointer-events\s*:\s*none|visibility\s*:\s*hidden/i.test(blk.body)) {
+          paywallReasons.push('dismiss control is disabled or hidden');
+        }
+      }
+      if (/\b(?:terms|fine-print|renewal|billing-note)\b/.test(sel)) {
+        const fsM = /font-size\s*:\s*([0-9.]+)px\b/i.exec(blk.body);
+        if (fsM?.[1] && Number(fsM[1]) < 11) {
+          paywallReasons.push(`billing/renewal terms font-size ${fsM[1]}px < 11px`);
+        }
+        const opM = /opacity\s*:\s*([0-9.]+)/i.exec(blk.body);
+        if (opM?.[1] && Number(opM[1]) < 0.45) {
+          paywallReasons.push(`billing/renewal terms opacity ${opM[1]} < 0.45`);
+        }
+      }
+    }
+
+    if (paywallReasons.length > 0) {
+      findings.push({
+        id: 'FLOW-PAYWALL-01',
+        severity: 'P0',
+        boardId: board.id,
+        layer: 0,
+        category: 'flow-ethics',
+        message: `Dark-pattern paywall violation: ${Array.from(new Set(paywallReasons)).join('; ')}.`,
+        fixHint:
+          'Keep paywall dismiss controls clearly visible (>= 24px target, full contrast) and display renewal/cancellation terms at >= 12px with WCAG AA contrast.',
+      });
+    }
+  }
+
+  // 3. FLOW-STATE-01 (P1): 5-State Lifecycle Completeness & Recoverable Error State Contract
+  const hasFiveStateContract = /\bdata-flow-contract\s*=\s*["']5-state["']/i.test(markup);
+  const stateReasons           = [];
+  if (hasFiveStateContract) {
+    const requiredStates = ['ideal', 'empty', 'calibrating', 'loading', 'error'];
+    const declaredStates = new Set        ();
+    const stateAttrRe = /\bdata-state\s*=\s*["']([^"']+)["']/gi;
+    let stm                        ;
+    while ((stm = stateAttrRe.exec(markup)) !== null) {
+      if (stm[1]) declaredStates.add(stm[1].trim().toLowerCase());
+    }
+    const missingStates = requiredStates.filter((s) => !declaredStates.has(s));
+    if (missingStates.length > 0) {
+      stateReasons.push(`5-state flow contract missing state(s): ${missingStates.join(', ')}`);
+    }
+  }
+
+  const errRe =
+    /<(section|div|article|main|aside)\b([^>]*\bdata-state\s*=\s*["']error["'][^>]*)>([\s\S]*?)<\/\1>/gi;
+  let erm                        ;
+  while ((erm = errRe.exec(markup)) !== null) {
+    const inner = erm[3] ?? '';
+    const text = inner.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const hasRecovery =
+      /<button\b/i.test(inner) ||
+      /<a\b[^>]*\bhref\s*=/i.test(inner) ||
+      /\brole\s*=\s*["']button["']/i.test(inner) ||
+      /\bdata-action\s*=/i.test(inner);
+    if (text.length < 24 || !hasRecovery) {
+      stateReasons.push(
+        !hasRecovery
+          ? 'error state lacks a visible recovery/retry action control'
+          : `bare error stub ("${text.slice(0, 32)}") without plain-language cause`,
+      );
+      break;
+    }
+  }
+
+  if (stateReasons.length > 0) {
+    findings.push({
+      id: 'FLOW-STATE-01',
+      severity: 'P1',
+      boardId: board.id,
+      layer: 0,
+      category: 'flow-state',
+      message: `Lifecycle state contract defect: ${stateReasons.join('; ')}.`,
+      fixHint:
+        'Cover Ideal/Empty/Calibrating/Loading/Error states cleanly and ensure every error panel explains what failed in plain language with a recovery button.',
+    });
+  }
+
+  // 4. P9-RFC-01 (P1): P9 Design RFC Framing Completeness (North Star + Non-Goals + >= 2 Divergent Options)
+  const isDesignRfc = /\bdata-doc-type\s*=\s*["']design-rfc["']/i.test(markup);
+  if (isDesignRfc) {
+    const rfcReasons           = [];
+    if (!/\bdata-rfc-section\s*=\s*["']north-star["']/i.test(markup)) {
+      rfcReasons.push('missing North Star metric section (data-rfc-section="north-star")');
+    }
+    if (!/\bdata-rfc-section\s*=\s*["']non-goals["']/i.test(markup)) {
+      rfcReasons.push('missing explicit Non-Goals section (data-rfc-section="non-goals")');
+    }
+    const optionMatches = markup.match(/\bdata-rfc-option\s*=\s*["'][^"']+["']/gi) ?? [];
+    if (optionMatches.length < 2) {
+      rfcReasons.push(`only ${optionMatches.length} architectural option(s) explored (P9 RFC requires >= 2 divergent directions with tradeoffs)`);
+    }
+    if (rfcReasons.length > 0) {
+      findings.push({
+        id: 'P9-RFC-01',
+        severity: 'P1',
+        boardId: board.id,
+        layer: 0,
+        category: 'strategy',
+        message: `P9 Design RFC framing incomplete: ${rfcReasons.join('; ')}.`,
+        fixHint:
+          'Define the North Star metric, explicit Non-Goals, and at least 2 strategically divergent design directions with an explicit tradeoff comparison before locking a single UI.',
+      });
+    }
+  }
+
+  return findings;
+}
+
 export function runStaticProbesForBoard(ctx                    )                         {
   const { board, html, rawSource, tokenValues, activeRules, ueSpec, allowEmoji, isWireframe } = ctx;
   const css = extractCssFromHtml(html);
@@ -1679,6 +2115,9 @@ export function runStaticProbesForBoard(ctx                    )                
   findings.push(...checkLayoutAndTypographyStatic(board, html, css, ueSpec));
   findings.push(...checkTableStaticGuardrails(board, html, css, ueSpec));
   findings.push(...checkArchitectureSeparation(board, html, rawSource));
+  findings.push(...checkTechnicalDiagramStatic(board, html));
+  findings.push(...checkTechDocsWallStatic(board, html, css));
+  findings.push(...checkFlowEdgeStatesStatic(board, html, css));
 
   const emittedRuleIds = new Set        (findings.map((f) => f.id));
   if (activeRules && activeRules.length > 0) {

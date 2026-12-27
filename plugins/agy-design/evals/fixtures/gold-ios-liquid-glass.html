@@ -5,12 +5,12 @@
   <title>Gold iOS 26 Liquid Glass</title>
   <style>
     * { box-sizing: border-box; }
-    body {
+    html, body {
       margin: 0;
       width: 393px;
       min-height: 852px;
-      background: #f2f2f7;
-      color: #1c1c1e;
+      background: #f4f0e8;
+      color: #191715;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", system-ui, sans-serif;
       font-size: 1rem;
       line-height: 1.45;
@@ -19,49 +19,161 @@
       display: flex;
       flex-direction: column;
       min-height: 852px;
-      padding: 64px 16px 116px;
-      gap: 24px;
+      background: #f4f0e8;
+      color: #191715;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", system-ui, sans-serif;
+      font-size: 1rem;
+      line-height: 1.45;
+      padding: 60px 16px 124px;
+      gap: 16px;
     }
     .ios-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
     }
-    .ios-title {
-      margin: 0;
-      font-size: 2rem;
-      line-height: 1.18;
+    .ios-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .ios-brand-mark {
+      width: 34px;
+      height: 34px;
+      display: block;
+      flex-shrink: 0;
+    }
+    .ios-brand-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .ios-brand-name {
+      font-size: 1.125rem;
+      line-height: 1.3;
       font-weight: 700;
       letter-spacing: -0.02em;
+      color: #191715;
+    }
+    .ios-brand-sub {
+      font-size: 0.8125rem;
+      line-height: 1.35;
+      color: #57524b;
+      font-weight: 500;
     }
     .ios-primary-btn {
-      min-width: 88px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-width: 98px;
       min-height: 44px;
       padding: 0 16px;
       border: 0;
       border-radius: 9999px;
-      background: #0066cc;
-      color: #ffffff;
+      background: #16533e;
+      color: #faf8f4;
       font-size: 0.9375rem;
       font-weight: 600;
     }
+    .ios-treasury-hero {
+      background: #143d30;
+      color: #faf8f4;
+      border-radius: 22px;
+      padding: 16px 16px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ios-hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .ios-hero-kicker {
+      font-size: 0.8125rem;
+      line-height: 1.3;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: #c2ddd2;
+    }
+    .ios-hero-apy {
+      font-size: 0.8125rem;
+      line-height: 1.3;
+      font-weight: 600;
+      color: #9be7c4;
+      font-variant-numeric: tabular-nums;
+    }
+    .ios-hero-balance {
+      margin: 0;
+      font-size: 2rem;
+      line-height: 1.22;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums lining-nums;
+      color: #faf8f4;
+    }
+    .ios-hero-delta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.8125rem;
+      line-height: 1.3;
+      color: #cde3da;
+      font-variant-numeric: tabular-nums;
+    }
+    .ios-hero-spark {
+      width: 100%;
+      height: 38px;
+      display: block;
+    }
+    .ios-section-kicker {
+      font-size: 0.8125rem;
+      line-height: 1.35;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: #57524b;
+      padding: 0 4px;
+      margin-bottom: -10px;
+    }
     .ios-grouped {
-      background: #ffffff;
-      border-radius: 16px;
+      background: #fcfbf7;
+      border: 1px solid #e4ddd0;
+      border-radius: 18px;
       overflow: hidden;
     }
     .ios-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      min-height: 56px;
-      padding: 12px 16px;
-      border-bottom: 1px solid #e5e5ea;
+      gap: 12px;
+      min-height: 46px;
+      padding: 10px 16px;
+      border-bottom: 1px solid #ebe5d9;
     }
     .ios-row:last-child { border-bottom: 0; }
-    .ios-row-title { font-size: 1rem; font-weight: 500; color: #1c1c1e; }
-    .ios-row-val { font-size: 0.9375rem; color: #58585e; font-variant-numeric: tabular-nums; }
+    .ios-row-lead {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .ios-row-ico {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+      color: #4f4a43;
+    }
+    .ios-row-ico-yield { color: #16533e; }
+    .ios-row-ico-in { color: #16533e; }
+    .ios-row-ico-out { color: #8c4a32; }
+    .ios-row-title { font-size: 0.9375rem; line-height: 1.35; font-weight: 500; color: #191715; }
+    .ios-row-val { font-size: 0.9375rem; line-height: 1.35; color: #524d46; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+    .ios-row-val-in { color: #16533e; font-weight: 600; }
     .ios-tabbar-dock {
       position: fixed;
       left: 0;
@@ -75,30 +187,42 @@
     .ios-tabbar-pill {
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding: 4px 8px;
+      gap: 6px;
+      padding: 5px 8px;
       border-radius: 9999px;
-      background: rgba(255, 255, 255, 0.88);
+      background: rgba(252, 251, 247, 0.88);
       backdrop-filter: blur(20px);
-      border: 1px solid rgba(28, 28, 30, 0.08);
+      border: 1px solid rgba(25, 23, 21, 0.1);
     }
     .ios-tab-item {
-      min-width: 72px;
-      min-height: 44px;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      min-width: 74px;
+      min-height: 48px;
+      padding: 5px 10px;
       border: 0;
       border-radius: 9999px;
       background: transparent;
-      color: #1c1c1e;
+      color: #44403a;
       font-size: 0.8125rem;
       font-weight: 500;
+      line-height: 1.3;
+    }
+    .ios-tab-ico {
+      width: 19px;
+      height: 19px;
+      display: block;
     }
     .ios-tab-item[aria-selected="true"] {
-      background: #ebebf0;
-      color: #0055b3;
+      background: #e3efea;
+      color: #143d30;
       font-weight: 600;
     }
     @media (prefers-reduced-transparency: reduce) {
-      .ios-tabbar-pill { backdrop-filter: none; background: #ffffff; }
+      .ios-tabbar-pill { backdrop-filter: none; background: #fcfbf7; }
     }
     @media (prefers-reduced-motion: reduce) {
       * { transition: none; animation: none; }
@@ -108,48 +232,144 @@
 <body data-platform="ios" data-surface-mode="light">
   <main class="ios-screen" data-ue-id="ios-root" data-layer="content">
     <header class="ios-header" data-ue-id="ios-hdr">
-      <h1 class="ios-title" data-ue-id="ios-title">Portfolio</h1>
-      <button type="button" class="ios-primary-btn" data-ue-id="ios-add">Deposit</button>
+      <div class="ios-brand" data-ue-id="ios-title">
+        <svg class="ios-brand-mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+          <rect x="1" y="1" width="32" height="32" rx="10" fill="#143D30" />
+          <path d="M10.5 22.5c0-6.5 4.2-11.2 12.2-11.8-.6 7.4-4.6 11.8-11 11.8h-1.2z" stroke="#FAF8F4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M10.5 22.5L18 15" stroke="#E08A68" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+        <div class="ios-brand-meta">
+          <span class="ios-brand-name">Verdant Vault</span>
+          <span class="ios-brand-sub">Treasury · Personal</span>
+        </div>
+      </div>
+      <button type="button" class="ios-primary-btn" data-ue-id="ios-add">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M8 3.2v9.6M3.2 8h9.6" />
+        </svg>
+        <span>Deposit</span>
+      </button>
     </header>
+
+    <section class="ios-treasury-hero" data-ue-id="ios-hero-vault">
+      <div class="ios-hero-top">
+        <span class="ios-hero-kicker">Total Portfolio</span>
+        <span class="ios-hero-apy">4.65% APY</span>
+      </div>
+      <h1 class="ios-hero-balance" data-ue-id="ios-hero-val">$98,370.25</h1>
+      <svg class="ios-hero-spark" viewBox="0 0 320 40" fill="none" aria-hidden="true">
+        <line x1="2" y1="33" x2="318" y2="33" stroke="#255B49" stroke-width="1" stroke-dasharray="3 4" />
+        <path d="M4 30 C 46 28, 76 24, 118 22 C 164 20, 198 14, 246 12 C 276 10, 296 8, 312 7" stroke="#9BE7C4" stroke-width="2.2" stroke-linecap="round" />
+        <circle cx="312" cy="7" r="5.5" fill="#E08A68" fill-opacity="0.28" />
+        <circle cx="312" cy="7" r="3" fill="#E08A68" />
+      </svg>
+      <div class="ios-hero-delta">
+        <span>+$3,720.25 this month</span>
+        <span>3 active accounts</span>
+      </div>
+    </section>
+
+    <span class="ios-section-kicker" data-ue-id="ios-sec-accounts">Accounts</span>
     <section class="ios-grouped" data-ue-id="ios-accounts">
       <div class="ios-row" data-ue-id="ios-row-1">
-        <span class="ios-row-title">Checking Account</span>
+        <span class="ios-row-lead">
+          <svg class="ios-row-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2.5" y="4.5" width="15" height="11" rx="2.5" />
+            <path d="M2.5 8.5h15" />
+          </svg>
+          <span class="ios-row-title">Checking Account</span>
+        </span>
         <span class="ios-row-val">$14,820.00</span>
       </div>
       <div class="ios-row" data-ue-id="ios-row-2">
-        <span class="ios-row-title">Reserve Savings</span>
+        <span class="ios-row-lead">
+          <svg class="ios-row-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 3l6 3v4.5c0 3.6-2.5 5.9-6 6.8-3.5-.9-6-3.2-6-6.8V6l6-3z" />
+          </svg>
+          <span class="ios-row-title">Reserve Savings</span>
+        </span>
         <span class="ios-row-val">$32,450.00</span>
       </div>
       <div class="ios-row" data-ue-id="ios-row-3">
-        <span class="ios-row-title">Treasury Yield · 4.65%</span>
-        <span class="ios-row-val">$51,100.00</span>
+        <span class="ios-row-lead">
+          <svg class="ios-row-ico ios-row-ico-yield" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3.5 13.5l4.2-4.2 3 3 5.8-6.3" />
+            <path d="M12.5 6h4v4" />
+          </svg>
+          <span class="ios-row-title">Treasury Yield · 4.65%</span>
+        </span>
+        <span class="ios-row-val ios-row-val-in">$51,100.25</span>
       </div>
     </section>
+
+    <span class="ios-section-kicker" data-ue-id="ios-sec-activity">Recent Activity</span>
     <section class="ios-grouped" data-ue-id="ios-activity">
       <div class="ios-row" data-ue-id="ios-act-1">
-        <span class="ios-row-title">Cloud Hosting</span>
+        <span class="ios-row-lead">
+          <svg class="ios-row-ico ios-row-ico-out" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 14L14 6M8.5 6H14v5.5" />
+          </svg>
+          <span class="ios-row-title">Cloud Hosting</span>
+        </span>
         <span class="ios-row-val">-$420.00</span>
       </div>
       <div class="ios-row" data-ue-id="ios-act-2">
-        <span class="ios-row-title">Client Retainer</span>
-        <span class="ios-row-val">+$6,500.00</span>
+        <span class="ios-row-lead">
+          <svg class="ios-row-ico ios-row-ico-in" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 6L6 14M11.5 14H6V8.5" />
+          </svg>
+          <span class="ios-row-title">Client Retainer</span>
+        </span>
+        <span class="ios-row-val ios-row-val-in">+$6,500.00</span>
       </div>
       <div class="ios-row" data-ue-id="ios-act-3">
-        <span class="ios-row-title">Payroll Transfer</span>
+        <span class="ios-row-lead">
+          <svg class="ios-row-ico ios-row-ico-out" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 14L14 6M8.5 6H14v5.5" />
+          </svg>
+          <span class="ios-row-title">Payroll Transfer</span>
+        </span>
         <span class="ios-row-val">-$3,200.00</span>
       </div>
       <div class="ios-row" data-ue-id="ios-act-4">
-        <span class="ios-row-title">Quarterly Dividend</span>
-        <span class="ios-row-val">+$840.25</span>
+        <span class="ios-row-lead">
+          <svg class="ios-row-ico ios-row-ico-in" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 6L6 14M11.5 14H6V8.5" />
+          </svg>
+          <span class="ios-row-title">Quarterly Dividend</span>
+        </span>
+        <span class="ios-row-val ios-row-val-in">+$840.25</span>
       </div>
     </section>
   </main>
   <nav class="ios-tabbar-dock" data-role="tabbar" data-ue-id="ios-tabbar" aria-label="Primary">
     <div class="ios-tabbar-pill">
-      <button type="button" role="tab" aria-selected="true" class="ios-tab-item" data-ue-id="tab-1">Home</button>
-      <button type="button" role="tab" aria-selected="false" class="ios-tab-item" data-ue-id="tab-2">Activity</button>
-      <button type="button" role="tab" aria-selected="false" class="ios-tab-item" data-ue-id="tab-3">Cards</button>
-      <button type="button" role="tab" aria-selected="false" class="ios-tab-item" data-ue-id="tab-4">Profile</button>
+      <button type="button" role="tab" aria-selected="true" class="ios-tab-item" data-ue-id="tab-1">
+        <svg class="ios-tab-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3.2 8.8L10 3.2l6.8 5.6V16a1.5 1.5 0 0 1-1.5 1.5h-3.6v-4.8H8.3v4.8H4.7A1.5 1.5 0 0 1 3.2 16V8.8z" />
+        </svg>
+        <span>Home</span>
+      </button>
+      <button type="button" role="tab" aria-selected="false" class="ios-tab-item" data-ue-id="tab-2">
+        <svg class="ios-tab-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2.5 10.5h3.2l2.1-5 3.4 9.5 2.1-4.5h4.2" />
+        </svg>
+        <span>Activity</span>
+      </button>
+      <button type="button" role="tab" aria-selected="false" class="ios-tab-item" data-ue-id="tab-3">
+        <svg class="ios-tab-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2.5" y="4.5" width="15" height="11" rx="2.2" />
+          <path d="M2.5 8.2h15M5.5 12.2h3.5" />
+        </svg>
+        <span>Cards</span>
+      </button>
+      <button type="button" role="tab" aria-selected="false" class="ios-tab-item" data-ue-id="tab-4">
+        <svg class="ios-tab-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="10" cy="7" r="3.1" />
+          <path d="M4.2 16.5c1-2.8 3.2-4.2 5.8-4.2s4.8 1.4 5.8 4.2" />
+        </svg>
+        <span>Profile</span>
+      </button>
     </div>
   </nav>
 </body>

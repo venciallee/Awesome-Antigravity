@@ -1227,13 +1227,13 @@ describe('Static Probes, Anti-Slop, Pack Rules, and Graceful Degraded Design Pro
 });
 
 describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
-  it('validates 56-prompt golden suite, swap debiasing, BT-Elo ordering, bootstrap CIs, and promotion gates', async () => {
+  it('validates 80-prompt P9 golden suite, swap debiasing, BT-Elo ordering, bootstrap CIs, and promotion gates', async () => {
     const suitePath = join(PLUGIN_ROOT, 'evals', 'golden-suite.json');
     const suite = JSON.parse(readFileSync(suitePath, 'utf8')) as {
       cases: Array<{ id: string; canary: boolean; modality: string }>;
     };
-    assert.equal(suite.cases.length, 56);
-    assert.equal(suite.cases.filter((c) => c.canary).length, 12);
+    assert.equal(suite.cases.length, 80);
+    assert.equal(suite.cases.filter((c) => c.canary).length, 20);
 
     const harness = (await import(join(PLUGIN_ROOT, 'evals', 'run-eval.mjs'))) as {
       aggregateSwappedJudgment: (a: string, b: string) => { winner: string; scoreA: number; consistent: boolean };
@@ -1285,7 +1285,7 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
     assert.ok(failGate.reasons.length >= 2);
   });
 
-  it('validates Apple ADA & Dribbble reference benchmarks, 30 calibration pairs, golden-suite cross-links, dual-gate scoring, and CLI modes', async () => {
+  it('validates Apple ADA (2024-2026), Dribbble & Mobbin reference benchmarks, 50 calibration pairs, golden-suite cross-links, 3D dual/tri-gate scoring, diagram/doc/flow static probes, and CLI modes', async () => {
     const refsPath = join(PLUGIN_ROOT, 'evals', 'reference-benchmarks.json');
     const calPath = join(PLUGIN_ROOT, 'evals', 'calibration-pairs.json');
     const suitePath = join(PLUGIN_ROOT, 'evals', 'golden-suite.json');
@@ -1298,13 +1298,16 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
         activePacks: string[];
         usabilityGate?: Record<string, unknown>;
         antiDribbblisationGate?: Record<string, unknown>;
+        flowGate?: Record<string, unknown>;
       }>;
     };
-    assert.equal(refs.benchmarks.length, 24);
+    assert.equal(refs.benchmarks.length, 34);
     const appleAda = refs.benchmarks.filter((b) => b.family === 'apple-ada');
     const dribbble = refs.benchmarks.filter((b) => b.family === 'dribbble');
-    assert.equal(appleAda.length, 12);
+    const mobbinFlow = refs.benchmarks.filter((b) => b.family === 'mobbin-flow');
+    assert.equal(appleAda.length, 16);
     assert.equal(dribbble.length, 12);
+    assert.equal(mobbinFlow.length, 6);
 
     const refIds = new Set(refs.benchmarks.map((b) => b.id));
     for (const b of appleAda) {
@@ -1317,24 +1320,29 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
       assert.ok(b.antiDribbblisationGate, `Dribbble benchmark ${b.id} must enforce antiDribbblisationGate`);
       assert.equal(b.antiDribbblisationGate['wcagNormalMin'], 4.5);
     }
+    for (const b of mobbinFlow) {
+      assert.match(b.referenceUrl, /^https:\/\/mobbin\.com\/explore\//);
+      assert.ok(b.usabilityGate, `Mobbin benchmark ${b.id} must define usabilityGate`);
+      assert.ok(b.flowGate, `Mobbin benchmark ${b.id} must define flowGate`);
+    }
 
-    // 36 calibration pairs anchored on valid reference benchmarks
+    // 50 calibration pairs anchored on valid reference benchmarks
     const cal = JSON.parse(readFileSync(calPath, 'utf8')) as {
       thresholds: { minHumanAgreement: number; minSwapConsistency: number; minAntiTrapRecall: number };
       pairs: Array<{ id: string; category: string; benchmarkId: string; expectedWinner: 'A' | 'B' }>;
     };
-    assert.equal(cal.pairs.length, 36);
+    assert.equal(cal.pairs.length, 50);
     assert.ok(cal.thresholds.minHumanAgreement >= 0.82);
     assert.ok(cal.thresholds.minSwapConsistency >= 0.8);
     for (const p of cal.pairs) {
       assert.ok(refIds.has(p.benchmarkId), `Calibration pair ${p.id} references unknown benchmark ${p.benchmarkId}`);
     }
 
-    // All 56 golden-suite prompts must cross-link cleanly to valid referenceBenchmarkIds
+    // All 80 golden-suite prompts must cross-link cleanly to valid referenceBenchmarkIds
     const suite = JSON.parse(readFileSync(suitePath, 'utf8')) as {
       cases: Array<{ id: string; referenceBenchmarkIds?: string[] }>;
     };
-    assert.equal(suite.cases.length, 56);
+    assert.equal(suite.cases.length, 80);
     for (const c of suite.cases) {
       assert.ok(
         Array.isArray(c.referenceBenchmarkIds) && c.referenceBenchmarkIds.length > 0,
@@ -1379,7 +1387,7 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
     assert.ok(dribbblisedFail.compositeScore <= 49);
     assert.ok(dribbblisedFail.usabilityFailures.length >= 2);
 
-    // High-craft AND usable passes dual gate
+    // High-craft AND usable passes dual gate; 3D flowScore enforces triPassed gate
     const highCraftPass = harness.computeCraftUsabilityDualScore({
       craftScore: 92,
       p0Count: 0,
@@ -1391,6 +1399,20 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
     });
     assert.equal(highCraftPass.dualPassed, true);
     assert.ok(highCraftPass.compositeScore >= 90);
+
+    const triFailFlow = harness.computeCraftUsabilityDualScore({
+      craftScore: 92,
+      flowScore: 55,
+      p0Count: 0,
+      p1Count: 0,
+      wcagContrastMin: 7.4,
+      minTouchTargetPx: 44,
+      horizontalOverflowPx: 0,
+      gate: { wcagNormalMin: 4.5, minTouchTargetPx: 44, maxHorizontalOverflowPx: 1 },
+    }) as { dualPassed: boolean; flowPassed?: boolean; triPassed?: boolean };
+    assert.equal(triFailFlow.dualPassed, true);
+    assert.equal(triFailFlow.flowPassed, false);
+    assert.equal(triFailFlow.triPassed, false);
 
     // Local screenshot slot detection switches cleanly from rubric-anchored -> visual-reference-pairwise-bt
     const tempRefsDir = makeTempWorkspace();
@@ -1419,35 +1441,139 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
     assert.equal(calResult.swapConsistency, 1);
     assert.equal(calResult.antiTrapRecall, 1);
 
-    // CLI integration check: --list-refs, --ref-eval, and --smoke
+    // CLI integration check: --list-refs, --ref-eval, --smoke, and --audit-self
     const cliPath = join(PLUGIN_ROOT, 'evals', 'run-eval.mjs');
-    const listOut = JSON.parse(execFileSync(process.execPath, [cliPath, '--list-refs'], { encoding: 'utf8' })) as {
-      totalBenchmarks: number;
-      appleAdaCount: number;
-      dribbbleCount: number;
-      calibrationPairs: number;
-      localScreenshotsPresent: number;
-    };
-    assert.equal(listOut.totalBenchmarks, 24);
-    assert.equal(listOut.appleAdaCount, 12);
-    assert.equal(listOut.dribbbleCount, 12);
-    assert.equal(listOut.calibrationPairs, 36);
-    assert.equal(listOut.localScreenshotsPresent, 0);
+    const emptyRefsDir = makeTempWorkspace();
+    try {
+      const listOut = JSON.parse(
+        execFileSync(process.execPath, [cliPath, '--list-refs', '--references-dir', emptyRefsDir], { encoding: 'utf8' }),
+      ) as {
+        totalBenchmarks: number;
+        appleAdaCount: number;
+        dribbbleCount: number;
+        mobbinFlowCount: number;
+        calibrationPairs: number;
+        localScreenshotsPresent: number;
+      };
+      assert.equal(listOut.totalBenchmarks, 34);
+      assert.equal(listOut.appleAdaCount, 16);
+      assert.equal(listOut.dribbbleCount, 12);
+      assert.equal(listOut.mobbinFlowCount, 6);
+      assert.equal(listOut.calibrationPairs, 50);
+      assert.equal(listOut.localScreenshotsPresent, 0);
 
-    const smokeOut = JSON.parse(execFileSync(process.execPath, [cliPath, '--smoke'], { encoding: 'utf8' })) as {
-      selectedPromptCount: number;
-      referenceBenchmarksLinked: boolean;
-    };
-    assert.equal(smokeOut.selectedPromptCount, 12);
-    assert.equal(smokeOut.referenceBenchmarksLinked, true);
+      const smokeOut = JSON.parse(execFileSync(process.execPath, [cliPath, '--smoke'], { encoding: 'utf8' })) as {
+        selectedPromptCount: number;
+        referenceBenchmarksLinked: boolean;
+      };
+      assert.equal(smokeOut.selectedPromptCount, 20);
+      assert.equal(smokeOut.referenceBenchmarksLinked, true);
 
-    const refEvalOut = JSON.parse(execFileSync(process.execPath, [cliPath, '--ref-eval'], { encoding: 'utf8' })) as {
-      mode: string;
-      totalBenchmarks: number;
-      calibrationPairsLoaded: number;
+      const refEvalOut = JSON.parse(
+        execFileSync(process.execPath, [cliPath, '--ref-eval', '--references-dir', emptyRefsDir], { encoding: 'utf8' }),
+      ) as {
+        mode: string;
+        totalBenchmarks: number;
+        calibrationPairsLoaded: number;
+      };
+      assert.equal(refEvalOut.mode, 'rubric-anchored');
+      assert.equal(refEvalOut.totalBenchmarks, 34);
+      assert.equal(refEvalOut.calibrationPairsLoaded, 50);
+    } finally {
+      rmSync(emptyRefsDir, { recursive: true, force: true });
+    }
+
+    const auditOut = JSON.parse(
+      execFileSync(process.execPath, [cliPath, '--audit-self'], {
+        encoding: 'utf8',
+        env: { ...process.env, AGY_CHROME_PATH: '' },
+      }),
+    ) as {
+      auditTarget: string;
+      overallP9Score: number;
+      estimatedLevel: string;
+      pillars: {
+        craftAndTaste: number;
+        flowAndEdgeStates: number;
+        strategyAndVerifier: number;
+        evalFlywheel: number;
+      };
+      inventory: {
+        goldenPrompts: number;
+        referenceBenchmarks: number;
+        calibrationPairs: number;
+        ciFixturesPassed: string;
+      };
+      blockingGapsToP9: string[];
     };
-    assert.equal(refEvalOut.mode, 'rubric-anchored');
-    assert.equal(refEvalOut.totalBenchmarks, 24);
-    assert.equal(refEvalOut.calibrationPairsLoaded, 36);
+    assert.equal(auditOut.auditTarget, 'plugins/agy-design');
+    assert.ok(auditOut.overallP9Score >= 90, `Expected P9 self-audit score >= 90, got ${auditOut.overallP9Score}`);
+    assert.equal(auditOut.pillars.flowAndEdgeStates, 100);
+    assert.equal(auditOut.pillars.strategyAndVerifier, 100);
+    assert.ok(auditOut.pillars.evalFlywheel >= 95);
+    assert.equal(auditOut.inventory.goldenPrompts, 80);
+    assert.equal(auditOut.inventory.referenceBenchmarks, 34);
+    assert.equal(auditOut.inventory.calibrationPairs, 50);
+    assert.equal(auditOut.inventory.ciFixturesPassed, '36/36');
+    assert.equal(
+      auditOut.blockingGapsToP9.some((g) => /cdp-probes\.ts|skills\/design\/SKILL\.md/i.test(g)),
+      false,
+      `Expected CDP flow and Design RFC gaps to be cleared, got: ${JSON.stringify(auditOut.blockingGapsToP9)}`,
+    );
+  });
+
+  it('enforces v2/P9 static probes (DIAG-SVG-01, DOCS-WALL-01, FLOW-EMPTY-01, FLOW-PAYWALL-01, FLOW-STATE-01, P9-RFC-01) with zero false positives on new Gold fixtures', () => {
+    const fixturesDir = join(PLUGIN_ROOT, 'evals', 'fixtures');
+    const makeWebBoard = (id: string, file: string): BoardEntry => ({
+      id,
+      label: id,
+      file: `boards/${file}`,
+      platform: 'web',
+      renderMode: 'shadow-static',
+      x: 0,
+      y: 0,
+      w: 1280,
+      h: 800,
+      contentHash: id,
+    });
+
+    // Gold fixtures must have 0 DIAG/DOCS/FLOW/P9 findings
+    for (const file of [
+      'gold-tech-diagram-svg.html',
+      'gold-tech-docs-stripe.html',
+      'gold-empty-state-actionable.html',
+      'gold-linear-command-flow.html',
+      'gold-p9-design-rfc.html',
+      'gold-p9-five-state-flow.html',
+    ]) {
+      const html = readFileSync(join(fixturesDir, file), 'utf8');
+      const res = runStaticProbesForBoard({ board: makeWebBoard(file.replace('.html', ''), file), html });
+      const v2Hits = res.findings.filter(
+        (f) =>
+          f.id.startsWith('DIAG-') ||
+          f.id.startsWith('DOCS-') ||
+          f.id.startsWith('FLOW-') ||
+          f.id.startsWith('P9-'),
+      );
+      assert.equal(v2Hits.length, 0, `${file} must trigger 0 DIAG/DOCS/FLOW/P9 findings, got: ${JSON.stringify(v2Hits)}`);
+    }
+
+    // Trap fixtures must trigger their exact v2/P9 rule IDs
+    const trapExpectations: Array<[string, string]> = [
+      ['trap-svg-crossing-rainbow.html', 'DIAG-SVG-01'],
+      ['trap-docs-wall-of-text.html', 'DOCS-WALL-01'],
+      ['trap-dead-end-empty-state.html', 'FLOW-EMPTY-01'],
+      ['trap-dark-pattern-paywall.html', 'FLOW-PAYWALL-01'],
+      ['trap-p9-rfc-missing-tradeoffs.html', 'P9-RFC-01'],
+      ['trap-p9-dead-end-error-state.html', 'FLOW-STATE-01'],
+    ];
+    for (const [file, expectedId] of trapExpectations) {
+      const html = readFileSync(join(fixturesDir, file), 'utf8');
+      const res = runStaticProbesForBoard({ board: makeWebBoard(file.replace('.html', ''), file), html });
+      assert.ok(
+        res.findings.some((f) => f.id === expectedId),
+        `${file} must trigger ${expectedId}, got: ${JSON.stringify(res.findings.map((f) => f.id))}`,
+      );
+    }
   });
 });

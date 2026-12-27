@@ -1,12 +1,13 @@
 {
   "schemaVersion": 1,
   "name": "agy-design-reference-benchmarks",
-  "description": "Structured Apple Design Awards (ADA) and Top Dribbble Craft reference benchmarks with measurable structural targets and Anti-Dribbblisation usability gates. Optional local reference PNGs live in gitignored evals/references/<id>.png.",
+  "description": "Structured Apple Design Awards (ADA 2024-2026), Top Dribbble Craft, and Mobbin Production Flow & Technical Docs reference benchmarks with measurable structural targets, Anti-Dribbblisation usability gates, and Flow/Edge-State gates. Optional local reference PNGs live in gitignored evals/references/<id>.png.",
   "localReferencesDir": "evals/references",
   "counts": {
-    "total": 24,
-    "appleAda": 12,
-    "dribbble": 12
+    "total": 34,
+    "appleAda": 16,
+    "dribbble": 12,
+    "mobbinFlow": 6
   },
   "benchmarks": [
     {
@@ -385,6 +386,135 @@
         "wcagNormalMin": 4.5,
         "wcagLargeMin": 3.0,
         "apcaBodyMinLc": 60,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      }
+    },
+    {
+      "id": "ada-13",
+      "family": "apple-ada",
+      "adaCategory": "Delight & Fun (2026)",
+      "archetype": "Expressive Handmade Personality & Solid Canvas Focus (grug-class)",
+      "referenceUrl": "https://developer.apple.com/design/awards/",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/ada-13.png",
+      "craftTraits": [
+        "Bold saturated solid canvas paired with cohesive hand-drawn ink line art and display numerals",
+        "Strict single-emotion or single-metric focal restraint per viewport with generous breathing space",
+        "Rejects sterile generic templates through unified craft across status pills, dock, and typography"
+      ],
+      "deterministicRuleIds": ["IOS-SAFE-01", "IOS-SAFE-02", "IOS-TOUCH-01", "IOS-CRAFT-09"],
+      "vlmRubricIds": ["VLM-APPLE-01", "VLM-APPLE-06"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minTouchTargetPx": 44,
+        "minFontPx": 13,
+        "maxFocalHeroesPerViewport": 1
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      }
+    },
+    {
+      "id": "ada-14",
+      "family": "apple-ada",
+      "adaCategory": "Inclusivity (2026)",
+      "archetype": "Dual-Channel Accessible Instrument & Audio Toolkit (Guitar Wiz-class)",
+      "referenceUrl": "https://developer.apple.com/design/awards/",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/ada-14.png",
+      "craftTraits": [
+        "High-contrast midnight canvas using dual-channel encoding (color + embedded numeral/label + audio pill)",
+        "Large tabular BPM/telemetry readouts with tactile wheel affordances and clear Listen voice guidance",
+        "Full Dynamic Type 1.35x resilience and non-color-dependent state indicators for color-vision accessibility"
+      ],
+      "deterministicRuleIds": ["IOS-SAFE-01", "IOS-SAFE-02", "IOS-TOUCH-01", "IOS-TYPE-01", "IOS-CRAFT-08"],
+      "vlmRubricIds": ["VLM-APPLE-03", "VLM-APPLE-05", "VLM-APPLE-06"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minTouchTargetPx": 44,
+        "dynamicTypeScale": 1.35,
+        "requireTabularNums": true,
+        "requireDualChannelEncoding": true
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "requireDynamicTypeReflow": true
+      }
+    },
+    {
+      "id": "ada-15",
+      "family": "apple-ada",
+      "adaCategory": "Visuals & Interaction (2026)",
+      "archetype": "Medium-Native Atmospheric Telemetry Across Devices (Tide Guide / Moonlitt-class)",
+      "referenceUrl": "https://developer.apple.com/design/awards/",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/ada-15.png",
+      "craftTraits": [
+        "Data-driven atmospheric palette adapting to real-world sky/lunar state with single-accent event dot callout",
+        "Native cross-device density reshaping (horizon overlay on Mac, compact grid on iPhone, ring gauge on Watch)",
+        "Single-plane Liquid Glass floating controls keeping complex astronomical/marine data serene"
+      ],
+      "deterministicRuleIds": ["IOS-SAFE-01", "IOS-SAFE-02", "IOS-GLASS-01", "IOS-CRAFT-05", "IOS-CRAFT-10"],
+      "vlmRubricIds": ["VLM-APPLE-01", "VLM-APPLE-02", "VLM-APPLE-04"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minTouchTargetPx": 44,
+        "maxBackdropNesting": 1,
+        "maxAccentHues": 2
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "forbidNestedBackdropFilter": true
+      }
+    },
+    {
+      "id": "ada-16",
+      "family": "apple-ada",
+      "adaCategory": "Social Impact (2025-2026)",
+      "archetype": "High-Stress Emergency Clarity & Distraction-Free Editorial (Watch Duty / Primary-class)",
+      "referenceUrl": "https://developer.apple.com/design/awards/",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/ada-16.png",
+      "craftTraits": [
+        "Maximum signal-to-noise ratio under crisis pressure with unambiguous high-contrast status zones",
+        "Near-invisible chrome and feathered content framing that eliminates sensationalism and visual clutter",
+        "Zero decorative flourishes competing with verified timestamps, evacuation zones, or primary narrative"
+      ],
+      "deterministicRuleIds": ["IOS-SAFE-01", "IOS-SAFE-02", "IOS-TOUCH-01", "IOS-CRAFT-03", "IOS-CRAFT-09"],
+      "vlmRubricIds": ["VLM-APPLE-01", "VLM-APPLE-03", "VLM-APPLE-05"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minTouchTargetPx": 44,
+        "minFontPx": 13,
+        "maxAccentHues": 2
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minTouchTargetPx": 44,
         "maxHorizontalOverflowPx": 1,
         "forbidLorem": true
       }
@@ -778,6 +908,222 @@
         "maxHorizontalOverflowPx": 1,
         "forbidLorem": true,
         "forbidNestedBackdropFilter": true
+      }
+    },
+    {
+      "id": "mob-01",
+      "family": "mobbin-flow",
+      "mobbinCategory": "Keyboard-First Command Flow",
+      "archetype": "Zero-Interruption Command Palette & Optimistic List Flow (Linear-class)",
+      "referenceUrl": "https://mobbin.com/explore/web",
+      "platform": "web",
+      "activePacks": ["web@wcag2.2", "minimal-workbench"],
+      "localScreenshotSlot": "evals/references/mob-01.png",
+      "craftTraits": [
+        "Global Cmd+K command trigger and single-key inline mutations eliminating multi-page modal redirects",
+        "0ms local optimistic feedback keeping list selection focus intact plus non-blocking bottom-left undo toast",
+        "Subtle 1px hairline separation and compact keyboard hint badges without visual clutter"
+      ],
+      "deterministicRuleIds": ["WEB-FOCUS-01", "WEB-CONTRAST-01", "WEB-MOTION-01"],
+      "vlmRubricIds": ["VLM-WEB-01", "VLM-DRB-04", "VLM-DRB-06"],
+      "structuralTargets": {
+        "minFontPx": 12,
+        "minTouchTargetPx": 32,
+        "maxPrimaryCtasPerViewport": 1,
+        "zeroDeadControls": true
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 24,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      },
+      "flowGate": {
+        "preserveContextOnAction": true,
+        "requireUndoOrNonBlockingFeedback": true,
+        "maxContextBreakingRedirects": 0
+      }
+    },
+    {
+      "id": "mob-02",
+      "family": "mobbin-flow",
+      "mobbinCategory": "In-Place Canvas & Side Peek",
+      "archetype": "Progressive Disclosure Block Canvas & Side Peek Drawer (Notion-class)",
+      "referenceUrl": "https://mobbin.com/explore/web",
+      "platform": "web",
+      "activePacks": ["web@wcag2.2", "editorial-paper"],
+      "localScreenshotSlot": "evals/references/mob-02.png",
+      "craftTraits": [
+        "Quiet blank-paper writing canvas hiding 90% of chrome until caret slash command or hover reveal",
+        "Same underlying dataset switching in-place across Table, Board, and Timeline views without leaving the page",
+        "Side Peek detail drawer preserving left list filters and scroll position on Escape dismiss"
+      ],
+      "deterministicRuleIds": ["WEB-FOCUS-01", "WEB-MEASURE-01", "WEB-CONTRAST-01"],
+      "vlmRubricIds": ["VLM-EP-01", "VLM-WEB-01"],
+      "structuralTargets": {
+        "proseMaxCh": 75,
+        "minFontPx": 12,
+        "minTouchTargetPx": 28
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 24,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      },
+      "flowGate": {
+        "preserveContextOnAction": true,
+        "progressiveDisclosure": true,
+        "requireEscapeDismiss": true
+      }
+    },
+    {
+      "id": "mob-03",
+      "family": "mobbin-flow",
+      "mobbinCategory": "Dual-Viewport Discovery & Trust Funnel",
+      "archetype": "Synchronized List-Map Discovery & Transparent Sticky Pricing (Airbnb-class)",
+      "referenceUrl": "https://mobbin.com/explore/web",
+      "platform": "web",
+      "activePacks": ["web@wcag2.2", "dribbble-craft"],
+      "localScreenshotSlot": "evals/references/mob-03.png",
+      "craftTraits": [
+        "Three-part search pill plus lightweight theme icon bar supporting both targeted search and open browsing",
+        "Synchronized photo-card list and price-pin map updating in-place as filters or map bounds change",
+        "Visual-first photo gallery paired with sticky transparent total-price reservation card and upfront cancellation terms"
+      ],
+      "deterministicRuleIds": ["WEB-CONTRAST-01", "WEB-FOCUS-02", "DRB-KPI-01", "DRB-REFLOW-01"],
+      "vlmRubricIds": ["VLM-WEB-01", "VLM-DRB-01", "VLM-DRB-06"],
+      "structuralTargets": {
+        "minFontPx": 12,
+        "minTouchTargetPx": 32,
+        "requireTabularNums": true,
+        "maxPrimaryCtasPerViewport": 1
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 24,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      },
+      "flowGate": {
+        "upfrontTotalPricing": true,
+        "dualViewportSync": true,
+        "requireClearCancellationPolicy": true
+      }
+    },
+    {
+      "id": "mob-04",
+      "family": "mobbin-flow",
+      "mobbinCategory": "Empty & Calibration Edge States",
+      "archetype": "Actionable Empty State & Honest Calibrating/Locked Telemetry (Origin / Ultrahuman-class)",
+      "referenceUrl": "https://mobbin.com/explore/mobile",
+      "platform": "web",
+      "activePacks": ["web@wcag2.2"],
+      "localScreenshotSlot": "evals/references/mob-04.png",
+      "craftTraits": [
+        "Three-part empty state answering what happened, why it is empty, and offering a clear primary next-step CTA",
+        "Subtle placeholder preview curve or progress indicator turning wait periods into trust rather than blank dead ends",
+        "Explicit Locked, No data, and Calibrating badges stating exact unlock prerequisites"
+      ],
+      "deterministicRuleIds": ["FLOW-EMPTY-01", "WEB-CONTRAST-01", "WEB-FOCUS-01"],
+      "vlmRubricIds": ["VLM-WEB-01", "VLM-DRB-06"],
+      "structuralTargets": {
+        "minFontPx": 12,
+        "minTouchTargetPx": 44,
+        "maxPrimaryCtasPerViewport": 1
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 24,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      },
+      "flowGate": {
+        "requireActionableEmptyState": true,
+        "requireExplicitUnlockPrerequisite": true
+      }
+    },
+    {
+      "id": "mob-05",
+      "family": "mobbin-flow",
+      "mobbinCategory": "Progressive Onboarding & Transparent Paywall",
+      "archetype": "Inline Setup Checklist & Honest Risk-Reversal Paywall (Better Stack / Mobbin-class)",
+      "referenceUrl": "https://mobbin.com/explore/web",
+      "platform": "web",
+      "activePacks": ["web@wcag2.2", "dribbble-craft"],
+      "localScreenshotSlot": "evals/references/mob-05.png",
+      "craftTraits": [
+        "Embedded collapsible setup progress checklist (e.g. 5 of 6 steps left) keeping workspace usable without modal lockouts",
+        "Value-first paywall comparing Free vs Pro clearly with upfront cancellation reassurance and unambiguous CTA hierarchy",
+        "Accessible, clearly visible dismiss control and legible billing terms (>= 12px, >= 4.5:1 contrast)"
+      ],
+      "deterministicRuleIds": ["FLOW-PAYWALL-01", "WEB-CONTRAST-01", "WEB-FOCUS-01", "DRB-TYPE-01"],
+      "vlmRubricIds": ["VLM-WEB-01", "VLM-DRB-04", "VLM-DRB-06"],
+      "structuralTargets": {
+        "minFontPx": 12,
+        "minTouchTargetPx": 32,
+        "maxPrimaryCtasPerViewport": 1
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 24,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      },
+      "flowGate": {
+        "requireVisiblePaywallDismiss": true,
+        "requireLegibleBillingTerms": true,
+        "nonBlockingOnboarding": true
+      }
+    },
+    {
+      "id": "mob-06",
+      "family": "mobbin-flow",
+      "mobbinCategory": "Technical Diagrams & Engineering Docs",
+      "archetype": "Zero-Crossing Orthogonal Architecture SVG & Scannable Tech Docs (Stripe / Anthropic-class)",
+      "referenceUrl": "https://mobbin.com/explore/web",
+      "platform": "web",
+      "activePacks": ["web@wcag2.2", "editorial-paper"],
+      "localScreenshotSlot": "evals/references/mob-06.png",
+      "craftTraits": [
+        "Warm paper #FAF9F5 SVG diagram with 80/20 terracotta focus, dark slate storage anchor, zero crossing edges, and paint-order label halos",
+        "Two-column scannable technical documentation with sticky TOC, 60-75ch prose measure, syntax-ready code blocks, and open tables",
+        "Alternating text, diagram, code, and callout rhythm preventing dense 20-line unbroken prose walls"
+      ],
+      "deterministicRuleIds": ["DIAG-SVG-01", "DOCS-WALL-01", "WEB-MEASURE-01", "WEB-CONTRAST-01"],
+      "vlmRubricIds": ["VLM-EP-01", "VLM-WEB-01"],
+      "structuralTargets": {
+        "proseMaxCh": 75,
+        "minFontPx": 12,
+        "zeroEdgeCrossings": true,
+        "maxDistinctSaturatedHues": 2
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      },
+      "flowGate": {
+        "scannableHeadingCadence": true,
+        "oneDiagramOneQuestion": true
       }
     }
   ]

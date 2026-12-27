@@ -20,6 +20,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -102,15 +103,24 @@ export function computeCraftUsabilityDualScore(input) {
 
   const usabilityPassed = usabilityFailures.length === 0 && p0Count === 0;
   const craftPassed = craftScore >= (input.craftThreshold ?? 75);
+  const hasFlowScore = input.flowScore !== undefined && input.flowScore !== null;
+  const flowScore = hasFlowScore ? Math.max(0, Math.min(100, Number(input.flowScore))) : null;
+  const flowPassed = flowScore === null ? true : flowScore >= (input.flowThreshold ?? 75);
   const dualPassed = usabilityPassed && craftPassed;
+  const triPassed = dualPassed && flowPassed;
   // Cap composite score at 49 whenever usability fails so pretty-but-unusable mockups never rank high
+  const weightedPassScore =
+    flowScore !== null
+      ? craftScore * 0.45 + usabilityScore * 0.3 + flowScore * 0.25
+      : craftScore * 0.55 + usabilityScore * 0.45;
   const compositeScore = usabilityPassed
-    ? Math.round((craftScore * 0.55 + usabilityScore * 0.45) * 10) / 10
+    ? Math.round(weightedPassScore * 10) / 10
     : Math.min(49, Math.round(usabilityScore * 10) / 10);
 
   return {
     craftScore,
     usabilityScore,
+    ...(flowScore !== null ? { flowScore, flowPassed, triPassed } : {}),
     compositeScore,
     craftPassed,
     usabilityPassed,
@@ -141,7 +151,11 @@ export function evaluateCalibrationSuite(calibrationSpec, predictions) {
     if (agg.consistent) consistent += 1;
     const isHit = agg.winner === pair.expectedWinner;
     if (isHit) agreed += 1;
-    if (pair.category === 'fake-ios-and-ai-slop' || pair.category === 'dribbblisation-usability-trap') {
+    if (
+      pair.category === 'fake-ios-and-ai-slop' ||
+      pair.category === 'dribbblisation-usability-trap' ||
+      pair.category === 'diagram-doc-and-edge-trap'
+    ) {
       trapTotal += 1;
       if (isHit) trapCaught += 1;
     }
@@ -546,7 +560,7 @@ function runMathSelfChecks() {
 
 function formatBenchmarkSummaryMarkdown(report) {
   const lines = [
-    '## AGY Design — 16-Fixture Eval Benchmark Scorecard',
+    `## AGY Design — ${report.totalFixtures}-Fixture Eval Benchmark Scorecard`,
     '',
     `- **Status**: ${report.passed ? 'PASS' : 'FAIL'} (${report.passedFixtures}/${report.totalFixtures} fixtures)`,
     `- **Mode**: \`${report.mode}\` (\`browserExecuted: ${report.browserExecuted}\`)`,
@@ -566,8 +580,9 @@ function formatBenchmarkSummaryMarkdown(report) {
   }
   if (report.mathSelfChecks) {
     const m = report.mathSelfChecks;
+    const calCount = m.calibration30?.evaluated ?? 0;
     lines.push(
-      `- **Math Harness Self-Checks**: ${m.passed ? 'PASS' : 'FAIL'} (30 calibration pairs, BT-Elo bootstrap ordering, promotion gate)`,
+      `- **Math Harness Self-Checks**: ${m.passed ? 'PASS' : 'FAIL'} (${calCount} calibration pairs, BT-Elo bootstrap ordering, promotion gate)`,
     );
   }
 
@@ -774,10 +789,12 @@ export async function runBenchmarkCi(opts = {}) {
     const goldPassed = goldResults.filter((r) => r.ok).length;
     const trapPassed = trapResults.filter((r) => r.ok).length;
     const passedFixtures = results.filter((r) => r.ok).length;
+    const expectedTotal = manifest.counts?.total ?? manifest.fixtures.length;
     const allPassed =
       passedFixtures === results.length &&
       results.length === manifest.fixtures.length &&
-      results.length >= 24 &&
+      results.length === expectedTotal &&
+      results.length >= 36 &&
       (dualScoreCheck === null || dualScoreCheck.passed) &&
       mathSelfChecks.passed;
 
@@ -814,6 +831,220 @@ export async function runBenchmarkCi(opts = {}) {
   }
 }
 
+function discoverDesignPacks(packsRoot) {
+  const found = [];
+  if (!existsSync(packsRoot)) return found;
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const full = join(dir, entry.name);
+      if (existsSync(join(full, 'pack.json'))) {
+        const packMeta = JSON.parse(readFileSync(join(full, 'pack.json'), 'utf8'));
+        const rulesPath = join(full, 'rules.json');
+        const rulesJson = existsSync(rulesPath) ? JSON.parse(readFileSync(rulesPath, 'utf8')) : { rules: [], vlmRubricExtensions: [] };
+        found.push({
+          id: packMeta.id ?? entry.name,
+          hasTokensCss: existsSync(join(full, 'tokens.css')),
+          hasGuidance: existsSync(join(full, 'guidance.md')),
+          hasRules: existsSync(rulesPath),
+          ruleCount: Array.isArray(rulesJson.rules) ? rulesJson.rules.length : 0,
+          vlmRubricCount: Array.isArray(rulesJson.vlmRubricExtensions) ? rulesJson.vlmRubricExtensions.length : 0,
+        });
+      } else {
+        walk(full);
+      }
+    }
+  };
+  walk(packsRoot);
+  return found.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/**
+ * Quantitative 4-Pillar P9 Self-Evaluation of AGY Design itself:
+ * Audits Design Packs, Studio UI hygiene, design-verifier P9 fast-path taste contract,
+ * 36-fixture CI gate, 80 golden prompts / 34 benchmarks / 50 calibration pairs, and local visual Arena readiness.
+ */
+export async function runSelfAudit(opts = {}) {
+  const startedAt = Date.now();
+  const pluginRoot = opts.pluginRoot ?? resolve(__dirname, '..');
+  const referencesDir = opts.referencesDir ?? join(__dirname, 'references');
+
+  const benchmark = await runBenchmarkCi({
+    requireBrowser: Boolean(opts.requireBrowser),
+    pluginRoot,
+  });
+  const suite = JSON.parse(readFileSync(join(__dirname, 'golden-suite.json'), 'utf8'));
+  const refs = loadReferenceBenchmarks();
+  const cal = loadCalibrationPairs();
+  const refSlots = inspectLocalReferenceSlots(refs.benchmarks, referencesDir);
+  const localVisualRefs = refSlots.filter((s) => s.hasLocalScreenshot).length;
+
+  // 1. Audit all Design Packs
+  const packs = discoverDesignPacks(join(pluginRoot, 'packs'));
+  const completePacks = packs.filter((p) => p.hasTokensCss && p.hasGuidance && p.hasRules).length;
+  const totalPackRules = packs.reduce((sum, p) => sum + p.ruleCount, 0);
+  const totalVlmExtensions = packs.reduce((sum, p) => sum + p.vlmRubricCount, 0);
+
+  // 2. Audit AGY Design's own Studio UI (canvas.html + UI styles)
+  const studioHtmlPath = join(pluginRoot, 'runtime', 'dist', 'ui', 'canvas.html');
+  let studioAudit = { exists: false, externalUrlCount: 0, hasLocalStorage: false, hasReducedMotion: false, cleanCsp: false };
+  if (existsSync(studioHtmlPath)) {
+    const studioHtml = readFileSync(studioHtmlPath, 'utf8');
+    const extUrls = (studioHtml.match(/https?:\/\/(?!www\.w3\.org\/)[^\s"'`<>)]+/gi) ?? []).length;
+    const hasEval = /\beval\s*\(|\bnew\s+Function\s*\(/i.test(studioHtml);
+    const hasReducedMotion = /prefers-reduced-motion/i.test(studioHtml);
+    const hasLocalStorage = /\blocalStorage\b/.test(studioHtml);
+    studioAudit = {
+      exists: true,
+      externalUrlCount: extUrls,
+      hasEval,
+      hasLocalStorage,
+      hasReducedMotion,
+      cleanCsp: extUrls === 0 && !hasEval,
+    };
+  }
+
+  // 3. Audit design-verifier agent P9 fast-path taste contract
+  const verifierPath = join(pluginRoot, 'agents', 'design-verifier.md');
+  const verifierMd = existsSync(verifierPath) ? readFileSync(verifierPath, 'utf8') : '';
+  const verifierChecks = {
+    exists: verifierMd.length > 0,
+    bansFullOfflineSuite: /NEVER run full offline benchmark suites/i.test(verifierMd),
+    hasAntiHomogeneityTaste: /Anti-Homogeneity/i.test(verifierMd),
+    hasTasteElevation80to95: /80\s*(?:\u2192|->)\s*95|taste_upgrades|tasteUpgrades/i.test(verifierMd),
+    hasFlowDignity: /Flow Continuity & Edge-State Dignity/i.test(verifierMd),
+    hasMax2CycleStop: /max 2 repair cycles|repairCycle >= 2/i.test(verifierMd),
+    hasCompactJsonVerdict: /tasteTier/i.test(verifierMd) && /<= 1\.8 KB/i.test(verifierMd),
+  };
+  const verifierPassCount = Object.values(verifierChecks).filter(Boolean).length;
+  const verifierTotalChecks = Object.keys(verifierChecks).length;
+
+  // 4. Compute honest 4-Pillar P9 scores (0-100 each, explicitly penalizing missing real-world signals)
+  const fixtureRate = benchmark.totalFixtures > 0 ? benchmark.passedFixtures / benchmark.totalFixtures : 0;
+  const packCompleteness = packs.length > 0 ? completePacks / packs.length : 0;
+  const visualArenaRatio = refSlots.length > 0 ? localVisualRefs / refSlots.length : 0;
+  const liveBrowserBonus = benchmark.browserExecuted ? 12 : 0;
+
+  // Pillar 1: Craft, Taste & Visual Eye-Hand Loop (max 100; without local visual PNGs + live CDP browser, honest cap ~76)
+  const pillar1Craft = Math.round(
+    Math.min(
+      100,
+      fixtureRate * 48 +
+        packCompleteness * 20 +
+        (studioAudit.cleanCsp ? 8 : 0) +
+        liveBrowserBonus +
+        visualArenaRatio * 12,
+    ) * 10,
+  ) / 10;
+
+  // Pillar 2: Full Flow, 5-State & Architecture Hygiene
+  const flowFixtures = (benchmark.results ?? []).filter((r) =>
+    /empty|linear|paywall|five-state|error-state|inline-logic/i.test(r.id),
+  );
+  const flowFixtureRate =
+    flowFixtures.length > 0 ? flowFixtures.filter((r) => r.ok).length / flowFixtures.length : 0;
+  const cdpProbesPath = join(pluginRoot, 'runtime', 'src', 'eval', 'cdp-probes.ts');
+  const cdpProbesSrc = existsSync(cdpProbesPath) ? readFileSync(cdpProbesPath, 'utf8') : '';
+  const hasCdpStateMachineTests =
+    /export\s+function\s+buildFlowStateMachineAuditScript\b/.test(cdpProbesSrc) &&
+    /FLOW-CDP-SCROLL-01/.test(cdpProbesSrc) &&
+    /FLOW-CDP-ESC-01/.test(cdpProbesSrc) &&
+    /FLOW-CDP-STATE-01/.test(cdpProbesSrc);
+  const pillar2Flow = Math.round(
+    (flowFixtureRate * 65 + (benchmark.dualScoreCheck?.passed ? 15 : 0) + (hasCdpStateMachineTests ? 20 : 8)) * 10,
+  ) / 10;
+
+  // Pillar 3: Strategic Framing & Fast-Path Verifier Governance
+  const rfcFixtures = (benchmark.results ?? []).filter((r) => /rfc/i.test(r.id));
+  const rfcRate = rfcFixtures.length > 0 ? rfcFixtures.filter((r) => r.ok).length / rfcFixtures.length : 0;
+  const hasInteractiveDesignSkillRfcGate = existsSync(join(pluginRoot, 'skills', 'design', 'SKILL.md')) &&
+    /Design RFC|Non-Goals|divergent/i.test(readFileSync(join(pluginRoot, 'skills', 'design', 'SKILL.md'), 'utf8'));
+  const pillar3StrategyVerifier = Math.round(
+    ((verifierPassCount / verifierTotalChecks) * 60 + rfcRate * 25 + (hasInteractiveDesignSkillRfcGate ? 15 : 5)) * 10,
+  ) / 10;
+
+  // Pillar 4: Self-Evolving Eval Flywheel & Statistical Rigor
+  const allLinked = suite.cases.every((c) => Array.isArray(c.referenceBenchmarkIds) && c.referenceBenchmarkIds.length > 0);
+  const modalitiesCount = new Set(suite.cases.map((c) => c.modality)).size;
+  const pillar4Flywheel = Math.round(
+    ((benchmark.mathSelfChecks?.passed ? 40 : 0) +
+      (allLinked && suite.cases.length >= 80 ? 25 : 15) +
+      (cal.pairs.length >= 50 ? 20 : 10) +
+      (modalitiesCount >= 9 ? 10 : 5) +
+      (localVisualRefs > 0 ? 5 : 0)) * 10,
+  ) / 10;
+
+  const overallP9Score =
+    Math.round((pillar1Craft * 0.3 + pillar2Flow * 0.25 + pillar3StrategyVerifier * 0.2 + pillar4Flywheel * 0.25) * 10) /
+    10;
+
+  const estimatedLevel =
+    overallP9Score >= 92
+      ? 'P9 (Principal / Industry Benchmark)'
+      : overallP9Score >= 85
+        ? 'P8+ (Senior Staff / Near-P9)'
+        : overallP9Score >= 78
+          ? 'P8- (Strong Staff -> Principal Transition)'
+          : 'P7+ (Staff Execution Foundation)';
+
+  const blockingGapsToP9 = [];
+  if (localVisualRefs === 0) {
+    blockingGapsToP9.push(
+      `Local visual reference Arena is 0/${refSlots.length} PNGs (running in rubric-anchored mode instead of visual-reference-pairwise-bt).`,
+    );
+  }
+  if (!benchmark.browserExecuted) {
+    blockingGapsToP9.push(
+      'Headless Chromium CDP probes did not execute in this environment (static-only-fallback); 6 browser-only traps (optical rail, hollow void, fake native back pill, safe-area overlap, proximity/micro-type) require live Chromium CI verification.',
+    );
+  }
+  if (!hasCdpStateMachineTests) {
+    blockingGapsToP9.push(
+      'CDP probes currently audit static DOM snapshots + 1.35x clamp; live click-driven state-machine verification (Side Peek Esc scroll preservation, optimistic toast undo) is not yet automated in cdp-probes.ts.',
+    );
+  }
+  if (!hasInteractiveDesignSkillRfcGate) {
+    blockingGapsToP9.push(
+      'skills/design/SKILL.md does not yet include an explicit P9 Design RFC / Divergent Tradeoff step for complex greenfield briefs.',
+    );
+  }
+  if (studioAudit.exists && !studioAudit.hasReducedMotion) {
+    blockingGapsToP9.push('Studio UI dist/ui/canvas.html lacks a prefers-reduced-motion media query.');
+  }
+
+  return {
+    auditTarget: 'plugins/agy-design',
+    suiteName: suite.suiteName,
+    benchmarkSuiteName: benchmark.suiteName,
+    overallP9Score,
+    estimatedLevel,
+    pillars: {
+      craftAndTaste: pillar1Craft,
+      flowAndEdgeStates: pillar2Flow,
+      strategyAndVerifier: pillar3StrategyVerifier,
+      evalFlywheel: pillar4Flywheel,
+    },
+    inventory: {
+      goldenPrompts: suite.cases.length,
+      canaryPrompts: suite.cases.filter((c) => c.canary).length,
+      modalities: modalitiesCount,
+      referenceBenchmarks: refs.benchmarks.length,
+      localVisualReferencesPresent: localVisualRefs,
+      calibrationPairs: cal.pairs.length,
+      ciFixturesPassed: `${benchmark.passedFixtures}/${benchmark.totalFixtures}`,
+      ciMode: benchmark.mode,
+      designPacks: `${completePacks}/${packs.length} complete (${totalPackRules} rules, ${totalVlmExtensions} VLM extensions)`,
+    },
+    studioSelfAudit: studioAudit,
+    designVerifierAudit: {
+      passedChecks: `${verifierPassCount}/${verifierTotalChecks}`,
+      checks: verifierChecks,
+    },
+    blockingGapsToP9,
+    durationMs: Date.now() - startedAt,
+  };
+}
+
 async function runCli() {
   const args = process.argv.slice(2);
   const suitePath = join(__dirname, 'golden-suite.json');
@@ -822,6 +1053,7 @@ async function runCli() {
     console.log(
       [
         'AGY Design Offline Eval Harness',
+        '  node evals/run-eval.mjs --audit-self [--require-browser]',
         '  node evals/run-eval.mjs --benchmark-ci [--require-browser] [--summary-md <path>]',
         '  node evals/run-eval.mjs --list-refs [--references-dir <dir>]',
         '  node evals/run-eval.mjs --ref-eval  [--references-dir <dir>] [--workspace <dir>]',
@@ -831,6 +1063,13 @@ async function runCli() {
         '  node evals/run-eval.mjs --gate <baseline.json> <candidate.json>',
       ].join('\n'),
     );
+    return;
+  }
+
+  if (args.includes('--audit-self')) {
+    const requireBrowser = args.includes('--require-browser');
+    const report = await runSelfAudit({ requireBrowser });
+    console.log(JSON.stringify(report, null, 2));
     return;
   }
 
@@ -866,6 +1105,7 @@ async function runCli() {
           totalBenchmarks: slots.length,
           appleAdaCount: slots.filter((s) => s.family === 'apple-ada').length,
           dribbbleCount: slots.filter((s) => s.family === 'dribbble').length,
+          mobbinFlowCount: slots.filter((s) => s.family === 'mobbin-flow').length,
           calibrationPairs: cal.pairs.length,
           referencesDir,
           localScreenshotsPresent: localPresent,

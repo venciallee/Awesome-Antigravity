@@ -1456,6 +1456,741 @@ export function buildDynamicTypeClampCheckScript(boardW        , scale = 1.35)  
   })()`;
 }
 
+                                         
+                                
+                                
+                                   
+                                    
+                                     
+                                   
+                                  
+                                      
+                                     
+                                    
+                                   
+                                 
+ 
+
+                                           
+                                    
+                         
+                                 
+                                   
+                             
+                              
+                                 
+ 
+
+                                            
+                                 
+                               
+                                        
+                                
+ 
+
+                                           
+                             
+                                             
+                                             
+                                                        
+                                            
+ 
+
+                                             
+                                                                              
+                                        
+                         
+                    
+                            
+                           
+                            
+ 
+
+                                             
+                                                            
+                                                                
+                                                                  
+                                                    
+                                                           
+ 
+
+                                              
+                                     
+                                     
+                                            
+ 
+
+/**
+ * Pure deterministic evaluator turning raw CDP flow state-machine telemetry into
+ * structured Layer 3 EvalFinding entries (FLOW-CDP-SCROLL-01, FLOW-CDP-ESC-01,
+ * FLOW-CDP-STATE-01). Exported for sandbox unit tests without requiring Chromium.
+ */
+export function evaluateFlowStateMachinePayload(
+  board            ,
+  payload                            ,
+  opts                              ,
+)                {
+  const maxScrollDriftPx = opts?.maxScrollDriftPx ?? 8;
+  const minRecoveryCtaPx = opts?.minRecoveryCtaPx ?? 24;
+  const maxFeedbackOverlapRatio = opts?.maxFeedbackOverlapRatio ?? 0.05;
+  const out                = [];
+  const seen = new Set        ();
+
+  const pushUnique = (finding             )       => {
+    const key = `${finding.id}::${finding.ueId ?? ''}::${finding.message}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(finding);
+  };
+
+  // 1. Scroll Preservation & Escape Dismiss
+  for (const check of payload.overlayChecks ?? []) {
+    const ueId = check.surfaceUeId ?? check.triggerUeId;
+    if ((check.openedByTrigger || check.wasInitiallyOpen) && !check.closedOnEscape && !check.escapeHandled) {
+      pushUnique({
+        id: 'FLOW-CDP-ESC-01',
+        severity: 'P1',
+        boardId: board.id,
+        ...(ueId ? { ueId } : {}),
+        layer: 3,
+        category: 'flow-state',
+        message: `Interactive ${check.surfaceSelector} did not dismiss or handle Escape keydown cleanly.`,
+        fixHint:
+          'Attach a keydown listener for key === "Escape" that closes active dialogs, drawers, and Side Peek panes cleanly.',
+      });
+    }
+    if (check.scrollDriftPx > maxScrollDriftPx) {
+      pushUnique({
+        id: 'FLOW-CDP-SCROLL-01',
+        severity: 'P1',
+        boardId: board.id,
+        ...(ueId ? { ueId } : {}),
+        layer: 3,
+        category: 'flow-state',
+        message: `Scroll position drifted by ${Math.round(check.scrollDriftPx)}px (> ${maxScrollDriftPx}px ceiling) across drawer/peek interaction (window ${Math.round(check.windowScrollBefore)}->${Math.round(check.windowScrollAfter)}px, list ${Math.round(check.listScrollBefore)}->${Math.round(check.listScrollAfter)}px).`,
+        fixHint:
+          'Preserve window.scrollY and primary list container scrollTop when opening or dismissing Side Peek drawers and modals.',
+      });
+    }
+  }
+
+  // 2. Edge-State Reachability (empty/error recovery CTA >= 24x24px)
+  for (const edge of payload.edgeStateChecks ?? []) {
+    if (edge.exemptReason) continue;
+    const meetsBox =
+      edge.ctaClickable &&
+      edge.hasRecoveryCta &&
+      (edge.ctaWidth === undefined || edge.ctaWidth >= minRecoveryCtaPx - 0.5) &&
+      (edge.ctaHeight === undefined || edge.ctaHeight >= minRecoveryCtaPx - 0.5);
+    if (!meetsBox) {
+      const detail = !edge.hasRecoveryCta
+        ? 'missing visible recovery CTA (button, a[href], [role="button"])'
+        : edge.ctaWidth !== undefined &&
+            edge.ctaHeight !== undefined &&
+            (edge.ctaWidth < minRecoveryCtaPx - 0.5 || edge.ctaHeight < minRecoveryCtaPx - 0.5)
+          ? `recovery CTA box ${Math.round(edge.ctaWidth)}x${Math.round(edge.ctaHeight)}px < ${minRecoveryCtaPx}x${minRecoveryCtaPx}px minimum`
+          : 'recovery CTA is disabled or not clickable';
+      pushUnique({
+        id: 'FLOW-CDP-STATE-01',
+        severity: 'P1',
+        boardId: board.id,
+        ...(edge.ueId ? { ueId: edge.ueId } : {}),
+        layer: 3,
+        category: 'flow-state',
+        message: `Visible ${edge.state} state failed reachability check: ${detail}.`,
+        fixHint: `Render a visible, enabled recovery action control (>= ${minRecoveryCtaPx}x${minRecoveryCtaPx}px) inside every actionable [data-state="${edge.state}"] panel.`,
+      });
+    }
+  }
+
+  // 3. Non-Blocking Feedback Overlap ([role="status"], .toast-bar vs primary header/CTA)
+  for (const ovl of payload.feedbackOverlaps ?? []) {
+    if (ovl.overlapRatio > maxFeedbackOverlapRatio) {
+      const ueId = ovl.feedbackUeId ?? ovl.targetUeId;
+      pushUnique({
+        id: 'FLOW-CDP-STATE-01',
+        severity: 'P1',
+        boardId: board.id,
+        ...(ueId ? { ueId } : {}),
+        layer: 3,
+        category: 'flow-state',
+        message: `Non-blocking feedback region ([role="status"] / .toast-bar) occludes primary ${ovl.targetKind} (overlap ${Math.round(ovl.overlapRatio * 100)}%).`,
+        fixHint:
+          'Anchor toasts and status bars in a non-occluding viewport edge slot clear of headers and primary CTAs.',
+      });
+    }
+  }
+
+  // 4. 5-State Lifecycle Coverage Audit
+  const five = payload.fiveStateAudit;
+  if (five?.declared && Array.isArray(five.missingStates) && five.missingStates.length > 0) {
+    pushUnique({
+      id: 'FLOW-CDP-STATE-01',
+      severity: 'P1',
+      boardId: board.id,
+      layer: 3,
+      category: 'flow-state',
+      message: `5-state lifecycle contract incomplete at runtime: missing/unreachable state(s) [${five.missingStates.join(', ')}].`,
+      fixHint:
+        'Render or expose working state-switch controls ([data-target-state] / [data-action]) covering all 5 states: ideal, empty, calibrating, loading, and error.',
+    });
+  }
+
+  return out;
+}
+
+/**
+ * Builds a deterministic browser IIFE that probes interactive flow state-machine
+ * invariants via CDP Runtime.evaluate (or node:vm mock DOMs in unit tests):
+ * - Scroll preservation (<= 8px drift) & Escape key dismissal on drawers / Side Peek / modals
+ * - Edge-state reachability (>= 24x24px clickable recovery CTA on empty/error states)
+ * - Non-blocking feedback ([role="status"] / .toast-bar) non-occlusion of header/CTA
+ * - 5-state lifecycle coverage (ideal, empty, calibrating, loading, error) when
+ *   data-flow-contract="5-state" is declared
+ */
+export function buildFlowStateMachineAuditScript(board            )         {
+  const isSpecSheet = board.id === '00-ue-spec-sheet' || board.file.endsWith('00-ue-spec-sheet.html');
+  return `(() => {
+    const boardW = ${JSON.stringify(board.w)};
+    const boardH = ${JSON.stringify(board.h)};
+    const platform = ${JSON.stringify(board.platform)};
+    const isSpecSheet = ${JSON.stringify(isSpecSheet)};
+    const MAX_SCROLL_DRIFT_PX = 8;
+    const MIN_CTA_PX = 24;
+    const MAX_FEEDBACK_OVERLAP = 0.05;
+    const REQUIRED_FIVE_STATES = ['ideal', 'empty', 'calibrating', 'loading', 'error'];
+
+    const emptyPayload = {
+      overlayChecks: [],
+      edgeStateChecks: [],
+      feedbackOverlaps: [],
+      fiveStateAudit: {
+        declared: false,
+        requiredStates: REQUIRED_FIVE_STATES,
+        renderedStates: [],
+        reachableViaControlStates: [],
+        missingStates: [],
+      },
+      findings: [],
+    };
+    if (isSpecSheet) return emptyPayload;
+
+    const isElem = (el) => Boolean(el && (typeof Element === 'undefined' || el instanceof Element));
+
+    const isVisible = (el) => {
+      if (!isElem(el)) return false;
+      if (el.isConnected === false) return false;
+      if (el.hidden === true || el.getAttribute('hidden') !== null) return false;
+      if (el.getAttribute('aria-hidden') === 'true') return false;
+      const cs = getComputedStyle(el);
+      if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0.5 && r.height > 0.5;
+    };
+
+    const isClosedState = (el) => {
+      if (!el) return true;
+      if (el.isConnected === false) return true;
+      if (el.hidden === true || el.getAttribute('hidden') !== null) return true;
+      if (el.getAttribute('aria-hidden') === 'true') return true;
+      if (el.getAttribute('data-open') === 'false' || el.getAttribute('data-state') === 'closed') return true;
+      if (el.tagName === 'DIALOG' && el.open === false && el.getAttribute('open') === null) return true;
+      return !isVisible(el);
+    };
+
+    const isIgnored = (el, kind) => {
+      let cur = el;
+      while (cur && isElem(cur)) {
+        const ig = cur.getAttribute('data-eval-ignore') || '';
+        if (ig === 'all' || ig.split(',').map((s) => s.trim()).includes(kind)) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    };
+
+    const getUeId = (el) => {
+      let cur = el;
+      while (cur && isElem(cur)) {
+        const id = cur.getAttribute('data-ue-id');
+        if (id) return id;
+        cur = cur.parentElement;
+      }
+      return undefined;
+    };
+
+    const describeSurface = (el) => {
+      if (!el) return 'overlay';
+      const role = el.getAttribute('role');
+      if (role) return '[role="' + role + '"]';
+      const dataRole = el.getAttribute('data-role');
+      if (dataRole) return '[data-role="' + dataRole + '"]';
+      const cls = typeof el.className === 'string' ? el.className : '';
+      if (/(?:^|\\s)peek-pane(?:\\s|$)/.test(cls)) return '.peek-pane';
+      return (el.tagName || 'overlay').toLowerCase();
+    };
+
+    const isExplicitOverlaySurface = (el) => {
+      if (!el) return false;
+      const role = (el.getAttribute('role') || '').toLowerCase();
+      const dataRole = (el.getAttribute('data-role') || '').toLowerCase();
+      if (role === 'dialog' || dataRole === 'drawer' || dataRole === 'modal') return true;
+      if (el.tagName === 'DIALOG') return true;
+      if (el.getAttribute('aria-modal') === 'true') return true;
+      if (el.getAttribute('data-open') === 'true' || el.getAttribute('data-dismissible') === 'true') return true;
+      const cs = getComputedStyle(el);
+      if (cs && (cs.position === 'fixed' || cs.position === 'absolute')) return true;
+      return false;
+    };
+
+    const getWindowScrollY = () => {
+      if (typeof window !== 'undefined' && typeof window.scrollY === 'number') return window.scrollY;
+      if (document.scrollingElement && typeof document.scrollingElement.scrollTop === 'number') return document.scrollingElement.scrollTop;
+      if (document.documentElement && typeof document.documentElement.scrollTop === 'number') return document.documentElement.scrollTop;
+      return 0;
+    };
+
+    const findPrimaryListContainer = () => {
+      const candidates = Array.from(
+        document.querySelectorAll('.list-pane, [data-role="list"], [data-scroll-container], [role="list"], main, [role="main"]'),
+      ).filter((el) => isVisible(el) && !isIgnored(el, 'flow'));
+      const alreadyScrolled = candidates.find((el) => typeof el.scrollTop === 'number' && el.scrollTop > 0);
+      if (alreadyScrolled) return alreadyScrolled;
+      const scrollable = candidates.find(
+        (el) => typeof el.scrollHeight === 'number' && typeof el.clientHeight === 'number' && el.scrollHeight > el.clientHeight + 4,
+      );
+      return scrollable || candidates[0] || null;
+    };
+
+    const makeEscapeEvent = () => {
+      if (typeof KeyboardEvent === 'function') {
+        return new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
+      }
+      return {
+        type: 'keydown',
+        key: 'Escape',
+        code: 'Escape',
+        bubbles: true,
+        cancelable: true,
+        defaultPrevented: false,
+        preventDefault() { this.defaultPrevented = true; },
+      };
+    };
+
+    const dispatchEscape = (surface) => {
+      const ev = makeEscapeEvent();
+      let reachedDoc = false;
+      const markReached = () => { reachedDoc = true; };
+      if (document && typeof document.addEventListener === 'function' && typeof document.removeEventListener === 'function') {
+        document.addEventListener('keydown', markReached);
+      }
+      try {
+        if (surface && typeof surface.dispatchEvent === 'function') {
+          surface.dispatchEvent(ev);
+        } else if (document && typeof document.dispatchEvent === 'function') {
+          document.dispatchEvent(ev);
+        }
+        if (!reachedDoc && surface && document && surface !== document && typeof document.dispatchEvent === 'function') {
+          document.dispatchEvent(ev);
+        }
+      } finally {
+        if (document && typeof document.removeEventListener === 'function') {
+          document.removeEventListener('keydown', markReached);
+        }
+      }
+      return Boolean(ev.defaultPrevented);
+    };
+
+    const TRIGGER_SELECTOR = '[data-action*="peek"], [data-action*="drawer"], [data-action*="modal"], [aria-haspopup="dialog"]';
+    const SURFACE_SELECTOR = '[role="dialog"], .peek-pane, [data-role="drawer"], [data-role="modal"], dialog, [aria-modal="true"]';
+
+    // 1. Scroll Preservation & Escape Dismiss
+    const overlayChecks = [];
+    const primaryList = findPrimaryListContainer();
+    const origWindowY = getWindowScrollY();
+    const origListTop = primaryList && typeof primaryList.scrollTop === 'number' ? primaryList.scrollTop : 0;
+
+    try {
+      const triggers = Array.from(document.querySelectorAll(TRIGGER_SELECTOR)).filter(
+        (el) => isVisible(el) && !isIgnored(el, 'flow') && !el.disabled && el.getAttribute('aria-disabled') !== 'true',
+      );
+      const checkedSurfaces = new Set();
+
+      for (const trigger of triggers.slice(0, 3)) {
+        const surfacesBefore = Array.from(document.querySelectorAll(SURFACE_SELECTOR)).filter((s) => !isIgnored(s, 'flow'));
+        const openBefore = new Set(surfacesBefore.filter((s) => !isClosedState(s)));
+        const winBefore = getWindowScrollY();
+        const listBefore = primaryList && typeof primaryList.scrollTop === 'number' ? primaryList.scrollTop : 0;
+
+        if (typeof trigger.click === 'function') {
+          trigger.click();
+        }
+
+        const surfacesAfter = Array.from(document.querySelectorAll(SURFACE_SELECTOR)).filter((s) => !isIgnored(s, 'flow'));
+        let targetSurface = surfacesAfter.find((s) => !openBefore.has(s) && !isClosedState(s)) || null;
+        if (!targetSurface) {
+          const ctrlId = trigger.getAttribute('aria-controls') || trigger.getAttribute('data-target') || '';
+          if (ctrlId) {
+            const byId = document.getElementById ? document.getElementById(ctrlId.replace(/^#/, '')) : document.querySelector('#' + ctrlId.replace(/^#/, ''));
+            if (byId && !isClosedState(byId)) targetSurface = byId;
+          }
+        }
+
+        if (targetSurface) {
+          checkedSurfaces.add(targetSurface);
+          const escapeHandled = dispatchEscape(targetSurface);
+          const closedOnEscape = isClosedState(targetSurface);
+          const winAfter = getWindowScrollY();
+          const listAfter = primaryList && typeof primaryList.scrollTop === 'number' ? primaryList.scrollTop : 0;
+          const scrollDriftPx = Math.max(Math.abs(winAfter - winBefore), Math.abs(listAfter - listBefore));
+          overlayChecks.push({
+            triggerUeId: getUeId(trigger),
+            surfaceUeId: getUeId(targetSurface),
+            surfaceSelector: describeSurface(targetSurface),
+            openedByTrigger: true,
+            wasInitiallyOpen: false,
+            closedOnEscape,
+            escapeHandled,
+            windowScrollBefore: winBefore,
+            windowScrollAfter: winAfter,
+            listScrollBefore: listBefore,
+            listScrollAfter: listAfter,
+            scrollDriftPx,
+          });
+        } else {
+          const winAfter = getWindowScrollY();
+          const listAfter = primaryList && typeof primaryList.scrollTop === 'number' ? primaryList.scrollTop : 0;
+          const scrollDriftPx = Math.max(Math.abs(winAfter - winBefore), Math.abs(listAfter - listBefore));
+          if (scrollDriftPx > MAX_SCROLL_DRIFT_PX) {
+            overlayChecks.push({
+              triggerUeId: getUeId(trigger),
+              surfaceSelector: 'trigger',
+              openedByTrigger: false,
+              wasInitiallyOpen: false,
+              closedOnEscape: true,
+              escapeHandled: true,
+              windowScrollBefore: winBefore,
+              windowScrollAfter: winAfter,
+              listScrollBefore: listBefore,
+              listScrollAfter: listAfter,
+              scrollDriftPx,
+            });
+          }
+        }
+      }
+
+      const openSurfacesNow = Array.from(document.querySelectorAll(SURFACE_SELECTOR)).filter(
+        (s) => !isIgnored(s, 'flow') && !checkedSurfaces.has(s) && !isClosedState(s),
+      );
+      for (const surface of openSurfacesNow.slice(0, 3)) {
+        if (!isExplicitOverlaySurface(surface) && triggers.length === 0) continue;
+        checkedSurfaces.add(surface);
+        const winBefore = getWindowScrollY();
+        const listBefore = primaryList && typeof primaryList.scrollTop === 'number' ? primaryList.scrollTop : 0;
+        const escapeHandled = dispatchEscape(surface);
+        const closedOnEscape = isClosedState(surface);
+        const winAfter = getWindowScrollY();
+        const listAfter = primaryList && typeof primaryList.scrollTop === 'number' ? primaryList.scrollTop : 0;
+        const scrollDriftPx = Math.max(Math.abs(winAfter - winBefore), Math.abs(listAfter - listBefore));
+        overlayChecks.push({
+          surfaceUeId: getUeId(surface),
+          surfaceSelector: describeSurface(surface),
+          openedByTrigger: false,
+          wasInitiallyOpen: true,
+          closedOnEscape,
+          escapeHandled,
+          windowScrollBefore: winBefore,
+          windowScrollAfter: winAfter,
+          listScrollBefore: listBefore,
+          listScrollAfter: listAfter,
+          scrollDriftPx,
+        });
+      }
+    } finally {
+      if (primaryList && typeof primaryList.scrollTop === 'number' && primaryList.scrollTop !== origListTop) {
+        primaryList.scrollTop = origListTop;
+      }
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function' && getWindowScrollY() !== origWindowY) {
+        window.scrollTo(0, origWindowY);
+      }
+    }
+
+    // 2. Edge-State Reachability ([data-state="empty"], [data-state="error"])
+    const edgeStateChecks = [];
+    const seenEdgeEls = new Set();
+    const inspectEdgeState = (el, state) => {
+      if (!el || seenEdgeEls.has(el) || !isVisible(el) || isIgnored(el, 'flow')) return;
+      seenEdgeEls.add(el);
+      const emptyReason = (el.getAttribute('data-empty-reason') || '').toLowerCase();
+      if (state === 'empty' && (emptyReason === 'calibrating' || emptyReason === 'locked')) {
+        edgeStateChecks.push({
+          state,
+          ueId: getUeId(el),
+          exemptReason: emptyReason,
+          hasRecoveryCta: false,
+          ctaClickable: true,
+        });
+        return;
+      }
+      const ctas = Array.from(el.querySelectorAll('button, a[href], [role="button"]'));
+      let hasRecoveryCta = false;
+      let ctaClickable = false;
+      let bestW = undefined;
+      let bestH = undefined;
+      let bestArea = -1;
+      for (const cta of ctas) {
+        if (!isVisible(cta) || isIgnored(cta, 'flow')) continue;
+        hasRecoveryCta = true;
+        const cs = getComputedStyle(cta);
+        const disabled = Boolean(cta.disabled) || cta.getAttribute('aria-disabled') === 'true' || (cs && cs.pointerEvents === 'none');
+        const r = cta.getBoundingClientRect();
+        const area = r.width * r.height;
+        if (area > bestArea) {
+          bestArea = area;
+          bestW = r.width;
+          bestH = r.height;
+        }
+        if (!disabled && r.width >= MIN_CTA_PX - 0.5 && r.height >= MIN_CTA_PX - 0.5) {
+          ctaClickable = true;
+          bestW = r.width;
+          bestH = r.height;
+          break;
+        }
+      }
+      edgeStateChecks.push({
+        state,
+        ueId: getUeId(el),
+        hasRecoveryCta,
+        ctaWidth: bestW,
+        ctaHeight: bestH,
+        ctaClickable,
+      });
+    };
+
+    for (const el of document.querySelectorAll('[data-state="empty"], [data-state="error"]')) {
+      const st = (el.getAttribute('data-state') || '').toLowerCase();
+      if (st === 'empty' || st === 'error') {
+        inspectEdgeState(el, st);
+      }
+    }
+
+    // 3. Non-Blocking Feedback Region Overlap ([role="status"], .toast-bar vs primary header/CTA)
+    const feedbackOverlaps = [];
+    const feedbackEls = Array.from(document.querySelectorAll('[role="status"], .toast-bar')).filter(
+      (el) => isVisible(el) && !isIgnored(el, 'flow'),
+    );
+    if (feedbackEls.length > 0) {
+      const headerEls = Array.from(document.querySelectorAll('header, [role="banner"], .list-hdr, .top-bar, h1')).filter(
+        (el) => isVisible(el) && !isIgnored(el, 'flow'),
+      );
+      const ctaEls = Array.from(
+        document.querySelectorAll('[data-role="cta"], .btn-primary, .cta-btn, button[data-primary="true"], main button, header button'),
+      ).filter((el) => isVisible(el) && !isIgnored(el, 'flow'));
+
+      const checkTargetList = (fb, fbRect, fbArea, targets, targetKind) => {
+        for (const t of targets) {
+          if (fb === t || fb.contains(t) || t.contains(fb)) continue;
+          const tr = t.getBoundingClientRect();
+          const ix = Math.max(0, Math.min(fbRect.right, tr.right) - Math.max(fbRect.left, tr.left));
+          const iy = Math.max(0, Math.min(fbRect.bottom, tr.bottom) - Math.max(fbRect.top, tr.top));
+          const inter = ix * iy;
+          if (inter <= 0) continue;
+          const tArea = Math.max(1, tr.width * tr.height);
+          const ratio = Math.round((inter / Math.max(1, Math.min(fbArea, tArea))) * 1000) / 1000;
+          if (ratio > MAX_FEEDBACK_OVERLAP) {
+            feedbackOverlaps.push({
+              feedbackUeId: getUeId(fb),
+              targetUeId: getUeId(t),
+              targetKind,
+              overlapRatio: ratio,
+            });
+            break;
+          }
+        }
+      };
+
+      for (const fb of feedbackEls) {
+        const fbRect = fb.getBoundingClientRect();
+        const fbArea = Math.max(1, fbRect.width * fbRect.height);
+        checkTargetList(fb, fbRect, fbArea, headerEls, 'header');
+        checkTargetList(fb, fbRect, fbArea, ctaEls, 'cta');
+      }
+    }
+
+    // 4. 5-State Lifecycle Coverage Audit ([data-flow-contract="5-state"])
+    const hasFiveStateContract = Boolean(
+      document.querySelector('[data-flow-contract="5-state"]') ||
+        (document.documentElement && document.documentElement.getAttribute('data-flow-contract') === '5-state') ||
+        (document.body && document.body.getAttribute('data-flow-contract') === '5-state'),
+    );
+    const renderedStates = [];
+    const reachableViaControlStates = [];
+    const missingStates = [];
+
+    if (hasFiveStateContract) {
+      const findVisibleStateEl = (state) => {
+        for (const el of document.querySelectorAll('[data-state="' + state + '"]')) {
+          if (isVisible(el) && !isIgnored(el, 'flow')) return el;
+        }
+        if (state === 'calibrating') {
+          for (const el of document.querySelectorAll('[data-empty-reason="calibrating"]')) {
+            if (isVisible(el) && !isIgnored(el, 'flow')) return el;
+          }
+        }
+        return null;
+      };
+
+      const findSwitchControl = (state) => {
+        const direct = Array.from(document.querySelectorAll('[data-target-state="' + state + '"]')).find(
+          (el) => isVisible(el) && !isIgnored(el, 'flow') && !el.disabled && el.getAttribute('aria-disabled') !== 'true',
+        );
+        if (direct) return direct;
+        const actionRe = new RegExp('(?:^|[-_:/])(?:state[-_:/]?|show[-_:/]?|switch[-_:/]?|set[-_:/]?|view[-_:/]?|select[-_:/]?|go[-_:/]?)?' + state + '(?:$|[-_:/]state)', 'i');
+        const actionCtrls = Array.from(document.querySelectorAll('[data-action]')).filter(
+          (el) => isVisible(el) && !isIgnored(el, 'flow') && !el.disabled && el.getAttribute('aria-disabled') !== 'true',
+        );
+        return actionCtrls.find((el) => actionRe.test(el.getAttribute('data-action') || '')) || null;
+      };
+
+      for (const s of REQUIRED_FIVE_STATES) {
+        if (findVisibleStateEl(s)) {
+          renderedStates.push(s);
+        }
+      }
+
+      const initialState = renderedStates[0] || null;
+      let didSwitch = false;
+      for (const s of REQUIRED_FIVE_STATES) {
+        if (renderedStates.includes(s)) continue;
+        const ctrl = findSwitchControl(s);
+        if (ctrl && typeof ctrl.click === 'function') {
+          ctrl.click();
+          didSwitch = true;
+          const revealed = findVisibleStateEl(s);
+          if (revealed) {
+            reachableViaControlStates.push(s);
+            if (s === 'empty' || s === 'error') {
+              inspectEdgeState(revealed, s);
+            }
+            continue;
+          }
+        }
+        missingStates.push(s);
+      }
+
+      if (didSwitch && initialState) {
+        const restoreCtrl = findSwitchControl(initialState);
+        if (restoreCtrl && typeof restoreCtrl.click === 'function') {
+          restoreCtrl.click();
+        }
+      }
+    }
+
+    // 5. Synthesize structured findings directly in payload (matches evaluateFlowStateMachinePayload)
+    const findings = [];
+    const seenKeys = new Set();
+    const pushFinding = (f) => {
+      const k = f.id + '::' + (f.ueId || '') + '::' + f.message;
+      if (seenKeys.has(k)) return;
+      seenKeys.add(k);
+      findings.push(f);
+    };
+
+    for (const check of overlayChecks) {
+      const ueId = check.surfaceUeId || check.triggerUeId;
+      if ((check.openedByTrigger || check.wasInitiallyOpen) && !check.closedOnEscape && !check.escapeHandled) {
+        pushFinding({
+          id: 'FLOW-CDP-ESC-01',
+          severity: 'P1',
+          ueId,
+          layer: 3,
+          category: 'flow-state',
+          message: 'Interactive ' + check.surfaceSelector + ' did not dismiss or handle Escape keydown cleanly.',
+          fixHint: 'Attach a keydown listener for key === "Escape" that closes active dialogs, drawers, and Side Peek panes cleanly.',
+        });
+      }
+      if (check.scrollDriftPx > MAX_SCROLL_DRIFT_PX) {
+        pushFinding({
+          id: 'FLOW-CDP-SCROLL-01',
+          severity: 'P1',
+          ueId,
+          layer: 3,
+          category: 'flow-state',
+          message: 'Scroll position drifted by ' + Math.round(check.scrollDriftPx) + 'px (> ' + MAX_SCROLL_DRIFT_PX + 'px ceiling) across drawer/peek interaction.',
+          fixHint: 'Preserve window.scrollY and primary list container scrollTop when opening or dismissing Side Peek drawers and modals.',
+        });
+      }
+    }
+
+    for (const edge of edgeStateChecks) {
+      if (edge.exemptReason) continue;
+      const meetsBox =
+        edge.ctaClickable &&
+        edge.hasRecoveryCta &&
+        (edge.ctaWidth === undefined || edge.ctaWidth >= MIN_CTA_PX - 0.5) &&
+        (edge.ctaHeight === undefined || edge.ctaHeight >= MIN_CTA_PX - 0.5);
+      if (!meetsBox) {
+        const detail = !edge.hasRecoveryCta
+          ? 'missing visible recovery CTA (button, a[href], [role="button"])'
+          : edge.ctaWidth !== undefined && edge.ctaHeight !== undefined && (edge.ctaWidth < MIN_CTA_PX - 0.5 || edge.ctaHeight < MIN_CTA_PX - 0.5)
+            ? 'recovery CTA box ' + Math.round(edge.ctaWidth) + 'x' + Math.round(edge.ctaHeight) + 'px < ' + MIN_CTA_PX + 'x' + MIN_CTA_PX + 'px minimum'
+            : 'recovery CTA is disabled or not clickable';
+        pushFinding({
+          id: 'FLOW-CDP-STATE-01',
+          severity: 'P1',
+          ueId: edge.ueId,
+          layer: 3,
+          category: 'flow-state',
+          message: 'Visible ' + edge.state + ' state failed reachability check: ' + detail + '.',
+          fixHint: 'Render a visible, enabled recovery action control (>= ' + MIN_CTA_PX + 'x' + MIN_CTA_PX + 'px) inside every actionable [data-state="' + edge.state + '"] panel.',
+        });
+      }
+    }
+
+    for (const ovl of feedbackOverlaps) {
+      if (ovl.overlapRatio > MAX_FEEDBACK_OVERLAP) {
+        pushFinding({
+          id: 'FLOW-CDP-STATE-01',
+          severity: 'P1',
+          ueId: ovl.feedbackUeId || ovl.targetUeId,
+          layer: 3,
+          category: 'flow-state',
+          message: 'Non-blocking feedback region ([role="status"] / .toast-bar) occludes primary ' + ovl.targetKind + ' (overlap ' + Math.round(ovl.overlapRatio * 100) + '%).',
+          fixHint: 'Anchor toasts and status bars in a non-occluding viewport edge slot clear of headers and primary CTAs.',
+        });
+      }
+    }
+
+    if (hasFiveStateContract && missingStates.length > 0) {
+      pushFinding({
+        id: 'FLOW-CDP-STATE-01',
+        severity: 'P1',
+        layer: 3,
+        category: 'flow-state',
+        message: '5-state lifecycle contract incomplete at runtime: missing/unreachable state(s) [' + missingStates.join(', ') + '].',
+        fixHint: 'Render or expose working state-switch controls ([data-target-state] / [data-action]) covering all 5 states: ideal, empty, calibrating, loading, and error.',
+      });
+    }
+
+    void boardW;
+    void boardH;
+    void platform;
+
+    return {
+      overlayChecks,
+      edgeStateChecks,
+      feedbackOverlaps,
+      fiveStateAudit: {
+        declared: hasFiveStateContract,
+        requiredStates: REQUIRED_FIVE_STATES,
+        renderedStates,
+        reachableViaControlStates,
+        missingStates,
+      },
+      findings,
+    };
+  })()`;
+}
+
 export function computeMergedBoardBadgeCounts(
   staticFindings                        ,
   cdpFindings                        ,
@@ -1765,6 +2500,7 @@ export async function runCdpProbes(opts                 )                       
         }
 
         // Layer 3: AXTree accessible names + 1.35x Dynamic Type / Dark Mode reflow
+        const isSpecBoard = board.id === '00-ue-spec-sheet' || board.file.endsWith('00-ue-spec-sheet.html');
         if (runLayer3) {
           try {
             const ax = await client.send  
@@ -1795,7 +2531,6 @@ export async function runCdpProbes(opts                 )                       
 
           // Dynamic Type 1.35x (html.style.fontSize = '135%') overflow & clipping check (TYPE-CLAMP-01)
           const dtScale = opts.ueSpec?.layoutAndTypographyGuardrails?.dynamicTypeScaleResilience ?? 1.35;
-          const isSpecBoard = board.id === '00-ue-spec-sheet' || board.file.endsWith('00-ue-spec-sheet.html');
           if (!isSpecBoard && (board.platform === 'ios' || board.platform === 'android' || board.platform === 'web')) {
             const dtRes = await client.evaluate  
                                  
@@ -1879,6 +2614,24 @@ export async function runCdpProbes(opts                 )                       
             snapshots[board.id] = snapPath;
           } catch {
             // Non-fatal thumbnail persistence error; probe still succeeds
+          }
+        }
+
+        // Layer 3 Interactive Flow State-Machine Probe (runs after pristine screenshot capture)
+        if (
+          runLayer3 &&
+          !isSpecBoard &&
+          (board.platform === 'web' || board.platform === 'ios' || board.platform === 'android')
+        ) {
+          try {
+            const flowPayload = await client.evaluate                            (
+              buildFlowStateMachineAuditScript(board),
+            );
+            if (flowPayload) {
+              boardFindings.push(...evaluateFlowStateMachinePayload(board, flowPayload));
+            }
+          } catch {
+            // Non-fatal flow state-machine probe error; preserve remaining board results
           }
         }
 

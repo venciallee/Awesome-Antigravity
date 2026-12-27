@@ -19,19 +19,21 @@ Use this skill to bootstrap and run any end-to-end design session inside `<works
    - Call `design_get_manifest` to inspect existing boards, flows, and `activePacks`.
    - Call `design_list_packs` to pick the target platform pack (`apple-ios@26-liquid-glass`, `android-m3@expressive`, `miniprogram@wechat`, `web@wcag2.2`) plus at most one aesthetic pack (`aesthetics/editorial-paper`, `aesthetics/swiss-technical`, `aesthetics/dribbble-craft`).
    - If the workspace has app source code and `.design/DESIGN.md` is missing or stale, invoke `design_index_system` first before designing hi-fi screens.
-2. **Clarify Ambiguous Requests (One Focused Round)**:
-   - Skip questioning for explicit briefs or small follow-up edits.
+2. **Clarify & P9 Design RFC Gate (Complex Greenfield Briefs)**:
+   - Skip questioning and the RFC gate for explicit briefs, single-component tweaks, or small follow-up edits.
    - For ambiguous new work, ask 3–6 concrete questions covering: target platform/viewport, brand/codebase context, variation count & exploration axes (layout, visual tone, interaction, copy), and target export format.
-3. **Scaffold Early & Open Canvas**:
+   - For complex greenfield multi-screen products, frame a compact **Design RFC** (`data-doc-type="design-rfc"` board or brief alignment block) before full hi-fi execution: declare the **North Star Metric** (`data-rfc-section="north-star"`), **Explicit Non-Goals** (`data-rfc-section="non-goals"`), and **2–3 Divergent Directions** (`data-rfc-option="A|B|C"`) with genuinely distinct interaction/flow paradigms (e.g., Linear keyboard-first speed rail vs. Notion calm progressive canvas vs. Airbnb dual-viewport trust funnel) plus an explicit **Tradeoff Matrix** (primary win vs. accepted cost) so the user aligns on strategy first.
+3. **Scaffold Early, Open Canvas & 5-State Flow Continuity**:
    - Create initial board(s) via `design_upsert_board` using the appropriate `<ag-*>` starter frame and stable `data-ue-id` attributes.
    - Call `design_open_canvas` immediately so the user sees the live side-pane canvas while you iterate.
+   - On core product flows, default to the **5-State Lifecycle** (`Ideal`, `Actionable Empty`, `Calibrating`, `Loading Skeleton`, `Recoverable Error`; `data-flow-contract="5-state"`) and preserve context with Side Peek drawers or non-blocking undo toasts rather than jarring full-page resets.
 4. **Surgical Iteration**:
    - Keep each board file `.design/boards/<id>.html` `<= 500` lines.
    - When the user clicks/comments on an element (`<mentioned-element board="..." ue-id="..."/>`), edit only that board using `design_patch_board`.
    - Use `design_copy_board` when exploring a structural v2 alternative instead of overwriting v1.
 5. **Verify Before Handoff**:
-   - Run `design_probe` on modified boards. Resolve every `P0` defect before presenting results.
-   - For multi-screen flows or aesthetic polish, delegate visual review to `design-verifier`.
+   - Run `design_probe` on modified boards. Resolve every `P0` defect plus `P9-RFC-01`, `FLOW-EMPTY-01`, `FLOW-STATE-01`, and `ARCH-UI-LOGIC-01` violations before presenting results.
+   - For newly created boards, multi-screen flows, or aesthetic polish, delegate visual craft/taste review to `design-verifier` (fast-path per-deliverable taste gate, **never** full offline eval suites).
    - Keep final summaries concise: key design decisions, active packs/tokens used, and next options.
 
 ## On-Demand Reference Playbooks

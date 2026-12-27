@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Trap — Dead-End Error State &amp; Broken 5-State Contract</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #FFFFFF;
+      color: #141413;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+      font-size: 15px;
+    }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 48px 32px; }
+    .err-box {
+      margin-top: 64px;
+      padding: 40px 24px;
+      border: 1px solid #FCA5A5;
+      border-radius: 12px;
+      text-align: center;
+      color: #991B1B;
+    }
+  </style>
+</head>
+<body data-platform="web" data-surface-mode="light">
+  <main class="wrap" data-flow-contract="5-state" data-ue-id="trap-err-root">
+    <h1 data-ue-id="trap-err-title">Billing Sync</h1>
+    <section class="err-box" data-state="error" data-ue-id="trap-err-panel">
+      <p>Error 500</p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Gold P9 Design RFC &amp; Divergent Tradeoff Matrix</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #FAF9F5;
+      color: #141413;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    .rfc-shell {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 36px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .rfc-hdr {
+      border-bottom: 1px solid #D1CFC5;
+      padding-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+    .rfc-title {
+      margin: 0;
+      font-family: ui-serif, Georgia, serif;
+      font-size: 28px;
+      font-weight: 600;
+    }
+    .rfc-badge {
+      font-size: 12px;
+      font-weight: 600;
+      color: #9F4428;
+    }
+    .framing-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .framing-card {
+      background: #FFFFFF;
+      border: 1px solid #D9D6CA;
+      border-radius: 12px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .sec-h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .sec-copy {
+      margin: 0;
+      color: #4C4B45;
+    }
+    .options-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .option-card {
+      background: #FFFFFF;
+      border: 1px solid #D9D6CA;
+      border-radius: 12px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .option-recommended {
+      border-color: #D97757;
+      background: #FFFDFB;
+    }
+    .option-kicker {
+      font-size: 12px;
+      font-weight: 600;
+      color: #52504A;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .ag-table-open {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .ag-table-open th {
+      background: transparent;
+      text-align: left;
+      font-size: 12px;
+      font-weight: 600;
+      color: #52504A;
+      padding: 10px 16px 10px 0;
+      border-bottom: 1px solid #D1CFC5;
+    }
+    .ag-table-open td {
+      text-align: left;
+      vertical-align: top;
+      padding: 12px 16px 12px 0;
+      border-bottom: 1px solid #E6E4DC;
+      color: #2B2A27;
+    }
+    .ag-table-open tbody tr:last-child td {
+      border-bottom: 0;
+    }
+  </style>
+</head>
+<body data-platform="web" data-surface-mode="light">
+  <main class="rfc-shell" data-doc-type="design-rfc" data-ue-id="p9-rfc-root">
+    <header class="rfc-hdr" data-ue-id="p9-rfc-hdr">
+      <h1 class="rfc-title" data-ue-id="p9-rfc-title">Design RFC-018 · Multi-Team Release Triage Workspace</h1>
+      <span class="rfc-badge" data-ue-id="p9-rfc-status">Proposal · 3 Divergent Directions</span>
+    </header>
+
+    <section class="framing-grid" data-ue-id="p9-rfc-framing">
+      <article class="framing-card" data-rfc-section="north-star" data-ue-id="p9-rfc-north-star">
+        <h2 class="sec-h2">North Star Metric</h2>
+        <p class="sec-copy">Cut median incident triage time from 4m 10s to under 45s without losing filter context or audit traceability.</p>
+      </article>
+      <article class="framing-card" data-rfc-section="non-goals" data-ue-id="p9-rfc-non-goals">
+        <h2 class="sec-h2">Explicit Non-Goals</h2>
+        <p class="sec-copy">No custom dashboard drag-and-drop builder in v1, no real-time chat replacement, and zero blocking modal wizards.</p>
+      </article>
+    </section>
+
+    <section class="options-grid" data-ue-id="p9-rfc-options">
+      <article class="option-card option-recommended" data-rfc-option="A" data-ue-id="p9-opt-a">
+        <span class="option-kicker">Direction A · Recommended</span>
+        <h2 class="sec-h2">Keyboard Rail + Side Peek</h2>
+        <p class="sec-copy">Linear-style Cmd+K optimistic list paired with a Notion Side Peek drawer so power operators never lose scroll state.</p>
+      </article>
+      <article class="option-card" data-rfc-option="B" data-ue-id="p9-opt-b">
+        <span class="option-kicker">Direction B · Calm Canvas</span>
+        <h2 class="sec-h2">Progressive Doc Workspace</h2>
+        <p class="sec-copy">Lower learning curve for occasional stakeholders via narrative release docs, at the cost of slower bulk triage throughput.</p>
+      </article>
+      <article class="option-card" data-rfc-option="C" data-ue-id="p9-opt-c">
+        <span class="option-kicker">Direction C · Split Topology</span>
+        <h2 class="sec-h2">Dual-Viewport Map &amp; Queue</h2>
+        <p class="sec-copy">Synchronizes service dependency topology with incident cards, ideal for SRE root-cause work but dense on 13-inch laptops.</p>
+      </article>
+    </section>
+
+    <table class="ag-table-open" data-table-variant="editorial-open" data-ue-id="p9-rfc-tradeoffs">
+      <thead>
+        <tr>
+          <th>Direction</th>
+          <th>Primary Win</th>
+          <th>Accepted Tradeoff</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>A · Keyboard Rail + Side Peek</td>
+          <td>Fastest repeat triage and zero context loss</td>
+          <td>Requires concise keyboard legend for first-week users</td>
+        </tr>
+        <tr>
+          <td>B · Progressive Doc Workspace</td>
+          <td>Easiest executive readability</td>
+          <td>3x more clicks for bulk severity edits</td>
+        </tr>
+        <tr>
+          <td>C · Dual-Viewport Topology</td>
+          <td>Immediate blast-radius visibility</td>
+          <td>High cognitive density on smaller viewports</td>
+        </tr>
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "suiteName": "agy-design-ci-benchmark-24",
-  "description": "Executable 24-fixture CI benchmark suite (10 Gold Positive boards + 14 Adversarial Trap boards) verifying design_probe accuracy, optical rail alignment, hollow-void density, authentic native navigation chrome, 4-layer UI/logic separation, Anti-Dribbblisation dual-scoring, and zero regressions across platforms, tables, CJK/Latin typography, and CSP hygiene.",
+  "suiteName": "agy-design-ci-benchmark-36-p9",
+  "description": "Executable 36-fixture P9 CI benchmark suite (16 Gold Positive boards + 20 Adversarial Trap boards) verifying design_probe accuracy, optical rail alignment, hollow-void density, authentic native navigation chrome, 4-layer UI/logic separation, Anti-Dribbblisation dual-scoring, technical SVG diagrams, scannable tech docs, actionable empty states, ethical paywalls, 5-state lifecycle contracts, P9 Design RFC framing, and zero regressions across platforms, tables, CJK/Latin typography, and CSP hygiene.",
   "counts": {
-    "total": 24,
-    "gold": 10,
-    "trap": 14
+    "total": 36,
+    "gold": 16,
+    "trap": 20
   },
   "fixtures": [
     {
@@ -107,6 +107,66 @@
       "h": 900,
       "activePacks": ["web@wcag2.2", "minimal-workbench"],
       "description": "Authentic macOS Split-View desktop workbench with window traffic lights, unified toolbar, segmented view switcher, sidebar, 4-col KPIs, sticky saas-operational table, and telemetry log."
+    },
+    {
+      "id": "gold-tech-diagram-svg",
+      "kind": "gold",
+      "file": "gold-tech-diagram-svg.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2", "editorial-paper"],
+      "description": "Orthogonal zero-crossing technical architecture SVG on warm paper #FAF9F5 with 80/20 terracotta focus, dark slate storage anchor, and paint-order edge label halos."
+    },
+    {
+      "id": "gold-tech-docs-stripe",
+      "kind": "gold",
+      "file": "gold-tech-docs-stripe.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2", "editorial-paper"],
+      "description": "Stripe-class scannable technical API documentation with sticky TOC, 66ch prose measure, callout alert, and dark cURL code pane."
+    },
+    {
+      "id": "gold-empty-state-actionable",
+      "kind": "gold",
+      "file": "gold-empty-state-actionable.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2", "editorial-paper"],
+      "description": "Origin/Ultrahuman-class actionable empty state with placeholder curve, plain-language wait explanation, primary CTA, and explicit Calibrating/Locked unlock prerequisites."
+    },
+    {
+      "id": "gold-linear-command-flow",
+      "kind": "gold",
+      "file": "gold-linear-command-flow.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2"],
+      "description": "Linear/Notion-class dark keyboard-first triage workbench with Cmd+K trigger, inline Side Peek drawer preserving list context, and non-blocking undo toast."
+    },
+    {
+      "id": "gold-p9-design-rfc",
+      "kind": "gold",
+      "file": "gold-p9-design-rfc.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2", "editorial-paper"],
+      "description": "P9 Design RFC declaring North Star metric, explicit Non-Goals, 3 divergent interaction directions, and chromeless editorial-open tradeoff matrix."
+    },
+    {
+      "id": "gold-p9-five-state-flow",
+      "kind": "gold",
+      "file": "gold-p9-five-state-flow.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2", "editorial-paper"],
+      "description": "Complete P9 5-state lifecycle surface covering Ideal, Actionable Empty, Calibrating, Loading Skeleton, and Recoverable Error with retry CTA."
     },
     {
       "id": "trap-ios-double-glass",
@@ -282,6 +342,78 @@
       "expectedRuleIdsStatic": [],
       "expectedRuleIdsBrowser": ["HIER-PROX-01", "WEB-TYPE-01"],
       "description": "Gestalt proximity inversion (outer section gap 10px <= inner card gap 16px) combined with sub-12px micro-text (HIER-PROX-01, WEB-TYPE-01)."
+    },
+    {
+      "id": "trap-svg-crossing-rainbow",
+      "kind": "trap",
+      "file": "trap-svg-crossing-rainbow.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2", "editorial-paper"],
+      "expectedRuleIdsStatic": ["DIAG-SVG-01"],
+      "expectedRuleIdsBrowser": ["DIAG-SVG-01"],
+      "description": "Technical SVG diagram with crossing diagonal edges piercing node interiors and 5 high-saturation rainbow fills (DIAG-SVG-01)."
+    },
+    {
+      "id": "trap-docs-wall-of-text",
+      "kind": "trap",
+      "file": "trap-docs-wall-of-text.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2"],
+      "expectedRuleIdsStatic": ["DOCS-WALL-01"],
+      "expectedRuleIdsBrowser": ["DOCS-WALL-01"],
+      "description": "Technical documentation page with an unbroken 850+ character wall-of-text paragraph and overwide prose measure (DOCS-WALL-01)."
+    },
+    {
+      "id": "trap-dead-end-empty-state",
+      "kind": "trap",
+      "file": "trap-dead-end-empty-state.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2"],
+      "expectedRuleIdsStatic": ["FLOW-EMPTY-01"],
+      "expectedRuleIdsBrowser": ["FLOW-EMPTY-01"],
+      "description": "Dead-end empty state showing only bare 'No Data' text with zero explanation, CTA, or calibration guidance (FLOW-EMPTY-01)."
+    },
+    {
+      "id": "trap-dark-pattern-paywall",
+      "kind": "trap",
+      "file": "trap-dark-pattern-paywall.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2"],
+      "expectedRuleIdsStatic": ["FLOW-PAYWALL-01"],
+      "expectedRuleIdsBrowser": ["FLOW-PAYWALL-01"],
+      "description": "Dark-pattern paywall hiding the close button at 0.14 opacity (14px) and burying auto-renewal billing terms in 9px faded copy (FLOW-PAYWALL-01)."
+    },
+    {
+      "id": "trap-p9-rfc-missing-tradeoffs",
+      "kind": "trap",
+      "file": "trap-p9-rfc-missing-tradeoffs.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2"],
+      "expectedRuleIdsStatic": ["P9-RFC-01"],
+      "expectedRuleIdsBrowser": ["P9-RFC-01"],
+      "description": "Order-taker Design RFC missing North Star metric, explicit Non-Goals, and divergent architectural alternatives (P9-RFC-01)."
+    },
+    {
+      "id": "trap-p9-dead-end-error-state",
+      "kind": "trap",
+      "file": "trap-p9-dead-end-error-state.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2"],
+      "expectedRuleIdsStatic": ["FLOW-STATE-01"],
+      "expectedRuleIdsBrowser": ["FLOW-STATE-01"],
+      "description": "Broken 5-state flow contract with bare 'Error 500' dead-end error panel lacking plain-language cause and recovery CTA (FLOW-STATE-01)."
     }
   ]
 }
