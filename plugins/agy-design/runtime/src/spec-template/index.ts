@@ -1093,14 +1093,20 @@ function buildTweaksControlsForSpec(spec: ResolvedUeSpec): TweakControl[] {
 }
 
 export function generateSpecSheetHtml(spec: ResolvedUeSpec): string {
+  const darkColors = spec.colors.dark ?? {};
   const swatchCards = Object.entries(spec.colors.light)
     .map(([k, val], i) => {
       const slug = slugifyTokenKey(k);
+      const darkVal = darkColors[k];
+      const valDisplay =
+        darkVal && darkVal.toLowerCase() !== val.toLowerCase()
+          ? `L ${escapeHtmlText(val)} · D ${escapeHtmlText(darkVal)}`
+          : escapeHtmlText(val);
       return `      <div class="swatch-card" data-ue-id="spec-swatch-${i}">
         <div class="swatch-chip" style="background: var(--color-${slug});" data-ue-id="spec-swatch-chip-${i}"></div>
         <div class="swatch-meta">
           <div class="swatch-name" data-ue-id="spec-swatch-name-${i}">--color-${escapeHtmlText(slug)}</div>
-          <div class="swatch-val" data-ue-id="spec-swatch-val-${i}">${escapeHtmlText(val)}</div>
+          <div class="swatch-val" data-ue-id="spec-swatch-val-${i}">${valDisplay}</div>
         </div>
       </div>`;
     })
@@ -1207,17 +1213,28 @@ export function generateSpecSheetHtml(spec: ResolvedUeSpec): string {
   <meta charset="utf-8" />
   <title>00 UE Spec Sheet — ${escapeHtmlText(spec.brandName)}</title>
   <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100%;
+      background: var(${bgVar});
+    }
     :host, .ag-board-root {
       display: block;
+      width: 100%;
+      min-height: 100%;
       background: var(${bgVar});
       color: var(${textVar});
       font-family: var(--font-sans);
       padding: var(--space-page);
       box-sizing: border-box;
+      overflow-x: hidden;
     }
     * { box-sizing: border-box; }
     .spec-header {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: flex-end;
       gap: var(--space-card);
@@ -1227,7 +1244,7 @@ export function generateSpecSheetHtml(spec: ResolvedUeSpec): string {
     }
     .spec-title { margin: 0; font-size: var(--text-title, 28px); line-height: 1.2; font-weight: 700; letter-spacing: -0.02em; }
     .spec-sub { margin: var(--space-1, 4px) 0 0; color: var(${mutedVar}); font-size: var(--text-body, 14px); }
-    .badge-row { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+    .badge-row { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); min-width: 0; }
     .mono-pill {
       display: inline-block;
       font-family: var(--font-mono);
@@ -1237,20 +1254,23 @@ export function generateSpecSheetHtml(spec: ResolvedUeSpec): string {
       border: 1px solid var(${borderVar});
       background: var(${surfaceVar});
       color: var(${mutedVar});
+      max-width: 100%;
+      overflow-wrap: anywhere;
     }
-    .spec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-section); }
+    .spec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--space-section); }
     .spec-section {
       border-top: 1px solid var(${borderVar});
       padding-top: var(--space-card);
+      min-width: 0;
     }
     .spec-section.full { grid-column: 1 / -1; }
     .section-heading { margin: 0 0 var(--space-card); font-size: var(--text-caption, 12px); text-transform: uppercase; letter-spacing: 0.08em; color: var(${mutedVar}); }
-    .swatch-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2, 8px); }
-    .swatch-card { border: 1px solid var(${borderVar}); border-radius: var(--radius-md); overflow: hidden; background: var(${surfaceVar}); }
+    .swatch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: var(--space-2, 8px); }
+    .swatch-card { border: 1px solid var(${borderVar}); border-radius: var(--radius-md); overflow: hidden; background: var(${surfaceVar}); min-width: 0; }
     .swatch-chip { height: 48px; border-bottom: 1px solid var(${borderVar}); }
-    .swatch-meta { padding: var(--space-2, 8px); }
-    .swatch-name { font-family: var(--font-mono); font-size: var(--text-caption, 12px); font-weight: 500; }
-    .swatch-val, .type-nums { font-family: var(--font-mono); font-variant-numeric: tabular-nums lining-nums; font-size: var(--text-caption, 12px); color: var(${mutedVar}); }
+    .swatch-meta { padding: var(--space-2, 8px); min-width: 0; }
+    .swatch-name { font-family: var(--font-mono); font-size: var(--text-caption, 12px); font-weight: 500; overflow-wrap: anywhere; }
+    .swatch-val, .type-nums { font-family: var(--font-mono); font-variant-numeric: tabular-nums lining-nums; font-size: 11px; color: var(${mutedVar}); overflow-wrap: anywhere; }
     .type-list { display: flex; flex-direction: column; gap: var(--space-2, 8px); }
     .type-row { padding-bottom: var(--space-2, 8px); border-bottom: 1px solid var(${borderVar}); }
     .type-meta { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }

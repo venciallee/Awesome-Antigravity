@@ -261,8 +261,14 @@
   contain: layout style paint size;
   border-radius: 10px;
   box-shadow: var(--ag-board-shadow);
-  background: #FFFFFF;
+  background: transparent;
   overflow: hidden;
+}
+.artboard-host[data-framed="true"] {
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  overflow: visible;
 }
 
 /* Native macOS Keycap Hover Tooltips (Zero JS overhead, instant hover clarity) */

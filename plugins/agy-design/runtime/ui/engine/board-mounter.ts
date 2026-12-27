@@ -286,6 +286,12 @@ export class BoardMounter {
     const hostEl = document.createElement('div');
     hostEl.className = 'artboard-host';
     hostEl.dataset.boardId = board.id;
+    const isDeviceFramed = /<ag-(?:ios|android|miniprogram|window)-frame\b/i.test(cached.html);
+    if (isDeviceFramed) {
+      hostEl.dataset.framed = 'true';
+    } else if (board.dominantBg && this.host.getSurfaceMode() !== 'dark') {
+      hostEl.style.background = board.dominantBg;
+    }
     hostEl.setAttribute('data-surface-mode', this.host.getSurfaceMode());
     hostEl.style.width = `${board.w}px`;
     hostEl.style.height = `${board.h}px`;

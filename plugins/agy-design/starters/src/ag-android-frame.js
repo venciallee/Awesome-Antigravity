@@ -110,10 +110,21 @@ export class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLEl
     return rects;
   }
 
+  _isDarkMode() {
+    const explicit = this.getAttribute('data-surface-mode') || this.getAttribute('theme');
+    if (explicit === 'dark') return true;
+    if (explicit === 'light') return false;
+    const rootNode = typeof this.getRootNode === 'function' ? this.getRootNode() : null;
+    const hostMode = rootNode && rootNode.host && typeof rootNode.host.getAttribute === 'function'
+      ? rootNode.host.getAttribute('data-surface-mode')
+      : null;
+    return hostMode === 'dark';
+  }
+
   _render() {
     if (!this._root) return;
     const m = this._getMetrics();
-    const dark = (this.getAttribute('data-surface-mode') || this.getAttribute('theme')) === 'dark';
+    const dark = this._isDarkMode();
     const time = this.getAttribute('time') || '9:30';
     const showPredictive = this.getAttribute('predictive-back') === 'true';
     const showBezel = this.getAttribute('bezel') !== 'false';
@@ -174,11 +185,11 @@ export class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLEl
           height: ${m.base.height}px;
           border-radius: ${showBezel ? m.base.radius : 12}px;
           border: ${bezelBorder};
-          background: var(--md-surface, ${surface});
+          background: var(--color-bg-canvas, var(--md-surface, ${surface}));
           overflow: hidden;
-          box-sizing: content-box;
+          box-sizing: border-box;
           container-type: inline-size;
-          box-shadow: ${showBezel ? '0 24px 60px rgba(0,0,0,0.22)' : 'none'};
+          box-shadow: ${showBezel ? '0 24px 60px rgba(0,0,0,0.34), 0 0 0 0.5px rgba(255,255,255,0.12)' : 'none'};
         }
         .viewport {
           position: relative;
@@ -187,8 +198,8 @@ export class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLEl
           overflow-y: auto;
           overflow-x: hidden;
           box-sizing: border-box;
-          background: var(--md-surface, ${surface});
-          color: var(--md-on-surface, ${onSurface});
+          background: var(--color-bg-canvas, var(--md-surface, ${surface}));
+          color: var(--color-text-primary, var(--md-on-surface, ${onSurface}));
         }
         .status-bar {
           position: absolute;
@@ -202,10 +213,13 @@ export class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLEl
           justify-content: space-between;
           padding: 0 20px;
           pointer-events: none;
-          color: ${onSurface};
+          color: var(--ag-status-ink, var(--color-text-primary, ${onSurface}));
           font-size: 13px;
           font-weight: 500;
           font-variant-numeric: tabular-nums;
+        }
+        :host-context([data-surface-mode="dark"]) .status-bar {
+          color: var(--ag-status-ink, var(--color-text-primary, #e6e0e9));
         }
         .status-icons {
           display: inline-flex;

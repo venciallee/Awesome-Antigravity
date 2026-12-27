@@ -180,4 +180,73 @@ describe('HIER-AXIS-01 & HIER-HOLLOW-01 Deterministic CDP Probes', { skip: !HAS_
     assert.equal(deckHits.length, 0, 'Deck slides must be exempt from HIER-HOLLOW-01');
     assert.equal(emptyHits.length, 0, 'Explicit [data-role="empty-state"] screens must be exempt from HIER-HOLLOW-01');
   });
+
+  it('OVL-BOTTOM-BAR-01 and CRAFT-CTA-SPAM-01 catch tabbar-sliced buttons and repeating purple CTA spam on mobile', async () => {
+    const ws = makeTmp('ag-probe-mobile-restraint-');
+    ensureDesignWorkspace(ws);
+
+    upsertBoard(ws, {
+      id: 'mobile-cluttered',
+      label: 'Cluttered Mobile Inbox',
+      platform: 'ios',
+      w: 393,
+      h: 852,
+      html: `
+        <style>
+          body { margin: 0; background: #0B0C0F; color: #F4F5F8; font-family: -apple-system, sans-serif; }
+          .list { padding: 64px 16px 0; display: flex; flex-direction: column; gap: 16px; }
+          .card { padding: 16px; border-radius: 14px; background: #14161C; border: 1px solid rgba(255,255,255,0.08); height: 220px; display: flex; flex-direction: column; justify-content: flex-end; }
+          .cta { height: 44px; width: 220px; border-radius: 10px; border: none; background: #6C76E8; color: #FFFFFF; font-weight: 600; }
+          .tabbar { position: fixed; left: 16px; right: 16px; bottom: 20px; height: 60px; border-radius: 999px; background: rgba(24,26,32,0.92); display: flex; align-items: center; justify-content: space-around; }
+        </style>
+        <main class="list" data-ue-id="clutter-root">
+          <div class="card"><button class="cta" data-ue-id="cta-1">Approve 1</button></div>
+          <div class="card"><button class="cta" data-ue-id="cta-2">Approve 2</button></div>
+          <div class="card"><button class="cta" data-ue-id="cta-3">Approve 3</button></div>
+        </main>
+        <nav class="tabbar" role="tablist" data-ue-id="floating-tabbar"><span>Inbox</span><span>Agents</span></nav>
+      `,
+    });
+
+    upsertBoard(ws, {
+      id: 'mobile-clean-linear',
+      label: 'Restrained Linear Mobile',
+      platform: 'ios',
+      w: 393,
+      h: 852,
+      html: `
+        <style>
+          body { margin: 0; background: #0B0C0F; color: #F4F5F8; font-family: -apple-system, sans-serif; }
+          .list { padding: 68px 20px 116px; display: flex; flex-direction: column; gap: 14px; }
+          .row { padding: 14px 0; border-bottom: 0.5px solid rgba(255,255,255,0.08); }
+          .primary { height: 44px; width: 100%; border-radius: 10px; border: none; background: #5E6AD2; color: #FFFFFF; font-weight: 600; }
+          .tabbar { position: fixed; left: 20px; right: 20px; bottom: 20px; height: 56px; border-radius: 999px; background: rgba(22,24,29,0.88); display: flex; align-items: center; justify-content: space-around; }
+        </style>
+        <main class="list" data-ue-id="clean-root">
+          <div class="row" data-ue-id="row-1">Research summary ready</div>
+          <div class="row" data-ue-id="row-2">Design review rescheduled</div>
+          <div class="row" data-ue-id="row-3">Daily digest archived</div>
+          <button class="primary" data-ue-id="primary-cta">Review Selected</button>
+        </main>
+        <nav class="tabbar" role="tablist" data-ue-id="clean-tabbar"><span>Focus</span><span>Agents</span></nav>
+      `,
+    });
+
+    const res = await runDesignProbe(ws, {
+      boardIds: ['mobile-cluttered', 'mobile-clean-linear'],
+      layers: [1, 3],
+      activePacks: [],
+      pluginRoot: PLUGIN_ROOT,
+    });
+
+    const ovlBad = res.findings.filter((f) => f.boardId === 'mobile-cluttered' && f.id === 'OVL-BOTTOM-BAR-01');
+    const spamBad = res.findings.filter((f) => f.boardId === 'mobile-cluttered' && f.id === 'CRAFT-CTA-SPAM-01');
+    const ovlGood = res.findings.filter((f) => f.boardId === 'mobile-clean-linear' && f.id === 'OVL-BOTTOM-BAR-01');
+    const spamGood = res.findings.filter((f) => f.boardId === 'mobile-clean-linear' && f.id === 'CRAFT-CTA-SPAM-01');
+
+    assert.equal(ovlBad.length, 1, `Expected OVL-BOTTOM-BAR-01 on mobile-cluttered, got: ${JSON.stringify(res.findings)}`);
+    assert.equal(spamBad.length, 1, `Expected CRAFT-CTA-SPAM-01 on mobile-cluttered, got: ${JSON.stringify(res.findings)}`);
+    assert.equal(ovlGood.length, 0, `Unexpected OVL-BOTTOM-BAR-01 on mobile-clean-linear: ${JSON.stringify(ovlGood)}`);
+    assert.equal(spamGood.length, 0, `Unexpected CRAFT-CTA-SPAM-01 on mobile-clean-linear: ${JSON.stringify(spamGood)}`);
+  });
 });

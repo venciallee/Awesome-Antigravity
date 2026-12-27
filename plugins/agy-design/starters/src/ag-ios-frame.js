@@ -134,10 +134,25 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
     return rects;
   }
 
+  _isDarkMode() {
+    const explicit = this.getAttribute('data-surface-mode') || this.getAttribute('theme');
+    if (explicit === 'dark') return true;
+    if (explicit === 'light') return false;
+    const rootNode = typeof this.getRootNode === 'function' ? this.getRootNode() : null;
+    const hostMode = rootNode && rootNode.host && typeof rootNode.host.getAttribute === 'function'
+      ? rootNode.host.getAttribute('data-surface-mode')
+      : null;
+    if (hostMode === 'dark') return true;
+    const docMode = typeof document !== 'undefined'
+      ? (document.documentElement?.getAttribute('data-surface-mode') || document.documentElement?.getAttribute('data-theme'))
+      : null;
+    return docMode === 'dark';
+  }
+
   _render() {
     if (!this._root) return;
     const m = this._getMetrics();
-    const dark = (this.getAttribute('data-surface-mode') || this.getAttribute('theme')) === 'dark';
+    const dark = this._isDarkMode();
     const time = this.getAttribute('time') || '9:41';
     const showBezel = this.getAttribute('bezel') !== 'false';
     const marginX = m.width >= 414 ? 20 : 16;
@@ -206,11 +221,11 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
           height: ${m.height}px;
           border-radius: ${radius}px;
           border: ${bezelBorder};
-          background: ${bg};
+          background: var(--color-bg-canvas, ${bg});
           overflow: hidden;
-          box-sizing: content-box;
+          box-sizing: border-box;
           container-type: inline-size;
-          box-shadow: ${showBezel ? '0 24px 60px rgba(0,0,0,0.22)' : 'none'};
+          box-shadow: ${showBezel ? '0 24px 60px rgba(0,0,0,0.34), 0 0 0 0.5px rgba(255,255,255,0.12)' : 'none'};
         }
         .viewport {
           position: relative;
@@ -219,8 +234,8 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
           overflow-y: auto;
           overflow-x: hidden;
           box-sizing: border-box;
-          background: var(--bg-primary, ${bg});
-          color: var(--label-primary, ${fg});
+          background: var(--color-bg-canvas, var(--bg-primary, ${bg}));
+          color: var(--color-text-primary, var(--label-primary, ${fg}));
         }
         .status-bar {
           position: absolute;
@@ -231,13 +246,19 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
           display: flex;
           align-items: center;
           justify-content: space-between;
-          padding: 0 24px;
+          padding: 0 22px;
           pointer-events: none;
-          color: ${fg};
+          color: var(--ag-status-ink, var(--color-text-primary, ${fg}));
           font-size: 15px;
           font-weight: 600;
           letter-spacing: -0.24px;
           font-variant-numeric: tabular-nums;
+        }
+        :host-context([data-surface-mode="dark"]) .status-bar {
+          color: var(--ag-status-ink, var(--color-text-primary, #ffffff));
+        }
+        :host-context([data-surface-mode="dark"]) .home-pill {
+          background: rgba(255,255,255,0.82);
         }
         .status-icons {
           display: inline-flex;

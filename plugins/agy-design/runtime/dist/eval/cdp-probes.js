@@ -1028,6 +1028,81 @@ export function buildDomAuditScript(
         }
       }
 
+      // 8f-5. OVL-BOTTOM-BAR-01: floating/fixed bottom tab bar or action bar must not clip or cover underlying buttons/cards
+      if (platform === 'ios' || platform === 'android' || platform === 'miniprogram' || boardW <= 500) {
+        const bottomBars = [];
+        for (const el of document.querySelectorAll('nav, footer, [role="tablist"], [data-role="tabbar"], .tab-bar, .tabbar, .bottom-bar, .floating-tabbar, .dock')) {
+          if (!isVisible(el) || el.closest('[data-ue-chrome="true"]') || isIgnored(el, 'overlap')) continue;
+          const cs = getComputedStyle(el);
+          if (cs.position !== 'fixed' && cs.position !== 'sticky' && cs.position !== 'absolute') continue;
+          const r = el.getBoundingClientRect();
+          if (r.height >= 36 && r.height <= 120 && r.width >= boardW * 0.45 && r.top >= boardH * 0.68 && r.bottom <= boardH + 8) {
+            bottomBars.push({ el, r });
+          }
+        }
+        let occludedHit = null;
+        for (const bar of bottomBars) {
+          for (const target of document.querySelectorAll('button, a[role="button"], a, [data-ue-id]')) {
+            if (!isVisible(target) || target === bar.el || bar.el.contains(target) || target.contains(bar.el)) continue;
+            if (target.closest('[data-ue-chrome="true"]') || isIgnored(target, 'overlap')) continue;
+            const tr = target.getBoundingClientRect();
+            // Focus on interactive buttons or leaf content blocks (skip full-screen scroll wrappers)
+            const isInteractive = target.matches('button, a[role="button"], a');
+            if (!isInteractive && (tr.height > boardH * 0.35 || tr.height < 12 || target.children.length > 0)) continue;
+            if (tr.width < 24 || tr.height < 12) continue;
+            const overlapX = Math.min(bar.r.right, tr.right) - Math.max(bar.r.left, tr.left);
+            const overlapY = Math.min(bar.r.bottom, tr.bottom) - Math.max(bar.r.top, tr.top);
+            if (overlapX >= 16 && overlapY >= 8) {
+              occludedHit = {
+                ueId: getUeId(target),
+                barUeId: getUeId(bar.el),
+                overlapY: Math.round(overlapY),
+              };
+              break;
+            }
+          }
+          if (occludedHit) break;
+        }
+        if (occludedHit) {
+          hierarchyFindings.push({
+            id: 'OVL-BOTTOM-BAR-01',
+            severity: 'P1',
+            ueId: occludedHit.ueId,
+            layer: 1,
+            category: 'overlap',
+            message: 'Floating bottom bar (' + occludedHit.barUeId + ') overlaps underlying content (' + occludedHit.ueId + ') by ' + occludedHit.overlapY + 'px.',
+            fixHint: 'Add bottom padding (>= tabBarHeight + safeBottom + 24px) to the scrollable content container or reduce card vertical density so floating bottom chrome never slices content.',
+          });
+        }
+      }
+
+      // 8f-6. CRAFT-CTA-SPAM-01: prevent repeating heavy solid-accent CTA buttons across mobile list cards (95/5 restraint)
+      const isSpecSheetBoard = Boolean(document.querySelector('[data-ue-id="spec-root"], [data-screen-label*="Spec Sheet"]'));
+      if ((platform === 'ios' || platform === 'android' || platform === 'miniprogram' || boardW <= 500) && !isSpecSheetBoard) {
+        const heavyAccentCtas = [];
+        for (const btn of document.querySelectorAll('button, a[role="button"], .btn')) {
+          if (!isVisible(btn) || btn.closest('[data-ue-chrome="true"]') || btn.closest('nav, [role="tablist"]') || isIgnored(btn, 'cta-spam')) continue;
+          const r = btn.getBoundingClientRect();
+          if (r.top < 0 || r.top > boardH || r.width < 88 || r.height < 30) continue;
+          const cs = getComputedStyle(btn);
+          const bg = parseRgbSat(cs.backgroundColor);
+          if (bg.alpha >= 0.65 && bg.sat >= 0.28) {
+            heavyAccentCtas.push({ el: btn, r, ueId: getUeId(btn) });
+          }
+        }
+        if (heavyAccentCtas.length >= 3) {
+          hierarchyFindings.push({
+            id: 'CRAFT-CTA-SPAM-01',
+            severity: 'P1',
+            ueId: heavyAccentCtas[0].ueId,
+            layer: 1,
+            category: 'hierarchy',
+            message: 'Mobile viewport stacks ' + heavyAccentCtas.length + ' saturated solid-accent CTA buttons (ceiling <= 2; ideal <= 1).',
+            fixHint: 'Keep at most 1 primary solid-accent CTA per mobile screen. Inside list items, replace repeated solid color buttons with hairline rows, swipe/tap-to-detail, or quiet ghost actions.',
+          });
+        }
+      }
+
       // 8g. HIER-TABLE-01: numeric <td> right-aligned + tabular-nums (exempt editorial-open tables)
       const numCellRe = /^[$€£¥+\\-−]?\\d[\\d,.]*(?:%|ms|s|px|KB|MB|GB)?$/;
       for (const td of document.querySelectorAll('table td')) {
