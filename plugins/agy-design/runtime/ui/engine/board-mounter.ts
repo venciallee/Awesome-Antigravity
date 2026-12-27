@@ -29,6 +29,104 @@ export interface BoardMounterMountedRecord extends MountedBoardState {
   boardSheet?: CSSStyleSheet;
   overrideSheet?: CSSStyleSheet;
   lockedUeIds: Set<string>;
+  /** The board's own intended surface mode (independent of dark/light IDE shell). */
+  naturalSurfaceMode: 'light' | 'dark';
+  /** Currently active surface mode (naturalSurfaceMode unless user clicked preview override). */
+  resolvedSurfaceMode: 'light' | 'dark';
+  /** Original dominant background color from manifest for restoring light/dark canvas backdrop. */
+  dominantBg?: string;
+  isDeviceFramed: boolean;
+}
+
+const DEVICE_FRAME_TAG_SELECTOR = 'ag-miniprogram-frame, ag-ios-frame, ag-android-frame, ag-window-frame';
+
+/**
+ * Computes WCAG relative luminance (0 = pure black, 1 = pure white) for common CSS color formats
+ * (`#RGB`, `#RRGGBB`, `#RRGGBBAA`, `rgb(...)`, `rgba(...)`, and `white`/`black` keywords).
+ * Returns `null` if the string cannot be parsed into an opaque/semi-opaque RGB color.
+ */
+export function computeCssColorLuminance(rawColor?: string | null): number | null {
+  if (!rawColor || typeof rawColor !== 'string') return null;
+  const trimmed = rawColor.trim().toLowerCase();
+  if (!trimmed || trimmed === 'transparent') return null;
+  if (trimmed === 'white') return 1;
+  if (trimmed === 'black') return 0;
+
+  let r: number;
+  let g: number;
+  let b: number;
+
+  const hex3 = /^#([0-9a-f]{3})$/.exec(trimmed);
+  const hex6 = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/.exec(trimmed);
+  const rgbMatch = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(
+    trimmed,
+  );
+
+  if (hex3?.[1]) {
+    r = Number.parseInt(hex3[1][0]! + hex3[1][0]!, 16) / 255;
+    g = Number.parseInt(hex3[1][1]! + hex3[1][1]!, 16) / 255;
+    b = Number.parseInt(hex3[1][2]! + hex3[1][2]!, 16) / 255;
+  } else if (hex6?.[1]) {
+    r = Number.parseInt(hex6[1].slice(0, 2), 16) / 255;
+    g = Number.parseInt(hex6[1].slice(2, 4), 16) / 255;
+    b = Number.parseInt(hex6[1].slice(4, 6), 16) / 255;
+  } else if (rgbMatch) {
+    const alphaRaw = rgbMatch[4];
+    if (alphaRaw !== undefined) {
+      const alpha = alphaRaw.endsWith('%')
+        ? Number.parseFloat(alphaRaw) / 100
+        : Number.parseFloat(alphaRaw);
+      if (Number.isFinite(alpha) && alpha <= 0.01) return null;
+    }
+    r = Math.max(0, Math.min(255, Number.parseFloat(rgbMatch[1]!))) / 255;
+    g = Math.max(0, Math.min(255, Number.parseFloat(rgbMatch[2]!))) / 255;
+    b = Math.max(0, Math.min(255, Number.parseFloat(rgbMatch[3]!))) / 255;
+  } else {
+    return null;
+  }
+
+  const toLinear = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+}
+
+/**
+ * Resolves a board's intended surface mode WITHOUT letting the IDE's dark/light shell invert it.
+ * Priority:
+ *  1. Explicit user preview override (only when user clicked the preview theme toggle in Canvas/Tweaks)
+ *  2. Explicit `data-surface-mode="light|dark"` (or device-frame `theme`/`appearance`) in board HTML
+ *  3. Explicit `board.surfaceMode` in manifest
+ *  4. `board.dominantBg` relative luminance (`< 0.4` => `'dark'`, else `'light'`)
+ *  5. Fallback `'light'`
+ */
+export function resolveBoardSurfaceMode(
+  board: Pick<BoardManifestItem, 'dominantBg' | 'surfaceMode'>,
+  html?: string,
+  userOverride?: 'light' | 'dark' | null,
+): 'light' | 'dark' {
+  if (userOverride === 'light' || userOverride === 'dark') {
+    return userOverride;
+  }
+  if (typeof html === 'string' && html.length > 0) {
+    const explicitMode = /\bdata-surface-mode\s*=\s*["'](light|dark)["']/i.exec(html);
+    if (explicitMode?.[1]) {
+      return explicitMode[1].toLowerCase() === 'dark' ? 'dark' : 'light';
+    }
+    const frameMode =
+      /<ag-(?:ios|android|miniprogram|window)-frame\b[^>]*\b(?:theme|appearance)\s*=\s*["'](light|dark)["']/i.exec(
+        html,
+      );
+    if (frameMode?.[1]) {
+      return frameMode[1].toLowerCase() === 'dark' ? 'dark' : 'light';
+    }
+  }
+  if (board.surfaceMode === 'light' || board.surfaceMode === 'dark') {
+    return board.surfaceMode;
+  }
+  const lum = computeCssColorLuminance(board.dominantBg);
+  if (lum !== null) {
+    return lum < 0.4 ? 'dark' : 'light';
+  }
+  return 'light';
 }
 
 export interface BoardMounterHost {
@@ -84,6 +182,7 @@ export class BoardMounter {
   private tokensCss = '';
   private packCss = '';
   private tweaksCss = '';
+  private userSurfaceModeOverride: 'light' | 'dark' | null = null;
 
   // Shared singleton CSSStyleSheets reused across ALL mounted Shadow DOM artboards
   private readonly sharedBaseSheet: CSSStyleSheet | null;
@@ -287,12 +386,15 @@ export class BoardMounter {
     hostEl.className = 'artboard-host';
     hostEl.dataset.boardId = board.id;
     const isDeviceFramed = /<ag-(?:ios|android|miniprogram|window)-frame\b/i.test(cached.html);
+    const naturalSurfaceMode = resolveBoardSurfaceMode(board, cached.html, null);
+    const resolvedSurfaceMode = this.userSurfaceModeOverride ?? naturalSurfaceMode;
     if (isDeviceFramed) {
       hostEl.dataset.framed = 'true';
-    } else if (board.dominantBg && this.host.getSurfaceMode() !== 'dark') {
+    } else if (board.dominantBg && !this.userSurfaceModeOverride) {
       hostEl.style.background = board.dominantBg;
     }
-    hostEl.setAttribute('data-surface-mode', this.host.getSurfaceMode());
+    hostEl.setAttribute('data-surface-mode', resolvedSurfaceMode);
+    hostEl.dataset.naturalSurfaceMode = naturalSurfaceMode;
     hostEl.style.width = `${board.w}px`;
     hostEl.style.height = `${board.h}px`;
     hostEl.style.transform = `translate3d(${board.x}px, ${board.y}px, 0)`;
@@ -357,6 +459,7 @@ export class BoardMounter {
     const contentWrap = document.createElement('div');
     contentWrap.style.cssText = 'width:100%;height:100%;position:relative;';
     contentWrap.innerHTML = cached.html;
+    this.syncFrameElementsSurfaceMode(contentWrap, resolvedSurfaceMode, Boolean(this.userSurfaceModeOverride));
     shadow.appendChild(contentWrap);
 
     if (!usedAdopted) {
@@ -383,6 +486,10 @@ export class BoardMounter {
       layers,
       localRectsByUeId,
       lockedUeIds,
+      naturalSurfaceMode,
+      resolvedSurfaceMode,
+      dominantBg: board.dominantBg,
+      isDeviceFramed,
     };
 
     this.mountedBoards.set(board.id, record);
@@ -422,9 +529,62 @@ export class BoardMounter {
     mounted.hostEl.style.transform = `translate3d(${x}px, ${y}px, 0)`;
   }
 
-  public setSurfaceMode(theme: 'light' | 'dark'): void {
+  /**
+   * Explicitly override mounted boards' preview surface mode (ONLY when the user clicks
+   * a preview-theme switch inside Canvas/Tweaks; pass `null` to restore each board's natural mode).
+   */
+  public setUserSurfaceModeOverride(theme: 'light' | 'dark' | null): void {
+    this.userSurfaceModeOverride = theme;
     for (const m of this.mountedBoards.values()) {
-      m.hostEl.setAttribute('data-surface-mode', theme);
+      const nextMode = theme ?? m.naturalSurfaceMode;
+      m.resolvedSurfaceMode = nextMode;
+      m.hostEl.setAttribute('data-surface-mode', nextMode);
+      if (!m.isDeviceFramed) {
+        if (!theme && m.dominantBg) {
+          m.hostEl.style.background = m.dominantBg;
+        } else if (theme && theme !== m.naturalSurfaceMode) {
+          m.hostEl.style.background = '';
+        } else if (m.dominantBg) {
+          m.hostEl.style.background = m.dominantBg;
+        }
+      }
+      this.syncFrameElementsSurfaceMode(m.shadow, nextMode, theme !== null, theme === null);
+    }
+  }
+
+  public getUserSurfaceModeOverride(): 'light' | 'dark' | null {
+    return this.userSurfaceModeOverride;
+  }
+
+  /** Backward-compatible explicit preview override setter. */
+  public setSurfaceMode(theme: 'light' | 'dark'): void {
+    this.setUserSurfaceModeOverride(theme);
+  }
+
+  private syncFrameElementsSurfaceMode(
+    root: ParentNode,
+    mode: 'light' | 'dark',
+    forceOverride: boolean,
+    restoreNatural = false,
+  ): void {
+    if (typeof root.querySelectorAll !== 'function') return;
+    const frames = root.querySelectorAll(DEVICE_FRAME_TAG_SELECTOR);
+    for (let i = 0; i < frames.length; i++) {
+      const frame = frames[i];
+      if (!frame) continue;
+      if (restoreNatural) {
+        const authorMode = frame.getAttribute('data-ag-author-surface-mode');
+        frame.setAttribute('data-surface-mode', authorMode || mode);
+      } else if (forceOverride) {
+        frame.setAttribute('data-surface-mode', mode);
+      } else {
+        const existing = frame.getAttribute('data-surface-mode');
+        if (existing === 'light' || existing === 'dark') {
+          frame.setAttribute('data-ag-author-surface-mode', existing);
+        } else {
+          frame.setAttribute('data-surface-mode', mode);
+        }
+      }
     }
   }
 

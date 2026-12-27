@@ -420,7 +420,7 @@ export class AntigravityCanvasApp {
         }
         this.chrome.showToast(`Pack: ${packId}`);
       },
-      onToggleTheme: () => this.applyTheme(this.surfaceMode === 'dark' ? 'light' : 'dark'),
+      onToggleTheme: () => this.applyTheme(this.surfaceMode === 'dark' ? 'light' : 'dark', 'user'),
       onUndo: () => this.opEngine.performUndo(),
       onRedo: () => this.opEngine.performRedo(),
       onZoomStep: (factor) => {
@@ -517,7 +517,7 @@ export class AntigravityCanvasApp {
       getSurfaceMode: () => this.surfaceMode,
       getUndoCount: () => this.undoRedo.getUndoCount(),
       getRedoCount: () => this.undoRedo.getRedoCount(),
-      onToggleTheme: () => this.applyTheme(this.surfaceMode === 'dark' ? 'light' : 'dark'),
+      onToggleTheme: () => this.applyTheme(this.surfaceMode === 'dark' ? 'light' : 'dark', 'user'),
       onToggleLayers: () => {
         if (this.isMobileLayout) {
           this.mobileUi.openHalfSheet('pages');
@@ -1424,14 +1424,18 @@ export class AntigravityCanvasApp {
     this.chrome.syncToolButtons(tool);
   }
 
-  private applyTheme(theme: 'light' | 'dark'): void {
+  private applyTheme(theme: 'light' | 'dark', source: 'host' | 'user' = 'host'): void {
     this.surfaceMode = theme;
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.setAttribute('data-surface-mode', theme);
     document.documentElement.style.colorScheme = theme;
     const appEl = document.getElementById('app');
     if (appEl) appEl.dataset.theme = theme;
-    this.boardMounter.setSurfaceMode(theme);
+    // Only apply preview surface-mode override to mounted boards when the user explicitly
+    // clicks the theme toggle in Canvas/Tweaks; never let the dark IDE shell invert light boards.
+    if (source === 'user') {
+      this.boardMounter.setUserSurfaceModeOverride(theme);
+    }
     this.chrome.syncSurfaceModeButton();
     this.projectsHub?.syncThemeButton();
     this.scheduleRender();

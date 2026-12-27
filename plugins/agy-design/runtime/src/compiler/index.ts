@@ -530,8 +530,18 @@ function resolveLocalAssets(
       relToDesign = rec.relPath;
     } else {
       const candidate = join(boardDir, trimmed);
-      relToDesign = relative(designDir, candidate).split('\\').join('/');
-      if (relToDesign.startsWith('..')) return null;
+      let relCandidate = relative(designDir, candidate).split('\\').join('/');
+      if (relCandidate.startsWith('..') || !existsSync(join(designDir, relCandidate))) {
+        const stripped = trimmed
+          .replace(/^(?:\.design\/)+/, '')
+          .replace(/^(?:\.\.\/)+/, '')
+          .replace(/^\.\//, '');
+        if (/^assets\//.test(stripped) && existsSync(join(designDir, stripped))) {
+          relCandidate = stripped;
+        }
+      }
+      if (relCandidate.startsWith('..')) return null;
+      relToDesign = relCandidate;
     }
 
     let absPath: string;

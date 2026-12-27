@@ -1,6 +1,6 @@
 # Editorial Paper — Warm Print Craft (`editorial-paper`)
 
-An editorial aesthetic inspired by fine technical print, architectural monographs, and calm human-first stationery. Composes cleanly with any platform pack (`web@wcag2.2`, `apple-ios@26-liquid-glass`, decks, docs, diagrams).
+An editorial aesthetic inspired by fine technical print, architectural monographs, and calm human-first stationery. **Strict Domain Scope (Zero Cross-Domain Leakage):** Use ONLY for writing, knowledge bases, personal companions, technical docs, architectural monographs, and print decks/briefs. **STRICTLY FORBIDDEN** on hard-tech Developer APIs, Payment Infrastructure, Cloud/Compute Consoles, high-frequency Operations Paywalls, and Game UI (route those to `minimal-workbench`, `swiss-technical`, `luxury-commerce`, or `game-ui`).
 
 ## Aesthetic Invariants
 
@@ -16,8 +16,8 @@ An editorial aesthetic inspired by fine technical print, architectural monograph
    - **Chromeless Open Warm-Paper Lists (`.ag-ep-open-list`):** Use **zero borders and zero dividers** directly on `#FAF9F5` paper for creation streams and active task flows.
    - **Middle Truncation (`.ag-ep-mid-truncate`):** Preserve file extensions and trailing version suffixes on long names (`Design_Spec_Overview_…_v4.md`).
    - **Rounded Tree Connectors (`└` / `╰`, `.ag-ep-tree-branch`):** Hang live micro-thumbnail document cards (`.ag-ep-micro-thumb`, e.g., `Document · Opened 16 hr ago`) directly off parent items instead of flat bullet links.
-   - **Dashed-Border Quiet Box Empty States (`.ag-ep-quiet-empty`):** Render empty states inside a `1px dashed` transparent box paired with **monoline `1.5px` spot illustrations** and **duotone stationery icons** (`--ep-ink` stroke + `--ep-accent-soft` fill) — zero glossy 3D clipart.
+   - **Living Pre-Data Empty States (Ban Wireframe Dashed Boxes):** Render empty states with calm **living pre-data spatial previews** (translucent prompt over shaded preview curve/skeleton + clear plain-language explanation + primary CTA) instead of dated `1px dashed` empty boxes or glossy 3D clipart.
 5. **Editorial Borderless / Open Table Grammar (`data-table-variant="editorial-open"` / `.ag-ep-open-table`):**
    - For 2–3 column prose/chat/status summaries, render **chromeless open tables**: NO outer card, NO header background fill, NO vertical borders, NO zebra striping, and **NO bottom border on the last row**.
    - Align **flush-left with surrounding prose** (`padding-inline-start: 0` on col 1), use `0.5px`/`1px` horizontal hairline row dividers, `16–24px` column gutters, bold-only headers (`600`), `12–16px` vertical row padding, and `text-align: left` + `vertical-align: top` natural wrapping.
-6. **Zero Drop-Shadow Bloat & `40–50%` Negative Space:** Separate layers through warm tonal shifts (`#FAF9F5` → `#F0EFEA` → `#FFFFFF`), generous whitespace (`>= 38%` floor), and `1px` hairlines (`--ep-hairline`), reserving deep `#141413` slate blocks sparingly as visual anchors.
+6. **Zero Drop-Shadow Bloat, Focal Weight Balance & `40–50%` Negative Space:** Separate layers through warm tonal shifts (`#FAF9F5` → `#F0EFEA` → `#FFFFFF`), generous whitespace (`>= 38%` floor), and `1px` hairlines (`--ep-hairline`). Reserve deep `#141413` slate blocks sparingly — **never** let a massive dark code/terminal slab overpower a thin `400`-weight serif H1 or steal focal gravity off-center.

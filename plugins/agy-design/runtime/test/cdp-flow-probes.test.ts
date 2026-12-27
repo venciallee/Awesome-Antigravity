@@ -914,11 +914,11 @@ describe('CDP Interactive Flow State-Machine Probes (Leap 2)', () => {
     assert.ok(ids.has('FLOW-CDP-SCROLL-01'));
     assert.ok(ids.has('FLOW-CDP-STATE-01'));
   });
-  it('preserves buildDomAuditScript compatibility and compiles cleanly across all 16 Gold fixture metadata entries', () => {
+  it('preserves buildDomAuditScript compatibility and compiles cleanly across all 18 Gold fixture metadata entries', () => {
     const goldFiles = readdirSync(FIXTURES_DIR)
       .filter((f) => f.startsWith('gold-') && f.endsWith('.html'))
       .sort();
-    assert.equal(goldFiles.length, 16, 'Expected 16 Gold benchmark fixtures');
+    assert.equal(goldFiles.length, 18, 'Expected 18 Gold benchmark fixtures');
     for (const file of goldFiles) {
       const id = file.replace(/\.html$/, '');
       const platform = file.includes('-ios-')

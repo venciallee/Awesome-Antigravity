@@ -1,13 +1,14 @@
 {
   "schemaVersion": 1,
   "name": "agy-design-reference-benchmarks",
-  "description": "Structured Apple Design Awards (ADA 2024-2026), Top Dribbble Craft, and Mobbin Production Flow & Technical Docs reference benchmarks with measurable structural targets, Anti-Dribbblisation usability gates, and Flow/Edge-State gates. Optional local reference PNGs live in gitignored evals/references/<id>.png.",
+  "description": "Structured Apple Design Awards (ADA 2024-2026), Top Dribbble Craft, Mobbin Production Flow & Borderless Mobile, and Game UI (RPG/Anime/Cozy/Tactical) reference benchmarks with measurable structural targets, Anti-Dribbblisation usability gates, and Flow/Edge-State gates. Optional local reference PNGs live in gitignored evals/references/<id>.png.",
   "localReferencesDir": "evals/references",
   "counts": {
-    "total": 34,
+    "total": 44,
     "appleAda": 16,
     "dribbble": 12,
-    "mobbinFlow": 6
+    "mobbinFlow": 10,
+    "gameUi": 6
   },
   "benchmarks": [
     {
@@ -1124,6 +1125,340 @@
       "flowGate": {
         "scannableHeadingCadence": true,
         "oneDiagramOneQuestion": true
+      }
+    },
+    {
+      "id": "game-01",
+      "family": "game-ui",
+      "gameCategory": "Dark Fantasy RPG",
+      "archetype": "Dark Fantasy RPG Character & Inventory Stage (Diablo IV / Elden Ring-class)",
+      "referenceUrl": "https://www.gameuidatabase.com/",
+      "platform": "web",
+      "activePacks": ["game-ui"],
+      "localScreenshotSlot": "evals/references/game-01.png",
+      "craftTraits": [
+        "Atmospheric obsidian-slate staging with sculpted antique-gold hairlines and luminous alabaster titles (>=90% lightness)",
+        "Real illustrated character portrait and rarity-coded item sprites (zero hand-coded wireframe SVGs)",
+        "Tabular combat stats with generous dark visual framing rather than corporate SaaS cards"
+      ],
+      "deterministicRuleIds": ["GAME-CONTRAST-01", "GAME-TARGET-01", "GAME-NUM-01", "ASSET-GAME-01", "TASTE-COLOR-MUD-01"],
+      "vlmRubricIds": ["VLM-GAME-01", "VLM-GAME-02", "VLM-GAME-04"],
+      "structuralTargets": {
+        "minFontPx": 12,
+        "minTouchTargetPx": 48,
+        "requireTabularNums": true,
+        "requireRealArtAssets": true
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      }
+    },
+    {
+      "id": "game-02",
+      "family": "game-ui",
+      "gameCategory": "Stylized Anime / Urban Action",
+      "archetype": "Kinetic Stylized Battle Pass & Agent Roster (Zenless Zone Zero / Persona 5-class)",
+      "referenceUrl": "https://www.gameuidatabase.com/",
+      "platform": "web",
+      "activePacks": ["game-ui"],
+      "localScreenshotSlot": "evals/references/game-02.png",
+      "craftTraits": [
+        "High-contrast graphic silhouettes, bold asymmetric color blocking, and oversized 64-96px rank numerals",
+        "Spring-physics tactile hover/press states and honest implemented motion without fake copy promises",
+        "Illustrated character key art anchoring >=45% of the canvas with zero generic rounded gray SaaS boxes"
+      ],
+      "deterministicRuleIds": ["GAME-CONTRAST-01", "GAME-TARGET-01", "ASSET-GAME-01", "FLOW-MOTION-01"],
+      "vlmRubricIds": ["VLM-GAME-01", "VLM-GAME-02", "VLM-GAME-04"],
+      "structuralTargets": {
+        "minFontPx": 12,
+        "minTouchTargetPx": 48,
+        "displayToBodyRatioMin": 3.0,
+        "requireRealArtAssets": true
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      }
+    },
+    {
+      "id": "game-03",
+      "family": "game-ui",
+      "gameCategory": "Cozy Tactile Indie",
+      "archetype": "Sunlit Cozy Island Crafting & NPC Companion (Animal Crossing / Dave the Diver-class)",
+      "referenceUrl": "https://www.gameuidatabase.com/",
+      "platform": "ios",
+      "activePacks": ["game-ui"],
+      "localScreenshotSlot": "evals/references/game-03.png",
+      "craftTraits": [
+        "Sunlit warm cream/wood materiality with plush 3D-beveled buttons and tactile depth lips",
+        "Pictorial illustrated item sprites and expressive NPC speech/emotion bubbles",
+        "Strictly zero utility list rows, zero editorial-paper forms, and zero wireframe iOS tab bars"
+      ],
+      "deterministicRuleIds": ["GAME-CONTRAST-01", "GAME-TARGET-01", "ASSET-GAME-01", "TASTE-CARDSOUP-01"],
+      "vlmRubricIds": ["VLM-GAME-01", "VLM-GAME-02", "VLM-GAME-03"],
+      "structuralTargets": {
+        "minFontPx": 12,
+        "minTouchTargetPx": 48,
+        "forbidUtilityChrome": true,
+        "requireRealArtAssets": true
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      }
+    },
+    {
+      "id": "game-04",
+      "family": "game-ui",
+      "gameCategory": "Sci-Fi Tactical HUD",
+      "archetype": "Unobstructed Tactical Combat & Squad HUD (Arknights / Halo-class)",
+      "referenceUrl": "https://www.gameuidatabase.com/",
+      "platform": "web",
+      "activePacks": ["game-ui"],
+      "localScreenshotSlot": "evals/references/game-04.png",
+      "craftTraits": [
+        "Preserves >=60% unobstructed live viewport anchored by real atmospheric battlefield art",
+        "Razor-thin peripheral telemetry reticles and tabular-nums squad/ammo counters with localized scrims",
+        "Zero center-screen card soup or dense Excel-style stat tables"
+      ],
+      "deterministicRuleIds": ["GAME-CONTRAST-01", "GAME-NUM-01", "GAME-BLUR-01", "ASSET-GAME-01"],
+      "vlmRubricIds": ["VLM-GAME-01", "VLM-GAME-03", "VLM-GAME-04"],
+      "structuralTargets": {
+        "minUnobstructedViewportPct": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 44,
+        "requireTabularNums": true
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      }
+    },
+    {
+      "id": "game-05",
+      "family": "game-ui",
+      "gameCategory": "Character Stage Lighting",
+      "archetype": "3-Point Lit Hero Inspection & Loadout Stage (Genshin / Honkai-class)",
+      "referenceUrl": "https://www.gameuidatabase.com/",
+      "platform": "web",
+      "activePacks": ["game-ui"],
+      "localScreenshotSlot": "evals/references/game-05.png",
+      "craftTraits": [
+        "Full-bleed directional key-lit character stage (3D or high-craft art) with floating rim-lit loadout selectors",
+        "Quiet elemental accent palette harmonized to the character rather than competing neon gradients",
+        "Honest motion affordances: 360-degree spin copy only when real <ag-three-stage> orbit exists"
+      ],
+      "deterministicRuleIds": ["GAME-CONTRAST-01", "GAME-BLUR-01", "ASSET-GAME-01", "FLOW-MOTION-01"],
+      "vlmRubricIds": ["VLM-GAME-02", "VLM-GAME-03", "VLM-GAME-04"],
+      "structuralTargets": {
+        "minFontPx": 12,
+        "minTouchTargetPx": 48,
+        "requireRealArtAssets": true
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      }
+    },
+    {
+      "id": "game-06",
+      "family": "game-ui",
+      "gameCategory": "Minimalist Spatial Game",
+      "archetype": "Architectural Minimalist Puzzle & Chapter Stage (Monument Valley-class)",
+      "referenceUrl": "https://www.gameuidatabase.com/",
+      "platform": "ios",
+      "activePacks": ["game-ui"],
+      "localScreenshotSlot": "evals/references/game-06.png",
+      "craftTraits": [
+        "Gallery-grade pastel/twilight architectural composition with >=50% serene negative space",
+        "Whisper-quiet chapter typography and diegetic minimal pause/audio controls",
+        "Zero HUD bloat, zero marketing badges, and tactile gentle easing"
+      ],
+      "deterministicRuleIds": ["GAME-CONTRAST-01", "GAME-TARGET-01", "GAME-COPY-01"],
+      "vlmRubricIds": ["VLM-GAME-01", "VLM-GAME-03", "VLM-GAME-04"],
+      "structuralTargets": {
+        "minNegativeSpacePct": 45,
+        "minFontPx": 12,
+        "minTouchTargetPx": 44
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      }
+    },
+    {
+      "id": "mob-07",
+      "family": "mobbin-flow",
+      "mobbinCategory": "Borderless Hero Pace",
+      "archetype": "Borderless Expressive Live Run Pace Screen (Nike Run Club-class)",
+      "referenceUrl": "https://mobbin.com/explore/mobile",
+      "platform": "android",
+      "activePacks": ["android-m3@expressive"],
+      "localScreenshotSlot": "evals/references/mob-07.png",
+      "craftTraits": [
+        "Giant 72-96px tight-tracking hero pace numeral floating over an open atmospheric canvas with zero boxed cards",
+        "Radical subtraction: <=3 quiet unboxed secondary metrics (distance, duration, heart rate) in tabular-nums",
+        "Single tactile spring-press primary pause/stop control with >=48dp touch target"
+      ],
+      "deterministicRuleIds": ["TASTE-CARDSOUP-01", "TASTE-COLOR-MUD-01", "DRB-KPI-01"],
+      "vlmRubricIds": ["VLM-DRB-01", "VLM-DRB-05", "VLM-WEB-01"],
+      "structuralTargets": {
+        "minHeroFontPx": 64,
+        "minNegativeSpacePct": 35,
+        "minTouchTargetPx": 48,
+        "requireTabularNums": true
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 48,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      },
+      "flowGate": {
+        "maxCompetingGroups": 4,
+        "borderlessHeroAnchor": true
+      }
+    },
+    {
+      "id": "mob-08",
+      "family": "mobbin-flow",
+      "mobbinCategory": "Luminous Dark Metrics",
+      "archetype": "Luminous Atmospheric Dark Fitness & Ocean Telemetry (Apple Fitness+ / Tide Guide-class)",
+      "referenceUrl": "https://mobbin.com/explore/mobile",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/mob-08.png",
+      "craftTraits": [
+        "Rich deep chromatic dark canvas (oceanic navy or obsidian-emerald) with crisp >=92% lightness primary H1",
+        "Monochromatic luminous data curves and rings with one soft champagne/mint focal peak (zero muddy brown + cyan clash)",
+        "Single-plane Liquid Glass floating dock with 59pt/34pt safe areas"
+      ],
+      "deterministicRuleIds": ["IOS-SAFE-01", "IOS-SAFE-02", "IOS-GLASS-01", "TASTE-COLOR-MUD-01", "TASTE-CARDSOUP-01"],
+      "vlmRubricIds": ["VLM-APPLE-01", "VLM-APPLE-02", "VLM-APPLE-03"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minTouchTargetPx": 44,
+        "requireTabularNums": true
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "requireReducedTransparencyFallback": true
+      },
+      "flowGate": {
+        "maxCompetingGroups": 5,
+        "borderlessHeroAnchor": true
+      }
+    },
+    {
+      "id": "mob-09",
+      "family": "mobbin-flow",
+      "mobbinCategory": "Warm Tactile Health",
+      "archetype": "Warm Tactile Recovery & Readiness Companion (Gentler Streak-class)",
+      "referenceUrl": "https://mobbin.com/explore/mobile",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass", "organic-lifestyle"],
+      "localScreenshotSlot": "evals/references/mob-09.png",
+      "craftTraits": [
+        "Warm sunlit paper/linen materiality that preserves light surface mode cleanly inside dark IDE hosts",
+        "Organic rounded activity path visualization paired with human, encouraging microcopy and >=38% open space",
+        "Expressive mascot/icon personality without stacked gray card-soup"
+      ],
+      "deterministicRuleIds": ["IOS-SAFE-01", "IOS-SAFE-02", "IOS-TOUCH-01", "TASTE-CARDSOUP-01"],
+      "vlmRubricIds": ["VLM-APPLE-01", "VLM-APPLE-06"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minNegativeSpacePct": 35,
+        "minTouchTargetPx": 44
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      },
+      "flowGate": {
+        "preserveSurfaceModeInDarkHost": true,
+        "maxCompetingGroups": 4
+      }
+    },
+    {
+      "id": "mob-10",
+      "family": "mobbin-flow",
+      "mobbinCategory": "Radical Subtraction Mobile",
+      "archetype": "Radical-Subtraction Daily Planner & Flight Status (Things 3 / Flighty-class)",
+      "referenceUrl": "https://mobbin.com/explore/mobile",
+      "platform": "ios",
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "localScreenshotSlot": "evals/references/mob-10.png",
+      "craftTraits": [
+        "Borderless open hierarchy removing redundant card frames so typography and spacing carry 100% of structure",
+        "Strict <=4 competing data groups per viewport with effortless thumb-zone primary action",
+        "Precision tabular departure/schedule cues and calm spring-physics micro-interactions"
+      ],
+      "deterministicRuleIds": ["IOS-SAFE-01", "IOS-SAFE-02", "IOS-TOUCH-01", "TASTE-CARDSOUP-01", "HIER-DENSE-01"],
+      "vlmRubricIds": ["VLM-APPLE-01", "VLM-APPLE-03", "VLM-APPLE-06"],
+      "structuralTargets": {
+        "safeAreaTopPx": 59,
+        "safeAreaBottomPx": 34,
+        "minNegativeSpacePct": 38,
+        "minTouchTargetPx": 44
+      },
+      "usabilityGate": {
+        "wcagNormalMin": 4.5,
+        "wcagLargeMin": 3.0,
+        "apcaBodyMinLc": 60,
+        "minFontPx": 12,
+        "minTouchTargetPx": 44,
+        "maxHorizontalOverflowPx": 1,
+        "forbidLorem": true
+      },
+      "flowGate": {
+        "maxCompetingGroups": 4,
+        "borderlessHeroAnchor": true
       }
     }
   ]

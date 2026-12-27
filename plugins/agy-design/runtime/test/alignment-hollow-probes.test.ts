@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { findChromiumBinary } from '../src/export/cdp.ts';
-import { buildContactSheetHtml } from '../src/eval/cdp-probes.ts';
+import { buildContactSheetHtml, buildDomAuditScript } from '../src/eval/cdp-probes.ts';
 import { runDesignProbe } from '../src/eval/index.ts';
 import { ensureDesignWorkspace, upsertBoard } from '../src/storage/workspace.ts';
 
@@ -37,6 +37,33 @@ describe('Contact Sheet Framing Alignment', () => {
     assert.match(html, /\.stage\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*center;/);
     assert.match(html, /\.stage img\s*\{[^}]*object-fit:\s*contain;/);
     assert.match(html, /<div class="stage">/);
+    assert.match(html, /data:image\/png;base64,AAAA/, 'contact sheet must default to lossless PNG data URIs');
+  });
+
+  it('calibrates HIER-HOLLOW-01 to >56% void AND <30% coverage while exempting minimal-hero / game-hud / editorial layouts', () => {
+    const js = buildDomAuditScript(
+      {
+        id: 'mobile-hero',
+        label: 'Mobile Hero',
+        file: 'boards/mobile-hero.html',
+        platform: 'ios',
+        renderMode: 'shadow-static',
+        x: 0,
+        y: 0,
+        w: 393,
+        h: 852,
+        contentHash: 'h0',
+      },
+      [],
+      [],
+    );
+    assert.match(js, /maxContiguousVoidPct \?\? 56/);
+    assert.match(js, /minVerticalCoveragePct \?\? 30/);
+    assert.match(js, /voidRatio > maxVoidRatioLimit && covRatio < minCoverageLimit/);
+    assert.match(js, /data-modality="game-hud"/);
+    assert.match(js, /data-layout="minimal-hero"/);
+    assert.match(js, /TYPE-KPI-WRAP-01/);
+    assert.match(js, /IOS-DOCK-MARGIN-01/);
   });
 });
 
@@ -315,5 +342,78 @@ describe('HIER-AXIS-01 & HIER-HOLLOW-01 Deterministic CDP Probes', { skip: !HAS_
     assert.equal(composerOvl.length, 1, `Expected OVL-BOTTOM-BAR-01 on composer overlap, got: ${JSON.stringify(res.findings)}`);
     assert.equal(tinyH1.length, 1, `Expected TYPE-COLLAPSE-01 on 16px h1, got: ${JSON.stringify(res.findings)}`);
     assert.equal(goodH1.length, 0, `Unexpected TYPE-COLLAPSE-01 when using --text-large-title with apple-ios@26: ${JSON.stringify(goodH1)}`);
+  });
+
+  it('TYPE-KPI-WRAP-01 catches 3-line wrapped numeric KPIs and IOS-DOCK-MARGIN-01 catches 0px edge-bleed floating dock pills', async () => {
+    const ws = makeTmp('ag-probe-kpi-dock-');
+    ensureDesignWorkspace(ws);
+
+    upsertBoard(ws, {
+      id: 'kpi-wrap-bad',
+      label: 'Wrapped KPI & Edge-Bleed Dock',
+      platform: 'ios',
+      w: 393,
+      h: 852,
+      html: `
+        <style>
+          body { margin: 0; background: #0D0E12; color: #F4F5F7; font-family: -apple-system, sans-serif; }
+          .screen { min-height: 852px; padding: 64px 16px 120px; box-sizing: border-box; }
+          .kpi-box { width: 38px; overflow-wrap: anywhere; word-break: break-all; }
+          .kpi-num { font-size: 32px; font-weight: 700; display: block; }
+          .dock { position: fixed; left: 0; right: 0; bottom: 34px; display: flex; justify-content: space-between; padding: 0; }
+          .dock-pill { min-width: 92px; height: 48px; border-radius: 999px; border: 0; background: #1D2130; color: #F4F5F7; font-size: 14px; }
+        </style>
+        <main class="screen" data-ue-id="kpi-dock-root">
+          <div class="kpi-box"><span class="kpi-num" data-ue-id="wrapped-kpi">94.2%</span></div>
+        </main>
+        <nav class="dock" data-role="tabbar" data-ue-id="edge-dock">
+          <button type="button" class="dock-pill" data-ue-id="pill-left">订单板</button>
+          <button type="button" class="dock-pill" data-ue-id="pill-mid">工坊</button>
+          <button type="button" class="dock-pill" data-ue-id="pill-right">采集点</button>
+        </nav>
+      `,
+    });
+
+    upsertBoard(ws, {
+      id: 'kpi-wrap-good',
+      label: 'Nowrap KPI & Inset Dock',
+      platform: 'ios',
+      w: 393,
+      h: 852,
+      html: `
+        <style>
+          body { margin: 0; background: #0D0E12; color: #F4F5F7; font-family: -apple-system, sans-serif; }
+          .screen { min-height: 852px; padding: 64px 16px 120px; box-sizing: border-box; }
+          .kpi-num { font-size: 32px; font-weight: 700; white-space: nowrap; display: inline-block; }
+          .dock { position: fixed; left: 0; right: 0; bottom: 38px; display: flex; justify-content: space-between; padding: 0 16px; }
+          .dock-pill { min-width: 92px; height: 48px; border-radius: 999px; border: 0; background: #1D2130; color: #F4F5F7; font-size: 14px; }
+        </style>
+        <main class="screen" data-ue-id="kpi-good-root">
+          <span class="kpi-num" data-ue-id="clean-kpi">94.2%</span>
+        </main>
+        <nav class="dock" data-role="tabbar" data-ue-id="inset-dock">
+          <button type="button" class="dock-pill" data-ue-id="good-left">订单板</button>
+          <button type="button" class="dock-pill" data-ue-id="good-mid">工坊</button>
+          <button type="button" class="dock-pill" data-ue-id="good-right">采集点</button>
+        </nav>
+      `,
+    });
+
+    const res = await runDesignProbe(ws, {
+      boardIds: ['kpi-wrap-bad', 'kpi-wrap-good'],
+      layers: [1, 3],
+      activePacks: [],
+      pluginRoot: PLUGIN_ROOT,
+    });
+
+    const badWrap = res.findings.filter((f) => f.boardId === 'kpi-wrap-bad' && f.id === 'TYPE-KPI-WRAP-01');
+    const badDock = res.findings.filter((f) => f.boardId === 'kpi-wrap-bad' && f.id === 'IOS-DOCK-MARGIN-01');
+    const goodWrap = res.findings.filter((f) => f.boardId === 'kpi-wrap-good' && f.id === 'TYPE-KPI-WRAP-01');
+    const goodDock = res.findings.filter((f) => f.boardId === 'kpi-wrap-good' && f.id === 'IOS-DOCK-MARGIN-01');
+
+    assert.equal(badWrap.length, 1, `Expected TYPE-KPI-WRAP-01 on wrapped KPI, got: ${JSON.stringify(res.findings)}`);
+    assert.equal(badDock.length, 1, `Expected IOS-DOCK-MARGIN-01 on 0px edge-bleed dock pill, got: ${JSON.stringify(res.findings)}`);
+    assert.equal(goodWrap.length, 0, `Unexpected TYPE-KPI-WRAP-01 on nowrap KPI: ${JSON.stringify(goodWrap)}`);
+    assert.equal(goodDock.length, 0, `Unexpected IOS-DOCK-MARGIN-01 on 16px inset dock: ${JSON.stringify(goodDock)}`);
   });
 });

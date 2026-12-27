@@ -11,6 +11,15 @@ Use `<ag-web-shell>` (`1440×900px` Desktop / `834px` Tablet / `390px` Mobile) w
 5. **Keyboard, Semantics & Focus Visibility:** Use native `<a href>` (preserving Cmd/Ctrl+Click & URL state) and `<button type="button">`; never use positive `tabindex > 0`. Always style `:focus-visible` (`>= 2px` outline, `>= 3:1` contrast), set `scroll-padding-top` (`SC 2.4.11` Focus Not Obscured), and satisfy `SC 2.5.8` target size (`>= 24×24px` AA; `>= 44×44px` on touch/coarse pointers).
 6. **Web Authenticity:** Gate hover-only reveals with `@media (hover: hover) and (pointer: fine)` and never hide essential actions behind hover. Never render fake iOS status bars, Home Indicators, or mobile bottom tab bars inside a desktop browser viewport.
 
+## 2025–2026 Web Marketing Title Bar IA, Focal Narrative & Anti-Duplication
+
+- **Canonical 3-Zone Marketing Title Bar (Stripe / Linear Standard):**
+  - **Left:** Brand mark + Brand name ONLY — **strictly ban** API version pills (`API 2026.12`, `v2.4`) or status tags glued beside the logo.
+  - **Middle:** `3–5` crisp single-line non-overlapping navigation links — **ban** floating red/colored active underlines on a landing home page nav bar.
+  - **Right:** Quiet `Sign in` link + **1 high-contrast solid Primary CTA** — **strictly ban** fake marketing SLA green dots (`● 99.998% SLA`) in the nav and duplicate `Docs` / `Sandbox Docs` buttons competing with hero links.
+- **Single-Hero Focal Narrative & Data Integrity:** Cap competing above-the-fold CTAs at `<= 2` (1 primary + 1 quiet secondary). Never repeat the exact same KPI, version number, SLA, or compliance string `2–3×` across nav, hero, stat strip, and footer. Never let a massive dark `#141413` code slab crush the visual weight of a thin serif H1. Always lock short KPI numerals and deltas with `white-space: nowrap` (`TYPE-KPI-WRAP-01`) so values like `94.2%` never wrap vertically, and never leak internal/debug copy (`状态编码:`, `1440×900`, `Style-Agnostic Scaffold`) into visible UI.
+- **Hard Domain-Era Purity:** Never let `editorial-paper` warm-beige literary serif styling leak onto hard-tech Developer APIs, payment infrastructure, or cloud compute consoles (route those to `minimal-workbench` or `swiss-technical` with crisp geometric sans). Ban dated 2014–2019 chrome (boxed action buttons inside every table row, floating active home underlines, multi-badge nav bars).
+
 ## 80 -> 95 Craft Elevation (ADA 2026 & Mobbin Benchmarks)
 
 - **Semantic Status Glyphs & Micro-Iconography:** Upgrade raw monochrome status cells (`Paid`, `Pending`, `In Progress`) and iconless property/inspector rows to calm desaturated tinted status indicators with leading colored dots or crisp `14px` partial-circle SVG glyphs (`>= 4.5:1` ink, `>= 3:1` non-text `SC 1.4.11`).

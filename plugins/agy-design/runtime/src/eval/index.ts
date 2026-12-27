@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileBoard, compileBoardSource } from '../compiler/index.ts';
 import { sanitizeLogicJsForClassicScript } from '../export/standalone-html.ts';
@@ -11,6 +11,86 @@ import { isPackRuleApplicableToPlatform, runStaticProbesForBoard } from './stati
 import type { EvalFinding, UeSpecData } from './static-probes.ts';
 
 export { sanitizeLogicJsForClassicScript };
+
+const PROBE_MAX_INLINE_ASSET_BYTES = 4 * 1024 * 1024; // 4 MiB local image inlining for about:blank CDP probes
+
+function inferProbeAssetMime(filePath: string): string {
+  switch (extname(filePath).toLowerCase()) {
+    case '.png':
+      return 'image/png';
+    case '.jpg':
+    case '.jpeg':
+      return 'image/jpeg';
+    case '.webp':
+      return 'image/webp';
+    case '.gif':
+      return 'image/gif';
+    case '.svg':
+      return 'image/svg+xml';
+    case '.avif':
+      return 'image/avif';
+    case '.woff2':
+      return 'font/woff2';
+    case '.woff':
+      return 'font/woff';
+    default:
+      return 'application/octet-stream';
+  }
+}
+
+/**
+ * Resolves chunked `data-ag-asset` attributes (>128 KiB images deferred by compileBoard)
+ * plus relative `assets/`, `./assets/`, `../assets/`, `.design/assets/` paths in both
+ * HTML `src=""` and CSS `url(...)` into data URIs so `about:blank` CDP probes render
+ * full-resolution generated game/hero art without false `L1-IMG-BROKEN` defects.
+ */
+export function inlineLocalAssetsForCdpProbe(designDir: string, html: string): string {
+  const resolveToDataUri = (rawRef: string): string | null => {
+    const trimmed = rawRef.trim();
+    if (!trimmed || /^(?:data:|blob:|https?:|#|javascript:)/i.test(trimmed)) return null;
+    const normalized = trimmed
+      .replace(/^(?:\.design\/)+/, '')
+      .replace(/^(?:\.\.\/)+/, '')
+      .replace(/^\.\//, '');
+    if (!/^assets\//.test(normalized)) return null;
+    const abs = resolve(designDir, normalized);
+    if (!abs.startsWith(resolve(designDir))) return null;
+    try {
+      if (!existsSync(abs)) return null;
+      const st = statSync(abs);
+      if (!st.isFile() || st.size > PROBE_MAX_INLINE_ASSET_BYTES) return null;
+      const mime = inferProbeAssetMime(abs);
+      const b64 = readFileSync(abs).toString('base64');
+      return `data:${mime};base64,${b64}`;
+    } catch {
+      return null;
+    }
+  };
+
+  let out = html.replace(
+    /(<(?:img|source|video|audio)\b[^>]*?)\bsrc\s*=\s*(["'])\2([^>]*?)\bdata-ag-asset\s*=\s*(["'])([^"']+)\4/gi,
+    (full, pre: string, q: string, mid: string, _q2: string, relPath: string) => {
+      const uri = resolveToDataUri(relPath);
+      if (!uri) return full;
+      return `${pre}src=${q}${uri}${q}${mid}data-ag-asset=${q}${relPath}${q}`;
+    },
+  );
+
+  out = out.replace(
+    /(<(?:img|source|video|audio)\b[^>]*?\bsrc\s*=\s*)(["'])([^"']+)\2/gi,
+    (full, pre: string, q: string, ref: string) => {
+      const uri = resolveToDataUri(ref);
+      return uri ? `${pre}${q}${uri}${q}` : full;
+    },
+  );
+
+  out = out.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (full, _q: string, ref: string) => {
+    const uri = resolveToDataUri(ref);
+    return uri ? `url("${uri}")` : full;
+  });
+
+  return out;
+}
 
 /**
  * Filter workspace active Design Packs for a specific board platform so platform-specific
@@ -415,7 +495,7 @@ export async function runDesignProbe(
     perBoardMetrics[board.id] = staticRes.metrics;
     htmlBoardsForCdp.push({
       board,
-      html: compiledHtml,
+      html: inlineLocalAssetsForCdpProbe(designDir, compiledHtml),
       activeRules: scopedPacks.rules,
       mergedPackCss: scopedPacks.mergedPackCss,
     });

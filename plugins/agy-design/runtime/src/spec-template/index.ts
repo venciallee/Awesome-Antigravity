@@ -1092,10 +1092,34 @@ function buildTweaksControlsForSpec(spec: ResolvedUeSpec): TweakControl[] {
   ];
 }
 
+function tryHexLuminance(raw?: string): number | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const m3 = /^#([0-9a-fA-F]{3})$/.exec(trimmed);
+  const m6 = /^#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?$/.exec(trimmed);
+  if (m3?.[1]) {
+    const [r, g, b] = m3[1].split('');
+    return relativeLuminance(`#${r}${r}${g}${g}${b}${b}`);
+  }
+  if (m6?.[1]) {
+    return relativeLuminance(`#${m6[1]}`);
+  }
+  return null;
+}
+
 export function isDarkFirstSpec(spec: Pick<ResolvedUeSpec, 'styleBrief' | 'colors'>, custom?: CustomUeSpecOverrides): boolean {
   const hasCustomDark = Boolean(custom?.colors?.dark && Object.keys(custom.colors.dark).length > 0);
   const hasCustomLight = Boolean(custom?.colors?.light && Object.keys(custom.colors.light).length > 0);
   if (hasCustomDark && !hasCustomLight) return true;
+  if (hasCustomLight && custom?.colors?.light) {
+    const customLightBg =
+      custom.colors.light.bgCanvas ??
+      custom.colors.light.background ??
+      custom.colors.light.bgSurface ??
+      custom.colors.light.surface;
+    const lum = tryHexLuminance(customLightBg);
+    if (lum !== null && lum < 0.4) return true;
+  }
   const brief = String(spec.styleBrief ?? '').toLowerCase();
   if (brief && (/\b(dark|obsidian|midnight|noir)\b|暗黑|深色|黑曜石/.test(brief)) && !(/\b(light-first|warm paper)\b|浅色优先|暖纸/.test(brief))) {
     return true;
@@ -1103,18 +1127,85 @@ export function isDarkFirstSpec(spec: Pick<ResolvedUeSpec, 'styleBrief' | 'color
   return false;
 }
 
+function buildCompactInlineTokenVars(spec: ResolvedUeSpec, surfaceMode: 'light' | 'dark'): string {
+  const fontSans = ensureLatinFirstCjkStack(spec.typography.fontSans, 'sans');
+  const fontSerif =
+    'Georgia, "New York", "Iowan Old Style", "Songti SC", "STSong", "Noto Serif CJK SC", serif';
+  const fontMono = ensureLatinFirstCjkStack(spec.typography.fontMono, 'mono');
+
+  const lightColorDecls = Object.entries(spec.colors.light)
+    .map(([k, v]) => `--color-${slugifyTokenKey(k)}: ${v};`)
+    .join(' ');
+  const darkColorDecls = Object.entries(spec.colors.dark)
+    .map(([k, v]) => `--color-${slugifyTokenKey(k)}: ${v};`)
+    .join(' ');
+  const typeDecls = spec.typography.scale
+    .map((step) => {
+      const slug = slugifyTokenKey(step.name);
+      return `--text-${slug}: ${step.sizePx}px; --leading-${slug}: ${step.lineHeightPx}px; --weight-${slug}: ${step.weight}; --tracking-${slug}: ${step.trackingEm}em;`;
+    })
+    .join(' ');
+  const spaceDecls = [
+    `--space-base: ${spec.spacing.baseUnitPx}px;`,
+    `--space-page: ${spec.spacing.pageMarginPx}px;`,
+    `--space-section: ${spec.spacing.sectionGapPx}px;`,
+    `--space-card: ${spec.spacing.cardPaddingPx}px;`,
+    ...spec.spacing.scalePx.map((px, idx) => `--space-${idx}: ${px}px;`),
+  ].join(' ');
+  const radiusMotionDecls = [
+    `--radius-sm: ${spec.radii.sm}px;`,
+    `--radius-md: ${spec.radii.md}px;`,
+    `--radius-lg: ${spec.radii.lg}px;`,
+    `--radius-xl: ${spec.radii.xl}px;`,
+    `--radius-pill: ${spec.radii.pill}px;`,
+    `--dur-fast: ${spec.motion.durationsMs.fast}ms;`,
+    `--dur-normal: ${spec.motion.durationsMs.normal}ms;`,
+    `--dur-slow: ${spec.motion.durationsMs.slow}ms;`,
+    `--ease-standard: ${spec.motion.easings.standard};`,
+    `--ease-snappy: ${spec.motion.easings.snappy};`,
+    `--ease-bouncy: ${spec.motion.easings.bouncy};`,
+    `--ease-exit: ${spec.motion.easings.exit};`,
+    `--touch-min: ${spec.interaction.minTouchTargetPx}px;`,
+  ].join(' ');
+
+  const defaultColorDecls = surfaceMode === 'dark' ? `${lightColorDecls} ${darkColorDecls}`.trim() : lightColorDecls;
+  return [
+    `    :root, :host { ${defaultColorDecls} --font-sans: ${fontSans}; --font-serif: ${fontSerif}; --font-mono: ${fontMono}; ${typeDecls} ${spaceDecls} ${radiusMotionDecls} }`,
+    `    :root[data-surface-mode="light"], :host([data-surface-mode="light"]), [data-surface-mode="light"] { ${lightColorDecls} }`,
+    `    :root[data-surface-mode="dark"], :host([data-surface-mode="dark"]), [data-surface-mode="dark"] { ${darkColorDecls} }`,
+  ].join('\n');
+}
+
 export function generateSpecSheetHtml(spec: ResolvedUeSpec, surfaceMode: 'light' | 'dark' = 'light'): string {
+  const lightColors = spec.colors.light ?? {};
   const darkColors = spec.colors.dark ?? {};
-  const swatchCards = Object.entries(spec.colors.light)
-    .map(([k, val], i) => {
+  const activeColors = surfaceMode === 'dark' ? darkColors : lightColors;
+  const fallbackColors = surfaceMode === 'dark' ? lightColors : darkColors;
+
+  const orderedKeys: string[] = [];
+  for (const k of Object.keys(activeColors)) {
+    if (!orderedKeys.includes(k)) orderedKeys.push(k);
+  }
+  for (const k of Object.keys(fallbackColors)) {
+    if (!orderedKeys.includes(k)) orderedKeys.push(k);
+  }
+
+  const swatchCards = orderedKeys
+    .map((k, i) => {
       const slug = slugifyTokenKey(k);
+      const lightVal = lightColors[k];
       const darkVal = darkColors[k];
+      const chipHex = (surfaceMode === 'dark' ? (darkVal ?? lightVal) : (lightVal ?? darkVal)) ?? '#888888';
       const valDisplay =
-        darkVal && darkVal.toLowerCase() !== val.toLowerCase()
-          ? `L ${escapeHtmlText(val)} · D ${escapeHtmlText(darkVal)}`
-          : escapeHtmlText(val);
+        surfaceMode === 'dark' && darkVal
+          ? (lightVal && lightVal.toLowerCase() !== darkVal.toLowerCase()
+              ? `D ${escapeHtmlText(darkVal)} · L ${escapeHtmlText(lightVal)}`
+              : escapeHtmlText(darkVal))
+          : (darkVal && lightVal && darkVal.toLowerCase() !== lightVal.toLowerCase()
+              ? `L ${escapeHtmlText(lightVal)} · D ${escapeHtmlText(darkVal)}`
+              : escapeHtmlText(chipHex));
       return `      <div class="swatch-card" data-ue-id="spec-swatch-${i}">
-        <div class="swatch-chip" style="background: var(--color-${slug});" data-ue-id="spec-swatch-chip-${i}"></div>
+        <div class="swatch-chip" style="background: ${escapeHtmlText(chipHex)}; background: var(--color-${slug}, ${escapeHtmlText(chipHex)});" data-ue-id="spec-swatch-chip-${i}"></div>
         <div class="swatch-meta">
           <div class="swatch-name" data-ue-id="spec-swatch-name-${i}">--color-${escapeHtmlText(slug)}</div>
           <div class="swatch-val" data-ue-id="spec-swatch-val-${i}">${valDisplay}</div>
@@ -1122,6 +1213,13 @@ export function generateSpecSheetHtml(spec: ResolvedUeSpec, surfaceMode: 'light'
       </div>`;
     })
     .join('\n');
+
+  const hasCjkContext = /[\u4E00-\u9FFF\u3400-\u4DBF\u3040-\u30FF\uAC00-\uD7AF]/.test(
+    `${spec.brandName} ${spec.name} ${spec.styleBrief ?? ''}`,
+  );
+  const specimenCopy = hasCjkContext
+    ? 'Aa 永 · 清晰克制的排版节奏 · The quick brown fox 0123456789'
+    : 'The quick brown fox 0123456789';
 
   const typeRows = spec.typography.scale
     .map((step, i) => {
@@ -1132,7 +1230,7 @@ export function generateSpecSheetHtml(spec: ResolvedUeSpec, surfaceMode: 'light'
           <span class="type-nums">${step.sizePx}px / ${step.lineHeightPx}px · w${step.weight} · ${step.trackingEm}em</span>
         </div>
         <div class="type-sample" style="font-size: var(--text-${slug}); line-height: var(--leading-${slug}); font-weight: var(--weight-${slug}); letter-spacing: var(--tracking-${slug});" data-ue-id="spec-type-sample-${i}">
-          ${escapeHtmlText(step.name)} — The quick brown fox 0123456789
+          ${hasCjkContext ? specimenCopy : `${escapeHtmlText(step.name)} — ${specimenCopy}`}
         </div>
       </div>`;
     })
@@ -1181,62 +1279,86 @@ export function generateSpecSheetHtml(spec: ResolvedUeSpec, surfaceMode: 'light'
     )
     .join('\n');
 
-  const lightKeys = Object.keys(spec.colors.light).map(slugifyTokenKey);
-  const bgVar = lightKeys.includes('bg-canvas')
-    ? '--color-bg-canvas'
-    : lightKeys.includes('background')
-      ? '--color-background'
-      : lightKeys.includes('bg-surface')
-        ? '--color-bg-surface'
-        : `--color-${lightKeys[0] ?? 'bg-canvas'}`;
-  const surfaceVar = lightKeys.includes('bg-surface')
-    ? '--color-bg-surface'
-    : lightKeys.includes('surface-elevated')
-      ? '--color-surface-elevated'
-      : lightKeys.includes('surface')
-        ? '--color-surface'
-        : bgVar;
-  const textVar = lightKeys.includes('text-primary')
-    ? '--color-text-primary'
-    : lightKeys.includes('ink')
-      ? '--color-ink'
-      : lightKeys.includes('on-surface')
-        ? '--color-on-surface'
-        : '--color-text';
-  const mutedVar = lightKeys.includes('text-secondary')
-    ? '--color-text-secondary'
-    : lightKeys.includes('text-muted')
-      ? '--color-text-muted'
-      : lightKeys.includes('muted')
-        ? '--color-muted'
-        : textVar;
-  const borderVar = lightKeys.includes('border-subtle')
-    ? '--color-border-subtle'
-    : lightKeys.includes('border')
-      ? '--color-border'
-      : lightKeys.includes('outline')
-        ? '--color-outline'
-        : mutedVar;
+  const activeKeyMap = new Map<string, string>();
+  for (const k of orderedKeys) {
+    const val = (surfaceMode === 'dark' ? (darkColors[k] ?? lightColors[k]) : (lightColors[k] ?? darkColors[k])) ?? '';
+    activeKeyMap.set(slugifyTokenKey(k), val);
+  }
+  const pickRole = (candidates: string[], fallbackSlug: string, fallbackHex: string): { cssVar: string; hex: string } => {
+    for (const c of candidates) {
+      if (activeKeyMap.has(c)) {
+        return { cssVar: `--color-${c}`, hex: activeKeyMap.get(c) || fallbackHex };
+      }
+    }
+    return { cssVar: `--color-${fallbackSlug}`, hex: activeKeyMap.get(fallbackSlug) || fallbackHex };
+  };
+  const bgRole = pickRole(
+    ['bg-canvas', 'background', 'bg-surface'],
+    slugifyTokenKey(orderedKeys[0] ?? 'bgCanvas'),
+    surfaceMode === 'dark' ? '#09090B' : '#FAFAFA',
+  );
+  const surfaceRole = pickRole(
+    ['bg-surface', 'surface-elevated', 'surface'],
+    bgRole.cssVar.replace('--color-', ''),
+    surfaceMode === 'dark' ? '#18181B' : '#FFFFFF',
+  );
+  const textRole = pickRole(
+    ['text-primary', 'ink', 'on-surface', 'text'],
+    'text-primary',
+    surfaceMode === 'dark' ? '#FAFAFA' : '#18181B',
+  );
+  const mutedRole = pickRole(
+    ['text-secondary', 'text-muted', 'muted'],
+    textRole.cssVar.replace('--color-', ''),
+    surfaceMode === 'dark' ? '#A1A1AA' : '#52525B',
+  );
+  const borderRole = pickRole(
+    ['border-subtle', 'border', 'outline'],
+    mutedRole.cssVar.replace('--color-', ''),
+    surfaceMode === 'dark' ? '#27272A' : '#E4E4E7',
+  );
+  const bgVar = bgRole.cssVar;
+  const surfaceVar = surfaceRole.cssVar;
+  const textVar = textRole.cssVar;
+  const mutedVar = mutedRole.cssVar;
+  const borderVar = borderRole.cssVar;
+  const inlineTokenVarsCss = buildCompactInlineTokenVars(spec, surfaceMode);
+
+  const cleanedSpecName = spec.name
+    .replace(/\s*\(Style-Agnostic Scaffold\)\s*/gi, '')
+    .replace(/\bStyle-Agnostic Scaffold\b/gi, '')
+    .trim();
+  const platformSuffix = spec.platform && spec.platform !== 'custom' ? ` (${spec.platform})` : '';
+  const subtitleText =
+    cleanedSpecName && cleanedSpecName.toLowerCase() !== spec.brandName.toLowerCase()
+      ? `${cleanedSpecName}${platformSuffix} · Live token-bound contract`
+      : `${spec.brandName}${platformSuffix} · Live token-bound contract`;
 
   return `<!doctype html>
-<html lang="en">
+<html lang="en" data-surface-mode="${surfaceMode}">
 <head>
   <meta charset="utf-8" />
   <title>00 UE Spec Sheet — ${escapeHtmlText(spec.brandName)}</title>
   <style>
+${inlineTokenVarsCss}
     html, body {
       margin: 0;
       padding: 0;
       width: 100%;
       min-height: 100%;
-      background: var(${bgVar});
+      background: ${escapeHtmlText(bgRole.hex)};
+      background: var(${bgVar}, ${escapeHtmlText(bgRole.hex)});
+      color: ${escapeHtmlText(textRole.hex)};
+      color: var(${textVar}, ${escapeHtmlText(textRole.hex)});
     }
     :host, .ag-board-root {
       display: block;
       width: 100%;
       min-height: 100%;
-      background: var(${bgVar});
-      color: var(${textVar});
+      background: ${escapeHtmlText(bgRole.hex)};
+      background: var(${bgVar}, ${escapeHtmlText(bgRole.hex)});
+      color: ${escapeHtmlText(textRole.hex)};
+      color: var(${textVar}, ${escapeHtmlText(textRole.hex)});
       font-family: var(--font-sans);
       padding: var(--space-page);
       box-sizing: border-box;
@@ -1354,7 +1476,7 @@ export function generateSpecSheetHtml(spec: ResolvedUeSpec, surfaceMode: 'light'
     <header class="spec-header" data-ue-id="spec-header">
       <div>
         <h1 class="spec-title" data-ue-id="spec-title">${escapeHtmlText(spec.brandName)} · UE Specification</h1>
-        <p class="spec-sub" data-ue-id="spec-subtitle">${escapeHtmlText(spec.name)} (${escapeHtmlText(spec.platform)}) · Live token-bound contract</p>
+        <p class="spec-sub" data-ue-id="spec-subtitle">${escapeHtmlText(subtitleText)}</p>
       </div>
       <div class="badge-row" data-ue-id="spec-badges">
         <span class="mono-pill">density: ${escapeHtmlText(spec.defaults.density)}</span>
@@ -1524,17 +1646,43 @@ export async function initUeSpecFromTemplate(
         : baseTemplate.interaction.states,
   };
 
+  const customLightCount = Object.keys(custom?.colors?.light ?? {}).length;
+  const customDarkCount = Object.keys(custom?.colors?.dark ?? {}).length;
+  const isCustomBlank = effectiveTemplateId === 'custom-blank';
+  const replaceBlankLight = isCustomBlank && customLightCount >= 3;
+  const replaceBlankDark = isCustomBlank && customDarkCount >= 3;
+
   const resolvedColors: UeSpecTemplate['colors'] = {
-    light: {
-      ...baseTemplate.colors.light,
-      ...(hasCustomAccent ? { accent: brandAccent, onAccent } : {}),
-      ...(custom?.colors?.light ?? {}),
-    },
-    dark: {
-      ...baseTemplate.colors.dark,
-      ...(hasCustomAccent ? { accent: brandAccent, onAccent } : {}),
-      ...(custom?.colors?.dark ?? {}),
-    },
+    light: replaceBlankLight
+      ? {
+          ...(hasCustomAccent ? { accent: brandAccent, onAccent } : {}),
+          ...(custom?.colors?.light ?? {}),
+        }
+      : replaceBlankDark && customLightCount === 0
+        ? {
+            ...(hasCustomAccent ? { accent: brandAccent, onAccent } : {}),
+            ...(custom?.colors?.dark ?? {}),
+          }
+        : {
+            ...baseTemplate.colors.light,
+            ...(hasCustomAccent ? { accent: brandAccent, onAccent } : {}),
+            ...(custom?.colors?.light ?? {}),
+          },
+    dark: replaceBlankDark
+      ? {
+          ...(hasCustomAccent ? { accent: brandAccent, onAccent } : {}),
+          ...(custom?.colors?.dark ?? {}),
+        }
+      : replaceBlankLight && customDarkCount === 0
+        ? {
+            ...(hasCustomAccent ? { accent: brandAccent, onAccent } : {}),
+            ...(custom?.colors?.light ?? {}),
+          }
+        : {
+            ...baseTemplate.colors.dark,
+            ...(hasCustomAccent ? { accent: brandAccent, onAccent } : {}),
+            ...(custom?.colors?.dark ?? {}),
+          },
     ...(baseTemplate.colors.elevated || custom?.colors?.elevated
       ? {
           elevated: {

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en" data-platform="ios" data-surface-mode="dark">
+<head>
+  <meta charset="utf-8" />
+  <title>Trap — Muddy Ocean Forecast &amp; Dim Gray H1</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 393px;
+      min-height: 852px;
+      background: #070C12;
+      color: #CBD5E1;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+      font-size: 14px;
+    }
+    .ocean-trap {
+      padding: 62px 16px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      background: #070C12;
+    }
+    h1.ocean-dim-title {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 700;
+      color: #7A8590;
+    }
+    .mud-panel {
+      background: linear-gradient(135deg, #4E3C1D 0%, #2E2413 100%);
+      border: 1px solid #3B3424;
+      border-radius: 16px;
+      padding: 18px;
+    }
+    .wave-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      height: 84px;
+      margin-top: 12px;
+    }
+    .chart-bar {
+      width: 28px;
+      border-radius: 4px;
+      background: #00E5FF;
+    }
+  </style>
+</head>
+<body data-platform="ios" data-surface-mode="dark">
+  <main class="ocean-trap" data-ue-id="trap-mud-ocean-root">
+    <h1 class="ocean-dim-title" data-ue-id="trap-mud-ocean-h1">Ocean Tide Forecast</h1>
+    <section class="mud-panel" data-ue-id="trap-mud-panel">
+      <div>Swell Height · Hourly Bars</div>
+      <div class="wave-bars" data-chart="true">
+        <div class="chart-bar" style="height:34px"></div>
+        <div class="chart-bar" style="height:62px"></div>
+        <div class="chart-bar" style="height:78px"></div>
+        <div class="chart-bar" style="height:48px"></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

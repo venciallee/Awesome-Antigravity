@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "suiteName": "agy-design-ci-benchmark-36-p9",
-  "description": "Executable 36-fixture P9 CI benchmark suite (16 Gold Positive boards + 20 Adversarial Trap boards) verifying design_probe accuracy, optical rail alignment, hollow-void density, authentic native navigation chrome, 4-layer UI/logic separation, Anti-Dribbblisation dual-scoring, technical SVG diagrams, scannable tech docs, actionable empty states, ethical paywalls, 5-state lifecycle contracts, P9 Design RFC framing, and zero regressions across platforms, tables, CJK/Latin typography, and CSP hygiene.",
+  "suiteName": "agy-design-ci-benchmark-42-v3",
+  "description": "Executable 42-fixture v3 CI benchmark suite (18 Gold Positive boards + 24 Adversarial Trap boards) verifying design_probe accuracy, borderless expressive mobile craft, luminous oceanic dark surfaces, optical rail alignment, hollow-void density, authentic native navigation chrome, 4-layer UI/logic separation, Anti-Dribbblisation dual-scoring, technical SVG diagrams, scannable tech docs, actionable empty states, ethical paywalls, 5-state lifecycle contracts, P9 Design RFC framing, anti-mediocrity taste/asset/motion-honesty probes, and zero regressions across platforms, tables, CJK/Latin typography, and CSP hygiene.",
   "counts": {
-    "total": 36,
-    "gold": 16,
-    "trap": 20
+    "total": 42,
+    "gold": 18,
+    "trap": 24
   },
   "fixtures": [
     {
@@ -167,6 +167,26 @@
       "h": 800,
       "activePacks": ["web@wcag2.2", "editorial-paper"],
       "description": "Complete P9 5-state lifecycle surface covering Ideal, Actionable Empty, Calibrating, Loading Skeleton, and Recoverable Error with retry CTA."
+    },
+    {
+      "id": "gold-borderless-expressive-run",
+      "kind": "gold",
+      "file": "gold-borderless-expressive-run.html",
+      "platform": "android",
+      "w": 393,
+      "h": 852,
+      "activePacks": ["android-m3@expressive"],
+      "description": "Borderless open-canvas expressive running pace screen with giant 84px tight-tracking hero pace, luminous deep slate-emerald atmosphere, zero stacked cards, open unboxed lower metrics, and tactile spring press controls."
+    },
+    {
+      "id": "gold-luminous-ocean-tide",
+      "kind": "gold",
+      "file": "gold-luminous-ocean-tide.html",
+      "platform": "ios",
+      "w": 393,
+      "h": 852,
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "description": "Luminous oceanic dark tide screen with rich #0B2840->#134466 depth, crisp #F6FAFD display headline, translucent sea-foam tide sine curve, champagne-gold sunrise peak, and single-plane frosted Liquid Glass dock."
     },
     {
       "id": "trap-ios-double-glass",
@@ -414,6 +434,54 @@
       "expectedRuleIdsStatic": ["FLOW-STATE-01"],
       "expectedRuleIdsBrowser": ["FLOW-STATE-01"],
       "description": "Broken 5-state flow contract with bare 'Error 500' dead-end error panel lacking plain-language cause and recovery CTA (FLOW-STATE-01)."
+    },
+    {
+      "id": "trap-card-soup-muddy-dark",
+      "kind": "trap",
+      "file": "trap-card-soup-muddy-dark.html",
+      "platform": "android",
+      "w": 412,
+      "h": 915,
+      "activePacks": ["android-m3@expressive"],
+      "expectedRuleIdsStatic": ["TASTE-CARDSOUP-01", "TASTE-COLOR-MUD-01"],
+      "expectedRuleIdsBrowser": ["TASTE-CARDSOUP-01", "TASTE-COLOR-MUD-01"],
+      "description": "Mobile dark dashboard stacking 7 separate 1px-bordered rounded cards with a dim gray H1 headline and clashing muddy amber-brown gradient + neon cyan bars (TASTE-CARDSOUP-01, TASTE-COLOR-MUD-01)."
+    },
+    {
+      "id": "trap-game-wireframe-utility",
+      "kind": "trap",
+      "file": "trap-game-wireframe-utility.html",
+      "platform": "web",
+      "w": 1280,
+      "h": 800,
+      "activePacks": ["web@wcag2.2"],
+      "expectedRuleIdsStatic": ["ASSET-GAME-01", "FLOW-MOTION-01"],
+      "expectedRuleIdsBrowser": ["ASSET-GAME-01", "FLOW-MOTION-01"],
+      "description": "Game UI character sheet and inventory faking portrait/item art with crude inline SVG wireframes and promising live entrance animation / 360° spin without @keyframes or 3D/video (ASSET-GAME-01, FLOW-MOTION-01)."
+    },
+    {
+      "id": "trap-cozy-game-utility-list",
+      "kind": "trap",
+      "file": "trap-cozy-game-utility-list.html",
+      "platform": "ios",
+      "w": 393,
+      "h": 852,
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "expectedRuleIdsStatic": ["ASSET-GAME-01", "TASTE-CARDSOUP-01"],
+      "expectedRuleIdsBrowser": ["ASSET-GAME-01", "TASTE-CARDSOUP-01"],
+      "description": "Cozy village game built as a plain 2016 utility list stacking 7 bordered boxes and crude hand-coded SVG wireframes instead of generated art (ASSET-GAME-01, TASTE-CARDSOUP-01)."
+    },
+    {
+      "id": "trap-muddy-ocean-dim-title",
+      "kind": "trap",
+      "file": "trap-muddy-ocean-dim-title.html",
+      "platform": "ios",
+      "w": 393,
+      "h": 852,
+      "activePacks": ["apple-ios@26-liquid-glass"],
+      "expectedRuleIdsStatic": ["TASTE-COLOR-MUD-01"],
+      "expectedRuleIdsBrowser": ["TASTE-COLOR-MUD-01"],
+      "description": "Dark ocean forecast pairing a dim gray H1 headline (#7A8590 on #070C12) with muddy amber-brown panel gradient and electric cyan bars (TASTE-COLOR-MUD-01)."
     }
   ]
 }

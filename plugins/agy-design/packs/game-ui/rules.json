@@ -1,0 +1,137 @@
+{
+  "packId": "game-ui",
+  "rules": [
+    {
+      "id": "GAME-CONTRAST-01",
+      "category": "legibility",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Maintain legible HUD text over atmospheric game backgrounds",
+      "check": {
+        "type": "cdp-contrast",
+        "normalTextMin": 4.5,
+        "largeTextMin": 3.0,
+        "nonTextMin": 3.0
+      },
+      "message": "Game HUD text or interactive controls fail WCAG 2.2 AA contrast against the scene background.",
+      "fixHint": "Use luminous primary ink (--game-ink-primary >= 90% lightness on dark) and place a subtle localized scrim (--game-scrim) behind HUD labels over illustrated backgrounds."
+    },
+    {
+      "id": "GAME-TARGET-01",
+      "category": "ergonomics",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Enforce tactile >= 44px hit targets for game buttons and inventory slots",
+      "check": {
+        "type": "cdp-min-touch-target",
+        "minWidthPx": 44,
+        "minHeightPx": 44,
+        "minGapPx": 8,
+        "selector": "button, [role='button'], a[href], .game-plush-btn",
+        "exemptInline": true
+      },
+      "message": "Game interactive button or slot is smaller than 44x44px, causing mis-taps during play.",
+      "fixHint": "Give all primary controls, skill buttons, and inventory slots at least 44x44px (48px recommended) hit boxes with >= 8px separation."
+    },
+    {
+      "id": "GAME-TYPE-01",
+      "category": "typography",
+      "layer": 0,
+      "severity": "P1",
+      "title": "Forbid sub-12px unreadable HUD micro-text",
+      "check": {
+        "type": "static-token-floor",
+        "property": "font-size",
+        "minPx": 12
+      },
+      "message": "Stylesheet declares font-size below 12px, making HUD stats and item labels unreadable on mobile screens.",
+      "fixHint": "Keep smallest HUD captions and rarity tags >= 12px and body/quest text >= 14px."
+    },
+    {
+      "id": "GAME-NUM-01",
+      "category": "typography",
+      "layer": 0,
+      "severity": "P1",
+      "title": "Require tabular-nums on combat/HUD numeric counters",
+      "check": {
+        "type": "static-css-require-regex",
+        "pattern": "tabular-nums",
+        "whenPattern": "(game-hud-num|hud-stat|hp-value|score-value|currency-value|timer-value)"
+      },
+      "message": "Numeric HUD counter class found without font-variant-numeric: tabular-nums.",
+      "fixHint": "Apply .game-hud-num or font-variant-numeric: tabular-nums lining-nums so rapid counter updates never jitter horizontally."
+    },
+    {
+      "id": "GAME-BLUR-01",
+      "category": "surface-craft",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Prevent stacked backdrop-filter blur over game viewports",
+      "check": {
+        "type": "cdp-no-nested-backdrop-filter",
+        "selector": "*"
+      },
+      "message": "Nested backdrop-filter panels detected in Game UI HUD, causing muddy overdraw and frame drops.",
+      "fixHint": "Limit translucent blur to a single top-level HUD plane and use crisp opaque or subtly tinted diegetic surfaces inside panels."
+    },
+    {
+      "id": "GAME-COPY-01",
+      "category": "anti-slop",
+      "layer": 0,
+      "severity": "P0",
+      "title": "Block Lorem Ipsum placeholder copy in quests and item lore",
+      "check": {
+        "type": "static-html-forbid-regex",
+        "pattern": "\\b(lorem\\s+ipsum|dolor\\s+sit\\s+amet|placeholder\\s+text)\\b",
+        "flags": "i"
+      },
+      "message": "Placeholder dummy copy detected in Game UI.",
+      "fixHint": "Write authentic genre-native quest goals, item stats, and NPC dialogue."
+    }
+  ],
+  "vlmRubricExtensions": [
+    {
+      "id": "VLM-GAME-01",
+      "title": "Authentic Genre Atmosphere & Anti-Utility Purity",
+      "weight": 1.4,
+      "criteria": "Screen unmistakably reads as a crafted game (Dark Fantasy RPG, Stylized Anime/Urban, Cozy Tactile Indie, or Sci-Fi Tactical HUD) rather than a reskinned utility/takeout/SaaS app.",
+      "failSignals": ["Generic iOS wireframe tab bars or utility list rows inside a cozy or RPG game", "Editorial-paper or corporate gray rounded card soup masking as a game lobby", "Unrelated genre cues mixed inconsistently"]
+    },
+    {
+      "id": "VLM-GAME-02",
+      "title": "Real Visual Asset Craft (Zero Crude Wireframe SVG Art)",
+      "weight": 1.4,
+      "criteria": "Character portraits, RPG gear, collectibles, and world backgrounds use high-fidelity generated imagery or 3D stages rather than stick-figure or crude hand-coded inline SVG drawings.",
+      "failSignals": ["Crude inline SVG shapes faking characters, swords, potions, or cozy furniture", "Empty gray boxes where hero art or battlefield scenery belongs"]
+    },
+    {
+      "id": "VLM-GAME-03",
+      "title": "Viewport Breathing Room & Modern 2025-2026 Tactile Craft",
+      "weight": 1.2,
+      "criteria": "Tactical HUDs preserve >= 60% unobstructed world viewport; cozy and RPG screens use 2025-2026 matte handmade/diegetic surfaces, full-bleed world immersion, expressive NPC framing, and clear rarity hierarchy without 2013 glossy bevel buttons, white web cards, or Excel-form clutter.",
+      "failSignals": [
+        "More than 5 competing stat widgets choking center viewport",
+        "2013-2016 glossy linear-gradient bevel pills with thick dark bottom lips or white bordered web cards inside a cozy game",
+        "Android kebab (three-dot) menus or flat iOS wireframe bottom tab bars inside a game screen"
+      ]
+    },
+    {
+      "id": "VLM-GAME-04",
+      "title": "Luminous Palette & Honest Motion Affordance",
+      "weight": 1.1,
+      "criteria": "Headlines are crisp and luminous (>= 85% lightness on dark canvases), rarity/meter colors harmonize cleanly, and visible copy never promises animations or 360-degree spins absent from the actual board.",
+      "failSignals": ["Dim gray H1 title over muddy olive/brown dark gradients", "Static screen claiming live entrance animation or 360-degree interactive spin"]
+    },
+    {
+      "id": "VLM-GAME-05",
+      "title": "Unified Scene Lighting, PBR Materiality & Uncropped Weapon/Character Framing",
+      "weight": 1.5,
+      "criteria": "Key light direction, rim lighting, atmospheric distance haze, and wet-surface reflections stay physically coherent across backdrop, characters/mechs, and HUD portraits; metallic weapons/armor read as real PBR metal (or crisp vector silhouettes) rather than blurry gray plastic, and weapons/props are 100% uncropped from stock to muzzle.",
+      "failSignals": [
+        "Distant character or mech looking pasted-on (overly dark black levels, missing sky rim light, missing distance fog or wet-floor reflection in rain)",
+        "Weapon or item thumbnail clipped at container edges (missing stock or barrel due to object-fit: cover)",
+        "Metallic weapon or combat armor looking like flat, blurry matte-gray plastic"
+      ]
+    }
+  ]
+}

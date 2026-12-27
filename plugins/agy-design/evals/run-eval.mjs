@@ -4,13 +4,15 @@
  * Zero External Dependencies (Node 22+ ESM)
  *
  * Supports:
+ *   --audit-self [--require-browser] [--arena-report <path>]
+ *                                       Run honest two-axis self-audit (Harness Readiness vs Visual Craft Evidence)
  *   --benchmark-ci [--require-browser] [--summary-md <path>]
- *                                       Run the executable 16-fixture CI benchmark suite (8 Gold + 8 Traps)
- *   --list-refs                         List all 24 Apple ADA + Dribbble reference benchmarks & local PNG slots
+ *                                       Run the executable 42-fixture CI benchmark suite (18 Gold + 24 Traps)
+ *   --list-refs                         List all 44 Apple ADA + Dribbble + Mobbin + Game UI reference benchmarks & local PNG slots
  *   --ref-eval [--references-dir <dir>] [--workspace <dir>]
  *                                       Run reference-anchored evaluation + Craft vs. Usability Dual Score
- *   --smoke [--workspace <dir>]         Run the 12-prompt canary subset
- *   --full  [--workspace <dir>]         Run all 56 prompts from golden-suite.json
+ *   --smoke [--workspace <dir>]         Run the canary prompt subset
+ *   --full  [--workspace <dir>]         Run all 100 prompts from golden-suite.json
  *   --arena <matches.json> [--out ...]  Compute swap-debiased Bradley-Terry Elo + 95% bootstrap CIs
  *   --gate <baseline.json> <cand.json>  Evaluate statistical promotion gate
  */
@@ -23,6 +25,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -38,6 +41,11 @@ export function loadReferenceBenchmarks(refsFile = join(__dirname, 'reference-be
 
 export function loadCalibrationPairs(calFile = join(__dirname, 'calibration-pairs.json')) {
   return JSON.parse(readFileSync(calFile, 'utf8'));
+}
+
+export function loadP9RubricV3(rubricFile = join(__dirname, 'rubric-p9-v3.json')) {
+  if (!existsSync(rubricFile)) return null;
+  return JSON.parse(readFileSync(rubricFile, 'utf8'));
 }
 
 /**
@@ -428,10 +436,34 @@ export function evaluatePromotionGate(baseline, candidate) {
   };
 }
 
+function latestMtimeMs(dir) {
+  if (!existsSync(dir)) return 0;
+  let latest = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      const sub = latestMtimeMs(full);
+      if (sub > latest) latest = sub;
+    } else if (entry.isFile()) {
+      const m = statSync(full).mtimeMs;
+      if (m > latest) latest = m;
+    }
+  }
+  return latest;
+}
+
 async function loadRuntimeModule(relDistPath, relSrcPath) {
-  const distPath = join(__dirname, '..', 'runtime', 'dist', relDistPath);
-  const srcPath = join(__dirname, '..', 'runtime', 'src', relSrcPath);
-  return import(existsSync(distPath) ? distPath : srcPath);
+  const runtimeDir = join(__dirname, '..', 'runtime');
+  const distPath = join(runtimeDir, 'dist', relDistPath);
+  const srcPath = join(runtimeDir, 'src', relSrcPath);
+  const distReady = existsSync(distPath);
+  const srcReady = existsSync(srcPath);
+  if (distReady && srcReady) {
+    const srcNewest = latestMtimeMs(join(runtimeDir, 'src', 'eval'));
+    const distNewest = latestMtimeMs(join(runtimeDir, 'dist', 'eval'));
+    return import(srcNewest > distNewest + 50 ? srcPath : distPath);
+  }
+  return import(distReady ? distPath : srcPath);
 }
 
 async function loadProbeRunner() {
@@ -859,15 +891,67 @@ function discoverDesignPacks(packsRoot) {
   return found.sort((a, b) => a.id.localeCompare(b.id));
 }
 
+function evaluateArenaReportParity(arenaReportPath) {
+  if (!arenaReportPath || !existsSync(arenaReportPath)) {
+    return {
+      provided: false,
+      judgeHealthOk: false,
+      gapToReferenceElo: null,
+      referenceTopElo: null,
+      candidateTopElo: null,
+      parityProven: false,
+    };
+  }
+  try {
+    const raw = JSON.parse(readFileSync(arenaReportPath, 'utf8'));
+    const ratings = raw.ratings && typeof raw.ratings === 'object' ? raw.ratings : {};
+    let refTop = null;
+    let candTop = null;
+    for (const [player, entry] of Object.entries(ratings)) {
+      const elo = typeof entry?.elo === 'number' ? entry.elo : null;
+      if (elo === null) continue;
+      if (/^reference/i.test(player)) {
+        refTop = refTop === null ? elo : Math.max(refTop, elo);
+      } else if (/^agy-gold/i.test(player) || (!/trap|baseline/i.test(player) && /^agy-/i.test(player))) {
+        candTop = candTop === null ? elo : Math.max(candTop, elo);
+      }
+    }
+    const judgeHealthOk = Boolean(raw.judgeHealthOk);
+    const gapToReferenceElo =
+      refTop !== null && candTop !== null ? Math.round((refTop - candTop) * 10) / 10 : null;
+    const parityProven = judgeHealthOk && gapToReferenceElo !== null && gapToReferenceElo <= 50;
+    return {
+      provided: true,
+      judgeHealthOk,
+      gapToReferenceElo,
+      referenceTopElo: refTop,
+      candidateTopElo: candTop,
+      parityProven,
+    };
+  } catch {
+    return {
+      provided: true,
+      judgeHealthOk: false,
+      gapToReferenceElo: null,
+      referenceTopElo: null,
+      candidateTopElo: null,
+      parityProven: false,
+    };
+  }
+}
+
 /**
- * Quantitative 4-Pillar P9 Self-Evaluation of AGY Design itself:
- * Audits Design Packs, Studio UI hygiene, design-verifier P9 fast-path taste contract,
- * 36-fixture CI gate, 80 golden prompts / 34 benchmarks / 50 calibration pairs, and local visual Arena readiness.
+ * Brutally Honest Two-Axis Self-Evaluation of AGY Design:
+ * Separates Harness Readiness (deterministic infrastructure & coverage) from
+ * Visual Craft Evidence (real local reference PNG coverage, live Chromium CDP execution,
+ * and verified blind Arena parity <= 50 Elo gap) with a hard anti-inflation cap (<= 78
+ * unless >= 80% real reference PNGs AND verified blind Arena parity are present).
  */
 export async function runSelfAudit(opts = {}) {
   const startedAt = Date.now();
   const pluginRoot = opts.pluginRoot ?? resolve(__dirname, '..');
   const referencesDir = opts.referencesDir ?? join(__dirname, 'references');
+  const arenaReportPath = opts.arenaReportPath ?? null;
 
   const benchmark = await runBenchmarkCi({
     requireBrowser: Boolean(opts.requireBrowser),
@@ -876,8 +960,27 @@ export async function runSelfAudit(opts = {}) {
   const suite = JSON.parse(readFileSync(join(__dirname, 'golden-suite.json'), 'utf8'));
   const refs = loadReferenceBenchmarks();
   const cal = loadCalibrationPairs();
+  const rubric = loadP9RubricV3(join(__dirname, 'rubric-p9-v3.json'));
+  const rubricDimensionsCount = Array.isArray(rubric?.dimensions) ? rubric.dimensions.length : 0;
+  const rubricHardVetoesCount = Array.isArray(rubric?.hardVetoGates) ? rubric.hardVetoGates.length : 0;
+  const rubricAudit = {
+    exists: Boolean(rubric),
+    version: rubric?.schemaVersion ?? rubric?.version ?? rubric?.rubricVersion ?? null,
+    dimensionsCount: rubricDimensionsCount,
+    hardVetoGatesCount: rubricHardVetoesCount,
+    valid: rubricDimensionsCount >= 10 && rubricHardVetoesCount >= 7,
+  };
+  const caps = rubric?.honestAuditCaps ?? {};
+  const minVisualCoverage = typeof caps.minLocalVisualReferenceCoverage === 'number' ? caps.minLocalVisualReferenceCoverage : 0.8;
+  const maxReferenceEloGap = typeof caps.maxReferenceEloGapForP9 === 'number' ? caps.maxReferenceEloGapForP9 : 50;
+  const maxScoreWithoutVisualParity = typeof caps.maxOverallScoreWithoutVisualParity === 'number' ? caps.maxOverallScoreWithoutVisualParity : 78;
+  const p9LevelThreshold = typeof caps.p9LevelThreshold === 'number' ? caps.p9LevelThreshold : 90;
+  const staffLevelThreshold = typeof caps.staffLevelThreshold === 'number' ? caps.staffLevelThreshold : 75;
+
   const refSlots = inspectLocalReferenceSlots(refs.benchmarks, referencesDir);
   const localVisualRefs = refSlots.filter((s) => s.hasLocalScreenshot).length;
+  const visualArenaRatio = refSlots.length > 0 ? localVisualRefs / refSlots.length : 0;
+  const arenaParityAudit = evaluateArenaReportParity(arenaReportPath);
 
   // 1. Audit all Design Packs
   const packs = discoverDesignPacks(join(pluginRoot, 'packs'));
@@ -915,34 +1018,21 @@ export async function runSelfAudit(opts = {}) {
     hasFlowDignity: /Flow Continuity & Edge-State Dignity/i.test(verifierMd),
     hasMax2CycleStop: /max 2 repair cycles|repairCycle >= 2/i.test(verifierMd),
     hasCompactJsonVerdict: /tasteTier/i.test(verifierMd) && /<= 1\.8 KB/i.test(verifierMd),
+    hasRetina2xPngInspection: /2x\s*Retina[\s\S]{0,80}(?:shots\/<id>\.png|individual\s+board\s+PNG)/i.test(verifierMd),
+    hasSideBySideReferenceGaps: /3\s+Concrete\s+Ways\s+This\s+Board\s+Still\s+Loses\s+to\s+the\s+Reference|referenceGaps/i.test(verifierMd),
+    hasAntiMediocrityVetoes:
+      /Card-Soup/i.test(verifierMd) &&
+      /Muddy\s+Dark/i.test(verifierMd) &&
+      /Crude\s+SVG/i.test(verifierMd),
+    hasAntiInflationScoreCalibration:
+      /70\s*[–-]\s*84[\s\S]{0,80}FAIL|Hard\s+Auto-Fail\s+Veto|overallScore\s*<=\s*65/i.test(verifierMd),
   };
   const verifierPassCount = Object.values(verifierChecks).filter(Boolean).length;
   const verifierTotalChecks = Object.keys(verifierChecks).length;
 
-  // 4. Compute honest 4-Pillar P9 scores (0-100 each, explicitly penalizing missing real-world signals)
+  // 4. Inspect runtime engine & probe capabilities
   const fixtureRate = benchmark.totalFixtures > 0 ? benchmark.passedFixtures / benchmark.totalFixtures : 0;
   const packCompleteness = packs.length > 0 ? completePacks / packs.length : 0;
-  const visualArenaRatio = refSlots.length > 0 ? localVisualRefs / refSlots.length : 0;
-  const liveBrowserBonus = benchmark.browserExecuted ? 12 : 0;
-
-  // Pillar 1: Craft, Taste & Visual Eye-Hand Loop (max 100; without local visual PNGs + live CDP browser, honest cap ~76)
-  const pillar1Craft = Math.round(
-    Math.min(
-      100,
-      fixtureRate * 48 +
-        packCompleteness * 20 +
-        (studioAudit.cleanCsp ? 8 : 0) +
-        liveBrowserBonus +
-        visualArenaRatio * 12,
-    ) * 10,
-  ) / 10;
-
-  // Pillar 2: Full Flow, 5-State & Architecture Hygiene
-  const flowFixtures = (benchmark.results ?? []).filter((r) =>
-    /empty|linear|paywall|five-state|error-state|inline-logic/i.test(r.id),
-  );
-  const flowFixtureRate =
-    flowFixtures.length > 0 ? flowFixtures.filter((r) => r.ok).length / flowFixtures.length : 0;
   const cdpProbesPath = join(pluginRoot, 'runtime', 'src', 'eval', 'cdp-probes.ts');
   const cdpProbesSrc = existsSync(cdpProbesPath) ? readFileSync(cdpProbesPath, 'utf8') : '';
   const hasCdpStateMachineTests =
@@ -950,57 +1040,140 @@ export async function runSelfAudit(opts = {}) {
     /FLOW-CDP-SCROLL-01/.test(cdpProbesSrc) &&
     /FLOW-CDP-ESC-01/.test(cdpProbesSrc) &&
     /FLOW-CDP-STATE-01/.test(cdpProbesSrc);
+  const hasRetina2xPngCapture =
+    /setViewport\(\s*board\.w\s*,\s*board\.h\s*,\s*2\b/.test(cdpProbesSrc) &&
+    /format:\s*'png'/.test(cdpProbesSrc) &&
+    /contact-sheet\.png/.test(cdpProbesSrc);
+  const mcpServerPath = join(pluginRoot, 'runtime', 'src', 'mcp', 'server.ts');
+  const hasStandalonePreviewGenerator =
+    existsSync(mcpServerPath) && /compileStandaloneBoardPreviewHtml|writeStandaloneBoardPreview/.test(readFileSync(mcpServerPath, 'utf8'));
+  const boardMounterPath = join(pluginRoot, 'runtime', 'ui', 'engine', 'board-mounter.ts');
+  const hasCanvasThemeIsolation =
+    existsSync(boardMounterPath) && /resolveBoardSurfaceMode/.test(readFileSync(boardMounterPath, 'utf8'));
+  const hasInteractiveDesignSkillRfcGate =
+    existsSync(join(pluginRoot, 'skills', 'design', 'SKILL.md')) &&
+    /Design RFC|Non-Goals|divergent/i.test(readFileSync(join(pluginRoot, 'skills', 'design', 'SKILL.md'), 'utf8'));
+
+  const allLinked = suite.cases.every((c) => Array.isArray(c.referenceBenchmarkIds) && c.referenceBenchmarkIds.length > 0);
+  const modalitiesCount = new Set(suite.cases.map((c) => c.modality)).size;
+
+  // Axis 1: Harness Readiness Score (0-100) — engineering infrastructure & deterministic coverage
+  const harnessReadinessScore =
+    Math.round(
+      Math.min(
+        100,
+        fixtureRate * (benchmark.totalFixtures >= 42 ? 24 : 18) +
+          packCompleteness * 12 +
+          (verifierPassCount / verifierTotalChecks) * 14 +
+          (rubricAudit.valid ? 10 : 0) +
+          (allLinked && suite.cases.length >= 100 ? 10 : allLinked && suite.cases.length >= 80 ? 7 : 3) +
+          (refs.benchmarks.length >= 44 ? 5 : 3) +
+          (cal.pairs.length >= 70 && benchmark.mathSelfChecks?.passed ? 10 : benchmark.mathSelfChecks?.passed ? 7 : 0) +
+          (hasCdpStateMachineTests ? 5 : 0) +
+          (hasRetina2xPngCapture ? 4 : 0) +
+          (hasStandalonePreviewGenerator ? 3 : 0) +
+          (hasCanvasThemeIsolation ? 3 : 0),
+      ) * 10,
+    ) / 10;
+
+  // Axis 2: Visual Craft Evidence Score (0-100) — strictly empirical visual craft proof
+  const arenaEvidencePts = !arenaParityAudit.provided || !arenaParityAudit.judgeHealthOk || arenaParityAudit.gapToReferenceElo === null
+    ? 0
+    : arenaParityAudit.gapToReferenceElo <= 50
+      ? 35
+      : arenaParityAudit.gapToReferenceElo <= 120
+        ? 22
+        : arenaParityAudit.gapToReferenceElo <= 250
+          ? 12
+          : 5;
+  const visualCraftEvidenceScore =
+    Math.round(
+      Math.min(
+        100,
+        visualArenaRatio * 45 + (benchmark.browserExecuted ? 20 : 0) + arenaEvidencePts,
+      ) * 10,
+    ) / 10;
+
+  // Hard Anti-Inflation Cap: overallP9Score can NEVER exceed the weaker axis, and is hard-capped <= 78
+  // whenever local visual reference coverage < 80% OR no verified Arena report proves <= 50 Elo gap.
+  const arenaParityMeetsCap =
+    arenaParityAudit.provided &&
+    arenaParityAudit.judgeHealthOk &&
+    arenaParityAudit.gapToReferenceElo !== null &&
+    arenaParityAudit.gapToReferenceElo <= maxReferenceEloGap;
+  const meetsP9EvidenceBar = visualArenaRatio >= minVisualCoverage && arenaParityMeetsCap;
+  const unCappedOverall = Math.min(harnessReadinessScore, visualCraftEvidenceScore);
+  const overallP9Score =
+    Math.round((meetsP9EvidenceBar ? unCappedOverall : Math.min(unCappedOverall, maxScoreWithoutVisualParity)) * 10) / 10;
+  const antiInflationCapApplied = !meetsP9EvidenceBar;
+
+  // Legacy pillar breakdown (aligned with honest visualCraftEvidenceScore)
+  const flowFixtures = (benchmark.results ?? []).filter((r) =>
+    /empty|linear|paywall|five-state|error-state|inline-logic|motion/i.test(r.id),
+  );
+  const flowFixtureRate =
+    flowFixtures.length > 0 ? flowFixtures.filter((r) => r.ok).length / flowFixtures.length : 0;
+  const rfcFixtures = (benchmark.results ?? []).filter((r) => /rfc/i.test(r.id));
+  const rfcRate = rfcFixtures.length > 0 ? rfcFixtures.filter((r) => r.ok).length / rfcFixtures.length : 0;
+
+  const pillar1Craft = visualCraftEvidenceScore;
   const pillar2Flow = Math.round(
     (flowFixtureRate * 65 + (benchmark.dualScoreCheck?.passed ? 15 : 0) + (hasCdpStateMachineTests ? 20 : 8)) * 10,
   ) / 10;
-
-  // Pillar 3: Strategic Framing & Fast-Path Verifier Governance
-  const rfcFixtures = (benchmark.results ?? []).filter((r) => /rfc/i.test(r.id));
-  const rfcRate = rfcFixtures.length > 0 ? rfcFixtures.filter((r) => r.ok).length / rfcFixtures.length : 0;
-  const hasInteractiveDesignSkillRfcGate = existsSync(join(pluginRoot, 'skills', 'design', 'SKILL.md')) &&
-    /Design RFC|Non-Goals|divergent/i.test(readFileSync(join(pluginRoot, 'skills', 'design', 'SKILL.md'), 'utf8'));
   const pillar3StrategyVerifier = Math.round(
     ((verifierPassCount / verifierTotalChecks) * 60 + rfcRate * 25 + (hasInteractiveDesignSkillRfcGate ? 15 : 5)) * 10,
   ) / 10;
-
-  // Pillar 4: Self-Evolving Eval Flywheel & Statistical Rigor
-  const allLinked = suite.cases.every((c) => Array.isArray(c.referenceBenchmarkIds) && c.referenceBenchmarkIds.length > 0);
-  const modalitiesCount = new Set(suite.cases.map((c) => c.modality)).size;
   const pillar4Flywheel = Math.round(
-    ((benchmark.mathSelfChecks?.passed ? 40 : 0) +
-      (allLinked && suite.cases.length >= 80 ? 25 : 15) +
-      (cal.pairs.length >= 50 ? 20 : 10) +
-      (modalitiesCount >= 9 ? 10 : 5) +
+    ((benchmark.mathSelfChecks?.passed ? 35 : 0) +
+      (rubricAudit.valid ? 15 : 0) +
+      (allLinked && suite.cases.length >= 100 ? 20 : 12) +
+      (cal.pairs.length >= 70 ? 20 : 12) +
+      (modalitiesCount >= 9 ? 5 : 2) +
       (localVisualRefs > 0 ? 5 : 0)) * 10,
   ) / 10;
 
-  const overallP9Score =
-    Math.round((pillar1Craft * 0.3 + pillar2Flow * 0.25 + pillar3StrategyVerifier * 0.2 + pillar4Flywheel * 0.25) * 10) /
-    10;
-
   const estimatedLevel =
-    overallP9Score >= 92
-      ? 'P9 (Principal / Industry Benchmark)'
-      : overallP9Score >= 85
-        ? 'P8+ (Senior Staff / Near-P9)'
-        : overallP9Score >= 78
-          ? 'P8- (Strong Staff -> Principal Transition)'
-          : 'P7+ (Staff Execution Foundation)';
+    overallP9Score >= p9LevelThreshold
+      ? 'P9 (Verified Parity with ADA / Mobbin / Game Benchmarks)'
+      : overallP9Score >= staffLevelThreshold
+        ? 'P7+ / Staff (Strong Harness, Visual Craft Parity Unproven)'
+        : 'P6 / Senior (Craft & Reference Evidence Incomplete)';
 
   const blockingGapsToP9 = [];
-  if (localVisualRefs === 0) {
+  if (visualArenaRatio < 0.8) {
     blockingGapsToP9.push(
-      `Local visual reference Arena is 0/${refSlots.length} PNGs (running in rubric-anchored mode instead of visual-reference-pairwise-bt).`,
+      `Local visual references only ${localVisualRefs}/${refSlots.length} (${Math.round(visualArenaRatio * 100)}%; need >= 80% real ADA/Mobbin/Game screenshots in evals/references/).`,
+    );
+  }
+  if (!arenaParityAudit.parityProven) {
+    if (!arenaParityAudit.provided) {
+      blockingGapsToP9.push(
+        'No verified blind Arena report (--arena-report <path>) proving <= 50 Elo gap to real ADA/Mobbin/Game references.',
+      );
+    } else {
+      blockingGapsToP9.push(
+        `Blind Arena report shows gapToReferenceElo=${arenaParityAudit.gapToReferenceElo ?? 'unknown'} (judgeHealthOk=${arenaParityAudit.judgeHealthOk}); P9 requires <= 50 Elo gap with judgeHealthOk=true.`,
+      );
+    }
+  }
+  if (!rubricAudit.valid) {
+    blockingGapsToP9.push(
+      `Authoritative 10-dimension rubric evals/rubric-p9-v3.json missing or incomplete (dimensions=${rubricDimensionsCount}, hardVetoGates=${rubricHardVetoesCount}).`,
     );
   }
   if (!benchmark.browserExecuted) {
     blockingGapsToP9.push(
-      'Headless Chromium CDP probes did not execute in this environment (static-only-fallback); 6 browser-only traps (optical rail, hollow void, fake native back pill, safe-area overlap, proximity/micro-type) require live Chromium CI verification.',
+      'Headless Chromium CDP probes did not execute in this environment (static-only-fallback); browser-only traps require live Chromium CI verification.',
     );
   }
   if (!hasCdpStateMachineTests) {
     blockingGapsToP9.push(
       'CDP probes currently audit static DOM snapshots + 1.35x clamp; live click-driven state-machine verification (Side Peek Esc scroll preservation, optimistic toast undo) is not yet automated in cdp-probes.ts.',
+    );
+  }
+  if (!hasRetina2xPngCapture) {
+    blockingGapsToP9.push(
+      'CDP screenshot capture in cdp-probes.ts is not using 2x Retina lossless PNG (shots/<id>.png + 2560x1920 contact-sheet.png).',
     );
   }
   if (!hasInteractiveDesignSkillRfcGate) {
@@ -1014,9 +1187,12 @@ export async function runSelfAudit(opts = {}) {
 
   return {
     auditTarget: 'plugins/agy-design',
-    suiteName: suite.suiteName,
+    suiteName: suite.suiteName ?? suite.name ?? 'agy-design-golden',
     benchmarkSuiteName: benchmark.suiteName,
+    harnessReadinessScore,
+    visualCraftEvidenceScore,
     overallP9Score,
+    antiInflationCapApplied,
     estimatedLevel,
     pillars: {
       craftAndTaste: pillar1Craft,
@@ -1024,15 +1200,23 @@ export async function runSelfAudit(opts = {}) {
       strategyAndVerifier: pillar3StrategyVerifier,
       evalFlywheel: pillar4Flywheel,
     },
+    rubricAudit,
+    arenaParityAudit,
     inventory: {
+      rubricDimensions: rubricDimensionsCount,
+      hardVetoGates: rubricHardVetoesCount,
       goldenPrompts: suite.cases.length,
       canaryPrompts: suite.cases.filter((c) => c.canary).length,
       modalities: modalitiesCount,
       referenceBenchmarks: refs.benchmarks.length,
       localVisualReferencesPresent: localVisualRefs,
+      localVisualReferenceCoveragePct: Math.round(visualArenaRatio * 1000) / 10,
       calibrationPairs: cal.pairs.length,
       ciFixturesPassed: `${benchmark.passedFixtures}/${benchmark.totalFixtures}`,
       ciMode: benchmark.mode,
+      retina2xPngCapture: hasRetina2xPngCapture,
+      standalonePreviewGenerator: hasStandalonePreviewGenerator,
+      canvasThemeIsolation: hasCanvasThemeIsolation,
       designPacks: `${completePacks}/${packs.length} complete (${totalPackRules} rules, ${totalVlmExtensions} VLM extensions)`,
     },
     studioSelfAudit: studioAudit,
@@ -1053,7 +1237,7 @@ async function runCli() {
     console.log(
       [
         'AGY Design Offline Eval Harness',
-        '  node evals/run-eval.mjs --audit-self [--require-browser]',
+        '  node evals/run-eval.mjs --audit-self [--require-browser] [--arena-report <path>]',
         '  node evals/run-eval.mjs --benchmark-ci [--require-browser] [--summary-md <path>]',
         '  node evals/run-eval.mjs --list-refs [--references-dir <dir>]',
         '  node evals/run-eval.mjs --ref-eval  [--references-dir <dir>] [--workspace <dir>]',
@@ -1068,7 +1252,9 @@ async function runCli() {
 
   if (args.includes('--audit-self')) {
     const requireBrowser = args.includes('--require-browser');
-    const report = await runSelfAudit({ requireBrowser });
+    const arenaIdx = args.indexOf('--arena-report');
+    const arenaReportPath = arenaIdx !== -1 && args[arenaIdx + 1] ? resolve(args[arenaIdx + 1]) : null;
+    const report = await runSelfAudit({ requireBrowser, arenaReportPath });
     console.log(JSON.stringify(report, null, 2));
     return;
   }
@@ -1106,6 +1292,7 @@ async function runCli() {
           appleAdaCount: slots.filter((s) => s.family === 'apple-ada').length,
           dribbbleCount: slots.filter((s) => s.family === 'dribbble').length,
           mobbinFlowCount: slots.filter((s) => s.family === 'mobbin-flow').length,
+          gameUiCount: slots.filter((s) => s.family === 'game-ui').length,
           calibrationPairs: cal.pairs.length,
           referencesDir,
           localScreenshotsPresent: localPresent,

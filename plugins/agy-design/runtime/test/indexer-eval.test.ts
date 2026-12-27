@@ -29,6 +29,7 @@ import {
   scanCodeDesignRefs,
 } from '../src/indexer/index.ts';
 import { scanWorkspaceDesignSystem } from '../src/indexer/scanners.ts';
+import { initUeSpecFromTemplate } from '../src/spec-template/index.ts';
 import type { BoardEntry, CanvasManifest, PackRule } from '../src/types.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -1227,13 +1228,13 @@ describe('Static Probes, Anti-Slop, Pack Rules, and Graceful Degraded Design Pro
 });
 
 describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
-  it('validates 80-prompt P9 golden suite, swap debiasing, BT-Elo ordering, bootstrap CIs, and promotion gates', async () => {
+  it('validates 100-prompt v3 golden suite, swap debiasing, BT-Elo ordering, bootstrap CIs, and promotion gates', async () => {
     const suitePath = join(PLUGIN_ROOT, 'evals', 'golden-suite.json');
     const suite = JSON.parse(readFileSync(suitePath, 'utf8')) as {
       cases: Array<{ id: string; canary: boolean; modality: string }>;
     };
-    assert.equal(suite.cases.length, 80);
-    assert.equal(suite.cases.filter((c) => c.canary).length, 20);
+    assert.equal(suite.cases.length, 100);
+    assert.equal(suite.cases.filter((c) => c.canary).length, 24);
 
     const harness = (await import(join(PLUGIN_ROOT, 'evals', 'run-eval.mjs'))) as {
       aggregateSwappedJudgment: (a: string, b: string) => { winner: string; scoreA: number; consistent: boolean };
@@ -1285,10 +1286,20 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
     assert.ok(failGate.reasons.length >= 2);
   });
 
-  it('validates Apple ADA (2024-2026), Dribbble & Mobbin reference benchmarks, 50 calibration pairs, golden-suite cross-links, 3D dual/tri-gate scoring, diagram/doc/flow static probes, and CLI modes', async () => {
+  it('validates 10-dim v3 rubric, 44 reference benchmarks (ADA/Dribbble/Mobbin/Game UI), 70 calibration pairs, 100 golden prompts, 3D dual/tri-gate scoring, and honest anti-inflation --audit-self', async () => {
     const refsPath = join(PLUGIN_ROOT, 'evals', 'reference-benchmarks.json');
     const calPath = join(PLUGIN_ROOT, 'evals', 'calibration-pairs.json');
     const suitePath = join(PLUGIN_ROOT, 'evals', 'golden-suite.json');
+    const rubricPath = join(PLUGIN_ROOT, 'evals', 'rubric-p9-v3.json');
+
+    const rubric = JSON.parse(readFileSync(rubricPath, 'utf8')) as {
+      dimensions: Array<{ id: string; weight: number }>;
+      hardVetoGates: Array<{ id: string }>;
+    };
+    assert.equal(rubric.dimensions.length, 10);
+    assert.equal(rubric.hardVetoGates.length, 9);
+    assert.ok(rubric.hardVetoGates.some((v) => v.id === 'VETO-ERA-LIGHTING-PBR-01'));
+    assert.ok(rubric.hardVetoGates.some((v) => v.id === 'VETO-IA-META-DATA-01'));
 
     const refs = JSON.parse(readFileSync(refsPath, 'utf8')) as {
       benchmarks: Array<{
@@ -1301,13 +1312,15 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
         flowGate?: Record<string, unknown>;
       }>;
     };
-    assert.equal(refs.benchmarks.length, 34);
+    assert.equal(refs.benchmarks.length, 44);
     const appleAda = refs.benchmarks.filter((b) => b.family === 'apple-ada');
     const dribbble = refs.benchmarks.filter((b) => b.family === 'dribbble');
     const mobbinFlow = refs.benchmarks.filter((b) => b.family === 'mobbin-flow');
+    const gameUi = refs.benchmarks.filter((b) => b.family === 'game-ui');
     assert.equal(appleAda.length, 16);
     assert.equal(dribbble.length, 12);
-    assert.equal(mobbinFlow.length, 6);
+    assert.equal(mobbinFlow.length, 10);
+    assert.equal(gameUi.length, 6);
 
     const refIds = new Set(refs.benchmarks.map((b) => b.id));
     for (const b of appleAda) {
@@ -1325,24 +1338,27 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
       assert.ok(b.usabilityGate, `Mobbin benchmark ${b.id} must define usabilityGate`);
       assert.ok(b.flowGate, `Mobbin benchmark ${b.id} must define flowGate`);
     }
+    for (const b of gameUi) {
+      assert.ok(b.activePacks.includes('game-ui'), `Game UI benchmark ${b.id} must activate game-ui`);
+    }
 
-    // 50 calibration pairs anchored on valid reference benchmarks
+    // 70 calibration pairs anchored on valid reference benchmarks
     const cal = JSON.parse(readFileSync(calPath, 'utf8')) as {
       thresholds: { minHumanAgreement: number; minSwapConsistency: number; minAntiTrapRecall: number };
       pairs: Array<{ id: string; category: string; benchmarkId: string; expectedWinner: 'A' | 'B' }>;
     };
-    assert.equal(cal.pairs.length, 50);
+    assert.equal(cal.pairs.length, 70);
     assert.ok(cal.thresholds.minHumanAgreement >= 0.82);
     assert.ok(cal.thresholds.minSwapConsistency >= 0.8);
     for (const p of cal.pairs) {
       assert.ok(refIds.has(p.benchmarkId), `Calibration pair ${p.id} references unknown benchmark ${p.benchmarkId}`);
     }
 
-    // All 80 golden-suite prompts must cross-link cleanly to valid referenceBenchmarkIds
+    // All 100 golden-suite prompts must cross-link cleanly to valid referenceBenchmarkIds
     const suite = JSON.parse(readFileSync(suitePath, 'utf8')) as {
       cases: Array<{ id: string; referenceBenchmarkIds?: string[] }>;
     };
-    assert.equal(suite.cases.length, 80);
+    assert.equal(suite.cases.length, 100);
     for (const c of suite.cases) {
       assert.ok(
         Array.isArray(c.referenceBenchmarkIds) && c.referenceBenchmarkIds.length > 0,
@@ -1452,21 +1468,23 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
         appleAdaCount: number;
         dribbbleCount: number;
         mobbinFlowCount: number;
+        gameUiCount: number;
         calibrationPairs: number;
         localScreenshotsPresent: number;
       };
-      assert.equal(listOut.totalBenchmarks, 34);
+      assert.equal(listOut.totalBenchmarks, 44);
       assert.equal(listOut.appleAdaCount, 16);
       assert.equal(listOut.dribbbleCount, 12);
-      assert.equal(listOut.mobbinFlowCount, 6);
-      assert.equal(listOut.calibrationPairs, 50);
+      assert.equal(listOut.mobbinFlowCount, 10);
+      assert.equal(listOut.gameUiCount, 6);
+      assert.equal(listOut.calibrationPairs, 70);
       assert.equal(listOut.localScreenshotsPresent, 0);
 
       const smokeOut = JSON.parse(execFileSync(process.execPath, [cliPath, '--smoke'], { encoding: 'utf8' })) as {
         selectedPromptCount: number;
         referenceBenchmarksLinked: boolean;
       };
-      assert.equal(smokeOut.selectedPromptCount, 20);
+      assert.equal(smokeOut.selectedPromptCount, 24);
       assert.equal(smokeOut.referenceBenchmarksLinked, true);
 
       const refEvalOut = JSON.parse(
@@ -1477,8 +1495,8 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
         calibrationPairsLoaded: number;
       };
       assert.equal(refEvalOut.mode, 'rubric-anchored');
-      assert.equal(refEvalOut.totalBenchmarks, 34);
-      assert.equal(refEvalOut.calibrationPairsLoaded, 50);
+      assert.equal(refEvalOut.totalBenchmarks, 44);
+      assert.equal(refEvalOut.calibrationPairsLoaded, 70);
     } finally {
       rmSync(emptyRefsDir, { recursive: true, force: true });
     }
@@ -1490,8 +1508,16 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
       }),
     ) as {
       auditTarget: string;
+      harnessReadinessScore: number;
+      visualCraftEvidenceScore: number;
       overallP9Score: number;
+      antiInflationCapApplied: boolean;
       estimatedLevel: string;
+      rubricAudit: {
+        dimensionsCount: number;
+        hardVetoGatesCount: number;
+        valid: boolean;
+      };
       pillars: {
         craftAndTaste: number;
         flowAndEdgeStates: number;
@@ -1499,27 +1525,283 @@ describe('Offline Hill-Climbing Eval Harness & Bradley-Terry Elo Math', () => {
         evalFlywheel: number;
       };
       inventory: {
+        rubricDimensions: number;
+        hardVetoGates: number;
         goldenPrompts: number;
         referenceBenchmarks: number;
         calibrationPairs: number;
         ciFixturesPassed: string;
+        retina2xPngCapture?: boolean;
+      };
+      designVerifierAudit: {
+        passedChecks: string;
       };
       blockingGapsToP9: string[];
     };
     assert.equal(auditOut.auditTarget, 'plugins/agy-design');
-    assert.ok(auditOut.overallP9Score >= 90, `Expected P9 self-audit score >= 90, got ${auditOut.overallP9Score}`);
+    assert.equal(auditOut.rubricAudit.valid, true);
+    assert.equal(auditOut.inventory.rubricDimensions, 10);
+    assert.equal(auditOut.inventory.hardVetoGates, 9);
+    assert.ok(
+      auditOut.harnessReadinessScore >= 90,
+      `Expected harnessReadinessScore >= 90, got ${auditOut.harnessReadinessScore}`,
+    );
+    assert.ok(
+      auditOut.visualCraftEvidenceScore <= 70,
+      `Expected honest visualCraftEvidenceScore <= 70 without Arena parity & 80% local PNGs, got ${auditOut.visualCraftEvidenceScore}`,
+    );
+    assert.ok(
+      auditOut.overallP9Score <= 78,
+      `Anti-inflation cap must keep overallP9Score <= 78 without proven visual parity, got ${auditOut.overallP9Score}`,
+    );
+    assert.equal(auditOut.antiInflationCapApplied, true);
+    assert.ok(auditOut.blockingGapsToP9.length >= 2, 'must surface explicit visual reference & Arena parity gaps');
     assert.equal(auditOut.pillars.flowAndEdgeStates, 100);
     assert.equal(auditOut.pillars.strategyAndVerifier, 100);
     assert.ok(auditOut.pillars.evalFlywheel >= 95);
-    assert.equal(auditOut.inventory.goldenPrompts, 80);
-    assert.equal(auditOut.inventory.referenceBenchmarks, 34);
-    assert.equal(auditOut.inventory.calibrationPairs, 50);
-    assert.equal(auditOut.inventory.ciFixturesPassed, '36/36');
+    assert.equal(auditOut.inventory.goldenPrompts, 100);
+    assert.equal(auditOut.inventory.referenceBenchmarks, 44);
+    assert.equal(auditOut.inventory.calibrationPairs, 70);
+    assert.equal(auditOut.inventory.ciFixturesPassed, '42/42');
+    assert.equal(auditOut.inventory.retina2xPngCapture, true);
+    assert.equal(auditOut.designVerifierAudit.passedChecks, '11/11');
     assert.equal(
       auditOut.blockingGapsToP9.some((g) => /cdp-probes\.ts|skills\/design\/SKILL\.md/i.test(g)),
       false,
-      `Expected CDP flow and Design RFC gaps to be cleared, got: ${JSON.stringify(auditOut.blockingGapsToP9)}`,
+      `Expected CDP flow, 2x PNG, and Design RFC gaps to be cleared, got: ${JSON.stringify(auditOut.blockingGapsToP9)}`,
     );
+  });
+
+  it('enforces Round 4/5 anti-mediocrity, taste & asset probes (TASTE-CARDSOUP-01, TASTE-COLOR-MUD-01, ASSET-GAME-01, FLOW-MOTION-01) with zero false positives across all 18 Gold fixtures', () => {
+    const fixturesDir = join(PLUGIN_ROOT, 'evals', 'fixtures');
+    const manifest = JSON.parse(readFileSync(join(fixturesDir, 'manifest.json'), 'utf8')) as {
+      fixtures: Array<{ id: string; kind: string; file: string; platform: BoardEntry['platform']; w: number; h: number }>;
+    };
+
+    // 1. All 18 Gold fixtures must have 0 TASTE-/ASSET-/FLOW-MOTION findings
+    const goldFixtures = manifest.fixtures.filter((f) => f.kind === 'gold');
+    assert.equal(goldFixtures.length, 18);
+    for (const f of goldFixtures) {
+      const html = readFileSync(join(fixturesDir, f.file), 'utf8');
+      const res = runStaticProbesForBoard({
+        board: {
+          id: f.id,
+          label: f.id,
+          file: `boards/${f.file}`,
+          platform: f.platform,
+          renderMode: 'shadow-static',
+          x: 0,
+          y: 0,
+          w: f.w,
+          h: f.h,
+          contentHash: f.id,
+        },
+        html,
+      });
+      const r4Hits = res.findings.filter(
+        (x) => x.id.startsWith('TASTE-') || x.id.startsWith('ASSET-') || x.id === 'FLOW-MOTION-01',
+      );
+      assert.equal(r4Hits.length, 0, `Gold fixture ${f.file} must have 0 Round 4 taste/asset/motion findings, got: ${JSON.stringify(r4Hits)}`);
+    }
+
+    // 2. trap-card-soup-muddy-dark catches TASTE-CARDSOUP-01 + TASTE-COLOR-MUD-01
+    const soupHtml = readFileSync(join(fixturesDir, 'trap-card-soup-muddy-dark.html'), 'utf8');
+    const soupRes = runStaticProbesForBoard({
+      board: {
+        id: 'trap-card-soup-muddy-dark',
+        label: 'Trap Card Soup',
+        file: 'boards/trap-card-soup-muddy-dark.html',
+        platform: 'android',
+        renderMode: 'shadow-static',
+        x: 0,
+        y: 0,
+        w: 412,
+        h: 915,
+        contentHash: 'soup',
+      },
+      html: soupHtml,
+    });
+    const soupIds = new Set(soupRes.findings.map((f) => f.id));
+    assert.ok(soupIds.has('TASTE-CARDSOUP-01'), `Expected TASTE-CARDSOUP-01, got ${JSON.stringify(Array.from(soupIds))}`);
+    assert.ok(soupIds.has('TASTE-COLOR-MUD-01'), `Expected TASTE-COLOR-MUD-01, got ${JSON.stringify(Array.from(soupIds))}`);
+
+    // 3. trap-game-wireframe-utility catches ASSET-GAME-01 + FLOW-MOTION-01
+    const gameHtml = readFileSync(join(fixturesDir, 'trap-game-wireframe-utility.html'), 'utf8');
+    const gameRes = runStaticProbesForBoard({
+      board: {
+        id: 'trap-game-wireframe-utility',
+        label: 'Trap Game Wireframe',
+        file: 'boards/trap-game-wireframe-utility.html',
+        platform: 'web',
+        renderMode: 'shadow-static',
+        x: 0,
+        y: 0,
+        w: 1280,
+        h: 800,
+        contentHash: 'game',
+      },
+      html: gameHtml,
+    });
+    const gameIds = new Set(gameRes.findings.map((f) => f.id));
+    assert.ok(gameIds.has('ASSET-GAME-01'), `Expected ASSET-GAME-01, got ${JSON.stringify(Array.from(gameIds))}`);
+    assert.ok(gameIds.has('FLOW-MOTION-01'), `Expected FLOW-MOTION-01, got ${JSON.stringify(Array.from(gameIds))}`);
+
+    // 4. Positive Game UI with real <ag-image-slot> + @keyframes passes with 0 ASSET-GAME-01 / FLOW-MOTION-01
+    const cleanGameHtml = `
+      <style>
+        @keyframes heroFloat { from { transform: translateY(0); } to { transform: translateY(-4px); } }
+        .stage { background: #16141F; color: #F8FAFC; }
+        h1 { color: #F8FAFC; font-size: 32px; }
+      </style>
+      <main class="stage" data-genre="game" data-surface-mode="dark" data-ue-id="game-clean-root">
+        <h1 data-ue-id="game-h1">Battle Pass · Character Sheet</h1>
+        <p data-ue-id="game-motion">支持 360° 旋览 与实时入场动画</p>
+        <ag-image-slot data-ue-id="hero-art" slot-id="hero-portrait"></ag-image-slot>
+        <section data-ue-id="game-inv">Inventory Loadout</section>
+      </main>
+    `;
+    const cleanGameRes = runStaticProbesForBoard({
+      board: {
+        id: 'clean-game-ui',
+        label: 'Clean Game UI',
+        file: 'boards/clean-game-ui.html',
+        platform: 'web',
+        renderMode: 'shadow-static',
+        x: 0,
+        y: 0,
+        w: 1280,
+        h: 800,
+        contentHash: 'clean-game',
+      },
+      html: cleanGameHtml,
+    });
+    assert.equal(
+      cleanGameRes.findings.some((f) => f.id === 'ASSET-GAME-01' || f.id === 'FLOW-MOTION-01' || f.id === 'TASTE-COLOR-MUD-01'),
+      false,
+      `Clean Game UI with <ag-image-slot>, @keyframes, and luminous H1 must pass, got: ${JSON.stringify(cleanGameRes.findings)}`,
+    );
+  });
+
+  it('enforces Phase 2 probes (COPY-META-LEAK-01, ASSET-DUP-01, expanded FLOW-MOTION-01) and clean bilingual 00-ue-spec-sheet.html without scaffold/Zinc leakage', async () => {
+    const webBoard: BoardEntry = {
+      id: 'phase2-audit',
+      label: 'Phase 2 Audit',
+      file: 'boards/phase2-audit.html',
+      platform: 'web',
+      renderMode: 'shadow-static',
+      x: 0,
+      y: 0,
+      w: 1440,
+      h: 900,
+      contentHash: 'p2',
+    };
+
+    // 1. COPY-META-LEAK-01 catches scaffold text, internal design-system note, prototype caption, viewport dims, and prompt-leaked '材质' tab
+    const leakHtml = `
+      <main data-ue-id="leak-root">
+        <p data-ue-id="leak-copy">黑铁圣堂 · 离线整备 · 1440×900 · 对照: 主手武器槽 · 状态编码: 低饱和带底色语义状态点</p>
+        <nav role="tablist" data-ue-id="leak-nav">
+          <button type="button" role="tab">材质</button>
+          <button type="button" role="tab">权益</button>
+        </nav>
+      </main>
+    `;
+    const leakRes = runStaticProbesForBoard({ board: webBoard, html: leakHtml });
+    const leakHit = leakRes.findings.find((f) => f.id === 'COPY-META-LEAK-01');
+    assert.ok(leakHit, `Expected COPY-META-LEAK-01, got: ${JSON.stringify(leakRes.findings)}`);
+    assert.match(leakHit.message, /1440×900/);
+    assert.match(leakHit.message, /材质/);
+    assert.match(leakHit.message, /状态编码/);
+
+    // Exempt inside <code>/<pre> and on 00-ue-spec-sheet
+    const codeSafeHtml = `<main data-ue-id="code-root"><pre><code>1440×900 Style-Agnostic Scaffold</code></pre></main>`;
+    assert.equal(
+      runStaticProbesForBoard({ board: webBoard, html: codeSafeHtml }).findings.some((f) => f.id === 'COPY-META-LEAK-01'),
+      false,
+      'COPY-META-LEAK-01 must exempt <code>/<pre> blocks',
+    );
+    const specBoard: BoardEntry = { ...webBoard, id: '00-ue-spec-sheet', file: 'boards/00-ue-spec-sheet.html' };
+    assert.equal(
+      runStaticProbesForBoard({ board: specBoard, html: leakHtml }).findings.some((f) => f.id === 'COPY-META-LEAK-01'),
+      false,
+      'COPY-META-LEAK-01 must exempt 00-ue-spec-sheet',
+    );
+
+    // 2. ASSET-DUP-01 catches same raster PNG duplicated >= 3 times, passes <= 2 times or tiny <= 28px icons
+    const dupImgHtml = `
+      <main data-ue-id="dup-root">
+        <img src="../assets/crate-gold.png" width="84" height="84" data-ue-id="slot-1" />
+        <img src="../assets/crate-gold.png" width="84" height="84" data-ue-id="slot-2" />
+        <img src="../assets/crate-gold.png" width="84" height="84" data-ue-id="slot-3" />
+      </main>
+    `;
+    assert.ok(
+      runStaticProbesForBoard({ board: webBoard, html: dupImgHtml }).findings.some((f) => f.id === 'ASSET-DUP-01'),
+      'Expected ASSET-DUP-01 when raster PNG repeats 3 times',
+    );
+    const smallIconHtml = `
+      <main data-ue-id="ico-root">
+        <img src="../assets/dot.png" width="20" height="20" />
+        <img src="../assets/dot.png" width="20" height="20" />
+        <img src="../assets/dot.png" width="20" height="20" />
+      </main>
+    `;
+    assert.equal(
+      runStaticProbesForBoard({ board: webBoard, html: smallIconHtml }).findings.some((f) => f.id === 'ASSET-DUP-01'),
+      false,
+      'ASSET-DUP-01 must ignore tiny <= 28px icons',
+    );
+
+    // 3. Expanded FLOW-MOTION-01 catches Chinese static fake-motion claims like '待机呼吸光效' / '粒子特效'
+    const cnMotionHtml = `<main data-ue-id="cn-motion"><span data-ue-id="badge">● 待机呼吸光效 · 粒子特效</span></main>`;
+    assert.ok(
+      runStaticProbesForBoard({ board: webBoard, html: cnMotionHtml }).findings.some((f) => f.id === 'FLOW-MOTION-01'),
+      'Expected expanded FLOW-MOTION-01 on static 待机呼吸光效 claim',
+    );
+    const cnMotionRealHtml = `
+      <style>@keyframes breathe { 0%, 100% { opacity: 0.7; } 50% { opacity: 1; } }</style>
+      <main data-ue-id="cn-motion-ok"><span>● 待机呼吸光效</span></main>
+    `;
+    assert.equal(
+      runStaticProbesForBoard({ board: webBoard, html: cnMotionRealHtml }).findings.some((f) => f.id === 'FLOW-MOTION-01'),
+      false,
+      'FLOW-MOTION-01 must pass when real @keyframes exists',
+    );
+
+    // 4. Clean 00-ue-spec-sheet.html for custom dark CJK project: zero scaffold text, zero Zinc defaults, bilingual CJK+Latin specimen
+    const ws = makeTempWorkspace();
+    try {
+      await initUeSpecFromTemplate(PLUGIN_ROOT, ws, {
+        templateId: 'custom-blank',
+        brandName: '烬誓 · Ashen Vow',
+        customSpec: {
+          colors: {
+            dark: {
+              bgCanvas: '#0B0F17',
+              bgSurface: '#141B29',
+              textPrimary: '#F4F1EA',
+              textSecondary: '#A8B2C4',
+              borderSubtle: '#263044',
+              accent: '#A855F7',
+              onAccent: '#FAF8F5',
+              gilded: '#D6AE68',
+            },
+          },
+        },
+      });
+      const specHtml = readFileSync(join(ws, '.design', 'boards', '00-ue-spec-sheet.html'), 'utf8');
+      assert.equal(/Style-Agnostic Scaffold/i.test(specHtml), false, 'Spec sheet must not leak Style-Agnostic Scaffold');
+      assert.equal(/\(custom\)/i.test(specHtml), false, 'Spec sheet subtitle must not leak (custom)');
+      assert.equal(specHtml.includes('#09090B'), false, 'Custom dark palette must not leak Tailwind Zinc #09090B');
+      assert.equal(specHtml.includes('#4ADE80'), false, 'Custom dark palette must not leak Tailwind Zinc #4ADE80');
+      assert.ok(specHtml.includes('#0B0F17') && specHtml.includes('#A855F7') && specHtml.includes('#D6AE68'));
+      assert.ok(
+        specHtml.includes('Aa 永 · 清晰克制的排版节奏 · The quick brown fox 0123456789'),
+        'CJK brand spec sheet must render bilingual Latin + CJK typography specimens',
+      );
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
   });
 
   it('enforces v2/P9 static probes (DIAG-SVG-01, DOCS-WALL-01, FLOW-EMPTY-01, FLOW-PAYWALL-01, FLOW-STATE-01, P9-RFC-01) with zero false positives on new Gold fixtures', () => {

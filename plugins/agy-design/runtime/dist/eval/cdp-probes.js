@@ -913,14 +913,18 @@ export function buildDomAuditScript(
         }
       }
 
-      // 8f-3. HIER-HOLLOW-01: prevent hollow dead-void screens (>= 42% contiguous vertical blank gap or < 36% vertical content fill)
+      // 8f-3. HIER-HOLLOW-01: prevent genuinely unpopulated dead-void screens (> 56% contiguous vertical blank gap AND < 30% vertical content fill)
       const isIntentionalSparse =
         platform === 'deck' ||
         boardH < 400 ||
-        Boolean(document.querySelector('[data-role="empty-state"], [data-role="table-empty"], [data-modality="wireframe"], [data-eval-ignore*="hollow"]'));
+        Boolean(
+          document.querySelector(
+            '[data-role="empty-state"], [data-role="table-empty"], [data-modality="wireframe"], [data-modality="game-hud"], [data-role="hero-stage"], [data-layout="minimal-hero"], [data-layout="editorial"], [data-game-hud="true"], [data-eval-ignore*="hollow"]',
+          ),
+        );
       if (!isIntentionalSparse) {
-        const maxVoidRatioLimit = (guardrails.maxContiguousVoidPct ?? 42) / 100;
-        const minCoverageLimit = (guardrails.minVerticalCoveragePct ?? 36) / 100;
+        const maxVoidRatioLimit = (guardrails.maxContiguousVoidPct ?? 56) / 100;
+        const minCoverageLimit = (guardrails.minVerticalCoveragePct ?? 30) / 100;
         const safeTop = platform === 'ios' ? 44 : platform === 'android' ? 24 : 0;
         const safeBottom = boardH - (platform === 'ios' ? 34 : 0);
         const usableH = Math.max(1, safeBottom - safeTop);
@@ -976,7 +980,7 @@ export function buildDomAuditScript(
           maxGap = Math.max(maxGap, trailingGap);
           const voidRatio = maxGap / usableH;
           const covRatio = coveredH / usableH;
-          if (voidRatio >= maxVoidRatioLimit || covRatio < minCoverageLimit) {
+          if (voidRatio > maxVoidRatioLimit && covRatio < minCoverageLimit) {
             return {
               scopeLabel,
               ueId: getUeId(scopeRoot),
@@ -1137,6 +1141,77 @@ export function buildDomAuditScript(
               message: 'Primary <h1> heading collapsed to ' + Math.round(h1Size) + 'px (ratio ' + (h1Size / Math.max(12, medianBody)).toFixed(2) + 'x vs ' + Math.round(medianBody) + 'px body).',
               fixHint: 'Ensure --text-large-title / --text-title1 resolve to a pure px/rem length (>= 24-34px for screen titles) rather than a CSS font shorthand.',
             });
+          }
+        }
+      }
+
+      // 8f-5c. TYPE-KPI-WRAP-01: catch short numeric KPI/delta leaf figures wrapping across multiple vertical lines (e.g. 94 / .2 / %)
+      if (!isSpecOrDoc) {
+        const kpiNumRe = /^[+\\-$¥€£]?\\d[\\d,.]*%?$/;
+        for (const el of document.querySelectorAll('span, div, strong, b, p, h1, h2, h3, td')) {
+          if (!isVisible(el) || el.children.length > 0 || el.closest('[data-ue-chrome="true"]') || isIgnored(el, 'typography')) continue;
+          const cs = getComputedStyle(el);
+          const fs = parseFloat(cs.fontSize || '0');
+          if (fs < 20) continue;
+          const txt = (el.textContent || '').trim();
+          if (!txt || txt.length > 12 || !kpiNumRe.test(txt)) continue;
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0.5 && r.height > 0.5);
+          if (rects.length > 1) {
+            const lineTops = [];
+            for (const r of rects) {
+              if (!lineTops.some((t) => Math.abs(t - r.top) <= 4)) {
+                lineTops.push(r.top);
+              }
+            }
+            if (lineTops.length > 1) {
+              hierarchyFindings.push({
+                id: 'TYPE-KPI-WRAP-01',
+                severity: 'P1',
+                ueId: getUeId(el),
+                layer: 1,
+                category: 'typography',
+                message: 'Short numeric KPI "' + txt + '" (' + Math.round(fs) + 'px) wraps across ' + lineTops.length + ' lines.',
+                fixHint: 'Apply white-space: nowrap, flex-shrink: 0, and responsive clamp() sizing on KPI figures so numerals never wrap mid-number.',
+              });
+              break;
+            }
+          }
+        }
+      }
+
+      // 8f-5d. IOS-DOCK-MARGIN-01: catch mobile floating pill buttons in bottom 120px touching < 6px from left/right viewport edges
+      if (!isSpecOrDoc && (platform === 'ios' || platform === 'android' || platform === 'miniprogram')) {
+        for (const ctrl of document.querySelectorAll('button, a, [role="tab"], [role="button"]')) {
+          if (!isVisible(ctrl) || ctrl.closest('[data-ue-chrome="true"]') || isIgnored(ctrl, 'dock-margin')) continue;
+          const r = ctrl.getBoundingClientRect();
+          if (r.bottom < boardH - 120 || r.top >= boardH || r.height < 24 || r.width < 36 || r.width >= boardW * 0.96) continue;
+          const cs = getComputedStyle(ctrl);
+          const br = Math.max(
+            parseFloat(cs.borderTopLeftRadius) || 0,
+            parseFloat(cs.borderBottomLeftRadius) || 0,
+          );
+          if (br < 16) continue;
+          const isFloatingDockCtrl = Boolean(
+            cs.position === 'fixed' ||
+              cs.position === 'absolute' ||
+              ctrl.closest('nav, [data-role="tabbar"], [role="tablist"], [class*="dock"], [class*="tabbar"]'),
+          );
+          if (!isFloatingDockCtrl) continue;
+          const leftMargin = r.left;
+          const rightMargin = boardW - r.right;
+          if (leftMargin < 6 || rightMargin < 6) {
+            hierarchyFindings.push({
+              id: 'IOS-DOCK-MARGIN-01',
+              severity: 'P1',
+              ueId: getUeId(ctrl),
+              layer: 1,
+              category: 'layout',
+              message: 'Mobile bottom floating pill button bleeds into viewport edge (left=' + Math.round(leftMargin) + 'px, right=' + Math.round(rightMargin) + 'px; minimum 6px, recommended >= 16px).',
+              fixHint: 'Add horizontal inset padding (>= 16px) around bottom floating dock containers so rounded pills never touch viewport edges.',
+            });
+            break;
           }
         }
       }
@@ -2349,7 +2424,14 @@ export function computeMergedBoardBadgeCounts(
 }
 
 export function buildContactSheetHtml(
-  items                                                                                            ,
+  items            
+                    
+                  
+                        
+                                          
+               
+               
+     ,
 )         {
   const cols = items.length >= 5 ? 3 : 2;
   const rows = Math.max(1, Math.ceil(items.length / cols));
@@ -2363,7 +2445,7 @@ export function buildContactSheetHtml(
         <span class="badge ${item.p0 > 0 ? 'p0' : item.p1 > 0 ? 'p1' : 'ok'}">P0:${item.p0} P1:${item.p1}</span>
       </div>
       <div class="stage">
-        <img src="data:image/jpeg;base64,${item.imageBase64}" alt="${item.boardId}" />
+        <img src="data:${item.mimeType ?? 'image/png'};base64,${item.imageBase64}" alt="${item.boardId}" />
       </div>
     </div>`,
     )
@@ -2448,7 +2530,7 @@ export async function runCdpProbes(opts                 )                       
 
       try {
         const isMobile = board.platform === 'ios' || board.platform === 'android' || board.platform === 'miniprogram';
-        await client.setViewport(board.w, board.h, 1, isMobile);
+        await client.setViewport(board.w, board.h, 2, isMobile);
         const boardPackCss = item.mergedPackCss ?? opts.mergedPackCss ?? '';
         const boardRules = (item.activeRules ?? opts.activeRules).filter(
           (r) =>
@@ -2709,44 +2791,26 @@ export async function runCdpProbes(opts                 )                       
           })()`).catch(() => {});
         }
 
-        // Capture downscaled JPEG screenshot to disk (<= 1024px)
-        const shotBuf = await client.screenshot({ format: 'jpeg', quality: 80 });
-        const shotPath = join(shotsDir, `${board.id}.jpg`);
+        // Capture 2x Retina lossless PNG screenshot to disk
+        const shotBuf = await client.screenshot({ format: 'png' });
+        const shotPath = join(shotsDir, `${board.id}.png`);
         writeFileSync(shotPath, shotBuf);
         screenshots[board.id] = shotPath;
 
-        // Auto-persist lightweight real JPEG thumbnail (<= 48 KiB) + contentHash sidecar into .design/snapshots/
+        // Auto-persist crisp lossless PNG thumbnail + contentHash sidecar into .design/snapshots/
         if (opts.snapshotsDir) {
           try {
-            const MAX_THUMB_BYTES = 48 * 1024;
             const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
-            const targetW = 380;
+            const targetW = 480;
             const baseScale = Math.min(1, targetW / Math.max(1, board.w));
-            let thumbBuf        ;
-            if (board.w <= 420 && shotBuf.length <= MAX_THUMB_BYTES) {
-              thumbBuf = shotBuf;
-            } else {
-              thumbBuf = await client.screenshot({
-                format: 'jpeg',
-                quality: 78,
-                clip: { x: 0, y: 0, width: board.w, height: board.h, scale: baseScale },
-              });
-              if (thumbBuf.length > MAX_THUMB_BYTES) {
-                thumbBuf = await client.screenshot({
-                  format: 'jpeg',
-                  quality: 64,
-                  clip: { x: 0, y: 0, width: board.w, height: board.h, scale: baseScale },
-                });
-              }
-              if (thumbBuf.length > MAX_THUMB_BYTES) {
-                thumbBuf = await client.screenshot({
-                  format: 'jpeg',
-                  quality: 56,
-                  clip: { x: 0, y: 0, width: board.w, height: board.h, scale: baseScale * 0.78 },
-                });
-              }
-            }
-            const snapPath = join(opts.snapshotsDir, `${safeId}.jpg`);
+            const thumbBuf =
+              board.w <= 480
+                ? shotBuf
+                : await client.screenshot({
+                    format: 'png',
+                    clip: { x: 0, y: 0, width: board.w, height: board.h, scale: baseScale },
+                  });
+            const snapPath = join(opts.snapshotsDir, `${safeId}.png`);
             writeFileSync(snapPath, thumbBuf);
             if (board.contentHash) {
               writeFileSync(join(opts.snapshotsDir, `${safeId}.hash`), `${board.contentHash}\n`, 'utf8');
@@ -2797,16 +2861,16 @@ export async function runCdpProbes(opts                 )                       
       }
     }
 
-    // Generate 2x2 / 3x2 contact sheet when >= 2 boards captured
+    // Generate 2x Retina (2560x1920) lossless PNG contact sheet when >= 2 boards captured
     let contactSheetPath                    ;
     if (contactItems.length >= 2) {
       const sheetHtml = buildContactSheetHtml(contactItems.slice(0, 6));
       const sheetHtmlPath = join(opts.outputDir, 'contact-sheet.html');
       writeFileSync(sheetHtmlPath, sheetHtml, 'utf8');
-      await client.setViewport(1280, 960, 1, false);
+      await client.setViewport(1280, 960, 2, false);
       await client.setContent(sheetHtml);
-      const sheetBuf = await client.screenshot({ format: 'jpeg', quality: 82 });
-      contactSheetPath = join(opts.outputDir, 'contact-sheet.jpg');
+      const sheetBuf = await client.screenshot({ format: 'png' });
+      contactSheetPath = join(opts.outputDir, 'contact-sheet.png');
       writeFileSync(contactSheetPath, sheetBuf);
     }
 

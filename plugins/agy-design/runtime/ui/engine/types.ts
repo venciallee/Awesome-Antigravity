@@ -23,6 +23,7 @@ export interface BoardManifestItem {
   pageId?: string;
   sectionId?: string;
   dominantBg?: string;
+  surfaceMode?: 'light' | 'dark';
   status?: BoardLifecycleStatus;
   tags?: string[];
   approval?: {

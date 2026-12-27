@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -16,8 +16,10 @@ import type {
   ProjectSource,
 } from '../types.ts';
 import { importFromClaudeDesign } from '../import/claude-design.ts';
+import { sanitizeLogicJsForClassicScript } from '../export/standalone-html.ts';
 import {
   applyOps,
+  atomicWriteFile,
   branchBoard,
   bulkUpdateBoards,
   compileTweaksToCss,
@@ -25,8 +27,10 @@ import {
   createDesignProject,
   detectProjectSource,
   ensureDesignWorkspace,
+  escapeHtmlText,
   getDiffPair,
   hasExplicitRegistryOverride,
+  inferMimeType,
   isEphemeralTempPath,
   isWorkspaceInitialized,
   listAllDrafts,
@@ -43,6 +47,7 @@ import {
   readTokensCss,
   readTweaks,
   recordRecentProject,
+  resolveDesignPath,
   setActiveProject,
   setBoardStatus,
   upsertBoard,
@@ -363,6 +368,280 @@ function buildCompactOpenManifest(
   };
 }
 
+export function inferDefaultPacksForPlatform(platform?: string): string[] {
+  switch ((platform ?? '').trim().toLowerCase()) {
+    case 'ios':
+      return ['apple-ios@26-liquid-glass'];
+    case 'android':
+      return ['android-m3@expressive'];
+    case 'miniprogram':
+      return ['miniprogram@wechat'];
+    case 'web':
+      return ['web@wcag2.2'];
+    case 'game':
+      return ['game-ui'];
+    default:
+      return [];
+  }
+}
+
+const PREVIEW_MAX_INLINE_ASSET_BYTES = 2 * 1024 * 1024; // 2 MiB inline threshold for standalone previews
+
+const STARTER_SCRIPT_BY_TAG: Record<string, string> = {
+  'ag-ios-frame': 'ag-ios-frame.js',
+  'ag-ios-navbar': 'ag-ios-frame.js',
+  'ag-ios-tabbar': 'ag-ios-frame.js',
+  'ag-ios-sheet': 'ag-ios-frame.js',
+  'ag-android-frame': 'ag-android-frame.js',
+  'ag-miniprogram-frame': 'ag-miniprogram-frame.js',
+  'ag-window-frame': 'ag-window-frame.js',
+  'ag-web-shell': 'ag-web-shell.js',
+  'ag-deck-stage': 'ag-deck-stage.js',
+  'ag-doc-page': 'ag-doc-page.js',
+  'ag-flow-canvas': 'ag-flow-canvas.js',
+  'ag-image-slot': 'ag-image-slot.js',
+  'ag-motion-stage': 'ag-motion-stage.js',
+  'ag-three-stage': 'ag-three-stage.js',
+  'ag-tweaks-panel': 'ag-tweaks-panel.js',
+};
+
+function computePreviewColorLuminance(raw?: string): number | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim().toLowerCase();
+  const hex3 = /^#([0-9a-f]{3})$/.exec(trimmed);
+  const hex6 = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/.exec(trimmed);
+  let r: number;
+  let g: number;
+  let b: number;
+  if (hex3?.[1]) {
+    r = Number.parseInt(hex3[1][0]! + hex3[1][0]!, 16) / 255;
+    g = Number.parseInt(hex3[1][1]! + hex3[1][1]!, 16) / 255;
+    b = Number.parseInt(hex3[1][2]! + hex3[1][2]!, 16) / 255;
+  } else if (hex6?.[1]) {
+    r = Number.parseInt(hex6[1].slice(0, 2), 16) / 255;
+    g = Number.parseInt(hex6[1].slice(2, 4), 16) / 255;
+    b = Number.parseInt(hex6[1].slice(4, 6), 16) / 255;
+  } else {
+    return null;
+  }
+  const toLin = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
+}
+
+function resolvePreviewSurfaceMode(html: string, dominantBg?: string): 'light' | 'dark' {
+  const explicit = /\bdata-surface-mode\s*=\s*["'](light|dark)["']/i.exec(html);
+  if (explicit?.[1]) return explicit[1].toLowerCase() === 'dark' ? 'dark' : 'light';
+  const frameMode =
+    /<ag-(?:ios|android|miniprogram|window)-frame\b[^>]*\b(?:theme|appearance)\s*=\s*["'](light|dark)["']/i.exec(html);
+  if (frameMode?.[1]) return frameMode[1].toLowerCase() === 'dark' ? 'dark' : 'light';
+  const lum = computePreviewColorLuminance(dominantBg);
+  if (lum !== null) return lum < 0.4 ? 'dark' : 'light';
+  return 'light';
+}
+
+function resolveAssetsForStandalonePreview(workspaceRoot: string, html: string): string {
+  const inlineOrRel = (relPath: string): string => {
+    const cleanRel = relPath
+      .trim()
+      .replace(/^(?:\.design\/)+/, '')
+      .replace(/^(?:\.\.\/)+/, '')
+      .replace(/^\.\//, '');
+    try {
+      const abs = resolveDesignPath(workspaceRoot, cleanRel);
+      if (existsSync(abs) && statSync(abs).size <= PREVIEW_MAX_INLINE_ASSET_BYTES) {
+        const mime = inferMimeType(abs);
+        const b64 = readFileSync(abs).toString('base64');
+        return `data:${mime};base64,${b64}`;
+      }
+    } catch {
+      // Fall back to relative path from .design/previews/<id>.html
+    }
+    return `../${cleanRel}`;
+  };
+
+  // Resolve chunked data-ag-asset attributes left by compileBoard (> 128 KiB assets)
+  let out = html.replace(
+    /(<(?:img|source|video|audio)\b[^>]*?)\bsrc\s*=\s*(["'])\2([^>]*?)\bdata-ag-asset\s*=\s*(["'])([^"']+)\4/gi,
+    (_m, pre: string, q: string, mid: string, _q2: string, relPath: string) =>
+      `${pre}src=${q}${inlineOrRel(relPath)}${q}${mid}data-ag-asset=${q}${relPath}${q}`,
+  );
+
+  // Also resolve any unexpanded relative ../assets/, ./assets/, assets/, or .design/assets/ paths inside src=""
+  out = out.replace(
+    /(<(?:img|source|video|audio)\b[^>]*?\bsrc\s*=\s*)(["'])((?:\.design\/|\.\.\/|\.\/*)?assets\/[^"']+)\2/gi,
+    (_m, pre: string, q: string, relRef: string) => `${pre}${q}${inlineOrRel(relRef)}${q}`,
+  );
+
+  // Resolve local assets inside CSS url(...) declarations as well
+  out = out.replace(
+    /url\(\s*(['"]?)((?:\.design\/|\.\.\/|\.\/*)?assets\/[^)'"]+)\1\s*\)/gi,
+    (_m, _q: string, relRef: string) => `url("${inlineOrRel(relRef)}")`,
+  );
+
+  return out;
+}
+
+function collectReferencedStarterScripts(pluginRoot: string, html: string): string {
+  const files = new Set<string>();
+  for (const m of html.matchAll(/<(ag-[a-z0-9-]+)\b/gi)) {
+    const tag = (m[1] ?? '').toLowerCase();
+    const file = STARTER_SCRIPT_BY_TAG[tag];
+    if (file) files.add(file);
+  }
+  if (files.size === 0) return '';
+  const chunks: string[] = [];
+  for (const file of [...files].sort()) {
+    const abs = join(pluginRoot, 'starters', 'src', file);
+    if (!existsSync(abs)) continue;
+    const raw = readFileSync(abs, 'utf8');
+    const classic = sanitizeLogicJsForClassicScript(raw).replace(/<\/script/gi, '<\\/script');
+    chunks.push(`(() => {\n${classic}\n})();`);
+  }
+  return chunks.join('\n');
+}
+
+/**
+ * Compiles a 100% self-contained standalone preview HTML for one artboard:
+ * inlines tokens.css, active pack tokens, tweaks.css, expanded <ag-part> components,
+ * separated boards/<id>.css, referenced Starter Web Components, local assets, and
+ * separated logic/<id>.js controller so Antigravity HTML Preview renders full fidelity.
+ */
+export function compileStandaloneBoardPreviewHtml(
+  workspaceRoot: string,
+  boardId: string,
+  opts: { pluginRoot: string },
+): { html: string; safeId: string; previewRelPath: string } {
+  const manifest = readManifest(workspaceRoot);
+  const board = manifest.boards[boardId];
+  if (!board) {
+    throw new Error(`Board "${boardId}" not found for standalone preview`);
+  }
+  const compiled = compileBoard(workspaceRoot, boardId, { bypassCache: true });
+  const tweaksCss = compileTweaksToCss(readTweaks(workspaceRoot));
+  const resolvedPacks = resolveActivePacks(opts.pluginRoot, workspaceRoot, manifest.activePacks);
+  const packTokensCss = (resolvedPacks.mergedTokensCss ?? '').trim();
+
+  const surfaceMode = resolvePreviewSurfaceMode(compiled.html, board.dominantBg);
+  const previewBodyHtml = resolveAssetsForStandalonePreview(workspaceRoot, compiled.html);
+  const starterScripts = collectReferencedStarterScripts(opts.pluginRoot, previewBodyHtml);
+
+  const isFramed = /<ag-(?:ios|android|miniprogram|window)-frame\b/i.test(previewBodyHtml);
+  const isMobileWidth = board.w <= 520;
+  const stageBg = surfaceMode === 'dark' ? '#111216' : '#ECEBE6';
+  const boardBg = board.dominantBg || (surfaceMode === 'dark' ? '#0D0E12' : '#FFFFFF');
+  const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
+  const previewRelPath = `previews/${safeId}.html`;
+
+  // Ensure :root receives token vars alongside :host, .ag-board-root
+  const previewCss = resolveAssetsForStandalonePreview(
+    workspaceRoot,
+    [
+      '@layer reset, tokens, pack, component, board, overrides, tweaks;',
+      packTokensCss,
+      compiled.css,
+      tweaksCss,
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+  );
+
+  const safeLogic = compiled.logicJs
+    ? sanitizeLogicJsForClassicScript(compiled.logicJs).replace(/<\/script/gi, '<\\/script')
+    : '';
+
+  const logicBootstrap = safeLogic
+    ? `<script>
+(() => {
+  const boardRoot = document.getElementById('ag-preview-root');
+  if (!boardRoot) return;
+  const onAction = (actionName, handler) => {
+    boardRoot.addEventListener('click', (ev) => {
+      const target = ev.target && ev.target.closest ? ev.target.closest('[data-action]') : null;
+      if (!target || !boardRoot.contains(target)) return;
+      if (actionName === '*' || target.getAttribute('data-action') === actionName) {
+        handler(ev, target);
+      }
+    });
+  };
+  try {
+    ${safeLogic}
+  } catch (err) {
+    console.warn('[AGY Preview logic]', err);
+  }
+})();
+</script>`
+    : '';
+
+  const starterScriptTag = starterScripts ? `<script>\n${starterScripts}\n</script>` : '';
+  const rootWidthRule = isMobileWidth
+    ? `width: ${board.w}px; min-height: ${board.h}px;`
+    : `width: 100%; max-width: ${Math.max(board.w, 1200)}px; min-height: ${board.h}px;`;
+  const rootFrameStyle = isFramed
+    ? 'background: transparent; box-shadow: none; border-radius: 0;'
+    : `background: ${escapeHtmlText(boardBg)}; ${isMobileWidth ? 'border-radius: 28px; box-shadow: 0 24px 64px rgba(0,0,0,0.22); overflow: hidden;' : 'box-shadow: 0 12px 40px rgba(0,0,0,0.14);'}`;
+
+  const html = `<!doctype html>
+<html lang="en" data-surface-mode="${surfaceMode}" data-platform="${escapeHtmlText(board.platform)}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtmlText(board.label)} — AGY Design Preview</title>
+  <style>
+${previewCss}
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: ${isMobileWidth ? stageBg : escapeHtmlText(boardBg)};
+    }
+    .ag-preview-stage {
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: ${isMobileWidth ? '24px 16px' : '0'};
+      box-sizing: border-box;
+    }
+    #ag-preview-root.ag-board-root {
+      position: relative;
+      container-name: ag-board;
+      container-type: inline-size;
+      box-sizing: border-box;
+      ${rootWidthRule}
+      ${rootFrameStyle}
+    }
+  </style>
+</head>
+<body data-surface-mode="${surfaceMode}" data-platform="${escapeHtmlText(board.platform)}">
+  <div class="ag-preview-stage">
+    <div id="ag-preview-root" class="ag-board-root" data-board-id="${escapeHtmlText(board.id)}" data-platform="${escapeHtmlText(board.platform)}" data-surface-mode="${surfaceMode}">
+${previewBodyHtml}
+    </div>
+  </div>
+${starterScriptTag}
+${logicBootstrap}
+</body>
+</html>
+`;
+
+  return { html, safeId, previewRelPath };
+}
+
+export function writeStandaloneBoardPreview(
+  workspaceRoot: string,
+  boardId: string,
+  opts: { pluginRoot: string },
+): { previewFile: string; absPath: string; bytes: number } {
+  const { html, previewRelPath } = compileStandaloneBoardPreviewHtml(workspaceRoot, boardId, opts);
+  const absPath = resolveDesignPath(workspaceRoot, previewRelPath);
+  atomicWriteFile(absPath, html);
+  return {
+    previewFile: `.design/${previewRelPath}`,
+    absPath,
+    bytes: Buffer.byteLength(html, 'utf8'),
+  };
+}
+
 function loadCanvasHtml(pluginRoot: string): string {
   const envPath = process.env.AGY_DESIGN_CANVAS_HTML;
   const candidates = [
@@ -425,21 +704,38 @@ export function createDesignMcpServer(opts?: {
       name: 'design_open_canvas',
       title: 'Design Canvas',
       description:
-        'Open or refresh the local AGY Design canvas in the side pane or studio view. Accepts empty {} for entrypoint launches and returns a compact manifest (<32 KiB).',
+        'Open or refresh the local AGY Design canvas in the side pane or studio view. Accepts empty {} for entrypoint launches and returns a compact manifest (<32 KiB). New workspaces default to neutral activePacks: [] unless platform or activePacks is specified.',
       inputSchema: {
         type: 'object',
         properties: {
           workspaceRoot: { type: 'string', description: 'Workspace directory containing .design/' },
           focusBoardId: { type: 'string', description: 'Optional board ID to focus in viewport' },
           title: { type: 'string', description: 'Optional project title if initializing .design/' },
+          platform: {
+            type: 'string',
+            description: 'Optional target platform (ios, android, miniprogram, web, game) to infer initial pack on new workspace',
+          },
+          activePacks: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional explicit active Design Pack IDs for a newly initialized workspace',
+          },
         },
       },
       _meta: OPEN_CANVAS_META,
     },
     async (args) => {
       const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot, { isOpenCanvas: true });
+      const explicitPacks = Array.isArray(args.activePacks)
+        ? args.activePacks.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        : undefined;
+      const initialPacks =
+        explicitPacks !== undefined
+          ? explicitPacks
+          : inferDefaultPacksForPlatform(typeof args.platform === 'string' ? args.platform : undefined);
       const manifest = ensureDesignWorkspace(workspaceRoot, {
         title: typeof args.title === 'string' ? args.title : undefined,
+        activePacks: initialPacks,
       });
       recordRecentProject(workspaceRoot);
       const allowActive = !isEphemeralTempPath(workspaceRoot) || hasExplicitRegistryOverride();
@@ -717,18 +1013,21 @@ export function createDesignMcpServer(opts?: {
         dominantBg: typeof args.dominantBg === 'string' ? args.dominantBg : undefined,
       });
       const compiled = compileBoard(workspaceRoot, board.id, { bypassCache: true });
+      const preview = writeStandaloneBoardPreview(workspaceRoot, board.id, { pluginRoot });
       recordRecentProject(workspaceRoot);
       const extraFiles = [
         ...(cssFile ? [`css=${cssFile}`] : []),
         ...(logicFile ? [`logic=${logicFile}`] : []),
+        `preview=${preview.previewFile}`,
       ];
       return okResult(
-        `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}${extraFiles.length > 0 ? `, ${extraFiles.join(', ')}` : ''}).`,
+        `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}, ${extraFiles.join(', ')}).`,
         {
           rev: manifest.rev,
           board,
           ...(cssFile ? { cssFile } : {}),
           ...(logicFile ? { logicFile } : {}),
+          previewFile: preview.previewFile,
           ueIdCount: compiled.ueIdIndex.length,
           diagnostics: compiled.diagnostics,
         },
@@ -786,10 +1085,11 @@ export function createDesignMcpServer(opts?: {
             : undefined,
       });
       const compiled = compileBoard(workspaceRoot, board.id, { bypassCache: true });
+      const preview = writeStandaloneBoardPreview(workspaceRoot, board.id, { pluginRoot });
       recordRecentProject(workspaceRoot);
       return okResult(
-        `Patched board "${board.id}" (rev=${manifest.rev}, hash=${board.contentHash}, diagnostics=${compiled.diagnostics.length}).`,
-        { rev: manifest.rev, board, diagnostics: compiled.diagnostics },
+        `Patched board "${board.id}" (rev=${manifest.rev}, hash=${board.contentHash}, diagnostics=${compiled.diagnostics.length}, preview=${preview.previewFile}).`,
+        { rev: manifest.rev, board, previewFile: preview.previewFile, diagnostics: compiled.diagnostics },
       );
     },
   );
@@ -1163,9 +1463,17 @@ export function createDesignMcpServer(opts?: {
         customSpec,
         createSpecBoard: typeof args.createSpecBoard === 'boolean' ? args.createSpecBoard : true,
       });
+      let previewFile: string | undefined;
+      if (res.specBoardId) {
+        const preview = writeStandaloneBoardPreview(workspaceRoot, res.specBoardId, { pluginRoot });
+        previewFile = preview.previewFile;
+      }
       return okResult(
-        `Initialized UE Spec from "${templateId}" (${res.tokenCount} tokens, packs: ${res.activePacks.join(', ') || 'custom'}${res.specBoardId ? `, board: ${res.specBoardId}` : ''}).`,
-        res as unknown as Record<string, unknown>,
+        `Initialized UE Spec from "${templateId}" (${res.tokenCount} tokens, packs: ${res.activePacks.join(', ') || 'custom'}${res.specBoardId ? `, board: ${res.specBoardId}` : ''}${previewFile ? `, preview: ${previewFile}` : ''}).`,
+        {
+          ...(res as unknown as Record<string, unknown>),
+          ...(previewFile ? { previewFile } : {}),
+        },
       );
     },
   );

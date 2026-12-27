@@ -1,4 +1,5 @@
                                                         
+import { parseCssColor } from './contrast.js';
 
                               
                       
@@ -2091,6 +2092,414 @@ function checkFlowEdgeStatesStatic(board            , html        , css        )
   return findings;
 }
 
+function rgbToHslAndLum(r        , g        , b        )                                                   {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  const d = max - min;
+  let h = 0;
+  let s = 0;
+  if (d !== 0) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
+    else if (max === gn) h = ((bn - rn) / d + 2) * 60;
+    else h = ((rn - gn) / d + 4) * 60;
+  }
+  const lin = (c        )         => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const lum = 0.2126 * lin(rn) + 0.7152 * lin(gn) + 0.0722 * lin(bn);
+  return { h, s: s * 100, l: l * 100, lum };
+}
+
+/**
+ * Round 4 Anti-Mediocrity, Taste & Asset Static Probes:
+ * - TASTE-CARDSOUP-01 (P1): Mobile/app card-soup (>= 6 stacked 1px-bordered rounded cards without an open borderless hero)
+ * - TASTE-COLOR-MUD-01 (P1): Muddy dark programmer-dashboard palette (dim gray H1 on dark canvas, or muddy amber-brown + high-sat cyan clash)
+ * - ASSET-GAME-01 (P1): Game UI faking character portraits / inventory item art with crude hand-coded inline SVG wireframes
+ * - FLOW-MOTION-01 (P1): Visible copy promising live animation / 360° spin with zero @keyframes, <video>, <ag-motion-stage>, or <ag-three-stage>
+ */
+export function checkAntiMediocrityAndAssetProbes(
+  board            ,
+  html        ,
+  css        ,
+)                {
+  const isSpecSheet = board.id === '00-ue-spec-sheet' || board.file.endsWith('00-ue-spec-sheet.html');
+  if (isSpecSheet) return [];
+
+  const findings                = [];
+  const markup = html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+  const cleanedCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const cssBlocks = parseSimpleCssRuleBlocks(cleanedCss);
+
+  // 1. TASTE-CARDSOUP-01 (P1): Mobile/app stacked 1px-bordered card soup (>= 6 cards without dominant borderless hero)
+  const isMobileOrApp =
+    board.platform === 'ios' ||
+    board.platform === 'android' ||
+    board.platform === 'miniprogram' ||
+    board.w <= 480;
+  if (isMobileOrApp) {
+    const borderedCardClasses = new Set        ();
+    const borderlessHeroClasses = new Set        ();
+    const nonCardClassRe = /(?:^|[-_])(?:btn|button|input|tab|nav|pill|badge|chip|shell|frame|phone|modal|toast|sheet|dock|bar|fab)(?:$|[-_])/i;
+
+    for (const blk of cssBlocks) {
+      const hasBoxBorder = /(?:^|;)\s*border(?:-width)?\s*:\s*(?!0(?:\s|;|$)|none\b)(?:[0-9.]+px\s+solid|[0-9.]+px\b|solid\b)/i.test(
+        blk.body,
+      );
+      const radiusM = /border-radius\s*:\s*([0-9.]+)px\b/i.exec(blk.body);
+      const radiusPx = radiusM?.[1] ? Number(radiusM[1]) : 0;
+      const clsMatches = blk.selector.match(/\.([a-zA-Z0-9_-]+)/g) ?? [];
+
+      if (hasBoxBorder && radiusPx >= 8 && radiusPx <= 48) {
+        for (const rawCls of clsMatches) {
+          const cls = rawCls.slice(1);
+          if (!nonCardClassRe.test(cls)) borderedCardClasses.add(cls);
+        }
+      }
+      if (!hasBoxBorder && /(?:^|[-_])hero(?:$|[-_])/i.test(blk.selector)) {
+        for (const rawCls of clsMatches) {
+          borderlessHeroClasses.add(rawCls.slice(1));
+        }
+      }
+    }
+
+    let borderedCardCount = 0;
+    let hasOpenBorderlessHero =
+      /\bdata-role\s*=\s*["'](?:hero|hero-stage)["']|\bdata-layout\s*=\s*["']minimal-hero["']/i.test(markup);
+
+    const elemRe = /<(section|article|div|li)\b([^>]*)>/gi;
+    let em                        ;
+    while ((em = elemRe.exec(markup)) !== null) {
+      const attrs = em[2] ?? '';
+      if (/\bdata-ue-chrome\s*=\s*["']true["']|\bdata-eval-ignore\s*=/i.test(attrs)) continue;
+      const clsAttr = /\bclass\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1] ?? '';
+      const classes = clsAttr.split(/\s+/).filter(Boolean);
+      const styleAttr = /\bstyle\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1] ?? '';
+
+      if (!hasOpenBorderlessHero && classes.some((c) => borderlessHeroClasses.has(c))) {
+        hasOpenBorderlessHero = true;
+      }
+
+      const inlineHasBorder = /(?:^|;)\s*border\s*:\s*(?!0(?:\s|;|$)|none\b)[0-9.]+px\s+solid/i.test(styleAttr);
+      const inlineRadM = /border-radius\s*:\s*([0-9.]+)px\b/i.exec(styleAttr);
+      const inlineRad = inlineRadM?.[1] ? Number(inlineRadM[1]) : 0;
+
+      if (
+        classes.some((c) => borderedCardClasses.has(c)) ||
+        (inlineHasBorder && inlineRad >= 8 && inlineRad <= 48)
+      ) {
+        borderedCardCount += 1;
+      }
+    }
+
+    if (borderedCardCount >= 6 && !hasOpenBorderlessHero) {
+      findings.push({
+        id: 'TASTE-CARDSOUP-01',
+        severity: 'P1',
+        boardId: board.id,
+        layer: 0,
+        category: 'taste',
+        message: `Mobile card-soup detected: ${borderedCardCount} separate 1px-bordered rounded cards stacked without an open borderless focal hero.`,
+        fixHint:
+          'Lead with one open borderless hero anchor (35-50% viewport) and collapse secondary fields into borderless typographic sections or hairline lists (<= 3 grouped containers).',
+      });
+    }
+  }
+
+  // 2. TASTE-COLOR-MUD-01 (P1): Muddy dark programmer-dashboard palette
+  let isDarkSurface = /\bdata-surface-mode\s*=\s*["']dark["']/i.test(html);
+  if (!isDarkSurface) {
+    for (const blk of cssBlocks) {
+      if (!/(?:^|,|\s)(?:html|body|:root|:host|\.ag-board-root|\.screen|\.page|\.shell|\.app|\.dashboard)(?:$|[\s,{:])/i.test(blk.selector)) {
+        continue;
+      }
+      const bgMatch = /background(?:-color)?\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]+\))/i.exec(blk.body);
+      if (!bgMatch?.[1]) continue;
+      const rgba = parseCssColor(bgMatch[1]);
+      if (rgba && rgbToHslAndLum(rgba.r, rgba.g, rgba.b).lum < 0.12) {
+        isDarkSurface = true;
+        break;
+      }
+    }
+  }
+
+  if (isDarkSurface) {
+    const mudReasons           = [];
+
+    // 2a. Dim low-contrast gray H1 headline on dark canvas
+    const h1TagM = /<h1\b([^>]*)>/i.exec(markup);
+    const h1Classes = new Set        ();
+    let h1ColorRaw                = null;
+    if (h1TagM) {
+      const h1Attrs = h1TagM[1] ?? '';
+      const clsStr = /\bclass\s*=\s*["']([^"']+)["']/i.exec(h1Attrs)?.[1] ?? '';
+      for (const c of clsStr.split(/\s+/).filter(Boolean)) h1Classes.add(c);
+      const inlineStyle = /\bstyle\s*=\s*["']([^"']+)["']/i.exec(h1Attrs)?.[1] ?? '';
+      const inlineColM = /(?:^|;)\s*color\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]+\))/i.exec(inlineStyle);
+      if (inlineColM?.[1]) h1ColorRaw = inlineColM[1];
+    }
+    if (!h1ColorRaw) {
+      for (const blk of cssBlocks) {
+        const targetsH1 =
+          /(?:^|,|\s)h1(?:$|[\s.:#[])/i.test(blk.selector) ||
+          Array.from(h1Classes).some((c) => new RegExp(`\\.${c}(?:$|[\\s,:[])`).test(blk.selector));
+        if (!targetsH1) continue;
+        const colM = /(?:^|;)\s*color\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]+\))/i.exec(blk.body);
+        if (colM?.[1]) h1ColorRaw = colM[1];
+      }
+    }
+    if (h1ColorRaw) {
+      const rgba = parseCssColor(h1ColorRaw);
+      if (rgba) {
+        const hsl = rgbToHslAndLum(rgba.r, rgba.g, rgba.b);
+        if (hsl.l < 62 && hsl.s < 28) {
+          mudReasons.push(
+            `dim low-contrast gray <h1> headline (${h1ColorRaw}, lightness ${Math.round(hsl.l)}%) on dark canvas`,
+          );
+        }
+      }
+    }
+
+    // 2b. Muddy olive/amber-brown gradient/surface clashing with high-saturation cyan chart bars
+    let hasMuddyAmberBrown = false;
+    let hasHighSatCyan = false;
+    const colorScanSource = `${cleanedCss}\n${markup}`;
+    const colorTokenRe = /#[0-9a-f]{3,8}\b|rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(?:\s*,\s*[0-9.]+)?\s*\)/gi;
+    const gradientOrChartRe =
+      /(?:linear-gradient|radial-gradient|stop-color|\.bar|\.chart|chart-bar|data-chart|<rect\b)/i;
+    if (gradientOrChartRe.test(colorScanSource)) {
+      let cm                        ;
+      while ((cm = colorTokenRe.exec(colorScanSource)) !== null) {
+        const rgba = parseCssColor(cm[0]);
+        if (!rgba || rgba.a < 0.25) continue;
+        const hsl = rgbToHslAndLum(rgba.r, rgba.g, rgba.b);
+        if (hsl.h >= 24 && hsl.h <= 68 && hsl.s >= 22 && hsl.s <= 78 && hsl.l >= 14 && hsl.l <= 44) {
+          hasMuddyAmberBrown = true;
+        }
+        if (hsl.h >= 172 && hsl.h <= 205 && hsl.s >= 70 && hsl.l >= 38 && hsl.l <= 72) {
+          hasHighSatCyan = true;
+        }
+        if (hasMuddyAmberBrown && hasHighSatCyan) break;
+      }
+    }
+    if (hasMuddyAmberBrown && hasHighSatCyan) {
+      mudReasons.push(
+        'clashing muddy olive/amber-brown tones paired with high-saturation neon cyan bars on dark surface',
+      );
+    }
+
+    if (mudReasons.length > 0) {
+      findings.push({
+        id: 'TASTE-COLOR-MUD-01',
+        severity: 'P1',
+        boardId: board.id,
+        layer: 0,
+        category: 'taste',
+        message: `Muddy dark programmer-dashboard palette detected: ${mudReasons.join('; ')}.`,
+        fixHint:
+          'Use crisp luminous H1 ink (>= 88% lightness on dark canvas) and replace muddy amber-brown + neon-cyan clashes with one disciplined atmospheric palette.',
+      });
+    }
+  }
+
+  // 3. ASSET-GAME-01 (P1): Game UI faking character portraits / inventory item art with crude hand-coded SVG wireframes
+  const gameSignalPatterns           = [
+    /\bbattle\s*pass\b/i,
+    /\b(?:character|hero)\s*(?:portrait|sheet|select|avatar)\b/i,
+    /\b(?:inventory|backpack\s*slots|loadout|equip(?:ment)?)\b/i,
+    /\b(?:quest\s*log|active\s*quests|boss\s*raid|guild)\b/i,
+    /\b(?:xp\s*bar|mana\s*bar|hit\s*points|stamina)\b/i,
+    /\b(?:cozy\s*(?:farm|sim|village)|loot\s*chest|game\s*hud)\b/i,
+  ];
+  const explicitGameTag =
+    /\bdata-(?:genre|domain)\s*=\s*["']game["']|\bdata-modality\s*=\s*["']game-hud["']|\bdata-pack\s*=\s*["'][^"']*game-ui[^"']*["']/i.test(
+      html,
+    );
+  const gameSignalHits = gameSignalPatterns.filter((re) => re.test(html)).length;
+  if (explicitGameTag || gameSignalHits >= 2) {
+    const hasRealVisualAsset =
+      /<img\b[^>]*\bsrc\s*=\s*["'][^"']+["']|<ag-image-slot\b|<ag-three-stage\b|<video\b/i.test(markup);
+    const svgRe = /<svg\b([^>]*)>([\s\S]*?)<\/svg>/gi;
+    let crudeArtSvgCount = 0;
+    let firstSvgUeId                    ;
+    let sm                        ;
+    while ((sm = svgRe.exec(markup)) !== null) {
+      const attrs = sm[1] ?? '';
+      const body = sm[2] ?? '';
+      const widthM = /\bwidth\s*=\s*["']?(\d+)/i.exec(attrs);
+      const heightM = /\bheight\s*=\s*["']?(\d+)/i.exec(attrs);
+      const vbM = /\bviewBox\s*=\s*["']\s*[-\d.]+\s+[-\d.]+\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)/i.exec(attrs);
+      const maxDim = Math.max(
+        widthM ? Number(widthM[1]) : 0,
+        heightM ? Number(heightM[1]) : 0,
+        vbM ? Math.max(Number(vbM[1]), Number(vbM[2])) : 0,
+      );
+      const isArtSlot =
+        /(?:portrait|character|avatar|hero-art|sprite|item-art|item-slot|weapon|armor|potion|pet|npc|relic|chest|boss|mascot|skin)/i.test(
+          attrs,
+        );
+      const primCount = (body.match(/<(?:circle|ellipse|rect|polygon|line|path)\b/gi) ?? []).length;
+      if ((isArtSlot || maxDim >= 48) && primCount >= 2) {
+        crudeArtSvgCount += 1;
+        if (!firstSvgUeId) {
+          firstSvgUeId = /\bdata-ue-id\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
+        }
+      }
+    }
+    if (crudeArtSvgCount >= 1 && !hasRealVisualAsset) {
+      findings.push({
+        id: 'ASSET-GAME-01',
+        severity: 'P1',
+        boardId: board.id,
+        ...(firstSvgUeId ? { ueId: firstSvgUeId } : {}),
+        layer: 0,
+        category: 'assets',
+        message: `Game UI fakes character/item art using ${crudeArtSvgCount} hand-coded inline SVG wireframe(s) without real <img>, <ag-image-slot>, or <ag-three-stage> visual assets.`,
+        fixHint:
+          'Generate real portrait/item raster art into .design/assets/ (referenced via <img> or <ag-image-slot>) or mount an interactive <ag-three-stage> 3D model instead of wireframe SVG stick figures.',
+      });
+    }
+  }
+
+  // 4. FLOW-MOTION-01 (P1): Copy promising live animation / 360° spin / breathing glow without real motion/3D/video
+  const isDocOrRfc = /\bdata-doc-type\s*=\s*["'](?:design-rfc|tech-docs)["']/i.test(markup);
+  if (!isDocOrRfc) {
+    const visibleCopy = markup.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const motionPromiseRe =
+      /(?:入场动画|开场动画|出场动画|待机呼吸光效|呼吸光效|粒子特效|骨骼动画|实时光追|360°\s*(?:旋览|旋转|全景|展示|预览)|360\s*deg(?:ree)?\s*(?:spin|rotation|orbit|view)|live\s+animation|animated\s+(?:intro|entrance|preview|hero|transition)|interactive\s+3d\s+(?:spin|turntable|orbit))/i;
+    const promiseMatch = motionPromiseRe.exec(visibleCopy);
+    if (promiseMatch) {
+      const hasRealMotion =
+        /@keyframes\s+[a-zA-Z0-9_-]+/i.test(cleanedCss) ||
+        /<(?:video|ag-motion-stage|ag-three-stage)\b/i.test(markup) ||
+        board.renderMode === 'webgl-3d';
+      if (!hasRealMotion) {
+        findings.push({
+          id: 'FLOW-MOTION-01',
+          severity: 'P1',
+          boardId: board.id,
+          layer: 0,
+          category: 'flow-motion',
+          message: `Honesty violation: visible copy promises "${promiseMatch[0]}" while the board contains zero @keyframes, <video>, <ag-motion-stage>, or <ag-three-stage>.`,
+          fixHint:
+            'Either implement real CSS @keyframes / <video> / <ag-motion-stage> / <ag-three-stage> motion or remove unbuilt animation/360° claims from visible UI copy.',
+        });
+      }
+    }
+  }
+
+  // 5. COPY-META-LEAK-01 (P1): Leaked internal design-system / scaffold / debug / prompt-leakage copy in visible UI text
+  const proseMarkup = markup.replace(/<(?:code|pre)\b[^>]*>[\s\S]*?<\/(?:code|pre)>/gi, ' ');
+  const visibleProse = proseMarkup.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const metaLeakReasons           = [];
+  if (/Style-Agnostic\s+Scaffold/i.test(visibleProse)) {
+    metaLeakReasons.push('scaffold placeholder "Style-Agnostic Scaffold"');
+  }
+  const statusCodeM = /状态编码\s*[:：][^。\n]{0,24}/.exec(visibleProse);
+  if (statusCodeM) {
+    metaLeakReasons.push(`internal design-system note "${statusCodeM[0].trim()}"`);
+  }
+  const slotRefM = /对照\s*[:：]\s*主手/.exec(visibleProse);
+  if (slotRefM) {
+    metaLeakReasons.push(`prototype debug caption "${slotRefM[0]}"`);
+  }
+  if (board.platform !== 'deck') {
+    const vpDimM = /(?:^|[\s·•|/(-])((?:1440|1280|393|375)\s*[×x]\s*(?:900|852|812|720))(?:$|[\s·•|/)])/.exec(
+      visibleProse,
+    );
+    if (vpDimM?.[1]) {
+      metaLeakReasons.push(`leaked viewport dimensions "${vpDimM[1]}" in visible UI text`);
+    }
+  }
+  const navTabRe =
+    /<(?:nav\b[^>]*>[\s\S]*?<\/nav>|(?:button|a)\b[^>]*\brole\s*=\s*["']tab["'][^>]*>[\s\S]*?<\/(?:button|a)>)/gi;
+  let nm                        ;
+  let hasMaterialPromptTab = false;
+  while ((nm = navTabRe.exec(proseMarkup)) !== null) {
+    const tabItemRe = /<(?:button|a|span)\b[^>]*>([\s\S]*?)<\/(?:button|a|span)>/gi;
+    let tm                        ;
+    while ((tm = tabItemRe.exec(nm[0])) !== null) {
+      const label = (tm[1] ?? '').replace(/<[^>]+>/g, '').trim();
+      if (label === '材质') {
+        hasMaterialPromptTab = true;
+        break;
+      }
+    }
+    if (hasMaterialPromptTab) break;
+  }
+  if (hasMaterialPromptTab) {
+    metaLeakReasons.push('bottom navigation tab literally labeled "材质" (prompt leakage)');
+  }
+  if (metaLeakReasons.length > 0) {
+    findings.push({
+      id: 'COPY-META-LEAK-01',
+      severity: 'P1',
+      boardId: board.id,
+      layer: 0,
+      category: 'copy-hygiene',
+      message: `Leaked internal scaffold/debug/prompt copy in visible UI: ${metaLeakReasons.join('; ')}.`,
+      fixHint:
+        'Remove internal design-system jargon, viewport pixel dimensions, prototype captions, and prompt-leaked tab names ("材质") from user-facing copy.',
+    });
+  }
+
+  // 6. ASSET-DUP-01 (P1): Same raster image src duplicated >= 3 times across distinct <img> elements on one board
+  const imgTagRe = /<img\b([^>]*)>/gi;
+  const rasterCounts = new Map                                               ();
+  let im                        ;
+  while ((im = imgTagRe.exec(markup)) !== null) {
+    const attrs = im[1] ?? '';
+    const srcM = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(attrs);
+    const src = srcM?.[1]?.trim() ?? '';
+    if (!src) continue;
+    const isRasterPath = /\.(?:png|jpe?g|webp)(?:[?#]|$)/i.test(src);
+    const isLargeDataRaster = /^data:image\/(?:png|jpeg|webp);/i.test(src) && src.length > 200;
+    if (!isRasterPath && !isLargeDataRaster) continue;
+
+    // Ignore tiny decorative icons (<= 28px)
+    const wAttr = /\bwidth\s*=\s*["']?(\d+)/i.exec(attrs)?.[1];
+    const hAttr = /\bheight\s*=\s*["']?(\d+)/i.exec(attrs)?.[1];
+    const styleAttr = /\bstyle\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1] ?? '';
+    const wStyle = /(?:^|;)\s*width\s*:\s*([0-9.]+)px\b/i.exec(styleAttr)?.[1];
+    const hStyle = /(?:^|;)\s*height\s*:\s*([0-9.]+)px\b/i.exec(styleAttr)?.[1];
+    const wNum = wAttr ? Number(wAttr) : wStyle ? Number(wStyle) : undefined;
+    const hNum = hAttr ? Number(hAttr) : hStyle ? Number(hStyle) : undefined;
+    if ((wNum !== undefined && wNum <= 28) || (hNum !== undefined && hNum <= 28)) continue;
+
+    const existing = rasterCounts.get(src);
+    const ueId = /\bdata-ue-id\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
+    if (existing) {
+      existing.count += 1;
+    } else {
+      rasterCounts.set(src, { count: 1, firstUeId: ueId });
+    }
+  }
+  for (const [src, info] of rasterCounts.entries()) {
+    if (info.count >= 3) {
+      const displaySrc = src.startsWith('data:') ? `${src.slice(0, 32)}...` : src.slice(0, 64);
+      findings.push({
+        id: 'ASSET-DUP-01',
+        severity: 'P1',
+        boardId: board.id,
+        ...(info.firstUeId ? { ueId: info.firstUeId } : {}),
+        layer: 0,
+        category: 'assets',
+        message: `Duplicate raster asset "${displaySrc}" reused ${info.count} times across distinct <img> slots (ceiling <= 2).`,
+        fixHint:
+          'Generate distinct item/tier/portrait artwork for each inventory or reward slot instead of repeating identical raster assets 3+ times.',
+      });
+      break;
+    }
+  }
+
+  return findings;
+}
+
 export function runStaticProbesForBoard(ctx                    )                         {
   const { board, html, rawSource, tokenValues, activeRules, ueSpec, allowEmoji, isWireframe } = ctx;
   const css = extractCssFromHtml(html);
@@ -2118,6 +2527,7 @@ export function runStaticProbesForBoard(ctx                    )                
   findings.push(...checkTechnicalDiagramStatic(board, html));
   findings.push(...checkTechDocsWallStatic(board, html, css));
   findings.push(...checkFlowEdgeStatesStatic(board, html, css));
+  findings.push(...checkAntiMediocrityAndAssetProbes(board, html, css));
 
   const emittedRuleIds = new Set        (findings.map((f) => f.id));
   if (activeRules && activeRules.length > 0) {

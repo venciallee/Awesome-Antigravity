@@ -30,11 +30,29 @@ export class AgMiniprogramFrame extends (typeof HTMLElement !== 'undefined' ? HT
     this._render();
   }
 
+  _resolveSurfaceMode() {
+    const own = this.getAttribute('data-surface-mode');
+    if (own === 'dark' || own === 'light') return own;
+    const theme = this.getAttribute('theme');
+    if (theme === 'dark' || theme === 'light') return theme;
+    if (typeof this.closest === 'function') {
+      const ancestor = this.closest('[data-surface-mode]');
+      const ancMode = ancestor?.getAttribute?.('data-surface-mode');
+      if (ancMode === 'dark' || ancMode === 'light') return ancMode;
+    }
+    if (typeof this.getRootNode === 'function') {
+      const root = this.getRootNode();
+      const hostMode = root?.host?.getAttribute?.('data-surface-mode');
+      if (hostMode === 'dark' || hostMode === 'light') return hostMode;
+    }
+    return 'light';
+  }
+
   _syncSurfaceMode() {
     if (!this.getAttribute('data-surface-mode')) {
-      const theme = this.getAttribute('theme');
-      if (theme === 'dark' || theme === 'light') {
-        this.setAttribute('data-surface-mode', theme);
+      const resolved = this._resolveSurfaceMode();
+      if (resolved === 'dark' || resolved === 'light') {
+        this.setAttribute('data-surface-mode', resolved);
       }
     }
   }
@@ -78,7 +96,8 @@ export class AgMiniprogramFrame extends (typeof HTMLElement !== 'undefined' ? HT
   _render() {
     if (!this._root) return;
     const m = this._getMetrics();
-    const dark = (this.getAttribute('data-surface-mode') || this.getAttribute('theme')) === 'dark';
+    const resolvedMode = this._resolveSurfaceMode();
+    const dark = resolvedMode === 'dark';
     const title = this.getAttribute('title') || 'MiniProgram';
     const isCustomNav = this.getAttribute('nav-style') === 'custom';
     const showBack = this.getAttribute('show-back') === 'true';
