@@ -25,10 +25,10 @@
   --ag-toast-bg: rgba(28, 28, 31, 0.94);
   --ag-toast-ink: #F5F5F7;
 
-  /* Drafting canvas & compatibility aliases */
-  --ag-bg: var(--color-background-primary, #111112);
-  --ag-bg-sidebar: var(--color-background-secondary, #161618);
-  --ag-bg-panel: var(--color-background-tertiary, #1C1C1F);
+  /* Drafting canvas & compatibility aliases (decoupled from host --color-* so Studio Dark/Light toggles never invert) */
+  --ag-bg: #111112;
+  --ag-bg-sidebar: #161618;
+  --ag-bg-panel: #1C1C1F;
   --ag-bg-elevated: var(--ag-surface-2);
   --ag-bg-active: var(--ag-surface-3);
   --ag-dot-color: rgba(255, 255, 255, 0.065);
@@ -51,10 +51,10 @@
     0 12px 30px rgba(0, 0, 0, 0.45);
 
   /* High-contrast inks & hairlines */
-  --ag-ink: var(--color-text-primary, #F4F4F5);
-  --ag-ink-secondary: var(--color-text-secondary, #A1A1AA);
-  --ag-ink-muted: #71717A;
-  --ag-border: var(--color-border-primary, var(--ag-hairline));
+  --ag-ink: #F4F4F5;
+  --ag-ink-secondary: #A1A1AA;
+  --ag-ink-muted: #8E8E93;
+  --ag-border: var(--ag-hairline);
   --ag-border-strong: rgba(255, 255, 255, 0.20);
 
   /* High-contrast monochrome primary CTA */
@@ -124,12 +124,12 @@
   --ag-toast-bg: #1D1D1F;
   --ag-toast-ink: #F5F5F7;
 
-  --ag-bg: var(--color-background-primary, #F5F5F7);
-  --ag-bg-sidebar: var(--color-background-secondary, #EFEFF2);
-  --ag-bg-panel: var(--color-background-tertiary, #FFFFFF);
+  --ag-bg: #F5F5F7;
+  --ag-bg-sidebar: #EFEFF2;
+  --ag-bg-panel: #FFFFFF;
   --ag-bg-elevated: var(--ag-surface-2);
   --ag-bg-active: var(--ag-surface-3);
-  --ag-dot-color: rgba(0, 0, 0, 0.06);
+  --ag-dot-color: rgba(0, 0, 0, 0.075);
 
   --ag-glass-bg: var(--ag-surface-1);
   --ag-glass-shadow:
@@ -144,10 +144,10 @@
     0 0 0 1px rgba(0, 0, 0, 0.16),
     0 10px 26px rgba(0, 0, 0, 0.08);
 
-  --ag-ink: var(--color-text-primary, #18181B);
-  --ag-ink-secondary: var(--color-text-secondary, #52525B);
-  --ag-ink-muted: #71717A;
-  --ag-border: var(--color-border-primary, var(--ag-hairline));
+  --ag-ink: #18181B;
+  --ag-ink-secondary: #52525B;
+  --ag-ink-muted: #6E6E73;
+  --ag-border: var(--ag-hairline);
   --ag-border-strong: rgba(0, 0, 0, 0.18);
 
   --ag-primary-bg: #18181B;
@@ -7304,7 +7304,7 @@ const {
 const { STRTree } = __agReq("./rtree.js");
 const { SharedThreePlane } = __agReq("./three-plane.js");
 const { ChromeController } = __agReq("./ue/chrome-controller.js");
-const { copyTextToClipboard } = __agReq("./ue/dom-utils.js");
+const { copyTextToClipboard, formatElementDisplayName } = __agReq("./ue/dom-utils.js");
 const { InspectorPanelController } = __agReq("./ue/inspector-panel.js");
 const { detectPreferredTheme, EMPTY_ARTBOARD_PRESETS } = __agReq("./ue/presets.js");
 function refreshSelfSupersededOps(
@@ -8475,6 +8475,7 @@ class AntigravityCanvasApp {
     this.surfaceMode = theme;
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.setAttribute('data-surface-mode', theme);
+    document.documentElement.style.colorScheme = theme;
     const appEl = document.getElementById('app');
     if (appEl) appEl.dataset.theme = theme;
     this.boardMounter.setSurfaceMode(theme);
@@ -8543,9 +8544,11 @@ class AntigravityCanvasApp {
     const { w: elemW, h: elemH } = sizeByKind[kind];
     const maxX = Math.max(28, board.w - elemW - 28);
     const maxY = Math.max(28, board.h - elemH - 28);
-    const stagger = (existingInsertedCount % 6) * 24;
-    const leftPx = Math.round(clampNumber(48 + stagger, 28, maxX));
-    const topPx = Math.round(clampNumber(48 + stagger, 28, maxY));
+    const staggerOffset = ((existingInsertedCount % 5) - 2) * 24;
+    const centerLeft = Math.round((board.w - elemW) * 0.5) + staggerOffset;
+    const centerTop = Math.round((board.h - elemH) * 0.36) + staggerOffset;
+    const leftPx = Math.round(clampNumber(centerLeft, 28, maxX));
+    const topPx = Math.round(clampNumber(centerTop, 28, maxY));
     const basePos = {
       position: 'absolute',
       left: `${leftPx}px`,
@@ -8621,7 +8624,7 @@ class AntigravityCanvasApp {
     };
     this.opEngine.executeLocalOp(op);
     this.persistence.enqueue([op], 'immediate');
-    this.chrome.showToast(`Inserted ${kind}`);
+    this.chrome.showToast(`Inserted ${formatElementDisplayName(ueId).toLowerCase()}`);
   }
 
           openCommentPopover(boardId        , ueId               , worldPt         , screenPt         )       {
@@ -8630,7 +8633,10 @@ class AntigravityCanvasApp {
     this.closeAllPopovers('comment');
     this.pendingCommentDraft = { boardId, ueId, worldPt };
     const lbl = document.getElementById('comment-anchor-label') ?? document.getElementById('comment-target-label');
-    if (lbl) lbl.textContent = `${this.manifest.boards[boardId]?.label ?? boardId}${ueId ? ` › ${ueId}` : ''}`;
+    const mounted = ueId ? this.boardMounter.getMounted(boardId) : undefined;
+    const targetEl = mounted && ueId ? mounted.shadow.querySelector(`[data-ue-id="${ueId.replace(/"/g, '\\"')}"]`) : null;
+    const friendlyTarget = ueId ? formatElementDisplayName(ueId, targetEl) : '';
+    if (lbl) lbl.textContent = `${this.manifest.boards[boardId]?.label ?? boardId}${friendlyTarget ? ` › ${friendlyTarget}` : ''}`;
     pop.style.left = `${clampNumber(screenPt.x + 12, 12, Math.max(12, this.viewportSize.w - 284))}px`;
     pop.style.top = `${clampNumber(screenPt.y + 12, 56, Math.max(56, this.viewportSize.h - 190))}px`;
     pop.dataset.open = 'true';
@@ -11644,6 +11650,7 @@ class OverlayRenderer {
 
   // Dirty caches to skip redundant DOM property writes
           lastSelVisible = false;
+          lastSelLabelVisible = true;
           lastSelTransform = '';
           lastSelW = '';
           lastSelH = '';
@@ -11816,23 +11823,28 @@ class OverlayRenderer {
       const isFrozen = isFrozenBoardStatus(status);
       const statusTag =
         status === 'approved' ? ' · Approved 🔒' : status !== 'draft' ? ` · ${status}` : '';
-      const labelText = isElementSelection
-        ? `${selectedBoard.label} › ${selectedUeId} (${Math.round(targetWorld.w)}×${Math.round(targetWorld.h)})`
-        : `${selectedBoard.label}${statusTag} (${Math.round(selectedBoard.w)}×${Math.round(selectedBoard.h)})`;
-
-      if (this.lastSelLabelText !== labelText) {
-        this.selLabelTextEl.textContent = labelText;
-        this.lastSelLabelText = labelText;
+      // Show floating title pill ONLY for full-board selections; element selections use a pure highlight + corner handles (never raw internal IDs like rect-yuqr_3)
+      const showSelLabel = !isElementSelection;
+      if (this.lastSelLabelVisible !== showSelLabel) {
+        this.selLabelEl.style.display = showSelLabel ? '' : 'none';
+        this.lastSelLabelVisible = showSelLabel;
       }
-      const clampedLabelScreenX = Math.max(8, Math.min(s.x, Math.max(8, viewport.w - 268)));
-      const labelOffsetX = clampedLabelScreenX - s.x;
-      const nextLabelTransform = `translate3d(${labelOffsetX.toFixed(1)}px, 0, 0)`;
-      if (this.lastSelLabelTransform !== nextLabelTransform) {
-        this.selLabelEl.style.transform = nextLabelTransform;
-        this.lastSelLabelTransform = nextLabelTransform;
-      }
-      if (this.selLabelEl.dataset.dragBoardId !== selectedBoard.id) {
-        this.selLabelEl.dataset.dragBoardId = selectedBoard.id;
+      if (showSelLabel) {
+        const labelText = `${selectedBoard.label}${statusTag} (${Math.round(selectedBoard.w)}×${Math.round(selectedBoard.h)})`;
+        if (this.lastSelLabelText !== labelText) {
+          this.selLabelTextEl.textContent = labelText;
+          this.lastSelLabelText = labelText;
+        }
+        const clampedLabelScreenX = Math.max(8, Math.min(s.x, Math.max(8, viewport.w - 268)));
+        const labelOffsetX = clampedLabelScreenX - s.x;
+        const nextLabelTransform = `translate3d(${labelOffsetX.toFixed(1)}px, 0, 0)`;
+        if (this.lastSelLabelTransform !== nextLabelTransform) {
+          this.selLabelEl.style.transform = nextLabelTransform;
+          this.lastSelLabelTransform = nextLabelTransform;
+        }
+        if (this.selLabelEl.dataset.dragBoardId !== selectedBoard.id) {
+          this.selLabelEl.dataset.dragBoardId = selectedBoard.id;
+        }
       }
 
       const showFocus = !isElementSelection;
@@ -12803,8 +12815,23 @@ function deriveLayerName(el         , tag        )         {
   if (custom) return custom;
   const text = el.children.length === 0 ? el.textContent?.trim() : '';
   if (text) return text.length > 22 ? `${text.slice(0, 21)}…` : text;
+  const kindAttr = (el.getAttribute('data-ue-kind') || '').trim().toLowerCase();
+  const kindMap                         = {
+    rect: 'Rectangle',
+    sticky: 'Sticky Note',
+    text: 'Text',
+    frame: 'Frame',
+  };
+  if (kindAttr && kindMap[kindAttr]) return kindMap[kindAttr] ;
   const ueId = el.getAttribute('data-ue-id');
-  return ueId ? `${tag}#${ueId}` : tag;
+  if (ueId) {
+    const autoPrefix = /^(rect|sticky|text|frame)[-_][a-z0-9_]{3,}$/i.exec(ueId.trim());
+    if (autoPrefix?.[1] && kindMap[autoPrefix[1].toLowerCase()]) {
+      return kindMap[autoPrefix[1].toLowerCase()] ;
+    }
+    return ueId;
+  }
+  return tag;
 }
 
 exports["fnv1aHash32"] = fnv1aHash32;
@@ -15455,7 +15482,7 @@ exports["DESKTOP_SMALL_WORKSPACE_LOD2_CAP"] = DESKTOP_SMALL_WORKSPACE_LOD2_CAP;
  * Zero external CDN, zero browser storage, zero dynamic eval.
  */
 const { clampNumber, projectWorldRectToScreen } = __agReq("./camera.js");
-const { escapeHtml } = __agReq("./ue/dom-utils.js");
+const { escapeHtml, formatElementDisplayName } = __agReq("./ue/dom-utils.js");
 const { getThemeToggleIcon } = __agReq("./ue/presets.js");
 class MobileUiController {
                    host              ;
@@ -16028,7 +16055,7 @@ class MobileUiController {
           const item = document.createElement('div');
           item.className = 'diff-item';
           item.innerHTML =
-            `<div style="font-weight:600;margin-bottom:4px;">${escapeHtml(t.screenLabel)} · ${escapeHtml(t.ueId)}</div>` +
+            `<div style="font-weight:600;margin-bottom:4px;">${escapeHtml(t.screenLabel)} · ${escapeHtml(formatElementDisplayName(t.ueId))}</div>` +
             `<div>${escapeHtml(t.text)}</div>`;
           bodyEl.appendChild(item);
         }
@@ -16938,6 +16965,8 @@ function applyHostStyleVariablesToDocument(
     root.setAttribute('data-theme', theme);
     root.setAttribute('data-surface-mode', theme);
     root.style.colorScheme = theme;
+    const appEl = document.getElementById('app');
+    if (appEl) appEl.setAttribute('data-theme', theme);
   }
   if (!variables) return;
   for (const [key, value] of Object.entries(variables)) {
@@ -19344,6 +19373,57 @@ function escapeHtml(text        )         {
 function escapeHtmlAttr(text        )         {
   return escapeHtml(text).replace(/'/g, '&#39;');
 }
+
+const ELEMENT_KIND_LABELS                                   = {
+  rect: 'Rectangle',
+  sticky: 'Sticky Note',
+  text: 'Text',
+  frame: 'Frame',
+  btn: 'Button',
+  button: 'Button',
+  hdr: 'Header',
+  header: 'Header',
+  nav: 'Navigation',
+  tab: 'Tab',
+  card: 'Card',
+  img: 'Image',
+  image: 'Image',
+  kpi: 'Metric',
+  tbl: 'Table',
+  table: 'Table',
+  title: 'Title',
+  subtitle: 'Subtitle',
+  cta: 'Action Button',
+};
+
+/**
+ * Convert an internal `data-ue-id` (e.g. `rect-yuqr_3`, `slide-title`) and optional live DOM node
+ * into a clean human-readable label for UI headers, comment popovers, and layer lists.
+ */
+function formatElementDisplayName(ueId        , element                 )         {
+  const rawText = (element?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  if (rawText.length > 0 && rawText.length <= 28) {
+    return rawText;
+  }
+  const explicitKind = (element?.getAttribute?.('data-ue-kind') ?? '').trim().toLowerCase();
+  if (explicitKind && ELEMENT_KIND_LABELS[explicitKind]) {
+    return ELEMENT_KIND_LABELS[explicitKind] ;
+  }
+  const cleanId = ueId.trim();
+  if (!cleanId) return 'Element';
+  // Match auto-generated IDs like rect-yuqr_3, sticky-ab12_4, text-9k2f
+  const prefixMatch = /^([a-z]+)[-_][a-z0-9_]{3,}$/i.exec(cleanId);
+  if (prefixMatch?.[1]) {
+    const mapped = ELEMENT_KIND_LABELS[prefixMatch[1].toLowerCase()];
+    if (mapped) return mapped;
+  }
+  const stripped = cleanId
+    .replace(/[-_][a-z0-9_]{4,8}$/i, (m) => (/[0-9_]/.test(m) ? '' : m))
+    .replace(/[-_]+/g, ' ')
+    .trim();
+  if (!stripped) return 'Element';
+  return stripped.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+}
 function makeNumericProp(
   labelText        ,
   value        ,
@@ -19417,6 +19497,7 @@ async function copyTextToClipboard(text        )                   {
 
 exports["escapeHtml"] = escapeHtml;
 exports["escapeHtmlAttr"] = escapeHtmlAttr;
+exports["formatElementDisplayName"] = formatElementDisplayName;
 exports["makeNumericProp"] = makeNumericProp;
 exports["makeTextProp"] = makeTextProp;
 exports["copyTextToClipboard"] = copyTextToClipboard;

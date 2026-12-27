@@ -17,10 +17,10 @@
   --ag-toast-bg: rgba(28, 28, 31, 0.94);
   --ag-toast-ink: #F5F5F7;
 
-  /* Drafting canvas & compatibility aliases */
-  --ag-bg: var(--color-background-primary, #111112);
-  --ag-bg-sidebar: var(--color-background-secondary, #161618);
-  --ag-bg-panel: var(--color-background-tertiary, #1C1C1F);
+  /* Drafting canvas & compatibility aliases (decoupled from host --color-* so Studio Dark/Light toggles never invert) */
+  --ag-bg: #111112;
+  --ag-bg-sidebar: #161618;
+  --ag-bg-panel: #1C1C1F;
   --ag-bg-elevated: var(--ag-surface-2);
   --ag-bg-active: var(--ag-surface-3);
   --ag-dot-color: rgba(255, 255, 255, 0.065);
@@ -43,10 +43,10 @@
     0 12px 30px rgba(0, 0, 0, 0.45);
 
   /* High-contrast inks & hairlines */
-  --ag-ink: var(--color-text-primary, #F4F4F5);
-  --ag-ink-secondary: var(--color-text-secondary, #A1A1AA);
-  --ag-ink-muted: #71717A;
-  --ag-border: var(--color-border-primary, var(--ag-hairline));
+  --ag-ink: #F4F4F5;
+  --ag-ink-secondary: #A1A1AA;
+  --ag-ink-muted: #8E8E93;
+  --ag-border: var(--ag-hairline);
   --ag-border-strong: rgba(255, 255, 255, 0.20);
 
   /* High-contrast monochrome primary CTA */
@@ -116,12 +116,12 @@
   --ag-toast-bg: #1D1D1F;
   --ag-toast-ink: #F5F5F7;
 
-  --ag-bg: var(--color-background-primary, #F5F5F7);
-  --ag-bg-sidebar: var(--color-background-secondary, #EFEFF2);
-  --ag-bg-panel: var(--color-background-tertiary, #FFFFFF);
+  --ag-bg: #F5F5F7;
+  --ag-bg-sidebar: #EFEFF2;
+  --ag-bg-panel: #FFFFFF;
   --ag-bg-elevated: var(--ag-surface-2);
   --ag-bg-active: var(--ag-surface-3);
-  --ag-dot-color: rgba(0, 0, 0, 0.06);
+  --ag-dot-color: rgba(0, 0, 0, 0.075);
 
   --ag-glass-bg: var(--ag-surface-1);
   --ag-glass-shadow:
@@ -136,10 +136,10 @@
     0 0 0 1px rgba(0, 0, 0, 0.16),
     0 10px 26px rgba(0, 0, 0, 0.08);
 
-  --ag-ink: var(--color-text-primary, #18181B);
-  --ag-ink-secondary: var(--color-text-secondary, #52525B);
-  --ag-ink-muted: #71717A;
-  --ag-border: var(--color-border-primary, var(--ag-hairline));
+  --ag-ink: #18181B;
+  --ag-ink-secondary: #52525B;
+  --ag-ink-muted: #6E6E73;
+  --ag-border: var(--ag-hairline);
   --ag-border-strong: rgba(0, 0, 0, 0.18);
 
   --ag-primary-bg: #18181B;

@@ -495,6 +495,8 @@ export function applyHostStyleVariablesToDocument(
     root.setAttribute('data-theme', theme);
     root.setAttribute('data-surface-mode', theme);
     root.style.colorScheme = theme;
+    const appEl = document.getElementById('app');
+    if (appEl) appEl.setAttribute('data-theme', theme);
   }
   if (!variables) return;
   for (const [key, value] of Object.entries(variables)) {

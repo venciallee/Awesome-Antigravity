@@ -15,7 +15,7 @@
 import type { CameraState, Point2D, Rect2D, ViewportSize } from './camera.ts';
 import { clampNumber, projectWorldRectToScreen } from './camera.ts';
 import type { FlowEdge } from './flow-layer.ts';
-import { escapeHtml } from './ue/dom-utils.ts';
+import { escapeHtml, formatElementDisplayName } from './ue/dom-utils.ts';
 
 import { getThemeToggleIcon } from './ue/presets.ts';
 
@@ -671,7 +671,7 @@ export class MobileUiController {
           const item = document.createElement('div');
           item.className = 'diff-item';
           item.innerHTML =
-            `<div style="font-weight:600;margin-bottom:4px;">${escapeHtml(t.screenLabel)} · ${escapeHtml(t.ueId)}</div>` +
+            `<div style="font-weight:600;margin-bottom:4px;">${escapeHtml(t.screenLabel)} · ${escapeHtml(formatElementDisplayName(t.ueId))}</div>` +
             `<div>${escapeHtml(t.text)}</div>`;
           bodyEl.appendChild(item);
         }

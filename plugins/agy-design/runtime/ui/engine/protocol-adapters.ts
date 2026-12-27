@@ -343,6 +343,21 @@ export function deriveLayerName(el: Element, tag: string): string {
   if (custom) return custom;
   const text = el.children.length === 0 ? el.textContent?.trim() : '';
   if (text) return text.length > 22 ? `${text.slice(0, 21)}…` : text;
+  const kindAttr = (el.getAttribute('data-ue-kind') || '').trim().toLowerCase();
+  const kindMap: Record<string, string> = {
+    rect: 'Rectangle',
+    sticky: 'Sticky Note',
+    text: 'Text',
+    frame: 'Frame',
+  };
+  if (kindAttr && kindMap[kindAttr]) return kindMap[kindAttr]!;
   const ueId = el.getAttribute('data-ue-id');
-  return ueId ? `${tag}#${ueId}` : tag;
+  if (ueId) {
+    const autoPrefix = /^(rect|sticky|text|frame)[-_][a-z0-9_]{3,}$/i.exec(ueId.trim());
+    if (autoPrefix?.[1] && kindMap[autoPrefix[1].toLowerCase()]) {
+      return kindMap[autoPrefix[1].toLowerCase()]!;
+    }
+    return ueId;
+  }
+  return tag;
 }

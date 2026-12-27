@@ -81,7 +81,7 @@ import type { AABB } from './rtree.ts';
 import { STRTree } from './rtree.ts';
 import { SharedThreePlane } from './three-plane.ts';
 import { ChromeController } from './ue/chrome-controller.ts';
-import { copyTextToClipboard } from './ue/dom-utils.ts';
+import { copyTextToClipboard, formatElementDisplayName } from './ue/dom-utils.ts';
 import { InspectorPanelController } from './ue/inspector-panel.ts';
 import { detectPreferredTheme, EMPTY_ARTBOARD_PRESETS } from './ue/presets.ts';
 
@@ -1254,6 +1254,7 @@ export class AntigravityCanvasApp {
     this.surfaceMode = theme;
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.setAttribute('data-surface-mode', theme);
+    document.documentElement.style.colorScheme = theme;
     const appEl = document.getElementById('app');
     if (appEl) appEl.dataset.theme = theme;
     this.boardMounter.setSurfaceMode(theme);
@@ -1322,9 +1323,11 @@ export class AntigravityCanvasApp {
     const { w: elemW, h: elemH } = sizeByKind[kind];
     const maxX = Math.max(28, board.w - elemW - 28);
     const maxY = Math.max(28, board.h - elemH - 28);
-    const stagger = (existingInsertedCount % 6) * 24;
-    const leftPx = Math.round(clampNumber(48 + stagger, 28, maxX));
-    const topPx = Math.round(clampNumber(48 + stagger, 28, maxY));
+    const staggerOffset = ((existingInsertedCount % 5) - 2) * 24;
+    const centerLeft = Math.round((board.w - elemW) * 0.5) + staggerOffset;
+    const centerTop = Math.round((board.h - elemH) * 0.36) + staggerOffset;
+    const leftPx = Math.round(clampNumber(centerLeft, 28, maxX));
+    const topPx = Math.round(clampNumber(centerTop, 28, maxY));
     const basePos = {
       position: 'absolute',
       left: `${leftPx}px`,
@@ -1400,7 +1403,7 @@ export class AntigravityCanvasApp {
     };
     this.opEngine.executeLocalOp(op);
     this.persistence.enqueue([op], 'immediate');
-    this.chrome.showToast(`Inserted ${kind}`);
+    this.chrome.showToast(`Inserted ${formatElementDisplayName(ueId).toLowerCase()}`);
   }
 
   private openCommentPopover(boardId: string, ueId: string | null, worldPt: Point2D, screenPt: Point2D): void {
@@ -1409,7 +1412,10 @@ export class AntigravityCanvasApp {
     this.closeAllPopovers('comment');
     this.pendingCommentDraft = { boardId, ueId, worldPt };
     const lbl = document.getElementById('comment-anchor-label') ?? document.getElementById('comment-target-label');
-    if (lbl) lbl.textContent = `${this.manifest.boards[boardId]?.label ?? boardId}${ueId ? ` › ${ueId}` : ''}`;
+    const mounted = ueId ? this.boardMounter.getMounted(boardId) : undefined;
+    const targetEl = mounted && ueId ? mounted.shadow.querySelector(`[data-ue-id="${ueId.replace(/"/g, '\\"')}"]`) : null;
+    const friendlyTarget = ueId ? formatElementDisplayName(ueId, targetEl) : '';
+    if (lbl) lbl.textContent = `${this.manifest.boards[boardId]?.label ?? boardId}${friendlyTarget ? ` › ${friendlyTarget}` : ''}`;
     pop.style.left = `${clampNumber(screenPt.x + 12, 12, Math.max(12, this.viewportSize.w - 284))}px`;
     pop.style.top = `${clampNumber(screenPt.y + 12, 56, Math.max(56, this.viewportSize.h - 190))}px`;
     pop.dataset.open = 'true';

@@ -16,6 +16,57 @@ export function escapeHtmlAttr(text: string): string {
   return escapeHtml(text).replace(/'/g, '&#39;');
 }
 
+const ELEMENT_KIND_LABELS: Readonly<Record<string, string>> = {
+  rect: 'Rectangle',
+  sticky: 'Sticky Note',
+  text: 'Text',
+  frame: 'Frame',
+  btn: 'Button',
+  button: 'Button',
+  hdr: 'Header',
+  header: 'Header',
+  nav: 'Navigation',
+  tab: 'Tab',
+  card: 'Card',
+  img: 'Image',
+  image: 'Image',
+  kpi: 'Metric',
+  tbl: 'Table',
+  table: 'Table',
+  title: 'Title',
+  subtitle: 'Subtitle',
+  cta: 'Action Button',
+};
+
+/**
+ * Convert an internal `data-ue-id` (e.g. `rect-yuqr_3`, `slide-title`) and optional live DOM node
+ * into a clean human-readable label for UI headers, comment popovers, and layer lists.
+ */
+export function formatElementDisplayName(ueId: string, element?: Element | null): string {
+  const rawText = (element?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  if (rawText.length > 0 && rawText.length <= 28) {
+    return rawText;
+  }
+  const explicitKind = (element?.getAttribute?.('data-ue-kind') ?? '').trim().toLowerCase();
+  if (explicitKind && ELEMENT_KIND_LABELS[explicitKind]) {
+    return ELEMENT_KIND_LABELS[explicitKind]!;
+  }
+  const cleanId = ueId.trim();
+  if (!cleanId) return 'Element';
+  // Match auto-generated IDs like rect-yuqr_3, sticky-ab12_4, text-9k2f
+  const prefixMatch = /^([a-z]+)[-_][a-z0-9_]{3,}$/i.exec(cleanId);
+  if (prefixMatch?.[1]) {
+    const mapped = ELEMENT_KIND_LABELS[prefixMatch[1].toLowerCase()];
+    if (mapped) return mapped;
+  }
+  const stripped = cleanId
+    .replace(/[-_][a-z0-9_]{4,8}$/i, (m) => (/[0-9_]/.test(m) ? '' : m))
+    .replace(/[-_]+/g, ' ')
+    .trim();
+  if (!stripped) return 'Element';
+  return stripped.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+}
+
 export function makeNumericProp(
   labelText: string,
   value: number,

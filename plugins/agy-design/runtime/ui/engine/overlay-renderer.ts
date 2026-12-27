@@ -77,6 +77,7 @@ export class OverlayRenderer {
 
   // Dirty caches to skip redundant DOM property writes
   private lastSelVisible = false;
+  private lastSelLabelVisible = true;
   private lastSelTransform = '';
   private lastSelW = '';
   private lastSelH = '';
@@ -249,23 +250,28 @@ export class OverlayRenderer {
       const isFrozen = isFrozenBoardStatus(status);
       const statusTag =
         status === 'approved' ? ' · Approved 🔒' : status !== 'draft' ? ` · ${status}` : '';
-      const labelText = isElementSelection
-        ? `${selectedBoard.label} › ${selectedUeId} (${Math.round(targetWorld.w)}×${Math.round(targetWorld.h)})`
-        : `${selectedBoard.label}${statusTag} (${Math.round(selectedBoard.w)}×${Math.round(selectedBoard.h)})`;
-
-      if (this.lastSelLabelText !== labelText) {
-        this.selLabelTextEl.textContent = labelText;
-        this.lastSelLabelText = labelText;
+      // Show floating title pill ONLY for full-board selections; element selections use a pure highlight + corner handles (never raw internal IDs like rect-yuqr_3)
+      const showSelLabel = !isElementSelection;
+      if (this.lastSelLabelVisible !== showSelLabel) {
+        this.selLabelEl.style.display = showSelLabel ? '' : 'none';
+        this.lastSelLabelVisible = showSelLabel;
       }
-      const clampedLabelScreenX = Math.max(8, Math.min(s.x, Math.max(8, viewport.w - 268)));
-      const labelOffsetX = clampedLabelScreenX - s.x;
-      const nextLabelTransform = `translate3d(${labelOffsetX.toFixed(1)}px, 0, 0)`;
-      if (this.lastSelLabelTransform !== nextLabelTransform) {
-        this.selLabelEl.style.transform = nextLabelTransform;
-        this.lastSelLabelTransform = nextLabelTransform;
-      }
-      if (this.selLabelEl.dataset.dragBoardId !== selectedBoard.id) {
-        this.selLabelEl.dataset.dragBoardId = selectedBoard.id;
+      if (showSelLabel) {
+        const labelText = `${selectedBoard.label}${statusTag} (${Math.round(selectedBoard.w)}×${Math.round(selectedBoard.h)})`;
+        if (this.lastSelLabelText !== labelText) {
+          this.selLabelTextEl.textContent = labelText;
+          this.lastSelLabelText = labelText;
+        }
+        const clampedLabelScreenX = Math.max(8, Math.min(s.x, Math.max(8, viewport.w - 268)));
+        const labelOffsetX = clampedLabelScreenX - s.x;
+        const nextLabelTransform = `translate3d(${labelOffsetX.toFixed(1)}px, 0, 0)`;
+        if (this.lastSelLabelTransform !== nextLabelTransform) {
+          this.selLabelEl.style.transform = nextLabelTransform;
+          this.lastSelLabelTransform = nextLabelTransform;
+        }
+        if (this.selLabelEl.dataset.dragBoardId !== selectedBoard.id) {
+          this.selLabelEl.dataset.dragBoardId = selectedBoard.id;
+        }
       }
 
       const showFocus = !isElementSelection;

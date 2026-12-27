@@ -1533,17 +1533,37 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
         throw new Error(`Focus Pager did not open cleanly: ${JSON.stringify(focusInfo)}`);
       }
 
-      // State 08: Close pager, switch to Light mode via ⋯ More -> Appearance, open Pages popover + assert >= 4.5:1 contrast
+      // State 08: Close pager, inject real Antigravity Dark-Host CSS variables, switch to Light mode via ⋯ More -> Appearance,
+      // assert Light backdrop (#F5F5F7), More popover >= 7:1 contrast, Pages popover >= 4.5:1 contrast, and element selection hides .sel-label (zero rect-* pill)
       const pagesLight = await cdp.evaluate(`(() => {
         ${contrastHelper}
         const doc = document.getElementById('studio').contentDocument;
         const win = document.getElementById('studio').contentWindow;
         doc.getElementById('btn-pager-close').click();
+        // Simulate Antigravity Dark Host injecting dark --color-* variables onto :root
+        doc.documentElement.style.setProperty('--color-background-primary', '#111112');
+        doc.documentElement.style.setProperty('--color-background-secondary', '#161618');
+        doc.documentElement.style.setProperty('--color-background-tertiary', '#1C1C1F');
+        doc.documentElement.style.setProperty('--color-text-primary', '#F4F4F5');
+        doc.documentElement.style.setProperty('--color-text-secondary', '#A1A1AA');
+        // Insert a rectangle element and verify .sel-label is hidden (pure highlight, zero rect-* pill)
+        doc.querySelector('#canvas-dock [data-dock-insert="rect"]').click();
+        const selLabel = doc.querySelector('.sel-label');
+        const selLabelDisplay = selLabel ? win.getComputedStyle(selLabel).display : 'missing';
+        // Toggle to Light Mode via ⋯ More -> Appearance while dark host vars are active
         doc.getElementById('btn-top-more').click();
         doc.getElementById('btn-more-theme').click();
-        doc.getElementById('btn-toggle-library').click();
-        const app = doc.getElementById('app');
         const sheet = doc.getElementById('mobile-half-sheet');
+        const moreTitles = Array.from(sheet.querySelectorAll('.sheet-row-title'));
+        const moreRatios = moreTitles.map((el) => {
+          const fg = parseRgba(win.getComputedStyle(el).color).slice(0, 3);
+          const bg = effectiveBgRgb(el, win, [255, 255, 255]);
+          return Number(contrastRatio(fg, bg).toFixed(2));
+        });
+        const app = doc.getElementById('app');
+        const appBg = parseRgba(win.getComputedStyle(app).backgroundColor).slice(0, 3);
+        const appIsLight = appBg[0] >= 230 && appBg[1] >= 230 && appBg[2] >= 230;
+        doc.getElementById('btn-toggle-library').click();
         const rows = Array.from(sheet.querySelectorAll('.sheet-board-row'));
         const ratios = rows.map((row) => {
           const title = row.querySelector('.sheet-row-title') || row;
@@ -1553,14 +1573,24 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
         });
         return {
           theme: app.dataset.theme,
+          appBg,
+          appIsLight,
+          selLabelDisplay,
+          moreMinContrast: moreRatios.length ? Math.min(...moreRatios) : 0,
           open: sheet.dataset.open,
           minContrast: ratios.length ? Math.min(...ratios) : 0,
         };
       })()`);
       await sleep(260);
       await maybeAuditShot('08-mac600-light-4boards-pages.png');
-      if (pagesLight.theme !== 'light' || pagesLight.minContrast < 4.5) {
-        throw new Error(`Light mode Pages contrast check failed: ${JSON.stringify(pagesLight)}`);
+      if (
+        pagesLight.theme !== 'light' ||
+        !pagesLight.appIsLight ||
+        pagesLight.moreMinContrast < 7.0 ||
+        pagesLight.minContrast < 4.5 ||
+        pagesLight.selLabelDisplay !== 'none'
+      ) {
+        throw new Error(`Light mode / element highlight audit failed under dark host CSS vars: ${JSON.stringify(pagesLight)}`);
       }
 
       // State 09: True mobile 390x844 Dark mode (5-tool bottom dock + half-sheet Pages contrast verified)
