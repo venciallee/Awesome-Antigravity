@@ -99,6 +99,10 @@ export interface MobileUiHost {
   onAddPage?: () => void;
   onRenamePage?: (pageId: string, name: string) => void;
   onDeletePage?: (pageId: string) => void;
+  getProjects?: () => Array<{ id: string; title: string; rootPath: string; boardCount: number; updatedAt?: string }>;
+  getActiveWorkspaceRoot?: () => string | undefined;
+  onRefreshProjects?: () => void;
+  onSelectProject?: (project: { id: string; title: string; rootPath: string; boardCount: number; updatedAt?: string }) => void;
   isLiveChat?: () => boolean;
   onSendAllComments?: () => void;
   onCreatePresetArtboard?: (presetKey: string) => void;
@@ -173,6 +177,11 @@ export class MobileUiController {
     if (this.activeSheet === 'more') {
       this.openHalfSheet('more');
     }
+  }
+
+  public isSheetOpen(kind?: MobileSheetKind): boolean {
+    if (!this.activeSheet) return false;
+    return kind ? this.activeSheet === kind : true;
   }
 
   public refreshOpenSheet(): void {
@@ -496,10 +505,70 @@ export class MobileUiController {
     bodyEl.replaceChildren();
 
     if (sheet === 'pages') {
+      this.host.onRefreshProjects?.();
+      const projects = this.host.getProjects?.() ?? [];
+      const activeRoot = this.host.getActiveWorkspaceRoot?.();
       const pages = this.host.getPages?.() ?? [{ id: 'page-1', name: 'Page 1', boardCount: this.host.getVisibleBoards().length }];
       const activePageId = this.host.getActivePageId?.() ?? pages[0]?.id ?? 'page-1';
       const allBoards = this.host.getVisibleBoards();
-      if (titleEl) titleEl.textContent = `Pages (${pages.length})`;
+      if (titleEl) titleEl.textContent = projects.length > 1 ? `Projects & Pages` : `Pages (${pages.length})`;
+
+      // Cross-Conversation Projects Switcher (rendered cleanly when >1 workspace/scratch project exists)
+      if (projects.length > 1) {
+        const projSection = document.createElement('div');
+        projSection.className = 'sheet-projects-section';
+        projSection.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding-bottom:8px;border-bottom:0.5px solid var(--ag-hairline);';
+        const projHdr = document.createElement('div');
+        projHdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:0 2px 2px;';
+        const projLabel = document.createElement('span');
+        projLabel.style.cssText = 'font-size:10.5px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--ag-ink-muted);';
+        projLabel.textContent = `Projects (${projects.length})`;
+        projHdr.appendChild(projLabel);
+        projSection.appendChild(projHdr);
+
+        const projList = document.createElement('div');
+        projList.style.cssText = 'display:flex;flex-direction:column;gap:4px;max-height:152px;overflow-y:auto;';
+        for (let idx = 0; idx < projects.length; idx++) {
+          const proj = projects[idx]!;
+          const isCurrentProj = activeRoot
+            ? proj.rootPath === activeRoot
+            : idx === 0;
+          const projBtn = document.createElement('button');
+          projBtn.type = 'button';
+          projBtn.className = 'sheet-project-row';
+          projBtn.dataset.projectRoot = proj.rootPath;
+          projBtn.dataset.active = String(isCurrentProj);
+          projBtn.title = proj.rootPath;
+          projBtn.style.cssText =
+            `display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:6px 8px;min-height:32px;border-radius:9px;cursor:pointer;text-align:left;` +
+            `border:1px solid ${isCurrentProj ? 'var(--ag-accent)' : 'var(--ag-hairline)'};` +
+            `background:${isCurrentProj ? 'var(--ag-surface-3)' : 'var(--ag-surface-2)'};` +
+            `color:var(--ag-ink);font:inherit;transition:background-color 140ms ease,border-color 140ms ease;`;
+
+          const titleSpan = document.createElement('span');
+          titleSpan.style.cssText =
+            'flex:1;min-width:0;font-size:12.5px;font-weight:' +
+            (isCurrentProj ? '600' : '500') +
+            ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+          titleSpan.textContent = proj.title || proj.id;
+
+          const countBadge = document.createElement('span');
+          countBadge.style.cssText =
+            'font-family:var(--ag-mono);font-size:10.5px;color:var(--ag-ink-secondary);padding:1px 6px;border-radius:999px;background:var(--ag-surface-2);flex-shrink:0;';
+          countBadge.textContent = `${proj.boardCount}`;
+
+          projBtn.append(titleSpan, countBadge);
+          projBtn.addEventListener('click', () => {
+            if (!isCurrentProj) {
+              this.host.onSelectProject?.(proj);
+            }
+            this.closeHalfSheet();
+          });
+          projList.appendChild(projBtn);
+        }
+        projSection.appendChild(projList);
+        bodyEl.appendChild(projSection);
+      }
 
       // macOS Multi-Page Switcher Section (+ Add page, Switch, Inline Rename, Delete)
       const pagesSection = document.createElement('div');

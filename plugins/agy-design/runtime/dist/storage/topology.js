@@ -12,7 +12,8 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
              
              
                    
@@ -746,40 +747,125 @@ export async function migrateTopologyToV2(
   };
 }
 
+function isEphemeralTempPath(targetPath        )          {
+  const abs = resolve(targetPath);
+  const sysTmp = resolve(tmpdir());
+  return (
+    abs === sysTmp ||
+    abs.startsWith(`${sysTmp}${sep}`) ||
+    abs.startsWith('/tmp/') ||
+    abs.startsWith('/private/tmp/') ||
+    abs.startsWith('/var/folders/') ||
+    abs.startsWith('/private/var/folders/')
+  );
+}
+
+function getRecentProjectsRegistryPath()                {
+  const override = process.env.AGY_DESIGN_REGISTRY_PATH;
+  if (override === 'none' || override === 'off') return null;
+  if (override && override.trim()) return resolve(override.trim());
+  return join(homedir(), '.gemini', 'antigravity', 'agy-design-projects.json');
+}
+
+function getScratchProjectsDir()                {
+  const override = process.env.AGY_DESIGN_SCRATCH_DIR;
+  if (override === 'none' || override === 'off') return null;
+  if (override && override.trim()) return resolve(override.trim());
+  if (process.env.AGY_DESIGN_REGISTRY_PATH) return null;
+  return join(homedir(), '.gemini', 'antigravity', 'scratch');
+}
+
+                               
+                   
+                    
+ 
+
+export function recordRecentProject(workspaceRoot        )       {
+  const registryPath = getRecentProjectsRegistryPath();
+  if (!registryPath) return;
+  const absRoot = resolve(workspaceRoot);
+  if (!process.env.AGY_DESIGN_REGISTRY_PATH && isEphemeralTempPath(absRoot)) return;
+  const designDir = getDesignDir(absRoot);
+  if (!existsSync(join(designDir, 'canvas.json')) && !existsSync(join(designDir, 'project.json'))) {
+    return;
+  }
+  try {
+    let entries                        = [];
+    if (existsSync(registryPath)) {
+      const raw = JSON.parse(readFileSync(registryPath, 'utf8'))                                        ;
+      if (Array.isArray(raw?.projects)) {
+        entries = raw.projects.filter(
+          (item)                              =>
+            Boolean(item && typeof item.rootPath === 'string' && item.rootPath.trim().length > 0),
+        );
+      }
+    }
+    const now = new Date().toISOString();
+    const next                        = [
+      { rootPath: absRoot, updatedAt: now },
+      ...entries.filter((e) => resolve(e.rootPath) !== absRoot),
+    ].slice(0, 30);
+    atomicWriteJson(registryPath, { schemaVersion: 1, projects: next });
+  } catch {
+    // Non-fatal: registry persistence must never break design tools
+  }
+}
+
 function summarizeDesignRoot(slug        , designDir        )                        {
-  if (!existsSync(join(designDir, 'project.json')) && !existsSync(join(designDir, 'canvas.json'))) {
+  const projectJson = join(designDir, 'project.json');
+  const canvasJson = join(designDir, 'canvas.json');
+  const isV2 = existsSync(projectJson);
+  if (!isV2 && !existsSync(canvasJson)) {
     return null;
   }
   const fakeWorkspaceRoot = dirname(designDir);
-  const manifest = existsSync(join(designDir, 'project.json'))
+  const manifest = isV2
     ? readManifestV2(fakeWorkspaceRoot)
-    : (JSON.parse(readFileSync(join(designDir, 'canvas.json'), 'utf8'))                  );
+    : (JSON.parse(readFileSync(canvasJson, 'utf8'))                  );
   const boards = Object.values(manifest.boards ?? {});
   const platforms = [...new Set(boards.map((b) => b.platform))].sort();
+  let updatedAt                    ;
+  try {
+    updatedAt = statSync(isV2 ? projectJson : canvasJson).mtime.toISOString();
+  } catch {
+    updatedAt = undefined;
+  }
   return {
     slug,
     title: manifest.title ?? slug,
     designDir,
-    formatVersion: existsSync(join(designDir, 'project.json')) ? 2 : 1,
+    rootPath: fakeWorkspaceRoot,
+    formatVersion: isV2 ? 2 : 1,
     boardCount: boards.length,
     approvedCount: boards.filter((b) => b.status === 'approved').length,
     draftCount: boards.filter((b) => !b.status || b.status === 'draft').length,
     platforms,
     activePacks: manifest.activePacks ?? [],
+    ...(updatedAt ? { updatedAt } : {}),
   };
 }
 
 export async function listProjects(
   workspaceRoot        ,
 )                                                                                {
-  const designDir = getDesignDir(workspaceRoot);
+  const absWorkspaceRoot = resolve(workspaceRoot);
+  const designDir = getDesignDir(absWorkspaceRoot);
   const projects                   = [];
+  const seenDesignDirs = new Set        ();
   let activeProject                    ;
 
+  const pushUnique = (summary                       )          => {
+    if (!summary) return false;
+    const key = resolve(summary.designDir);
+    if (seenDesignDirs.has(key)) return false;
+    seenDesignDirs.add(key);
+    projects.push(summary);
+    return true;
+  };
+
   const rootSummary = summarizeDesignRoot('default', designDir);
-  if (rootSummary) {
-    projects.push(rootSummary);
-    activeProject = 'default';
+  if (pushUnique(rootSummary)) {
+    activeProject = rootSummary .slug;
   }
 
   const projectsDir = join(designDir, 'projects');
@@ -788,8 +874,7 @@ export async function listProjects(
       const subDir = join(projectsDir, slug);
       try {
         if (!statSync(subDir).isDirectory()) continue;
-        const summary = summarizeDesignRoot(slug, subDir);
-        if (summary) projects.push(summary);
+        pushUnique(summarizeDesignRoot(slug, subDir));
       } catch {
         // Skip unreadable entry
       }
@@ -804,16 +889,79 @@ export async function listProjects(
       for (const ref of wsIndex.projects ?? []) {
         if (projects.some((p) => p.slug === ref.slug)) continue;
         const abs = resolve(designDir, ref.relDesignDir);
-        const summary = summarizeDesignRoot(ref.slug, abs);
-        if (summary) projects.push(summary);
+        pushUnique(summarizeDesignRoot(ref.slug, abs));
       }
     } catch {
       // Ignore malformed workspace.json
     }
   }
 
-  const session = readSessionState(workspaceRoot);
+  const session = readSessionState(absWorkspaceRoot);
   if (session.activeProject) activeProject = session.activeProject;
+
+  // Discover cross-conversation projects from local recent registry & scratch/ directory.
+  // Skip global host discovery when inspecting isolated ephemeral temp workspaces in unit tests
+  // unless an explicit registry/scratch override is configured.
+  const allowGlobalDiscovery =
+    !isEphemeralTempPath(absWorkspaceRoot) ||
+    Boolean(process.env.AGY_DESIGN_REGISTRY_PATH) ||
+    Boolean(process.env.AGY_DESIGN_SCRATCH_DIR);
+
+  const externalProjects                   = [];
+  const collectExternalRoot = (rootCandidate        )       => {
+    try {
+      const absCandidate = resolve(rootCandidate);
+      const candDesignDir = getDesignDir(absCandidate);
+      if (seenDesignDirs.has(resolve(candDesignDir))) return;
+      const slug = basename(absCandidate) || 'project';
+      const summary = summarizeDesignRoot(slug, candDesignDir);
+      if (summary) {
+        seenDesignDirs.add(resolve(summary.designDir));
+        externalProjects.push(summary);
+      }
+    } catch {
+      // Skip invalid or inaccessible entries
+    }
+  };
+
+  if (allowGlobalDiscovery) {
+    const registryPath = getRecentProjectsRegistryPath();
+    if (registryPath && existsSync(registryPath)) {
+      try {
+        const raw = JSON.parse(readFileSync(registryPath, 'utf8'))                                        ;
+        if (Array.isArray(raw?.projects)) {
+          for (const rec of raw.projects) {
+            if (rec && typeof rec.rootPath === 'string') {
+              collectExternalRoot(rec.rootPath);
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed registry
+      }
+    }
+
+    const scratchDir = getScratchProjectsDir();
+    if (scratchDir && existsSync(scratchDir)) {
+      try {
+        const entries = readdirSync(scratchDir).slice(0, 40);
+        for (const name of entries) {
+          const sub = join(scratchDir, name);
+          try {
+            if (!statSync(sub).isDirectory()) continue;
+            collectExternalRoot(sub);
+          } catch {
+            // Skip unreadable entry
+          }
+        }
+      } catch {
+        // Skip unreadable scratch dir
+      }
+    }
+  }
+
+  externalProjects.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+  projects.push(...externalProjects);
 
   return {
     projects: projects                                             ,

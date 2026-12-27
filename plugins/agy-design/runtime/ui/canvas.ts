@@ -155,6 +155,8 @@ export class AntigravityCanvasApp {
   private flowMode: FlowDisplayMode = 'all';
   private showRawDom = false;
   private activeWorkspaceRoot: string | undefined = undefined;
+  private availableProjects: ProjectSummaryItem[] = [];
+  private projectsDigest = '';
   private activePageId = 'page-1';
   private selectedBoardId: string | null = null;
   private selectedUeId: string | null = null;
@@ -543,6 +545,10 @@ export class AntigravityCanvasApp {
       onAddPage: () => this.addPage(),
       onRenamePage: (pageId, name) => this.renamePage(pageId, name),
       onDeletePage: (pageId) => this.deletePage(pageId),
+      getProjects: () => this.availableProjects,
+      getActiveWorkspaceRoot: () => this.activeWorkspaceRoot,
+      onRefreshProjects: () => void this.refreshProjectsList(),
+      onSelectProject: (p) => void this.switchToProject(p),
       isLiveChat: () => this.bridge.canSendMessage(),
       onSendAllComments: () => void this.sendAllCommentsToAgent(),
     });
@@ -1094,6 +1100,7 @@ export class AntigravityCanvasApp {
       this.chrome.syncEmptyCanvasState();
       this.mobileUi.syncPagerCounterBadge();
       this.sessionSync.startRevisionPoller();
+      void this.refreshProjectsList();
       if (this.bridge.getTransportKind() === 'native') {
         await this.sessionSync.loadNativeManifest();
       }
@@ -1738,23 +1745,43 @@ export class AntigravityCanvasApp {
   }
 
   private async refreshProjectsList(): Promise<void> {
-    if (!this.bridge.isConnected() || !this.libraryView) return;
+    if (!this.bridge.isConnected()) return;
     try {
       const res = await this.scheduler.schedule('inspect', () =>
         this.bridge.callServerTool('design_app_list_projects', { ...(this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}) }),
       );
       const sc = res.structuredContent as { projects?: Array<Record<string, unknown>>; activeProject?: string } | undefined;
-      if (Array.isArray(sc?.projects)) this.libraryView.setProjects(sc.projects.map(normalizeServerProjectSummary), sc.activeProject);
+      if (Array.isArray(sc?.projects)) {
+        const next = sc.projects.map(normalizeServerProjectSummary);
+        const digest = next.map((p) => `${p.rootPath}:${p.title}:${p.boardCount}`).join('|');
+        this.availableProjects = next;
+        this.libraryView?.setProjects(next, sc.activeProject);
+        if (digest !== this.projectsDigest) {
+          this.projectsDigest = digest;
+          if (this.mobileUi.isSheetOpen('pages')) {
+            this.mobileUi.refreshOpenSheet();
+          }
+        }
+      }
     } catch {}
   }
 
   private async switchToProject(project: ProjectSummaryItem): Promise<void> {
     if (!this.bridge.isConnected()) return;
     this.activeWorkspaceRoot = project.rootPath;
+    this.manifest = { schemaVersion: 1, rev: 0, boards: {}, edges: {} };
+    this.activePageId = 'page-1';
+    this.selectedBoardId = null;
+    this.selectedUeId = null;
+    this.comments.clear();
+    this.localOverrides.clear();
     this.boardMounter.reset();
     this.plane0.clearThumbnails();
     await this.reloadWorkspaceManifest();
+    this.fitAllBoards();
+    this.chrome.syncEmptyCanvasState();
     this.chrome.showToast(`Switched project: ${project.title}`);
+    void this.refreshProjectsList();
   }
 
   private async openDiffModal(params: { mode: 'git' | 'boards' | 'live'; boardId: string; compareBoardId?: string; gitRef?: string }): Promise<void> {

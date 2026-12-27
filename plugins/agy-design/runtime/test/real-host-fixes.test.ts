@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, it } from 'node:test';
-import { ensureDesignWorkspace, readManifest, upsertBoard, applyOps } from '../src/storage/workspace.ts';
+import { ensureDesignWorkspace, readManifest, upsertBoard, applyOps, listProjects, recordRecentProject } from '../src/storage/workspace.ts';
 import { initUeSpecFromTemplate } from '../src/spec-template/index.ts';
 import { filterPackIdsForBoardPlatform, runDesignProbe, sanitizeLogicJsForClassicScript } from '../src/eval/index.ts';
 import { isWebFocus02Applicable } from '../src/eval/cdp-probes.ts';
@@ -315,5 +315,42 @@ describe('Real-Host Fix 2: Multi-Platform Pack Rule Scoping (eval/index + static
       true,
       'Web board with sticky header and no scroll-padding-top must still trigger WEB-FOCUS-02',
     );
+  });
+
+  it('discovers cross-conversation design projects via recent registry and scratch directory', async () => {
+    const regDir = makeTmp('ag-proj-reg-');
+    const scratchRoot = makeTmp('ag-proj-scratch-');
+    const defaultWs = makeTmp('ag-proj-default-');
+    const chatWs = makeTmp('ag-proj-chat-');
+    const scratchWs = join(scratchRoot, 'persona-scratch');
+
+    const prevReg = process.env.AGY_DESIGN_REGISTRY_PATH;
+    const prevScratch = process.env.AGY_DESIGN_SCRATCH_DIR;
+    process.env.AGY_DESIGN_REGISTRY_PATH = join(regDir, 'projects.json');
+    process.env.AGY_DESIGN_SCRATCH_DIR = scratchRoot;
+    try {
+      ensureDesignWorkspace(defaultWs, { title: 'Studio Default' });
+      ensureDesignWorkspace(chatWs, { title: 'Chat Persona Linear' });
+      upsertBoard(chatWs, { id: '01-home', label: 'Home', platform: 'ios', html: '<main data-ue-id="h">Home</main>' });
+      recordRecentProject(chatWs);
+
+      ensureDesignWorkspace(scratchWs, { title: 'Scratch Warm App' });
+      upsertBoard(scratchWs, { id: '01-sanctuary', label: 'Sanctuary', platform: 'ios', html: '<main data-ue-id="s">Sanctuary</main>' });
+
+      const listed = await listProjects(defaultWs);
+      const titles = listed.projects.map((p) => String(p.title));
+      assert.equal(titles[0], 'Studio Default', 'Active workspace project must appear first');
+      assert.ok(titles.includes('Chat Persona Linear'), `Expected registered chat project in ${JSON.stringify(titles)}`);
+      assert.ok(titles.includes('Scratch Warm App'), `Expected scratch project in ${JSON.stringify(titles)}`);
+
+      const chatEntry = listed.projects.find((p) => p.title === 'Chat Persona Linear');
+      assert.equal(chatEntry?.rootPath, resolve(chatWs));
+      assert.equal(chatEntry?.boardCount, 1);
+    } finally {
+      if (prevReg === undefined) delete process.env.AGY_DESIGN_REGISTRY_PATH;
+      else process.env.AGY_DESIGN_REGISTRY_PATH = prevReg;
+      if (prevScratch === undefined) delete process.env.AGY_DESIGN_SCRATCH_DIR;
+      else process.env.AGY_DESIGN_SCRATCH_DIR = prevScratch;
+    }
   });
 });

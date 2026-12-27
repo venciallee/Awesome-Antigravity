@@ -29,6 +29,7 @@ import {
   readManifest,
   readTokensCss,
   readTweaks,
+  recordRecentProject,
   setBoardStatus,
   upsertBoard,
 } from '../storage/workspace.js';
@@ -405,6 +406,7 @@ export function createDesignMcpServer(opts
       const manifest = ensureDesignWorkspace(workspaceRoot, {
         title: typeof args.title === 'string' ? args.title : undefined,
       });
+      recordRecentProject(workspaceRoot);
       const focusBoardId = typeof args.focusBoardId === 'string' ? args.focusBoardId : undefined;
       const availablePackIds = listAvailablePacks(pluginRoot, workspaceRoot).map((p) => p.id);
       const compact = buildCompactOpenManifest(workspaceRoot, manifest, availablePackIds, focusBoardId);
@@ -618,6 +620,7 @@ export function createDesignMcpServer(opts
         dominantBg: typeof args.dominantBg === 'string' ? args.dominantBg : undefined,
       });
       const compiled = compileBoard(workspaceRoot, board.id, { bypassCache: true });
+      recordRecentProject(workspaceRoot);
       const extraFiles = [
         ...(cssFile ? [`css=${cssFile}`] : []),
         ...(logicFile ? [`logic=${logicFile}`] : []),
@@ -686,6 +689,7 @@ export function createDesignMcpServer(opts
             : undefined,
       });
       const compiled = compileBoard(workspaceRoot, board.id, { bypassCache: true });
+      recordRecentProject(workspaceRoot);
       return okResult(
         `Patched board "${board.id}" (rev=${manifest.rev}, hash=${board.contentHash}, diagnostics=${compiled.diagnostics.length}).`,
         { rev: manifest.rev, board, diagnostics: compiled.diagnostics },

@@ -205,12 +205,14 @@ export interface ProjectSummary {
   slug: string;
   title: string;
   designDir: string;
+  rootPath?: string;
   formatVersion: 1 | 2;
   boardCount: number;
   approvedCount: number;
   draftCount: number;
   platforms: string[];
   activePacks: string[];
+  updatedAt?: string;
 }
 
 export interface ElementAnchorFingerprint {

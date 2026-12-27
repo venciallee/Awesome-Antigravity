@@ -25,7 +25,7 @@ export {
   ensureDesignGitignore, detectTopologyFormat, readSessionState, writeSessionState,
   acquireBoardLock, withBoardLock, assertBoardMutable, compileTokensToCss, compileTweaksToCss,
   ensureDesignWorkspace, readManifest, readTweaks, readComments, readTokensCss,
-  readBoardSource, migrateTopologyToV2, listProjects, relativeFromDesign,
+  readBoardSource, migrateTopologyToV2, listProjects, recordRecentProject, relativeFromDesign,
 } from './topology.js';
 export {
   computeStructuralDiff, getDiffPair, patchElementStylesInHtml, patchElementTextInHtml,
