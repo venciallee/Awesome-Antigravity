@@ -52,7 +52,7 @@ export const IOS_PRESETS = {
 
 export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : class {}) {
   static get observedAttributes() {
-    return ['preset', 'data-surface-mode', 'theme', 'time', 'orientation', 'bezel', 'glass'];
+    return ['preset', 'device', 'data-surface-mode', 'theme', 'appearance', 'time', 'orientation', 'bezel', 'glass'];
   }
 
   constructor() {
@@ -72,7 +72,7 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
 
   _syncSurfaceMode() {
     if (!this.getAttribute('data-surface-mode')) {
-      const theme = this.getAttribute('theme');
+      const theme = this.getAttribute('appearance') || this.getAttribute('theme');
       if (theme === 'dark' || theme === 'light') {
         this.setAttribute('data-surface-mode', theme);
       }
@@ -80,7 +80,7 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
   }
 
   _getMetrics() {
-    const key = this.getAttribute('preset') || 'iphone-16';
+    const key = this.getAttribute('preset') || this.getAttribute('device') || 'iphone-16';
     const base = IOS_PRESETS[key] || IOS_PRESETS['iphone-16'];
     const landscape = this.getAttribute('orientation') === 'landscape';
     const width = landscape ? base.height : base.width;
@@ -135,7 +135,10 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
   }
 
   _isDarkMode() {
-    const explicit = this.getAttribute('data-surface-mode') || this.getAttribute('theme');
+    const explicit =
+      this.getAttribute('data-surface-mode') ||
+      this.getAttribute('appearance') ||
+      this.getAttribute('theme');
     if (explicit === 'dark') return true;
     if (explicit === 'light') return false;
     const rootNode = typeof this.getRootNode === 'function' ? this.getRootNode() : null;

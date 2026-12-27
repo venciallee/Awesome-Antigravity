@@ -744,13 +744,24 @@ export function buildDomAuditScript(
             ? (minSpaceMap.editorial ?? 35)
             : (minSpaceMap.saasBento ?? 24);
       if (filledCells > 0 && negSpacePct < minSpaceFloor) {
+        const severeFloor = Math.round(minSpaceFloor * 0.6);
+        const severe = negSpacePct < severeFloor;
         hierarchyFindings.push({
           id: 'HIER-SPACE-01',
-          severity: 'P2',
+          severity: severe ? 'P1' : 'P2',
           layer: 1,
           category: 'layout',
-          message: 'Open negative space (' + negSpacePct + '%) falls below floor (' + minSpaceFloor + '% for ' + platform + ').',
-          fixHint: 'Increase outer page margins, card padding, or remove redundant secondary widgets to restore breathing room.',
+          message:
+            'Open negative space (' +
+            negSpacePct +
+            '%) falls ' +
+            (severe ? 'severely ' : '') +
+            'below floor (' +
+            minSpaceFloor +
+            '% for ' +
+            platform +
+            ').',
+          fixHint: 'Increase outer page margins, card padding, or trim excess rows/widgets to restore breathing room.',
         });
       }
 
@@ -1028,16 +1039,38 @@ export function buildDomAuditScript(
         }
       }
 
-      // 8f-5. OVL-BOTTOM-BAR-01: floating/fixed bottom tab bar or action bar must not clip or cover underlying buttons/cards
+      // 8f-5. OVL-BOTTOM-BAR-01: floating/fixed bottom tab bar, composer, or action dock must not clip or cover underlying buttons/cards
       if (platform === 'ios' || platform === 'android' || platform === 'miniprogram' || boardW <= 500) {
         const bottomBars = [];
-        for (const el of document.querySelectorAll('nav, footer, [role="tablist"], [data-role="tabbar"], .tab-bar, .tabbar, .bottom-bar, .floating-tabbar, .dock')) {
+        const bottomBarSelector =
+          'nav, footer, [role="tablist"], [data-role="tabbar"], [data-role="composer"], ' +
+          '.tab-bar, .tabbar, .bottom-bar, .floating-tabbar, .dock, ' +
+          '[class*="tab-dock"], [class*="tabbar-dock"], [class*="composer-dock"], [class*="composer-pill"], [class*="input-dock"], [class*="bottom-dock"]';
+        const seenBars = new Set();
+        for (const el of document.querySelectorAll(bottomBarSelector)) {
           if (!isVisible(el) || el.closest('[data-ue-chrome="true"]') || isIgnored(el, 'overlap')) continue;
           const cs = getComputedStyle(el);
           if (cs.position !== 'fixed' && cs.position !== 'sticky' && cs.position !== 'absolute') continue;
           const r = el.getBoundingClientRect();
-          if (r.height >= 36 && r.height <= 120 && r.width >= boardW * 0.45 && r.top >= boardH * 0.68 && r.bottom <= boardH + 8) {
+          if (r.height >= 36 && r.height <= 140 && r.width >= boardW * 0.45 && r.top >= boardH * 0.65 && r.bottom <= boardH + 8) {
             bottomBars.push({ el, r });
+            seenBars.add(el);
+          }
+        }
+        // Fallback: catch any positioned bottom-anchored floating dock/composer bar with non-transparent pill child
+        if (bottomBars.length === 0) {
+          for (const el of document.querySelectorAll('div, section, form')) {
+            if (seenBars.has(el) || !isVisible(el) || el.closest('[data-ue-chrome="true"]') || isIgnored(el, 'overlap')) continue;
+            const cs = getComputedStyle(el);
+            if (cs.position !== 'fixed' && cs.position !== 'sticky' && cs.position !== 'absolute') continue;
+            const r = el.getBoundingClientRect();
+            if (r.height >= 40 && r.height <= 130 && r.width >= boardW * 0.55 && r.top >= boardH * 0.72 && r.bottom <= boardH + 8) {
+              const hasInteractive = Boolean(el.querySelector('button, a, input, textarea, [role="button"]'));
+              if (hasInteractive) {
+                bottomBars.push({ el, r });
+                seenBars.add(el);
+              }
+            }
           }
         }
         let occludedHit = null;
@@ -1045,6 +1078,9 @@ export function buildDomAuditScript(
           for (const target of document.querySelectorAll('button, a[role="button"], a, [data-ue-id]')) {
             if (!isVisible(target) || target === bar.el || bar.el.contains(target) || target.contains(bar.el)) continue;
             if (target.closest('[data-ue-chrome="true"]') || isIgnored(target, 'overlap')) continue;
+            // Skip decorative fade siblings inside the same dock
+            const tcs = getComputedStyle(target);
+            if (tcs.pointerEvents === 'none') continue;
             const tr = target.getBoundingClientRect();
             // Focus on interactive buttons or leaf content blocks (skip full-screen scroll wrappers)
             const isInteractive = target.matches('button, a[role="button"], a');
@@ -1052,7 +1088,7 @@ export function buildDomAuditScript(
             if (tr.width < 24 || tr.height < 12) continue;
             const overlapX = Math.min(bar.r.right, tr.right) - Math.max(bar.r.left, tr.left);
             const overlapY = Math.min(bar.r.bottom, tr.bottom) - Math.max(bar.r.top, tr.top);
-            if (overlapX >= 16 && overlapY >= 8) {
+            if (overlapX >= 16 && overlapY >= 6) {
               occludedHit = {
                 ueId: getUeId(target),
                 barUeId: getUeId(bar.el),
@@ -1070,9 +1106,38 @@ export function buildDomAuditScript(
             ueId: occludedHit.ueId,
             layer: 1,
             category: 'overlap',
-            message: 'Floating bottom bar (' + occludedHit.barUeId + ') overlaps underlying content (' + occludedHit.ueId + ') by ' + occludedHit.overlapY + 'px.',
-            fixHint: 'Add bottom padding (>= tabBarHeight + safeBottom + 24px) to the scrollable content container or reduce card vertical density so floating bottom chrome never slices content.',
+            message: 'Floating bottom bar/composer (' + occludedHit.barUeId + ') overlaps underlying content (' + occludedHit.ueId + ') by ' + occludedHit.overlapY + 'px.',
+            fixHint: 'Increase scroll container padding-bottom (>= dockHeight + safeBottom + 24px) or tighten above-the-fold vertical density so floating bottom chrome never slices buttons or cards.',
           });
+        }
+      }
+
+      // 8f-5b. TYPE-COLLAPSE-01: catch collapsed primary screen <h1> headings (e.g. invalid CSS font shorthand assigned to font-size)
+      const isSpecOrDoc = Boolean(document.querySelector('[data-ue-id="spec-root"], [data-screen-label*="Spec Sheet"]'));
+      if (!isSpecOrDoc && (platform === 'ios' || platform === 'android' || platform === 'miniprogram' || platform === 'web')) {
+        const h1 = document.querySelector('h1');
+        if (h1 && isVisible(h1) && !h1.closest('[data-ue-chrome="true"]') && !isIgnored(h1, 'typography')) {
+          const h1Size = parseFloat(getComputedStyle(h1).fontSize || '0');
+          const bodySamples = [];
+          for (const el of document.querySelectorAll('p, li, td, button span')) {
+            if (!isVisible(el) || el.closest('h1, header, nav, [data-ue-chrome="true"]')) continue;
+            const fs = parseFloat(getComputedStyle(el).fontSize || '0');
+            if (fs >= 12 && fs <= 20) bodySamples.push(fs);
+            if (bodySamples.length >= 20) break;
+          }
+          bodySamples.sort((a, b) => a - b);
+          const medianBody = bodySamples.length > 0 ? bodySamples[Math.floor(bodySamples.length / 2)] : 15;
+          if (h1Size > 0 && h1Size < 21 && h1Size / Math.max(12, medianBody) < 1.35) {
+            hierarchyFindings.push({
+              id: 'TYPE-COLLAPSE-01',
+              severity: 'P1',
+              ueId: getUeId(h1),
+              layer: 1,
+              category: 'typography',
+              message: 'Primary <h1> heading collapsed to ' + Math.round(h1Size) + 'px (ratio ' + (h1Size / Math.max(12, medianBody)).toFixed(2) + 'x vs ' + Math.round(medianBody) + 'px body).',
+              fixHint: 'Ensure --text-large-title / --text-title1 resolve to a pure px/rem length (>= 24-34px for screen titles) rather than a CSS font shorthand.',
+            });
+          }
         }
       }
 
@@ -1086,7 +1151,7 @@ export function buildDomAuditScript(
           if (r.top < 0 || r.top > boardH || r.width < 88 || r.height < 30) continue;
           const cs = getComputedStyle(btn);
           const bg = parseRgbSat(cs.backgroundColor);
-          if (bg.alpha >= 0.65 && bg.sat >= 0.28) {
+          if (bg.alpha >= 0.65 && bg.sat >= 28) {
             heavyAccentCtas.push({ el: btn, r, ueId: getUeId(btn) });
           }
         }

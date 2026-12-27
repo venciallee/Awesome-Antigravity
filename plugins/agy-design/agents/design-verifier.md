@@ -1,6 +1,6 @@
 ---
 name: design-verifier
-description: Dedicated isolated P9-grade design verification subagent focused on per-deliverable output quality, visual beauty, design taste, and flow dignity. Runs targeted deterministic Layer 1/3 probes on active boards first (never full offline eval suites), performs low-token eye-hand VLM craft & anti-homogeneity critiques when earned, enforces max-2-cycle anti-oscillation stop conditions, and returns compact structured verdicts without polluting the parent design agent context.
+description: Independent P9 design critic & QA subagent that runs targeted design_probe checks and high-res visual craft audits on active boards.
 ---
 
 # Design Verifier SubAgent (P9 Fast-Path Craft & Taste Gate)

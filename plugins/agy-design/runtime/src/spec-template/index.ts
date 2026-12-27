@@ -1092,7 +1092,18 @@ function buildTweaksControlsForSpec(spec: ResolvedUeSpec): TweakControl[] {
   ];
 }
 
-export function generateSpecSheetHtml(spec: ResolvedUeSpec): string {
+export function isDarkFirstSpec(spec: Pick<ResolvedUeSpec, 'styleBrief' | 'colors'>, custom?: CustomUeSpecOverrides): boolean {
+  const hasCustomDark = Boolean(custom?.colors?.dark && Object.keys(custom.colors.dark).length > 0);
+  const hasCustomLight = Boolean(custom?.colors?.light && Object.keys(custom.colors.light).length > 0);
+  if (hasCustomDark && !hasCustomLight) return true;
+  const brief = String(spec.styleBrief ?? '').toLowerCase();
+  if (brief && (/\b(dark|obsidian|midnight|noir)\b|暗黑|深色|黑曜石/.test(brief)) && !(/\b(light-first|warm paper)\b|浅色优先|暖纸/.test(brief))) {
+    return true;
+  }
+  return false;
+}
+
+export function generateSpecSheetHtml(spec: ResolvedUeSpec, surfaceMode: 'light' | 'dark' = 'light'): string {
   const darkColors = spec.colors.dark ?? {};
   const swatchCards = Object.entries(spec.colors.light)
     .map(([k, val], i) => {
@@ -1338,8 +1349,8 @@ export function generateSpecSheetHtml(spec: ResolvedUeSpec): string {
     }
   </style>
 </head>
-<body>
-  <main class="ag-board-root" data-ue-id="spec-root" data-screen-label="00 UE Spec Sheet">
+<body data-surface-mode="${surfaceMode}">
+  <main class="ag-board-root" data-ue-id="spec-root" data-surface-mode="${surfaceMode}" data-screen-label="00 UE Spec Sheet">
     <header class="spec-header" data-ue-id="spec-header">
       <div>
         <h1 class="spec-title" data-ue-id="spec-title">${escapeHtmlText(spec.brandName)} · UE Specification</h1>
@@ -1604,8 +1615,11 @@ export async function initUeSpecFromTemplate(
   let specBoardId: string | undefined;
   if (opts.createSpecBoard !== false) {
     specBoardId = '00-ue-spec-sheet';
-    const specHtml = generateSpecSheetHtml(resolvedSpec);
+    const preferDarkSpec = isDarkFirstSpec(resolvedSpec, custom);
+    const specSurfaceMode: 'light' | 'dark' = preferDarkSpec ? 'dark' : 'light';
+    const specHtml = generateSpecSheetHtml(resolvedSpec, specSurfaceMode);
     const boardPlatform: BoardPlatform = 'doc';
+    const specPalette = preferDarkSpec ? resolvedSpec.colors.dark : resolvedSpec.colors.light;
     upsertBoard(workspaceRoot, {
       id: specBoardId,
       label: '00 UE Spec Sheet',
@@ -1617,10 +1631,10 @@ export async function initUeSpecFromTemplate(
       w: 1200,
       h: 1480,
       dominantBg:
-        resolvedSpec.colors.light.bgCanvas ??
-        resolvedSpec.colors.light.background ??
-        resolvedSpec.colors.light.bgSurface ??
-        '#FAF9F5',
+        specPalette.bgCanvas ??
+        specPalette.background ??
+        specPalette.bgSurface ??
+        (preferDarkSpec ? '#0B0C0E' : '#FAF9F5'),
     });
   }
 

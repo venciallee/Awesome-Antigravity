@@ -249,4 +249,71 @@ describe('HIER-AXIS-01 & HIER-HOLLOW-01 Deterministic CDP Probes', { skip: !HAS_
     assert.equal(ovlGood.length, 0, `Unexpected OVL-BOTTOM-BAR-01 on mobile-clean-linear: ${JSON.stringify(ovlGood)}`);
     assert.equal(spamGood.length, 0, `Unexpected CRAFT-CTA-SPAM-01 on mobile-clean-linear: ${JSON.stringify(spamGood)}`);
   });
+
+  it('OVL-BOTTOM-BAR-01 catches floating composer overlap and apple-ios@26 preserves --text-large-title without TYPE-COLLAPSE-01', async () => {
+    const ws = makeTmp('ag-probe-composer-type-');
+    ensureDesignWorkspace(ws);
+
+    upsertBoard(ws, {
+      id: 'mobile-composer-bug',
+      label: 'Composer Overlap & Collapsed H1',
+      platform: 'ios',
+      w: 393,
+      h: 852,
+      html: `
+        <style>
+          body { margin: 0; background: #0B0C0E; color: #F4F5F7; font-family: -apple-system, sans-serif; }
+          .wrap { padding: 64px 20px 0; height: 852px; box-sizing: border-box; position: relative; }
+          h1 { margin: 0 0 12px; font-size: 16px; }
+          p { margin: 0 0 640px; font-size: 15px; color: #A1A6B3; }
+          .adopt { height: 48px; width: 220px; border-radius: 999px; border: 0; background: #F4F5F7; color: #0B0C0E; }
+          .thread-composer-dock { position: absolute; left: 0; right: 0; bottom: 0; height: 92px; padding: 8px 16px 34px; box-sizing: border-box; }
+          .composer-pill { height: 48px; border-radius: 999px; background: rgba(24,26,31,0.9); display: flex; align-items: center; justify-content: space-between; padding: 0 14px; }
+        </style>
+        <div class="wrap" data-platform="ios" data-surface-mode="dark" data-ue-id="bug-root">
+          <h1 data-ue-id="tiny-h1">收件箱</h1>
+          <p>Subheadline body copy</p>
+          <button class="adopt" data-ue-id="adopt-btn">采纳并归档</button>
+          <div class="thread-composer-dock" data-ue-id="composer-dock">
+            <div class="composer-pill"><span>输入指令...</span><button type="button" data-ue-id="send-btn">发送</button></div>
+          </div>
+        </div>
+      `,
+    });
+
+    upsertBoard(ws, {
+      id: 'mobile-ios-type-ok',
+      label: 'iOS Large Title Preserved',
+      platform: 'ios',
+      w: 393,
+      h: 852,
+      html: `
+        <style>
+          body { margin: 0; background: #0B0C0E; color: #F4F5F7; font-family: var(--font-sf); }
+          .wrap { padding: 64px 20px 120px; height: 852px; box-sizing: border-box; }
+          h1 { margin: 0 0 12px; font-size: var(--text-large-title); line-height: var(--lh-large-title); font-weight: 700; }
+          p { margin: 0; font-size: var(--text-subhead); color: #A1A6B3; }
+        </style>
+        <div class="wrap" data-platform="ios" data-surface-mode="dark" data-ue-id="ok-root">
+          <h1 data-ue-id="good-h1">收件箱</h1>
+          <p>2 项待拍板 · 后台推进中</p>
+        </div>
+      `,
+    });
+
+    const res = await runDesignProbe(ws, {
+      boardIds: ['mobile-composer-bug', 'mobile-ios-type-ok'],
+      layers: [1, 3],
+      activePacks: ['apple-ios@26-liquid-glass'],
+      pluginRoot: PLUGIN_ROOT,
+    });
+
+    const composerOvl = res.findings.filter((f) => f.boardId === 'mobile-composer-bug' && f.id === 'OVL-BOTTOM-BAR-01');
+    const tinyH1 = res.findings.filter((f) => f.boardId === 'mobile-composer-bug' && f.id === 'TYPE-COLLAPSE-01');
+    const goodH1 = res.findings.filter((f) => f.boardId === 'mobile-ios-type-ok' && f.id === 'TYPE-COLLAPSE-01');
+
+    assert.equal(composerOvl.length, 1, `Expected OVL-BOTTOM-BAR-01 on composer overlap, got: ${JSON.stringify(res.findings)}`);
+    assert.equal(tinyH1.length, 1, `Expected TYPE-COLLAPSE-01 on 16px h1, got: ${JSON.stringify(res.findings)}`);
+    assert.equal(goodH1.length, 0, `Unexpected TYPE-COLLAPSE-01 when using --text-large-title with apple-ios@26: ${JSON.stringify(goodH1)}`);
+  });
 });
