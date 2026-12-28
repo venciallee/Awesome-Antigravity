@@ -15,6 +15,8 @@ Use this skill to bootstrap and run any end-to-end design session inside `<works
 
 ## Core Session Flow
 
+For Studio's **Banana Design** request (`/design banana`) or a follow-up selecting, revising or combining its concepts, follow [Banana Design](../design/references/banana-design.md) after opening the canvas. Pause after comparison and resume normal editable authoring on selection.
+
 1. **Discover Context & Packs**:
    - Call `design_get_manifest` to inspect existing boards, flows, and `activePacks`.
    - Call `design_list_packs` to pick the target platform pack (`apple-ios@26-liquid-glass`, `android-m3@expressive`, `miniprogram@wechat`, `web@wcag2.2`) plus at most one aesthetic pack (`aesthetics/editorial-paper`, `aesthetics/swiss-technical`, `aesthetics/dribbble-craft`, `game-ui`). For Game UI, bind `game-ui` (never `editorial-paper` or utility chrome) and route characters, RPG items & cozy sprites through `image-generator` into `.design/assets/`.

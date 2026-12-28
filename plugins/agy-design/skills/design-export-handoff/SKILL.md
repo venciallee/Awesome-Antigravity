@@ -19,7 +19,7 @@ Compile `<workspace>/.design/` boards into production deliverables using `design
 ## 1. Pre-Export Preflight & Privacy Gate
 
 1. Run `design_doctor` once if Chromium/Blender availability is unknown so you can set accurate expectations (every exporter degrades gracefully if Chromium or Blender is absent).
-2. Run `design_probe` on the target `boardIds` to ensure zero clipping, zero broken assets, and clean contrast before compiling.
+2. Run `design_probe` on the target `boardIds` to ensure zero clipping, zero broken assets, and clean contrast before compiling. When Banana concepts are present, pass explicit `boardIds` to `design_export`, excluding `banana-concept-` references unless requested. If only concepts exist, ask whether to export static references or build an editable board first.
 3. **Mandatory Privacy Gate**: Run `design_privacy_scan` (or pass `privacyMode: "block" | "redact" | "warn"` to `design_export`) before sharing externally so accidental API keys, emails, phone numbers, Luhn credit cards, or local home paths are caught before rasterization or bundling.
 4. **Release & Staleness Tracking**: Call `design_release({ tag, pinned: true })` to stamp a committed `.design/releases/<tag>/release.json` (`sourceHashes`, protected from `design_gc`), and call `design_check_staleness` before re-sharing deliverables (`fresh` / `stale` / `missing-output` / `output-modified` / `upgradeable-engine`).
 

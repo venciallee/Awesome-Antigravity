@@ -6,7 +6,9 @@
 
 ## English
 
-**AGY Design** is a 100% local-first multi-board design studio plugin for Antigravity. It runs over stdio MCP with zero cloud backend and zero heavy npm runtime dependencies, storing every design artifact cleanly in `<workspace>/.design/`.
+**AGY Design** runs a local canvas and stdio MCP server in Antigravity. Project files live in `<workspace>/.design/`.
+
+Use [Banana Design](../../docs/guides/agy-design.md#banana-design) with `/design banana` or the **New Project** and **Ask** checkboxes to compare concepts before building an editable board. The host generates images online from your visual brief. Use only references you can share.
 
 ### Capabilities
 
@@ -56,7 +58,7 @@
      node plugins/agy-design/runtime/scripts/build.mjs
      node --test plugins/agy-design/runtime/test/*.test.ts
      ```
-   - **Layer 2 — Live 35-Tool Stdio MCP E2E** (11 end-to-end functional scenarios covering protocol/CSP, 10 packs, UE spec co-authoring, codebase sync, freeze/branching, multi-format export, privacy/GC, live probes, and Claude Design bidirectional round-trip):
+   - **Layer 2 — Live Stdio MCP E2E** covers project setup, editing, export, privacy, Claude Design interoperability and Banana concept boards using offline sample images.
      ```sh
      node plugins/agy-design/evals/run-e2e-mcp.mjs
      ```
@@ -100,7 +102,9 @@
 
 ## 简体中文
 
-**AGY Design** 是面向 Antigravity 的 100% 本地优先多画板设计工作室插件。它通过本地 stdio MCP 运行，无任何云端后端，核心运行时零重型 npm 依赖，所有设计产物均以可读文件保存在 `<workspace>/.design/` 中。
+**AGY Design** 在 Antigravity 中运行本地画布和 stdio MCP 服务，项目文件保存在 `<workspace>/.design/`。
+
+用 `/design banana` 或在 **New Project**、**Ask** 勾选 [Banana Design](../../docs/guides/agy-design.md#banana-design-zh)，先比较概念图，选定后再做可编辑稿。宿主会根据视觉需求在线生图，请只使用可以分享的参考图。
 
 ### 核心能力
 
@@ -141,7 +145,7 @@
      node plugins/agy-design/runtime/scripts/build.mjs
      node --test plugins/agy-design/runtime/test/*.test.ts
      ```
-   - **第 2 层 — 实时 35 工具 Stdio MCP 端到端测试**（11 个全链路功能场景：协议/CSP、10 规范包、UE 规范共创、代码漂移同步、定稿冻结与分支、多格式导出、隐私/GC、实时探针与 Claude Design 双向往返闭环）：
+   - **第 2 层 — 实时 Stdio MCP 端到端测试**覆盖项目创建、编辑、导出、隐私检查、Claude Design 互通及使用离线样例图的 Banana 概念画板。
      ```sh
      node plugins/agy-design/evals/run-e2e-mcp.mjs
      ```

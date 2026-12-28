@@ -1,6 +1,8 @@
 # AGY Design Rules
 
-All AGY Design work is 100% local-first inside `<workspace>/.design/` via the `agy-design` MCP server. Zero remote backends, zero external CDNs, zero `localStorage`.
+The AGY Design canvas and MCP server work locally inside `<workspace>/.design/`. Zero external CDNs or `localStorage`. Antigravity's host image tool can process visual briefs online. Never forward private data, code, local paths or unrequested screenshots to image generation.
+
+For `/design banana` from chat or Studio, open the canvas first and follow the design skill's [Banana workflow](../skills/design/references/banana-design.md). Present static concepts before locking a design system or building interactive screens. Apply the full verification and handoff rules below to the editable result.
 
 ## Mandatory Workflow Invariants
 

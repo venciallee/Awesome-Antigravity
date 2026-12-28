@@ -2,7 +2,8 @@
 name: design
 description: >-
   Open the AGY Design interactive canvas in the side pane immediately and draft
-  or iterate on UI/UX artboards alongside chat.
+  or iterate on UI/UX artboards alongside chat. Use /design banana for
+  image-first concept comparison, selection and editable reconstruction.
 ---
 
 # `/design` — Instant Side-Pane Canvas Entrypoint
@@ -15,6 +16,8 @@ Use this skill whenever the user invokes `/design` (with or without a prompt).
 - Do not ask clarifying questions or write prose before calling `design_open_canvas`.
 
 ## 2. Branch on User Brief
+
+**Banana Design takes precedence over the ordinary brief below.** After opening the canvas, route an exact first argument `banana` (case-insensitive, including Studio's `/design banana` messages) and explicit follow-ups on Banana concepts to [Banana Design](./references/banana-design.md). Keep the active project binding. Compare images and wait for a choice before building editable UI. A bare `/design banana` asks for a brief. Ordinary `/design`, including descriptions that merely mention bananas, keeps the normal workflow.
 
 - **No brief provided (`/design` alone)**:
   - Reply in **1 short sentence** inviting the user to pick a starter artboard (`Desktop`, `Phone`, `Slide 16:9`, or `Doc`) on the right canvas or describe what they want designed here in chat.
