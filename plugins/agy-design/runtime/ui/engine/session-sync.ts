@@ -10,11 +10,13 @@
 import type { BoundedRpcScheduler, McpAppBridge, ToolCallResult } from '../rpc-client.ts';
 import { BOARD_FETCH_BATCH_SIZE, REVISION_POLL_INTERVAL_MS } from './constants.ts';
 import type { CachedBoardHtml } from './types.ts';
+import type { AssetChunkResult } from '../../src/types.ts';
 
 /** Bounded snapshot fetch batch size keeping responses far below the 1 MiB trajectory cap. */
 export const SESSION_SNAPSHOT_BATCH_SIZE = 6;
 
 export interface RawBoardPayloadItem {
+  externalAssets?: CachedBoardHtml['externalAssets'];
   boardId?: string;
   id?: string;
   html?: string;
@@ -47,6 +49,7 @@ export function normalizeBoardsBatchResponse(
         cached: {
           html: String(item.html ?? ''),
           css: String(item.css ?? ''),
+          externalAssets: item.externalAssets,
           contentHash: String(item.contentHash ?? getFallbackHash(id)),
           ...(item.sceneJson ? { sceneJson: item.sceneJson as unknown as CachedBoardHtml['sceneJson'] } : {}),
         },
@@ -64,6 +67,7 @@ export function normalizeBoardsBatchResponse(
       cached: {
         html: String(item.html ?? ''),
         css: String(item.css ?? ''),
+        externalAssets: item.externalAssets,
         contentHash: String(item.contentHash ?? getFallbackHash(id)),
         ...(item.sceneJson ? { sceneJson: item.sceneJson as unknown as CachedBoardHtml['sceneJson'] } : {}),
       },
@@ -105,6 +109,7 @@ export class SessionSyncController {
   private readonly host: SessionSyncHost;
   private readonly ac: AbortController;
   private readonly fetchingBoards = new Set<string>();
+  private readonly pendingImages = new Map<string, Promise<string>>();
   private readonly fetchingSnapshots = new Set<string>();
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private pollingInFlight = false;
@@ -228,6 +233,52 @@ export class SessionSyncController {
     return true;
   }
 
+  // Only hydrate compiler-listed images. A data-ag-asset attribute in authored
+  // markup alone must never trigger a workspace file read.
+  public hydrateImages(shadow: ShadowRoot, assets: CachedBoardHtml['externalAssets']): void {
+    const root = this.host.getActiveWorkspaceRoot();
+    if (!root || !assets?.length || this.disposed) return;
+    const images = shadow.querySelectorAll<HTMLImageElement>('img[data-ag-asset]');
+    for (const asset of assets) {
+      if (!asset.mimeType.startsWith('image/') || !asset.relPath.startsWith('assets/')) continue;
+      const targets = Array.from(images).filter(img => img.dataset.agAsset === asset.relPath);
+      if (!targets.length) continue;
+      const key = JSON.stringify([root, asset.relPath, asset.sizeBytes]);
+      let pending = this.pendingImages.get(key);
+      if (!pending) {
+        pending = this.readImage(root, asset.relPath, asset.sizeBytes, asset.mimeType)
+          .finally(() => this.pendingImages.delete(key));
+        this.pendingImages.set(key, pending);
+      }
+      void pending.then(uri => {
+        if (this.disposed || root !== this.host.getActiveWorkspaceRoot()) return;
+        for (const img of targets) {
+          if (img.isConnected && !img.getAttribute('src')) img.src = uri;
+        }
+      }).catch(() => { /* Keep the alt text when a local asset is unavailable. */ });
+    }
+  }
+
+  private async readImage(workspaceRoot: string, relPath: string, size: number, mime: string): Promise<string> {
+    // Whole three-byte groups make the base64 chunks directly concatenable.
+    const length = 384 * 1024;
+    const chunks: string[] = [];
+    let hash: string | undefined;
+    for (let offset = 0; offset < size; offset += length) {
+      if (this.disposed || workspaceRoot !== this.host.getActiveWorkspaceRoot()) throw new Error('Workspace changed');
+      const res = await this.host.scheduler.schedule('hydrate', () =>
+        this.host.bridge.callServerTool('design_app_read_asset_chunk', { workspaceRoot, relPath, offset, length }));
+      const chunk = res.structuredContent as AssetChunkResult | undefined;
+      if (!chunk || chunk.offset !== offset || chunk.totalBytes !== size || chunk.mimeType !== mime ||
+          chunk.length !== Math.min(length, size - offset) || (hash && chunk.sha256 !== hash)) {
+        throw new Error('Image changed during transfer');
+      }
+      hash = chunk.sha256;
+      chunks.push(chunk.base64Chunk);
+    }
+    return `data:${mime};base64,${chunks.join('')}`;
+  }
+
   public async fetchBoardsBatch(boardIds: string[]): Promise<void> {
     if (this.disposed || !this.host.bridge.isConnected()) return;
     const needed = boardIds.filter((id) => !this.fetchingBoards.has(id)).slice(0, BOARD_FETCH_BATCH_SIZE);
@@ -256,7 +307,7 @@ export class SessionSyncController {
             resolvedPacks?: { mergedCss?: string; mergedTokensCss?: string };
           }
         | undefined;
-      if (!sc || this.disposed) return;
+      if (!sc || this.disposed || wsRoot !== this.host.getActiveWorkspaceRoot()) return;
 
       const resolvedPackCss =
         typeof sc.packCss === 'string'

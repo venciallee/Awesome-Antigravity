@@ -587,6 +587,10 @@ html, body {
   background: transparent;
   overflow: visible;
 }
+.artboard-host[data-ios-frame] {
+  /* Keep paint containment while leaving room for the external rail and keys. */
+  overflow-clip-margin: 46px;
+}
 
 /* Native macOS Keycap Hover Tooltips (Zero JS overhead, instant hover clarity) */
 [data-tip] {
@@ -5905,7 +5909,7 @@ const IOS_PRESETS = {
     safeBottom: 34,
     landscapeSide: 62,
     landscapeBottom: 21,
-    radius: 55,
+    radius: 62,
     island: { width: 126, height: 37, top: 11 },
   },
   'iphone-16-pro-max': {
@@ -5916,7 +5920,7 @@ const IOS_PRESETS = {
     safeBottom: 34,
     landscapeSide: 62,
     landscapeBottom: 21,
-    radius: 55,
+    radius: 62,
     island: { width: 126, height: 37, top: 11 },
   },
   'ipad-pro-11': {
@@ -6058,8 +6062,20 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
 
     const bg = dark ? '#000000' : '#ffffff';
     const fg = dark ? '#ffffff' : '#000000';
-    const bezelBorder = showBezel ? (dark ? '8px solid #1f1f22' : '8px solid #141413') : '1px solid rgba(60,60,67,0.18)';
     const radius = showBezel ? m.base.radius : 12;
+    const phone = showBezel && m.base.island;
+    const max = m.key === 'iphone-16-pro-max';
+    const keys = max ? [180, 268, 354, 293] : [160, 221, 300, 262];
+    // Like Mobile Use, measure the rail outward from the display in device points.
+    // Keep hardware outside the scrollable area and out of the board's hit targets.
+    const hardware = phone ? `
+      <div class="hardware" data-ue-chrome="true" aria-hidden="true">
+        <i class="key" style="top:${keys[0]}px;height:34px"></i>
+        <i class="key" style="top:${keys[1]}px"></i>
+        <i class="key" style="top:${keys[2]}px"></i>
+        <i class="key power" style="top:${keys[3]}px"></i>
+        <div class="body"><div class="rail"></div><div class="glass"></div></div>
+      </div>` : '';
 
     const islandHtml =
       m.base.island && !m.landscape
@@ -6094,22 +6110,81 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
       <style>
         :host {
           display: inline-block;
+          position: relative;
+          vertical-align: top;
+          width: ${m.width}px;
+          height: ${m.height}px;
           box-sizing: border-box;
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
           -webkit-font-smoothing: antialiased;
           color: ${fg};
         }
+        .hardware {
+          position: absolute;
+          top: 50%;
+          left: 50%;
+          width: ${m.base.width + 36}px;
+          height: ${m.base.height + 36}px;
+          transform: translate(-50%, -50%) rotate(${m.landscape ? '90deg' : '0deg'});
+          pointer-events: none;
+          border-radius: ${radius + 18}px;
+          box-shadow: 0 2px 5px #0005, 0 14px 28px -10px #0007;
+        }
+        .body, .rail, .glass {
+          position: absolute;
+          inset: var(--depth, 0px);
+          border-radius: calc(${radius + 18}px - var(--depth, 0px));
+        }
+        .body {
+          background: linear-gradient(138deg, #edc78e 2%, #fff8e5 9%, #a4a7ad 32%, #70747c 46%, #dfe2e6 55%, #84b6eb 76%, #e4f5ff 91%, #75a9dc);
+          box-shadow: 0 0 0 1px #0a0a0c;
+        }
+        .rail {
+          --depth: 1.35px;
+          background:
+            linear-gradient(135deg, #ffdb994d, transparent 30% 65%, #6aaeff50),
+            conic-gradient(#5d5f65, #97999f 15deg, #e6e8eb 25deg, #5d5f65 31deg,
+              #35373c 65deg, #97999f 106deg, #5d5f65 147deg, #dfe2e6 155deg,
+              #35373c 180deg, #97999f 205deg, #5d5f65 213deg, #35373c 247deg,
+              #97999f 286deg, #5d5f65 327deg, #dfe2e6 335deg, #5d5f65 342deg);
+          box-shadow: inset 0 0 0 1px #0006, inset 0 0 0 1.6px #fff3;
+        }
+        .glass {
+          --depth: 6.6px;
+          background: linear-gradient(128deg, #ffffff14, transparent 17% 86%, #ffffff0f), #020203;
+          box-shadow: 0 0 0 1px #000d, inset 0 0 0 .6px #ffffff2b;
+        }
+        .glass::before {
+          content: "";
+          position: absolute;
+          top: 1.5px;
+          left: 50%;
+          transform: translateX(-50%);
+          width: 55px;
+          height: 2.4px;
+          border-radius: 99px;
+          background: repeating-linear-gradient(90deg, #101114 0 1px, #292a2c 1px 2px);
+        }
+        .key {
+          position: absolute;
+          left: -4px;
+          height: 63px;
+          width: 10px;
+          border-radius: 2px;
+          background: linear-gradient(#fff8, transparent 7% 93%, #0008), linear-gradient(90deg, #5d5f65, #dfe2e6 10%, #35373c 48%);
+          box-shadow: 0 0 0 .7px #090a0c;
+        }
+        .power { left: auto; right: -4px; height: 101px; transform: scaleX(-1); }
         .shell {
           position: relative;
           width: ${m.width}px;
           height: ${m.height}px;
           border-radius: ${radius}px;
-          border: ${bezelBorder};
           background: var(--color-bg-canvas, ${bg});
           overflow: hidden;
           box-sizing: border-box;
           container-type: inline-size;
-          box-shadow: ${showBezel ? '0 24px 60px rgba(0,0,0,0.34), 0 0 0 0.5px rgba(255,255,255,0.12)' : 'none'};
+          box-shadow: ${showBezel && !phone ? '0 0 0 8px #141413, 0 24px 60px #0005' : 'none'};
         }
         .viewport {
           position: relative;
@@ -6117,10 +6192,12 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
           height: 100%;
           overflow-y: auto;
           overflow-x: hidden;
+          scrollbar-width: none;
           box-sizing: border-box;
           background: var(--color-bg-canvas, var(--bg-primary, ${bg}));
           color: var(--color-text-primary, var(--label-primary, ${fg}));
         }
+        .viewport::-webkit-scrollbar { display: none; }
         .status-bar {
           position: absolute;
           top: 0;
@@ -6130,19 +6207,13 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
           display: flex;
           align-items: center;
           justify-content: space-between;
-          padding: 0 22px;
+          padding: ${m.base.island ? '0 31px 0 49px' : '0 22px'};
           pointer-events: none;
           color: var(--ag-status-ink, var(--color-text-primary, ${fg}));
-          font-size: 15px;
+          font-size: ${m.base.island ? 17 : 15}px;
           font-weight: 600;
           letter-spacing: -0.24px;
           font-variant-numeric: tabular-nums;
-        }
-        :host-context([data-surface-mode="dark"]) .status-bar {
-          color: var(--ag-status-ink, var(--color-text-primary, #ffffff));
-        }
-        :host-context([data-surface-mode="dark"]) .home-pill {
-          background: rgba(255,255,255,0.82);
         }
         .status-icons {
           display: inline-flex;
@@ -6158,6 +6229,17 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
           border-radius: 9999px;
           pointer-events: none;
           box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08);
+        }
+        .island::after {
+          content: "";
+          position: absolute;
+          top: 12px;
+          right: 11px;
+          width: 13px;
+          height: 13px;
+          border-radius: 50%;
+          background: radial-gradient(circle at 36% 34%, #2b3560, #10142a 42%, #05060b 72%);
+          opacity: .55;
         }
         .home-zone {
           position: absolute;
@@ -6180,6 +6262,7 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
           background: ${dark ? 'rgba(255,255,255,0.88)' : 'rgba(0,0,0,0.85)'};
         }
       </style>
+      ${hardware}
       <div class="shell" data-platform="ios" data-preset="${m.key}" data-surface-mode="${dark ? 'dark' : 'light'}">
         ${islandHtml}
         ${statusBarHtml}
@@ -9333,7 +9416,8 @@ class AntigravityCanvasApp {
         getSurfaceMode: () => this.surfaceMode,
         getShowRawDom: () => this.showRawDom,
         getLocalOverrides: (id) => this.localOverrides.get(id),
-        onBoardMounted: (boardId) => {
+        onBoardMounted: (boardId, mounted) => {
+          this.sessionSync.hydrateImages(mounted.shadow, this.boardMounter.getHtmlCache(boardId)?.externalAssets);
           if (boardId === this.selectedBoardId) {
             this.inspector.renderLayersTree();
             this.inspector.renderDesignInspector();
@@ -12789,7 +12873,9 @@ function resolveBoardSurfaceMode(
 
 const BASE_HOST_CASCADE_CSS =
   `${CSS_CASCADE_LAYER_ORDER}\n` +
-  `:host { display: block; width: 100%; height: 100%; container-type: inline-size; position: relative; }`;
+  `:host { display: block; width: 100%; height: 100%; container-type: inline-size; position: relative; }
+   :where(ag-ios-frame *) { scrollbar-width: none; }
+   :where(ag-ios-frame *)::-webkit-scrollbar { display: none; }`;
 
 function createConstructableSheet(initialCss        )                       {
   try {
@@ -13024,6 +13110,7 @@ class BoardMounter {
     const resolvedSurfaceMode = this.userSurfaceModeOverride ?? naturalSurfaceMode;
     if (isDeviceFramed) {
       hostEl.dataset.framed = 'true';
+      if (/<ag-ios-frame\b/i.test(cached.html)) hostEl.dataset.iosFrame = 'true';
     } else if (board.dominantBg && !this.userSurfaceModeOverride) {
       hostEl.style.background = board.dominantBg;
     }
@@ -15950,11 +16037,13 @@ exports["deriveLayerName"] = deriveLayerName;
  */
 const { BOARD_FETCH_BATCH_SIZE, REVISION_POLL_INTERVAL_MS } = __agReq("./engine/constants.js");
                                                   
+                                                           
 
 /** Bounded snapshot fetch batch size keeping responses far below the 1 MiB trajectory cap. */
 const SESSION_SNAPSHOT_BATCH_SIZE = 6;
 
                                       
+                                                     
                    
               
                 
@@ -15987,6 +16076,7 @@ function normalizeBoardsBatchResponse(
         cached: {
           html: String(item.html ?? ''),
           css: String(item.css ?? ''),
+          externalAssets: item.externalAssets,
           contentHash: String(item.contentHash ?? getFallbackHash(id)),
           ...(item.sceneJson ? { sceneJson: item.sceneJson                                            } : {}),
         },
@@ -16004,6 +16094,7 @@ function normalizeBoardsBatchResponse(
       cached: {
         html: String(item.html ?? ''),
         css: String(item.css ?? ''),
+        externalAssets: item.externalAssets,
         contentHash: String(item.contentHash ?? getFallbackHash(id)),
         ...(item.sceneJson ? { sceneJson: item.sceneJson                                            } : {}),
       },
@@ -16015,6 +16106,7 @@ class SessionSyncController {
                    host                 ;
                    ac                 ;
                    fetchingBoards = new Set        ();
+                   pendingImages = new Map                         ();
                    fetchingSnapshots = new Set        ();
           pollTimer                                        = null;
           pollingInFlight = false;
@@ -16138,6 +16230,52 @@ class SessionSyncController {
     return true;
   }
 
+  // Only hydrate compiler-listed images. A data-ag-asset attribute in authored
+  // markup alone must never trigger a workspace file read.
+         hydrateImages(shadow            , assets                                   )       {
+    const root = this.host.getActiveWorkspaceRoot();
+    if (!root || !assets?.length || this.disposed) return;
+    const images = shadow.querySelectorAll                  ('img[data-ag-asset]');
+    for (const asset of assets) {
+      if (!asset.mimeType.startsWith('image/') || !asset.relPath.startsWith('assets/')) continue;
+      const targets = Array.from(images).filter(img => img.dataset.agAsset === asset.relPath);
+      if (!targets.length) continue;
+      const key = JSON.stringify([root, asset.relPath, asset.sizeBytes]);
+      let pending = this.pendingImages.get(key);
+      if (!pending) {
+        pending = this.readImage(root, asset.relPath, asset.sizeBytes, asset.mimeType)
+          .finally(() => this.pendingImages.delete(key));
+        this.pendingImages.set(key, pending);
+      }
+      void pending.then(uri => {
+        if (this.disposed || root !== this.host.getActiveWorkspaceRoot()) return;
+        for (const img of targets) {
+          if (img.isConnected && !img.getAttribute('src')) img.src = uri;
+        }
+      }).catch(() => { /* Keep the alt text when a local asset is unavailable. */ });
+    }
+  }
+
+          async readImage(workspaceRoot        , relPath        , size        , mime        )                  {
+    // Whole three-byte groups make the base64 chunks directly concatenable.
+    const length = 384 * 1024;
+    const chunks           = [];
+    let hash                    ;
+    for (let offset = 0; offset < size; offset += length) {
+      if (this.disposed || workspaceRoot !== this.host.getActiveWorkspaceRoot()) throw new Error('Workspace changed');
+      const res = await this.host.scheduler.schedule('hydrate', () =>
+        this.host.bridge.callServerTool('design_app_read_asset_chunk', { workspaceRoot, relPath, offset, length }));
+      const chunk = res.structuredContent                                ;
+      if (!chunk || chunk.offset !== offset || chunk.totalBytes !== size || chunk.mimeType !== mime ||
+          chunk.length !== Math.min(length, size - offset) || (hash && chunk.sha256 !== hash)) {
+        throw new Error('Image changed during transfer');
+      }
+      hash = chunk.sha256;
+      chunks.push(chunk.base64Chunk);
+    }
+    return `data:${mime};base64,${chunks.join('')}`;
+  }
+
          async fetchBoardsBatch(boardIds          )                {
     if (this.disposed || !this.host.bridge.isConnected()) return;
     const needed = boardIds.filter((id) => !this.fetchingBoards.has(id)).slice(0, BOARD_FETCH_BATCH_SIZE);
@@ -16166,7 +16304,7 @@ class SessionSyncController {
                                                                              
            
                    ;
-      if (!sc || this.disposed) return;
+      if (!sc || this.disposed || wsRoot !== this.host.getActiveWorkspaceRoot()) return;
 
       const resolvedPackCss =
         typeof sc.packCss === 'string'
@@ -16296,6 +16434,7 @@ exports["SESSION_SNAPSHOT_BATCH_SIZE"] = SESSION_SNAPSHOT_BATCH_SIZE;
                                                                
                                          
                                                      
+                                                                
 
                                     
              
@@ -16417,6 +16556,7 @@ exports["SESSION_SNAPSHOT_BATCH_SIZE"] = SESSION_SNAPSHOT_BATCH_SIZE;
  
 
                                   
+                                                           
                
               
                       

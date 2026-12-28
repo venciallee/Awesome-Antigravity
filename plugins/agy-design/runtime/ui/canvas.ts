@@ -211,7 +211,8 @@ export class AntigravityCanvasApp {
         getSurfaceMode: () => this.surfaceMode,
         getShowRawDom: () => this.showRawDom,
         getLocalOverrides: (id) => this.localOverrides.get(id),
-        onBoardMounted: (boardId) => {
+        onBoardMounted: (boardId, mounted) => {
+          this.sessionSync.hydrateImages(mounted.shadow, this.boardMounter.getHtmlCache(boardId)?.externalAssets);
           if (boardId === this.selectedBoardId) {
             this.inspector.renderLayersTree();
             this.inspector.renderDesignInspector();

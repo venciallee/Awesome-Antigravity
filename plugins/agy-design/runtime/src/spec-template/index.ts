@@ -2137,8 +2137,6 @@ export async function initUeSpecFromTemplate(
       platform: boardPlatform,
       renderMode: 'shadow-static',
       html: specHtml,
-      x: 0,
-      y: 0,
       w: 1200,
       h: 1480,
       dominantBg:

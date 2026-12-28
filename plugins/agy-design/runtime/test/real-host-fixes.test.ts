@@ -25,6 +25,33 @@ after(() => {
 });
 
 describe('Real-Host Fix 1: Board Auto-Overlap Guard (upsertBoard)', () => {
+  it('leaves space for the sides of adjacent iPhones', () => {
+    const ws = makeTmp('ag-frame-gap-');
+    const first = upsertBoard(ws, { id: 'one', platform: 'ios' }).board;
+    const second = upsertBoard(ws, { id: 'two', platform: 'ios', x: first.w + 32 }).board;
+    assert.equal(second.x, first.w + 80);
+  });
+
+  it('keeps the generated row stable when updates replay coordinates over the spec', async () => {
+    const ws = makeTmp('ag-repeat-layout-');
+    const spec = { templateId: 'mobile-ios', brandName: 'Sample', createSpecBoard: true };
+    await initUeSpecFromTemplate(PLUGIN_ROOT, ws, spec);
+    const row = [0, 440, 880, 1320].map((x, index) => ({ id: 'screen-' + index, x, y: 0 }));
+    const initial = row.map(input => upsertBoard(ws, input).board);
+    for (const [index, input] of row.entries()) {
+      const { board } = upsertBoard(ws, { ...input, html: '<main>Updated</main>' });
+      assert.equal(board.x, initial[index]!.x);
+      assert.equal(board.y, 0);
+    }
+    const moved = upsertBoard(ws, { id: 'screen-0', x: -500, y: 0 }).board;
+    assert.equal(moved.x, -500);
+    const grown = upsertBoard(ws, { id: 'screen-0', w: 600 }).board;
+    assert.equal(grown.x, initial[3]!.x + initial[3]!.w + 80);
+    applyOps(ws, [{ type: 'board.move', boardId: '00-ue-spec-sheet', x: -1280, y: 0 }]);
+    await initUeSpecFromTemplate(PLUGIN_ROOT, ws, spec);
+    assert.equal(readManifest(ws).boards['00-ue-spec-sheet']!.x, -1280);
+  });
+
   it('auto-relocates new boards placed at (0,0) right of 00-ue-spec-sheet instead of overlapping', async () => {
     const ws = makeTmp('ag-realhost-overlap-');
     await initUeSpecFromTemplate(PLUGIN_ROOT, ws, {

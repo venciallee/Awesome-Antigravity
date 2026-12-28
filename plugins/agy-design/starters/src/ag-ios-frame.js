@@ -23,7 +23,7 @@ export const IOS_PRESETS = {
     safeBottom: 34,
     landscapeSide: 62,
     landscapeBottom: 21,
-    radius: 55,
+    radius: 62,
     island: { width: 126, height: 37, top: 11 },
   },
   'iphone-16-pro-max': {
@@ -34,7 +34,7 @@ export const IOS_PRESETS = {
     safeBottom: 34,
     landscapeSide: 62,
     landscapeBottom: 21,
-    radius: 55,
+    radius: 62,
     island: { width: 126, height: 37, top: 11 },
   },
   'ipad-pro-11': {
@@ -177,8 +177,20 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
 
     const bg = dark ? '#000000' : '#ffffff';
     const fg = dark ? '#ffffff' : '#000000';
-    const bezelBorder = showBezel ? (dark ? '8px solid #1f1f22' : '8px solid #141413') : '1px solid rgba(60,60,67,0.18)';
     const radius = showBezel ? m.base.radius : 12;
+    const phone = showBezel && m.base.island;
+    const max = m.key === 'iphone-16-pro-max';
+    const keys = max ? [180, 268, 354, 293] : [160, 221, 300, 262];
+    // Like Mobile Use, measure the rail outward from the display in device points.
+    // Keep hardware outside the scrollable area and out of the board's hit targets.
+    const hardware = phone ? `
+      <div class="hardware" data-ue-chrome="true" aria-hidden="true">
+        <i class="key" style="top:${keys[0]}px;height:34px"></i>
+        <i class="key" style="top:${keys[1]}px"></i>
+        <i class="key" style="top:${keys[2]}px"></i>
+        <i class="key power" style="top:${keys[3]}px"></i>
+        <div class="body"><div class="rail"></div><div class="glass"></div></div>
+      </div>` : '';
 
     const islandHtml =
       m.base.island && !m.landscape
@@ -213,22 +225,81 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
       <style>
         :host {
           display: inline-block;
+          position: relative;
+          vertical-align: top;
+          width: ${m.width}px;
+          height: ${m.height}px;
           box-sizing: border-box;
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
           -webkit-font-smoothing: antialiased;
           color: ${fg};
         }
+        .hardware {
+          position: absolute;
+          top: 50%;
+          left: 50%;
+          width: ${m.base.width + 36}px;
+          height: ${m.base.height + 36}px;
+          transform: translate(-50%, -50%) rotate(${m.landscape ? '90deg' : '0deg'});
+          pointer-events: none;
+          border-radius: ${radius + 18}px;
+          box-shadow: 0 2px 5px #0005, 0 14px 28px -10px #0007;
+        }
+        .body, .rail, .glass {
+          position: absolute;
+          inset: var(--depth, 0px);
+          border-radius: calc(${radius + 18}px - var(--depth, 0px));
+        }
+        .body {
+          background: linear-gradient(138deg, #edc78e 2%, #fff8e5 9%, #a4a7ad 32%, #70747c 46%, #dfe2e6 55%, #84b6eb 76%, #e4f5ff 91%, #75a9dc);
+          box-shadow: 0 0 0 1px #0a0a0c;
+        }
+        .rail {
+          --depth: 1.35px;
+          background:
+            linear-gradient(135deg, #ffdb994d, transparent 30% 65%, #6aaeff50),
+            conic-gradient(#5d5f65, #97999f 15deg, #e6e8eb 25deg, #5d5f65 31deg,
+              #35373c 65deg, #97999f 106deg, #5d5f65 147deg, #dfe2e6 155deg,
+              #35373c 180deg, #97999f 205deg, #5d5f65 213deg, #35373c 247deg,
+              #97999f 286deg, #5d5f65 327deg, #dfe2e6 335deg, #5d5f65 342deg);
+          box-shadow: inset 0 0 0 1px #0006, inset 0 0 0 1.6px #fff3;
+        }
+        .glass {
+          --depth: 6.6px;
+          background: linear-gradient(128deg, #ffffff14, transparent 17% 86%, #ffffff0f), #020203;
+          box-shadow: 0 0 0 1px #000d, inset 0 0 0 .6px #ffffff2b;
+        }
+        .glass::before {
+          content: "";
+          position: absolute;
+          top: 1.5px;
+          left: 50%;
+          transform: translateX(-50%);
+          width: 55px;
+          height: 2.4px;
+          border-radius: 99px;
+          background: repeating-linear-gradient(90deg, #101114 0 1px, #292a2c 1px 2px);
+        }
+        .key {
+          position: absolute;
+          left: -4px;
+          height: 63px;
+          width: 10px;
+          border-radius: 2px;
+          background: linear-gradient(#fff8, transparent 7% 93%, #0008), linear-gradient(90deg, #5d5f65, #dfe2e6 10%, #35373c 48%);
+          box-shadow: 0 0 0 .7px #090a0c;
+        }
+        .power { left: auto; right: -4px; height: 101px; transform: scaleX(-1); }
         .shell {
           position: relative;
           width: ${m.width}px;
           height: ${m.height}px;
           border-radius: ${radius}px;
-          border: ${bezelBorder};
           background: var(--color-bg-canvas, ${bg});
           overflow: hidden;
           box-sizing: border-box;
           container-type: inline-size;
-          box-shadow: ${showBezel ? '0 24px 60px rgba(0,0,0,0.34), 0 0 0 0.5px rgba(255,255,255,0.12)' : 'none'};
+          box-shadow: ${showBezel && !phone ? '0 0 0 8px #141413, 0 24px 60px #0005' : 'none'};
         }
         .viewport {
           position: relative;
@@ -236,10 +307,12 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
           height: 100%;
           overflow-y: auto;
           overflow-x: hidden;
+          scrollbar-width: none;
           box-sizing: border-box;
           background: var(--color-bg-canvas, var(--bg-primary, ${bg}));
           color: var(--color-text-primary, var(--label-primary, ${fg}));
         }
+        .viewport::-webkit-scrollbar { display: none; }
         .status-bar {
           position: absolute;
           top: 0;
@@ -249,19 +322,13 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
           display: flex;
           align-items: center;
           justify-content: space-between;
-          padding: 0 22px;
+          padding: ${m.base.island ? '0 31px 0 49px' : '0 22px'};
           pointer-events: none;
           color: var(--ag-status-ink, var(--color-text-primary, ${fg}));
-          font-size: 15px;
+          font-size: ${m.base.island ? 17 : 15}px;
           font-weight: 600;
           letter-spacing: -0.24px;
           font-variant-numeric: tabular-nums;
-        }
-        :host-context([data-surface-mode="dark"]) .status-bar {
-          color: var(--ag-status-ink, var(--color-text-primary, #ffffff));
-        }
-        :host-context([data-surface-mode="dark"]) .home-pill {
-          background: rgba(255,255,255,0.82);
         }
         .status-icons {
           display: inline-flex;
@@ -277,6 +344,17 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
           border-radius: 9999px;
           pointer-events: none;
           box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08);
+        }
+        .island::after {
+          content: "";
+          position: absolute;
+          top: 12px;
+          right: 11px;
+          width: 13px;
+          height: 13px;
+          border-radius: 50%;
+          background: radial-gradient(circle at 36% 34%, #2b3560, #10142a 42%, #05060b 72%);
+          opacity: .55;
         }
         .home-zone {
           position: absolute;
@@ -299,6 +377,7 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
           background: ${dark ? 'rgba(255,255,255,0.88)' : 'rgba(0,0,0,0.85)'};
         }
       </style>
+      ${hardware}
       <div class="shell" data-platform="ios" data-preset="${m.key}" data-surface-mode="${dark ? 'dark' : 'light'}">
         ${islandHtml}
         ${statusBarHtml}
