@@ -31,6 +31,7 @@ import {
   upsertBoard,
 } from '../src/storage/workspace.ts';
 import { upsertComponent } from '../src/compiler/parts.ts';
+import { getHubBoardPreviews } from '../src/compiler/hub-previews.ts';
 import { createDesignMcpServer } from '../src/mcp/server.ts';
 
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -557,6 +558,7 @@ describe('Projects Hub & Cross-Project Drafts Backend', () => {
         'design_app_list_projects',
         'design_app_list_all_drafts',
         'design_app_bulk_update_boards',
+        'design_app_get_hub_previews',
       ]) {
         const def = tools.find((t) => t.name === appToolName);
         assert.ok(def, `Missing tool ${appToolName}`);
@@ -637,6 +639,138 @@ describe('Projects Hub & Cross-Project Drafts Backend', () => {
       assert.notEqual(repoUpsert.result.isError, true);
       assert.ok(readManifest(boundRepo).boards['repo-screen'], 'Bound git repo must keep its own .design/');
       assert.equal(readManifest(alphaRoot).boards['repo-screen'], undefined);
+    });
+  });
+
+  it('serves real UI hub previews (fresh snapshot -> fresh eval shot -> compiled DOM + style dedup + byte budget)', async () => {
+    await withIsolatedRegistryEnv(async () => {
+      const p1 = createDesignProject({ name: 'Storefront UI', storage: 'standalone', platform: 'web' });
+      const p2 = createDesignProject({ name: 'Mobile App', storage: 'standalone', platform: 'ios' });
+
+      upsertBoard(p1.workspaceRoot, {
+        id: 'hero-dom',
+        label: 'Hero Landing',
+        platform: 'web',
+        dominantBg: '#FAF9F5',
+        html: '<main data-ue-id="hero"><h1>Real Hero UI</h1><button>Launch</button></main>',
+        css: 'main { background: #FAF9F5; padding: 24px; }',
+      });
+      upsertBoard(p1.workspaceRoot, {
+        id: 'snap-board',
+        label: 'Snap Screen',
+        platform: 'web',
+        dominantBg: '#111114',
+        html: '<main data-ue-id="snap"><h1>Snapshot Screen</h1></main>',
+      });
+      upsertBoard(p2.workspaceRoot, {
+        id: 'eval-board',
+        label: 'Eval iOS Screen',
+        platform: 'ios',
+        dominantBg: '#FFFFFF',
+        html: '<ag-ios-frame theme="light"><section data-ue-id="ios-home">Real iOS</section></ag-ios-frame>',
+      });
+
+      const manifest1 = readManifest(p1.workspaceRoot);
+      const snapHash = manifest1.boards['snap-board']!.contentHash;
+      const tinyPng = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        'base64',
+      );
+      writeFileSync(join(p1.workspaceRoot, '.design', 'snapshots', 'snap-board.png'), tinyPng);
+      writeFileSync(join(p1.workspaceRoot, '.design', 'snapshots', 'snap-board.hash'), `${snapHash}\n`, 'utf8');
+
+      // Fresh eval shot for p2/eval-board
+      const evalShotsDir = join(p2.workspaceRoot, '.design', '.eval', 'latest', 'shots');
+      mkdirSync(evalShotsDir, { recursive: true });
+      const futureTime = new Date(Date.now() + 5000);
+      const evalShotPath = join(evalShotsDir, 'eval-board.png');
+      writeFileSync(evalShotPath, tinyPng);
+      utimesSync(evalShotPath, futureTime, futureTime);
+
+      // Verify contentHash is surfaced in listProjects & listAllDrafts
+      const listed = await listProjects(p1.workspaceRoot);
+      const p1Summary = listed.projects.find((p) => p.rootPath === p1.workspaceRoot);
+      const previewBoards = (p1Summary?.previewBoards ?? []) as Array<Record<string, unknown>>;
+      assert.ok(previewBoards.every((b) => typeof b.contentHash === 'string' && b.contentHash.length > 0));
+
+      const drafts = await listAllDrafts(p1.workspaceRoot);
+      assert.ok(drafts.drafts.every((d) => typeof d.contentHash === 'string' && d.contentHash.length > 0));
+
+      // Fetch all 3 in one batch
+      const batch1 = getHubBoardPreviews(PLUGIN_ROOT, [
+        { projectRoot: p1.workspaceRoot, boardId: 'hero-dom' },
+        { projectRoot: p1.workspaceRoot, boardId: 'snap-board' },
+        { projectRoot: p2.workspaceRoot, boardId: 'eval-board' },
+      ]);
+      assert.equal(batch1.truncated, false);
+      assert.equal(batch1.previews.length, 3);
+
+      const heroEntry = batch1.previews.find((p) => p.boardId === 'hero-dom');
+      assert.equal(heroEntry?.kind, 'dom');
+      assert.match(heroEntry?.html ?? '', /Real Hero UI/);
+      assert.match(heroEntry?.css ?? '', /#FAF9F5/i);
+      assert.ok(heroEntry?.styleKey && batch1.projectStyles[heroEntry.styleKey], 'Expected shared project style bundle');
+
+      const snapEntry = batch1.previews.find((p) => p.boardId === 'snap-board');
+      assert.equal(snapEntry?.kind, 'image');
+      assert.equal(snapEntry?.source, 'snapshot');
+      assert.match(snapEntry?.dataUri ?? '', /^data:image\/png;base64,/);
+
+      const evalEntry = batch1.previews.find((p) => p.boardId === 'eval-board');
+      assert.equal(evalEntry?.kind, 'image');
+      assert.equal(evalEntry?.source, 'eval-shot');
+
+      // Style deduplication when client passes knownStyleKeys
+      const batchDedup = getHubBoardPreviews(
+        PLUGIN_ROOT,
+        [{ projectRoot: p1.workspaceRoot, boardId: 'hero-dom' }],
+        { knownStyleKeys: [heroEntry!.styleKey!] },
+      );
+      assert.equal(batchDedup.previews.length, 1);
+      assert.deepEqual(Object.keys(batchDedup.projectStyles), []);
+
+      // Stale snapshot (.hash mismatch) falls back to compiled DOM real UI
+      writeFileSync(join(p1.workspaceRoot, '.design', 'snapshots', 'snap-board.hash'), 'stale-hash-000\n', 'utf8');
+      const staleBatch = getHubBoardPreviews(PLUGIN_ROOT, [
+        { projectRoot: p1.workspaceRoot, boardId: 'snap-board' },
+      ]);
+      assert.equal(staleBatch.previews[0]?.kind, 'dom');
+      assert.match(staleBatch.previews[0]?.html ?? '', /Snapshot Screen/);
+
+      // Tight byte budget truncates gracefully with remainingItems
+      const bigHtml = `<main data-ue-id="big">${'<p>Block content padding text</p>'.repeat(400)}</main>`;
+      upsertBoard(p1.workspaceRoot, { id: 'big-1', label: 'Big 1', platform: 'web', html: bigHtml });
+      upsertBoard(p1.workspaceRoot, { id: 'big-2', label: 'Big 2', platform: 'web', html: bigHtml });
+      const budgeted = getHubBoardPreviews(
+        PLUGIN_ROOT,
+        [
+          { projectRoot: p1.workspaceRoot, boardId: 'big-1' },
+          { projectRoot: p1.workspaceRoot, boardId: 'big-2' },
+        ],
+        { maxResponseBytes: 18 * 1024 },
+      );
+      assert.equal(budgeted.previews.length, 1);
+      assert.equal(budgeted.truncated, true);
+      assert.deepEqual(budgeted.remainingItems, [{ projectRoot: p1.workspaceRoot, boardId: 'big-2' }]);
+
+      // Verify MCP tool roundtrip
+      const server = createDesignMcpServer({
+        pluginRoot: PLUGIN_ROOT,
+        defaultWorkspaceRoot: p1.workspaceRoot,
+      });
+      const rpcReply = (await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 99,
+        method: 'tools/call',
+        params: {
+          name: 'design_app_get_hub_previews',
+          arguments: {
+            items: [{ projectRoot: p1.workspaceRoot, boardId: 'hero-dom' }],
+          },
+        },
+      })) as { result: { isError?: boolean; structuredContent?: { previews?: unknown[] } } };
+      assert.notEqual(rpcReply.result.isError, true);
+      assert.equal(rpcReply.result.structuredContent?.previews?.length, 1);
     });
   });
 });

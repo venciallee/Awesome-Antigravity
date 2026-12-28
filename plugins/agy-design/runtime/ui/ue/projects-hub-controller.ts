@@ -14,6 +14,8 @@
  */
 
 import { escapeHtml, escapeHtmlAttr, formatPlatformLabel } from './dom-utils.ts';
+import { CSS_CASCADE_LAYER_ORDER } from '../engine/constants.ts';
+import { resolveBoardSurfaceMode } from '../engine/board-mounter.ts';
 
 export type HubTab = 'projects' | 'drafts';
 export type HubSourceFilter = 'all' | 'repo' | 'standalone';
@@ -26,8 +28,39 @@ export interface HubPreviewBoard {
   platform: string;
   w: number;
   h: number;
+  contentHash?: string;
   dominantBg?: string;
   status?: string;
+}
+
+export interface HubProjectStyleBundle {
+  tokensCss: string;
+  packCss: string;
+  tweaksCss: string;
+}
+
+export interface HubBoardPreviewEntry {
+  projectRoot: string;
+  boardId: string;
+  contentHash: string;
+  kind: 'image' | 'dom';
+  w: number;
+  h: number;
+  platform: string;
+  dominantBg?: string;
+  mimeType?: string;
+  dataUri?: string;
+  source?: 'snapshot' | 'eval-shot' | 'svg-preview';
+  html?: string;
+  css?: string;
+  styleKey?: string;
+}
+
+export interface HubBoardPreviewsPayload {
+  previews: HubBoardPreviewEntry[];
+  projectStyles: Record<string, HubProjectStyleBundle>;
+  truncated?: boolean;
+  remainingItems?: Array<{ projectRoot: string; boardId: string }>;
 }
 
 export interface HubProjectItem {
@@ -52,6 +85,7 @@ export interface HubDraftItem {
   status: string;
   w: number;
   h: number;
+  contentHash?: string;
   dominantBg?: string;
   updatedAt?: string;
   commentCount: number;
@@ -107,6 +141,10 @@ export interface ProjectsHubHost {
     items: Array<{ projectRoot: string; boardId: string }>;
     targetProjectRoot?: string;
   }) => Promise<{ ok: boolean; updatedCount?: number; errors?: string[] }>;
+  onFetchHubPreviews?: (params: {
+    items: Array<{ projectRoot: string; boardId: string }>;
+    knownStyleKeys: string[];
+  }) => Promise<HubBoardPreviewsPayload>;
   onShowToast: (msg: string, durationMs?: number) => void;
 }
 
@@ -117,6 +155,36 @@ type ActiveModalState =
   | { kind: 'delete-project'; project: HubProjectItem; busy?: boolean }
   | { kind: 'move-drafts'; items: HubDraftItem[]; targetProjectRoot: string; busy?: boolean }
   | { kind: 'delete-drafts'; items: HubDraftItem[]; busy?: boolean };
+
+const HUB_PREVIEW_CACHE_LIMIT = 140;
+const HUB_STYLE_CACHE_LIMIT = 60;
+const HUB_PREVIEW_BATCH_SIZE = 6;
+const HUB_PREVIEW_MAX_IN_FLIGHT = 2;
+const HUB_DEVICE_FRAME_SELECTOR = 'ag-miniprogram-frame, ag-ios-frame, ag-android-frame, ag-window-frame';
+const HUB_PREVIEW_BASE_CSS =
+  `${CSS_CASCADE_LAYER_ORDER}\n` +
+  `:host { display: block; width: 100%; height: 100%; overflow: hidden; container-type: inline-size; position: relative; pointer-events: none; user-select: none; }\n` +
+  `*, *::before, *::after { animation-play-state: paused !important; transition: none !important; }\n` +
+  `::-webkit-scrollbar { display: none; }`;
+
+function createHubStyleSheet(css: string): CSSStyleSheet | null {
+  try {
+    if (typeof CSSStyleSheet === 'function') {
+      const sheet = new CSSStyleSheet();
+      if (typeof sheet.replaceSync === 'function') {
+        sheet.replaceSync(css);
+        return sheet;
+      }
+    }
+  } catch {
+    // Constructable stylesheets unavailable
+  }
+  return null;
+}
+
+function previewItemKey(projectRoot: string, boardId: string): string {
+  return `${projectRoot}::${boardId}`;
+}
 
 function isLightHexOrRgb(bg?: string): boolean {
   if (!bg) return false;
@@ -236,6 +304,7 @@ export function normalizeHubProject(raw: Record<string, unknown>): HubProjectIte
           platform: String(b.platform ?? 'web'),
           w: typeof b.w === 'number' ? b.w : 1280,
           h: typeof b.h === 'number' ? b.h : 800,
+          contentHash: typeof b.contentHash === 'string' ? b.contentHash : undefined,
           dominantBg: typeof b.dominantBg === 'string' ? b.dominantBg : undefined,
           status: typeof b.status === 'string' ? b.status : undefined,
         }))
@@ -284,6 +353,23 @@ export class ProjectsHubController {
   private loadingDrafts = false;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // Real UI cover preview state (bounded LRU caches + IntersectionObserver lazy batching)
+  private readonly previewCache = new Map<string, HubBoardPreviewEntry>();
+  private readonly projectStyleCache = new Map<string, HubProjectStyleBundle>();
+  private readonly projectSheetCache = new Map<
+    string,
+    { tokens: CSSStyleSheet; pack: CSSStyleSheet; tweaks: CSSStyleSheet } | null
+  >();
+  private readonly previewBaseSheet: CSSStyleSheet | null = createHubStyleSheet(HUB_PREVIEW_BASE_CSS);
+  private readonly pendingPreviewItems = new Map<string, { projectRoot: string; boardId: string }>();
+  private readonly inFlightPreviewKeys = new Set<string>();
+  private readonly failedPreviewKeys = new Set<string>();
+  private previewFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  private previewInFlightBatches = 0;
+  private previewObserver: IntersectionObserver | null = null;
+  private previewResizeObserver: ResizeObserver | null = null;
+  private previewRenderEpoch = 0;
+
   constructor(root: HTMLElement, host: ProjectsHubHost) {
     this.root = root;
     this.host = host;
@@ -297,6 +383,17 @@ export class ProjectsHubController {
       clearTimeout(this.searchTimer);
       this.searchTimer = null;
     }
+    this.teardownPreviewObservers();
+    if (this.previewFlushTimer) {
+      clearTimeout(this.previewFlushTimer);
+      this.previewFlushTimer = null;
+    }
+    this.pendingPreviewItems.clear();
+    this.inFlightPreviewKeys.clear();
+    this.failedPreviewKeys.clear();
+    this.previewCache.clear();
+    this.projectStyleCache.clear();
+    this.projectSheetCache.clear();
   }
 
   public isOpen(): boolean {
@@ -370,6 +467,9 @@ export class ProjectsHubController {
     this.openState = false;
     this.openCardMenuRoot = null;
     this.modal = null;
+    this.previewRenderEpoch += 1;
+    this.teardownPreviewObservers();
+    this.pendingPreviewItems.clear();
     this.root.dataset.open = 'false';
     this.renderModal();
     this.host.onCloseHub();
@@ -392,6 +492,7 @@ export class ProjectsHubController {
   }
 
   public async refreshData(): Promise<void> {
+    this.failedPreviewKeys.clear();
     try {
       const projRes = await this.host.onRefreshProjects(this.includeArchived);
       this.projects = projRes.projects;
@@ -681,6 +782,8 @@ export class ProjectsHubController {
   private renderBody(): void {
     const main = this.root.querySelector<HTMLElement>('#hub-main');
     if (!main) return;
+    this.previewRenderEpoch += 1;
+    this.teardownPreviewObservers();
     this.syncHeaderCounts();
     if (this.activeTab === 'projects') {
       this.renderProjectsView(main);
@@ -688,6 +791,7 @@ export class ProjectsHubController {
       this.renderDraftsView(main);
     }
     this.syncBulkDock();
+    this.hydratePreviewSlots(main);
   }
 
   // --------------------------------------------------------------------------
@@ -882,7 +986,7 @@ export class ProjectsHubController {
         <div class="proj-stage ${stageIsLight ? 'proj-stage--light' : ''}">
           ${isBound ? `<span class="proj-stage-label"><span class="hub-live-dot" aria-hidden="true"></span>Bound to Chat</span>` : ''}
           <span class="proj-source-text">${escapeHtml(sourceLabel)}</span>
-          ${this.renderProjectMiniatures(proj.previewBoards, stageIsLight)}
+          ${this.renderProjectMiniatures(proj.rootPath, proj.previewBoards, stageIsLight)}
         </div>
         <div class="proj-meta">
           <div class="proj-meta-top">
@@ -907,7 +1011,11 @@ export class ProjectsHubController {
     `;
   }
 
-  private renderProjectMiniatures(boards: HubPreviewBoard[], fallbackLight: boolean): string {
+  private renderProjectMiniatures(
+    projectRoot: string,
+    boards: HubPreviewBoard[],
+    fallbackLight: boolean,
+  ): string {
     if (boards.length === 0) {
       return `
         <div class="mini-empty-artboard" aria-hidden="true">
@@ -921,18 +1029,33 @@ export class ProjectsHubController {
         .slice(0, 2)
         .map((b, idx) => {
           const light = isLightHexOrRgb(b.dominantBg) || fallbackLight;
+          const aspect = b.w > 0 && b.h > 0 ? b.w / b.h : 0.46;
+          const slotH = 166;
+          const slotW = Math.max(74, Math.min(108, Math.round(slotH * aspect)));
           return `
-            <div class="mini-phone ${light ? 'mini-phone--light' : ''}" aria-hidden="true">
-              <div class="mini-island"></div>
-              <div class="mini-h ${light ? 'mini-h--dark' : ''}"></div>
-              <div class="mini-block ${light ? 'mini-block--light' : ''}">
-                <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w70"></div>
-                <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w45"></div>
+            <div class="hub-preview-slot hub-preview-slot--phone ${light ? 'hub-preview-slot--light' : ''}"
+                 style="width:${slotW}px;height:${slotH}px;"
+                 data-preview-slot="true"
+                 data-preview-variant="phone"
+                 data-preview-root="${escapeHtmlAttr(projectRoot)}"
+                 data-preview-board="${escapeHtmlAttr(b.id)}"
+                 data-preview-hash="${escapeHtmlAttr(b.contentHash ?? '')}"
+                 data-preview-w="${b.w}"
+                 data-preview-h="${b.h}"
+                 data-preview-platform="${escapeHtmlAttr(b.platform)}"
+                 aria-hidden="true">
+              <div class="mini-phone ${light ? 'mini-phone--light' : ''}">
+                <div class="mini-island"></div>
+                <div class="mini-h ${light ? 'mini-h--dark' : ''}"></div>
+                <div class="mini-block ${light ? 'mini-block--light' : ''}">
+                  <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w70"></div>
+                  <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w45"></div>
+                </div>
+                <div class="mini-block ${light ? 'mini-block--light' : ''}">
+                  <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w70"></div>
+                </div>
+                ${idx === 0 ? `<div class="mini-btn ${light ? 'mini-btn--dark' : ''}"></div>` : ''}
               </div>
-              <div class="mini-block ${light ? 'mini-block--light' : ''}">
-                <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w70"></div>
-              </div>
-              ${idx === 0 ? `<div class="mini-btn ${light ? 'mini-btn--dark' : ''}"></div>` : ''}
             </div>
           `;
         })
@@ -941,20 +1064,31 @@ export class ProjectsHubController {
     const lead = boards[0]!;
     const light = isLightHexOrRgb(lead.dominantBg) || fallbackLight;
     return `
-      <div class="mini-web ${light ? 'mini-web--paper' : ''}" aria-hidden="true">
-        <div class="mini-h ${light ? 'mini-h--dark' : ''}" style="width:46%"></div>
-        <div class="mini-3col">
-          <div class="mini-col-item ${light ? 'mini-col-item--light' : ''}">
-            <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w70"></div>
-            <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w45"></div>
-          </div>
-          <div class="mini-col-item ${light ? 'mini-col-item--light' : 'mini-col-item--selected'}">
-            <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w70"></div>
-            <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w45"></div>
-          </div>
-          <div class="mini-col-item ${light ? 'mini-col-item--light' : ''}">
-            <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w70"></div>
-            <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w45"></div>
+      <div class="hub-preview-slot hub-preview-slot--desktop ${light ? 'hub-preview-slot--light' : ''}"
+           data-preview-slot="true"
+           data-preview-variant="desktop"
+           data-preview-root="${escapeHtmlAttr(projectRoot)}"
+           data-preview-board="${escapeHtmlAttr(lead.id)}"
+           data-preview-hash="${escapeHtmlAttr(lead.contentHash ?? '')}"
+           data-preview-w="${lead.w}"
+           data-preview-h="${lead.h}"
+           data-preview-platform="${escapeHtmlAttr(lead.platform)}"
+           aria-hidden="true">
+        <div class="mini-web ${light ? 'mini-web--paper' : ''}">
+          <div class="mini-h ${light ? 'mini-h--dark' : ''}" style="width:46%"></div>
+          <div class="mini-3col">
+            <div class="mini-col-item ${light ? 'mini-col-item--light' : ''}">
+              <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w70"></div>
+              <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w45"></div>
+            </div>
+            <div class="mini-col-item ${light ? 'mini-col-item--light' : 'mini-col-item--selected'}">
+              <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w70"></div>
+              <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w45"></div>
+            </div>
+            <div class="mini-col-item ${light ? 'mini-col-item--light' : ''}">
+              <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w70"></div>
+              <div class="mini-line ${light ? 'mini-line--dark' : ''} mini-line--w45"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -1106,9 +1240,35 @@ export class ProjectsHubController {
             ? 'hub-dot--archived'
             : 'hub-dot--draft';
 
+    const phoneAspect = draft.w > 0 && draft.h > 0 ? draft.w / draft.h : 0.46;
+    const draftPhoneH = 136;
+    const draftPhoneW = Math.max(62, Math.min(92, Math.round(draftPhoneH * phoneAspect)));
     const thumbMini = phone
-      ? `<div class="t-phone ${light ? 't-phone--light' : ''}" aria-hidden="true"><div class="t-bar ${light ? 't-bar--dark' : ''}"></div><div class="t-box ${light ? 't-box--light' : ''}"></div><div class="t-box ${light ? 't-box--light' : ''}"></div></div>`
-      : `<div class="t-desktop ${light ? 't-desktop--paper' : ''}" aria-hidden="true"><div class="t-bar ${light ? 't-bar--dark' : ''}"></div><div class="t-row"><div class="t-box ${light ? 't-box--light' : ''}"></div><div class="t-box ${light ? 't-box--light' : ''}"></div><div class="t-box ${light ? 't-box--light' : ''}"></div></div></div>`;
+      ? `<div class="hub-preview-slot hub-preview-slot--draft-phone ${light ? 'hub-preview-slot--light' : ''}"
+              style="width:${draftPhoneW}px;height:${draftPhoneH}px;"
+              data-preview-slot="true"
+              data-preview-variant="phone"
+              data-preview-root="${escapeHtmlAttr(draft.projectRoot)}"
+              data-preview-board="${escapeHtmlAttr(draft.boardId)}"
+              data-preview-hash="${escapeHtmlAttr(draft.contentHash ?? '')}"
+              data-preview-w="${draft.w}"
+              data-preview-h="${draft.h}"
+              data-preview-platform="${escapeHtmlAttr(draft.platform)}"
+              aria-hidden="true">
+           <div class="t-phone ${light ? 't-phone--light' : ''}"><div class="t-bar ${light ? 't-bar--dark' : ''}"></div><div class="t-box ${light ? 't-box--light' : ''}"></div><div class="t-box ${light ? 't-box--light' : ''}"></div></div>
+         </div>`
+      : `<div class="hub-preview-slot hub-preview-slot--draft-desktop ${light ? 'hub-preview-slot--light' : ''}"
+              data-preview-slot="true"
+              data-preview-variant="desktop"
+              data-preview-root="${escapeHtmlAttr(draft.projectRoot)}"
+              data-preview-board="${escapeHtmlAttr(draft.boardId)}"
+              data-preview-hash="${escapeHtmlAttr(draft.contentHash ?? '')}"
+              data-preview-w="${draft.w}"
+              data-preview-h="${draft.h}"
+              data-preview-platform="${escapeHtmlAttr(draft.platform)}"
+              aria-hidden="true">
+           <div class="t-desktop ${light ? 't-desktop--paper' : ''}"><div class="t-bar ${light ? 't-bar--dark' : ''}"></div><div class="t-row"><div class="t-box ${light ? 't-box--light' : ''}"></div><div class="t-box ${light ? 't-box--light' : ''}"></div><div class="t-box ${light ? 't-box--light' : ''}"></div></div></div>
+         </div>`;
 
     const metaRight = `${formatPlatformLabel(draft.platform, false) || 'Board'} · ${formatRelativeTime(draft.updatedAt)}`;
 
@@ -1507,5 +1667,467 @@ export class ProjectsHubController {
             : 'Deleted';
     this.host.onShowToast(`${verb} ${n} ${n === 1 ? 'board' : 'boards'}`);
     await this.refreshData();
+  }
+
+  // --------------------------------------------------------------------------
+  // Real UI Cover Preview Hydration (IntersectionObserver + LRU + Shadow DOM)
+  // --------------------------------------------------------------------------
+
+  private teardownPreviewObservers(): void {
+    this.previewObserver?.disconnect();
+    this.previewObserver = null;
+    this.previewResizeObserver?.disconnect();
+    this.previewResizeObserver = null;
+  }
+
+  private getCachedPreview(
+    projectRoot: string,
+    boardId: string,
+    expectedHash?: string,
+  ): HubBoardPreviewEntry | undefined {
+    const key = previewItemKey(projectRoot, boardId);
+    const hit = this.previewCache.get(key);
+    if (!hit) return undefined;
+    if (expectedHash && hit.contentHash && hit.contentHash !== expectedHash) {
+      this.previewCache.delete(key);
+      return undefined;
+    }
+    this.previewCache.delete(key);
+    this.previewCache.set(key, hit);
+    return hit;
+  }
+
+  private putCachedPreview(entry: HubBoardPreviewEntry): void {
+    const key = previewItemKey(entry.projectRoot, entry.boardId);
+    if (this.previewCache.has(key)) this.previewCache.delete(key);
+    this.previewCache.set(key, entry);
+    while (this.previewCache.size > HUB_PREVIEW_CACHE_LIMIT) {
+      const oldest = this.previewCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.previewCache.delete(oldest);
+    }
+  }
+
+  private putProjectStyle(styleKey: string, bundle: HubProjectStyleBundle): void {
+    if (this.projectStyleCache.has(styleKey)) this.projectStyleCache.delete(styleKey);
+    this.projectStyleCache.set(styleKey, bundle);
+    this.projectSheetCache.delete(styleKey);
+    while (this.projectStyleCache.size > HUB_STYLE_CACHE_LIMIT) {
+      const oldest = this.projectStyleCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.projectStyleCache.delete(oldest);
+      this.projectSheetCache.delete(oldest);
+    }
+  }
+
+  private getProjectStyleSheets(
+    styleKey: string,
+  ): { tokens: CSSStyleSheet; pack: CSSStyleSheet; tweaks: CSSStyleSheet } | null {
+    if (!this.previewBaseSheet) return null;
+    if (this.projectSheetCache.has(styleKey)) {
+      return this.projectSheetCache.get(styleKey) ?? null;
+    }
+    const bundle = this.projectStyleCache.get(styleKey);
+    if (!bundle) return null;
+    const tokens = createHubStyleSheet(bundle.tokensCss);
+    const pack = createHubStyleSheet(bundle.packCss);
+    const tweaks = createHubStyleSheet(bundle.tweaksCss);
+    const pair = tokens && pack && tweaks ? { tokens, pack, tweaks } : null;
+    this.projectSheetCache.set(styleKey, pair);
+    return pair;
+  }
+
+  private hydratePreviewSlots(main: HTMLElement): void {
+    const slots = Array.from(main.querySelectorAll<HTMLElement>('[data-preview-slot="true"]'));
+    if (slots.length === 0) return;
+
+    const uncachedSlots: HTMLElement[] = [];
+    for (const slot of slots) {
+      const projectRoot = slot.dataset.previewRoot ?? '';
+      const boardId = slot.dataset.previewBoard ?? '';
+      const expectedHash = slot.dataset.previewHash || undefined;
+      if (!projectRoot || !boardId) continue;
+
+      const cached = this.getCachedPreview(projectRoot, boardId, expectedHash);
+      if (cached) {
+        this.mountPreviewIntoSlot(slot, cached);
+      } else {
+        uncachedSlots.push(slot);
+      }
+    }
+
+    if (typeof ResizeObserver === 'function') {
+      this.previewResizeObserver = new ResizeObserver(() => {
+        this.rescaleMountedLivePreviews(main);
+      });
+      this.previewResizeObserver.observe(main);
+    }
+
+    requestAnimationFrame(() => this.rescaleMountedLivePreviews(main));
+
+    if (!this.host.onFetchHubPreviews || uncachedSlots.length === 0) return;
+
+    const scrollRoot = this.root.querySelector<HTMLElement>('#hub-scroll');
+    if (typeof IntersectionObserver === 'function') {
+      this.previewObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const el = entry.target as HTMLElement;
+            this.previewObserver?.unobserve(el);
+            const projectRoot = el.dataset.previewRoot ?? '';
+            const boardId = el.dataset.previewBoard ?? '';
+            if (projectRoot && boardId) {
+              this.enqueuePreviewFetch(projectRoot, boardId);
+            }
+          }
+        },
+        {
+          root: scrollRoot ?? null,
+          rootMargin: '260px 0px',
+          threshold: 0.01,
+        },
+      );
+      for (const slot of uncachedSlots) {
+        this.previewObserver.observe(slot);
+      }
+    } else {
+      for (const slot of uncachedSlots.slice(0, HUB_PREVIEW_BATCH_SIZE * 2)) {
+        const projectRoot = slot.dataset.previewRoot ?? '';
+        const boardId = slot.dataset.previewBoard ?? '';
+        if (projectRoot && boardId) {
+          this.enqueuePreviewFetch(projectRoot, boardId);
+        }
+      }
+    }
+  }
+
+  private enqueuePreviewFetch(projectRoot: string, boardId: string): void {
+    const key = previewItemKey(projectRoot, boardId);
+    if (
+      this.previewCache.has(key) ||
+      this.inFlightPreviewKeys.has(key) ||
+      this.pendingPreviewItems.has(key) ||
+      this.failedPreviewKeys.has(key)
+    ) {
+      return;
+    }
+    this.pendingPreviewItems.set(key, { projectRoot, boardId });
+    this.schedulePreviewFlush();
+  }
+
+  private schedulePreviewFlush(): void {
+    if (this.previewFlushTimer !== null) return;
+    this.previewFlushTimer = setTimeout(() => {
+      this.previewFlushTimer = null;
+      this.drainPreviewQueue();
+    }, 24);
+  }
+
+  private drainPreviewQueue(): void {
+    if (!this.openState || !this.host.onFetchHubPreviews) return;
+    while (
+      this.previewInFlightBatches < HUB_PREVIEW_MAX_IN_FLIGHT &&
+      this.pendingPreviewItems.size > 0
+    ) {
+      const batch: Array<{ projectRoot: string; boardId: string }> = [];
+      for (const [key, item] of this.pendingPreviewItems.entries()) {
+        this.pendingPreviewItems.delete(key);
+        if (this.previewCache.has(key) || this.inFlightPreviewKeys.has(key)) continue;
+        this.inFlightPreviewKeys.add(key);
+        batch.push(item);
+        if (batch.length >= HUB_PREVIEW_BATCH_SIZE) break;
+      }
+      if (batch.length === 0) break;
+      void this.runPreviewBatch(batch);
+    }
+  }
+
+  private async runPreviewBatch(
+    batch: Array<{ projectRoot: string; boardId: string }>,
+  ): Promise<void> {
+    const fetcher = this.host.onFetchHubPreviews;
+    if (!fetcher) return;
+    const epoch = this.previewRenderEpoch;
+    this.previewInFlightBatches += 1;
+    try {
+      const res = await fetcher({
+        items: batch,
+        knownStyleKeys: Array.from(this.projectStyleCache.keys()),
+      });
+
+      if (res.projectStyles && typeof res.projectStyles === 'object') {
+        for (const [styleKey, bundle] of Object.entries(res.projectStyles)) {
+          if (bundle && typeof bundle === 'object') {
+            this.putProjectStyle(styleKey, {
+              tokensCss: typeof bundle.tokensCss === 'string' ? bundle.tokensCss : '',
+              packCss: typeof bundle.packCss === 'string' ? bundle.packCss : '',
+              tweaksCss: typeof bundle.tweaksCss === 'string' ? bundle.tweaksCss : '',
+            });
+          }
+        }
+      }
+
+      const returnedKeys = new Set<string>();
+      for (const entry of res.previews ?? []) {
+        if (!entry?.projectRoot || !entry?.boardId) continue;
+        const key = previewItemKey(entry.projectRoot, entry.boardId);
+        returnedKeys.add(key);
+        this.putCachedPreview(entry);
+      }
+
+      const remainingKeys = new Set<string>();
+      for (const rem of res.remainingItems ?? []) {
+        if (!rem?.projectRoot || !rem?.boardId) continue;
+        const key = previewItemKey(rem.projectRoot, rem.boardId);
+        remainingKeys.add(key);
+        if (!this.previewCache.has(key)) {
+          this.pendingPreviewItems.set(key, rem);
+        }
+      }
+
+      for (const item of batch) {
+        const key = previewItemKey(item.projectRoot, item.boardId);
+        this.inFlightPreviewKeys.delete(key);
+        if (!returnedKeys.has(key) && !remainingKeys.has(key)) {
+          this.failedPreviewKeys.add(key);
+        }
+      }
+
+      if (this.openState && epoch === this.previewRenderEpoch) {
+        const main = this.root.querySelector<HTMLElement>('#hub-main');
+        if (main) {
+          for (const entry of res.previews ?? []) {
+            this.applyPreviewToMatchingSlots(main, entry);
+          }
+          requestAnimationFrame(() => this.rescaleMountedLivePreviews(main));
+        }
+      }
+    } catch {
+      for (const item of batch) {
+        const key = previewItemKey(item.projectRoot, item.boardId);
+        this.inFlightPreviewKeys.delete(key);
+        this.failedPreviewKeys.add(key);
+      }
+    } finally {
+      this.previewInFlightBatches = Math.max(0, this.previewInFlightBatches - 1);
+      if (this.pendingPreviewItems.size > 0 && this.openState) {
+        this.schedulePreviewFlush();
+      }
+    }
+  }
+
+  private applyPreviewToMatchingSlots(main: HTMLElement, entry: HubBoardPreviewEntry): void {
+    const slots = main.querySelectorAll<HTMLElement>('[data-preview-slot="true"]');
+    for (let i = 0; i < slots.length; i += 1) {
+      const slot = slots[i];
+      if (!slot) continue;
+      if (slot.dataset.previewRoot !== entry.projectRoot) continue;
+      if (slot.dataset.previewBoard !== entry.boardId) continue;
+      this.mountPreviewIntoSlot(slot, entry);
+    }
+  }
+
+  private mountPreviewIntoSlot(slot: HTMLElement, entry: HubBoardPreviewEntry): void {
+    if (
+      slot.dataset.previewLoaded === 'true' &&
+      slot.dataset.previewMountedHash === entry.contentHash
+    ) {
+      this.updateSlotLiveScale(slot);
+      return;
+    }
+
+    const variant = slot.dataset.previewVariant === 'phone' ? 'phone' : 'desktop';
+    const platform = (entry.platform || slot.dataset.previewPlatform || 'web').toLowerCase();
+    const shouldContain =
+      platform === 'deck' || platform === '3d' || platform === 'motion';
+
+    slot.replaceChildren();
+    slot.dataset.previewLoaded = 'true';
+    slot.dataset.previewMountedHash = entry.contentHash;
+    slot.dataset.previewKind = entry.kind;
+
+    if (entry.kind === 'image' && entry.dataUri) {
+      slot.dataset.previewFramed = 'false';
+      const img = document.createElement('img');
+      img.className = `hub-preview-img ${shouldContain ? 'hub-preview-img--contain' : 'hub-preview-img--cover'}`;
+      img.src = entry.dataUri;
+      img.alt = '';
+      img.decoding = 'async';
+      img.loading = 'eager';
+      slot.appendChild(img);
+      if (entry.dominantBg) {
+        this.syncStageBackdropPolarity(slot, isLightHexOrRgb(entry.dominantBg));
+      }
+      return;
+    }
+
+    if (entry.kind === 'dom' && typeof entry.html === 'string') {
+      const boardW = Math.max(160, Number(entry.w) || Number(slot.dataset.previewW) || 1280);
+      const boardH = Math.max(160, Number(entry.h) || Number(slot.dataset.previewH) || 800);
+      const isDeviceFramed = /<ag-(?:ios|android|miniprogram|window)-frame\b/i.test(entry.html);
+      const naturalSurfaceMode = resolveBoardSurfaceMode(
+        { dominantBg: entry.dominantBg },
+        entry.html,
+        null,
+      );
+      slot.dataset.previewFramed = isDeviceFramed ? 'true' : 'false';
+      this.syncStageBackdropPolarity(slot, naturalSurfaceMode === 'light');
+
+      const viewport = document.createElement('div');
+      viewport.className = 'hub-live-viewport';
+      viewport.dataset.boardW = String(boardW);
+      viewport.dataset.boardH = String(boardH);
+      viewport.dataset.fitMode = shouldContain ? 'contain' : variant === 'phone' ? 'phone' : 'desktop';
+
+      const hostEl = document.createElement('div');
+      hostEl.className = 'hub-live-host';
+      hostEl.setAttribute('data-surface-mode', naturalSurfaceMode);
+      hostEl.style.width = `${boardW}px`;
+      hostEl.style.height = `${boardH}px`;
+      if (!isDeviceFramed) {
+        hostEl.style.background =
+          entry.dominantBg || (naturalSurfaceMode === 'dark' ? '#141417' : '#FFFFFF');
+      }
+
+      const shadow = hostEl.attachShadow({ mode: 'open' });
+      const styleBundle = entry.styleKey ? this.projectStyleCache.get(entry.styleKey) : undefined;
+      const wrappedBoardCss = entry.css ? `@layer board {\n${entry.css}\n}` : '';
+
+      let usedAdopted = false;
+      if (this.previewBaseSheet && 'adoptedStyleSheets' in shadow) {
+        try {
+          const shared = entry.styleKey ? this.getProjectStyleSheets(entry.styleKey) : null;
+          const boardSheet = createHubStyleSheet(wrappedBoardCss);
+          if (boardSheet) {
+            const sheets: CSSStyleSheet[] = [this.previewBaseSheet];
+            if (shared) {
+              sheets.push(shared.tokens, shared.pack);
+            }
+            sheets.push(boardSheet);
+            if (shared) {
+              sheets.push(shared.tweaks);
+            }
+            shadow.adoptedStyleSheets = sheets;
+            usedAdopted = true;
+          }
+        } catch {
+          usedAdopted = false;
+        }
+      }
+
+      if (!usedAdopted) {
+        const baseStyle = document.createElement('style');
+        baseStyle.textContent = HUB_PREVIEW_BASE_CSS;
+        shadow.appendChild(baseStyle);
+        if (styleBundle?.tokensCss) {
+          const s = document.createElement('style');
+          s.textContent = styleBundle.tokensCss;
+          shadow.appendChild(s);
+        }
+        if (styleBundle?.packCss) {
+          const s = document.createElement('style');
+          s.textContent = styleBundle.packCss;
+          shadow.appendChild(s);
+        }
+        if (wrappedBoardCss) {
+          const s = document.createElement('style');
+          s.textContent = wrappedBoardCss;
+          shadow.appendChild(s);
+        }
+        if (styleBundle?.tweaksCss) {
+          const s = document.createElement('style');
+          s.textContent = styleBundle.tweaksCss;
+          shadow.appendChild(s);
+        }
+      }
+
+      const contentWrap = document.createElement('div');
+      contentWrap.className = 'ag-board-root';
+      contentWrap.style.cssText = 'width:100%;height:100%;position:relative;overflow:hidden;';
+      contentWrap.innerHTML = entry.html;
+      const frames = contentWrap.querySelectorAll(HUB_DEVICE_FRAME_SELECTOR);
+      for (let i = 0; i < frames.length; i += 1) {
+        const frame = frames[i];
+        if (!frame) continue;
+        const existing = frame.getAttribute('data-surface-mode');
+        if (existing !== 'light' && existing !== 'dark') {
+          frame.setAttribute('data-surface-mode', naturalSurfaceMode);
+        }
+      }
+      shadow.appendChild(contentWrap);
+
+      viewport.appendChild(hostEl);
+      slot.appendChild(viewport);
+      this.updateSlotLiveScale(slot);
+    }
+  }
+
+  private syncStageBackdropPolarity(slot: HTMLElement, isLight: boolean): void {
+    const projStage = slot.closest<HTMLElement>('.proj-stage');
+    if (projStage) {
+      // Only let the first slot in a multi-phone stage dictate the stage backdrop
+      const firstSlot = projStage.querySelector<HTMLElement>('[data-preview-slot="true"]');
+      if (firstSlot === slot) {
+        projStage.classList.toggle('proj-stage--light', isLight);
+      }
+      return;
+    }
+    const draftThumb = slot.closest<HTMLElement>('.draft-thumb');
+    if (draftThumb) {
+      draftThumb.classList.toggle('draft-thumb--light', isLight);
+    }
+  }
+
+  private rescaleMountedLivePreviews(main: HTMLElement): void {
+    const slots = main.querySelectorAll<HTMLElement>('[data-preview-slot="true"][data-preview-kind="dom"]');
+    for (let i = 0; i < slots.length; i += 1) {
+      const slot = slots[i];
+      if (slot) this.updateSlotLiveScale(slot);
+    }
+  }
+
+  private updateSlotLiveScale(slot: HTMLElement): void {
+    const viewport = slot.querySelector<HTMLElement>('.hub-live-viewport');
+    const hostEl = viewport?.querySelector<HTMLElement>('.hub-live-host');
+    if (!viewport || !hostEl) return;
+
+    const boardW = Math.max(1, Number(viewport.dataset.boardW) || 1280);
+    const boardH = Math.max(1, Number(viewport.dataset.boardH) || 800);
+    const fitMode = viewport.dataset.fitMode || 'desktop';
+
+    const fallbackW = fitMode === 'phone' ? 88 : 280;
+    const fallbackH = fitMode === 'phone' ? 166 : 168;
+    const slotW = slot.clientWidth > 8 ? slot.clientWidth : fallbackW;
+    const slotH = slot.clientHeight > 8 ? slot.clientHeight : fallbackH;
+
+    const scaleW = slotW / boardW;
+    const scaleH = slotH / boardH;
+
+    let scale: number;
+    let tx = 0;
+    let ty = 0;
+
+    if (fitMode === 'contain') {
+      scale = Math.min(scaleW, scaleH);
+      tx = Math.max(0, (slotW - boardW * scale) / 2);
+      ty = Math.max(0, (slotH - boardH * scale) / 2);
+    } else if (fitMode === 'phone') {
+      scale = scaleW;
+      tx = 0;
+      ty = 0;
+    } else if (boardH * scaleW <= slotH * 1.06) {
+      // Standard 16:9 / 16:10 boards fit completely inside the slot without clipping bottom chrome
+      scale = Math.min(scaleW, scaleH);
+      tx = Math.max(0, (slotW - boardW * scale) / 2);
+      ty = Math.max(0, (slotH - boardH * scale) / 2);
+    } else {
+      // Tall scrollable web/doc pages fill width cleanly from the top fold
+      scale = scaleW;
+      tx = 0;
+      ty = 0;
+    }
+
+    hostEl.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
   }
 }

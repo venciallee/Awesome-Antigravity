@@ -55,6 +55,7 @@ import {
 import { runDesignGc } from '../storage/gc.js';
 import { listAvailablePacks, resolveActivePacks } from '../packs/index.js';
 import { compileBoard } from '../compiler/index.js';
+import { getHubBoardPreviews } from '../compiler/hub-previews.js';
 import { detachComponent, upsertComponent } from '../compiler/parts.js';
 import { runDoctor } from '../cli/doctor.js';
 import { initUeSpecFromTemplate, listUeSpecTemplates } from '../spec-template/index.js';
@@ -1913,6 +1914,56 @@ export function createDesignMcpServer(opts
 
       const payload = { rev: manifest.rev, boards, ...shared };
       return okResult(`Hydrated ${boards.length} boards`, payload);
+    },
+  );
+
+  server.registerTool(
+    {
+      name: 'design_app_get_hub_previews',
+      description:
+        'App-only: batch-fetch real UI cover previews for Projects & Drafts Hub cards (fresh PNG/JPEG/WebP snapshots when available, otherwise compiled offline HTML/CSS + deduplicated per-project tokens/pack/tweaks styles under a strict byte budget).',
+      inputSchema: {
+        type: 'object',
+        required: ['items'],
+        properties: {
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['projectRoot', 'boardId'],
+              properties: {
+                projectRoot: { type: 'string' },
+                boardId: { type: 'string' },
+              },
+            },
+          },
+          knownStyleKeys: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+          maxResponseBytes: { type: 'number' },
+        },
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const items = Array.isArray(args.items)
+        ? (args.items                                  )
+            .filter((x) => x && typeof x.projectRoot === 'string' && typeof x.boardId === 'string')
+            .map((x) => ({ projectRoot: String(x.projectRoot), boardId: String(x.boardId) }))
+        : [];
+      const knownStyleKeys = Array.isArray(args.knownStyleKeys)
+        ? args.knownStyleKeys.filter((x)              => typeof x === 'string')
+        : undefined;
+      const maxResponseBytes =
+        typeof args.maxResponseBytes === 'number' && Number.isFinite(args.maxResponseBytes)
+          ? args.maxResponseBytes
+          : undefined;
+      const res = getHubBoardPreviews(pluginRoot, items, { knownStyleKeys, maxResponseBytes });
+      return okResult(
+        `Loaded ${res.previews.length} hub previews${res.truncated ? ` (${res.remainingItems.length} remaining)` : ''}`,
+        res                                      ,
+      );
     },
   );
 

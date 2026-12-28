@@ -213,8 +213,45 @@ export interface ProjectPreviewBoard {
   platform: BoardPlatform;
   w: number;
   h: number;
+  contentHash?: string;
   dominantBg?: string;
   status?: BoardStatus;
+}
+
+export interface HubPreviewRequestItem {
+  projectRoot: string;
+  boardId: string;
+}
+
+export interface HubProjectStyleBundle {
+  tokensCss: string;
+  packCss: string;
+  tweaksCss: string;
+}
+
+export interface HubBoardPreviewEntry {
+  projectRoot: string;
+  boardId: string;
+  contentHash: string;
+  kind: 'image' | 'dom';
+  w: number;
+  h: number;
+  platform: BoardPlatform;
+  dominantBg?: string;
+  mimeType?: string;
+  dataUri?: string;
+  source?: 'snapshot' | 'eval-shot' | 'svg-preview';
+  html?: string;
+  css?: string;
+  styleKey?: string;
+}
+
+export interface HubBoardPreviewsResult {
+  previews: HubBoardPreviewEntry[];
+  projectStyles: Record<string, HubProjectStyleBundle>;
+  totalBytes: number;
+  truncated: boolean;
+  remainingItems: HubPreviewRequestItem[];
 }
 
 export interface ProjectRegistryRecord {
@@ -256,6 +293,7 @@ export interface CrossProjectDraftItem {
   status: BoardStatus;
   w: number;
   h: number;
+  contentHash?: string;
   dominantBg?: string;
   updatedAt?: string;
   commentCount: number;
