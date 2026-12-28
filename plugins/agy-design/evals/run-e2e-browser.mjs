@@ -1096,6 +1096,90 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
       return 'New project, global, live, prefix deduplication, reset and copy fallback OK';
     });
 
+    await runCheck('B3c', 'Projects Hub Start Chat (global fallback modal, aux_pane new-chat _meta, toast above hub)', async () => {
+      // 1) Global standalone fallback: clicking Start Chat must show fallback modal + visible toast above #projects-hub-overlay
+      await cdp.navigate(`${baseUrl}/?mode=global&theme=dark&promptFallback=1`);
+      const globalHubCheck = await cdp.evaluate(`(async () => {
+        const doc = document.getElementById('studio').contentDocument;
+        doc.getElementById('btn-open-hub').click();
+        await new Promise((r) => setTimeout(r, 260));
+        const btn = doc.getElementById('hub-bound-start-chat');
+        if (!btn) return { error: 'missing #hub-bound-start-chat' };
+        btn.click();
+        await new Promise((r) => setTimeout(r, 260));
+        const toast = doc.getElementById('toast');
+        const viewport = doc.getElementById('viewport');
+        const promptEl = doc.getElementById('hub-start-chat-prompt');
+        const copyBtn = doc.getElementById('hub-start-chat-copy');
+        const modalBackdrop = doc.getElementById('hub-modal-backdrop');
+        return {
+          toastOutsideViewport: Boolean(toast && viewport && !viewport.contains(toast)),
+          toastVisible: toast?.dataset?.visible === 'true',
+          modalOpen: modalBackdrop?.dataset?.open === 'true',
+          promptText: promptEl?.value || '',
+          hasCopyBtn: Boolean(copyBtn),
+        };
+      })()`);
+      if (globalHubCheck.error) throw new Error(globalHubCheck.error);
+      if (!globalHubCheck.toastOutsideViewport) {
+        throw new Error('#toast is still trapped inside #viewport (contain: strict hides it behind Projects Hub)');
+      }
+      if (!globalHubCheck.modalOpen || !globalHubCheck.promptText || !globalHubCheck.hasCopyBtn) {
+        throw new Error(`Global Start Chat fallback modal failed to open: ${JSON.stringify(globalHubCheck)}`);
+      }
+
+      // 1b) Per-card ⋯ menu must stack above sibling cards below it (elementFromPoint on Delete item)
+      const cardMenuCheck = await cdp.evaluate(`(async () => {
+        const doc = document.getElementById('studio').contentDocument;
+        doc.getElementById('hub-modal-cancel')?.click();
+        await new Promise((r) => setTimeout(r, 120));
+        const firstMore = doc.querySelector('.proj-card .proj-more-btn');
+        if (!firstMore) return { error: 'missing .proj-more-btn' };
+        firstMore.click();
+        await new Promise((r) => setTimeout(r, 180));
+        const openCard = doc.querySelector('.proj-card[data-menu-open="true"]');
+        const deleteItem = openCard?.querySelector('[data-proj-action="delete"]');
+        if (!openCard || !deleteItem) return { error: 'menu did not open with data-menu-open=true' };
+        const rect = deleteItem.getBoundingClientRect();
+        const hit = doc.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        const cardZ = getComputedStyle(openCard).zIndex;
+        return {
+          cardZ,
+          hitInsideMenu: Boolean(hit && (hit === deleteItem || deleteItem.contains(hit))),
+        };
+      })()`);
+      if (cardMenuCheck.error) throw new Error(cardMenuCheck.error);
+      if (!cardMenuCheck.hitInsideMenu || Number(cardMenuCheck.cardZ) < 10) {
+        throw new Error(`Project card ⋯ menu was occluded by sibling card: ${JSON.stringify(cardMenuCheck)}`);
+      }
+
+      // 2) aux_pane live chat: Start Chat must dispatch ui/message with com.google.antigravity/message target=new
+      await cdp.navigate(`${baseUrl}/?mode=aux_pane&theme=dark`);
+      const auxHubCheck = await cdp.evaluate(`(async () => {
+        const doc = document.getElementById('studio').contentDocument;
+        doc.getElementById('btn-open-hub').click();
+        await new Promise((r) => setTimeout(r, 260));
+        const btn = doc.getElementById('hub-bound-start-chat');
+        if (!btn) return { error: 'missing #hub-bound-start-chat in aux_pane' };
+        btn.click();
+        await new Promise((r) => setTimeout(r, 260));
+        const toast = doc.getElementById('toast');
+        return {
+          toastVisible: toast?.dataset?.visible === 'true',
+          toastText: toast?.textContent || '',
+        };
+      })()`);
+      if (auxHubCheck.error) throw new Error(auxHubCheck.error);
+      const auxNewChatCall = await cdp.evaluate(`window.__E2E_LOG__.filter((e) => e.method === 'ui/message').at(-1)`);
+      if (auxNewChatCall?.params?._meta?.['com.google.antigravity/message']?.target !== 'new') {
+        throw new Error(`Start Chat did not send com.google.antigravity/message target=new: ${JSON.stringify(auxNewChatCall)}`);
+      }
+      if (!auxHubCheck.toastVisible) {
+        throw new Error(`Expected visible toast after Start Chat in aux_pane: ${JSON.stringify(auxHubCheck)}`);
+      }
+      return 'global Start Chat modal+copy OK; toast above hub OK; aux_pane target=new _meta OK';
+    });
+
     // B4: Instant Artboard Creation + Light/Dark Theme Toggle via More Popover
     await runCheck('B4', 'Instant Desktop Artboard Creation (design_upsert_board) & Dark<->Light Appearance Toggle', async () => {
       await cdp.navigate(`${baseUrl}/?mode=global&theme=dark`);

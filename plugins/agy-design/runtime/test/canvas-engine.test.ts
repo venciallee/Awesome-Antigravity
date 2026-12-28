@@ -1077,4 +1077,60 @@ describe('Apple x Linear Canvas-First Design Studio Shell, Presets & Antigravity
       'Op carrying externally superseded hash must NOT be rewritten so external OCC stays enforced',
     );
   });
+
+  it('sendNewChatMessage passes Antigravity com.google.antigravity/message target=new metadata', async () => {
+    let listener: ((ev: { data: unknown }) => void) | null = null;
+    const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+
+    const transport: PostMessageTransport = {
+      postMessage: (msg) => {
+        const rec = msg as { id?: number; method?: string; params?: Record<string, unknown> };
+        if (rec.method) calls.push({ method: rec.method, params: rec.params ?? {} });
+
+        if (rec.method === 'ui/initialize' && typeof rec.id === 'number') {
+          listener?.({
+            data: {
+              jsonrpc: '2.0',
+              id: rec.id,
+              result: {
+                hostCapabilities: { serverTools: true, message: true },
+                hostContext: { theme: 'dark' },
+              },
+            },
+          });
+          return;
+        }
+        if (rec.method === 'ui/message' && typeof rec.id === 'number') {
+          listener?.({
+            data: {
+              jsonrpc: '2.0',
+              id: rec.id,
+              result: {
+                _meta: { 'com.google.antigravity/message': { conversationId: 'conv-new-1' } },
+              },
+            },
+          });
+        }
+      },
+      addMessageListener: (handler) => {
+        listener = handler;
+        return () => {
+          listener = null;
+        };
+      },
+    };
+
+    const bridge = new McpAppBridge({ name: 'AGY Design', version: '0.1.0' }, transport);
+    await bridge.connect();
+    const res = await bridge.sendNewChatMessage('Continue designing');
+    const msgCall = calls.find((c) => c.method === 'ui/message');
+    assert.ok(msgCall, 'Expected ui/message request');
+    assert.deepEqual(msgCall.params._meta, {
+      'com.google.antigravity/message': { target: 'new' },
+    });
+    assert.deepEqual(res._meta, {
+      'com.google.antigravity/message': { conversationId: 'conv-new-1' },
+    });
+    bridge.dispose();
+  });
 });

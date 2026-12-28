@@ -13,7 +13,7 @@
  * Zero external CDN, zero browser storage, zero dynamic eval.
  */
 
-import { escapeHtml, escapeHtmlAttr, formatPlatformLabel } from './dom-utils.ts';
+import { copyTextToClipboard, escapeHtml, escapeHtmlAttr, formatPlatformLabel } from './dom-utils.ts';
 import { CSS_CASCADE_LAYER_ORDER } from '../engine/constants.ts';
 import { resolveBoardSurfaceMode } from '../engine/board-mounter.ts';
 
@@ -107,6 +107,14 @@ export interface HubDraftsPayload {
   drafts: HubDraftItem[];
 }
 
+export interface HubStartChatResult {
+  status: 'started-new' | 'sent-current' | 'fallback';
+  prompt: string;
+  copied?: boolean;
+  conversationId?: string | null;
+  reason?: string;
+}
+
 export interface ProjectsHubHost {
   getSurfaceMode: () => 'light' | 'dark';
   getCurrentWorkspaceRoot: () => string | undefined;
@@ -125,7 +133,7 @@ export interface ProjectsHubHost {
   }) => Promise<HubDraftsPayload>;
   onOpenProjectCanvas: (project: HubProjectItem, focusBoardId?: string) => Promise<void>;
   onBindProjectToChat: (project: HubProjectItem) => Promise<void>;
-  onStartChatForProject: (project: HubProjectItem) => Promise<void>;
+  onStartChatForProject: (project: HubProjectItem) => Promise<HubStartChatResult | void>;
   onOpenBananaDesign: () => void;
   onCreateProject: (params: {
     name: string;
@@ -155,7 +163,8 @@ type ActiveModalState =
   | { kind: 'rename-project'; project: HubProjectItem; title: string; busy?: boolean }
   | { kind: 'delete-project'; project: HubProjectItem; busy?: boolean }
   | { kind: 'move-drafts'; items: HubDraftItem[]; targetProjectRoot: string; busy?: boolean }
-  | { kind: 'delete-drafts'; items: HubDraftItem[]; busy?: boolean };
+  | { kind: 'delete-drafts'; items: HubDraftItem[]; busy?: boolean }
+  | { kind: 'start-chat-fallback'; project: HubProjectItem; prompt: string; copied: boolean; reason?: string };
 
 const HUB_PREVIEW_CACHE_LIMIT = 140;
 const HUB_STYLE_CACHE_LIMIT = 60;
@@ -351,6 +360,7 @@ export class ProjectsHubController {
   private readonly selectedDraftKeys = new Set<string>();
   private openCardMenuRoot: string | null = null;
   private modal: ActiveModalState = null;
+  private startingChatRoot: string | null = null;
   private loadingDrafts = false;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -834,7 +844,7 @@ export class ProjectsHubController {
             <span class="bound-path" title="${escapeHtmlAttr(activeProj.rootPath)}">${escapeHtml(formatCompactPath(activeProj.rootPath))}</span>
           </div>
           <div class="bound-strip-actions">
-            <button type="button" class="hub-ghost-btn" id="hub-bound-start-chat">Start Chat</button>
+            <button type="button" class="hub-ghost-btn" id="hub-bound-start-chat" ${this.startingChatRoot === activeProj.rootPath ? 'disabled' : ''}>${this.startingChatRoot === activeProj.rootPath ? 'Starting…' : 'Start Chat'}</button>
             <button type="button" class="hub-primary-btn" id="hub-bound-open-canvas">Open Canvas →</button>
           </div>
         </section>
@@ -897,7 +907,7 @@ export class ProjectsHubController {
         void this.openProjectAndClose(activeProj);
       });
       main.querySelector('#hub-bound-start-chat')?.addEventListener('click', () => {
-        void this.host.onStartChatForProject(activeProj);
+        void this.handleStartChat(activeProj);
       });
     }
 
@@ -917,6 +927,18 @@ export class ProjectsHubController {
         ev.stopPropagation();
         this.openCardMenuRoot = this.openCardMenuRoot === proj.rootPath ? null : proj.rootPath;
         this.renderBody();
+        if (this.openCardMenuRoot) {
+          const openCard = main.querySelector<HTMLElement>('.proj-card[data-menu-open="true"]');
+          const menuEl = openCard?.querySelector<HTMLElement>('.proj-card-menu');
+          const scrollEl = this.root.querySelector<HTMLElement>('.hub-scroll');
+          if (openCard && menuEl && scrollEl) {
+            const scrollRect = scrollEl.getBoundingClientRect();
+            const menuRect = menuEl.getBoundingClientRect();
+            if (menuRect.bottom > scrollRect.bottom - 12 && openCard.getBoundingClientRect().top - scrollRect.top > menuRect.height) {
+              menuEl.dataset.placement = 'top';
+            }
+          }
+        }
       });
 
       card.querySelectorAll<HTMLButtonElement>('[data-proj-action]').forEach((item) => {
@@ -984,7 +1006,7 @@ export class ProjectsHubController {
       : '';
 
     return `
-      <article class="proj-card" data-project-root="${escapeHtmlAttr(proj.rootPath)}" data-source="${proj.source}" data-bound="${isBound}" data-archived="${Boolean(proj.archived)}">
+      <article class="proj-card" data-project-root="${escapeHtmlAttr(proj.rootPath)}" data-source="${proj.source}" data-bound="${isBound}" data-archived="${Boolean(proj.archived)}" data-menu-open="${menuOpen}">
         <div class="proj-stage ${stageIsLight ? 'proj-stage--light' : ''}">
           ${isBound ? `<span class="proj-stage-label"><span class="hub-live-dot" aria-hidden="true"></span>Bound to Chat</span>` : ''}
           <span class="proj-source-text">${escapeHtml(sourceLabel)}</span>
@@ -1532,12 +1554,94 @@ export class ProjectsHubController {
         this.modal = null;
         this.renderModal();
       });
+      return;
+    }
+
+    if (state.kind === 'start-chat-fallback') {
+      backdrop.innerHTML = `
+        <div class="hub-modal-card" role="dialog" aria-modal="true" aria-label="Start Chat">
+          <h2 class="hub-modal-title">Continue "${escapeHtml(state.project.title)}" in Chat</h2>
+          <p class="hub-modal-desc">Bound as the active design project. Standalone Design Studio has no linked chat tab — copy this prompt into any Antigravity chat, or run <code>/design</code> in a chat to open the live side pane.</p>
+          <label class="hub-modal-field">
+            <span>Ready-to-paste prompt</span>
+            <textarea id="hub-start-chat-prompt" class="hub-modal-textarea" rows="3" readonly>${escapeHtml(state.prompt)}</textarea>
+          </label>
+          <div class="hub-modal-footer">
+            <button type="button" class="hub-ghost-btn" id="hub-modal-cancel">Close</button>
+            <button type="button" class="hub-ghost-btn" id="hub-start-chat-open-canvas">Open Canvas →</button>
+            <button type="button" class="hub-primary-btn" id="hub-start-chat-copy">${state.copied ? 'Copied ✓' : 'Copy Prompt'}</button>
+          </div>
+        </div>
+      `;
+      const promptEl = backdrop.querySelector<HTMLTextAreaElement>('#hub-start-chat-prompt');
+      const copyBtn = backdrop.querySelector<HTMLButtonElement>('#hub-start-chat-copy');
+      promptEl?.focus();
+      promptEl?.select();
+      backdrop.querySelector('#hub-modal-cancel')?.addEventListener('click', () => {
+        this.modal = null;
+        this.renderModal();
+      });
+      backdrop.querySelector('#hub-start-chat-open-canvas')?.addEventListener('click', () => {
+        const proj = state.project;
+        this.modal = null;
+        this.renderModal();
+        void this.openProjectAndClose(proj);
+      });
+      copyBtn?.addEventListener('click', () => {
+        const text = promptEl?.value || state.prompt;
+        void copyTextToClipboard(text).then((ok) => {
+          if (this.modal?.kind === 'start-chat-fallback') {
+            this.modal.copied = ok;
+          }
+          if (copyBtn) copyBtn.textContent = ok ? 'Copied ✓' : 'Select & ⌘C';
+          if (ok) {
+            this.host.onShowToast('Prompt copied — paste into any Antigravity chat', 3200);
+          } else {
+            promptEl?.focus();
+            promptEl?.select();
+          }
+        });
+      });
     }
   }
 
   // --------------------------------------------------------------------------
   // Action Handlers
   // --------------------------------------------------------------------------
+
+  private async handleStartChat(proj: HubProjectItem): Promise<void> {
+    if (this.startingChatRoot) return;
+    this.startingChatRoot = proj.rootPath;
+    const btn = this.root.querySelector<HTMLButtonElement>('#hub-bound-start-chat');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Starting…';
+    }
+    try {
+      const res = await this.host.onStartChatForProject(proj);
+      this.activeProjectRoot = proj.rootPath;
+      if (res && res.status === 'fallback') {
+        this.modal = {
+          kind: 'start-chat-fallback',
+          project: proj,
+          prompt: res.prompt,
+          copied: Boolean(res.copied),
+          reason: res.reason,
+        };
+        this.renderModal();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to start chat';
+      this.host.onShowToast(msg, 3600);
+    } finally {
+      this.startingChatRoot = null;
+      const curBtn = this.root.querySelector<HTMLButtonElement>('#hub-bound-start-chat');
+      if (curBtn) {
+        curBtn.disabled = false;
+        curBtn.textContent = 'Start Chat';
+      }
+    }
+  }
 
   private async openProjectAndClose(proj: HubProjectItem, focusBoardId?: string): Promise<void> {
     this.activeProjectRoot = proj.rootPath;

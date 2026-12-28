@@ -856,7 +856,9 @@ export class McpAppBridge {
   }
 
   public async sendNewChatMessage(text: string): Promise<Record<string, unknown>> {
-    return this.sendMessage(text, { target: 'new' });
+    return this.sendMessage(text, {
+      'com.google.antigravity/message': { target: 'new' },
+    });
   }
 
   public sendRequest(method: string, params: Record<string, unknown>, timeoutMs = 30000): Promise<unknown> {
