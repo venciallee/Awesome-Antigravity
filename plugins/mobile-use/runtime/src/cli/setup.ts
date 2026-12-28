@@ -1,3 +1,4 @@
+import type { Boot, BootSource } from '../hub/simulator-lifecycle.ts';
 import { spawn } from 'node:child_process';
 import type { DriverRegistry } from '../drivers/registry.ts';
 import type { Platform } from '../drivers/types.ts';
@@ -227,7 +228,10 @@ export class SetupRunner {
   private readonly inflight = new Map<string, Promise<SetupJob>>();
   private readonly drivers?: DriverRegistry;
 
-  constructor(drivers?: DriverRegistry) {
+  private readonly boot: Boot;
+
+  constructor(drivers?: DriverRegistry, boot?: Boot) {
+    this.boot = boot ?? ((platform, selector, wait) => drivers!.get(platform).bootDevice(selector, wait));
     this.drivers = drivers;
   }
 
@@ -240,12 +244,13 @@ export class SetupRunner {
     if (this.jobs.length > 8) this.jobs.pop();
   }
 
-  launch(action: SetupActionId, platform?: Platform, deviceId?: string): SetupJob {
+  launch(action: SetupActionId, platform?: Platform, deviceId?: string, source?: BootSource): SetupJob {
     const existingRunning = this.jobs.find((j) => j.action === action && j.status === 'running');
     if (existingRunning) return existingRunning;
 
     const id = `${action}-${Date.now()}`;
 
+    const origin = { ...source, task: source?.task || id };
     if (action === 'boot_device') {
       const targetPlatform: Platform = platform ?? 'ios';
       const job: SetupJob = {
@@ -266,9 +271,7 @@ export class SetupRunner {
         return job;
       }
 
-      const promise = this.drivers
-        .get(targetPlatform)
-        .bootDevice(deviceId, 90)
+      const promise = this.boot(targetPlatform, deviceId, 90, origin)
         .then((dev) => {
           job.status = 'done';
           job.lastLine = `Booted ${dev.name} (${dev.osVersion})`;
@@ -337,7 +340,7 @@ export class SetupRunner {
         steps[2]!.detail = '正在启动模拟器...';
         job.lastLine = '正在启动 iOS 模拟器...';
         if (this.drivers) {
-          const dev = await this.drivers.get('ios').bootDevice(deviceId, 90);
+          const dev = await this.boot('ios', deviceId, 90, origin);
           steps[2]!.status = 'done';
           steps[2]!.detail = `已启动 ${dev.name}`;
         } else {
@@ -452,7 +455,7 @@ export class SetupRunner {
         steps[3]!.detail = '正在启动模拟器...';
         job.lastLine = '正在启动 Android 模拟器...';
         if (this.drivers) {
-          const dev = await this.drivers.get('android').bootDevice(deviceId, 120);
+          const dev = await this.boot('android', deviceId, 120, origin);
           steps[3]!.status = 'done';
           steps[3]!.detail = `已启动 ${dev.name}`;
         } else {
@@ -549,8 +552,9 @@ export class SetupRunner {
     action: SetupActionId,
     platform?: Platform,
     deviceId?: string,
+    source?: BootSource,
   ): Promise<SetupJob> {
-    const job = this.launch(action, platform, deviceId);
+    const job = this.launch(action, platform, deviceId, source);
     return (await this.waitFor(job.id)) ?? job;
   }
 }

@@ -1,0 +1,1614 @@
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  closeSync,
+  constants as fsConstants,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+             
+             
+                   
+                
+              
+                 
+               
+                        
+                    
+           
+                      
+                      
+                    
+                      
+                      
+                        
+                
+                 
+               
+               
+                 
+                     
+
+export const DESIGN_DIR_NAME = '.design';
+const LOCK_STALE_TTL_MS = 15_000;
+
+export const DEFAULT_DESIGN_GITIGNORE = [
+  '# AGY Design — Local ephemeral & regenerable caches (NEVER commit)',
+  '.local/',
+  '.cache/',
+  '.eval/',
+  'snapshots/',
+  'exports/',
+  '.trash/',
+  'releases/*/artifacts/',
+  '',
+].join('\n');
+
+export function sha256Hex(input                 )         {
+  return createHash('sha256').update(input).digest('hex');
+}
+
+export function shortHash(input                 )         {
+  return sha256Hex(input).slice(0, 12);
+}
+
+export function makeBoardUid(seed         )         {
+  const hash = seed
+    ? sha256Hex(`${seed}:${Date.now()}:${randomBytes(4).toString('hex')}`)
+    : randomBytes(4).toString('hex');
+  return `brd_${hash.slice(0, 8)}`;
+}
+
+export function getDesignDir(workspaceRoot        )         {
+  return resolve(workspaceRoot, DESIGN_DIR_NAME);
+}
+
+export function resolveDesignPath(workspaceRoot        , relPath        )         {
+  if (!relPath || isAbsolute(relPath)) {
+    throw new Error(`Invalid relative .design path: ${relPath}`);
+  }
+  const designDir = getDesignDir(workspaceRoot);
+  const full = resolve(designDir, relPath);
+  const prefix = designDir.endsWith(sep) ? designDir : `${designDir}${sep}`;
+  if (full !== designDir && !full.startsWith(prefix)) {
+    throw new Error(`Path escapes .design workspace boundary: ${relPath}`);
+  }
+  return full;
+}
+
+export function recursiveSortKeys(value         )          {
+  if (Array.isArray(value)) {
+    return value.map(recursiveSortKeys);
+  }
+  if (value && typeof value === 'object') {
+    const out                          = {};
+    for (const key of Object.keys(value                           ).sort()) {
+      const v = (value                           )[key];
+      if (v !== undefined) {
+        out[key] = recursiveSortKeys(v);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+export function atomicWriteFile(filePath        , content                 )       {
+  const dir = dirname(filePath);
+  mkdirSync(dir, { recursive: true });
+  const tmpPath = join(dir, `.tmp-${process.pid}-${Date.now()}-${randomBytes(4).toString('hex')}`);
+  writeFileSync(tmpPath, content);
+  renameSync(tmpPath, filePath);
+}
+
+export function atomicWriteJson(filePath        , data         )       {
+  const sorted = recursiveSortKeys(data);
+  atomicWriteFile(filePath, `${JSON.stringify(sorted, null, 2)}\n`);
+}
+
+export function ensureDesignGitignore(workspaceRoot        )         {
+  const giPath = join(getDesignDir(workspaceRoot), '.gitignore');
+  if (!existsSync(giPath)) {
+    atomicWriteFile(giPath, DEFAULT_DESIGN_GITIGNORE);
+  }
+  return giPath;
+}
+
+export function detectTopologyFormat(workspaceRoot        )        {
+  const designDir = getDesignDir(workspaceRoot);
+  if (existsSync(join(designDir, 'project.json'))) return 2;
+  return 1;
+}
+
+export function isWorkspaceInitialized(workspaceRoot        )          {
+  const designDir = getDesignDir(workspaceRoot);
+  return existsSync(join(designDir, 'project.json')) || existsSync(join(designDir, 'canvas.json'));
+}
+
+export function readProjectV2Header(workspaceRoot        )                           {
+  const p = join(getDesignDir(workspaceRoot), 'project.json');
+  if (!existsSync(p)) return null;
+  try {
+    return JSON.parse(readFileSync(p, 'utf8'))                     ;
+  } catch {
+    return null;
+  }
+}
+
+export function readBoardMetaV2(workspaceRoot        , boardId        )                    {
+  const p = boardMetaPathV2(workspaceRoot, boardId);
+  if (!existsSync(p)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(p, 'utf8'))                    ;
+    return parsed && parsed.id === boardId ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function getSessionPath(workspaceRoot        )         {
+  return join(getDesignDir(workspaceRoot), '.local', 'session.json');
+}
+
+export function readSessionState(workspaceRoot        )               {
+  const p = getSessionPath(workspaceRoot);
+  if (existsSync(p)) {
+    try {
+      return JSON.parse(readFileSync(p, 'utf8'))                ;
+    } catch {
+      // Fall through to default
+    }
+  }
+  return {
+    schemaVersion: 1,
+    rev: 1,
+    camera: { tx: 64, ty: 64, z: 0.75 },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function writeSessionState(workspaceRoot        , patch                       )               {
+  const current = readSessionState(workspaceRoot);
+  const next               = {
+    ...current,
+    ...patch,
+    camera: patch.camera ? { ...patch.camera } : current.camera,
+    updatedAt: new Date().toISOString(),
+  };
+  atomicWriteJson(getSessionPath(workspaceRoot), next);
+  return next;
+}
+
+/**
+ * POSIX O_CREAT | O_EXCL per-board lock under `.design/.local/locks/<uid>.lock`
+ * with stale-TTL recovery so crashed workers never deadlock swarm editing.
+ */
+export function acquireBoardLock(workspaceRoot        , boardKey        )             {
+  const locksDir = join(getDesignDir(workspaceRoot), '.local', 'locks');
+  mkdirSync(locksDir, { recursive: true });
+  const safeKey = boardKey.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const lockPath = join(locksDir, `${safeKey}.lock`);
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const fd = openSync(
+        lockPath,
+        fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_WRONLY,
+        0o644,
+      );
+      writeFileSync(fd, JSON.stringify({ pid: process.pid, acquiredAt: Date.now(), key: safeKey }));
+      closeSync(fd);
+      return () => {
+        try {
+          if (existsSync(lockPath)) unlinkSync(lockPath);
+        } catch {
+          // Ignore unlock race
+        }
+      };
+    } catch (err) {
+      const code = (err                         ).code;
+      if (code === 'EEXIST' && attempt === 0) {
+        try {
+          const st = statSync(lockPath);
+          if (Date.now() - st.mtimeMs > LOCK_STALE_TTL_MS) {
+            unlinkSync(lockPath);
+            continue;
+          }
+        } catch {
+          continue;
+        }
+      }
+      const lockErr = new Error(`Board lock busy for ${boardKey}`)                             ;
+      lockErr.code = 'ERR_BOARD_LOCKED';
+      throw lockErr;
+    }
+  }
+  return () => {};
+}
+
+export function withBoardLock   (workspaceRoot        , boardKey        , fn         )    {
+  const release = acquireBoardLock(workspaceRoot, boardKey);
+  try {
+    return fn();
+  } finally {
+    release();
+  }
+}
+
+export function assertBoardMutable(
+  board                        ,
+  opts                            ,
+)       {
+  if (!board) return;
+  if (board.status === 'approved' && !opts?.forceReopen) {
+    const err = new Error(
+      `Board "${board.id}" is approved and frozen. Branch it via design_branch_board or reopen explicitly with forceReopen: true.`,
+    )                                               ;
+    err.code = 'ERR_BOARD_FROZEN';
+    err.boardId = board.id;
+    throw err;
+  }
+}
+
+export function defaultTokensJson()                          {
+  return {
+    $schema: 'https://tr.designtokens.org/format/',
+    color: {
+      surface: { $type: 'color', $value: '#FAF9F5' },
+      surfaceElevated: { $type: 'color', $value: '#FFFFFF' },
+      ink: { $type: 'color', $value: '#141413' },
+      muted: { $type: 'color', $value: '#6B6A66' },
+      accent: { $type: 'color', $value: '#D97757' },
+      border: { $type: 'color', $value: '#E6E4DD' },
+    },
+    radius: {
+      sm: { $type: 'dimension', $value: '8px' },
+      md: { $type: 'dimension', $value: '14px' },
+      lg: { $type: 'dimension', $value: '22px' },
+    },
+    spacing: {
+      1: { $type: 'dimension', $value: '4px' },
+      2: { $type: 'dimension', $value: '8px' },
+      3: { $type: 'dimension', $value: '12px' },
+      4: { $type: 'dimension', $value: '16px' },
+      6: { $type: 'dimension', $value: '24px' },
+    },
+  };
+}
+
+export function compileTokensToCss(tokens                         )         {
+  const lines           = [];
+  function walkTokens(node         , prefix          )       {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return;
+    const rec = node                           ;
+    if ('$value' in rec && (typeof rec.$value === 'string' || typeof rec.$value === 'number')) {
+      const varName = `--ag-${prefix.join('-').replace(/[^a-zA-Z0-9_-]/g, '-').toLowerCase()}`;
+      lines.push(`  ${varName}: ${String(rec.$value)};`);
+      return;
+    }
+    for (const [key, value] of Object.entries(rec)) {
+      if (key.startsWith('$')) continue;
+      walkTokens(value, [...prefix, key]);
+    }
+  }
+  walkTokens(tokens, []);
+  return `@layer tokens {\n  :host, :root {\n${lines.join('\n')}\n  }\n}\n`;
+}
+
+export function compileTweaksToCss(tweaks              )         {
+  const globalLines           = [];
+  const scoped = new Map                  ();
+  for (const ctrl of tweaks.controls) {
+    if (!ctrl.cssVar) continue;
+    const rawVal =
+      typeof ctrl.value === 'number' && ctrl.unit ? `${ctrl.value}${ctrl.unit}` : String(ctrl.value);
+    const decl = `  ${ctrl.cssVar}: ${rawVal};`;
+    if (ctrl.boardScope) {
+      const arr = scoped.get(ctrl.boardScope) ?? [];
+      arr.push(decl);
+      scoped.set(ctrl.boardScope, arr);
+    } else {
+      globalLines.push(decl);
+    }
+  }
+  const chunks           = [];
+  if (globalLines.length > 0) {
+    chunks.push(`  :host, :root {\n${globalLines.join('\n')}\n  }`);
+  }
+  for (const [boardId, decls] of scoped.entries()) {
+    chunks.push(`  :host([data-board-id="${boardId}"]) {\n${decls.join('\n')}\n  }`);
+  }
+  return `@layer tweaks {\n${chunks.join('\n')}\n}\n`;
+}
+
+function boardMetaPathV2(workspaceRoot        , boardId        )         {
+  const safeId = boardId.replace(/[^a-zA-Z0-9_-]/g, '-');
+  return join(getDesignDir(workspaceRoot), 'boards', `${safeId}.meta.json`);
+}
+
+function boardCommentsPathV2(workspaceRoot        , boardId        )         {
+  const safeId = boardId.replace(/[^a-zA-Z0-9_-]/g, '-');
+  return join(getDesignDir(workspaceRoot), 'boards', `${safeId}.comments.json`);
+}
+
+function flowShardPathV2(workspaceRoot        , sourceBoardId        )         {
+  const safeId = sourceBoardId.replace(/[^a-zA-Z0-9_-]/g, '-');
+  return join(getDesignDir(workspaceRoot), 'flows', `${safeId}.edges.json`);
+}
+
+export function persistBoardSidecarV2(workspaceRoot        , board            )                   {
+  const sidecar                   = {
+    ...board,
+    schemaVersion: 2,
+    uid: board.uid ?? makeBoardUid(board.id),
+    status: board.status ?? 'draft',
+    updatedAt: new Date().toISOString(),
+  };
+  atomicWriteJson(boardMetaPathV2(workspaceRoot, board.id), sidecar);
+  return sidecar;
+}
+
+export function persistEdgesV2(workspaceRoot        , edges                          )       {
+  const flowsDir = join(getDesignDir(workspaceRoot), 'flows');
+  mkdirSync(flowsDir, { recursive: true });
+  const grouped = new Map                                  ();
+  for (const edge of Object.values(edges)) {
+    const bucket = grouped.get(edge.sourceBoardId) ?? {};
+    bucket[edge.id] = edge;
+    grouped.set(edge.sourceBoardId, bucket);
+  }
+  const activeFiles = new Set        ();
+  for (const [sourceBoardId, bucket] of grouped.entries()) {
+    const outPath = flowShardPathV2(workspaceRoot, sourceBoardId);
+    activeFiles.add(outPath);
+    atomicWriteJson(outPath, { schemaVersion: 2, sourceBoardId, edges: bucket });
+  }
+  for (const name of readdirSync(flowsDir)) {
+    if (!name.endsWith('.edges.json')) continue;
+    const full = join(flowsDir, name);
+    if (!activeFiles.has(full)) unlinkSync(full);
+  }
+}
+
+export function writeManifestBack(
+  workspaceRoot        ,
+  manifest                ,
+  opts                                                                               ,
+)       {
+  const designDir = getDesignDir(workspaceRoot);
+  if (detectTopologyFormat(workspaceRoot) === 2) {
+    if (opts?.projectDirty !== false) {
+      const projectV2                    = {
+        formatVersion: 2,
+        projectId: manifest.projectId,
+        title: manifest.title,
+        tokensHash: manifest.tokensHash,
+        tweaksHash: manifest.tweaksHash,
+        activePacks: manifest.activePacks,
+        ...(manifest.pages ? { pages: manifest.pages } : {}),
+        sections: manifest.sections,
+      };
+      atomicWriteJson(join(designDir, 'project.json'), projectV2);
+    }
+    const boardIds = opts?.touchedBoardIds ?? Object.keys(manifest.boards);
+    for (const boardId of boardIds) {
+      const b = manifest.boards[boardId];
+      if (b) {
+        persistBoardSidecarV2(workspaceRoot, b);
+      } else {
+        const metaP = boardMetaPathV2(workspaceRoot, boardId);
+        if (existsSync(metaP)) unlinkSync(metaP);
+      }
+    }
+    if (opts?.edgesDirty) {
+      persistEdgesV2(workspaceRoot, manifest.edges);
+    }
+    writeSessionState(workspaceRoot, { rev: manifest.rev });
+    return;
+  }
+
+  atomicWriteJson(join(designDir, 'canvas.json'), manifest);
+}
+
+export function ensureDesignWorkspace(
+  workspaceRoot        ,
+  opts                                             ,
+)                 {
+  const designDir = getDesignDir(workspaceRoot);
+  mkdirSync(join(designDir, 'boards'), { recursive: true });
+  mkdirSync(join(designDir, 'assets', '3d'), { recursive: true });
+  mkdirSync(join(designDir, 'assets', 'blobs'), { recursive: true });
+  mkdirSync(join(designDir, 'assets', 'icons'), { recursive: true });
+  mkdirSync(join(designDir, 'components'), { recursive: true });
+  mkdirSync(join(designDir, 'snapshots'), { recursive: true });
+  mkdirSync(join(designDir, '.cache', 'boards'), { recursive: true });
+  mkdirSync(join(designDir, '.local', 'locks'), { recursive: true });
+
+  ensureDesignGitignore(workspaceRoot);
+
+  const tokensPath = join(designDir, 'tokens.json');
+  const tokensCssPath = join(designDir, 'tokens.css');
+  if (!existsSync(tokensPath)) {
+    const initialTokens = defaultTokensJson();
+    atomicWriteJson(tokensPath, initialTokens);
+    atomicWriteFile(tokensCssPath, compileTokensToCss(initialTokens));
+  } else if (!existsSync(tokensCssPath)) {
+    const parsed = JSON.parse(readFileSync(tokensPath, 'utf8'))                           ;
+    atomicWriteFile(tokensCssPath, compileTokensToCss(parsed));
+  }
+
+  const tweaksPath = join(designDir, 'tweaks.json');
+  if (!existsSync(tweaksPath)) {
+    const initialTweaks               = { schemaVersion: 1, rev: 1, controls: [] };
+    atomicWriteJson(tweaksPath, initialTweaks);
+  }
+
+  const commentsPath = join(designDir, 'comments.json');
+  if (!existsSync(commentsPath) && detectTopologyFormat(workspaceRoot) === 1) {
+    const initialComments               = { schemaVersion: 1, rev: 1, threads: {} };
+    atomicWriteJson(commentsPath, initialComments);
+  }
+
+  if (detectTopologyFormat(workspaceRoot) === 2) {
+    return readManifest(workspaceRoot);
+  }
+
+  const manifestPath = join(designDir, 'canvas.json');
+  if (!existsSync(manifestPath)) {
+    const tokensHash = shortHash(readFileSync(tokensPath));
+    const tweaksHash = shortHash(readFileSync(tweaksPath));
+    const manifest                 = {
+      schemaVersion: 1,
+      formatVersion: 1,
+      projectId: shortHash(resolve(workspaceRoot)),
+      title: opts?.title ?? 'Untitled Design',
+      rev: 1,
+      tokensHash,
+      tweaksHash,
+      activePacks: opts?.activePacks ?? ['apple-ios@26-liquid-glass'],
+      defaultCamera: { tx: 64, ty: 64, z: 0.75 },
+      sections: {},
+      boards: {},
+      edges: {},
+    };
+    atomicWriteJson(manifestPath, manifest);
+    return manifest;
+  }
+
+  return readManifest(workspaceRoot);
+}
+
+function readManifestV2(workspaceRoot        )                 {
+  const designDir = getDesignDir(workspaceRoot);
+  const proj = JSON.parse(readFileSync(join(designDir, 'project.json'), 'utf8'))                     ;
+  const session = readSessionState(workspaceRoot);
+  const boards                             = {};
+  const boardsDir = join(designDir, 'boards');
+  if (existsSync(boardsDir)) {
+    for (const file of readdirSync(boardsDir).sort()) {
+      if (!file.endsWith('.meta.json')) continue;
+      try {
+        const meta = JSON.parse(readFileSync(join(boardsDir, file), 'utf8'))                    ;
+        if (meta && meta.id) {
+          boards[meta.id] = meta;
+        }
+      } catch {
+        // Ignore malformed sidecar
+      }
+    }
+  }
+
+  const edges                           = {};
+  const flowsDir = join(designDir, 'flows');
+  if (existsSync(flowsDir)) {
+    for (const file of readdirSync(flowsDir).sort()) {
+      if (!file.endsWith('.edges.json')) continue;
+      try {
+        const parsed = JSON.parse(readFileSync(join(flowsDir, file), 'utf8'))     
+                                           
+         ;
+        if (parsed.edges) {
+          for (const [edgeId, edge] of Object.entries(parsed.edges)) {
+            edges[edgeId] = edge;
+          }
+        }
+      } catch {
+        // Ignore malformed flow shard
+      }
+    }
+  }
+
+  return {
+    schemaVersion: 1,
+    formatVersion: 2,
+    projectId: proj.projectId,
+    title: proj.title,
+    rev: session.rev,
+    tokensHash: proj.tokensHash,
+    tweaksHash: proj.tweaksHash,
+    activePacks: proj.activePacks ?? [],
+    defaultCamera: session.camera,
+    ...(Array.isArray(proj.pages) && proj.pages.length > 0 ? { pages: proj.pages } : {}),
+    sections: proj.sections ?? {},
+    boards,
+    edges,
+  };
+}
+
+export function readManifest(workspaceRoot        )                 {
+  const designDir = getDesignDir(workspaceRoot);
+  if (existsSync(join(designDir, 'project.json'))) {
+    return readManifestV2(workspaceRoot);
+  }
+  const manifestPath = join(designDir, 'canvas.json');
+  if (!existsSync(manifestPath)) {
+    return ensureDesignWorkspace(workspaceRoot);
+  }
+  const parsed = JSON.parse(readFileSync(manifestPath, 'utf8'))                  ;
+  if (!parsed.activePacks) parsed.activePacks = [];
+  if (!parsed.sections) parsed.sections = {};
+  if (!parsed.boards) parsed.boards = {};
+  if (!parsed.edges) parsed.edges = {};
+  const sessionPath = getSessionPath(workspaceRoot);
+  if (existsSync(sessionPath)) {
+    const session = readSessionState(workspaceRoot);
+    parsed.defaultCamera = session.camera;
+  } else if (!parsed.defaultCamera) {
+    parsed.defaultCamera = { tx: 64, ty: 64, z: 0.75 };
+  }
+  parsed.formatVersion = 1;
+  return parsed;
+}
+
+export function readTweaks(workspaceRoot        )               {
+  const path = join(getDesignDir(workspaceRoot), 'tweaks.json');
+  if (!existsSync(path)) return { schemaVersion: 1, rev: 1, controls: [] };
+  return JSON.parse(readFileSync(path, 'utf8'))                ;
+}
+
+export function readComments(workspaceRoot        )               {
+  const designDir = getDesignDir(workspaceRoot);
+  if (detectTopologyFormat(workspaceRoot) === 2) {
+    const threads                          = {};
+    const boardsDir = join(designDir, 'boards');
+    let rev = 1;
+    if (existsSync(boardsDir)) {
+      for (const file of readdirSync(boardsDir).sort()) {
+        if (!file.endsWith('.comments.json')) continue;
+        try {
+          const shard = JSON.parse(readFileSync(join(boardsDir, file), 'utf8'))                ;
+          rev = Math.max(rev, shard.rev ?? 1);
+          Object.assign(threads, shard.threads ?? {});
+        } catch {
+          // Skip malformed shard
+        }
+      }
+    }
+    const legacyPath = join(designDir, 'comments.json');
+    if (existsSync(legacyPath)) {
+      try {
+        const legacy = JSON.parse(readFileSync(legacyPath, 'utf8'))                ;
+        for (const [id, th] of Object.entries(legacy.threads ?? {})) {
+          if (!threads[id]) threads[id] = th;
+        }
+      } catch {
+        // Ignore
+      }
+    }
+    return { schemaVersion: 1, rev, threads };
+  }
+  const path = join(designDir, 'comments.json');
+  if (!existsSync(path)) return { schemaVersion: 1, rev: 1, threads: {} };
+  return JSON.parse(readFileSync(path, 'utf8'))                ;
+}
+
+export function writeComments(workspaceRoot        , comments              )       {
+  const designDir = getDesignDir(workspaceRoot);
+  if (detectTopologyFormat(workspaceRoot) === 2) {
+    const byBoard = new Map                                 ();
+    for (const [id, thread] of Object.entries(comments.threads)) {
+      const bId = thread.anchor.boardId || '_general';
+      const bucket = byBoard.get(bId) ?? {};
+      bucket[id] = thread;
+      byBoard.set(bId, bucket);
+    }
+    for (const [boardId, threads] of byBoard.entries()) {
+      atomicWriteJson(boardCommentsPathV2(workspaceRoot, boardId), {
+        schemaVersion: 1,
+        rev: comments.rev,
+        threads,
+      });
+    }
+    return;
+  }
+  atomicWriteJson(join(designDir, 'comments.json'), comments);
+}
+
+export function readTokensCss(workspaceRoot        )         {
+  const designDir = getDesignDir(workspaceRoot);
+  const cssPath = join(designDir, 'tokens.css');
+  if (existsSync(cssPath)) return readFileSync(cssPath, 'utf8');
+  const jsonPath = join(designDir, 'tokens.json');
+  if (existsSync(jsonPath)) {
+    const parsed = JSON.parse(readFileSync(jsonPath, 'utf8'))                           ;
+    return compileTokensToCss(parsed);
+  }
+  return '';
+}
+
+export function readBoardSource(workspaceRoot        , boardId        )   
+                    
+                 
+                      
+  {
+  const manifest = readManifest(workspaceRoot);
+  const board = manifest.boards[boardId];
+  if (!board) {
+    throw new Error(`Board not found: ${boardId}`);
+  }
+  const fullPath = resolveDesignPath(workspaceRoot, board.file);
+  if (!existsSync(fullPath)) {
+    throw new Error(`Board source file missing: ${board.file}`);
+  }
+  const source = readFileSync(fullPath, 'utf8');
+  const contentHash = shortHash(source);
+  return { board, source, contentHash };
+}
+
+export async function migrateTopologyToV2(
+  workspaceRoot        ,
+  opts                           ,
+)                                                                                                    {
+  const warnings           = [];
+  const baseDesignDir = getDesignDir(workspaceRoot);
+  ensureDesignWorkspace(workspaceRoot);
+
+  if (detectTopologyFormat(workspaceRoot) === 2 && !opts?.projectSlug) {
+    const manifest = readManifest(workspaceRoot);
+    return {
+      migrated: false,
+      formatVersion: 2,
+      boardsMigrated: Object.keys(manifest.boards).length,
+      warnings: ['Workspace is already Format v2.'],
+    };
+  }
+
+  const manifest = readManifest(workspaceRoot);
+  const comments = readComments(workspaceRoot);
+
+  const targetRoot = workspaceRoot;
+  if (opts?.projectSlug) {
+    const slug = opts.projectSlug.replace(/[^a-zA-Z0-9_-]/g, '-');
+    const projDesignDir = join(baseDesignDir, 'projects', slug);
+    mkdirSync(join(projDesignDir, 'boards'), { recursive: true });
+    mkdirSync(join(projDesignDir, 'flows'), { recursive: true });
+    const wsIndexPath = join(baseDesignDir, 'workspace.json');
+    const wsIndex                 = existsSync(wsIndexPath)
+      ? (JSON.parse(readFileSync(wsIndexPath, 'utf8'))                  )
+      : { schemaVersion: 1, projects: [] };
+    if (!wsIndex.projects.some((p) => p.slug === slug)) {
+      wsIndex.projects.push({
+        slug,
+        title: manifest.title,
+        relDesignDir: `projects/${slug}`,
+        boardCount: Object.keys(manifest.boards).length,
+      });
+    }
+    wsIndex.activeProject = slug;
+    atomicWriteJson(wsIndexPath, wsIndex);
+    warnings.push(`Registered multi-project entry "${slug}" in .design/workspace.json.`);
+  }
+
+  const targetDesignDir = getDesignDir(targetRoot);
+  mkdirSync(join(targetDesignDir, 'boards'), { recursive: true });
+  mkdirSync(join(targetDesignDir, 'flows'), { recursive: true });
+  mkdirSync(join(targetDesignDir, '.local', 'locks'), { recursive: true });
+  ensureDesignGitignore(targetRoot);
+
+  const projectV2                    = {
+    formatVersion: 2,
+    projectId: manifest.projectId,
+    title: manifest.title,
+    tokensHash: manifest.tokensHash,
+    tweaksHash: manifest.tweaksHash,
+    activePacks: manifest.activePacks,
+    ...(manifest.pages ? { pages: manifest.pages } : {}),
+    sections: manifest.sections,
+  };
+  atomicWriteJson(join(targetDesignDir, 'project.json'), projectV2);
+
+  let boardsMigrated = 0;
+  for (const board of Object.values(manifest.boards)) {
+    persistBoardSidecarV2(targetRoot, board);
+    boardsMigrated += 1;
+  }
+
+  persistEdgesV2(targetRoot, manifest.edges);
+
+  if (Object.keys(comments.threads).length > 0) {
+    writeComments(targetRoot, comments);
+  }
+
+  writeSessionState(targetRoot, {
+    rev: manifest.rev,
+    camera: manifest.defaultCamera,
+    ...(opts?.projectSlug ? { activeProject: opts.projectSlug } : {}),
+  });
+
+  const legacyCanvas = join(targetDesignDir, 'canvas.json');
+  if (existsSync(legacyCanvas)) {
+    atomicWriteFile(join(targetDesignDir, '.local', 'backup-canvas-v1.json'), readFileSync(legacyCanvas));
+    unlinkSync(legacyCanvas);
+  }
+
+  return {
+    migrated: true,
+    formatVersion: 2,
+    boardsMigrated,
+    warnings,
+  };
+}
+
+export function isEphemeralTempPath(targetPath        )          {
+  const abs = resolve(targetPath);
+  const sysTmp = resolve(tmpdir());
+  return (
+    abs === sysTmp ||
+    abs.startsWith(`${sysTmp}${sep}`) ||
+    abs.startsWith('/tmp/') ||
+    abs.startsWith('/private/tmp/') ||
+    abs.startsWith('/var/folders/') ||
+    abs.startsWith('/private/var/folders/')
+  );
+}
+
+export function hasExplicitRegistryOverride()          {
+  return (
+    Boolean(process.env.AGY_DESIGN_REGISTRY_PATH) ||
+    Boolean(process.env.AGY_DESIGN_PROJECTS_DIR) ||
+    Boolean(process.env.AGY_DESIGN_SCRATCH_DIR)
+  );
+}
+
+function getRecentProjectsRegistryPath()                {
+  const override = process.env.AGY_DESIGN_REGISTRY_PATH;
+  if (override === 'none' || override === 'off') return null;
+  if (override && override.trim()) return resolve(override.trim());
+  return join(homedir(), '.gemini', 'antigravity', 'agy-design-projects.json');
+}
+
+export function getStandaloneProjectsDir()                {
+  const override = process.env.AGY_DESIGN_PROJECTS_DIR;
+  if (override === 'none' || override === 'off') return null;
+  if (override && override.trim()) return resolve(override.trim());
+  const regOverride = process.env.AGY_DESIGN_REGISTRY_PATH;
+  if (regOverride === 'none' || regOverride === 'off') return null;
+  if (regOverride && regOverride.trim()) {
+    return join(dirname(resolve(regOverride.trim())), 'design-projects');
+  }
+  return join(homedir(), '.gemini', 'antigravity', 'design-projects');
+}
+
+function getScratchProjectsDir()                {
+  const override = process.env.AGY_DESIGN_SCRATCH_DIR;
+  if (override === 'none' || override === 'off') return null;
+  if (override && override.trim()) return resolve(override.trim());
+  if (process.env.AGY_DESIGN_REGISTRY_PATH) return null;
+  return join(homedir(), '.gemini', 'antigravity', 'scratch');
+}
+
+function isStrictDescendantPath(childPath        , parentPath               )          {
+  if (!parentPath) return false;
+  const absChild = resolve(childPath);
+  const absParent = resolve(parentPath);
+  if (absChild === absParent) return false;
+  const prefix = absParent.endsWith(sep) ? absParent : `${absParent}${sep}`;
+  if (!absChild.startsWith(prefix)) return false;
+  // Verify real paths too when both exist on disk to prevent symlink escapes
+  if (existsSync(absChild) && existsSync(absParent)) {
+    try {
+      const realChild = realpathSync(absChild);
+      const realParent = realpathSync(absParent);
+      if (realChild === realParent) return false;
+      const realPrefix = realParent.endsWith(sep) ? realParent : `${realParent}${sep}`;
+      if (!realChild.startsWith(realPrefix)) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function detectProjectSource(rootPath        )                {
+  const absRoot = resolve(rootPath);
+  const standaloneDir = getStandaloneProjectsDir();
+  const scratchDir = getScratchProjectsDir();
+
+  // If strictly inside a managed standalone/scratch folder and not itself a git repo, treat as standalone
+  if (
+    (isStrictDescendantPath(absRoot, standaloneDir) || isStrictDescendantPath(absRoot, scratchDir)) &&
+    !existsSync(join(absRoot, '.git'))
+  ) {
+    return 'standalone';
+  }
+
+  const home = resolve(homedir());
+  let cursor = absRoot;
+  for (let depth = 0; depth < 20; depth += 1) {
+    if (cursor === home && absRoot !== home) break;
+    if (existsSync(join(cursor, '.git'))) {
+      return 'repo';
+    }
+    const parent = dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
+  }
+  return 'standalone';
+}
+
+function readProjectRegistry()                      {
+  const registryPath = getRecentProjectsRegistryPath();
+  if (!registryPath || !existsSync(registryPath)) {
+    return { schemaVersion: 2, projects: [] };
+  }
+  try {
+    const raw = JSON.parse(readFileSync(registryPath, 'utf8'))                                ;
+    const seen = new Set        ();
+    const projects                          = [];
+    if (Array.isArray(raw?.projects)) {
+      for (const item of raw.projects) {
+        if (!item || typeof item.rootPath !== 'string' || !item.rootPath.trim()) continue;
+        const abs = resolve(item.rootPath);
+        if (seen.has(abs)) continue;
+        seen.add(abs);
+        projects.push({
+          rootPath: abs,
+          ...(typeof item.title === 'string' && item.title.trim() ? { title: item.title.trim() } : {}),
+          ...(item.source === 'repo' || item.source === 'standalone' ? { source: item.source } : {}),
+          ...(typeof item.archived === 'boolean' ? { archived: item.archived } : {}),
+          updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : new Date(0).toISOString(),
+        });
+      }
+    }
+    const activeProjectRoot =
+      typeof raw?.activeProjectRoot === 'string' && raw.activeProjectRoot.trim()
+        ? resolve(raw.activeProjectRoot)
+        : undefined;
+    return {
+      schemaVersion: 2,
+      ...(activeProjectRoot ? { activeProjectRoot } : {}),
+      projects,
+    };
+  } catch {
+    return { schemaVersion: 2, projects: [] };
+  }
+}
+
+function writeProjectRegistry(registry                     )       {
+  const registryPath = getRecentProjectsRegistryPath();
+  if (!registryPath) return;
+  const payload                      = {
+    schemaVersion: 2,
+    ...(registry.activeProjectRoot ? { activeProjectRoot: resolve(registry.activeProjectRoot) } : {}),
+    projects: registry.projects.slice(0, 60),
+  };
+  atomicWriteJson(registryPath, payload);
+}
+
+export function readActiveProjectRoot()                     {
+  const registryPath = getRecentProjectsRegistryPath();
+  if (!registryPath) return undefined;
+  const registry = readProjectRegistry();
+  if (!registry.activeProjectRoot) return undefined;
+  const abs = resolve(registry.activeProjectRoot);
+  if (!hasExplicitRegistryOverride() && isEphemeralTempPath(abs)) return undefined;
+  if (!isWorkspaceInitialized(abs)) return undefined;
+  return abs;
+}
+
+export function recordRecentProject(
+  workspaceRoot        ,
+  opts    
+                   
+                           
+                       
+                        
+   ,
+)       {
+  const registryPath = getRecentProjectsRegistryPath();
+  if (!registryPath) return;
+  const absRoot = resolve(workspaceRoot);
+  if (!hasExplicitRegistryOverride() && isEphemeralTempPath(absRoot)) return;
+  const designDir = getDesignDir(absRoot);
+  if (!existsSync(join(designDir, 'canvas.json')) && !existsSync(join(designDir, 'project.json'))) {
+    return;
+  }
+  try {
+    const registry = readProjectRegistry();
+    const existing = registry.projects.find((e) => resolve(e.rootPath) === absRoot);
+    let manifestTitle = opts?.title;
+    if (!manifestTitle) {
+      try {
+        manifestTitle = readManifest(absRoot).title;
+      } catch {
+        manifestTitle = existing?.title;
+      }
+    }
+    const now = new Date().toISOString();
+    const nextRecord                        = {
+      rootPath: absRoot,
+      ...(manifestTitle ? { title: manifestTitle } : {}),
+      source: opts?.source ?? existing?.source ?? detectProjectSource(absRoot),
+      ...(opts?.archived !== undefined
+        ? { archived: opts.archived }
+        : existing?.archived !== undefined
+          ? { archived: existing.archived }
+          : {}),
+      updatedAt: now,
+    };
+    const nextProjects                          = [
+      nextRecord,
+      ...registry.projects.filter((e) => resolve(e.rootPath) !== absRoot),
+    ].slice(0, 60);
+    writeProjectRegistry({
+      schemaVersion: 2,
+      ...(opts?.setActive
+        ? { activeProjectRoot: absRoot }
+        : registry.activeProjectRoot
+          ? { activeProjectRoot: registry.activeProjectRoot }
+          : {}),
+      projects: nextProjects,
+    });
+  } catch {
+    // Non-fatal: registry persistence must never break design tools
+  }
+}
+
+function getLatestBoardMtimeIso(workspaceRoot        , board            , fallbackIso         )                     {
+  let latestMs = 0;
+
+  const candidates           = [];
+  try {
+    candidates.push(resolveDesignPath(workspaceRoot, board.file));
+  } catch {
+    // Ignore invalid path
+  }
+  if (detectTopologyFormat(workspaceRoot) === 2) {
+    candidates.push(boardMetaPathV2(workspaceRoot, board.id));
+  }
+  for (const p of candidates) {
+    try {
+      if (existsSync(p)) {
+        const ms = statSync(p).mtimeMs;
+        if (ms > latestMs) latestMs = ms;
+      }
+    } catch {
+      // Skip unreadable file
+    }
+  }
+  return latestMs > 0 ? new Date(latestMs).toISOString() : fallbackIso;
+}
+
+function summarizeDesignRoot(
+  slug        ,
+  designDir        ,
+  meta                                                 ,
+)                        {
+  const projectJson = join(designDir, 'project.json');
+  const canvasJson = join(designDir, 'canvas.json');
+  const isV2 = existsSync(projectJson);
+  if (!isV2 && !existsSync(canvasJson)) {
+    return null;
+  }
+  const fakeWorkspaceRoot = dirname(designDir);
+  const manifest = isV2
+    ? readManifestV2(fakeWorkspaceRoot)
+    : (JSON.parse(readFileSync(canvasJson, 'utf8'))                  );
+  const boards = Object.values(manifest.boards ?? {});
+  const platforms = [...new Set(boards.map((b) => b.platform))].sort();
+  let updatedAtMs = 0;
+  try {
+    updatedAtMs = Math.max(updatedAtMs, statSync(isV2 ? projectJson : canvasJson).mtimeMs);
+  } catch {
+    // Ignore
+  }
+  for (const b of boards) {
+    const bIso = getLatestBoardMtimeIso(fakeWorkspaceRoot, b);
+    if (bIso) {
+      const ms = Date.parse(bIso);
+      if (!Number.isNaN(ms) && ms > updatedAtMs) updatedAtMs = ms;
+    }
+  }
+  const updatedAt = updatedAtMs > 0 ? new Date(updatedAtMs).toISOString() : undefined;
+
+  const visibleBoards = boards.filter((b) => !b.hidden && b.status !== 'archived');
+  const previewSource = visibleBoards.length > 0 ? visibleBoards : boards;
+  const previewBoards                        = previewSource.slice(0, 2).map((b) => ({
+    id: b.id,
+    label: b.label,
+    platform: b.platform,
+    w: b.w,
+    h: b.h,
+    ...(b.contentHash ? { contentHash: b.contentHash } : {}),
+    ...(b.dominantBg ? { dominantBg: b.dominantBg } : {}),
+    status: b.status ?? 'draft',
+  }));
+
+  const source                = meta?.source ?? detectProjectSource(fakeWorkspaceRoot);
+  const archived = Boolean(meta?.archived);
+
+  return {
+    slug,
+    title: manifest.title ?? slug,
+    designDir,
+    rootPath: fakeWorkspaceRoot,
+    source,
+    archived,
+    formatVersion: isV2 ? 2 : 1,
+    boardCount: boards.length,
+    approvedCount: boards.filter((b) => b.status === 'approved').length,
+    inReviewCount: boards.filter((b) => b.status === 'in-review').length,
+    draftCount: boards.filter((b) => !b.status || b.status === 'draft').length,
+    platforms,
+    activePacks: manifest.activePacks ?? [],
+    ...(updatedAt ? { updatedAt } : {}),
+    previewBoards,
+  };
+}
+
+function defaultPacksForPlatform(platform                )           {
+  switch (platform) {
+    case 'android':
+      return ['android-m3@expressive'];
+    case 'miniprogram':
+      return ['miniprogram@wechat'];
+    case 'web':
+    case 'deck':
+    case 'doc':
+    case 'motion':
+    case '3d':
+      return ['web@wcag2.2'];
+    case 'ios':
+    default:
+      return ['apple-ios@26-liquid-glass'];
+  }
+}
+
+function slugifyProjectName(name        )         {
+  const ascii = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  if (ascii.length > 0) return ascii;
+  return `project-${shortHash(name).slice(0, 8)}`;
+}
+
+export function createDesignProject(input   
+               
+                         
+                          
+                           
+                         
+                                
+ )   
+           
+                        
+                            
+                          
+                           
+  {
+  const trimmedName = String(input.name ?? '').trim();
+  if (!trimmedName) {
+    throw new Error('Project name is required');
+  }
+  const slug = slugifyProjectName(trimmedName);
+  const requestedStorage                =
+    input.storage === 'repo'
+      ? 'repo'
+      : input.storage === 'standalone'
+        ? 'standalone'
+        : input.workspaceRoot
+          ? detectProjectSource(input.workspaceRoot)
+          : 'standalone';
+
+  let targetRoot        ;
+  if (requestedStorage === 'repo') {
+    const candidate = input.workspaceRoot?.trim() || input.defaultWorkspaceRoot?.trim() || process.cwd();
+    targetRoot = resolve(candidate);
+  } else if (input.workspaceRoot && input.workspaceRoot.trim() && input.storage !== 'standalone') {
+    targetRoot = resolve(input.workspaceRoot.trim());
+  } else if (input.workspaceRoot && input.workspaceRoot.trim() && !getStandaloneProjectsDir()) {
+    targetRoot = resolve(input.workspaceRoot.trim());
+  } else {
+    const baseDir = getStandaloneProjectsDir();
+    if (!baseDir) {
+      throw new Error('Standalone projects directory is disabled; pass an explicit workspaceRoot.');
+    }
+    mkdirSync(baseDir, { recursive: true });
+    let candidate = join(baseDir, slug);
+    let suffix = 2;
+    while (existsSync(candidate) && isWorkspaceInitialized(candidate)) {
+      candidate = join(baseDir, `${slug}-${suffix}`);
+      suffix += 1;
+    }
+    targetRoot = resolve(candidate);
+  }
+
+  mkdirSync(targetRoot, { recursive: true });
+  const packs =
+    Array.isArray(input.activePacks) && input.activePacks.length > 0
+      ? input.activePacks
+      : defaultPacksForPlatform(input.platform);
+
+  const alreadyInit = isWorkspaceInitialized(targetRoot);
+  const manifest = ensureDesignWorkspace(targetRoot, {
+    title: trimmedName,
+    activePacks: packs,
+  });
+
+  if (alreadyInit) {
+    let dirty = false;
+    if (manifest.title !== trimmedName) {
+      manifest.title = trimmedName;
+      dirty = true;
+    }
+    if (Array.isArray(input.activePacks) && input.activePacks.length > 0) {
+      manifest.activePacks = [...input.activePacks];
+      dirty = true;
+    }
+    if (dirty) {
+      manifest.rev += 1;
+      writeManifestBack(targetRoot, manifest, { projectDirty: true, touchedBoardIds: [] });
+    }
+  }
+
+  const finalSource                = requestedStorage === 'repo' ? 'repo' : detectProjectSource(targetRoot);
+  recordRecentProject(targetRoot, {
+    title: trimmedName,
+    source: finalSource,
+    archived: false,
+    setActive: true,
+  });
+
+  const finalManifest = readManifest(targetRoot);
+  const project = summarizeDesignRoot(basename(targetRoot) || slug, getDesignDir(targetRoot), {
+    source: finalSource,
+    archived: false,
+  });
+  if (!project) {
+    throw new Error(`Failed to initialize design project at ${targetRoot}`);
+  }
+
+  return {
+    ok: true,
+    workspaceRoot: targetRoot,
+    activeProjectRoot: targetRoot,
+    project,
+    manifest: finalManifest,
+  };
+}
+
+export function setActiveProject(workspaceRoot        )   
+           
+                            
+                          
+                           
+  {
+  const absRoot = resolve(workspaceRoot);
+  if (!isWorkspaceInitialized(absRoot)) {
+    throw new Error(`Design project not found at ${absRoot}`);
+  }
+  const manifest = readManifest(absRoot);
+  const registry = readProjectRegistry();
+  const existing = registry.projects.find((p) => resolve(p.rootPath) === absRoot);
+  const source                = existing?.source ?? detectProjectSource(absRoot);
+
+  recordRecentProject(absRoot, {
+    title: manifest.title,
+    source,
+    setActive: true,
+  });
+
+  const project = summarizeDesignRoot(basename(absRoot) || 'project', getDesignDir(absRoot), {
+    source,
+    archived: Boolean(existing?.archived),
+  });
+  if (!project) {
+    throw new Error(`Failed to summarize design project at ${absRoot}`);
+  }
+  return {
+    ok: true,
+    activeProjectRoot: absRoot,
+    project,
+    manifest,
+  };
+}
+
+function pickNextActiveProjectRoot(projects                         , excludeRoot        )                     {
+  const absExclude = resolve(excludeRoot);
+  for (const rec of projects) {
+    const abs = resolve(rec.rootPath);
+    if (abs === absExclude) continue;
+    if (rec.archived) continue;
+    if (isWorkspaceInitialized(abs)) return abs;
+  }
+  return undefined;
+}
+
+export function manageDesignProject(input   
+                        
+                              
+                 
+ )   
+           
+                              
+                        
+                             
+                            
+  {
+  const absRoot = resolve(input.workspaceRoot);
+  const registry = readProjectRegistry();
+  const now = new Date().toISOString();
+
+  if (input.action === 'rename') {
+    const nextTitle = String(input.title ?? '').trim();
+    if (!nextTitle) {
+      throw new Error('New project title is required for rename');
+    }
+    if (!isWorkspaceInitialized(absRoot)) {
+      throw new Error(`Design project not found at ${absRoot}`);
+    }
+    const manifest = readManifest(absRoot);
+    manifest.title = nextTitle;
+    manifest.rev += 1;
+    writeManifestBack(absRoot, manifest, { projectDirty: true, touchedBoardIds: [] });
+    recordRecentProject(absRoot, { title: nextTitle });
+    const active = readActiveProjectRoot();
+    return {
+      ok: true,
+      action: 'rename',
+      workspaceRoot: absRoot,
+      ...(active ? { activeProjectRoot: active } : {}),
+    };
+  }
+
+  if (input.action === 'archive' || input.action === 'unarchive') {
+    const archived = input.action === 'archive';
+    const existing = registry.projects.find((p) => resolve(p.rootPath) === absRoot);
+    let title = existing?.title;
+    if (!title && isWorkspaceInitialized(absRoot)) {
+      try {
+        title = readManifest(absRoot).title;
+      } catch {
+        // Ignore
+      }
+    }
+    const updatedRecord                        = {
+      rootPath: absRoot,
+      ...(title ? { title } : {}),
+      source: existing?.source ?? detectProjectSource(absRoot),
+      archived,
+      updatedAt: now,
+    };
+    const nextProjects = [
+      ...registry.projects.filter((p) => resolve(p.rootPath) !== absRoot),
+      updatedRecord,
+    ];
+    let nextActive = registry.activeProjectRoot ? resolve(registry.activeProjectRoot) : undefined;
+    if (archived && nextActive === absRoot) {
+      nextActive = pickNextActiveProjectRoot(nextProjects, absRoot);
+    }
+    writeProjectRegistry({
+      schemaVersion: 2,
+      ...(nextActive ? { activeProjectRoot: nextActive } : {}),
+      projects: nextProjects,
+    });
+    return {
+      ok: true,
+      action: input.action,
+      workspaceRoot: absRoot,
+      ...(nextActive ? { activeProjectRoot: nextActive } : {}),
+    };
+  }
+
+  if (input.action === 'delete') {
+    const remaining = registry.projects.filter((p) => resolve(p.rootPath) !== absRoot);
+    let nextActive = registry.activeProjectRoot ? resolve(registry.activeProjectRoot) : undefined;
+    if (nextActive === absRoot) {
+      nextActive = pickNextActiveProjectRoot(remaining, absRoot);
+    }
+    writeProjectRegistry({
+      schemaVersion: 2,
+      ...(nextActive ? { activeProjectRoot: nextActive } : {}),
+      projects: remaining,
+    });
+
+    // Safe deletion: ONLY delete on disk if strictly inside design-projects/ or scratch/ AND NOT a git repo!
+    const standaloneDir = getStandaloneProjectsDir();
+    const scratchDir = getScratchProjectsDir();
+    const insideManagedDir =
+      isStrictDescendantPath(absRoot, standaloneDir) || isStrictDescendantPath(absRoot, scratchDir);
+    const hasOwnGit = existsSync(join(absRoot, '.git'));
+    let deletedFromDisk = false;
+    if (insideManagedDir && !hasOwnGit && existsSync(absRoot)) {
+      rmSync(absRoot, { recursive: true, force: true });
+      deletedFromDisk = true;
+    }
+
+    return {
+      ok: true,
+      action: 'delete',
+      workspaceRoot: absRoot,
+      deletedFromDisk,
+      ...(nextActive ? { activeProjectRoot: nextActive } : {}),
+    };
+  }
+
+  throw new Error(`Unsupported project management action: ${String(input.action)}`);
+}
+
+export async function listProjects(
+  workspaceRoot        ,
+  opts                                ,
+)           
+                                           
+                         
+                             
+   {
+  const absWorkspaceRoot = resolve(workspaceRoot);
+  const designDir = getDesignDir(absWorkspaceRoot);
+  const projects                   = [];
+  const seenDesignDirs = new Set        ();
+  let activeProject                    ;
+
+  // Discover cross-conversation projects from local registry, standalone design-projects/, & scratch/.
+  // Skip global host discovery when inspecting isolated ephemeral temp workspaces in unit tests
+  // unless an explicit registry/projects/scratch override is configured.
+  const allowGlobalDiscovery = !isEphemeralTempPath(absWorkspaceRoot) || hasExplicitRegistryOverride();
+  const registry = allowGlobalDiscovery ? readProjectRegistry() : { schemaVersion: 2         , projects: [] };
+  const registryByRoot = new Map                               ();
+  for (const rec of registry.projects) {
+    registryByRoot.set(resolve(rec.rootPath), rec);
+  }
+
+  const pushUnique = (summary                       )          => {
+    if (!summary) return false;
+    const key = resolve(summary.designDir);
+    if (seenDesignDirs.has(key)) return false;
+    seenDesignDirs.add(key);
+    projects.push(summary);
+    return true;
+  };
+
+  const rootMeta = registryByRoot.get(absWorkspaceRoot);
+  const rootSummary = summarizeDesignRoot('default', designDir, {
+    source: rootMeta?.source,
+    archived: rootMeta?.archived,
+  });
+  if (pushUnique(rootSummary)) {
+    activeProject = rootSummary .slug;
+  }
+
+  const projectsDir = join(designDir, 'projects');
+  if (existsSync(projectsDir)) {
+    for (const slug of readdirSync(projectsDir).sort()) {
+      const subDir = join(projectsDir, slug);
+      try {
+        if (!statSync(subDir).isDirectory()) continue;
+        pushUnique(summarizeDesignRoot(slug, subDir));
+      } catch {
+        // Skip unreadable entry
+      }
+    }
+  }
+
+  const wsIndexPath = join(designDir, 'workspace.json');
+  if (existsSync(wsIndexPath)) {
+    try {
+      const wsIndex = JSON.parse(readFileSync(wsIndexPath, 'utf8'))                  ;
+      if (wsIndex.activeProject) activeProject = wsIndex.activeProject;
+      for (const ref of wsIndex.projects ?? []) {
+        if (projects.some((p) => p.slug === ref.slug)) continue;
+        const abs = resolve(designDir, ref.relDesignDir);
+        pushUnique(summarizeDesignRoot(ref.slug, abs));
+      }
+    } catch {
+      // Ignore malformed workspace.json
+    }
+  }
+
+  const session = readSessionState(absWorkspaceRoot);
+  if (session.activeProject) activeProject = session.activeProject;
+
+  const externalProjects                   = [];
+  const collectExternalRoot = (rootCandidate        , forcedSource                )       => {
+    try {
+      const absCandidate = resolve(rootCandidate);
+      const candDesignDir = getDesignDir(absCandidate);
+      if (seenDesignDirs.has(resolve(candDesignDir))) return;
+      const slug = basename(absCandidate) || 'project';
+      const rec = registryByRoot.get(absCandidate);
+      const summary = summarizeDesignRoot(slug, candDesignDir, {
+        source: rec?.source ?? forcedSource,
+        archived: rec?.archived,
+      });
+      if (summary) {
+        seenDesignDirs.add(resolve(summary.designDir));
+        externalProjects.push(summary);
+      }
+    } catch {
+      // Skip invalid or inaccessible entries
+    }
+  };
+
+  if (allowGlobalDiscovery) {
+    for (const rec of registry.projects) {
+      collectExternalRoot(rec.rootPath, rec.source);
+    }
+
+    const standaloneDir = getStandaloneProjectsDir();
+    if (standaloneDir && existsSync(standaloneDir)) {
+      try {
+        for (const name of readdirSync(standaloneDir).slice(0, 60)) {
+          const sub = join(standaloneDir, name);
+          try {
+            if (!statSync(sub).isDirectory()) continue;
+            collectExternalRoot(sub, 'standalone');
+          } catch {
+            // Skip unreadable entry
+          }
+        }
+      } catch {
+        // Skip unreadable standalone dir
+      }
+    }
+
+    const scratchDir = getScratchProjectsDir();
+    if (scratchDir && existsSync(scratchDir)) {
+      try {
+        const entries = readdirSync(scratchDir).slice(0, 40);
+        for (const name of entries) {
+          const sub = join(scratchDir, name);
+          try {
+            if (!statSync(sub).isDirectory()) continue;
+            collectExternalRoot(sub, 'standalone');
+          } catch {
+            // Skip unreadable entry
+          }
+        }
+      } catch {
+        // Skip unreadable scratch dir
+      }
+    }
+  }
+
+  externalProjects.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+  projects.push(...externalProjects);
+
+  const visibleProjects = opts?.includeArchived ? projects : projects.filter((p) => !p.archived);
+  const globalActive = allowGlobalDiscovery ? readActiveProjectRoot() : undefined;
+  const activeProjectRoot =
+    globalActive ??
+    (rootSummary && !rootSummary.archived ? absWorkspaceRoot : visibleProjects[0]?.rootPath);
+
+  return {
+    projects: visibleProjects                                             ,
+    ...(activeProject ? { activeProject } : {}),
+    ...(activeProjectRoot ? { activeProjectRoot } : {}),
+  };
+}
+
+export async function listAllDrafts(
+  workspaceRoot        ,
+  opts    
+                    
+                      
+                         
+                   
+   ,
+)                               {
+  const listed = await listProjects(workspaceRoot, { includeArchived: false });
+  const projects = listed.projects                               ;
+  const filterProjectRoot = opts?.projectRoot?.trim() ? resolve(opts.projectRoot.trim()) : undefined;
+  const filterPlatform = opts?.platform?.trim().toLowerCase() || undefined;
+  const filterQuery = opts?.query?.trim().toLowerCase() || undefined;
+  const filterStatus = opts?.status?.trim().toLowerCase() || undefined;
+
+  const scopedItems                          = [];
+
+  for (const proj of projects) {
+    if (!proj.rootPath) continue;
+    const absProjRoot = resolve(proj.rootPath);
+    if (filterProjectRoot && absProjRoot !== filterProjectRoot) continue;
+    try {
+      const manifest = readManifest(absProjRoot);
+      const comments = readComments(absProjRoot);
+      const commentCounts = new Map                ();
+      for (const th of Object.values(comments.threads ?? {})) {
+        if (th.resolved) continue;
+        const bId = th.anchor?.boardId;
+        if (!bId) continue;
+        commentCounts.set(bId, (commentCounts.get(bId) ?? 0) + 1);
+      }
+
+      for (const board of Object.values(manifest.boards ?? {})) {
+        if (filterPlatform && filterPlatform !== 'all' && board.platform.toLowerCase() !== filterPlatform) {
+          continue;
+        }
+        const status              = board.status ?? 'draft';
+        if (filterQuery) {
+          const hay = `${board.label} ${board.id} ${proj.title} ${proj.slug} ${board.platform}`.toLowerCase();
+          if (!hay.includes(filterQuery)) continue;
+        }
+        const updatedAt = getLatestBoardMtimeIso(absProjRoot, board, proj.updatedAt);
+        scopedItems.push({
+          boardId: board.id,
+          label: board.label,
+          platform: board.platform,
+          status,
+          w: board.w,
+          h: board.h,
+          ...(board.contentHash ? { contentHash: board.contentHash } : {}),
+          ...(board.dominantBg ? { dominantBg: board.dominantBg } : {}),
+          ...(updatedAt ? { updatedAt } : {}),
+          commentCount: commentCounts.get(board.id) ?? 0,
+          projectRoot: absProjRoot,
+          projectTitle: proj.title,
+          projectSlug: proj.slug,
+          projectSource: proj.source ?? 'standalone',
+        });
+      }
+    } catch {
+      // Skip unreadable project gracefully
+    }
+  }
+
+  const statusCounts                    = {
+    all: 0,
+    draft: 0,
+    'in-review': 0,
+    approved: 0,
+    implemented: 0,
+    archived: 0,
+  };
+  for (const item of scopedItems) {
+    statusCounts[item.status] = (statusCounts[item.status] ?? 0) + 1;
+    if (item.status !== 'archived') {
+      statusCounts.all += 1;
+    }
+  }
+
+  const drafts = scopedItems.filter((item) => {
+    if (!filterStatus || filterStatus === 'all') {
+      return item.status !== 'archived';
+    }
+    return item.status === filterStatus;
+  });
+
+  drafts.sort((a, b) => {
+    const cmp = (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '');
+    if (cmp !== 0) return cmp;
+    return a.boardId.localeCompare(b.boardId);
+  });
+
+  return {
+    totalCount: drafts.length,
+    statusCounts,
+    drafts,
+  };
+}
+
+export function relativeFromDesign(workspaceRoot        , absPath        )         {
+  return relative(getDesignDir(workspaceRoot), absPath).split('\\').join('/');
+}

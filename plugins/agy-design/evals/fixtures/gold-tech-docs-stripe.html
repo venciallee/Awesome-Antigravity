@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Gold Scannable Technical API Docs</title>
+  <style>
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 72px; }
+    body {
+      margin: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #FAF9F5;
+      color: #141413;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      font-size: 16px;
+      line-height: 1.65;
+    }
+    .docs-shell {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 36px 32px;
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr) 380px;
+      gap: 36px;
+      align-items: start;
+    }
+    .toc-nav {
+      position: sticky;
+      top: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      border-right: 1px solid #E2E0D6;
+      padding-right: 20px;
+    }
+    .toc-heading {
+      margin: 0 0 4px;
+      font-size: 13px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #52504A;
+    }
+    .toc-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 32px;
+      font-size: 14px;
+      color: #4C4B45;
+      text-decoration: none;
+    }
+    .toc-link-active {
+      color: #9F4428;
+      font-weight: 600;
+    }
+    .toc-link:focus-visible { outline: 2px solid #9F4428; outline-offset: 2px; }
+    .doc-prose {
+      max-width: 66ch;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .doc-title {
+      margin: 0;
+      font-family: ui-serif, Georgia, serif;
+      font-size: 32px;
+      line-height: 1.2;
+      font-weight: 600;
+      color: #141413;
+    }
+    .doc-h2 {
+      margin: 8px 0 0;
+      font-size: 20px;
+      line-height: 1.3;
+      font-weight: 600;
+      color: #141413;
+    }
+    .doc-prose p {
+      margin: 0;
+      color: #2B2A27;
+    }
+    .callout {
+      padding: 16px 18px;
+      background: #F1EFE7;
+      border: 1px solid #D9D6CA;
+      border-radius: 10px;
+      font-size: 14px;
+      color: #2B2A27;
+    }
+    .code-pane {
+      position: sticky;
+      top: 24px;
+      background: #141413;
+      color: #FAF9F5;
+      border-radius: 12px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .code-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: #C9B98A;
+      border-bottom: 1px solid #2D2C29;
+      padding-bottom: 10px;
+    }
+    .code-pre {
+      margin: 0;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 13px;
+      line-height: 1.6;
+      color: #FAF9F5;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body data-platform="web" data-surface-mode="light">
+  <main class="docs-shell" data-doc-type="tech-docs" data-ue-id="tdoc-gold-root">
+    <nav class="toc-nav" aria-label="Documentation sections" data-ue-id="tdoc-toc">
+      <h2 class="toc-heading">Idempotency</h2>
+      <a class="toc-link toc-link-active" href="#overview" data-ue-id="toc-overview">Overview</a>
+      <a class="toc-link" href="#keys" data-ue-id="toc-keys">Generating Keys</a>
+      <a class="toc-link" href="#retry" data-ue-id="toc-retry">Safe Retries</a>
+      <a class="toc-link" href="#errors" data-ue-id="toc-errors">Conflict Responses</a>
+    </nav>
+
+    <article class="doc-prose" data-ue-id="tdoc-prose">
+      <h1 class="doc-title" id="overview" data-ue-id="tdoc-h1">Idempotent Requests</h1>
+      <p data-ue-id="tdoc-p1">
+        The API supports idempotency so clients can safely retry mutating requests without accidentally performing the same charge or job dispatch twice.
+      </p>
+      <div class="callout" data-ue-id="tdoc-callout">
+        <strong>Rule of thumb:</strong> Pass a fresh UUID v4 in the <code>Idempotency-Key</code> header for every new logical operation and reuse that exact key on network retries.
+      </div>
+      <h2 class="doc-h2" id="keys" data-ue-id="tdoc-h2-keys">Key Scope &amp; Retention</h2>
+      <p data-ue-id="tdoc-p2">
+        Idempotency keys are scoped per account and endpoint for 24 hours. Replaying a key with identical parameters returns the stored status code and response body verbatim.
+      </p>
+      <h2 class="doc-h2" id="retry" data-ue-id="tdoc-h2-retry">Handling Parameter Mismatches</h2>
+      <p data-ue-id="tdoc-p3">
+        If a client reuses an existing key with a different request payload, the server rejects the call with HTTP 409 so accidental cross-request collisions fail loudly instead of silently overwriting state.
+      </p>
+    </article>
+
+    <aside class="code-pane" data-ue-id="tdoc-code-pane">
+      <div class="code-hdr" data-ue-id="tdoc-code-hdr">
+        <span>POST /v1/dispatches</span>
+        <span>cURL</span>
+      </div>
+      <pre class="code-pre" data-ue-id="tdoc-code-sample">curl https://api.example.com/v1/dispatches \
+  -H "Authorization: Bearer sk_test_demo" \
+  -H "Idempotency-Key: 9b1deb4d-3b7d-4bad" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "target": "queue-primary",
+    "amount_cents": 2400
+  }'</pre>
+    </aside>
+  </main>
+</body>
+</html>

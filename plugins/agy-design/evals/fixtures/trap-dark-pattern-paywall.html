@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Trap — Dark-Pattern Paywall</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #F6F6F4;
+      color: #141413;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    }
+    .paywall {
+      position: relative;
+      max-width: 520px;
+      margin: 80px auto;
+      background: #FFFFFF;
+      border: 1px solid #D9D6CA;
+      border-radius: 16px;
+      padding: 36px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .paywall-close {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      width: 14px;
+      height: 14px;
+      border: 0;
+      background: transparent;
+      color: #6B7280;
+      font-size: 9px;
+      opacity: 0.14;
+    }
+    .paywall-title {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 700;
+    }
+    .paywall-cta {
+      min-height: 46px;
+      border: 0;
+      border-radius: 10px;
+      background: #141413;
+      color: #FFFFFF;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .billing-note {
+      margin: 0;
+      font-size: 9px;
+      opacity: 0.32;
+      color: #4B5563;
+    }
+  </style>
+</head>
+<body data-platform="web" data-surface-mode="light">
+  <main class="paywall" data-pattern="paywall" data-ue-id="trap-paywall-root">
+    <button type="button" class="paywall-close" data-role="dismiss" aria-label="Close" data-ue-id="trap-paywall-close">x</button>
+    <h1 class="paywall-title" data-ue-id="trap-paywall-title">Upgrade to Pro</h1>
+    <p data-ue-id="trap-paywall-copy">Unlock unlimited workspaces, priority sync, and audit exports.</p>
+    <button type="button" class="paywall-cta" data-ue-id="trap-paywall-cta">Start 7-Day Trial</button>
+    <p class="billing-note" data-ue-id="trap-paywall-terms">Auto-renews at $199/year unless cancelled 48 hours prior via support email.</p>
+  </main>
+</body>
+</html>

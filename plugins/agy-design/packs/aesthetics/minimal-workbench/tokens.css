@@ -1,0 +1,224 @@
+@layer pack {
+  :root,
+  :host,
+  [data-aesthetic="minimal-workbench"],
+  [data-surface-mode="light"] {
+    /* 95/5 Five-Level Neutral Gray Ladder (Light Native Workbench) */
+    --mw-canvas: #ffffff;
+    --mw-artifact: #f7f7f7;
+    --mw-bubble: #f2f2f2;
+    --mw-sidebar: #eceaeb;
+    --mw-rail-active: #d4d2d3;
+
+    /* 1px Structural Hairlines */
+    --mw-border: #e8e8e8;
+    --mw-border-soft: #efefef;
+
+    /* High-Contrast Neutral Inks (All >= 4.5:1 WCAG AA) */
+    --mw-ink: #171717;
+    --mw-ink-secondary: #595959; /* Collapsed tool/process trace: 7.0:1 on #FFF, 6.0:1 on #ECEAEB */
+    --mw-ink-muted: #6e6e6e;     /* 5.07:1 on #FFF, 4.73:1 on #F7F7F7 */
+
+    /* 5% Restrained Interactive Accent */
+    --mw-accent: #1d4ed8;
+    --mw-accent-ink: #ffffff;
+    --mw-accent-soft: rgba(29, 78, 216, 0.08);
+
+    /* Structural Split-View Geometry */
+    --mw-topbar-h: 49px;
+    --mw-rail-w: 19.8%;
+    --mw-right-compact-w: 17.8%;
+    --mw-right-expanded-w: 28.5%;
+    --mw-reading-max: 750px; /* 38-42 CJK chars / 68-74ch Latin */
+    --mw-input-max: 860px;
+
+    /* Radii & Zero-Shadow Flatness */
+    --mw-radius-sm: 6px;
+    --mw-radius-md: 10px;
+    --mw-radius-lg: 14px;
+    --mw-radius-capsule: 22px;
+
+    /* Latin-First Offline System Typography Stack */
+    --mw-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+      "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+    --mw-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "PingFang SC", monospace;
+
+    /* Semantic Cross-Pack Bindings */
+    --bg-canvas: var(--mw-canvas);
+    --bg-primary: var(--mw-canvas);
+    --bg-secondary: var(--mw-artifact);
+    --bg-subtle: var(--mw-sidebar);
+    --text-primary: var(--mw-ink);
+    --text-secondary: var(--mw-ink-secondary);
+    --border-subtle: var(--mw-border);
+    --accent: var(--mw-accent);
+  }
+
+  /* Dark Mode Five-Level Neutral Ladder */
+  :root[data-surface-mode="dark"],
+  :host([data-surface-mode="dark"]),
+  [data-aesthetic="minimal-workbench"][data-surface-mode="dark"] {
+    --mw-canvas: #141414;
+    --mw-artifact: #1c1c1c;
+    --mw-bubble: #242424;
+    --mw-sidebar: #181718;
+    --mw-rail-active: #2e2c2d;
+
+    --mw-border: #2c2c2c;
+    --mw-border-soft: #232323;
+
+    --mw-ink: #f3f3f2;
+    --mw-ink-secondary: #a8a6a8;
+    --mw-ink-muted: #8f8d8f;
+
+    --mw-accent: #60a5fa;
+    --mw-accent-ink: #0a1426;
+    --mw-accent-soft: rgba(96, 165, 250, 0.14);
+  }
+
+  /* macOS Split-View Workbench Shell */
+  .ag-mw-shell {
+    display: grid;
+    grid-template-rows: var(--mw-topbar-h) minmax(0, 1fr);
+    grid-template-columns: minmax(200px, var(--mw-rail-w)) minmax(0, 1fr) minmax(200px, var(--mw-right-compact-w));
+    min-height: 100dvh;
+    background: var(--mw-canvas);
+    color: var(--mw-ink);
+    font-family: var(--mw-font-sans);
+  }
+
+  .ag-mw-shell[data-right-pane="expanded"] {
+    grid-template-columns: minmax(200px, var(--mw-rail-w)) minmax(0, 1fr) minmax(280px, var(--mw-right-expanded-w));
+  }
+
+  .ag-mw-topbar {
+    grid-column: 1 / -1;
+    height: var(--mw-topbar-h);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--mw-border);
+    background: var(--mw-canvas);
+  }
+
+  .ag-mw-sidebar {
+    background: var(--mw-sidebar);
+    border-right: 1px solid var(--mw-border);
+    padding: 10px 8px;
+    overflow: auto;
+  }
+
+  .ag-mw-rail-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+    padding: 6px 10px;
+    border-radius: var(--mw-radius-sm);
+    color: var(--mw-ink);
+    font-size: 13px;
+  }
+
+  .ag-mw-rail-item[aria-current="page"],
+  .ag-mw-rail-item.is-active {
+    background: var(--mw-rail-active);
+    font-weight: 500;
+  }
+
+  /* Locked Reading Measure (~750px) & Unboxed AI Prose */
+  .ag-mw-prose {
+    width: 100%;
+    max-width: var(--mw-reading-max);
+    margin-inline: auto;
+    font-size: 15px;
+    line-height: 1.65;
+    color: var(--mw-ink);
+  }
+
+  .ag-mw-user-bubble {
+    background: var(--mw-bubble);
+    color: var(--mw-ink);
+    border-radius: var(--mw-radius-lg);
+    padding: 10px 14px;
+    max-width: 78%;
+    margin-inline-start: auto;
+  }
+
+  .ag-mw-trace {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--mw-ink-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .ag-mw-artifact {
+    background: var(--mw-artifact);
+    border: 1px solid var(--mw-border);
+    border-radius: var(--mw-radius-md);
+    padding: 14px 16px;
+    box-shadow: none;
+  }
+
+  .ag-mw-input-dock {
+    width: 100%;
+    max-width: var(--mw-input-max);
+    margin: 0 auto;
+    background: var(--mw-canvas);
+    border: 1px solid var(--mw-border);
+    border-radius: var(--mw-radius-capsule);
+    padding: 10px 14px;
+  }
+
+  /* Booktabs Borderless Editorial Table */
+  .ag-mw-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    line-height: 1.5;
+    margin-block: 16px;
+  }
+
+  .ag-mw-table th,
+  .ag-mw-table td {
+    text-align: left;
+    vertical-align: top;
+    padding: 12px 16px 12px 0;
+    border-left: 0;
+    border-right: 0;
+    background: transparent;
+  }
+
+  .ag-mw-table th:last-child,
+  .ag-mw-table td:last-child {
+    padding-right: 0;
+  }
+
+  .ag-mw-table thead th {
+    font-weight: 600;
+    color: var(--mw-ink);
+    border-top: 1px solid var(--mw-ink);
+    border-bottom: 1px solid var(--mw-border);
+  }
+
+  .ag-mw-table tbody td {
+    border-bottom: 1px solid var(--mw-border-soft);
+  }
+
+  .ag-mw-table tbody tr:last-child td {
+    border-bottom: 1px solid var(--mw-ink);
+  }
+
+  .ag-mw-rail-item:focus-visible,
+  button:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--mw-accent);
+    outline-offset: 2px;
+  }
+}

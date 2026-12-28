@@ -1,0 +1,154 @@
+@layer pack {
+  :root[data-platform="android"],
+  [data-platform="android"] {
+    /* Viewport & Mandatory Edge-to-Edge WindowInsets (Compact 412x915dp default) */
+    --frame-w: 412px;
+    --frame-h: 915px;
+    --inset-top: 36px;      /* WindowInsets.statusBars + punch-hole cutout */
+    --inset-bottom: 24px;   /* 24px gesture nav pill | 48px 3-button nav */
+    --safe-top: var(--inset-top);
+    --safe-bottom: var(--inset-bottom);
+    --ag-safe-top: var(--inset-top);
+    --ag-safe-bottom: var(--inset-bottom);
+    --predictive-back-edge: 20px;
+    --margin-x: 16px;       /* 16dp Compact, 24dp Medium/Expanded */
+    --grid-unit: 8px;
+    --touch-min: 48px;
+    --touch-gap-min: 8px;
+
+    /* Roboto / System Sans Stack (Zero External CDNs) */
+    --font-sans: Roboto, "Roboto Flex", "Noto Sans", system-ui, -apple-system, sans-serif;
+    --font-mono: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    /* M3 15-Role Baseline Type Scale (sp -> px) */
+    --md-display-lg:  400 57px/64px var(--font-sans); --md-tr-display-lg:  -0.25px;
+    --md-display-md:  400 45px/52px var(--font-sans); --md-tr-display-md:   0px;
+    --md-display-sm:  400 36px/44px var(--font-sans); --md-tr-display-sm:   0px;
+    --md-headline-lg: 400 32px/40px var(--font-sans); --md-tr-headline-lg:  0px;
+    --md-headline-md: 400 28px/36px var(--font-sans); --md-tr-headline-md:  0px;
+    --md-headline-sm: 400 24px/32px var(--font-sans); --md-tr-headline-sm:  0px;
+    --md-title-lg:    400 22px/28px var(--font-sans); --md-tr-title-lg:     0px;
+    --md-title-md:    500 16px/24px var(--font-sans); --md-tr-title-md:    +0.15px;
+    --md-title-sm:    500 14px/20px var(--font-sans); --md-tr-title-sm:    +0.10px;
+    --md-body-lg:     400 16px/24px var(--font-sans); --md-tr-body-lg:     +0.50px;
+    --md-body-md:     400 14px/20px var(--font-sans); --md-tr-body-md:     +0.25px;
+    --md-body-sm:     400 12px/16px var(--font-sans); --md-tr-body-sm:     +0.40px;
+    --md-label-lg:    500 14px/20px var(--font-sans); --md-tr-label-lg:    +0.10px;
+    --md-label-md:    500 12px/16px var(--font-sans); --md-tr-label-md:    +0.50px;
+    --md-label-sm:    500 11px/16px var(--font-sans); --md-tr-label-sm:    +0.50px;
+
+    /* M3 Expressive +15 Emphasized Weight Variants */
+    --md-display-lg-emph:  500 57px/64px var(--font-sans);
+    --md-display-md-emph:  500 45px/52px var(--font-sans);
+    --md-display-sm-emph:  500 36px/44px var(--font-sans);
+    --md-headline-lg-emph: 500 32px/40px var(--font-sans);
+    --md-headline-md-emph: 500 28px/36px var(--font-sans);
+    --md-headline-sm-emph: 500 24px/32px var(--font-sans);
+    --md-title-lg-emph:    500 22px/28px var(--font-sans);
+    --md-title-md-emph:    700 16px/24px var(--font-sans);
+    --md-title-sm-emph:    700 14px/20px var(--font-sans);
+    --md-body-lg-emph:     500 16px/24px var(--font-sans);
+    --md-body-md-emph:     500 14px/20px var(--font-sans);
+    --md-body-sm-emph:     500 12px/16px var(--font-sans);
+    --md-label-lg-emph:    700 14px/20px var(--font-sans);
+    --md-label-md-emph:    700 12px/16px var(--font-sans);
+    --md-label-sm-emph:    700 11px/16px var(--font-sans);
+
+    /* 10-Level M3 + M3 Expressive Shape Scale */
+    --shape-none: 0px;
+    --shape-xs: 4px;
+    --shape-sm: 8px;
+    --shape-md: 12px;
+    --shape-lg: 16px;
+    --shape-lg-inc: 20px;
+    --shape-xl: 28px;
+    --shape-xl-inc: 32px;
+    --shape-xxl: 48px;
+    --shape-full: 9999px;
+
+    /* 5 HCT Tonal Surface Containers — Light (N-100 to N-90) */
+    --md-surface: #fef7ff;
+    --md-surface-container-lowest: #ffffff;
+    --md-surface-container-low: #f7f2fa;
+    --md-surface-container: #f3edf7;
+    --md-surface-container-high: #ece6f0;
+    --md-surface-container-highest: #e6e0e9;
+
+    --md-on-surface: #1d1b20;
+    --md-on-surface-variant: #49454f;
+    --md-outline: #79747e;
+    --md-outline-variant: #cac4d0;
+
+    --md-primary: #6750a4;
+    --md-on-primary: #ffffff;
+    --md-primary-container: #eaddff;
+    --md-on-primary-container: #21005d;
+    --md-secondary: #625b71;
+    --md-secondary-container: #e8def8;
+    --md-on-secondary-container: #1d192b;
+    --md-tertiary: #7d5260;
+    --md-tertiary-container: #ffd8e4;
+    --md-error: #b3261e;
+    --md-on-error: #ffffff;
+    --md-inverse-surface: #322f35;
+    --md-inverse-on-surface: #f5eff7;
+
+    /* M3 Expressive Spatial & Effects Spring Curves */
+    --md-motion-spatial-dur: 420ms;
+    --md-motion-spatial: linear(0, 0.02 1.5%, 0.25 5%, 0.78 11%, 1.04 18%, 1.06 23%, 1.01 38%, 1);
+    --md-motion-effects-dur: 200ms;
+    --md-motion-effects: cubic-bezier(0.2, 0, 0, 1);
+
+    /* Cross-pack convenience aliases */
+    --bg-primary: var(--md-surface);
+    --label-primary: var(--md-on-surface);
+    --label-secondary: var(--md-on-surface-variant);
+    --accent: var(--md-primary);
+  }
+
+  /* 5 HCT Tonal Surface Containers — Dark (N-4 to N-22: Tonal Elevation Replaces Shadows) */
+  :root[data-platform="android"][data-surface-mode="dark"],
+  [data-platform="android"][data-surface-mode="dark"] {
+    --md-surface: #141218;
+    --md-surface-container-lowest: #0f0d13;
+    --md-surface-container-low: #1d1b20;
+    --md-surface-container: #211f26;
+    --md-surface-container-high: #2b2930;
+    --md-surface-container-highest: #36343b;
+
+    --md-on-surface: #e6e0e9;
+    --md-on-surface-variant: #cac4d0;
+    --md-outline: #938f99;
+    --md-outline-variant: #49454f;
+
+    --md-primary: #d0bcff;
+    --md-on-primary: #381e72;
+    --md-primary-container: #4f378b;
+    --md-on-primary-container: #eaddff;
+    --md-secondary: #ccc2dc;
+    --md-secondary-container: #4a4458;
+    --md-on-secondary-container: #e8def8;
+    --md-tertiary: #efb8c8;
+    --md-tertiary-container: #633b48;
+    --md-error: #f2b8b5;
+    --md-on-error: #601410;
+    --md-inverse-surface: #e6e0e9;
+    --md-inverse-on-surface: #322f35;
+  }
+
+  /* Window Size Class Container Margin Adaptation */
+  @container (min-width: 600px) {
+    [data-platform="android"] {
+      --margin-x: 24px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root[data-platform="android"],
+    [data-platform="android"] {
+      --md-motion-spatial-dur: 120ms;
+      --md-motion-spatial: ease-out;
+      --md-motion-effects-dur: 120ms;
+    }
+  }
+}

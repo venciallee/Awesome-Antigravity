@@ -1,0 +1,16 @@
+{
+  "id": "swiss-technical",
+  "name": "Swiss Technical — High-Density Grid",
+  "kind": "aesthetic",
+  "platform": "any",
+  "era": "timeless",
+  "version": "1.0.0",
+  "description": "High-density Swiss modernist technical dashboard aesthetic: exposed 1px hairline structural grid, tabular-nums KPI hierarchy, strict neutral surfaces, sharp 2-4px radii, and restrained semantic status signals.",
+  "surfaceModes": ["light", "dark"],
+  "files": {
+    "tokensCss": "tokens.css",
+    "tokensJson": "tokens.json",
+    "guidance": "guidance.md",
+    "rules": "rules.json"
+  }
+}

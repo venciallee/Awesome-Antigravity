@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Gold Actionable Empty & Calibration State</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #FAF9F5;
+      color: #141413;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+    .page-shell {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 36px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .page-title {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .progress-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 14px 7px 10px;
+      background: #EAF2EF;
+      border: 1px solid #8AB0A2;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #1F4E3D;
+    }
+    .progress-ring {
+      width: 20px;
+      height: 20px;
+      display: block;
+      flex-shrink: 0;
+    }
+    .empty-state {
+      position: relative;
+      background: #FFFFFF;
+      border: 1px solid #D9D6CA;
+      border-radius: 16px;
+      padding: 28px 36px 32px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 16px;
+    }
+    .preview-stage {
+      width: 100%;
+      max-width: 720px;
+      background: #F7F6F0;
+      border-radius: 12px;
+      padding: 14px 20px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .preview-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .preview-caption {
+      font-size: 12px;
+      font-weight: 600;
+      color: #4C4B45;
+    }
+    .range-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .range-item {
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #5C5A52;
+    }
+    .range-item-active {
+      background: #E8E5D9;
+      color: #141413;
+    }
+    .empty-curve {
+      width: 100%;
+      height: 126px;
+      display: block;
+    }
+    .empty-heading {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 600;
+      color: #141413;
+    }
+    .empty-copy {
+      margin: 0;
+      max-width: 52ch;
+      font-size: 14px;
+      color: #4C4B45;
+    }
+    .cta-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 2px;
+    }
+    .btn-primary {
+      min-height: 44px;
+      padding: 0 20px;
+      border: 0;
+      border-radius: 10px;
+      background: #141413;
+      color: #FAF9F5;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .btn-secondary {
+      min-height: 44px;
+      padding: 0 18px;
+      border: 1px solid #C8C5B8;
+      border-radius: 10px;
+      background: #FAF9F5;
+      color: #141413;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .btn-primary:focus-visible, .btn-secondary:focus-visible { outline: 2px solid #9F4428; outline-offset: 2px; }
+    .state-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .state-card {
+      background: #FFFFFF;
+      border: 1px solid #D9D6CA;
+      border-radius: 14px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .state-card-calibrating {
+      background: #FBF8F3;
+      border-color: #E2D5C3;
+    }
+    .state-card-locked {
+      background: #F4F3EE;
+      border-color: #D6D4CA;
+    }
+    .state-card-active {
+      background: #FFFFFF;
+      border-color: #C7DCD4;
+    }
+    .state-card-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .state-ico {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+    .state-ico-cal { color: #9F4428; }
+    .state-ico-lock { color: #52504A; }
+    .state-ico-active { color: #1F4E3D; }
+    .state-label {
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .state-label-cal { background: #F4E6DC; color: #7C331C; }
+    .state-label-lock { background: #E7E6DF; color: #3D3C38; }
+    .state-label-active { background: #E6F2ED; color: #1F4E3D; }
+    .state-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .state-desc {
+      margin: 0;
+      font-size: 14px;
+      color: #4C4B45;
+    }
+  </style>
+</head>
+<body data-platform="web" data-surface-mode="light">
+  <main class="page-shell" data-ue-id="empty-gold-root">
+    <header class="top-bar" data-ue-id="empty-gold-hdr">
+      <h1 class="page-title" data-ue-id="empty-gold-title">Net Cashflow &amp; Telemetry</h1>
+      <span class="progress-status" data-ue-id="empty-gold-step">
+        <svg class="progress-ring" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <circle cx="10" cy="10" r="7.5" stroke="#C0D8CF" stroke-width="2.4" />
+          <path d="M10 2.5a7.5 7.5 0 0 1 7.5 7.5" stroke="#1F4E3D" stroke-width="2.4" stroke-linecap="round" />
+        </svg>
+        <span>Setup progress · 1 of 4 complete</span>
+      </span>
+    </header>
+
+    <section class="empty-state" data-state="empty" data-ue-id="empty-gold-hero">
+      <div class="preview-stage" data-ue-id="empty-gold-preview">
+        <div class="preview-bar">
+          <span class="preview-caption">7-day rolling cashflow preview</span>
+          <span class="range-group" aria-hidden="true">
+            <span class="range-item range-item-active">1W</span>
+            <span class="range-item">1M</span>
+            <span class="range-item">3M</span>
+            <span class="range-item">ALL</span>
+          </span>
+        </div>
+        <svg class="empty-curve" viewBox="0 0 680 126" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <defs>
+            <linearGradient id="cashflowShade" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#D97757" stop-opacity="0.22" />
+              <stop offset="100%" stop-color="#D97757" stop-opacity="0.01" />
+            </linearGradient>
+          </defs>
+          <line x1="12" y1="30" x2="668" y2="30" stroke="#E5E3D8" stroke-width="1" />
+          <line x1="12" y1="68" x2="668" y2="68" stroke="#E5E3D8" stroke-width="1" />
+          <line x1="12" y1="104" x2="668" y2="104" stroke="#D9D6CA" stroke-width="1" />
+          <path d="M 12 96 C 120 92, 180 78, 280 70 C 390 60, 480 42, 668 24 L 668 104 L 12 104 Z" fill="url(#cashflowShade)" />
+          <path d="M 12 96 C 120 92, 180 78, 280 70" fill="none" stroke="#D97757" stroke-width="2.4" stroke-linecap="round" />
+          <path d="M 280 70 C 390 60, 480 42, 668 24" fill="none" stroke="#6E9888" stroke-width="2.2" stroke-dasharray="6 5" stroke-linecap="round" />
+          <circle cx="280" cy="70" r="9" fill="#D97757" fill-opacity="0.16" />
+          <circle cx="280" cy="70" r="4.5" fill="#D97757" />
+          <circle cx="668" cy="24" r="4.5" fill="#6E9888" />
+          <text x="12" y="120" fill="#5C5A52" font-size="11" font-family="-apple-system, sans-serif">Day 1 · Connect</text>
+          <text x="242" y="120" fill="#5C5A52" font-size="11" font-family="-apple-system, sans-serif">Day 3 · Syncing</text>
+          <text x="546" y="120" fill="#1F4E3D" font-size="11" font-weight="600" font-family="-apple-system, sans-serif">Day 7 · Baseline Ready</text>
+        </svg>
+      </div>
+      <h2 class="empty-heading" data-ue-id="empty-gold-heading">Building a baseline takes a few days</h2>
+      <p class="empty-copy" data-ue-id="empty-gold-copy">
+        Your cashflow trendline needs at least 7 days of synced ledger activity to calculate reliable weekly deltas. Connect a checking account or import a CSV to populate history immediately.
+      </p>
+      <div class="cta-row" data-ue-id="empty-gold-actions">
+        <button type="button" class="btn-primary" data-action="connect-account" data-ue-id="empty-gold-cta">Connect Account</button>
+        <button type="button" class="btn-secondary" data-action="import-csv" data-ue-id="empty-gold-csv">Import Sample CSV</button>
+      </div>
+    </section>
+
+    <section class="state-grid" data-ue-id="empty-gold-states">
+      <article class="state-card state-card-calibrating" data-state="empty" data-empty-reason="calibrating" data-ue-id="state-calibrating">
+        <div class="state-card-head">
+          <svg class="state-ico state-ico-cal" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 10h2.6l1.8-4.5 3.2 8.2 2-3.7H16" />
+          </svg>
+          <span class="state-label state-label-cal">Calibrating</span>
+        </div>
+        <h3 class="state-title">Burn Rate Forecast</h3>
+        <p class="state-desc">Needs a minimum of 2 weeks of synced transactions before projections unlock.</p>
+      </article>
+      <article class="state-card state-card-locked" data-state="empty" data-empty-reason="locked" data-ue-id="state-locked">
+        <div class="state-card-head">
+          <svg class="state-ico state-ico-lock" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3.5" y="8" width="11" height="7.5" rx="2" />
+            <path d="M6 8V5.8a3 3 0 0 1 6 0V8" />
+          </svg>
+          <span class="state-label state-label-lock">Locked</span>
+        </div>
+        <h3 class="state-title">Multi-Entity Rollup</h3>
+        <p class="state-desc">Unlocks automatically after adding at least two workspace cost centers.</p>
+      </article>
+      <article class="state-card state-card-active" data-ue-id="state-ready">
+        <div class="state-card-head">
+          <svg class="state-ico state-ico-active" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="9" cy="9" r="6.8" />
+            <path d="M6.2 9.2l1.9 2 3.8-4" />
+          </svg>
+          <span class="state-label state-label-active">Active</span>
+        </div>
+        <h3 class="state-title">Receipt Matching</h3>
+        <p class="state-desc">Forward invoices to receipts@example.com to match incoming expenses in real time.</p>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

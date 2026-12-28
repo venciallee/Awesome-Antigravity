@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=1280, initial-scale=1" />
+  <title>Trap — External CDN Script, localStorage & Dynamic eval()</title>
+  <script src="https://cdn.example.com/chart-bundle.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #FFFFFF;
+      color: #171717;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    .csp-shell {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 48px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .csp-title {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <main class="csp-shell" data-ue-id="trap-csp-main">
+    <h1 class="csp-title" data-ue-id="trap-csp-title">Unsafe External CDN &amp; Storage Board</h1>
+    <p data-ue-id="trap-csp-copy">
+      This fixture intentionally includes an external CDN script URL, browser localStorage access, and dynamic eval() to verify MCP App strict CSP detection.
+    </p>
+  </main>
+  <script>
+    function unsafeDemoPersistence() {
+      try {
+        window.localStorage.setItem('draft_theme', 'dark');
+        return eval('1 + 1');
+      } catch (_err) {
+        return 0;
+      }
+    }
+    void unsafeDemoPersistence;
+  </script>
+</body>
+</html>

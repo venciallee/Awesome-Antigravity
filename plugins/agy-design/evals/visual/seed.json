@@ -1,0 +1,5 @@
+[
+  {"id":"tide","group":"mobile","task":"Check the next high tide and set an alert. 查看下一次高潮时间并设置提醒。","a":"library/orbit.png","b":"library/orbit-alt.png"},
+  {"id":"print","group":"editorial","task":"Discover the theme and open the collection. 了解本期主题并进入作品集。","a":"library/folio-alt.png","b":"library/folio.png"},
+  {"id":"venue","group":"desktop","task":"Find the available rehearsal slot. 找到可预约的排练时间。","a":"library/dispatch.png","b":"library/dispatch-alt.png"}
+]

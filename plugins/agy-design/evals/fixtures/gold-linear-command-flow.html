@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="dark">
+<head>
+  <meta charset="utf-8" />
+  <title>Gold Linear Keyboard-First Command Flow</title>
+  <style>
+    * { box-sizing: border-box; }
+    html {
+      scroll-padding-top: 64px;
+      background: #0D0E12;
+      color: #F3F4F6;
+    }
+    body {
+      margin: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #0D0E12;
+      color: #F3F4F6;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .workbench-shell {
+      display: grid;
+      grid-template-columns: 232px minmax(0, 1fr) 360px;
+      min-height: 800px;
+      background: #0D0E12;
+      color: #F3F4F6;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .rail {
+      background: #12141B;
+      color: #F3F4F6;
+      border-right: 1px solid #262936;
+      padding: 20px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .rail-brand {
+      font-size: 15px;
+      font-weight: 600;
+      color: #F3F4F6;
+    }
+    .cmd-trigger {
+      min-height: 36px;
+      width: 100%;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid #2E3242;
+      background: #191C26;
+      color: #D4D7E1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+    }
+    .cmd-trigger:focus-visible, .row-btn:focus-visible, .toast-undo:focus-visible {
+      outline: 2px solid #93C5FD;
+      outline-offset: 2px;
+    }
+    .kbd {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 12px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: #252938;
+      color: #E5E7EB;
+    }
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 34px;
+      padding: 0 10px;
+      border-radius: 7px;
+      color: #B4B9C9;
+      text-decoration: none;
+    }
+    .nav-item-active {
+      background: #1D2130;
+      color: #F3F4F6;
+      font-weight: 600;
+    }
+    .list-pane {
+      display: flex;
+      flex-direction: column;
+      background: #0D0E12;
+      color: #F3F4F6;
+      border-right: 1px solid #262936;
+      padding-bottom: 24px;
+    }
+    .list-hdr {
+      position: sticky;
+      top: 0;
+      background: #0D0E12;
+      color: #F3F4F6;
+      border-bottom: 1px solid #262936;
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .list-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+      color: #F3F4F6;
+    }
+    .hint-bar {
+      font-size: 12px;
+      color: #A5ACBF;
+    }
+    .issue-group-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 24px;
+      background: #11131B;
+      border-bottom: 1px solid #1E212E;
+      font-size: 12px;
+      font-weight: 600;
+      color: #B4B9C9;
+    }
+    .issue-group-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .issue-group-count {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      color: #9CA3B8;
+    }
+    .issue-row {
+      display: grid;
+      grid-template-columns: 74px minmax(0, 1fr) 114px 68px;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 24px;
+      background: #0D0E12;
+      border-bottom: 1px solid #1E212E;
+    }
+    .issue-row-active {
+      background: #161924;
+    }
+    .issue-id {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 12px;
+      color: #A5ACBF;
+    }
+    .issue-title {
+      color: #F3F4F6;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .issue-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .st-glyph {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      display: block;
+    }
+    .st-progress { color: #FCD34D; }
+    .st-queued { color: #CBD5E1; }
+    .st-ready { color: #6EE7B7; }
+    .row-btn {
+      min-height: 30px;
+      padding: 0 10px;
+      border-radius: 6px;
+      border: 1px solid #32374A;
+      background: #1D2130;
+      color: #F3F4F6;
+      font-size: 12px;
+    }
+    .peek-pane {
+      background: #12141B;
+      color: #F3F4F6;
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .peek-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #262936;
+      padding-bottom: 12px;
+    }
+    .peek-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      color: #F3F4F6;
+    }
+    .peek-props {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #262936;
+    }
+    .peek-prop-row {
+      display: grid;
+      grid-template-columns: 104px minmax(0, 1fr);
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+    }
+    .peek-prop-key {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: #9CA3B8;
+    }
+    .peek-prop-ico {
+      width: 14px;
+      height: 14px;
+      color: #9CA3B8;
+      flex-shrink: 0;
+    }
+    .peek-prop-val {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: #E5E7EB;
+      font-weight: 500;
+    }
+    .peek-meta {
+      font-size: 13px;
+      color: #B4B9C9;
+      margin: 0;
+    }
+    .toast-bar {
+      position: fixed;
+      left: 24px;
+      bottom: 20px;
+      background: #1D2130;
+      border: 1px solid #363C52;
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      font-size: 13px;
+      color: #F3F4F6;
+    }
+    .toast-undo {
+      min-height: 28px;
+      padding: 0 10px;
+      border: 1px solid #4A5270;
+      border-radius: 6px;
+      background: #272D42;
+      color: #F3F4F6;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body data-platform="web" data-surface-mode="dark">
+  <div class="workbench-shell" data-ue-id="lin-gold-shell">
+    <aside class="rail" data-ue-id="lin-rail">
+      <div class="rail-brand" data-ue-id="lin-brand">Core Platform</div>
+      <button type="button" class="cmd-trigger" data-action="open-command-palette" data-ue-id="lin-cmd">
+        <span>Quick actions</span>
+        <span class="kbd">⌘K</span>
+      </button>
+      <nav class="nav-list" aria-label="Workspace navigation" data-ue-id="lin-nav">
+        <a class="nav-item nav-item-active" href="#triage" data-ue-id="lin-nav-triage"><span>Triage</span><span class="kbd">10</span></a>
+        <a class="nav-item" href="#cycle" data-ue-id="lin-nav-cycle"><span>Active Cycle</span><span class="kbd">12</span></a>
+        <a class="nav-item" href="#backlog" data-ue-id="lin-nav-backlog"><span>Backlog</span><span class="kbd">38</span></a>
+      </nav>
+    </aside>
+
+    <main class="list-pane" data-ue-id="lin-list-pane">
+      <header class="list-hdr" data-ue-id="lin-list-hdr">
+        <h1 class="list-title" data-ue-id="lin-list-title">Triage Queue</h1>
+        <span class="hint-bar" data-ue-id="lin-hints">J/K move · S status · P priority · Esc close peek</span>
+      </header>
+
+      <div class="issue-group-hdr" data-ue-id="lin-grp-progress">
+        <span class="issue-group-title st-progress">
+          <svg class="st-glyph" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.4" />
+            <path d="M7 2.6a4.4 4.4 0 0 1 0 8.8V2.6z" fill="currentColor" />
+          </svg>
+          <span>In Progress</span>
+        </span>
+        <span class="issue-group-count">3</span>
+      </div>
+      <div class="issue-row issue-row-active" data-ue-id="lin-row-1">
+        <span class="issue-id">ENG-412</span>
+        <span class="issue-title">Preserve scroll anchor when Side Peek closes</span>
+        <span class="issue-status st-progress">
+          <svg class="st-glyph" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.4" />
+            <path d="M7 2.6a4.4 4.4 0 0 1 0 8.8V2.6z" fill="currentColor" />
+          </svg>
+          <span>In Progress</span>
+        </span>
+        <button type="button" class="row-btn" data-action="edit-status" data-ue-id="lin-act-1">Status</button>
+      </div>
+      <div class="issue-row" data-ue-id="lin-row-2">
+        <span class="issue-id">ENG-413</span>
+        <span class="issue-title">Sync optimistic delta queue on reconnect</span>
+        <span class="issue-status st-progress">
+          <svg class="st-glyph" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.4" />
+            <path d="M7 2.6a4.4 4.4 0 0 1 0 8.8V2.6z" fill="currentColor" />
+          </svg>
+          <span>In Progress</span>
+        </span>
+        <button type="button" class="row-btn" data-action="edit-status" data-ue-id="lin-act-2">Status</button>
+      </div>
+      <div class="issue-row" data-ue-id="lin-row-3">
+        <span class="issue-id">ENG-414</span>
+        <span class="issue-title">Batch keyboard focus restoration on Esc</span>
+        <span class="issue-status st-progress">
+          <svg class="st-glyph" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.4" />
+            <path d="M7 2.6a4.4 4.4 0 0 1 0 8.8V2.6z" fill="currentColor" />
+          </svg>
+          <span>In Progress</span>
+        </span>
+        <button type="button" class="row-btn" data-action="edit-status" data-ue-id="lin-act-3">Status</button>
+      </div>
+
+      <div class="issue-group-hdr" data-ue-id="lin-grp-todo">
+        <span class="issue-group-title st-queued">
+          <svg class="st-glyph" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.4 2.1" />
+          </svg>
+          <span>Todo · Up Next</span>
+        </span>
+        <span class="issue-group-count">4</span>
+      </div>
+      <div class="issue-row" data-ue-id="lin-row-4">
+        <span class="issue-id">ENG-415</span>
+        <span class="issue-title">Support bulk priority updates on selected rows</span>
+        <span class="issue-status st-queued">
+          <svg class="st-glyph" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.4 2.1" />
+          </svg>
+          <span>Queued</span>
+        </span>
+        <button type="button" class="row-btn" data-action="edit-status" data-ue-id="lin-act-4">Status</button>
+      </div>
+      <div class="issue-row" data-ue-id="lin-row-5">
+        <span class="issue-id">ENG-416</span>
+        <span class="issue-title">Deduplicate Cmd+K quick filter history items</span>
+        <span class="issue-status st-queued">
+          <svg class="st-glyph" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.4 2.1" />
+          </svg>
+          <span>Queued</span>
+        </span>
+        <button type="button" class="row-btn" data-action="edit-status" data-ue-id="lin-act-5">Status</button>
+      </div>
+      <div class="issue-row" data-ue-id="lin-row-6">
+        <span class="issue-id">ENG-417</span>
+        <span class="issue-title">Debounce label autocomplete under 50ms</span>
+        <span class="issue-status st-queued">
+          <svg class="st-glyph" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.4 2.1" />
+          </svg>
+          <span>Queued</span>
+        </span>
+        <button type="button" class="row-btn" data-action="edit-status" data-ue-id="lin-act-6">Status</button>
+      </div>
+      <div class="issue-row" data-ue-id="lin-row-7">
+        <span class="issue-id">ENG-418</span>
+        <span class="issue-title">Retain cycle filter tokens across tab reloads</span>
+        <span class="issue-status st-queued">
+          <svg class="st-glyph" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.4 2.1" />
+          </svg>
+          <span>Queued</span>
+        </span>
+        <button type="button" class="row-btn" data-action="edit-status" data-ue-id="lin-act-7">Status</button>
+      </div>
+
+      <div class="issue-group-hdr" data-ue-id="lin-grp-ready">
+        <span class="issue-group-title st-ready">
+          <svg class="st-glyph" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.4" />
+            <path d="M7 2.6a4.4 4.4 0 1 1-3.1 7.5L7 7V2.6z" fill="currentColor" />
+          </svg>
+          <span>Ready for Review</span>
+        </span>
+        <span class="issue-group-count">3</span>
+      </div>
+      <div class="issue-row" data-ue-id="lin-row-8">
+        <span class="issue-id">ENG-419</span>
+        <span class="issue-title">Emit non-blocking undo toast on archive</span>
+        <span class="issue-status st-ready">
+          <svg class="st-glyph" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.4" />
+            <path d="M7 2.6a4.4 4.4 0 1 1-3.1 7.5L7 7V2.6z" fill="currentColor" />
+          </svg>
+          <span>Ready</span>
+        </span>
+        <button type="button" class="row-btn" data-action="edit-status" data-ue-id="lin-act-8">Status</button>
+      </div>
+      <div class="issue-row" data-ue-id="lin-row-9">
+        <span class="issue-id">ENG-420</span>
+        <span class="issue-title">Guard stale mutation retries with idempotency</span>
+        <span class="issue-status st-ready">
+          <svg class="st-glyph" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.4" />
+            <path d="M7 2.6a4.4 4.4 0 1 1-3.1 7.5L7 7V2.6z" fill="currentColor" />
+          </svg>
+          <span>Ready</span>
+        </span>
+        <button type="button" class="row-btn" data-action="edit-status" data-ue-id="lin-act-9">Status</button>
+      </div>
+      <div class="issue-row" data-ue-id="lin-row-10">
+        <span class="issue-id">ENG-421</span>
+        <span class="issue-title">Pin scroll-padding-top above sticky list bar</span>
+        <span class="issue-status st-ready">
+          <svg class="st-glyph" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.4" />
+            <path d="M7 2.6a4.4 4.4 0 1 1-3.1 7.5L7 7V2.6z" fill="currentColor" />
+          </svg>
+          <span>Ready</span>
+        </span>
+        <button type="button" class="row-btn" data-action="edit-status" data-ue-id="lin-act-10">Status</button>
+      </div>
+    </main>
+
+    <aside class="peek-pane" aria-label="Side peek details" data-ue-id="lin-peek">
+      <div class="peek-hdr" data-ue-id="lin-peek-hdr">
+        <h2 class="peek-title">ENG-412 · Side Peek</h2>
+        <span class="kbd">ESC</span>
+      </div>
+      <div class="peek-props" data-ue-id="lin-peek-props">
+        <div class="peek-prop-row">
+          <span class="peek-prop-key">
+            <svg class="peek-prop-ico" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+              <circle cx="7" cy="7" r="5" />
+              <path d="M7 3v4l2.4 1.6" stroke-linecap="round" />
+            </svg>
+            <span>Status</span>
+          </span>
+          <span class="peek-prop-val st-progress">
+            <svg class="st-glyph" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+              <circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.4" />
+              <path d="M7 2.6a4.4 4.4 0 0 1 0 8.8V2.6z" fill="currentColor" />
+            </svg>
+            <span>In Progress</span>
+          </span>
+        </div>
+        <div class="peek-prop-row">
+          <span class="peek-prop-key">
+            <svg class="peek-prop-ico" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+              <path d="M3 10.5V8.5M7 10.5V6M11 10.5V3.5" />
+            </svg>
+            <span>Priority</span>
+          </span>
+          <span class="peek-prop-val">High · P1</span>
+        </div>
+        <div class="peek-prop-row">
+          <span class="peek-prop-key">
+            <svg class="peek-prop-ico" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+              <circle cx="7" cy="4.8" r="2.2" />
+              <path d="M2.8 11.8c.8-2 2.3-3 4.2-3s3.4 1 4.2 3" />
+            </svg>
+            <span>Assignee</span>
+          </span>
+          <span class="peek-prop-val">Core Runtime</span>
+        </div>
+        <div class="peek-prop-row">
+          <span class="peek-prop-key">
+            <svg class="peek-prop-ico" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+              <path d="M2.5 7.5l4.8-4.8h4.2v4.2l-4.8 4.8-4.2-4.2z" />
+              <circle cx="9.2" cy="4.8" r="0.9" fill="currentColor" stroke="none" />
+            </svg>
+            <span>Cycle</span>
+          </span>
+          <span class="peek-prop-val">Cycle 14 · Q4</span>
+        </div>
+      </div>
+      <p class="peek-meta" data-ue-id="lin-peek-desc">
+        Inspecting an issue opens inline on the right so list filters, keyboard focus, and scroll position remain untouched on the left.
+      </p>
+      <p class="peek-meta" data-ue-id="lin-peek-sync">
+        Local optimistic store updated in 0ms; background sync queue committed delta #1984 cleanly.
+      </p>
+    </aside>
+  </div>
+
+  <div class="toast-bar" role="status" data-ue-id="lin-toast">
+    <span>ENG-412 moved to In Progress</span>
+    <button type="button" class="toast-undo" data-action="undo" data-ue-id="lin-toast-undo">Undo ⌘Z</button>
+  </div>
+</body>
+</html>

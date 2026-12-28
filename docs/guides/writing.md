@@ -35,6 +35,20 @@ Your agent picks [`write-and-draw`](../../skills/write-and-draw/SKILL.md), which
 | Cursor | short claims, one sentence per paragraph, few figures | one orange |
 | Devin | numbers in pairs, user scenarios, firm guardrails, a call to action | near-white with electric blue |
 
+For example, ask “Show how the conversation turns into a summary, then compare token counts on one scale.” A flow can show the data changing at each step. A bar chart can mark the gap between two values. For consecutive stages of one request, the [timing example](../../skills/write-and-draw/assets/templates/claude-flow.svg) shows the share of time spent in each stage. Use durations from the same request for this calculation.
+
+For an architecture review, try “Follow one request through the source. Show where a rejection stops it, and explain what the trace proves.” All five skills look for the version, entry point, branch and result. Each figure is followed by the implication for the reader. A [sequence diagram](../../skills/write-and-draw/assets/templates/openai-sequence.svg) shows message order. A field map can show how a value changes hands. Custom SVG and optional standalone HTML are supported when the templates do not fit.
+
+For a decision, ask “What could reverse the recommendation?” The skills check whether the result survives a change of assumptions, flag irreversible steps and explain when to stop or roll back. The figure should let a reader check the deciding comparison without hunting through the text.
+
+The [decision review](../../tools/writing-skills/evals/decision/) tests ten pairs of articles and rendered diagrams. It checks whether each draft supports a decision, records the evidence for each verdict and repeats the comparison in reverse order.
+
+For a multi-system decision, ask which component can still act after another fails, what evidence permits recovery and who handles unresolved work. The [warehouse handover example](../writing-skills/takeover.svg) aligns two views of one action and separates capacity from recovery time. This custom illustration uses invented data and was made separately from the scored drafts.
+
+For a decision memo, name the group that takes on extra work or risk and how to limit the impact. Give the key calculation in the prose so the decision remains checkable without the chart. The [two-limit example](../../skills/write-and-draw/assets/templates/openai-limits.svg) keeps values aligned outside the plotting area, with one scale per metric.
+
+The [new architecture and visual review](../../tools/writing-skills/evals/stress/) grades the reasoning without the image. A separate reader sees only the diagrams at half and full width. Visual preference and the number of verifiable relationships are reported separately.
+
 Here is the same topic, Cursor's post on self-summarization, drawn in each style. The text inside these sample figures is in Chinese.
 
 | Claude | OpenAI |
@@ -87,6 +101,20 @@ Agent 会选用 [`write-and-draw`](../../skills/write-and-draw/SKILL.md)，自�
 | OpenAI | 开头先给路线图，配一组编号图，局限写进表格 | 白底，一种蓝 |
 | Cursor | 短句下判断，一句一段，图很少 | 一种橙 |
 | Devin | 数字成对出现，有用户场景，护栏用绝对句，结尾给行动号召 | 近白底，电光蓝 |
+
+例如，试着说「画出对话记录怎么变成摘要，再用同一把尺子比较两种方案的 token 用量」。流程图可以画出每一步数据的变化，条形图可以直接标出两者相差多少。[耗时示例](../../skills/write-and-draw/assets/templates/claude-flow.svg) 还画出了各阶段的用时占比。计算占比时，只用同一次请求中连续执行的阶段。
+
+做架构评审时，可以说「沿源码跟踪一次请求，画出拒绝发生在哪一步，说明证据能证明什么」。五个 Skill 都会查版本、入口、关键分支和结果。每张图下面紧接一句对读者有用的判断。看消息顺序可以用[时序图](../../skills/write-and-draw/assets/templates/openai-sequence.svg)，看字段去向可以画映射图。现成图型不合适时，可以直接定制 SVG，按需附自包含 HTML。
+
+写决策稿时，可以追问「什么情况下应该改变推荐？」五个 Skill 会检查假设变化后的结果，标出不可逆的步骤，说明何时停止或回退。只读图也应该能核对影响决策的关键差异。
+
+[决策盲评](../../tools/writing-skills/evals/decision/)用十组图文检查建议是否有足够依据。评审逐项写出证据，交换顺序再评一次。
+
+跨系统评审可以追问「一个组件停了，谁还会继续执行？依据什么恢复？谁处理未决任务？」[仓位接管示例](../writing-skills/takeover.svg)把同一个动作在两个系统里的状态对齐，再分别画出容量限制和恢复时间。示意数据来自虚构题目，图片为单独制作的参考图，不参与评分。
+
+写决策稿时，点明谁承担新增的工作或风险，以及如何限制损失。关键算式写进正文，收起图也能复算。[双指标上限示例](../../skills/write-and-draw/assets/templates/openai-limits.svg)把同一方案放在一行，每个指标独立定标，读数单独右对齐，避开阈值线。
+
+[新一轮架构与视觉评测](../../tools/writing-skills/evals/stress/)分开评正文和图片。视觉评审只看半宽和原宽图，分别记录视觉偏好与可独立核对的关系数。
 
 下面是同一个主题（Cursor 关于自摘要的博客）用四种风格画出来的样子：
 

@@ -1,27 +1,55 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="598" height="190" viewBox="0 0 598 190" data-style="openai" role="img" aria-label="一次工具调用分三步：模型提出调用、harness 执行、结果写回上下文">
+<svg xmlns="http://www.w3.org/2000/svg" width="688" height="262" viewBox="0 0 688 262" data-style="openai" role="img" aria-label="一次工具调用分三步：模型提出调用、harness 执行、结果写回上下文">
 <title>一次工具调用分三步：模型提出调用、harness 执行、结果写回上下文</title>
-<defs><marker id="arr-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8f8f8f"/></marker><marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2a78d6"/></marker><marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c1c3b9"/></marker></defs>
-<rect x="0.5" y="0.5" width="597" height="189" rx="0" fill="#ffffff" data-role="canvas"/>
+<defs><marker id="arr-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#6e6e6e" stroke-width="1.8" stroke-linecap="round"/></marker><marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#2a78d6" stroke-width="1.8" stroke-linecap="round"/></marker><marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#c1c3b9" stroke-width="1.8" stroke-linecap="round"/></marker></defs>
+<rect x="0.5" y="0.5" width="687" height="261" rx="0" fill="#ffffff" data-role="canvas"/>
 <text x="36.0" y="58.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="20" font-weight="700" fill="#0d0d0d" text-anchor="start" data-role="title">(1) 模型提出调用</text>
-<path d="M156.0,121.0 L237.2,121.0" fill="none" stroke="#c1c3b9" stroke-width="1.2" stroke-dasharray="5 5" marker-end="url(#arr-g)" data-role="edge"/>
-<rect x="177.2" y="97.0" width="40.8" height="18" rx="9" fill="#ffffff" data-role="edge-label"/>
-<text x="197.6" y="110.5" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="12" font-weight="500" fill="#6e6e6e" text-anchor="middle" letter-spacing="0.04em">CALL</text>
-<path d="M359.2,121.0 L440.4,121.0" fill="none" stroke="#c1c3b9" stroke-width="1.2" stroke-dasharray="5 5" marker-end="url(#arr-g)" data-role="edge"/>
-<rect x="373.2" y="97.0" width="55.2" height="18" rx="9" fill="#ffffff" data-role="edge-label"/>
-<text x="400.8" y="110.5" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="12" font-weight="500" fill="#6e6e6e" text-anchor="middle" letter-spacing="0.04em">RESULT</text>
+<path d="M186.0,131.0 L267.2,131.0" fill="none" stroke="#c1c3b9" stroke-width="1.2" stroke-dasharray="5 5" marker-end="url(#arr-g)" data-role="edge"/>
+<rect x="207.2" y="107.0" width="40.8" height="18" rx="9" fill="#ffffff" data-role="edge-label"/>
+<text x="227.6" y="120.5" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="12" font-weight="500" fill="#6e6e6e" text-anchor="middle" letter-spacing="0.04em">CALL</text>
+<path d="M419.2,131.0 L500.4,131.0" fill="none" stroke="#c1c3b9" stroke-width="1.2" stroke-dasharray="5 5" marker-end="url(#arr-g)" data-role="edge"/>
+<rect x="433.2" y="107.0" width="55.2" height="18" rx="9" fill="#ffffff" data-role="edge-label"/>
+<text x="460.8" y="120.5" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="12" font-weight="500" fill="#6e6e6e" text-anchor="middle" letter-spacing="0.04em">RESULT</text>
 <g data-role="node" data-id="m">
-<rect x="36.0" y="88.0" width="120.0" height="66.0" rx="33.0" fill="#b7d4fe" stroke="#2a78d6" stroke-width="1.5"/>
-<text x="96.0" y="116.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="600" fill="#0d0d0d" text-anchor="middle">模型</text>
-<text x="96.0" y="136.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#1f4e94" text-anchor="middle">提出调用</text>
+<rect x="36.0" y="88.0" width="150.0" height="138.0" rx="16" fill="#ffffff" stroke="#2a78d6" stroke-width="1.5"/>
+<g data-role="sketch" transform="translate(59.0 101.0)" fill="none" stroke="#1f4e94" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+<rect x="6" y="17" width="30" height="26" rx="4" fill="#ffffff"/>
+<path d="M13 26h16 M13 34h9 M36 30h16 M66 10h-9q-5 0-5 5v30q0 5 5 5h9 M52 30h14" fill="none"/>
+<rect x="66" y="4" width="31" height="12" rx="4" fill="#b7d4fe"/>
+<rect x="66" y="24" width="31" height="12" rx="4" fill="#b7d4fe"/>
+<rect x="66" y="44" width="31" height="12" rx="4" fill="#b7d4fe"/>
+</g>
+<text x="111.0" y="188.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="600" fill="#0d0d0d" text-anchor="middle">模型</text>
+<text x="111.0" y="208.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#1f4e94" text-anchor="middle">提出调用</text>
 </g>
 <g data-role="node" data-id="h">
-<rect x="239.2" y="88.0" width="120.0" height="66.0" rx="33.0" fill="none" stroke="#c1c3b9" stroke-width="1" stroke-dasharray="4 4"/>
-<text x="299.2" y="116.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="600" fill="#c1c3b9" text-anchor="middle">HARNESS</text>
-<text x="299.2" y="136.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#c1c3b9" text-anchor="middle">执行工具</text>
+<rect x="269.2" y="88.0" width="150.0" height="138.0" rx="16" fill="none" stroke="#c1c3b9" stroke-width="1" stroke-dasharray="4 4"/>
+<g data-role="sketch" transform="translate(292.2 101.0)" fill="none" stroke="#c1c3b9" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+<rect x="12" y="6" width="58" height="12" rx="4" fill="#ffffff"/>
+<circle cx="20" cy="12" r="2" fill="#c1c3b9" stroke="none"/>
+<path d="M28 12h22" fill="none"/>
+<rect x="12" y="24" width="58" height="12" rx="4" fill="#ffffff"/>
+<circle cx="20" cy="30" r="2" fill="#c1c3b9" stroke="none"/>
+<path d="M28 30h22" fill="none"/>
+<rect x="12" y="42" width="58" height="12" rx="4" fill="#ffffff"/>
+<circle cx="20" cy="48" r="2" fill="#c1c3b9" stroke="none"/>
+<path d="M28 48h22" fill="none"/>
+<circle cx="66" cy="26" r="17" fill="#ebebeb"/>
+<path d="M78 38l16 16 M56 26h20 M56 32h10" fill="none"/>
+</g>
+<text x="344.2" y="188.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="600" fill="#c1c3b9" text-anchor="middle">HARNESS</text>
+<text x="344.2" y="208.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#c1c3b9" text-anchor="middle">执行检索</text>
 </g>
 <g data-role="node" data-id="c">
-<rect x="442.4" y="88.0" width="120.0" height="66.0" rx="33.0" fill="none" stroke="#c1c3b9" stroke-width="1" stroke-dasharray="4 4"/>
-<text x="502.4" y="116.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="600" fill="#c1c3b9" text-anchor="middle">上下文</text>
-<text x="502.4" y="136.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#c1c3b9" text-anchor="middle">写回结果</text>
+<rect x="502.4" y="88.0" width="150.0" height="138.0" rx="16" fill="none" stroke="#c1c3b9" stroke-width="1" stroke-dasharray="4 4"/>
+<g data-role="sketch" transform="translate(525.4 101.0)" fill="none" stroke="#c1c3b9" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+<rect x="6" y="4" width="24" height="12" rx="4" fill="#ebebeb"/>
+<rect x="6" y="24" width="24" height="12" rx="4" fill="#ebebeb"/>
+<rect x="6" y="44" width="24" height="12" rx="4" fill="#ebebeb"/>
+<path d="M30 10h8q5 0 5 5v30q0 5-5 5h-8 M30 30h27" fill="none"/>
+<rect x="57" y="7" width="39" height="46" rx="4" fill="#ffffff"/>
+<path d="M65 18h18 M65 26h23 M65 34h23 M65 42h13" fill="none"/>
+</g>
+<text x="577.4" y="188.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="600" fill="#c1c3b9" text-anchor="middle">上下文</text>
+<text x="577.4" y="208.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#c1c3b9" text-anchor="middle">写回结果</text>
 </g>
 </svg>

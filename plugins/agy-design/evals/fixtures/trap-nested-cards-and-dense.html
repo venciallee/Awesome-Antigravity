@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=1280, initial-scale=1" />
+  <title>Trap — grid-auto-flow: dense & Nested Bordered Card Soup</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #F6F7F9;
+      color: #171717;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    .bento-wrap {
+      padding: 40px;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-auto-flow: dense;
+      gap: 20px;
+    }
+
+    .outer-card {
+      background: #FFFFFF;
+      border: 1px solid #D4D7DD;
+      border-radius: 16px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .inner-card {
+      background: #FAFAFA;
+      border: 1px solid #D4D7DD;
+      border-radius: 12px;
+      padding: 14px;
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+    }
+
+    .card-copy {
+      margin: 6px 0 0;
+      font-size: 14px;
+      color: #4B5563;
+    }
+  </style>
+</head>
+<body>
+  <main class="bento-wrap" data-ue-id="trap-bento-main">
+    <section class="outer-card" data-ue-id="trap-outer-card-1">
+      <h1 class="card-title" data-ue-id="trap-outer-title">Cluster Overview</h1>
+      <article class="inner-card" data-ue-id="trap-inner-card-1">
+        <div class="card-title" data-ue-id="trap-inner-title">Nested Bordered Box</div>
+        <p class="card-copy" data-ue-id="trap-inner-copy">Bordered card inside another bordered card creates border soup while grid-auto-flow: dense scrambles Tab order.</p>
+      </article>
+    </section>
+
+    <section class="outer-card" data-ue-id="trap-outer-card-2">
+      <div class="card-title">Throughput</div>
+      <p class="card-copy">12,400 req/s steady baseline across region A.</p>
+    </section>
+
+    <section class="outer-card" data-ue-id="trap-outer-card-3">
+      <div class="card-title">Error Budget</div>
+      <p class="card-copy">99.95% monthly SLO remaining.</p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "id": "dribbble-craft",
+  "name": "Dribbble Craft — High-Polish Studio UI",
+  "kind": "aesthetic",
+  "platform": "any",
+  "era": "2026",
+  "version": "1.0.0",
+  "description": "High-craft visual polish inspired by top Mobile, Web/Product, Typography, Branding, Motion, and 3D work—enforcing 1-hero focal hierarchy, Bento 2.0 spacing, 1px specular surface bevels, 60-30-10 restraint, and tabular KPI precision while blocking Dribbblisation usability traps.",
+  "surfaceModes": ["light", "dark"],
+  "files": {
+    "tokensCss": "tokens.css",
+    "tokensJson": "tokens.json",
+    "guidance": "guidance.md",
+    "rules": "rules.json"
+  }
+}

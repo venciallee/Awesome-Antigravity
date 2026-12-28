@@ -7,22 +7,26 @@
   {
    "id": "ctx",
    "label": "上下文",
-   "sub": "当前对话历史"
+   "sub": "当前对话历史",
+   "sketch": "history"
   },
   {
    "id": "trig",
    "label": "触发",
-   "sub": "超过 80k token"
+   "sub": "超过 80k token",
+   "sketch": "threshold"
   },
   {
    "id": "sum",
    "label": "摘要",
-   "sub": "约 1,000 token"
+   "sub": "约 1,000 token",
+   "sketch": "compress"
   },
   {
    "id": "next",
    "label": "续跑",
-   "sub": "摘要 + 计划 + 剩余任务"
+   "sub": "摘要 + 计划 + 剩余任务",
+   "sketch": "resume"
   }
  ],
  "edges": [

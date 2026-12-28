@@ -1,3 +1,4 @@
+import type { SimulatorLifecycle } from '../simulator-lifecycle.ts';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { SetupRunner } from '../../cli/setup.ts';
 import type { MobileUseProjectConfig } from '../../config/project.ts';
@@ -44,6 +45,7 @@ export interface HubRouteContext {
   server: Server;
   /** Input through these drivers waits its turn in `inputQueue`. */
   drivers?: DriverRegistry;
+  lifecycle?: SimulatorLifecycle;
   inputQueue: InputQueue;
   leases: WindowLeases;
   touches: TouchGestures;

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=1280, initial-scale=1" />
+  <title>Trap — Polluted Editorial-Open Table With Card Frame, Header Fill & Vertical Borders</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #FAF9F5;
+      color: #141413;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      font-size: 15px;
+      line-height: 1.65;
+    }
+
+    .ep-wrap {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 48px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .ep-title {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 600;
+    }
+
+    .table-card {
+      background: #FFFFFF;
+      border: 1px solid #D5D2C8;
+      border-radius: 12px;
+      padding: 16px;
+    }
+
+    table.polluted-open {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    table.polluted-open thead th {
+      background: #ECE9DF;
+      border: 1px solid #D5D2C8;
+      padding: 10px 14px;
+      text-align: left;
+      font-weight: 600;
+    }
+
+    table.polluted-open tbody td {
+      border: 1px solid #D5D2C8;
+      padding: 10px 14px;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body>
+  <main class="ep-wrap" data-ue-id="trap-open-main">
+    <h1 class="ep-title" data-ue-id="trap-open-title">被污染的编辑式开放表格</h1>
+    <div class="table-card" data-ue-id="trap-open-card">
+      <table class="polluted-open" data-table-variant="editorial-open" data-ue-id="trap-open-table">
+        <thead>
+          <tr>
+            <th>维度</th>
+            <th>说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>表头底色</td>
+            <td>错误添加了实心浅灰底色与四周竖线框。</td>
+          </tr>
+          <tr>
+            <td>外层卡片</td>
+            <td>错误套入了带边框的 .table-card 容器。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>

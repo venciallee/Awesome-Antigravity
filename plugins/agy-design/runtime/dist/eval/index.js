@@ -1,0 +1,653 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, extname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compileStandaloneBoardPreviewHtml } from '../export/board-preview.js';
+                                                           
+import { validateChecks } from './action-probes.js';
+                                                                              
+import { compileBoard, compileBoardSource } from '../compiler/index.js';
+import { sanitizeLogicJsForClassicScript } from '../export/standalone-html.js';
+import { resolveActivePacks } from '../packs/index.js';
+                                                                                                               
+import { isWebFocus02Applicable, runCdpProbes } from './cdp-probes.js';
+                                                     
+import { isPackRuleApplicableToPlatform, runStaticProbesForBoard } from './static-probes.js';
+                                                                  
+
+export { sanitizeLogicJsForClassicScript };
+
+const PROBE_MAX_INLINE_ASSET_BYTES = 4 * 1024 * 1024; // 4 MiB local image inlining for about:blank CDP probes
+
+function inferProbeAssetMime(filePath        )         {
+  switch (extname(filePath).toLowerCase()) {
+    case '.png':
+      return 'image/png';
+    case '.jpg':
+    case '.jpeg':
+      return 'image/jpeg';
+    case '.webp':
+      return 'image/webp';
+    case '.gif':
+      return 'image/gif';
+    case '.svg':
+      return 'image/svg+xml';
+    case '.avif':
+      return 'image/avif';
+    case '.woff2':
+      return 'font/woff2';
+    case '.woff':
+      return 'font/woff';
+    default:
+      return 'application/octet-stream';
+  }
+}
+
+/**
+ * Resolves chunked `data-ag-asset` attributes (>128 KiB images deferred by compileBoard)
+ * plus relative `assets/`, `./assets/`, `../assets/`, `.design/assets/` paths in both
+ * HTML `src=""` and CSS `url(...)` into data URIs so `about:blank` CDP probes render
+ * full-resolution generated game/hero art without false `L1-IMG-BROKEN` defects.
+ */
+export function inlineLocalAssetsForCdpProbe(designDir        , html        )         {
+  const resolveToDataUri = (rawRef        )                => {
+    const trimmed = rawRef.trim();
+    if (!trimmed || /^(?:data:|blob:|https?:|#|javascript:)/i.test(trimmed)) return null;
+    const normalized = trimmed
+      .replace(/^(?:\.design\/)+/, '')
+      .replace(/^(?:\.\.\/)+/, '')
+      .replace(/^\.\//, '');
+    if (!/^assets\//.test(normalized)) return null;
+    const abs = resolve(designDir, normalized);
+    if (!abs.startsWith(resolve(designDir))) return null;
+    try {
+      if (!existsSync(abs)) return null;
+      const st = statSync(abs);
+      if (!st.isFile() || st.size > PROBE_MAX_INLINE_ASSET_BYTES) return null;
+      const mime = inferProbeAssetMime(abs);
+      const b64 = readFileSync(abs).toString('base64');
+      return `data:${mime};base64,${b64}`;
+    } catch {
+      return null;
+    }
+  };
+
+  let out = html.replace(
+    /(<(?:img|source|video|audio)\b[^>]*?)\bsrc\s*=\s*(["'])\2([^>]*?)\bdata-ag-asset\s*=\s*(["'])([^"']+)\4/gi,
+    (full, pre        , q        , mid        , _q2        , relPath        ) => {
+      const uri = resolveToDataUri(relPath);
+      if (!uri) return full;
+      return `${pre}src=${q}${uri}${q}${mid}data-ag-asset=${q}${relPath}${q}`;
+    },
+  );
+
+  out = out.replace(
+    /(<(?:img|source|video|audio)\b[^>]*?\bsrc\s*=\s*)(["'])([^"']+)\2/gi,
+    (full, pre        , q        , ref        ) => {
+      const uri = resolveToDataUri(ref);
+      return uri ? `${pre}${q}${uri}${q}` : full;
+    },
+  );
+
+  out = out.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (full, _q        , ref        ) => {
+    const uri = resolveToDataUri(ref);
+    return uri ? `url("${uri}")` : full;
+  });
+
+  return out;
+}
+
+/**
+ * Filter workspace active Design Packs for a specific board platform so platform-specific
+ * packs (iOS / Android / MiniProgram) never false-positive on boards of other platforms
+ * while aesthetic packs and web/universal WCAG packs continue applying cleanly.
+ */
+export function filterPackIdsForBoardPlatform(
+  packIds                   ,
+  platform               ,
+)           {
+  const p = String(platform).toLowerCase();
+  return packIds.filter((rawId) => {
+    const id = rawId.trim().toLowerCase();
+    if (/^apple-ios(?:@|-|$)/.test(id)) return p === 'ios';
+    if (/^android(?:-m3)?(?:@|-|$)/.test(id)) return p === 'android';
+    if (/^miniprogram(?:@|-|$)/.test(id)) return p === 'miniprogram';
+    return true;
+  });
+}
+
+                                        
+                                                  
+                               
+                                 
+                                  
+                               
+ 
+
+                                     
+                      
+                                        
+                           
+                         
+                           
+                            
+ 
+
+                                       
+                                        
+                                              
+                              
+                                     
+                           
+                           
+                           
+                           
+                                          
+ 
+
+function defaultPluginRoot()         {
+  const here = dirname(fileURLToPath(import.meta.url));
+  // runtime/src/eval -> plugin root is ../../..
+  return resolve(here, '..', '..', '..');
+}
+
+function atomicWriteJson(targetPath        , data         )       {
+  mkdirSync(dirname(targetPath), { recursive: true });
+  const tmpPath = `${targetPath}.tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  renameSync(tmpPath, targetPath);
+}
+
+function extractTokenValues(tokensJsonPath        )              {
+  const values = new Set        ();
+  if (!existsSync(tokensJsonPath)) return values;
+  try {
+    const raw = JSON.parse(readFileSync(tokensJsonPath, 'utf8'))           ;
+    const visit = (node         )       => {
+      if (!node || typeof node !== 'object') return;
+      const obj = node                           ;
+      if (typeof obj['$value'] === 'string') {
+        values.add(obj['$value'].trim().toLowerCase());
+      }
+      for (const [k, v] of Object.entries(obj)) {
+        if (k.startsWith('$')) continue;
+        visit(v);
+      }
+    };
+    visit(raw);
+  } catch {
+    // Ignore malformed tokens.json
+  }
+  return values;
+}
+
+function validate3dSceneBoard(board            , rawJson        , designDir        )                {
+  const findings                = [];
+  let parsed                         ;
+  try {
+    parsed = JSON.parse(rawJson)                           ;
+  } catch (err) {
+    findings.push({
+      id: 'L1-3D-SCENE-JSON',
+      severity: 'P0',
+      boardId: board.id,
+      layer: 0,
+      category: '3d',
+      message: `Invalid 3D scene JSON: ${err instanceof Error ? err.message : String(err)}`,
+      fixHint: 'Fix JSON syntax in .design/boards/<id>.scene.json.',
+    });
+    return findings;
+  }
+
+  // Verify no external CDN URLs inside scene.json
+  if (/https?:\/\//i.test(rawJson)) {
+    findings.push({
+      id: 'L1-CSP-EXT',
+      severity: 'P0',
+      boardId: board.id,
+      layer: 0,
+      category: 'csp',
+      message: 'External HTTP(S) asset URL found in 3D .scene.json (blocked by MCP App default-src none).',
+      fixHint: 'Store .glb / texture assets locally under .design/assets/3d/ and reference relative paths.',
+    });
+  }
+
+  const glbRel = parsed['glb'] ?? parsed['modelPath'];
+  if (typeof glbRel === 'string' && glbRel.trim()) {
+    const resolvedGlb = resolve(designDir, glbRel);
+    if (!existsSync(resolvedGlb)) {
+      findings.push({
+        id: 'L1-3D-GLB-MISSING',
+        severity: 'P1',
+        boardId: board.id,
+        layer: 0,
+        category: '3d',
+        message: `Referenced 3D asset '${glbRel}' does not exist under .design/.`,
+        fixHint: 'Run design_render_3d or embed procedural primitives in .scene.json.',
+      });
+    }
+  }
+
+  return findings;
+}
+
+                                
+                                
+                             
+                                 
+                                                 
+ 
+
+function loadProbeWorkspace(designDir        )                              {
+  const canvasPath = join(designDir, 'canvas.json');
+  const projectPath = join(designDir, 'project.json');
+  const boardsDir = join(designDir, 'boards');
+
+  if (!existsSync(canvasPath) && !existsSync(projectPath)) {
+    return null;
+  }
+
+  const boardMap = new Map                    ();
+  const edgeMap = new Map                  ();
+  const boardStatuses                         = {};
+  let activePacks           = [];
+
+  if (existsSync(canvasPath)) {
+    const manifest = JSON.parse(readFileSync(canvasPath, 'utf8'))                  ;
+    activePacks = manifest.activePacks ?? [];
+    for (const board of Object.values(manifest.boards ?? {})) {
+      boardMap.set(board.id, board);
+      const status = (board                                      )['status'];
+      if (typeof status === 'string') boardStatuses[board.id] = status;
+    }
+    for (const edge of Object.values(manifest.edges ?? {})) {
+      edgeMap.set(edge.id, edge);
+    }
+  }
+
+  if (existsSync(projectPath)) {
+    try {
+      const proj = JSON.parse(readFileSync(projectPath, 'utf8'))                           ;
+      if (Array.isArray(proj['activePacks'])) {
+        activePacks = proj['activePacks'].filter((p)              => typeof p === 'string');
+      }
+    } catch {
+      // Ignore malformed project.json
+    }
+  }
+
+  // Format v2 sharded sidecars: boards/*.meta.json + flows/*.edges.json
+  if (existsSync(boardsDir)) {
+    try {
+      for (const entry of readdirSync(boardsDir).sort()) {
+        if (!entry.endsWith('.meta.json')) continue;
+        const meta = JSON.parse(readFileSync(join(boardsDir, entry), 'utf8'))                           ;
+        const id = typeof meta['id'] === 'string' ? meta['id'] : entry.replace(/\.meta\.json$/, '');
+        const file =
+          typeof meta['file'] === 'string'
+            ? meta['file']
+            : `boards/${entry.replace(/\.meta\.json$/, '.html')}`;
+        if (typeof meta['status'] === 'string') {
+          boardStatuses[id] = meta['status'];
+        }
+        if (!boardMap.has(id)) {
+          boardMap.set(id, {
+            id,
+            label: typeof meta['label'] === 'string' ? meta['label'] : id,
+            file,
+            platform: (meta['platform']                          ) ?? 'web',
+            renderMode: (meta['renderMode']                            ) ?? 'shadow-static',
+            x: typeof meta['x'] === 'number' ? meta['x'] : 0,
+            y: typeof meta['y'] === 'number' ? meta['y'] : 0,
+            w: typeof meta['w'] === 'number' ? meta['w'] : 1280,
+            h: typeof meta['h'] === 'number' ? meta['h'] : 720,
+            contentHash: typeof meta['contentHash'] === 'string' ? meta['contentHash'] : '',
+          });
+        }
+      }
+    } catch {
+      // Ignore sidecar read error
+    }
+  }
+
+  const flowsDir = join(designDir, 'flows');
+  if (existsSync(flowsDir)) {
+    try {
+      for (const entry of readdirSync(flowsDir).sort()) {
+        if (!entry.endsWith('.edges.json')) continue;
+        const parsed = JSON.parse(readFileSync(join(flowsDir, entry), 'utf8'))           ;
+        const list = Array.isArray(parsed)
+          ? (parsed              )
+          : parsed && typeof parsed === 'object' && Array.isArray((parsed                           )['edges'])
+            ? ((parsed                           )['edges']              )
+            : [];
+        for (const edge of list) {
+          if (edge && typeof edge.id === 'string') edgeMap.set(edge.id, edge);
+        }
+      }
+    } catch {
+      // Ignore flows read error
+    }
+  }
+
+  return {
+    boards: Array.from(boardMap.values()),
+    edges: Array.from(edgeMap.values()),
+    activePacks,
+    boardStatuses,
+  };
+}
+
+function isExcludedByDefault(board            , status         )          {
+  const normFile = board.file.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (normFile.startsWith('archive/') || normFile.startsWith('explorations/')) return true;
+  if (status === 'archived' || status === 'deprecated') return true;
+  return false;
+}
+
+export async function runDesignProbe(
+  workspaceRoot        ,
+  opts                        ,
+)                                {
+  const designDir = join(workspaceRoot, '.design');
+  const evalRoot = join(designDir, '.eval');
+  const runId = `run-${Date.now()}`;
+  const runDir = join(evalRoot, runId);
+  mkdirSync(runDir, { recursive: true });
+
+  const loaded = loadProbeWorkspace(designDir);
+  if (!loaded) {
+    const emptyReportPath = join(runDir, 'report.json');
+    const summary = 'No .design/canvas.json or .design/project.json found in workspace.';
+    atomicWriteJson(emptyReportPath, { runId, passed: false, summary, findings: [] });
+    return {
+      reportPath: emptyReportPath,
+      passed: false,
+      p0Count: 1,
+      p1Count: 0,
+      summary,
+      findings: [
+        {
+          id: 'L0-NO-MANIFEST',
+          severity: 'P0',
+          boardId: '_workspace',
+          message: summary,
+          fixHint: 'Create a board with design_upsert_board or initialize .design/ first.',
+        },
+      ],
+    };
+  }
+
+  const explicitBoardIds = opts?.boardIds && opts.boardIds.length > 0 ? new Set(opts.boardIds) : null;
+  const targetBoards = explicitBoardIds
+    ? loaded.boards.filter((b) => explicitBoardIds.has(b.id))
+    : loaded.boards.filter((b) => !isExcludedByDefault(b, loaded.boardStatuses[b.id]));
+
+  const checks = opts?.interactionChecks === undefined ? [] : opts.interactionChecks;
+  validateChecks(checks, new Set(targetBoards.filter(b => b.renderMode !== 'webgl-3d' && !b.file.endsWith('.scene.json')).map(b => b.id)));
+  const packIds = opts?.activePacks ?? loaded.activePacks;
+  const pluginRoot = opts?.pluginRoot ?? defaultPluginRoot();
+  const resolvedPacks = resolveActivePacks(pluginRoot, workspaceRoot, packIds);
+  const packRules = resolvedPacks.mergedRules                         ;
+
+  const tokensCssPath = join(designDir, 'tokens.css');
+  const tokensCss = existsSync(tokensCssPath) ? readFileSync(tokensCssPath, 'utf8') : '';
+  const tokenValues = extractTokenValues(join(designDir, 'tokens.json'));
+
+  const tweaksPath = join(designDir, 'tweaks.json');
+  let tweaks                      = null;
+  if (existsSync(tweaksPath)) {
+    try {
+      tweaks = JSON.parse(readFileSync(tweaksPath, 'utf8'))                ;
+    } catch {
+      tweaks = null;
+    }
+  }
+
+  const ueSpecPath = join(designDir, 'ue-spec.json');
+  let ueSpec                    = null;
+  if (existsSync(ueSpecPath)) {
+    try {
+      ueSpec = JSON.parse(readFileSync(ueSpecPath, 'utf8'))              ;
+    } catch {
+      ueSpec = null;
+    }
+  }
+
+  const allFindings                = [];
+  const staticFindingsByBoard                                = {};
+  const htmlBoardsForCdp                  = [];
+  const perBoardMetrics                          = {};
+  const perPlatformPackCache = new Map 
+           
+                                                
+   ();
+
+  const getScopedPacksForBoard = (platform               )                                               => {
+    const cached = perPlatformPackCache.get(platform);
+    if (cached) return cached;
+    const scopedIds = filterPackIdsForBoardPlatform(packIds, platform);
+    const scopedResolved = resolveActivePacks(pluginRoot, workspaceRoot, scopedIds);
+    const rules = (scopedResolved.mergedRules                         ).filter(
+      (r) =>
+        isPackRuleApplicableToPlatform(r, platform) &&
+        (r.id !== 'WEB-FOCUS-02' || isWebFocus02Applicable(platform)),
+    );
+    const entry = { rules, mergedPackCss: scopedResolved.mergedTokensCss };
+    perPlatformPackCache.set(platform, entry);
+    return entry;
+  };
+
+  for (const board of targetBoards) {
+    const boardPath = resolve(designDir, board.file);
+    if (!existsSync(boardPath)) {
+      allFindings.push({
+        id: 'L0-BOARD-MISSING',
+        severity: 'P0',
+        boardId: board.id,
+        layer: 0,
+        category: 'storage',
+        message: `Board file '${board.file}' is missing on disk.`,
+        fixHint: 'Recreate the board file or remove the stale board entry from canvas.json.',
+      });
+      continue;
+    }
+
+    const rawContent = readFileSync(boardPath, 'utf8');
+    if (board.renderMode === 'webgl-3d' || board.file.endsWith('.scene.json')) {
+      allFindings.push(...validate3dSceneBoard(board, rawContent, designDir));
+      continue;
+    }
+
+    // U5 Invariant: Route board HTML through compileBoard() so <ag-part> partials & <ag-icon> SVGs
+    // (and scoped instId::childId data-ue-id anchors) are expanded prior to static & CDP probes.
+    let compiledHtml = rawContent;
+    let hasController = Boolean('logicFile' in board && board.logicFile);
+    try {
+      let compiled;
+      try {
+        compiled = compileBoard(workspaceRoot, board.id, { bypassCache: true });
+      } catch {
+        compiled = compileBoardSource(rawContent, {
+          boardId: board.id,
+          renderMode: board.renderMode,
+          workspaceRoot,
+          boardRelFile: board.file,
+        });
+      }
+      // Exclude Layer 1 workspace tokensCss from inline board styleBlock because both
+      // runStaticProbesForBoard and runCdpProbes already receive tokensCss separately.
+      const boardCss = compiled.layers
+        ? [compiled.layers.componentsCss, compiled.layers.boardCss].filter(Boolean).join('\n\n')
+        : compiled.css;
+      const styleBlock = boardCss.trim() ? `<style>\n${boardCss}\n</style>\n` : '';
+      const safeJs = sanitizeLogicJsForClassicScript(compiled.js).trim();
+      hasController ||= Boolean(safeJs);
+      const scriptBlock = safeJs
+        ? `\n<script>\n((boardRoot) => {\n  const onAction = (action, handler) => {\n    boardRoot.addEventListener('click', (event) => {\n      const target = event.target && event.target.closest ? event.target.closest('[data-action="' + action + '"]') : null;\n      if (target && boardRoot.contains(target)) handler(event, target);\n    });\n  };\n${safeJs}\n})(document.body || document.documentElement);\n</script>`
+        : '';
+      compiledHtml = `${styleBlock}${compiled.html}${scriptBlock}`;
+    } catch {
+      compiledHtml = rawContent;
+    }
+
+    const scopedPacks = getScopedPacksForBoard(board.platform);
+
+    const staticRes = runStaticProbesForBoard({
+      board,
+      html: compiledHtml,
+      rawSource: rawContent,
+      tokensCss,
+      tokenValues,
+      activeRules: scopedPacks.rules,
+      ueSpec,
+    });
+    allFindings.push(...staticRes.findings);
+    staticFindingsByBoard[board.id] = [...staticRes.findings];
+    perBoardMetrics[board.id] = staticRes.metrics;
+    const boardChecks = checks.filter(c => c.boardId === board.id);
+    const testClicks = boardChecks.length > 0 ||
+      (hasController && /\bdata-action\s*=|<button\b|\brole=["'](?:button|radio|tab)["']/i.test(compiledHtml));
+    htmlBoardsForCdp.push({
+      ...(testClicks ? { checks: boardChecks } : {}),
+      preview: () => compileStandaloneBoardPreviewHtml(workspaceRoot, board.id, { pluginRoot }).html,
+      board,
+      html: inlineLocalAssetsForCdpProbe(designDir, compiledHtml),
+      activeRules: scopedPacks.rules,
+      mergedPackCss: scopedPacks.mergedPackCss,
+    });
+  }
+
+  const layers = opts?.layers ?? [1, 3];
+  const staticOnlyRequested = !layers.includes(3);
+  const edges             = loaded.edges;
+  const cdpRes =
+    htmlBoardsForCdp.length > 0 && !staticOnlyRequested
+      ? await runCdpProbes({
+          boards: htmlBoardsForCdp,
+          edges,
+          tokensCss,
+          mergedPackCss: resolvedPacks.mergedTokensCss,
+          tweaks,
+          ueSpec,
+          activeRules: packRules,
+          layers,
+          outputDir: runDir,
+          snapshotsDir: join(workspaceRoot, '.design', 'snapshots'),
+          staticFindingsByBoard,
+        })
+      : {
+          chromiumAvailable: false,
+          degradedReason: staticOnlyRequested ? undefined : 'no-html-boards',
+          findings: [],
+          screenshots: {},
+          durationMs: 0,
+        };
+
+  allFindings.push(...cdpRes.findings);
+  const viewports = cdpRes.viewports ?? [];
+  const interactions = cdpRes.interactions ?? [];
+  if (!cdpRes.chromiumAvailable) {
+    for (const item of htmlBoardsForCdp) {
+      if (!staticOnlyRequested) {
+        allFindings.push({
+          id: 'VIEWPORT-UNVERIFIED', severity: cdpRes.degradedReason === 'no-chromium' ? 'P2' : 'P1',
+          boardId: item.board.id, layer: 3, category: 'layout',
+          message: 'No multi-viewport evidence. Run design_probe with a working Chrome or Chromium.',
+        });
+      }
+      if (!item.checks) continue;
+      allFindings.push({
+        id: 'ACTION-UNVERIFIED', severity: 'P0', boardId: item.board.id, layer: 3, category: 'interaction',
+        message: 'Preview clicks were not verified. Run design_probe with layer 3 and Chrome or Chromium.',
+      });
+    }
+  }
+
+  for (const id of explicitBoardIds ?? []) {
+    if (!targetBoards.some(b => b.id === id)) {
+      allFindings.push({
+        id: 'L0-BOARD-MISSING', severity: 'P0', boardId: id, layer: 0, category: 'storage',
+        message: 'Requested board ID is missing from the manifest.',
+      });
+    }
+  }
+  const webFocus02ClearedSet = new Set(cdpRes.webFocus02ClearedBoardIds ?? []);
+
+  // Deduplicate findings by (id + boardId + ueId), dropping WEB-FOCUS-02 when CDP confirmed no top-anchored sticky/fixed header
+  const dedup = new Map                     ();
+  for (const f of allFindings) {
+    if (f.id === 'WEB-FOCUS-02' && webFocus02ClearedSet.has(f.boardId)) continue;
+    const key = `${f.id}::${f.boardId}::${f.ueId ?? ''}`;
+    if (!dedup.has(key)) dedup.set(key, f);
+  }
+  const uniqueFindings = Array.from(dedup.values());
+
+  const p0Count = uniqueFindings.filter((f) => f.severity === 'P0').length;
+  const p1Count = uniqueFindings.filter((f) => f.severity === 'P1').length;
+  const p2Count = uniqueFindings.filter((f) => f.severity === 'P2').length;
+  const passed = p0Count === 0 && p1Count === 0;
+
+  const priority = { P0: 0, P1: 1, P2: 2 };
+  uniqueFindings.sort((a, b) => priority[a.severity] - priority[b.severity]);
+  const compactFindings                       = uniqueFindings.slice(0, 40).map((f) => ({
+    id: f.id,
+    severity: f.severity,
+    boardId: f.boardId,
+    ...(f.ueId ? { ueId: f.ueId } : {}),
+    message: f.message,
+    ...(f.fixHint ? { fixHint: f.fixHint } : {}),
+  }));
+
+  const modeTag = cdpRes.chromiumAvailable
+    ? `CDP(${cdpRes.durationMs}ms)`
+    : staticOnlyRequested
+      ? 'static-only'
+      : `static-only(${cdpRes.degradedReason ?? 'degraded'})`;
+  const summary = `${passed ? 'PASS' : 'FAIL'} [${modeTag}] — ${targetBoards.length} board(s): ${p0Count} P0, ${p1Count} P1, ${p2Count} P2.` +
+    (viewports.length ? ` Viewports: ${viewports.filter(v => v.passed).length}/${viewports.length} passed.` : ' No preview viewports verified.') +
+    (interactions.length ? ` Clicks: ${interactions.filter(i => i.passed).length}/${interactions.length} passed.` : ' No clicks verified.');
+
+  const relToWs = (p        )         => relative(workspaceRoot, p).replace(/\\/g, '/');
+  const relScreenshots                         = {};
+  for (const [k, v] of Object.entries(cdpRes.screenshots)) {
+    relScreenshots[k] = relToWs(v);
+  }
+
+  const reportPath = join(runDir, 'report.json');
+  const fullReport = {
+    runId,
+    checkedAt: new Date().toISOString(),
+    engine: {
+      chromiumAvailable: cdpRes.chromiumAvailable,
+      degradedReason: cdpRes.degradedReason ?? null,
+      durationMs: cdpRes.durationMs,
+    },
+    activePacks: resolvedPacks.packs.map((p) => p.id),
+    packWarnings: resolvedPacks.warnings,
+    passed,
+    p0Count,
+    p1Count,
+    p2Count,
+    summary,
+    viewports,
+    interactions,
+    metrics: perBoardMetrics,
+    screenshots: relScreenshots,
+    contactSheetPath: cdpRes.contactSheetPath ? relToWs(cdpRes.contactSheetPath) : null,
+    findings: uniqueFindings,
+  };
+  atomicWriteJson(reportPath, fullReport);
+  atomicWriteJson(join(evalRoot, 'latest.json'), fullReport);
+
+  return {
+    reportPath,
+    ...(cdpRes.contactSheetPath ? { contactSheetPath: cdpRes.contactSheetPath } : {}),
+    passed,
+    p0Count,
+    p1Count,
+    summary,
+    viewports,
+    interactions,
+    findings: compactFindings,
+  };
+}

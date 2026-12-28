@@ -1,15 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="643" height="204" viewBox="0 0 643 204" data-style="claude" role="img" aria-label="新方案的平均构建耗时 6 分钟，旧方案 12 分钟">
+<svg xmlns="http://www.w3.org/2000/svg" width="671" height="330" viewBox="0 0 671 330" data-style="claude" role="img" aria-label="新方案的平均构建耗时 6 分钟，旧方案 12 分钟">
 <title>新方案的平均构建耗时 6 分钟，旧方案 12 分钟</title>
 <defs></defs>
-<rect x="0.5" y="0.5" width="642" height="203" rx="0" fill="#faf9f5" data-role="canvas"/>
-<text x="85.0" y="54.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="400" fill="#73726c" text-anchor="end">旧方案</text>
-<rect x="97.0" y="36" width="420.0" height="26" rx="3" fill="#d3d2ca" data-role="bar"/>
-<text x="525.0" y="54.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="500" fill="#73726c" text-anchor="start">12 分钟</text>
-<text x="85.0" y="94.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="400" fill="#73726c" text-anchor="end">加缓存</text>
-<rect x="97.0" y="76" width="315.0" height="26" rx="3" fill="#d3d2ca" data-role="bar"/>
-<text x="420.0" y="94.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="500" fill="#73726c" text-anchor="start">9 分钟</text>
-<text x="85.0" y="134.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="end">新方案</text>
-<rect x="97.0" y="116" width="210.0" height="26" rx="3" fill="#d97757" data-role="accent-bar"/>
-<text x="315.0" y="134.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#ba5430" text-anchor="start">6 分钟</text>
-<text x="36.0" y="180.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="start" data-role="note">模板：数据来源和口径写在这里。</text>
+<rect x="0.5" y="0.5" width="670" height="329" rx="0" fill="#faf9f5" data-role="canvas"/>
+<path d="M36 272 H635.3" stroke="#e8e6dc"/>
+<text x="36.0" y="293.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#73726c" text-anchor="start" data-role="note">示意数据，三种方案使用相同的构建任务。</text>
+<text x="107.5" y="48.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">0</text>
+<path d="M107.5 59 V213" stroke="#e8e6dc" stroke-dasharray="none" data-role="grid"/>
+<text x="217.5" y="48.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">3</text>
+<path d="M217.5 59 V213" stroke="#e8e6dc" stroke-dasharray="3 4" data-role="grid"/>
+<text x="327.5" y="48.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">6</text>
+<path d="M327.5 59 V213" stroke="#e8e6dc" stroke-dasharray="3 4" data-role="grid"/>
+<text x="437.5" y="48.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">9</text>
+<path d="M437.5 59 V213" stroke="#e8e6dc" stroke-dasharray="3 4" data-role="grid"/>
+<text x="547.5" y="48.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="12" font-weight="500" fill="#73726c" text-anchor="middle">12</text>
+<path d="M547.5 59 V213" stroke="#e8e6dc" stroke-dasharray="3 4" data-role="grid"/>
+<text x="89.5" y="94.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="500" fill="#73726c" text-anchor="end">旧方案</text>
+<rect x="107.5" y="78" width="440.00" height="22" rx="3" fill="#d3d2ca" data-role="bar"/>
+<text x="559.5" y="94.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="500" fill="#141413" text-anchor="start">12 分钟</text>
+<text x="89.5" y="146.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="500" fill="#73726c" text-anchor="end">加缓存</text>
+<rect x="107.5" y="130" width="330.00" height="22" rx="3" fill="#d3d2ca" data-role="bar"/>
+<text x="449.5" y="146.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="500" fill="#141413" text-anchor="start">9 分钟</text>
+<text x="89.5" y="198.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#141413" text-anchor="end">新方案</text>
+<rect x="107.5" y="182" width="220.00" height="22" rx="3" fill="#d97757" data-role="accent-bar"/>
+<text x="339.5" y="198.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#ba5430" text-anchor="start">6 分钟</text>
+<path d="M327.5 226v6 H547.5v-6" fill="none" stroke="#ba5430" stroke-width="1.4" data-role="difference"/>
+<text x="437.5" y="252.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="600" fill="#ba5430" text-anchor="middle">节省 6 分钟</text>
 </svg>

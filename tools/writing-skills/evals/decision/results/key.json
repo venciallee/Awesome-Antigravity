@@ -1,0 +1,13 @@
+{
+  "retry": "B",
+  "rollout": "A",
+  "benchmark": "B",
+  "hedge": "B",
+  "clock": "A",
+  "adoption": "B",
+  "delivery": "A",
+  "mix": "A",
+  "capacity": "A",
+  "regions": "A",
+  "acceptance": "A"
+}

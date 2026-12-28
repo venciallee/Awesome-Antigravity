@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en" data-platform="ios" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Gold iOS 26 Account Detail</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 393px;
+      min-height: 852px;
+      background: #f2f2f7;
+      color: #1c1c1e;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", system-ui, sans-serif;
+      font-size: 0.9375rem;
+      line-height: 1.4;
+    }
+    .ios-detail {
+      display: flex;
+      flex-direction: column;
+      min-height: 852px;
+      padding: 62px 16px 116px;
+      gap: 12px;
+    }
+    .ios-navbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 0 -8px;
+    }
+    .ios-back-btn {
+      min-height: 44px;
+      padding: 0 8px;
+      border: 0;
+      background: transparent;
+      color: #0066cc;
+      font-size: 0.9375rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .ios-nav-more {
+      width: 44px;
+      height: 44px;
+      border: 0;
+      border-radius: 9999px;
+      background: transparent;
+      color: #0066cc;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .ios-acc-summary { display: flex; flex-direction: column; gap: 6px; }
+    .ios-acc-kicker { font-size: 0.8125rem; font-weight: 600; color: #57575e; }
+    .ios-acc-balance { margin: 0; font-size: 1.875rem; line-height: 1.25; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+    .ios-acc-routing { font-size: 0.8125rem; color: #57575e; font-variant-numeric: tabular-nums; }
+    .ios-card { background: #ffffff; border-radius: 16px; padding: 16px; border: 1px solid rgba(28, 28, 30, 0.06); }
+    .ios-flow-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .ios-flow-right { text-align: right; }
+    .ios-flow-label { font-size: 0.75rem; font-weight: 500; color: #57575e; }
+    .ios-flow-num { font-size: 1.125rem; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .ios-flow-in { color: #147d47; }
+    .ios-bar-track { width: 100%; height: 8px; border-radius: 9999px; background: #e5e5ea; margin-top: 12px; overflow: hidden; display: flex; }
+    .ios-bar-in { width: 73%; background: #147d47; }
+    .ios-bar-out { width: 27%; background: #0066cc; }
+    .ios-sec-title { margin: 4px 0 0; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #57575e; }
+    .ios-grouped { background: #ffffff; border-radius: 16px; border: 1px solid rgba(28, 28, 30, 0.06); overflow: hidden; }
+    .ios-row { display: flex; justify-content: space-between; align-items: center; min-height: 54px; padding: 12px 16px; border-bottom: 1px solid #e5e5ea; gap: 12px; }
+    .ios-row:last-child { border-bottom: 0; }
+    .ios-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .ios-row-title { font-size: 0.9375rem; font-weight: 600; color: #1c1c1e; }
+    .ios-row-sub { font-size: 0.8125rem; color: #57575e; }
+    .ios-row-val { font-size: 0.9375rem; font-weight: 600; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+    .ios-row-pos { color: #147d47; }
+    .ios-cta-dock { position: fixed; left: 0; right: 0; bottom: 38px; padding: 0 16px; }
+    .ios-cta-btn { width: 100%; min-height: 50px; border: 0; border-radius: 9999px; background: #0066cc; color: #ffffff; font-size: 0.9375rem; font-weight: 600; }
+    @media (prefers-reduced-motion: reduce) { * { transition: none; animation: none; } }
+  </style>
+</head>
+<body data-platform="ios" data-surface-mode="light">
+  <main class="ios-detail" data-ue-id="ios2-root" data-layer="content">
+    <header class="ios-navbar" data-ue-id="ios2-navbar">
+      <button type="button" class="ios-back-btn" data-ue-id="ios2-back" data-action="go-back">
+        <svg width="12" height="20" viewBox="0 0 12 20" fill="none" aria-hidden="true"><path d="M10 2L2 10L10 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Portfolio</span>
+      </button>
+      <button type="button" class="ios-nav-more" data-ue-id="ios2-more" data-action="open-menu" aria-label="Account options">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4" cy="10" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="16" cy="10" r="1.7"/></svg>
+      </button>
+    </header>
+
+    <section class="ios-acc-summary" data-ue-id="ios2-summary">
+      <span class="ios-acc-kicker">Checking ·••• 4812</span>
+      <h1 class="ios-acc-balance" data-ue-id="ios2-balance">$14,820.00</h1>
+      <span class="ios-acc-routing">Available today · Routing 021000021</span>
+    </section>
+
+    <section class="ios-card" data-ue-id="ios2-cashflow">
+      <div class="ios-flow-grid">
+        <div><div class="ios-flow-label">December Inflow</div><div class="ios-flow-num ios-flow-in">+$18,450.00</div></div>
+        <div class="ios-flow-right"><div class="ios-flow-label">December Outflow</div><div class="ios-flow-num">-$6,820.00</div></div>
+      </div>
+      <div class="ios-bar-track" aria-hidden="true"><span class="ios-bar-in"></span><span class="ios-bar-out"></span></div>
+    </section>
+
+    <h2 class="ios-sec-title" data-ue-id="ios2-sched-hdr">Upcoming Scheduled</h2>
+    <section class="ios-grouped" data-ue-id="ios2-scheduled">
+      <div class="ios-row" data-ue-id="ios2-up-1">
+        <div class="ios-row-main"><span class="ios-row-title">Studio Lease</span><span class="ios-row-sub">Dec 30 · Recurring ACH</span></div>
+        <span class="ios-row-val">-$2,400.00</span>
+      </div>
+    </section>
+
+    <h2 class="ios-sec-title" data-ue-id="ios2-ledger-hdr">Settled Transactions</h2>
+    <section class="ios-grouped" data-ue-id="ios2-ledger">
+      <div class="ios-row" data-ue-id="ios2-tx-1">
+        <div class="ios-row-main"><span class="ios-row-title">Client Retainer</span><span class="ios-row-sub">Today · Direct ACH</span></div>
+        <span class="ios-row-val ios-row-pos">+$6,500.00</span>
+      </div>
+      <div class="ios-row" data-ue-id="ios2-tx-2">
+        <div class="ios-row-main"><span class="ios-row-title">Cloud Hosting</span><span class="ios-row-sub">Yesterday · Settled</span></div>
+        <span class="ios-row-val">-$420.00</span>
+      </div>
+      <div class="ios-row" data-ue-id="ios2-tx-3">
+        <div class="ios-row-main"><span class="ios-row-title">Equipment Supplier</span><span class="ios-row-sub">Dec 23 · Wire</span></div>
+        <span class="ios-row-val">-$1,240.00</span>
+      </div>
+    </section>
+  </main>
+  <div class="ios-cta-dock" data-ue-id="ios2-cta-dock">
+    <button type="button" class="ios-cta-btn" data-ue-id="ios2-send" data-action="send-funds">Send Funds</button>
+  </div>
+</body>
+</html>

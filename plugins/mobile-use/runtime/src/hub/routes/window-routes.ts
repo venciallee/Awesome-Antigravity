@@ -36,13 +36,22 @@ const joinHub: WindowRoute = async (req, res, ctx) => {
     sendJson(res, 503, { ok: false, code: 'HUB_REPLACED', error: 'The Preview Hub is stopping.' });
     return;
   }
+  for (const target of [...info.previews, ...(info.work ?? [])]) ctx.lifecycle?.touch(target.deviceId);
   ctx.leases.open(info, res);
 };
 
 const updateLease: WindowRoute = async (req, res, ctx) => {
   const info = await parseBody(req, res, parseWindowInfo);
   if (!info) return;
+  const previous = ctx.leases.work(info.windowId);
+  const previews = ctx.leases.previews(info.windowId);
   const ok = ctx.leases.update(info);
+  if (ok) {
+    for (const target of [...previous, ...(info.work ?? [])]) ctx.lifecycle?.touch(target.deviceId);
+    for (const target of info.previews) {
+      if (!previews.some(p => matchesTarget(p, target))) ctx.lifecycle?.touch(target.deviceId);
+    }
+  }
   sendJson(res, ok ? 200 : 404, ok ? { ok } : { ok, error: 'This window has no lease.' });
 };
 
@@ -66,6 +75,7 @@ function stopStreams(ctx: HubRouteContext, windowId: string, filters: readonly P
 const releaseLease: WindowRoute = async (req, res, ctx) => {
   const request = await parseBody(req, res, (body) => ({
     windowId: parseWindowId(body.windowId),
+    keepWork: body.keepWork === true,
     platform: typeof body.platform === 'string' ? (body.platform as Platform) : undefined,
     deviceId: typeof body.deviceId === 'string' ? body.deviceId : undefined,
   }));
@@ -78,8 +88,12 @@ const releaseLease: WindowRoute = async (req, res, ctx) => {
     return;
   }
   const stoppedStreams = stopStreams(ctx, windowId, ctx.leases.previews(windowId));
+  if (request.keepWork && ctx.leases.work(windowId).length) {
+    sendJson(res, 200, { ok: true, hubStopped: false, otherWindows, stoppedStreams });
+    return;
+  }
   ctx.leases.release(windowId);
-  const hubStopped = otherWindows === 0 && ctx.canStop && !ctx.hasActiveSetup();
+  const hubStopped = otherWindows === 0 && ctx.canStop && !ctx.hasActiveSetup() && !ctx.lifecycle?.pending;
   if (hubStopped) ctx.stopAfter(res, 'unused');
   sendJson(res, 200, { ok: true, hubStopped, otherWindows, stoppedStreams });
 };
@@ -127,7 +141,26 @@ const handOver: WindowRoute = async (req, res, ctx) => {
   sendJson(res, 200, { ok: true });
 };
 
+const bootSimulator: WindowRoute = async (req, res, ctx) => {
+  const body = await readJsonBody<Record<string, unknown>>(req);
+  const windowId = parseWindowId(body.windowId);
+  const platform = body.platform as Platform;
+  if (!ctx.lifecycle || !ctx.drivers?.listPlatforms().includes(platform) || !ctx.leases.has(windowId)) {
+    sendJson(res, 409, { ok: false, error: 'Boot requires a connected window and a supported platform.' });
+    return;
+  }
+  const device = await ctx.lifecycle.boot(platform,
+    typeof body.selector === 'string' ? body.selector : undefined,
+    typeof body.waitSec === 'number' ? body.waitSec : undefined, {
+      windowId, agent: typeof body.agent === 'string' ? body.agent : 'MCP',
+      task: typeof body.task === 'string' ? body.task : 'mobile_boot',
+      project: typeof body.project === 'string' ? body.project : ctx.leases.projectRoot(windowId),
+    });
+  sendJson(res, 200, { ok: true, device });
+};
+
 const ROUTES: Readonly<Record<string, WindowRoute>> = {
+  '/api/simulators/boot': bootSimulator,
   '/api/lease': joinHub,
   '/api/lease/update': updateLease,
   '/api/lease/release': releaseLease,

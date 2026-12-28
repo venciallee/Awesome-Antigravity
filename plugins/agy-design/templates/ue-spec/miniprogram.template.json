@@ -1,0 +1,176 @@
+{
+  "id": "miniprogram",
+  "name": "WeChat & Alipay MiniProgram UE (750rpx)",
+  "platform": "miniprogram",
+  "viewport": {
+    "width": 375,
+    "height": 812,
+    "unit": "px",
+    "rpxBase": 750,
+    "safeTopPx": 44,
+    "navBarHeightPx": 44,
+    "safeBottomPx": 34,
+    "capsuleExclusionPx": {
+      "width": 87,
+      "height": 32,
+      "rightInset": 104
+    }
+  },
+  "activePacks": [
+    "miniprogram@wechat"
+  ],
+  "defaults": {
+    "brandAccent": "#057D3E",
+    "density": "comfortable",
+    "cornerStyle": "rounded",
+    "motionFeel": "crisp"
+  },
+  "colors": {
+    "light": {
+      "bgCanvas": "#F7F7F7",
+      "bgSurface": "#FFFFFF",
+      "bgSubtle": "#EDEDED",
+      "textPrimary": "#191919",
+      "textSecondary": "#595959",
+      "textMuted": "#737373",
+      "borderSubtle": "#E5E5E5",
+      "borderStrong": "#CCCCCC",
+      "accent": "#057D3E",
+      "onAccent": "#FFFFFF",
+      "success": "#057D3E",
+      "warning": "#B25E09",
+      "danger": "#CF3333"
+    },
+    "dark": {
+      "bgCanvas": "#111111",
+      "bgSurface": "#1C1C1E",
+      "bgSubtle": "#28282A",
+      "textPrimary": "#F2F2F2",
+      "textSecondary": "#A6A6A6",
+      "textMuted": "#858585",
+      "borderSubtle": "#2F2F32",
+      "borderStrong": "#48484D",
+      "accent": "#2EE081",
+      "onAccent": "#052B16",
+      "success": "#2EE081",
+      "warning": "#F5B841",
+      "danger": "#FF6B6B"
+    }
+  },
+  "typography": {
+    "fontSans": "-apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"Helvetica Neue\", \"PingFang SC\", \"Hiragino Sans GB\", \"Noto Sans CJK SC\", \"Microsoft YaHei\", sans-serif",
+    "fontMono": "\"SF Mono\", ui-monospace, \"PingFang SC\", monospace",
+    "tabularNums": true,
+    "scale": [
+      { "name": "hero", "sizePx": 26, "lineHeightPx": 34, "weight": 700, "trackingEm": -0.015 },
+      { "name": "title", "sizePx": 20, "lineHeightPx": 28, "weight": 600, "trackingEm": -0.01 },
+      { "name": "navTitle", "sizePx": 17, "lineHeightPx": 24, "weight": 600, "trackingEm": 0 },
+      { "name": "section", "sizePx": 16, "lineHeightPx": 22, "weight": 600, "trackingEm": 0 },
+      { "name": "body", "sizePx": 15, "lineHeightPx": 22, "weight": 400, "trackingEm": 0 },
+      { "name": "subtext", "sizePx": 14, "lineHeightPx": 20, "weight": 400, "trackingEm": 0 },
+      { "name": "caption", "sizePx": 12, "lineHeightPx": 16, "weight": 400, "trackingEm": 0.01 },
+      { "name": "micro", "sizePx": 11, "lineHeightPx": 14, "weight": 500, "trackingEm": 0.015 }
+    ]
+  },
+  "spacing": {
+    "baseUnitPx": 4,
+    "scalePx": [0, 4, 8, 12, 16, 20, 24, 32, 40, 48],
+    "pageMarginPx": 12,
+    "sectionGapPx": 16,
+    "cardPaddingPx": 16
+  },
+  "radii": {
+    "sm": 6,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "pill": 9999,
+    "concentricFormula": "r_inner = max(4px, r_outer - padding)"
+  },
+  "motion": {
+    "durationsMs": {
+      "fast": 140,
+      "normal": 240,
+      "slow": 360
+    },
+    "easings": {
+      "standard": "cubic-bezier(0.2, 0, 0, 1)",
+      "snappy": "cubic-bezier(0.16, 1, 0.3, 1)",
+      "bouncy": "cubic-bezier(0.34, 1.4, 0.64, 1)",
+      "exit": "cubic-bezier(0.4, 0, 1, 1)"
+    },
+    "reducedMotion": "instant"
+  },
+  "interaction": {
+    "minTouchTargetPx": 44,
+    "states": [
+      "default",
+      "hover",
+      "focus-visible",
+      "active",
+      "disabled",
+      "loading",
+      "empty-error"
+    ]
+  },
+  "layoutAndTypographyGuardrails": {
+    "maxDistinctFontSizes": 6,
+    "maxFontFamilies": 3,
+    "maxFocalHeroesPerViewport": 1,
+    "maxPrimarySolidCtasPerViewport": 1,
+    "maxBadgesPerCard": 2,
+    "maxBadgesPerListRow": 1,
+    "maxNestedBorderedCards": 1,
+    "maxDataPointsPerListRow": 4,
+    "minSectionToItemGapRatio": 1.5,
+    "forbidGridAutoFlowDense": true,
+    "minNegativeSpacePct": {
+      "editorial": 38,
+      "mobile": 30,
+      "saasBento": 24,
+      "proTelemetry": 18
+    },
+    "cjkMixedRules": {
+      "latinFirstFontStack": true,
+      "minBodyLineHeight": 1.65,
+      "maxSmallTextWeightPx14": 600,
+      "maxProseMeasureEm": 38
+    },
+    "tableNumericRules": {
+      "align": "right",
+      "tabularNums": true,
+      "rowHeightPx": {
+        "compact": 36,
+        "default": 44,
+        "rich": 56
+      }
+    },
+    "dynamicTypeScaleResilience": 1.35
+  },
+  "tableGuardrails": {
+    "headerMatchesCellAlignment": true,
+    "rightAlignNumericColumns": true,
+    "requireTabularNums": true,
+    "forbidVerticalCageWithZebra": true,
+    "requireOpaqueStickySurfaces": true,
+    "requireSeparateBorderCollapse": true,
+    "maxDesktopVisibleColumns": 8,
+    "maxMobileStickyColPct": 45,
+    "minTouchTargetPx": 44,
+    "forbidHoverOnlyCriticalActionsOnTouch": true,
+    "densityRowHeightsPx": {
+      "compact": [30, 38],
+      "default": [42, 50],
+      "comfortable": [54, 68]
+    },
+    "requireEmptyOrFilterResetAction": true,
+    "editorialOpenTableRules": {
+      "forbidHeaderBg": true,
+      "forbidVerticalBorders": true,
+      "forbidLastRowBottomBorder": true,
+      "requireVerticalAlignTop": true,
+      "flushLeftWithProse": true,
+      "minColumnGutterPx": 16
+    }
+  }
+}

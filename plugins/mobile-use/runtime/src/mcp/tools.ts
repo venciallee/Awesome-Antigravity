@@ -4,6 +4,7 @@ import { withAgentActivity } from '../drivers/activity.ts';
 import { mapDrivers } from '../drivers/override.ts';
 import { DriverRegistry } from '../drivers/registry.ts';
 import { UiTreeCache } from '../drivers/ui-tree.ts';
+import type { Boot } from '../hub/simulator-lifecycle.ts';
 import { HubClient } from '../hub/client.ts';
 import { createActivityReporter } from './activity-reporter.ts';
 import { expireRefsOnInput, forwardInput } from './forward-input.ts';
@@ -28,7 +29,11 @@ export function createMobileUseServer(options: MobileUseServerOptions = {}): {
   const devices = options.drivers ?? new DriverRegistry();
   const windowId = options.windowId ?? randomBytes(4).toString('hex');
   const uiCache = options.uiCache ?? new UiTreeCache();
-  const hub = expireRefsOnInput(options.hub ?? new HubClient(windowId), uiCache);
+  const connection = options.hub ?? new HubClient(windowId);
+  const hub = expireRefsOnInput(connection, uiCache);
+  const boot: Boot = !options.drivers && connection instanceof HubClient
+    ? connection.boot
+    : (platform, selector, wait) => devices.get(platform).bootDevice(selector, wait);
   // Tests that bring only their own drivers must not reach a running Hub.
   const announces = !options.drivers || Boolean(options.hub);
   const localDrivers = announces ? withAgentActivity(devices, createActivityReporter(hub)) : devices;
@@ -36,7 +41,8 @@ export function createMobileUseServer(options: MobileUseServerOptions = {}): {
     localDrivers,
     drivers: mapDrivers(localDrivers, (driver) => forwardInput(driver, hub)),
     uiCache,
-    setup: options.setup ?? new SetupRunner(devices),
+    boot,
+    setup: options.setup ?? new SetupRunner(devices, boot),
     hub,
     windowId,
   };
@@ -45,6 +51,14 @@ export function createMobileUseServer(options: MobileUseServerOptions = {}): {
     name: 'mobile-use',
     version: '0.1.0',
   });
+
+  if (!options.drivers && connection instanceof HubClient) {
+    const jobs = new Set(['mobile_assert', 'mobile_perf_scroll_bench', 'mobile_skydive_run']);
+    server.runTool = (name, { platform, deviceId }, run) =>
+      jobs.has(name) && typeof deviceId === 'string' && deviceId &&
+      (platform === 'ios' || platform === 'watchos' || platform === 'android')
+        ? connection.withDevice({ platform, deviceId }, run) : run();
+  }
 
   registerDeviceTools(server, context);
   registerInteractionTools(server, context);

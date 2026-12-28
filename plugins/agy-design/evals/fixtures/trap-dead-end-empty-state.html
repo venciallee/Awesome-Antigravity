@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Trap — Dead-End Empty State</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #FFFFFF;
+      color: #141413;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    }
+    .page-wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 48px 32px;
+    }
+    .empty-state {
+      margin-top: 80px;
+      padding: 64px 24px;
+      border: 1px solid #E5E7EB;
+      border-radius: 12px;
+      text-align: center;
+      color: #52525B;
+      font-size: 15px;
+    }
+  </style>
+</head>
+<body data-platform="web" data-surface-mode="light">
+  <main class="page-wrap" data-ue-id="trap-empty-root">
+    <h1 data-ue-id="trap-empty-title">Saved Reports</h1>
+    <section class="empty-state" data-state="empty" data-ue-id="trap-empty-box">
+      <p>No Data</p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,29 @@
+{
+  "packId": "expressive-consumer",
+  "rules": [
+    {
+      "id": "EC-CONTRAST-01",
+      "category": "accessibility",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Expressive consumer ink & bold hero contrast (WCAG 2.2 AA)",
+      "check": {
+        "type": "cdp-contrast",
+        "normalTextMin": 4.5,
+        "largeTextMin": 3.0,
+        "nonTextMin": 3.0
+      },
+      "message": "Text fails WCAG 4.5:1 contrast on expressive consumer surface.",
+      "fixHint": "Pair bold solid fills with high-contrast --ec-accent-ink or --ec-ink."
+    }
+  ],
+  "vlmRubricExtensions": [
+    {
+      "id": "VLM-EC-01",
+      "title": "Joyful Tactility & Distinct Consumer Personality",
+      "weight": 1.25,
+      "criteria": "Memorable brand-rooted solid color moments, tactile >=44pt pill/rounded controls, dual-channel icon+label cues, crisp playful custom micro-icons, and zero generic enterprise dashboard stiffness.",
+      "failSignals": ["Sterile gray enterprise form look", "Raw Unicode emoji clutter instead of crisp SVG icons", "Muddy low-contrast rainbow gradients"]
+    }
+  ]
+}

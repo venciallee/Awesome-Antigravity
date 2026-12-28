@@ -1,0 +1,16 @@
+{
+  "id": "organic-lifestyle",
+  "name": "Organic Lifestyle — Calm Botanical & Wellness Craft",
+  "kind": "aesthetic",
+  "platform": "any",
+  "era": "2026",
+  "version": "1.0.0",
+  "description": "Atmospheric, breathable lifestyle and wellness aesthetic (Apple Health x Airbnb x Aesop x Tide Guide): soft linen/pine surfaces, environment-tinted imagery, organic 16-24px radii, generous >=36% negative space, and calm botanical sage accents.",
+  "surfaceModes": ["light", "dark"],
+  "files": {
+    "tokensCss": "tokens.css",
+    "tokensJson": "tokens.json",
+    "guidance": "guidance.md",
+    "rules": "rules.json"
+  }
+}

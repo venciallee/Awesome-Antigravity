@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Gold macOS Split Workbench</title>
+  <style>
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 56px; }
+    body {
+      margin: 0;
+      width: 1440px;
+      min-height: 900px;
+      background: #ffffff;
+      color: #141413;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", system-ui, sans-serif;
+      font-size: 0.9375rem;
+      line-height: 1.45;
+    }
+    .mac-window { display: flex; flex-direction: column; width: 1440px; min-height: 900px; }
+    .mac-toolbar { height: 52px; padding: 0 20px; background: #fafafa; border-bottom: 1px solid #e4e4e7; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .mac-tb-left { display: flex; align-items: center; gap: 20px; }
+    .mac-lights { display: inline-flex; align-items: center; gap: 8px; }
+    .mac-dot { width: 12px; height: 12px; border-radius: 9999px; display: inline-block; }
+    .mac-dot-r { background: #ff5f56; }
+    .mac-dot-y { background: #ffbd2e; }
+    .mac-dot-g { background: #27c93f; }
+    .mac-brand { font-size: 0.875rem; font-weight: 600; color: #141413; }
+    .mac-seg { display: inline-flex; background: #ebebed; padding: 4px; border-radius: 8px; gap: 4px; }
+    .mac-seg-btn { min-height: 28px; padding: 0 12px; border: 0; border-radius: 4px; background: transparent; color: #52525b; font-size: 0.75rem; font-weight: 500; }
+    .mac-seg-btn[aria-pressed="true"] { background: #ffffff; color: #141413; font-weight: 600; }
+    .mac-primary-btn { min-height: 34px; padding: 0 16px; border: 0; border-radius: 8px; background: #1d4ed8; color: #ffffff; font-size: 0.75rem; font-weight: 600; }
+    .mac-primary-btn:focus-visible, .mac-nav-btn:focus-visible, .mac-seg-btn:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+    .mac-body { flex: 1; display: grid; grid-template-columns: 236px minmax(0, 1fr); }
+    .mac-sidebar { background: #f4f4f5; border-right: 1px solid #e4e4e7; padding: 20px 12px; display: flex; flex-direction: column; justify-content: space-between; }
+    .mac-nav-group { display: flex; flex-direction: column; gap: 4px; margin-bottom: 20px; }
+    .mac-kicker { padding: 0 12px 8px; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #52525b; }
+    .mac-nav-btn { min-height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: #52525b; font-size: 0.8125rem; font-weight: 500; display: flex; align-items: center; justify-content: space-between; text-align: left; }
+    .mac-nav-btn[aria-current="page"] { background: #e4e4e7; color: #141413; font-weight: 600; }
+    .mac-main { padding: 24px 28px; display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+    .mac-h1 { margin: 0; font-size: 1.75rem; line-height: 1.2; font-weight: 700; letter-spacing: -0.025em; }
+    .mac-sub { margin: 4px 0 0; font-size: 0.8125rem; color: #52525b; }
+    .mac-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+    .mac-kpi { background: #ffffff; border: 1px solid #e4e4e7; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 4px; }
+    .mac-kpi-label { font-size: 0.75rem; font-weight: 600; color: #52525b; }
+    .mac-kpi-val { font-size: 1.375rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .mac-kpi-delta { font-size: 0.75rem; font-weight: 600; color: #15803d; font-variant-numeric: tabular-nums; }
+    .mac-split { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+    .mac-panel { background: #ffffff; border: 1px solid #e4e4e7; border-radius: 12px; overflow: hidden; }
+    .mac-panel-hdr { padding: 12px 16px; border-bottom: 1px solid #e4e4e7; display: flex; justify-content: space-between; align-items: center; }
+    .mac-panel-title { margin: 0; font-size: 0.875rem; font-weight: 600; }
+    .mac-panel-meta { font-size: 0.75rem; color: #52525b; font-variant-numeric: tabular-nums; }
+    .tbl-scroll { overflow-x: auto; max-width: 100%; }
+    .tbl-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.8125rem; }
+    .tbl-table thead th { position: sticky; top: 0; z-index: 20; height: 38px; padding: 0 16px; background: #f7f7f8; color: #52525b; font-size: 0.75rem; font-weight: 600; text-align: left; border-bottom: 1px solid #e4e4e7; }
+    .tbl-table tbody td { height: 44px; padding: 0 16px; background: #ffffff; border-bottom: 1px solid #e4e4e7; vertical-align: middle; }
+    .tbl-table tbody tr:last-child td { border-bottom: 0; }
+    .tbl-table .col-num { text-align: right; font-variant-numeric: tabular-nums lining-nums; }
+    .mac-feed { padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+    .mac-chart { width: 100%; height: 112px; display: block; }
+    .mac-log-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+    .mac-log-item { display: flex; justify-content: space-between; font-size: 0.8125rem; padding-top: 10px; border-top: 1px solid #e4e4e7; }
+    @media (prefers-reduced-motion: reduce) { * { transition: none; animation: none; } }
+  </style>
+</head>
+<body data-platform="web" data-surface-mode="light">
+  <div class="mac-window" data-ue-id="mac-win">
+    <header class="mac-toolbar" data-ue-id="mac-tb">
+      <div class="mac-tb-left">
+        <div class="mac-lights" aria-hidden="true"><span class="mac-dot mac-dot-r"></span><span class="mac-dot mac-dot-y"></span><span class="mac-dot mac-dot-g"></span></div>
+        <span class="mac-brand">Meridian Studio</span>
+        <div class="mac-seg" role="group" aria-label="Workspace view">
+          <button type="button" class="mac-seg-btn" aria-pressed="true" data-ue-id="mac-seg-1">Overview</button>
+          <button type="button" class="mac-seg-btn" aria-pressed="false" data-ue-id="mac-seg-2">Releases</button>
+          <button type="button" class="mac-seg-btn" aria-pressed="false" data-ue-id="mac-seg-3">Telemetry</button>
+        </div>
+      </div>
+      <button type="button" class="mac-primary-btn" data-ue-id="mac-deploy" data-action="deploy">Deploy Release</button>
+    </header>
+    <div class="mac-body">
+      <aside class="mac-sidebar" data-ue-id="mac-sb">
+        <div class="mac-nav-group">
+          <div class="mac-kicker">Workspace</div>
+          <button type="button" class="mac-nav-btn" aria-current="page" data-ue-id="mac-nav-1"><span>Architecture Brief</span><span>6</span></button>
+          <button type="button" class="mac-nav-btn" data-ue-id="mac-nav-2"><span>Design Tokens</span><span>50</span></button>
+          <button type="button" class="mac-nav-btn" data-ue-id="mac-nav-3"><span>Probe Runs</span><span>24</span></button>
+          <button type="button" class="mac-nav-btn" data-ue-id="mac-nav-4"><span>Export Bundles</span><span>8</span></button>
+        </div>
+        <div style="font-size:0.75rem;color:#52525b;padding:0 12px;">Local-First · 0 external CDNs</div>
+      </aside>
+      <main class="mac-main" data-ue-id="mac-main">
+        <div>
+          <h1 class="mac-h1" data-ue-id="mac-h1">Four-Layer Modular UI Runtime</h1>
+          <p class="mac-sub">Deterministic token cascade, pure declarative views, separated controllers, and live Chrome CDP verification.</p>
+        </div>
+        <section class="mac-kpis" data-ue-id="mac-kpis">
+          <article class="mac-kpi" data-ue-id="mac-k1"><span class="mac-kpi-label">Token Adherence</span><span class="mac-kpi-val">98.6%</span><span class="mac-kpi-delta">+1.4% vs v4.1</span></article>
+          <article class="mac-kpi" data-ue-id="mac-k2"><span class="mac-kpi-label">Bundle Footprint</span><span class="mac-kpi-val">124 KiB</span><span class="mac-kpi-delta">-18 KiB gzipped</span></article>
+          <article class="mac-kpi" data-ue-id="mac-k3"><span class="mac-kpi-label">CI Craft Benchmark</span><span class="mac-kpi-val">24 / 24</span><span class="mac-kpi-delta">0 P0 · 0 P1</span></article>
+          <article class="mac-kpi" data-ue-id="mac-k4"><span class="mac-kpi-label">P95 Frame Budget</span><span class="mac-kpi-val">4.8 ms</span><span class="mac-kpi-delta">120 Hz headroom</span></article>
+        </section>
+        <div class="mac-split">
+          <section class="mac-panel" data-density="default" data-ue-id="mac-tbl-panel">
+            <div class="mac-panel-hdr"><h2 class="mac-panel-title">Verified Artboards</h2><span class="mac-panel-meta">7 artifacts</span></div>
+            <div class="tbl-scroll" data-role="table-scroll">
+              <table class="tbl-table" data-table-variant="saas-operational" data-ue-id="mac-tbl">
+                <thead><tr><th>Board</th><th>Platform</th><th>Status</th><th class="col-num">DTAR</th><th class="col-num">Size</th></tr></thead>
+                <tbody>
+                  <tr><td>ios-01-portfolio</td><td>iOS 26</td><td>Verified</td><td class="col-num">99%</td><td class="col-num">14.2 KB</td></tr>
+                  <tr><td>ios-02-detail</td><td>iOS 26</td><td>Verified</td><td class="col-num">98%</td><td class="col-num">12.8 KB</td></tr>
+                  <tr><td>and-01-home</td><td>Android M3</td><td>Verified</td><td class="col-num">99%</td><td class="col-num">13.9 KB</td></tr>
+                  <tr><td>and-02-detail</td><td>Android M3</td><td>Verified</td><td class="col-num">98%</td><td class="col-num">11.4 KB</td></tr>
+                  <tr><td>mac-01-workbench</td><td>macOS</td><td>Verified</td><td class="col-num">99%</td><td class="col-num">16.5 KB</td></tr>
+                  <tr><td>mac-02-inspector</td><td>macOS</td><td>Verified</td><td class="col-num">98%</td><td class="col-num">15.1 KB</td></tr>
+                  <tr><td>tokens-v4.2</td><td>Shared</td><td>Locked</td><td class="col-num">100%</td><td class="col-num">4.6 KB</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <section class="mac-panel" data-ue-id="mac-tel">
+            <div class="mac-panel-hdr"><h2 class="mac-panel-title">Frame Latency &amp; Audit</h2><span class="mac-panel-meta">Last 10 runs</span></div>
+            <div class="mac-feed">
+              <svg class="mac-chart" viewBox="0 0 360 112" fill="none" aria-hidden="true"><path d="M4 76 L84 62 L164 52 L244 41 L356 26" stroke="#1d4ed8" stroke-width="2" stroke-linecap="round"/><circle cx="356" cy="26" r="4" fill="#1d4ed8"/></svg>
+              <ul class="mac-log-list">
+                <li class="mac-log-item"><span>HIER-AXIS-01 rail check passed</span><span>09:42</span></li>
+                <li class="mac-log-item"><span>HIER-HOLLOW-01 density passed</span><span>09:42</span></li>
+                <li class="mac-log-item"><span>HIER-NAV-01 native chrome passed</span><span>09:41</span></li>
+                <li class="mac-log-item"><span>8/8 export bundles verified</span><span>09:40</span></li>
+              </ul>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,37 @@
+---
+name: design-studio
+description: >-
+  Create or revise AGY Design boards, explore visual directions, design game UI
+  or coordinate multi-screen flows. Use for open briefs and canvas edits.
+---
+
+# Design Studio
+
+If invoked through `/design`, call `design_open_canvas` first unless the command already opened it. For `/design banana` or an explicit follow-up on concepts, follow [Banana Design](../design/references/banana-design.md) before standard authoring. With bare `/design`, invite the user to choose a starter and stop.
+
+- For a comment, selected element or small fix, follow [board editing and verification](./references/boards.md) only. Use the board and `ue-id` from the selection. Preserve the style and scope. Use `design_copy_board` for a draft alternative.
+- For new designs, follow the [board workflow](./references/boards.md) from project selection through final verification. Ask only about missing decisions that affect the result, such as platform, target viewport, content or output format.
+- For export or sharing, follow [export preflight](../design-export-handoff/SKILL.md) including `design_privacy_scan`.
+
+## Choose the deliverable
+
+Read only the matching skill. Keep the same project and run the shared board steps once per task.
+
+- [Phone, tablet or MiniProgram](../design-mobile-ue/SKILL.md)
+- [Website, desktop UI, wireframe or interactive prototype](../design-web-proto/SKILL.md)
+- [Slides, print, email or maps](../design-deck-doc/SKILL.md)
+- [Motion and 3D](../design-motion-3d/SKILL.md)
+
+For UI, use [visual direction and craft](./references/ui-direction.md) when choosing a style or refining the result. Preserve a supplied reference or established system. For Game UI, select `game-ui` and follow the asset instructions there.
+
+## Complex new products
+
+Before high-fidelity work, give a short Design RFC in chat. Include the North Star metric, explicit non-goals and 2–3 divergent interaction models with a tradeoff matrix showing the benefit and cost of each. If a written RFC board is requested, use `data-doc-type="design-rfc"`, `data-rfc-section="north-star"`, `data-rfc-section="non-goals"` and one `data-rfc-option` per direction (`A`, `B` or `C`).
+
+Start with 3–4 core screens unless the brief specifies a different scope. Show the canvas early with `design_open_canvas`. Add separate strategy or lifecycle boards only on request or after the screens are approved.
+
+## Other references
+
+- [Compare alternatives](./references/options-matrix.md)
+- [Research public sources](./references/web-research.md)
+- [Extract a brief or assets from a PDF](./references/read-pdf.md)

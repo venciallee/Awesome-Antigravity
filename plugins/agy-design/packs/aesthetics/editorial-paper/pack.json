@@ -1,0 +1,16 @@
+{
+  "id": "editorial-paper",
+  "name": "Editorial Paper — Warm Print Craft",
+  "kind": "aesthetic",
+  "platform": "any",
+  "era": "timeless",
+  "version": "1.0.0",
+  "description": "Warm paper editorial craft aesthetic: #FAF9F5 paper canvas, #141413 deep slate ink anchor, 80/20 #D97757 terracotta focal accent with muted Morandi semantics, serif display + monospace entity + sans body hierarchy, and zero drop-shadow/gradient bloat.",
+  "surfaceModes": ["light", "dark"],
+  "files": {
+    "tokensCss": "tokens.css",
+    "tokensJson": "tokens.json",
+    "guidance": "guidance.md",
+    "rules": "rules.json"
+  }
+}

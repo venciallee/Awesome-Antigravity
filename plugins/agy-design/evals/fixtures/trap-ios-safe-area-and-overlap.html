@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-platform="ios" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Trap: iOS Safe-Area Intrusion and Fixed CTA Text Overlap</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; width: 393px; min-height: 852px; background: #f2f2f7; color: #1c1c1e; font-family: -apple-system, system-ui, sans-serif; font-size: 0.9375rem; }
+    /* Trap 1: top=20px violates 59pt Dynamic Island safe area (IOS-SAFE-01) */
+    .screen { padding: 20px 16px 12px; display: flex; flex-direction: column; gap: 16px; }
+    .hdr { display: flex; justify-content: space-between; align-items: center; }
+    .top-btn { min-height: 44px; padding: 0 14px; border: 0; border-radius: 9999px; background: #0066cc; color: #ffffff; font-weight: 600; }
+    .card { background: #ffffff; border-radius: 16px; padding: 16px; }
+    .overlap-wrap { position: relative; height: 48px; }
+    /* Trap 2: colliding absolute text layers trigger L1-OVL */
+    .overlap-a { position: absolute; left: 0; top: 8px; font-weight: 600; }
+    .overlap-b { position: absolute; left: 10px; top: 10px; color: #57575e; }
+    /* Trap 3: bottom=8px violates 34pt Home Indicator safe area (IOS-SAFE-02) */
+    .bottom-cta { position: fixed; left: 16px; right: 16px; bottom: 8px; min-height: 48px; border: 0; border-radius: 9999px; background: #1c1c1e; color: #ffffff; font-weight: 600; }
+  </style>
+</head>
+<body data-platform="ios" data-surface-mode="light">
+  <main class="screen" data-ue-id="trap-safe-root" data-layer="content">
+    <header class="hdr" data-ue-id="trap-safe-hdr">
+      <h1 style="margin:0;font-size:1.75rem;">Portfolio</h1>
+      <button type="button" class="top-btn" data-ue-id="trap-safe-topbtn">Deposit</button>
+    </header>
+    <section class="card" data-ue-id="trap-safe-card">
+      <div class="overlap-wrap">
+        <span class="overlap-a" data-ue-id="trap-ovl-a">Checking Account Balance</span>
+        <span class="overlap-b" data-ue-id="trap-ovl-b">Overlapping Subtitle Text</span>
+      </div>
+    </section>
+  </main>
+  <button type="button" class="bottom-cta" data-ue-id="trap-safe-bottom">Confirm Transfer</button>
+</body>
+</html>

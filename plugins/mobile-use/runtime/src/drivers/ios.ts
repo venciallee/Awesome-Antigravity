@@ -20,6 +20,7 @@ import {
   type AppActionResult,
   type AppearanceMode,
   type DeviceInfo,
+  type StartedSimulator,
   type DriverCapabilities,
   type DuoPosture,
   type FaultInjectRequest,
@@ -423,7 +424,7 @@ export class IosDriver implements MobileDriver {
     return devices;
   }
 
-  async bootDevice(deviceId?: string, waitReadySec = 60): Promise<DeviceInfo> {
+  async bootDevice(deviceId?: string, waitReadySec = 60, started?: StartedSimulator): Promise<DeviceInfo> {
     const devices = await this.listDevices();
     const target = deviceId
       ? devices.find((d) => d.id === deviceId || d.name.toLowerCase() === deviceId.toLowerCase())
@@ -434,16 +435,23 @@ export class IosDriver implements MobileDriver {
     }
 
     if (target.state !== 'booted') {
-      let bootRes = await this.runner('xcrun', ['simctl', 'boot', target.id], { timeoutMs: 20_000 });
+      const at = Date.now();
+      // Creating the first process of a fresh simulator can itself take longer than 20 seconds.
+      const timeoutMs = Math.max(20_000, waitReadySec * 1000);
+      let bootRes = await this.runner('xcrun', ['simctl', 'boot', target.id], { timeoutMs });
       if (bootRes.exitCode !== 0 && /Shutting Down/i.test(bootRes.stderr + bootRes.stdout)) {
         await sleep(1800);
-        bootRes = await this.runner('xcrun', ['simctl', 'boot', target.id], { timeoutMs: 20_000 });
+        bootRes = await this.runner('xcrun', ['simctl', 'boot', target.id], { timeoutMs });
       }
       if (
         bootRes.exitCode !== 0 &&
         !/Unable to boot device in current state:\s*Booted/i.test(bootRes.stderr + bootRes.stdout)
       ) {
         throw new Error(`xcrun simctl boot failed: ${(bootRes.stderr || bootRes.stdout).trim()}`);
+      }
+      if (bootRes.exitCode === 0 && target.state === 'shutdown') {
+        // Track this boot even if the later readiness check times out.
+        await started?.({ ...target, state: 'booted' }, { at, readyBy: Date.now() + 2000 });
       }
     }
     await runChecked(this.runner, 'xcrun', ['simctl', 'bootstatus', target.id, '-b'], {

@@ -1,0 +1,71 @@
+{
+  "packId": "swiss-technical",
+  "rules": [
+    {
+      "id": "ST-SHADOW-01",
+      "category": "aesthetic",
+      "layer": 1,
+      "severity": "P1",
+      "title": "No blurry drop-shadows on Swiss Technical grid panels",
+      "check": {
+        "type": "cdp-forbid-heavy-shadow",
+        "selector": ".ag-st-cell, [data-role='card'], section, article",
+        "maxAlpha": 0.08,
+        "maxBlurPx": 8
+      },
+      "message": "Blurred card drop-shadow violates Swiss Technical hairline grid clarity.",
+      "fixHint": "Use 1px solid var(--st-grid-line) structural borders instead of box-shadow."
+    },
+    {
+      "id": "ST-TABULAR-01",
+      "category": "typography",
+      "layer": 0,
+      "severity": "P1",
+      "title": "Require tabular-nums on KPI metrics and numeric tables",
+      "check": {
+        "type": "static-css-require-regex",
+        "pattern": "font-variant-numeric\\s*:\\s*[^;]*tabular-nums",
+        "whenPattern": "(kpi|metric|table|ag-st-)"
+      },
+      "message": "Numeric dashboard styles missing font-variant-numeric: tabular-nums.",
+      "fixHint": "Apply .ag-st-kpi-value / .ag-st-mono or font-variant-numeric: tabular-nums on all numeric readouts."
+    },
+    {
+      "id": "ST-GLASS-01",
+      "category": "aesthetic",
+      "layer": 1,
+      "severity": "P2",
+      "title": "Avoid decorative glassmorphism blur on technical data panels",
+      "check": {
+        "type": "cdp-forbid-backdrop-filter",
+        "selector": ".ag-st-grid *, table, [data-role='card']"
+      },
+      "message": "Decorative backdrop-filter reduces clarity on high-density Swiss Technical panels.",
+      "fixHint": "Use crisp opaque neutral surfaces (--st-bg, --st-surface) separated by 1px hairlines."
+    },
+    {
+      "id": "ST-CONTRAST-01",
+      "category": "accessibility",
+      "layer": 1,
+      "severity": "P0",
+      "title": "High-density technical readability contrast",
+      "check": {
+        "type": "cdp-contrast",
+        "normalTextMin": 4.5,
+        "largeTextMin": 3.0,
+        "nonTextMin": 3.0
+      },
+      "message": "Text or grid control falls below WCAG AA contrast.",
+      "fixHint": "Use --st-ink, --st-ink-secondary, and verified semantic signal colors."
+    }
+  ],
+  "vlmRubricExtensions": [
+    {
+      "id": "VLM-ST-01",
+      "title": "Swiss Grid Precision & Tabular Data Legibility",
+      "weight": 1.3,
+      "criteria": "Crisp 1px hairline grid discipline, tabular-aligned KPIs and tables, sharp 0-4px radii, strict neutral background restraint, and status colors reserved strictly for operational meaning.",
+      "failSignals": ["Pill-shaped decorative SaaS cards with soft gray shadows", "Misaligned proportional numbers in metric columns", "Decorative purple gradients or glassmorphism"]
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "packId": "editorial-paper",
+  "rules": [
+    {
+      "id": "EP-SHADOW-01",
+      "category": "aesthetic",
+      "layer": 1,
+      "severity": "P1",
+      "title": "Zero heavy drop-shadow bloat on Editorial Paper cards",
+      "check": {
+        "type": "cdp-forbid-heavy-shadow",
+        "selector": "article, section, .card, .ag-ep-card, [data-role='card']",
+        "maxAlpha": 0.12,
+        "maxBlurPx": 12
+      },
+      "message": "Heavy blurred drop-shadow clashes with Editorial Paper's flat hairline print craft.",
+      "fixHint": "Replace box-shadow with 1px solid var(--ep-hairline) and tonal shift (--ep-paper vs --ep-paper-alt)."
+    },
+    {
+      "id": "EP-GRADIENT-01",
+      "category": "aesthetic",
+      "layer": 0,
+      "severity": "P1",
+      "title": "Ban generic neon/rainbow SaaS background gradients",
+      "check": {
+        "type": "static-css-forbid-regex",
+        "pattern": "(linear|radial)-gradient\\s*\\([^)]*(#6366f1|#8b5cf6|#a855f7|#ec4899|#06b6d4|magenta|cyan)",
+        "flags": "i"
+      },
+      "message": "Saturated neon/SaaS gradient violates Editorial Paper restraint.",
+      "fixHint": "Use flat warm paper surfaces (--ep-paper, --ep-paper-alt) with terracotta focal highlight."
+    },
+    {
+      "id": "EP-ACCENT-01",
+      "category": "color-restraint",
+      "layer": 1,
+      "severity": "P2",
+      "title": "80/20 focal accent discipline",
+      "check": {
+        "type": "cdp-accent-hue-count",
+        "selector": "button, a, [data-role='badge']",
+        "maxDistinctHues": 2,
+        "minSaturationPct": 45
+      },
+      "message": "Too many saturated accent hues dilute Editorial Paper's 80/20 terracotta focus.",
+      "fixHint": "Limit high-saturation accents to --ep-accent (#D97757) and use muted Morandi hues for secondary status."
+    },
+    {
+      "id": "EP-CONTRAST-01",
+      "category": "accessibility",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Ink-on-paper readability contrast",
+      "check": {
+        "type": "cdp-contrast",
+        "normalTextMin": 4.5,
+        "largeTextMin": 3.0,
+        "nonTextMin": 3.0
+      },
+      "message": "Text over warm paper fails WCAG 4.5:1 contrast (note: use --ep-accent-ink #9F4428 for small terracotta text).",
+      "fixHint": "Use --ep-ink (#141413), --ep-ink-secondary (#52504A), or --ep-accent-ink (#9F4428) for readable small copy."
+    }
+  ],
+  "vlmRubricExtensions": [
+    {
+      "id": "VLM-EP-01",
+      "title": "Editorial Print Calmness & 80/20 Focal Restraint",
+      "weight": 1.3,
+      "criteria": "Warm paper canvas, generous whitespace, crisp 1px hairlines, 3-voice typography (serif display + sans prose + mono entity), and a single terracotta focal point with zero drop-shadow/gradient bloat.",
+      "failSignals": ["Heavy blurred gray card shadows", "Neon purple/blue AI gradients", "Pure sterile #FFFFFF + generic SaaS chrome", "Overuse of terracotta across > 25% of area"]
+    }
+  ]
+}

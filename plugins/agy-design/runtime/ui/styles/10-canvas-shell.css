@@ -1,0 +1,450 @@
+/* ============================================================================
+ * 10-canvas-shell.css — Floating Top Bar, Infinite Viewport & 1x4 Empty Picker
+ * ========================================================================== */
+
+#topbar {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  right: 14px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: transparent;
+  border: none;
+  pointer-events: none;
+  z-index: var(--z-topbar);
+}
+
+.glass-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 36px;
+  padding: 3px 5px;
+  border-radius: 11px;
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
+  box-shadow: var(--ag-glass-shadow);
+  min-width: 0;
+}
+
+.pill-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--ag-hairline);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+/* Quiet Page Switcher Pill (`Page 1 ▾`) */
+.tb-page-btn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--ag-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
+}
+.tb-page-btn:hover { background: var(--ag-surface-2); }
+.tb-page-btn[data-active="true"] { background: var(--ag-surface-3); }
+.tb-page-btn:active { transform: scale(0.96); }
+
+.tb-chevron {
+  opacity: 0.65;
+  font-size: 10px;
+  line-height: 1;
+}
+
+/* Subtle Connection Status Dot (hidden in standalone mode so zero visual noise) */
+#bridge-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px 0 4px;
+  color: var(--ag-ink-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+#bridge-status[data-mode="standalone"] {
+  display: none;
+}
+#topbar .glass-pill:has(#bridge-status[data-mode="standalone"]) .pill-sep {
+  display: none;
+}
+
+.bridge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ag-ink-muted);
+  display: inline-block;
+  flex-shrink: 0;
+}
+#bridge-status[data-mode="live"] .bridge-dot {
+  background: var(--ag-ok);
+  box-shadow: 0 0 0 2.5px var(--ag-ok-soft);
+}
+
+#bridge-status-label { display: none; }
+@media (min-width: 720px) {
+  #bridge-status-label { display: inline; }
+}
+
+/* Generic Quiet Buttons & Selects */
+.tb-btn,
+.tb-select {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ag-ink-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition:
+    background-color var(--ag-dur-fast) var(--ag-ease-out),
+    color var(--ag-dur-fast) var(--ag-ease-out),
+    transform var(--ag-dur-fast) var(--ag-ease-spring);
+}
+
+.tb-btn:hover,
+.tb-select:hover {
+  background: var(--ag-surface-2);
+  color: var(--ag-ink);
+}
+
+.tb-btn[data-active="true"] {
+  background: var(--ag-surface-3);
+  color: var(--ag-ink);
+}
+
+.tb-btn:active {
+  transform: scale(0.96);
+}
+
+.tb-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+  pointer-events: none;
+}
+
+.tb-icon-btn {
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  color: var(--ag-ink-secondary);
+}
+.tb-icon-btn:hover { color: var(--ag-ink); }
+.tb-icon-btn[data-active="true"] {
+  background: var(--ag-surface-3);
+  color: var(--ag-ink);
+}
+
+.tb-select {
+  max-width: 118px;
+  font-size: 11.5px;
+  padding: 0 6px;
+}
+
+.tb-btn:focus-visible,
+.tb-page-btn:focus-visible,
+.tb-select:focus-visible,
+.artboard-preset-card:focus-visible,
+.dock-ask-btn:focus-visible,
+.ask-submit-btn:focus-visible {
+  outline: 2px solid var(--ag-focus-ring);
+  outline-offset: 2px;
+}
+
+#sync-pill {
+  font-size: 11px;
+  padding: 0 7px;
+  color: var(--ag-ink-muted);
+  white-space: nowrap;
+}
+#sync-pill[data-status="saved"] { color: var(--ag-ok); }
+#sync-pill[data-status="saving"] { color: var(--ag-ink-secondary); }
+#sync-pill[data-status="conflict"],
+#sync-pill[data-status="error"] { color: var(--ag-danger); }
+
+/* Compact narrow Mac Desktop side pane (460-660px): keep topbar sleek single-row */
+@media (max-width: 660px) {
+  #app:not([data-mobile="true"]) #select-pack,
+  #app:not([data-mobile="true"]) #sync-pill {
+    display: none;
+  }
+  #app:not([data-mobile="true"]) .tb-select {
+    max-width: 92px;
+  }
+}
+
+/* ============================================================================
+ * Full-Bleed Infinite Drafting Canvas
+ * ========================================================================== */
+#workspace-main {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+#viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
+  contain: strict;
+  background-color: var(--ag-bg);
+  cursor: default;
+}
+/* Only render CSS dot grid when the canvas is empty; populated canvases paint the dot grid once on Plane 0 Canvas2D */
+#app[data-empty-canvas="true"] #viewport {
+  background-image: radial-gradient(circle, var(--ag-dot-color) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+#viewport[data-tool="hand"] { cursor: grab; }
+#viewport[data-panning="true"] { cursor: grabbing; }
+#viewport[data-tool="comment"] { cursor: crosshair; }
+
+#grid-canvas,
+#three-shared-canvas,
+#flow-svg,
+#overlay-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+#world-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.artboard-host {
+  position: absolute;
+  left: 0;
+  top: 0;
+  contain: layout style paint size;
+  border-radius: 10px;
+  box-shadow: var(--ag-board-shadow);
+  background: transparent;
+  overflow: hidden;
+}
+.artboard-host[data-framed="true"] {
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  overflow: visible;
+}
+.artboard-host[data-device-frame] {
+  /* Leave room for the tablet bezel, watch straps, keys and their shadows. */
+  overflow-clip-margin: 144px;
+}
+
+/* Native macOS Keycap Hover Tooltips (Zero JS overhead, instant hover clarity) */
+[data-tip] {
+  position: relative;
+}
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 9px);
+  transform: translateX(-50%) translateY(4px) scale(0.96);
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--ag-tooltip-bg);
+  color: var(--ag-tooltip-ink);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
+  font-family: var(--ag-font);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    opacity 120ms var(--ag-ease-out) 140ms,
+    transform 160ms var(--ag-ease-spring) 140ms;
+  z-index: 95;
+}
+#topbar [data-tip]::after {
+  bottom: auto;
+  top: calc(100% + 9px);
+  transform: translateX(-50%) translateY(-4px) scale(0.96);
+}
+#topbar .glass-pill:last-child [data-tip]:last-child::after {
+  left: auto;
+  right: 0;
+  transform: translateY(-4px) scale(0.96);
+}
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+#topbar .glass-pill:last-child [data-tip]:last-child:hover::after,
+#topbar .glass-pill:last-child [data-tip]:last-child:focus-visible::after {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+#app[data-mobile="true"] [data-tip]::after {
+  display: none;
+}
+
+/* ============================================================================
+ * Centered Empty Canvas Artboard Picker (1x4 Desktop / 2x2 Narrow)
+ * ========================================================================== */
+#empty-canvas-stage {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 64px 20px 92px;
+  pointer-events: none;
+  z-index: var(--z-empty-stage);
+}
+
+#app[data-view="canvas"][data-empty-canvas="true"] #empty-canvas-stage {
+  display: flex;
+}
+
+.empty-stage-inner {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 660px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.empty-stage-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  color: var(--ag-ink);
+}
+
+.empty-stage-subtitle {
+  margin: 6px 0 24px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--ag-ink-secondary);
+}
+
+#empty-artboard-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  width: 100%;
+  max-width: 660px;
+}
+
+@media (max-width: 560px) {
+  #empty-artboard-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 340px;
+    gap: 12px;
+  }
+}
+
+.artboard-preset-card {
+  appearance: none;
+  border: 1px solid var(--ag-hairline);
+  background: var(--ag-card-bg);
+  box-shadow: var(--ag-card-shadow);
+  border-radius: 12px;
+  padding: 14px 12px 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: var(--ag-ink);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    transform var(--ag-dur-fast) var(--ag-ease-spring),
+    box-shadow var(--ag-dur-fast) var(--ag-ease-out);
+}
+
+.artboard-preset-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--ag-card-hover-shadow);
+}
+
+.artboard-preset-card:active {
+  transform: translateY(0) scale(0.97);
+}
+
+.preset-preview {
+  width: 100%;
+  height: 76px;
+  display: grid;
+  place-items: center;
+}
+
+.preset-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.preset-name {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--ag-ink);
+  white-space: nowrap;
+}
+
+.preset-dim {
+  font-family: var(--ag-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ag-ink-secondary);
+  white-space: nowrap;
+}

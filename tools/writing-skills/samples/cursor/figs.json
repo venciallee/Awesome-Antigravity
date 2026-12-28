@@ -13,8 +13,9 @@
   {
    "label": "自摘要",
    "value": 1000,
-   "display": "约 1,000 token",
+   "display": "约 1,000",
    "highlight": true
   }
- ]
+ ],
+ "comparison": "token 用量减少约 80%"
 }

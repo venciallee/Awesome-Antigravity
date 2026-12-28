@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="758" height="386" viewBox="0 0 758 386" data-style="openai" role="img" aria-label="分批处理耗时 184 ms、峰值内存 480 MiB，两项都在预算内。">
+<title>分批处理耗时 184 ms、峰值内存 480 MiB，两项都在预算内。</title>
+<defs></defs>
+<rect x="0.5" y="0.5" width="757" height="385" rx="0" fill="#ffffff" data-role="canvas"/>
+<text x="32.0" y="54.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="20" font-weight="700" fill="#0d0d0d" text-anchor="start" data-role="title">3 种方案中，只有分批处理同时满足两项上限</text>
+<text x="32.0" y="78.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="400" fill="#6e6e6e" text-anchor="start" data-role="subtitle">同一组任务，虚线标出每项上限</text>
+<path d="M32 138h694.4" stroke="#ebebeb"/>
+<text x="32.0" y="174.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="500" fill="#0d0d0d" text-anchor="start">串行</text>
+<text x="32.0" y="228.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="500" fill="#0d0d0d" text-anchor="start">全并行</text>
+<rect x="20" y="253" width="718.4" height="48" rx="8" fill="#b7d4fe" fill-opacity="0.32"/>
+<text x="32.0" y="282.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="700" fill="#1f4e94" text-anchor="start">分批处理</text>
+<text x="125.0" y="120.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="600" fill="#0d0d0d" text-anchor="start">耗时 (ms)</text>
+<text x="408.7" y="120.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="500" fill="#6e6e6e" text-anchor="end">上限 200</text>
+<rect x="125.0" y="160.0" width="203.17" height="18" rx="2" fill="#c1c3b9" data-role="measure"/>
+<text x="408.7" y="174.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="500" fill="#0d0d0d" text-anchor="end" data-role="value">265</text>
+<rect x="125.0" y="214.0" width="95.07" height="18" rx="2" fill="#c1c3b9" data-role="measure"/>
+<text x="408.7" y="228.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="500" fill="#0d0d0d" text-anchor="end" data-role="value">124</text>
+<rect x="125.0" y="268.0" width="141.07" height="18" rx="2" fill="#2a78d6" data-role="measure"/>
+<text x="408.7" y="282.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="700" fill="#1f4e94" text-anchor="end" data-role="value">184</text>
+<line x1="278.3" x2="278.3" y1="146" y2="300" stroke="#0d0d0d" stroke-dasharray="3 4" data-role="limit"/>
+<text x="442.7" y="120.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="600" fill="#0d0d0d" text-anchor="start">峰值内存 (MiB)</text>
+<text x="726.4" y="120.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="500" fill="#6e6e6e" text-anchor="end">上限 512</text>
+<rect x="442.7" y="160.0" width="95.83" height="18" rx="2" fill="#c1c3b9" data-role="measure"/>
+<text x="726.4" y="174.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="500" fill="#0d0d0d" text-anchor="end" data-role="value">320</text>
+<rect x="442.7" y="214.0" width="207.24" height="18" rx="2" fill="#c1c3b9" data-role="measure"/>
+<text x="726.4" y="228.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="500" fill="#0d0d0d" text-anchor="end" data-role="value">692</text>
+<rect x="442.7" y="268.0" width="143.75" height="18" rx="2" fill="#2a78d6" data-role="measure"/>
+<text x="726.4" y="282.0" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'PingFang SC', monospace" font-size="15" font-weight="700" fill="#1f4e94" text-anchor="end" data-role="value">480</text>
+<line x1="596.0" x2="596.0" y1="146" y2="300" stroke="#0d0d0d" stroke-dasharray="3 4" data-role="limit"/>
+<path d="M32 320 H726.4" stroke="#ebebeb"/>
+<text x="32.0" y="341.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#6e6e6e" text-anchor="start" data-role="note">示意数据。分批处理只剩 32 MiB 内存余量，放量前还要核对更大输入下的峰值。</text>
+</svg>

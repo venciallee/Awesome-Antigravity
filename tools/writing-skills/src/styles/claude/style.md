@@ -76,7 +76,15 @@
 
 色板来源：赤陶 `#d97757`、米白 `#faf9f5`、浅灰 `#e8e6dc`、中灰 `#b0aea5`、蓝 `#6a9bcc` 与 Anthropic 官方 brand-guidelines skill 一致；节点填充、描边、强调浅底等是上一轮从约 20 张博客配图截图取色得到的。
 
+## 写给决策者时
+
+用一个最小反例纠正常见误解。沿同一对象讲清旧行为、新行为和回退后还会留下什么。类比不能替代记录与证据。
+
 ## 画图
+
+沿同一个对象把“动作已发生”和“结果被看到”放到对齐的两行。用短注点明在途工作结束前，谁不能回收哪份资源。类比讲完要回到可核对的条件。
+
+把正常路径画成暖灰参照，珊瑚色只落在破坏直觉的转折处。用同一对象的前后状态解释类比在何处失效。
 
 - **底**：米白 `#faf9f5` 占 60%–95%。
 - **节点**：`#f0eee6` 填充 + `#73726c` 1px 描边，圆角 8；框里通常只有名字。
@@ -86,7 +94,7 @@
 - **系列**：同一张底图画多版，每节只把当前讲的那个组件点亮（automations 一文同一张架构图画了 7 版）。figkit 用 `series`，Claude 风格不在图内写 (1)(2)。
 - **同型图**：多张数据图用同一个基准、同一种条形图，只换对象（unhobbling 的 FIG 2、3、6、8、9），读者读第二张时不用再学怎么读图。
 - **标题**：不进图。
-- **图注**：图下方，「图 N」+ 一句完整结论，复述正文里的数字。原文：「On a support-desk benchmark, a verification ritual … raised cost by ~23% per ticket on average across all 44 tickets.」
+- **图注**：图下方，「图 N」+ 一句完整结论，解释证据对读者的影响。原文：「On a support-desk benchmark, a verification ritual … raised cost by ~23% per ticket on average across all 44 tickets.」
 
 ## 一段样例（中文）
 

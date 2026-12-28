@@ -1,0 +1,92 @@
+@layer pack {
+  :root,
+  :host,
+  [data-aesthetic="swiss-technical"] {
+    /* Strict Neutral Surfaces & Crisp 1px Structural Grid */
+    --st-bg: #ffffff;
+    --st-surface: #f7f7f8;
+    --st-surface-alt: #efeff1;
+    --st-ink: #09090b;
+    --st-ink-secondary: #52525b;
+    --st-ink-muted: #71717a;
+    --st-grid-line: #d4d4d8;
+    --st-grid-line-strong: #a1a1aa;
+
+    /* Restrained Swiss Semantic Signals */
+    --st-accent: #1d4ed8;       /* Signal Cobalt — >= 6.7:1 on #FFFFFF */
+    --st-signal-red: #c81e1e;   /* Swiss Alert Red — >= 5.9:1 on #FFFFFF */
+    --st-signal-green: #047857; /* Operational Emerald — >= 5.4:1 on #FFFFFF */
+    --st-signal-amber: #b45309; /* Warning Amber — >= 5.0:1 on #FFFFFF */
+
+    /* Swiss Technical Typography (Neo-Grotesque + Precision Mono) */
+    --font-sans: "Helvetica Neue", Helvetica, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+    /* Sharp Geometric Radii & Zero Decorative Blur */
+    --st-radius-none: 0px;
+    --st-radius-xs: 2px;
+    --st-radius-sm: 4px;
+    --st-cell-pad: 12px;
+
+    /* Semantic Surface Bindings */
+    --bg-canvas: var(--st-bg);
+    --bg-primary: var(--st-bg);
+    --bg-secondary: var(--st-surface);
+    --bg-subtle: var(--st-surface);
+    --text-primary: var(--st-ink);
+    --label-primary: var(--st-ink);
+    --text-secondary: var(--st-ink-secondary);
+    --label-secondary: var(--st-ink-secondary);
+    --border-subtle: var(--st-grid-line);
+    --accent: var(--st-accent);
+  }
+
+  :root[data-surface-mode="dark"],
+  :host([data-surface-mode="dark"]),
+  [data-aesthetic="swiss-technical"][data-surface-mode="dark"] {
+    --st-bg: #0a0a0c;
+    --st-surface: #121216;
+    --st-surface-alt: #1a1a20;
+    --st-ink: #fafafa;
+    --st-ink-secondary: #a1a1aa;
+    --st-ink-muted: #71717a;
+    --st-grid-line: #27272a;
+    --st-grid-line-strong: #3f3f46;
+    --st-accent: #60a5fa;
+    --st-signal-red: #f87171;
+    --st-signal-green: #34d399;
+    --st-signal-amber: #fbbf24;
+  }
+
+  /* Exposed Hairline Grid & Tabular KPI Helpers */
+  .ag-st-grid {
+    display: grid;
+    gap: 1px;
+    background: var(--st-grid-line);
+    border: 1px solid var(--st-grid-line);
+  }
+
+  .ag-st-cell {
+    background: var(--st-bg);
+    padding: var(--st-cell-pad);
+  }
+
+  .ag-st-kpi-label {
+    font: 600 11px/14px var(--font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--st-ink-secondary);
+  }
+
+  .ag-st-kpi-value {
+    font: 600 28px/32px var(--font-sans);
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    color: var(--st-ink);
+  }
+
+  .ag-st-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}

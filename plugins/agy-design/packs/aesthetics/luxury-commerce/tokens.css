@@ -1,0 +1,46 @@
+@layer pack {
+  :root,
+  :host,
+  [data-aesthetic="luxury-commerce"],
+  [data-surface-mode="light"] {
+    --lc-canvas: #fafaf8;
+    --lc-surface: #ffffff;
+    --lc-surface-alt: #f0eeea;
+    --lc-border: rgba(17, 17, 17, 0.10);
+    --lc-ink: #111111;
+    --lc-ink-secondary: #52524e;
+    --lc-ink-muted: #6e6d68;
+    --lc-accent: #111111;
+    --lc-accent-ink: #ffffff;
+    --lc-bronze: #8c7355;
+    --lc-radius-sm: 4px;
+    --lc-radius-md: 8px;
+    --lc-radius-lg: 14px;
+    --lc-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+      "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif;
+
+    --bg-canvas: var(--lc-canvas);
+    --bg-primary: var(--lc-canvas);
+    --bg-secondary: var(--lc-surface);
+    --bg-subtle: var(--lc-surface-alt);
+    --text-primary: var(--lc-ink);
+    --text-secondary: var(--lc-ink-secondary);
+    --border-subtle: var(--lc-border);
+    --accent: var(--lc-accent);
+  }
+
+  :root[data-surface-mode="dark"],
+  :host([data-surface-mode="dark"]),
+  [data-aesthetic="luxury-commerce"][data-surface-mode="dark"] {
+    --lc-canvas: #0a0a0a;
+    --lc-surface: #141414;
+    --lc-surface-alt: #1e1e1e;
+    --lc-border: rgba(245, 245, 243, 0.11);
+    --lc-ink: #f5f5f3;
+    --lc-ink-secondary: #a6a5a0;
+    --lc-ink-muted: #8a8984;
+    --lc-accent: #f5f5f3;
+    --lc-accent-ink: #0a0a0a;
+    --lc-bronze: #c5ac8b;
+  }
+}

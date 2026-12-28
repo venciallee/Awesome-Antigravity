@@ -1,0 +1,16 @@
+{
+  "id": "luxury-commerce",
+  "name": "Luxury Commerce — Quiet Gallery & Monochrome Editorial",
+  "kind": "aesthetic",
+  "platform": "any",
+  "era": "2026",
+  "version": "1.0.0",
+  "description": "Quiet-luxury brand, storefront, and editorial showcase aesthetic (Apple Store x Aesop x Stripe Press x Porsche Digital): gallery alabaster or matte obsidian canvas, monochrome primary actions (#111111 / #F5F5F3), whisper-quiet bronze hairlines, dramatic >=2.5x display typography, and zero discount-badge clutter.",
+  "surfaceModes": ["light", "dark"],
+  "files": {
+    "tokensCss": "tokens.css",
+    "tokensJson": "tokens.json",
+    "guidance": "guidance.md",
+    "rules": "rules.json"
+  }
+}

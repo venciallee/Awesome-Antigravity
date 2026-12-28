@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Gold P9 5-State Lifecycle Completeness</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #FAF9F5;
+      color: #141413;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+    .shell {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 36px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 1px solid #D1CFC5;
+      padding-bottom: 14px;
+    }
+    .title {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .meta {
+      font-size: 12px;
+      color: #52504A;
+    }
+    .states-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .state-card {
+      background: #FFFFFF;
+      border: 1px solid #D9D6CA;
+      border-radius: 14px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .state-card-error {
+      border-color: #B04A3F;
+      background: #FFFDFC;
+    }
+    .state-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: #52504A;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .state-heading {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .state-copy {
+      margin: 0;
+      color: #4C4B45;
+    }
+    .metric {
+      font-size: 26px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums lining-nums;
+    }
+    .skeleton-line {
+      height: 12px;
+      border-radius: 6px;
+      background: #E8E6DC;
+      width: 82%;
+    }
+    .skeleton-short {
+      width: 54%;
+    }
+    .cta-btn {
+      align-self: flex-start;
+      min-height: 40px;
+      padding: 0 16px;
+      border-radius: 8px;
+      border: 0;
+      background: #141413;
+      color: #FAF9F5;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .cta-btn:focus-visible { outline: 2px solid #9F4428; outline-offset: 2px; }
+  </style>
+</head>
+<body data-platform="web" data-surface-mode="light">
+  <main class="shell" data-flow-contract="5-state" data-ue-id="p9-five-root">
+    <header class="hdr" data-ue-id="p9-five-hdr">
+      <h1 class="title" data-ue-id="p9-five-title">Telemetry Stream · 5-State Lifecycle Contract</h1>
+      <span class="meta" data-ue-id="p9-five-meta">Ideal · Empty · Calibrating · Loading · Recoverable Error</span>
+    </header>
+
+    <section class="states-grid" data-ue-id="p9-five-grid">
+      <article class="state-card" data-state="ideal" data-ue-id="p9-st-ideal">
+        <span class="state-label">1. Ideal</span>
+        <h2 class="state-heading">P95 Dispatch Latency</h2>
+        <div class="metric">118 ms</div>
+        <p class="state-copy">Healthy steady state across 14 regional workers with zero dropped events.</p>
+      </article>
+
+      <article class="state-card" data-state="empty" data-ue-id="p9-st-empty">
+        <span class="state-label">2. Actionable Empty</span>
+        <h2 class="state-heading">No streams connected yet</h2>
+        <p class="state-copy">Connect your staging webhook or send a sample trace to populate latency history immediately.</p>
+        <button type="button" class="cta-btn" data-action="connect-stream" data-ue-id="p9-btn-connect">Connect Stream</button>
+      </article>
+
+      <article class="state-card" data-state="calibrating" data-empty-reason="calibrating" data-ue-id="p9-st-calibrating">
+        <span class="state-label">3. Calibrating</span>
+        <h2 class="state-heading">Anomaly baseline warming up</h2>
+        <p class="state-copy">Needs a minimum of 24 hours of live traffic before automated regression alerts unlock.</p>
+      </article>
+
+      <article class="state-card" data-state="loading" data-ue-id="p9-st-loading">
+        <span class="state-label">4. Loading Skeleton</span>
+        <h2 class="state-heading">Refreshing regional shards</h2>
+        <div class="skeleton-line" aria-hidden="true"></div>
+        <div class="skeleton-line skeleton-short" aria-hidden="true"></div>
+        <p class="state-copy">Preserving previous filters while fetching latest metrics without locking the page.</p>
+      </article>
+
+      <article class="state-card state-card-error" data-state="error" data-ue-id="p9-st-error">
+        <span class="state-label">5. Recoverable Error</span>
+        <h2 class="state-heading">Metrics endpoint timed out</h2>
+        <p class="state-copy">We could not reach the eu-west collector after 5 seconds. Your active filter criteria are preserved.</p>
+        <button type="button" class="cta-btn" data-action="retry-fetch" data-ue-id="p9-btn-retry">Retry Sync</button>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

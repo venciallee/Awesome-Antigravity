@@ -1,0 +1,229 @@
+@layer pack {
+  :root,
+  :host,
+  [data-aesthetic="warm-async-workspace"],
+  [data-surface-mode="light"] {
+    /* Warm Async Surfaces (Light Mode) */
+    --waw-canvas: #ffffff;
+    --waw-rail: #f6f5f2;
+    --waw-bubble: #f3f3f3;
+    --waw-hero-cream: #fdf5e0;
+
+    /* Contextual Pastel Accent Tints (Always Paired With Deep Ink #1A1918) */
+    --waw-tint-blush: #f2d0de;
+    --waw-tint-mauve: #dbc8d2;
+    --waw-tint-peach: #f9d8c9;
+
+    /* High-Contrast Warm Inks (All >= 4.5:1 WCAG AA on Light & Pastel Tints) */
+    --waw-ink: #1a1918;
+    --waw-ink-secondary: #4e4b47;
+    --waw-ink-muted: #635f59;
+
+    /* Structural Hairlines, Terracotta Accent & Green-Ring Task Semantics */
+    --waw-border: #e8e5df;
+    --waw-timeline-line: #d6d3ce;
+    --waw-terracotta: #d97757;
+    --waw-terracotta-ink: #9f4428; /* >= 5.2:1 on #FFFFFF and #FDF5E0 */
+    --waw-task-ring: #1f7a4c;      /* >= 5.1:1 on #FFFFFF and #F3F3F3 */
+    --waw-task-ring-bg: #eef8f2;
+
+    /* Fixed 17.4% Rail + 3-State Morph Proportions */
+    --waw-rail-w: 17.4%;
+    --waw-channel-main-w: 51.7%;
+    --waw-channel-side-w: 30.9%;
+    --waw-inbox-list-w: 26.6%;
+    --waw-inbox-detail-w: 56.0%;
+    --waw-gallery-main-w: 82.5%;
+
+    --waw-radius-sm: 8px;
+    --waw-radius-md: 12px;
+    --waw-radius-lg: 16px;
+    --waw-radius-pill: 9999px;
+
+    /* Latin-First Offline Typography Stack */
+    --waw-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+      "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+    --waw-font-display: "New York", "Iowan Old Style", Georgia, "Songti SC", serif;
+    --waw-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+    /* Semantic Cross-Pack Bindings */
+    --bg-canvas: var(--waw-canvas);
+    --bg-primary: var(--waw-canvas);
+    --bg-secondary: var(--waw-rail);
+    --bg-subtle: var(--waw-bubble);
+    --text-primary: var(--waw-ink);
+    --text-secondary: var(--waw-ink-secondary);
+    --border-subtle: var(--waw-border);
+    --accent: var(--waw-terracotta);
+  }
+
+  /* Dark Mode Contextual Warm-Wash Equivalents */
+  :root[data-surface-mode="dark"],
+  :host([data-surface-mode="dark"]),
+  [data-aesthetic="warm-async-workspace"][data-surface-mode="dark"] {
+    --waw-canvas: #161514;
+    --waw-rail: #1e1c1b;
+    --waw-bubble: #262422;
+    --waw-hero-cream: #2b251a;
+
+    --waw-tint-blush: #38242e;
+    --waw-tint-mauve: #31272e;
+    --waw-tint-peach: #3b2821;
+
+    --waw-ink: #f6f4f0;
+    --waw-ink-secondary: #beb9b2;
+    --waw-ink-muted: #9a948c;
+
+    --waw-border: #33302d;
+    --waw-timeline-line: #433f3a;
+    --waw-terracotta: #e68a6b;
+    --waw-terracotta-ink: #f2a48a;
+    --waw-task-ring: #4ade80;
+    --waw-task-ring-bg: rgba(74, 222, 128, 0.14);
+  }
+
+  /* 3-State Morph Workspace Shell Driven by Fixed 17.4% Slim Channel Rail */
+  .ag-waw-shell {
+    display: grid;
+    min-height: 100dvh;
+    background: var(--waw-canvas);
+    color: var(--waw-ink);
+    font-family: var(--waw-font-sans);
+    grid-template-columns: minmax(180px, var(--waw-rail-w)) minmax(0, var(--waw-channel-main-w)) minmax(260px, var(--waw-channel-side-w));
+  }
+
+  .ag-waw-shell[data-waw-mode="inbox"] {
+    grid-template-columns: minmax(180px, var(--waw-rail-w)) minmax(240px, var(--waw-inbox-list-w)) minmax(0, var(--waw-inbox-detail-w));
+  }
+
+  .ag-waw-shell[data-waw-mode="gallery"] {
+    grid-template-columns: minmax(180px, var(--waw-rail-w)) minmax(0, var(--waw-gallery-main-w));
+  }
+
+  .ag-waw-rail {
+    background: var(--waw-rail);
+    border-right: 1px solid var(--waw-border);
+    padding: 14px 10px;
+    overflow: auto;
+  }
+
+  /* Creation Gallery Warm Cream Hero + 4-Col Thumbnail Grid */
+  .ag-waw-gallery-hero {
+    background: var(--waw-hero-cream);
+    color: var(--waw-ink);
+    border: 1px solid var(--waw-border);
+    border-radius: var(--waw-radius-lg);
+    padding: 28px 32px;
+  }
+
+  .ag-waw-gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  /* Short Sequential IM Bubbles (#F3F3F3) */
+  .ag-waw-bubble {
+    background: var(--waw-bubble);
+    color: var(--waw-ink);
+    border-radius: 14px 14px 14px 4px;
+    padding: 9px 13px;
+    max-width: 72ch;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  /* Stacked-Paper Artifact Card */
+  .ag-waw-stacked-card {
+    position: relative;
+    background: var(--waw-canvas);
+    border: 1px solid var(--waw-border);
+    border-radius: var(--waw-radius-md);
+    padding: 14px 16px;
+    box-shadow:
+      0 3px 0 -1px var(--waw-rail),
+      0 3px 0 0 var(--waw-border),
+      0 6px 0 -2px var(--waw-bubble),
+      0 6px 0 -1px var(--waw-border);
+  }
+
+  /* Terracotta Wavy Divider (~~~) — Pure CSS Zero-URL Wave */
+  .ag-waw-wavy-divider {
+    height: 8px;
+    border: 0;
+    margin: 20px 0;
+    background-image:
+      radial-gradient(circle at 6px 0, transparent 4.5px, var(--waw-terracotta) 4.5px, var(--waw-terracotta) 6px, transparent 6px),
+      radial-gradient(circle at 18px 8px, transparent 4.5px, var(--waw-terracotta) 4.5px, var(--waw-terracotta) 6px, transparent 6px);
+    background-size: 24px 8px;
+    background-repeat: repeat-x;
+  }
+
+  /* Inline Green-Ring Task Reference */
+  .ag-waw-task-ref {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 9px;
+    border-radius: var(--waw-radius-pill);
+    background: var(--waw-task-ring-bg);
+    color: var(--waw-ink);
+    font-size: 13px;
+    font-weight: 500;
+    vertical-align: baseline;
+  }
+
+  .ag-waw-task-ref::before {
+    content: "";
+    width: 10px;
+    height: 10px;
+    border-radius: 9999px;
+    border: 2px solid var(--waw-task-ring);
+    box-sizing: border-box;
+    flex-shrink: 0;
+  }
+
+  /* Vertical Thin-Gray Step Timeline */
+  .ag-waw-timeline {
+    position: relative;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .ag-waw-timeline::before {
+    content: "";
+    position: absolute;
+    left: 6px;
+    top: 6px;
+    bottom: 6px;
+    width: 1px;
+    background: var(--waw-timeline-line);
+  }
+
+  .ag-waw-timeline-step {
+    position: relative;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--waw-ink-secondary);
+  }
+
+  .ag-waw-timeline-step::before {
+    content: "";
+    position: absolute;
+    left: -17px;
+    top: 6px;
+    width: 7px;
+    height: 7px;
+    border-radius: 9999px;
+    background: var(--waw-canvas);
+    border: 1.5px solid var(--waw-timeline-line);
+  }
+
+  button:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--waw-terracotta);
+    outline-offset: 2px;
+  }
+}

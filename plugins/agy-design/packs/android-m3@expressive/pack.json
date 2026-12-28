@@ -1,0 +1,25 @@
+{
+  "id": "android-m3@expressive",
+  "name": "Android — Material Design 3 Expressive",
+  "kind": "platform",
+  "platform": "android",
+  "era": "2025-2026",
+  "version": "1.0.0",
+  "description": "Android 15/16 Material Design 3 & M3 Expressive: edge-to-edge WindowInsets, 5 Window Size Classes, 48dp touch targets, 15+15 Expressive type scale, 10-level shape scale, and 5 HCT Tonal Surface Containers.",
+  "starterHint": "ag-android-frame",
+  "surfaceModes": ["light", "dark"],
+  "viewport": {
+    "default": { "width": 412, "height": 915, "unit": "dp", "label": "Compact Phone (Pixel Standard)" },
+    "alternates": [
+      { "width": 360, "height": 800, "unit": "dp", "label": "Compact Floor" },
+      { "width": 700, "height": 840, "unit": "dp", "label": "Medium Foldable" },
+      { "width": 840, "height": 1180, "unit": "dp", "label": "Expanded Tablet" }
+    ]
+  },
+  "files": {
+    "tokensCss": "tokens.css",
+    "tokensJson": "tokens.json",
+    "guidance": "guidance.md",
+    "rules": "rules.json"
+  }
+}

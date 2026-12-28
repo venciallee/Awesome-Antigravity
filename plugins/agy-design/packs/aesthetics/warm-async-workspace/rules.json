@@ -1,0 +1,97 @@
+{
+  "packId": "warm-async-workspace",
+  "rules": [
+    {
+      "id": "WAW-CONTRAST-01",
+      "category": "accessibility",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Deep ink readability over pastel contextual tints and cream heroes",
+      "check": {
+        "type": "cdp-contrast",
+        "normalTextMin": 4.5,
+        "largeTextMin": 3.0,
+        "nonTextMin": 3.0
+      },
+      "message": "Foreground text over pastel tint (#F2D0DE / #DBC8D2 / #F9D8C9 / #FDF5E0) or neutral surface fails WCAG 4.5:1.",
+      "fixHint": "Always pair pastel washes with --waw-ink (#1A1918 light / #F6F4F0 dark) or --waw-terracotta-ink (#9F4428) — never pastel text on white."
+    },
+    {
+      "id": "WAW-SHADOW-01",
+      "category": "surface-craft",
+      "layer": 1,
+      "severity": "P1",
+      "title": "Prefer crisp stacked-paper edges over heavy blurred shadows",
+      "check": {
+        "type": "cdp-forbid-heavy-shadow",
+        "selector": ".ag-waw-bubble, .ag-waw-gallery-hero, article, [data-role='card']",
+        "maxAlpha": 0.14,
+        "maxBlurPx": 16
+      },
+      "message": "Heavy blurred drop-shadow clashes with Warm Async Workspace's tactile paper craft.",
+      "fixHint": "Use crisp 1px --waw-border hairlines or .ag-waw-stacked-card layered edges instead of blurred black shadows."
+    },
+    {
+      "id": "WAW-TYPE-01",
+      "category": "typography",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Enforce >= 12px micro-label floor across timelines and channel rails",
+      "check": {
+        "type": "cdp-min-font-size",
+        "minPx": 12,
+        "bodyTargetMinPx": 14,
+        "mobileInputMinPx": 16,
+        "exemptSelector": "[data-ue-chrome='true'] *"
+      },
+      "message": "Timeline step or channel rail text drops below 12px legibility floor.",
+      "fixHint": "Keep timeline/meta copy >= 12-13px and IM bubbles >= 14px."
+    },
+    {
+      "id": "WAW-ACCENT-01",
+      "category": "color-restraint",
+      "layer": 1,
+      "severity": "P2",
+      "title": "Restrain saturated chrome buttons inside pastel-tinted views",
+      "check": {
+        "type": "cdp-accent-hue-count",
+        "selector": "button, a[role='button'], [data-role='cta']",
+        "maxDistinctHues": 2,
+        "minSaturationPct": 48
+      },
+      "message": "Competing bright button hues clash with Warm Async Workspace's soft contextual tinting.",
+      "fixHint": "Reserve saturated accent for terracotta (--waw-terracotta) and green-ring task status (--waw-task-ring)."
+    },
+    {
+      "id": "WAW-REFLOW-01",
+      "category": "accessibility",
+      "layer": 3,
+      "severity": "P1",
+      "title": "Zero horizontal clipping across 3 morph layouts at 1.35x text scale",
+      "check": {
+        "type": "cdp-dynamic-type-reflow",
+        "scale": 1.35,
+        "cssVar": "--dt-scale",
+        "maxOverflowPx": 2
+      },
+      "message": "Async channel/inbox pane clips or overflows horizontally under 1.35x text scale.",
+      "fixHint": "Use minmax(0, ...) grid tracks and min-width: 0 on bubble/timeline containers."
+    }
+  ],
+  "vlmRubricExtensions": [
+    {
+      "id": "VLM-WAW-01",
+      "title": "3-Mode Morph Coherence & Contextual Pastel Restraint",
+      "weight": 1.3,
+      "criteria": "Stable 17.4% slim channel rail smoothly anchors Channel Chat (17.4|51.7|30.9), Task Inbox (17.4|26.6|56.0), or Creation Gallery (17.4|82.5 with #FDF5E0 cream hero + 4-col grid); pastel washes orient context while ink remains dark and effortlessly legible.",
+      "failSignals": ["Pastel text on light backgrounds", "Clashing neon gradients over warm cream", "Inconsistent left rail width jumping across workspace modes"]
+    },
+    {
+      "id": "VLM-WAW-02",
+      "title": "Tactile Async Details (Stacked Cards, Wavy Dividers, Task Rings & Timelines)",
+      "weight": 1.1,
+      "criteria": "Short #F3F3F3 sequential bubbles read briskly, artifacts feel tactile via stacked-paper edges, terracotta ~~~ dividers separate epochs cleanly, green-ring task refs stand out without shouting, and vertical thin-gray timelines align cleanly.",
+      "failSignals": ["Heavy drop-shadow card walls", "Broken or misaligned timeline dots", "Unstyled raw URLs replacing inline green-ring task pills"]
+    }
+  ]
+}

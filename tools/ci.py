@@ -24,6 +24,7 @@ import urllib.request
 
 # Area (also the job's name in ci.yml) -> folders whose changes it tests.
 AREAS = {
+    "agy-design": ("plugins/agy-design/",),
     "gemini-app": ("plugins/gemini-app/", "skills/setup-gemini-app-mcp/"),
     "mobile-use": ("plugins/mobile-use/",),
     "mobile-use-ios": ("plugins/mobile-use/",),

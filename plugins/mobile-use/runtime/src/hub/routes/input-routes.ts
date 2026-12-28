@@ -77,6 +77,7 @@ async function handleActivity(
     sendJson(res, 400, { ok: false, error: 'platform and device are required.' });
     return;
   }
+  ctx.lifecycle?.touch(deviceId, true);
   sendJson(res, 200, {
     ok: true,
     seq: ctx.activityFeed.lastSeq,
