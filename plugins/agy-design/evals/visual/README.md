@@ -25,7 +25,10 @@ node evals/visual.mjs route evals/visual/seed.json human.json 0
 node evals/visual.mjs compare evals/visual/seed.json human.json first.json reverse.json
 node evals/visual.mjs tally evals/visual/seed.json human.json
 node evals/visual.mjs diff concept.png preview.png
+node evals/visual.mjs recheck original.json revised.json fresh-panel
 ```
+
+For a revision copy the original manifest, keep the trials being revised and change only the screenshot paths and applicable attribution. Use recheck instead of panel. It requires the same IDs, exact task text, groups and pixel dimensions, plus a fresh render for each pair. Reviewers must return the original brief unchanged.
 
 An order-dependent vote needs independent review. Neither requests fresh directions. Conflicting winners call for synthesis. A double tie stays undecided. After two unsuccessful repairs stop. A shortlist still requires normal acceptance checks. The [board workflow](../../skills/design-studio/references/visual-selection.md) governs regeneration. The CLI reports a decision and never silently edits a board.
 
@@ -53,6 +56,6 @@ Use the catalog directory instead of the dash for a private library. The profile
 
 用 panel 生成全新的私有目录，打开 blind.html，分别判断视觉完成度和任务适配，写下画面依据，下载结果。刷新清空未保存选择。页面与匿名目录包含原图及元数据，只隐藏展示顺序。请勿公开。CLI 不联网调用模型，另交给模型看图时遵守原授权范围。
 
-两次独立评审各自只看 first 或 reverse 目录，按表单填写图片摘要、平手或都不选。route 的数字是已修订次数。顺序影响判断时请独立复核，双双落选就重新探索，两项赢家不同时合成新稿，最多修订两轮。compare 用人工票核对换序一致性与分类别命中数。tally 用于版本复测，固定 A 为基线，B 为新版。diff 要求同尺寸和 Chromium，定位变化后仍要实测交互。
+复评用 recheck，对照首轮清单检查题目原文、分组、编号、截图尺寸以及是否更新了图片。两次独立评审各自只看 first 或 reverse 目录，按表单填写图片摘要、平手或都不选。route 的数字是已修订次数。顺序影响判断时请独立复核，双双落选就重新探索，两项赢家不同时合成新稿，最多修订两轮。compare 用人工票核对换序一致性与分类别命中数。tally 用于版本复测，固定 A 为基线，B 为新版。diff 要求同尺寸和 Chromium，定位变化后仍要实测交互。
 
 仅在用户明确要求学习时，事先给训练样本标注配对参考图 refs，使用 learn 和 --consent。只有视觉与任务一致选中的人工票会影响相关参考图的同分排序。文件只保存去重摘要与计数，显式传给 find 才生效。请分开保管训练与测试数据，删除偏好文件及副本即可清除学习记录。另行删除不再需要的原始选票和评审页。

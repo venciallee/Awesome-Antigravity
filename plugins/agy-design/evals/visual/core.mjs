@@ -108,6 +108,26 @@ export function loadCases(path) {
   });
 }
 
+// A different question can reverse the verdict even with identical screenshots.
+export function checkRevision(original, revised) {
+  for (const trial of revised) {
+    const prior = original.find((item) => item.id === trial.id);
+    check(
+      prior && prior.task === trial.task && prior.group === trial.group,
+      'Restore the original trial ID, group and exact brief: ' + trial.id,
+    );
+    check(
+      prior.pics[0].w === trial.pics[0].w && prior.pics[0].h === trial.pics[0].h,
+      'Restore the original viewport and scale: ' + trial.id,
+    );
+    check(
+      trial.hashes.some((hash) => !prior.hashes.includes(hash)),
+      'Missing new render: ' + trial.id,
+    );
+  }
+  return revised;
+}
+
 export function ballot(cases) {
   return cases.map(({ pair, task, pics }) => ({
     pair,
@@ -125,10 +145,11 @@ export function validate(cases, report, actor) {
       report.rows.length === cases.length,
     'Missing or invalid ' + actor + ' report',
   );
-  return cases.map(({ pair, hashes }) => {
+  return cases.map(({ pair, hashes, task }) => {
     const row = report.rows.find((r) => r.pair === pair);
     check(
       row &&
+        (actor !== 'model' || row.brief === task) &&
         Array.isArray(row.order) &&
         row.order.length === 2 &&
         new Set(row.order).size === 2 &&

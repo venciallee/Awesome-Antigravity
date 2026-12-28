@@ -15,6 +15,7 @@ import {
   save,
   validate,
   consensus,
+  checkRevision,
   compare,
   tally,
 } from '../../evals/visual/core.mjs';
@@ -26,8 +27,9 @@ function votes(actor = 'human', flip = false) {
   return {
     version: 1,
     actor,
-    rows: cases.map(({ pair, hashes }) => ({
+    rows: cases.map(({ pair, hashes, task }) => ({
       pair,
+      brief: task,
       order: flip ? [...hashes].reverse() : hashes,
       craft: hashes[0],
       task: hashes[0],
@@ -108,6 +110,17 @@ test('CLI uses both orders to gate promotion and maps results back to sources', 
     { id: 'two', ...common },
   ]);
   assert.throws(() => loadCases(repeated), /Duplicate screenshot/);
+});
+
+test('rechecks preserve the original question and viewport, including on returned ballots', () => {
+  const trial = { ...cases[0], hashes: [cases[0].hashes[1], 'new-render'] };
+  assert.deepEqual(checkRevision(cases, [trial]), [trial]);
+  assert.throws(() => checkRevision(cases, cases), /Missing new render/);
+  assert.throws(() => checkRevision(cases, [{ ...trial, task: 'Change the venue' }]), /exact brief/);
+  assert.throws(() => checkRevision(cases, [{ ...trial, pics: cases[1].pics }]), /viewport/);
+  const v = votes('model');
+  v.rows[0].brief = 'Different task';
+  assert.throws(() => validate(cases, v, 'model'));
 });
 
 test('revisions retain tradeoffs and cap retries', () => {

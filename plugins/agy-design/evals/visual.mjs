@@ -5,6 +5,7 @@ import {
   ballot,
   bundled,
   check,
+  checkRevision,
   compare,
   consensus,
   tally,
@@ -49,6 +50,9 @@ try {
     case 'panel':
       createPanel(loadCases(arg), b);
       break;
+    case 'recheck':
+      createPanel(checkRevision(loadCases(arg), loadCases(b)), c);
+      break;
     case 'tally':
       output(tally(loadCases(arg), json(b)));
       break;
@@ -91,7 +95,7 @@ try {
       output(await fidelity(arg, b));
       break;
     default:
-      throw Error('See evals/visual/README.md: find | panel | tally | compare | route | learn | diff');
+      throw Error('See evals/visual/README.md: find | panel | recheck | tally | compare | route | learn | diff');
   }
 } catch (err) {
   console.error(err.message);
