@@ -75,11 +75,13 @@ interface InternalLoadedBoard extends HandoffBoard {
   x?: number;
   y?: number;
   rev?: number;
+  pageId?: string;
   notes?: string;
 }
 
 interface LoadedWorkspace {
   projectName: string;
+  pages?: Array<{ id: string; name: string; order?: number }>;
   boards: InternalLoadedBoard[];
   retiredBoards: RetiredBoardInfo[];
   flows: HandoffFlowEdge[];
@@ -223,6 +225,23 @@ function loadDesignWorkspace(workspaceRoot: string, filterBoardIds?: readonly st
   const projectName = String(
     manifest['title'] ?? projectObj['name'] ?? manifest['name'] ?? 'AGY Design',
   );
+  const rawPages = manifest['pages'];
+  const pages: Array<{ id: string; name: string; order?: number }> | undefined = Array.isArray(rawPages)
+    ? rawPages
+        .map((p, idx) => {
+          if (!p || typeof p !== 'object') return null;
+          const rec = p as Record<string, unknown>;
+          const id = typeof rec['id'] === 'string' ? rec['id'].trim() : '';
+          const name = typeof rec['name'] === 'string' ? rec['name'].trim() : id;
+          if (!id) return null;
+          return {
+            id,
+            name: name || id,
+            order: typeof rec['order'] === 'number' ? rec['order'] : idx,
+          };
+        })
+        .filter((x): x is { id: string; name: string; order: number } => Boolean(x))
+    : undefined;
 
   // 1. Collect Flows (v2 flows/*.edges.json + v1 canvas.json edges Record/Array or flows Array)
   const flows: HandoffFlowEdge[] = [];
@@ -370,6 +389,7 @@ function loadDesignWorkspace(workspaceRoot: string, filterBoardIds?: readonly st
       x: typeof entry['x'] === 'number' ? entry['x'] : undefined,
       y: typeof entry['y'] === 'number' ? entry['y'] : undefined,
       rev: typeof entry['rev'] === 'number' ? entry['rev'] : undefined,
+      pageId: typeof entry['pageId'] === 'string' ? entry['pageId'] : undefined,
       safeAreaTop: Number(vp['safeAreaTop'] ?? 0),
       safeAreaBottom: Number(vp['safeAreaBottom'] ?? 0),
       html,
@@ -432,6 +452,7 @@ function loadDesignWorkspace(workspaceRoot: string, filterBoardIds?: readonly st
 
   return {
     projectName,
+    ...(pages && pages.length > 0 ? { pages } : {}),
     boards,
     retiredBoards,
     flows,
@@ -822,6 +843,7 @@ export async function exportDesign(
       {
         workspaceRoot,
         projectName: ws.projectName,
+        ...(ws.pages ? { pages: ws.pages } : {}),
         boards: compiledBoards,
         flows: ws.flows,
         tokensJson: ws.tokensJson,

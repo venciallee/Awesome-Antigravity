@@ -787,6 +787,9 @@ export interface ClaudeImportOptions {
   sourcePath: string;
   mode?: ClaudeImportMode;
   sectionTitle?: string;
+  pageId?: string;
+  pageName?: string;
+  preservePages?: boolean;
   extractTokens?: boolean;
   extractTweaks?: boolean;
   importStickyNotes?: boolean;
@@ -802,6 +805,8 @@ export interface ClaudeImportBoardResult {
   label: string;
   action: 'created' | 'updated' | 'branched' | 'skipped';
   branchedFromId?: string;
+  pageId?: string;
+  pageName?: string;
   platform: BoardPlatform;
   w: number;
   h: number;
@@ -817,6 +822,7 @@ export interface ClaudeImportReport {
   detectedMode: 'html' | 'bundle' | 'images';
   rev: number;
   boards: ClaudeImportBoardResult[];
+  pagesSynced: CanvasPage[];
   sectionsCreated: string[];
   tokensExtracted: number;
   tweaksExtracted: number;

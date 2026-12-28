@@ -48,9 +48,9 @@ Before running `design_export({ format: "handoff" })` or `standalone-html`, veri
 - **Layer 4 (`logic/`)**: isolated board controllers (`logic/<id>.controller.js`, sourced from `.design/logic/<id>.js`) and `logic/flows.json`, indexed by the `HANDOFF.md` Module Architecture Map.
 - **Layer 0 (`specs/ue/`, `scripts/`, `verification/`, `prompts/`, `.design-delta/`)**: single-source `specs/ue/ue-spec.json` with `scripts/render-ue-spec.mjs --check` CI drift guard, `verification/verify-ui-standard.mjs` ("baseline only goes down" ratchet linter), ordered `prompts/00..N` PR execution briefs, `.design-delta/manifest.json` SHA-256 sync ledger, retired board tombstones (`RETIRED.md`), and zero-CDN offline gallery (`index.html`).
 
-## 4. Importing from Claude Design (`design_import_claude`)
+## 4. Importing from Claude Design (`design_import_claude` / `/import-from-claude-design`)
 
-Call `design_import_claude({ sourcePath, mode?, dryRun? })` to ingest Claude Design Standalone/Canvas HTML, Handoff ZIP/directories, or `@2x` PNG exports with 6-step zero-CDN sanitization, `:root` token & `/*EDITMODE-BEGIN*/` Tweaks extraction, sticky-note comment conversion, and freeze-safe auto-branching for `approved` boards. Full workflow & boundaries: [claude-design-interop.md](./references/claude-design-interop.md).
+For dedicated Claude Design imports and multi-page syncs, use the [`import-from-claude-design`](../import-from-claude-design/SKILL.md) skill (or call `design_import_claude({ sourcePath, mode?, pageId?, pageName?, preservePages?, dryRun? })` directly) to ingest Claude Design multi-page `canvas.json` `.zip` projects, `__bundler` single-page HTML exports, standalone/canvas HTML, or `@2x` PNG references with 6-step zero-CDN sanitization, `:root` token & `/*EDITMODE-BEGIN*/` Tweaks extraction, sticky-note comment conversion, and freeze-safe auto-branching for `approved` boards. Full workflow & boundaries: [claude-design-interop.md](./references/claude-design-interop.md).
 
 ## 5. Reporting Export Results
 

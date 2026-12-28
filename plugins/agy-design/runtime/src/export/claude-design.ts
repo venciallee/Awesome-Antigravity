@@ -16,10 +16,17 @@ export type ClaudeExportFormat =
   | 'claude-canvas-html'
   | 'claude-design-system';
 
+export interface ClaudeExportPage {
+  id: string;
+  name: string;
+  order?: number;
+}
+
 export interface ClaudeExportBoard extends HandoffBoard {
   x?: number;
   y?: number;
   rev?: number;
+  pageId?: string;
   notes?: string;
   relFile?: string;
 }
@@ -27,6 +34,7 @@ export interface ClaudeExportBoard extends HandoffBoard {
 export interface LoadedDesignWorkspace {
   workspaceRoot: string;
   projectName: string;
+  pages?: readonly ClaudeExportPage[];
   boards: readonly ClaudeExportBoard[];
   flows: readonly HandoffFlowEdge[];
   tokensJson: Record<string, unknown>;
@@ -639,27 +647,44 @@ export function transpileTweaksToClaudeEditMode(tweaksDoc: unknown): string {
  */
 export function stampClaudeRoundTripHeader(
   html: string,
-  info: { boardId: string; syncId: string; rev: number; sha256: string; platform?: string; w?: number; h?: number },
+  info: {
+    boardId: string;
+    syncId: string;
+    rev: number;
+    sha256: string;
+    platform?: string;
+    w?: number;
+    h?: number;
+    pageId?: string;
+    pageName?: string;
+  },
 ): string {
   const cleanHtml = html.replace(/^\s*<!--\s*agy-design:sync\b[^>]*-->\s*/i, '');
   const extras = [
     info.platform ? `platform=${info.platform}` : '',
     typeof info.w === 'number' ? `w=${info.w}` : '',
     typeof info.h === 'number' ? `h=${info.h}` : '',
+    info.pageId ? `page=${info.pageId}` : '',
   ]
     .filter(Boolean)
     .join(' ');
 
   const headerComment = `<!-- agy-design:sync v=1 board=${info.boardId} uid=${info.syncId} rev=${info.rev} sha256=${info.sha256}${extras ? ` ${extras}` : ''} -->`;
 
+  const pageAttrs =
+    (info.pageId ? ` data-page-id="${escapeHtml(info.pageId)}"` : '') +
+    (info.pageName ? ` data-page="${escapeHtml(info.pageName)}"` : '');
+
   const stampAttrOnTag = (input: string): string => {
     const injectIntoTag = (openTag: string): string => {
       let next = openTag.replace(/\s+data-agy-sync-id=["'][^"']*["']/gi, '');
       next = next.replace(/\s+data-agy-source-sha=["'][^"']*["']/gi, '');
       next = next.replace(/\s+data-agy-board=["'][^"']*["']/gi, '');
+      if (info.pageId) next = next.replace(/\s+data-page-id=["'][^"']*["']/gi, '');
+      if (info.pageName) next = next.replace(/\s+data-page=["'][^"']*["']/gi, '');
       return next.replace(
         />$/,
-        ` data-agy-sync-id="${escapeHtml(info.syncId)}" data-agy-board="${escapeHtml(info.boardId)}" data-agy-source-sha="${escapeHtml(info.sha256)}">`,
+        ` data-agy-sync-id="${escapeHtml(info.syncId)}" data-agy-board="${escapeHtml(info.boardId)}" data-agy-source-sha="${escapeHtml(info.sha256)}"${pageAttrs}>`,
       );
     };
 
@@ -672,7 +697,7 @@ export function stampClaudeRoundTripHeader(
     if (/<(?:section|main|article|div)\b[^>]*>/i.test(input)) {
       return input.replace(/<(?:section|main|article|div)\b[^>]*>/i, (m) => injectIntoTag(m));
     }
-    return `<div data-agy-sync-id="${escapeHtml(info.syncId)}" data-agy-board="${escapeHtml(info.boardId)}" data-agy-source-sha="${escapeHtml(info.sha256)}">${input}</div>`;
+    return `<div data-agy-sync-id="${escapeHtml(info.syncId)}" data-agy-board="${escapeHtml(info.boardId)}" data-agy-source-sha="${escapeHtml(info.sha256)}"${pageAttrs}>${input}</div>`;
   };
 
   return `${headerComment}\n${stampAttrOnTag(cleanHtml)}`;
@@ -780,12 +805,29 @@ function collectReferencedLocalAssets(
 
 function buildClaudeImportPrompt(
   projectName: string,
-  boards: ReadonlyArray<{ id: string; syncId: string; title: string; platform: string; x: number; y: number; w: number; h: number; label: string }>,
+  boards: ReadonlyArray<{
+    id: string;
+    syncId: string;
+    title: string;
+    platform: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    label: string;
+    pageName?: string;
+  }>,
   flows: readonly HandoffFlowEdge[],
   hasPreviews: boolean,
+  pages?: readonly ClaudeExportPage[],
 ): string {
+  const hasPages = Boolean(pages && pages.length > 0);
   const boardRows = boards
-    .map((b) => `| \`${b.label}\` | \`boards/${b.id}.html\` | \`${b.syncId}\` | ${b.platform} | (${b.x}, ${b.y}) · ${b.w}×${b.h} |`)
+    .map((b) =>
+      hasPages
+        ? `| \`${b.label}\` | ${b.pageName ?? 'Default'} | \`boards/${b.id}.html\` | \`${b.syncId}\` | ${b.platform} | (${b.x}, ${b.y}) · ${b.w}×${b.h} |`
+        : `| \`${b.label}\` | \`boards/${b.id}.html\` | \`${b.syncId}\` | ${b.platform} | (${b.x}, ${b.y}) · ${b.w}×${b.h} |`,
+    )
     .join('\n');
 
   const flowRows =
@@ -794,6 +836,14 @@ function buildClaudeImportPrompt(
           .map((f) => `- \`${f.fromBoard}\` (${f.triggerUeId ?? 'tap'}) -> \`${f.toBoard ?? f.branches?.[0]?.toBoard ?? 'next'}\``)
           .join('\n')
       : '- No explicit flow edges defined.';
+
+  const pagesBlock = hasPages
+    ? [
+        `## Pages (${pages!.length})`,
+        ...pages!.map((p, i) => `${i + 1}. **${p.name}** (\`${p.id}\`)`),
+        ``,
+      ]
+    : [];
 
   return [
     `# Claude Design Import Brief — ${projectName}`,
@@ -804,12 +854,17 @@ function buildClaudeImportPrompt(
       ? `2. Use \`previews/*.png\` as visual verification ground truth after reading the HTML/CSS.`
       : `2. Reconstruct directly from the flattened HTML/CSS boards and resolved tokens.`,
     `3. Preserve exact CSS custom properties, typography scale, spacing rhythm, and contrast ratios — do not substitute generic default palettes.`,
-    `4. Keep \`data-agy-sync-id\`, \`data-ue-id\`, \`data-screen-label\`, and the top \`<!-- agy-design:sync ... -->\` comment intact so future re-imports back into AGY Design diff cleanly without duplicating boards.`,
+    `4. Keep \`data-agy-sync-id\`, \`data-ue-id\`, \`data-screen-label\`, \`data-page-id\`, \`data-page\`, and the top \`<!-- agy-design:sync ... -->\` comment intact so future re-imports back into AGY Design diff cleanly without duplicating boards or losing page organization.`,
     `5. Expose tweakable parameters from \`tweaks/tweaks.json\` via Claude Design's \`/*EDITMODE-BEGIN*/\` Tweaks protocol.`,
     ``,
+    ...pagesBlock,
     `## Artboards (1-Indexed)`,
-    `| Screen Label | File | Sync ID | Platform | Geometry |`,
-    `| :--- | :--- | :--- | :--- | :--- |`,
+    hasPages
+      ? `| Screen Label | Page | File | Sync ID | Platform | Geometry |`
+      : `| Screen Label | File | Sync ID | Platform | Geometry |`,
+    hasPages
+      ? `| :--- | :--- | :--- | :--- | :--- | :--- |`
+      : `| :--- | :--- | :--- | :--- | :--- |`,
     boardRows,
     ``,
     `## Interactive Navigation Flows`,
@@ -988,6 +1043,10 @@ export async function exportToClaudeDesign(
     workspace.tweaksDoc ??
     (existsSync(join(designDir, 'tweaks.json')) ? readJsonSafe(join(designDir, 'tweaks.json')) : undefined);
 
+  // Resolve workspace pages for round-trip page preservation
+  const workspacePages = Array.isArray(workspace.pages) ? workspace.pages : [];
+  const pageNameById = new Map<string, string>(workspacePages.map((p) => [p.id, p.name]));
+
   // Flatten and stamp every board with round-trip sync headers
   const boardLedger: Record<string, { syncId: string; sha256: string; exportedAt: string; format: string }> = {};
   const processedBoards = workspace.boards.map((b, idx) => {
@@ -995,6 +1054,8 @@ export async function exportToClaudeDesign(
     const syncId = b.uid ?? b.id;
     const rev = typeof b.rev === 'number' ? b.rev : 1;
     const sha256 = shortSha256(b.html);
+    const pageId = b.pageId ?? workspacePages[0]?.id;
+    const pageName = pageId ? pageNameById.get(pageId) : undefined;
     const flattened = flattenAgyStartersToSemanticHtml(b.html, {
       label: b.title,
       screenIndex: idx + 1,
@@ -1008,6 +1069,8 @@ export async function exportToClaudeDesign(
       platform: b.platform,
       w: b.widthPx,
       h: b.heightPx,
+      ...(pageId ? { pageId } : {}),
+      ...(pageName ? { pageName } : {}),
     });
     const safeHtml = scrubTextFile(`boards/${b.id}.html`, stamped);
     const x = typeof b.x === 'number' ? b.x : idx * (b.widthPx + 80);
@@ -1022,6 +1085,8 @@ export async function exportToClaudeDesign(
       label,
       x,
       y,
+      pageId,
+      pageName,
       html: safeHtml,
     };
   });
@@ -1063,15 +1128,19 @@ export async function exportToClaudeDesign(
         scopedStyles.push(`/* board: ${b.id} */\n${styles}`);
       }
       boardSections.push(
-        `<!-- agy-design:sync v=1 board=${b.id} uid=${b.syncId} rev=${b.rev} sha256=${b.sha256} platform=${b.platform} w=${b.widthPx} h=${b.heightPx} -->\n` +
-          `<article class="cd-canvas-artboard" data-artboard="${escapeHtml(b.id)}" data-agy-sync-id="${escapeHtml(b.syncId)}" data-agy-board="${escapeHtml(b.id)}" data-agy-source-sha="${escapeHtml(b.sha256)}" data-screen-label="${escapeHtml(b.label)}" data-platform="${escapeHtml(b.platform)}" data-width="${b.widthPx}" data-height="${b.heightPx}" style="width:${b.widthPx}px;min-height:${b.heightPx}px;">` +
-          `<header class="cd-board-cap"><span>${escapeHtml(b.label)}</span><span>${b.widthPx}×${b.heightPx} · ${escapeHtml(b.platform)}</span></header>` +
+        `<!-- agy-design:sync v=1 board=${b.id} uid=${b.syncId} rev=${b.rev} sha256=${b.sha256} platform=${b.platform} w=${b.widthPx} h=${b.heightPx}${b.pageId ? ` page=${b.pageId}` : ''} -->\n` +
+          `<article class="cd-canvas-artboard" data-artboard="${escapeHtml(b.id)}" data-agy-sync-id="${escapeHtml(b.syncId)}" data-agy-board="${escapeHtml(b.id)}" data-agy-source-sha="${escapeHtml(b.sha256)}" data-screen-label="${escapeHtml(b.label)}" data-platform="${escapeHtml(b.platform)}"${b.pageId ? ` data-page-id="${escapeHtml(b.pageId)}"` : ''}${b.pageName ? ` data-page="${escapeHtml(b.pageName)}"` : ''} data-width="${b.widthPx}" data-height="${b.heightPx}" style="width:${b.widthPx}px;min-height:${b.heightPx}px;">` +
+          `<header class="cd-board-cap"><span>${escapeHtml(b.label)}${b.pageName ? ` · ${escapeHtml(b.pageName)}` : ''}</span><span>${b.widthPx}×${b.heightPx} · ${escapeHtml(b.platform)}</span></header>` +
           `<div class="cd-board-stage">${body}</div>` +
           `</article>`,
       );
     }
 
     const tweaksSnippet = scrubTextFile('tweaks-bridge', transpileTweaksToClaudeEditMode(tweaksObj));
+    const pagesScriptTag =
+      workspacePages.length > 0
+        ? `<script type="application/json" id="agy-canvas-pages">${JSON.stringify(workspacePages).replace(/<\//g, '<\\/')}</script>`
+        : '';
 
     const canvasHtmlRaw = [
       `<!DOCTYPE html>`,
@@ -1097,6 +1166,7 @@ export async function exportToClaudeDesign(
       `<main class="cd-canvas-world">`,
       boardSections.join('\n'),
       `</main>`,
+      pagesScriptTag,
       tweaksSnippet,
       `</body>`,
       `</html>`,
@@ -1268,9 +1338,11 @@ export async function exportToClaudeDesign(
         w: b.widthPx,
         h: b.heightPx,
         label: b.label,
+        ...(b.pageName ? { pageName: b.pageName } : {}),
       })),
       workspace.flows,
       previewEntries.length > 0,
+      workspacePages,
     ),
   );
 
@@ -1281,6 +1353,7 @@ export async function exportToClaudeDesign(
     projectName: workspace.projectName,
     exportedAt: nowIso,
     privacyScrubbed: effectivePrivacyMode !== 'warn',
+    ...(workspacePages.length > 0 ? { pages: workspacePages } : {}),
     boards: processedBoards.map((b) => ({
       id: b.id,
       syncId: b.syncId,
@@ -1293,6 +1366,8 @@ export async function exportToClaudeDesign(
       h: b.heightPx,
       rev: b.rev,
       sha256: b.sha256,
+      ...(b.pageId ? { pageId: b.pageId } : {}),
+      ...(b.pageName ? { pageName: b.pageName } : {}),
       file: `boards/${b.id}.html`,
       ...(previewEntries.some((p) => p.relPath === `previews/${b.id}.png`) ? { preview: `previews/${b.id}.png` } : {}),
     })),

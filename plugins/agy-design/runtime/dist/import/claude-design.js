@@ -5,11 +5,13 @@ import {
   statSync,
 } from 'node:fs';
 import { basename, extname, join, posix, relative, resolve } from 'node:path';
-import { inflateRawSync } from 'node:zlib';
+import { gunzipSync, inflateRawSync } from 'node:zlib';
              
              
                 
                  
+             
+                
                           
                    
                       
@@ -22,6 +24,7 @@ import { inflateRawSync } from 'node:zlib';
                      
 import { compileBoard } from '../compiler/index.js';
 import { registerAssetBlob, registerSvgIcon } from '../storage/assets.js';
+import { writeManifestBack } from '../storage/topology.js';
 import {
   applyOps,
   atomicWriteFile,
@@ -38,7 +41,7 @@ import {
   upsertBoard,
 } from '../storage/workspace.js';
 
-const MAX_ZIP_ENTRIES = 500;
+const MAX_ZIP_ENTRIES = 2000;
 const MAX_ZIP_UNCOMPRESSED_BYTES = 50 * 1024 * 1024; // 50 MiB
 const MAX_ZIP_RATIO = 100;
 const INLINE_DATA_URI_EXTRACT_THRESHOLD = 8 * 1024; // > 8 KiB extracted to .design/assets/blobs/
@@ -71,6 +74,76 @@ function slugify(raw        , fallback = 'claude-board')         {
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
   return cleaned || fallback;
+}
+
+function slugifyPageId(raw        , fallback = 'page-1')         {
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  if (/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+  const ascii = slugify(trimmed, '');
+  if (ascii) return ascii;
+  return `page-${shortHash(trimmed).slice(0, 8)}`;
+}
+
+const GENERIC_BUNDLE_SUBDIRS = new Set([
+  'boards',
+  'screens',
+  'artboards',
+  'specimens',
+  'assets',
+  'images',
+  'icons',
+  'fonts',
+  'design-system',
+  'tweaks',
+  'previews',
+  '_runtime',
+  'runtime',
+  'static',
+  'styles',
+  'css',
+  'js',
+]);
+
+function inferPageNameFromRelPath(relPath        )                     {
+  const parts = relPath.split('/').filter(Boolean);
+  if (parts.length < 2) return undefined;
+  const dirs = parts.slice(0, -1);
+  // Look for `pages/<pageName>/...` first
+  const pagesIdx = dirs.findIndex((d) => d.toLowerCase() === 'pages');
+  if (pagesIdx >= 0 && dirs[pagesIdx + 1]) {
+    return dirs[pagesIdx + 1] .trim();
+  }
+  // Otherwise use the deepest non-generic directory segment
+  for (let i = dirs.length - 1; i >= 0; i -= 1) {
+    const seg = dirs[i] .trim();
+    if (!seg || seg.startsWith('.') || GENERIC_BUNDLE_SUBDIRS.has(seg.toLowerCase())) continue;
+    return seg;
+  }
+  return undefined;
+}
+
+function inferPageNameFromBundlerFileName(fileName        )                     {
+  const base = fileName.replace(/\.(?:html?|htm)$/i, '').trim();
+  const m = base.match(/^.+?\s+[-–—]\s+(.+)$/);
+  const candidate = m?.[1]?.trim();
+  return candidate && candidate.length <= 64 ? candidate : undefined;
+}
+
+function mimeToExt(mime        )         {
+  const lower = mime.toLowerCase().split(';')[0]?.trim() ?? '';
+  if (lower === 'image/png') return '.png';
+  if (lower === 'image/jpeg' || lower === 'image/jpg') return '.jpg';
+  if (lower === 'image/webp') return '.webp';
+  if (lower === 'image/gif') return '.gif';
+  if (lower === 'image/svg+xml') return '.svg';
+  if (lower === 'font/woff2' || lower === 'application/font-woff2') return '.woff2';
+  if (lower === 'font/woff' || lower === 'application/font-woff') return '.woff';
+  if (lower === 'font/ttf' || lower === 'application/x-font-ttf') return '.ttf';
+  if (lower === 'font/otf' || lower === 'application/x-font-otf') return '.otf';
+  return '.bin';
 }
 
 function decodeHtmlEntities(input        )         {
@@ -695,9 +768,294 @@ const CLAUDE_COMPLETE_OFFLINE_STUB =
      
  
 
+                                            
+                     
+               
+                                                  
+                                   
+                                                               
+ 
+
+/**
+ * Pure-Node zero-dependency unpacker for Claude Design single-file `__bundler/*` HTML exports
+ * (`<script type="__bundler/manifest">`, `<script type="__bundler/template">`, `<script type="__bundler/page_order">`).
+ */
+export function unpackClaudeBundlerHtml(
+  rawHtml        ,
+  opts                                               ,
+)                            {
+  const manifestMatch = rawHtml.match(
+    /<script\b[^>]*\btype\s*=\s*["']__bundler\/manifest["'][^>]*>([\s\S]*?)<\/script>/i,
+  );
+  const templateMatch = rawHtml.match(
+    /<script\b[^>]*\btype\s*=\s*["']__bundler\/template["'][^>]*>([\s\S]*?)<\/script>/i,
+  );
+  if (!manifestMatch?.[1] || !templateMatch?.[1]) {
+    return { isBundler: false, html: rawHtml, subPages: [], diagnostics: [], extractedAssets: [] };
+  }
+
+  const diagnostics                      = [];
+  const extractedAssets                                              = [];
+
+  let manifestObj                                                                        ;
+  let templateHtml        ;
+  try {
+    manifestObj = JSON.parse(manifestMatch[1].trim())           
+             
+                                                            
+     ;
+    const parsedTpl = JSON.parse(templateMatch[1].trim())           ;
+    if (typeof parsedTpl !== 'string') {
+      return { isBundler: false, html: rawHtml, subPages: [], diagnostics: [], extractedAssets: [] };
+    }
+    templateHtml = parsedTpl;
+  } catch {
+    return { isBundler: false, html: rawHtml, subPages: [], diagnostics: [], extractedAssets: [] };
+  }
+
+  const pageOrderMatch = rawHtml.match(
+    /<script\b[^>]*\btype\s*=\s*["']__bundler\/page_order["'][^>]*>([\s\S]*?)<\/script>/i,
+  );
+  let pageOrder           = [];
+  if (pageOrderMatch?.[1]) {
+    try {
+      const parsedOrder = JSON.parse(pageOrderMatch[1].trim())           ;
+      if (Array.isArray(parsedOrder)) {
+        pageOrder = parsedOrder.filter((x)              => typeof x === 'string');
+      }
+    } catch {
+      // Ignore malformed page_order
+    }
+  }
+  const pageOrderSet = new Set(pageOrder);
+
+  let totalDecodedBytes = 0;
+  const subPageTexts = new Map                ();
+  const uuidReplacement = new Map                ();
+  const stripScriptUuids = new Set        ();
+  const cssInlines = new Map                ();
+
+  for (const [uuid, entry] of Object.entries(manifestObj)) {
+    if (!entry || typeof entry.data !== 'string') continue;
+    const mime = String(entry.mime ?? 'application/octet-stream');
+    const rawBuf = Buffer.from(entry.data, 'base64');
+    let decodedBuf         = rawBuf;
+    if (entry.compressed) {
+      const remaining = MAX_ZIP_UNCOMPRESSED_BYTES - totalDecodedBytes;
+      if (remaining <= 0) {
+        throw makeCodedError('ERR_ZIP_LIMIT', 'Claude bundler payload exceeds 50 MiB uncompressed cap.');
+      }
+      try {
+        decodedBuf = gunzipSync(rawBuf, { maxOutputLength: remaining });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (/buffer length|maxOutputLength/i.test(msg)) {
+          throw makeCodedError('ERR_ZIP_LIMIT', `Claude bundler entry "${uuid}" exceeded output cap.`);
+        }
+        diagnostics.push({
+          level: 'warning',
+          code: 'IMPORT_BUNDLER_DECODE_FAILED',
+          message: `Skipped unreadable gzipped bundler asset ${uuid}: ${msg}`,
+        });
+        continue;
+      }
+    }
+    totalDecodedBytes += decodedBuf.length;
+    if (totalDecodedBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
+      throw makeCodedError('ERR_ZIP_LIMIT', 'Claude bundler payload exceeds 50 MiB uncompressed cap.');
+    }
+
+    if (pageOrderSet.has(uuid)) {
+      subPageTexts.set(uuid, decodedBuf.toString('utf8'));
+      continue;
+    }
+
+    if (/^(?:text|application)\/(?:x-)?javascript/i.test(mime)) {
+      stripScriptUuids.add(uuid);
+      continue;
+    }
+
+    if (/^text\/css/i.test(mime)) {
+      cssInlines.set(uuid, decodedBuf.toString('utf8'));
+      continue;
+    }
+
+    if (/^image\//i.test(mime)) {
+      const ext = mimeToExt(mime);
+      const sha256 = sha256Hex(decodedBuf);
+      if (decodedBuf.length > INLINE_DATA_URI_EXTRACT_THRESHOLD && opts?.workspaceRoot && !opts.dryRun) {
+        const res = registerAssetBlob(opts.workspaceRoot, {
+          buffer: decodedBuf,
+          ext,
+          kind: 'image',
+          origin: 'user-upload',
+          label: `claude-bundler-${sha256.slice(0, 6)}${ext}`,
+        });
+        uuidReplacement.set(uuid, `../${res.record.relPath}`);
+        extractedAssets.push({
+          assetId: res.record.assetId,
+          relPath: res.record.relPath,
+          sha256: res.record.sha256,
+          ext,
+          deduplicated: res.deduplicated,
+        });
+      } else if (decodedBuf.length > INLINE_DATA_URI_EXTRACT_THRESHOLD && opts?.dryRun) {
+        extractedAssets.push({ sha256, ext, deduplicated: false });
+        uuidReplacement.set(uuid, `data:${mime};base64,${decodedBuf.toString('base64')}`);
+      } else {
+        uuidReplacement.set(uuid, `data:${mime};base64,${decodedBuf.toString('base64')}`);
+      }
+      continue;
+    }
+
+    if (/^(?:font\/|application\/(?:x-)?font-)/i.test(mime)) {
+      const ext = mimeToExt(mime);
+      const sha256 = sha256Hex(decodedBuf);
+      if (opts?.workspaceRoot && !opts.dryRun) {
+        const res = registerAssetBlob(opts.workspaceRoot, {
+          buffer: decodedBuf,
+          ext,
+          kind: 'font',
+          origin: 'user-upload',
+          label: `claude-font-${sha256.slice(0, 6)}${ext}`,
+        });
+        uuidReplacement.set(uuid, `../${res.record.relPath}`);
+        extractedAssets.push({
+          assetId: res.record.assetId,
+          relPath: res.record.relPath,
+          sha256: res.record.sha256,
+          ext,
+          deduplicated: res.deduplicated,
+        });
+      } else {
+        extractedAssets.push({ sha256, ext, deduplicated: false });
+        uuidReplacement.set(uuid, `data:${mime};base64,${decodedBuf.toString('base64')}`);
+      }
+    }
+  }
+
+  const applyReplacements = (doc        )         => {
+    let out = doc;
+    for (const uuid of stripScriptUuids) {
+      const escaped = uuid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      out = out.replace(
+        new RegExp(`<script\\b[^>]*\\bsrc\\s*=\\s*["']${escaped}["'][^>]*>[\\s\\S]*?<\\/script>`, 'gi'),
+        '',
+      );
+    }
+    for (const [uuid, css] of cssInlines.entries()) {
+      const escaped = uuid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      out = out.replace(
+        new RegExp(`<link\\b[^>]*\\bhref\\s*=\\s*["']${escaped}["'][^>]*\\/?>`, 'gi'),
+        `<style>\n${css}\n</style>`,
+      );
+    }
+    for (const [uuid, target] of uuidReplacement.entries()) {
+      if (out.includes(uuid)) {
+        out = out.split(uuid).join(target);
+      }
+    }
+    return out;
+  };
+
+  const unpackedHtml = applyReplacements(templateHtml);
+  const subPages                                        = [];
+  for (const uuid of pageOrder) {
+    const rawSub = subPageTexts.get(uuid);
+    if (rawSub) {
+      subPages.push({ uuid, html: applyReplacements(rawSub) });
+    }
+  }
+
+  diagnostics.push({
+    level: 'info',
+    code: 'IMPORT_UNPACK_CLAUDE_BUNDLER',
+    message: `Unpacked Claude Design __bundler HTML (${Object.keys(manifestObj).length} manifest assets${subPages.length > 0 ? `, ${subPages.length} sub-pages` : ''}).`,
+  });
+
+  return {
+    isBundler: true,
+    html: unpackedHtml,
+    subPages,
+    diagnostics,
+    extractedAssets,
+  };
+}
+
+/**
+ * Unwraps Claude Design `<x-dc>` / `<helmet>` markup, strips local `_runtime/*.js` and
+ * `<script type="text/x-dc">` wrappers, and restores `sc-camel-*` attributes (e.g. `viewBox`).
+ */
+export function unwrapClaudeDcHtml(rawHtml        , diagnostics                     )         {
+  let html = rawHtml;
+
+  // Strip local Claude Design _runtime/*.js script tags
+  html = html.replace(
+    /<script\b[^>]*\bsrc\s*=\s*["'](?:\.\/|\.\.\/)*_runtime\/[^"']+["'][^>]*>[\s\S]*?<\/script>/gi,
+    () => {
+      diagnostics.push({
+        level: 'info',
+        code: 'IMPORT_STRIP_DC_RUNTIME',
+        message: 'Removed Claude Design local _runtime script (static DOM already pre-rendered).',
+      });
+      return '';
+    },
+  );
+
+  // Strip <script type="text/x-dc" ...>...</script>
+  html = html.replace(
+    /<script\b[^>]*\btype\s*=\s*["']text\/x-dc["'][^>]*>([\s\S]*?)<\/script>/gi,
+    (_m, body) => {
+      const compact = String(body ?? '').replace(/\s+/g, ' ').trim();
+      const isTrivial =
+        !compact ||
+        /^class\s+Component\s+extends\s+DCLogic\s*\{\s*renderVals\s*\(\s*\)\s*\{\s*return\s*\{\s*\}\s*;?\s*\}\s*\}$/.test(
+          compact,
+        );
+      diagnostics.push({
+        level: isTrivial ? 'info' : 'warning',
+        code: isTrivial ? 'IMPORT_STRIP_DC_SCRIPT' : 'IMPORT_STRIP_DC_SCRIPT_DYNAMIC',
+        message: isTrivial
+          ? 'Removed inert Claude Design <script type="text/x-dc"> block.'
+          : 'Removed dynamic Claude Design <script type="text/x-dc"> DCLogic script (static snapshot preserved).',
+      });
+      return '';
+    },
+  );
+
+  // Unwrap <x-dc>...</x-dc> and <helmet>...</helmet> (keep inner <style> & DOM)
+  if (/<x-dc\b/i.test(html)) {
+    html = html.replace(/<\/?x-dc\b[^>]*>/gi, '');
+    html = html.replace(/<\/?helmet\b[^>]*>/gi, '');
+    diagnostics.push({
+      level: 'info',
+      code: 'IMPORT_UNWRAP_X_DC',
+      message: 'Unwrapped Claude Design <x-dc>/<helmet> container into standard HTML.',
+    });
+  }
+
+  // Restore sc-camel-* attributes (e.g. sc-camel-view-box -> viewBox, sc-camel-gradient-units -> gradientUnits)
+  let camelCount = 0;
+  html = html.replace(/\bsc-camel-([a-z0-9-]+)(?=\s*=)/gi, (full, rawAttr) => {
+    const lower = String(rawAttr).toLowerCase();
+    if (lower === 'dangerously-set-inner-h-t-m-l') return 'data-stripped-dangerous-attr';
+    camelCount += 1;
+    return lower.replace(/-([a-z])/g, (_m2, ch        ) => ch.toUpperCase());
+  });
+  if (camelCount > 0) {
+    diagnostics.push({
+      level: 'info',
+      code: 'IMPORT_NORMALIZE_SC_CAMEL',
+      message: `Normalized ${camelCount} Claude Design sc-camel-* SVG/DOM attribute(s) to standard camelCase.`,
+    });
+  }
+
+  return html;
+}
+
 /**
  * 6-step zero-CDN CSP sanitizer preparing Claude Design HTML for AGY Design Open Shadow DOM:
- * 1. Strips external `<script src="https://...">`, external `<link>`, `@import`, and `<template id="__bundler_thumbnail">`.
+ * 1. Unwraps Claude `<x-dc>`/`<helmet>` & strips external `<script src="https://...">`, external `<link>`, `@import`, and `<template id="__bundler_thumbnail">`.
  * 2. Maps Google Fonts / webfonts to Latin-first CJK-safe system stacks.
  * 3. Unwraps `<iframe srcdoc="...">` into Light DOM and strips remote `https://` iframes.
  * 4. Strips `eval()`/`new Function()`, shims benign `localStorage`/`sessionStorage` to in-memory Map, stubs `window.claude.complete`.
@@ -713,6 +1071,17 @@ export function sanitizeClaudeHtmlForAgy(
   const extractedAssets                                              = [];
 
   let html = rawHtml;
+
+  // Step 0: Unwrap Claude Design __bundler single-file shell and <x-dc>/<helmet> wrappers
+  if (/<script\b[^>]*\btype\s*=\s*["']__bundler\/template["']/i.test(html)) {
+    const unpacked = unpackClaudeBundlerHtml(html, opts);
+    if (unpacked.isBundler) {
+      html = unpacked.html;
+      diagnostics.push(...unpacked.diagnostics);
+      extractedAssets.push(...unpacked.extractedAssets);
+    }
+  }
+  html = unwrapClaudeDcHtml(html, diagnostics);
 
   // Step 1a: Strip <template id="__bundler_thumbnail">...</template>
   html = html.replace(
@@ -945,6 +1314,9 @@ export function sanitizeClaudeHtmlForAgy(
             
              
              
+                              
+                  
+                    
                         
                        
                   
@@ -1001,6 +1373,7 @@ function inferPlatformFromSizeAndHtml(
   h        ,
   html        ,
   explicitPlatform         ,
+  sourceHint         ,
 )                {
   if (
     explicitPlatform === 'ios' ||
@@ -1020,27 +1393,37 @@ function inferPlatformFromSizeAndHtml(
   if (w >= 760 && w <= 850 && h >= 1000 && h <= 1200) return 'doc';
   if (w <= 440 && h >= 680) {
     if (/miniprogram|wechat|mp-capsule|capsule/i.test(html)) return 'miniprogram';
-    if (w >= 405 && /roboto|material|m3/i.test(html)) return 'android';
+    if (
+      (sourceHint && /(?:^|[-_/])(?:and|android)(?:[-_.]|$)/i.test(sourceHint)) ||
+      (w >= 405 && /roboto|material|m3/i.test(html))
+    ) {
+      return 'android';
+    }
     return 'ios';
   }
   return 'web';
 }
 
-function parseRoundTripSyncMarkers(html        )                                            {
+function parseRoundTripSyncMarkers(html        )                                                             {
   const commentMatch = html.match(
     /<!--\s*agy-design:(?:sync\b[^>]*?|board\s*=\s*([a-zA-Z0-9_-]+)[^>]*?)-->/i,
   );
   let syncBoardId = commentMatch?.[1];
   let syncId                    ;
+  let pageId                    ;
   if (commentMatch?.[0]) {
     const bMatch = commentMatch[0].match(/\bboard=([a-zA-Z0-9_-]+)/i);
     if (bMatch?.[1]) syncBoardId = bMatch[1];
     const uMatch = commentMatch[0].match(/\b(?:uid|syncId)=([a-zA-Z0-9_-]+)/i);
     if (uMatch?.[1]) syncId = uMatch[1];
+    const pMatch = commentMatch[0].match(/\bpage=([a-zA-Z0-9_-]+)/i);
+    if (pMatch?.[1]) pageId = pMatch[1];
   }
   const attrMatch = html.match(/\bdata-agy-sync-id\s*=\s*["']([^"']+)["']/i);
   if (attrMatch?.[1]) syncId = attrMatch[1];
-  return { syncId, syncBoardId };
+  const pageIdAttr = html.match(/\bdata-page-id\s*=\s*["']([^"']+)["']/i);
+  if (pageIdAttr?.[1]) pageId = pageIdAttr[1];
+  return { syncId, syncBoardId, pageId };
 }
 
 function stripTagsToText(html        )         {
@@ -1108,13 +1491,42 @@ function collectGlobalStyles(html        )         {
   return styles.join('\n');
 }
 
+function extractEmbeddedAgyCanvasPages(html        )               {
+  const m = html.match(
+    /<script\b[^>]*\bid\s*=\s*["']agy-canvas-pages["'][^>]*>([\s\S]*?)<\/script>/i,
+  );
+  if (!m?.[1]) return [];
+  try {
+    const parsed = JSON.parse(m[1].trim())           ;
+    if (!Array.isArray(parsed)) return [];
+    const pages               = [];
+    for (let i = 0; i < parsed.length; i += 1) {
+      const rec = parsed[i]                                  ;
+      if (!rec || typeof rec !== 'object') continue;
+      const id = typeof rec.id === 'string' && rec.id.trim() ? slugifyPageId(rec.id) : '';
+      const name = typeof rec.name === 'string' && rec.name.trim() ? rec.name.trim() : id;
+      if (id && name) {
+        pages.push({
+          id,
+          name,
+          order: typeof rec.order === 'number' ? rec.order : i,
+        });
+      }
+    }
+    return pages;
+  } catch {
+    return [];
+  }
+}
+
 function extractBoardsFromClaudeHtml(
   rawHtml        ,
   sourceLabel        ,
-)                                                                            {
+)                                                                                                 {
+  const declaredPages = extractEmbeddedAgyCanvasPages(rawHtml);
   const { html: withoutStickies, notes: globalNotes } = extractAndStripStickyNotes(rawHtml);
   const globalStyles = collectGlobalStyles(withoutStickies);
-  const baseSlug = slugify(sourceLabel.replace(/\.(html?|htm)$/i, ''), 'claude-board');
+  const baseSlug = slugify(sourceLabel.replace(/\.(?:dc\.)?(html?|htm)$/i, ''), 'claude-board');
 
   // Pattern A: Multi-artboard <iframe srcdoc="...">
   const srcdocFrames                                           = [];
@@ -1144,21 +1556,26 @@ function extractBoardsFromClaudeHtml(
       const y = parseNumericAttrOrStyle(frame.attrs, ['data-y'], 'top');
       const sync = parseRoundTripSyncMarkers(`${frame.attrs}\n${frame.srcdoc}`);
       const explicitPlat = extractAttr(frame.attrs, 'data-platform');
+      const pageId = extractAttr(frame.attrs, 'data-page-id') ?? sync.pageId;
+      const pageName = extractAttr(frame.attrs, 'data-page');
       return {
         sourceKey: explicitId ? slugify(explicitId) : `${baseSlug}-frame-${idx + 1}`,
         label,
         html: frame.srcdoc,
-        platform: inferPlatformFromSizeAndHtml(w, h, frame.srcdoc, explicitPlat),
+        platform: inferPlatformFromSizeAndHtml(w, h, frame.srcdoc, explicitPlat, sourceLabel),
         w,
         h,
         x,
         y,
+        hasExplicitCoords: typeof x === 'number' && typeof y === 'number',
+        ...(pageId ? { pageId } : {}),
+        ...(pageName ? { pageName } : {}),
         syncId: sync.syncId,
         syncBoardId: sync.syncBoardId,
         stickyNotes: idx === 0 ? globalNotes : [],
       };
     });
-    return { boards, globalNotes: [] };
+    return { boards, globalNotes: [], pages: declaredPages };
   }
 
   // Pattern B: Claude <deck-stage> > <section> slides (default 1920x1080)
@@ -1190,6 +1607,8 @@ function extractBoardsFromClaudeHtml(
       const explicitId = extractAttr(secAttrs, 'data-board-id') ?? extractAttr(secAttrs, 'id');
       const sync = parseRoundTripSyncMarkers(secFull);
       const slideHtml = `${globalStyles}\n${secFull}`.trim();
+      const pageId = extractAttr(secAttrs, 'data-page-id') ?? sync.pageId;
+      const pageName = extractAttr(secAttrs, 'data-page');
       slides.push({
         sourceKey: explicitId ? slugify(explicitId) : `${baseSlug}-slide-${idx + 1}`,
         label,
@@ -1197,6 +1616,8 @@ function extractBoardsFromClaudeHtml(
         platform: 'deck',
         w: parseNumericAttrOrStyle(secAttrs, ['data-w', 'width'], 'width') ?? deckW,
         h: parseNumericAttrOrStyle(secAttrs, ['data-h', 'height'], 'height') ?? deckH,
+        ...(pageId ? { pageId } : {}),
+        ...(pageName ? { pageName } : {}),
         syncId: sync.syncId,
         syncBoardId: sync.syncBoardId,
         stickyNotes: idx === 0 ? globalNotes : [],
@@ -1205,7 +1626,7 @@ function extractBoardsFromClaudeHtml(
     }
 
     if (slides.length > 0) {
-      return { boards: slides, globalNotes: [] };
+      return { boards: slides, globalNotes: [], pages: declaredPages };
     }
   }
 
@@ -1231,6 +1652,7 @@ function extractBoardsFromClaudeHtml(
     const idx = multiCandidates.length;
     const label =
       extractAttr(attrs, 'data-screen-label') ??
+      extractAttr(attrs, 'data-label') ??
       extractAttr(attrs, 'data-artboard') ??
       extractAttr(attrs, 'title') ??
       extractAttr(attrs, 'data-board-id') ??
@@ -1239,22 +1661,29 @@ function extractBoardsFromClaudeHtml(
       extractAttr(attrs, 'data-board-id') ??
       extractAttr(attrs, 'data-artboard') ??
       extractAttr(attrs, 'id');
-    const w = parseNumericAttrOrStyle(attrs, ['data-w', 'data-width', 'width'], 'width') ?? 1440;
-    const h = parseNumericAttrOrStyle(attrs, ['data-h', 'data-height', 'height'], 'height') ?? 900;
+    const w =
+      parseNumericAttrOrStyle(attrs, ['data-w', 'data-width', 'data-canvas-width', 'width'], 'width') ?? 1440;
+    const h =
+      parseNumericAttrOrStyle(attrs, ['data-h', 'data-height', 'data-canvas-height', 'height'], 'height') ?? 900;
     const x = parseNumericAttrOrStyle(attrs, ['data-x'], 'left');
     const y = parseNumericAttrOrStyle(attrs, ['data-y'], 'top');
     const sync = parseRoundTripSyncMarkers(block);
     const explicitPlat = extractAttr(attrs, 'data-platform');
+    const pageId = extractAttr(attrs, 'data-page-id') ?? sync.pageId;
+    const pageName = extractAttr(attrs, 'data-page');
     multiCandidates.push({
       sourceKey: explicitId ? slugify(explicitId) : `${baseSlug}-${idx + 1}`,
       label,
       html: `${globalStyles}\n${block}`.trim(),
-      platform: inferPlatformFromSizeAndHtml(w, h, block, explicitPlat),
+      platform: inferPlatformFromSizeAndHtml(w, h, block, explicitPlat, sourceLabel),
       w,
       h,
       x,
       y,
-      sectionTitle: extractAttr(attrs, 'data-section') ?? extractAttr(attrs, 'data-page'),
+      hasExplicitCoords: typeof x === 'number' && typeof y === 'number',
+      ...(pageId ? { pageId } : {}),
+      ...(pageName ? { pageName } : {}),
+      sectionTitle: extractAttr(attrs, 'data-section') ?? pageName,
       syncId: sync.syncId,
       syncBoardId: sync.syncBoardId,
       stickyNotes: idx === 0 ? globalNotes : [],
@@ -1267,23 +1696,51 @@ function extractBoardsFromClaudeHtml(
     multiCandidates.length >= 2 ||
     (multiCandidates.length === 1 && /<design-canvas\b|<artboard\b/i.test(withoutStickies))
   ) {
-    return { boards: multiCandidates, globalNotes: [] };
+    return { boards: multiCandidates, globalNotes: [], pages: declaredPages };
   }
 
-  // Pattern D: Single standalone HTML board
+  // Pattern D: Single standalone HTML board (including unpacked Claude __bundler / .dc.html)
   const titleMatch = withoutStickies.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
-  const screenLabelMatch = withoutStickies.match(/\bdata-screen-label\s*=\s*["']([^"']+)["']/i);
+  const screenLabelMatch =
+    withoutStickies.match(/\bdata-screen-label\s*=\s*["']([^"']+)["']/i) ??
+    withoutStickies.match(/\bdata-label\s*=\s*["']([^"']+)["']/i);
   const label =
-    screenLabelMatch?.[1]?.trim() ??
-    (titleMatch?.[1] ? decodeHtmlEntities(titleMatch[1].trim()) : '') ??
+    (screenLabelMatch?.[1] ? decodeHtmlEntities(screenLabelMatch[1].trim()) : '') ||
+    (titleMatch?.[1] ? decodeHtmlEntities(titleMatch[1].trim()) : '') ||
     baseSlug;
   const sync = parseRoundTripSyncMarkers(withoutStickies);
+  const hzWMatch = withoutStickies.match(
+    /<meta\b[^>]*\bname\s*=\s*["']hz:canvas-width["'][^>]*\bcontent\s*=\s*["'](\d+)["']/i,
+  );
+  const hzHMatch = withoutStickies.match(
+    /<meta\b[^>]*\bname\s*=\s*["']hz:canvas-height["'][^>]*\bcontent\s*=\s*["'](\d+)["']/i,
+  );
+  const dataCanvasWMatch = withoutStickies.match(/\bdata-canvas-width\s*=\s*["'](\d+)["']/i);
+  const dataCanvasHMatch = withoutStickies.match(/\bdata-canvas-height\s*=\s*["'](\d+)["']/i);
   const vpMatch = withoutStickies.match(/<meta\b[^>]*content\s*=\s*["'][^"']*width=(\d+)/i);
   const bodyWMatch = withoutStickies.match(/body\s*\{[^}]*\bwidth\s*:\s*(\d+)px/i);
   const bodyHMatch = withoutStickies.match(/body\s*\{[^}]*\b(?:min-)?height\s*:\s*(\d+)px/i);
-  const w = Number(vpMatch?.[1] ?? bodyWMatch?.[1] ?? 1440);
-  const h = Number(bodyHMatch?.[1] ?? (w <= 440 ? 852 : 900));
+  const rootDivStyleMatch = withoutStickies.match(
+    /<div\b[^>]*\bstyle\s*=\s*["'][^"']*\bwidth\s*:\s*(\d+)px[^"']*\bheight\s*:\s*(\d+)px/i,
+  );
+  const w = Number(
+    hzWMatch?.[1] ??
+      dataCanvasWMatch?.[1] ??
+      vpMatch?.[1] ??
+      bodyWMatch?.[1] ??
+      rootDivStyleMatch?.[1] ??
+      1440,
+  );
+  const h = Number(
+    hzHMatch?.[1] ??
+      dataCanvasHMatch?.[1] ??
+      bodyHMatch?.[1] ??
+      rootDivStyleMatch?.[2] ??
+      (w <= 440 ? 852 : 900),
+  );
   const explicitPlat = withoutStickies.match(/\bdata-platform\s*=\s*["']([^"']+)["']/i)?.[1];
+  const pageId = sync.pageId;
+  const pageName = withoutStickies.match(/\bdata-page\s*=\s*["']([^"']+)["']/i)?.[1];
 
   return {
     boards: [
@@ -1291,15 +1748,18 @@ function extractBoardsFromClaudeHtml(
         sourceKey: sync.syncBoardId ?? baseSlug,
         label: label || baseSlug,
         html: withoutStickies,
-        platform: inferPlatformFromSizeAndHtml(w, h, withoutStickies, explicitPlat),
+        platform: inferPlatformFromSizeAndHtml(w, h, withoutStickies, explicitPlat, sourceLabel),
         w,
         h,
+        ...(pageId ? { pageId } : {}),
+        ...(pageName ? { pageName } : {}),
         syncId: sync.syncId,
         syncBoardId: sync.syncBoardId,
         stickyNotes: globalNotes,
       },
     ],
     globalNotes: [],
+    pages: declaredPages,
   };
 }
 
@@ -1339,9 +1799,16 @@ function readClaudeSyncLedger(workspaceRoot        )                            
   if (!existsSync(syncPath)) return {};
   try {
     const parsed = JSON.parse(readFileSync(syncPath, 'utf8'))     
-                                                     
+              
+                                                            
+                                                
      ;
-    return parsed.claude ?? {};
+    const claude = parsed.claude;
+    if (!claude || typeof claude !== 'object') return {};
+    if ('boards' in claude && claude.boards && typeof claude.boards === 'object') {
+      return claude.boards                                         ;
+    }
+    return claude                                         ;
   } catch {
     return {};
   }
@@ -1528,6 +1995,234 @@ function computeNextBranchId(existingIds             , baseId        )         {
   return `${baseId}-claude-v${ver}`;
 }
 
+                                  
+             
+                
+ 
+
+                                      
+               
+             
+             
+             
+             
+                 
+                
+                  
+                           
+ 
+
+                                        
+              
+             
+             
+             
+                
+                
+                
+                
+                
+                
+ 
+
+                                  
+                                   
+                                           
+                                               
+                                            
+ 
+
+                                 
+                  
+                                                              
+                  
+               
+                    
+                   
+                   
+                      
+               
+               
+               
+               
+                    
+                      
+                  
+     
+ 
+
+function findBundleJsonFile(
+  bundleFiles                     ,
+  targetName        ,
+)                                                        {
+  const lowerTarget = targetName.toLowerCase();
+  // Prefer exact root file first, then shallowest path (e.g. `<project>/canvas.json`)
+  const matches = Array.from(bundleFiles.keys())
+    .filter((k) => {
+      const clean = k.toLowerCase();
+      return clean === lowerTarget || clean.endsWith(`/${lowerTarget}`);
+    })
+    .sort((a, b) => a.split('/').length - b.split('/').length);
+
+  for (const key of matches) {
+    const buf = bundleFiles.get(key);
+    if (!buf) continue;
+    try {
+      const data = JSON.parse(buf.toString('utf8'))           ;
+      const slashIdx = key.lastIndexOf('/');
+      const prefix = slashIdx >= 0 ? key.slice(0, slashIdx + 1) : '';
+      return { key, prefix, data };
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+function compileAssetRewriteMatchers(
+  assetRelRewrite                     ,
+)                                                              {
+  const matchers                                                              = [];
+  for (const [origRel, targetRel] of assetRelRewrite.entries()) {
+    const escaped = origRel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    matchers.push({
+      attrRe: new RegExp(`((?:src|href)\\s*=\\s*["'])(?:\\.\\.?\\/)*${escaped}(["'])`, 'gi'),
+      urlRe: new RegExp(`(url\\(\\s*["']?)(?:\\.\\.?\\/)*${escaped}(["']?\\s*\\))`, 'gi'),
+      targetRel,
+    });
+  }
+  return matchers;
+}
+
+function rewriteBundleAssetRefs(
+  rawHtml        ,
+  matchers                                                                     ,
+)         {
+  if (matchers.length === 0) return rawHtml;
+  let rewritten = rawHtml;
+  for (const { attrRe, urlRe, targetRel } of matchers) {
+    attrRe.lastIndex = 0;
+    urlRe.lastIndex = 0;
+    rewritten = rewritten.replace(attrRe, `$1${targetRel}$2`);
+    rewritten = rewritten.replace(urlRe, `$1${targetRel}$2`);
+  }
+  return rewritten;
+}
+
+function syncImportedPages(
+  workspaceRoot        ,
+  existingManifest                       ,
+  desiredPages              ,
+  incomingSections                               ,
+  dryRun         ,
+)   
+                            
+                                     
+                                         
+                                    
+                                           
+  {
+  const pageIdByRawId = new Map                ();
+  const pageIdByNameLower = new Map                ();
+  const pageNameById = new Map                ();
+
+  if (desiredPages.length === 0 && Object.keys(incomingSections).length === 0) {
+    return {
+      pagesSynced: [],
+      pageIdByRawId,
+      pageIdByNameLower,
+      pageNameById,
+      manifestAfterSync: existingManifest,
+    };
+  }
+
+  const hasExistingBoards = Boolean(
+    existingManifest && Object.keys(existingManifest.boards ?? {}).length > 0,
+  );
+  const hasExplicitExistingPages = Boolean(
+    existingManifest && Array.isArray(existingManifest.pages) && existingManifest.pages.length > 0,
+  );
+
+  // On a brand-new empty workspace, replace implicit default Page 1 cleanly so no empty phantom page remains
+  const mergedPages               =
+    hasExplicitExistingPages
+      ? existingManifest .pages .map((p, idx) => ({
+          id: p.id,
+          name: p.name,
+          order: p.order ?? idx,
+        }))
+      : hasExistingBoards
+        ? [{ id: 'page-1', name: 'Page 1', order: 0 }]
+        : [];
+
+  const syncedMap = new Map                    ();
+
+  for (const incoming of desiredPages) {
+    const cleanId = slugifyPageId(incoming.id || incoming.name);
+    const cleanName = incoming.name.trim() || cleanId;
+    const nameKey = cleanName.toLowerCase();
+
+    const byId = mergedPages.find((p) => p.id === cleanId);
+    if (byId) {
+      if (cleanName && byId.name !== cleanName) byId.name = cleanName;
+      pageIdByRawId.set(incoming.id, byId.id);
+      pageIdByRawId.set(cleanId, byId.id);
+      pageIdByNameLower.set(nameKey, byId.id);
+      pageNameById.set(byId.id, byId.name);
+      syncedMap.set(byId.id, byId);
+      continue;
+    }
+
+    const byName = mergedPages.find((p) => p.name.trim().toLowerCase() === nameKey);
+    if (byName) {
+      pageIdByRawId.set(incoming.id, byName.id);
+      pageIdByRawId.set(cleanId, byName.id);
+      pageIdByNameLower.set(nameKey, byName.id);
+      pageNameById.set(byName.id, byName.name);
+      syncedMap.set(byName.id, byName);
+      continue;
+    }
+
+    const nextPage             = {
+      id: cleanId,
+      name: cleanName,
+      order: mergedPages.length,
+    };
+    mergedPages.push(nextPage);
+    pageIdByRawId.set(incoming.id, nextPage.id);
+    pageIdByRawId.set(cleanId, nextPage.id);
+    pageIdByNameLower.set(nameKey, nextPage.id);
+    pageNameById.set(nextPage.id, nextPage.name);
+    syncedMap.set(nextPage.id, nextPage);
+  }
+
+  for (const p of mergedPages) {
+    pageNameById.set(p.id, p.name);
+  }
+
+  let manifestAfterSync = existingManifest;
+  if (!dryRun) {
+    const live = readManifest(workspaceRoot);
+    if (mergedPages.length > 0) {
+      live.pages = mergedPages.map((p, idx) => ({ ...p, order: idx }));
+    }
+    if (Object.keys(incomingSections).length > 0) {
+      live.sections = { ...(live.sections ?? {}), ...incomingSections };
+    }
+    live.rev += 1;
+    writeManifestBack(workspaceRoot, live, { projectDirty: true, touchedBoardIds: [] });
+    manifestAfterSync = live;
+  }
+
+  return {
+    pagesSynced: Array.from(syncedMap.values()),
+    pageIdByRawId,
+    pageIdByNameLower,
+    pageNameById,
+    manifestAfterSync,
+  };
+}
+
 export async function importFromClaudeDesign(
   workspaceRoot        ,
   opts                     ,
@@ -1538,6 +2233,9 @@ export async function importFromClaudeDesign(
   }
 
   const dryRun = Boolean(opts.dryRun);
+  const preservePages = opts.preservePages !== false;
+  const explicitPageIdOpt = opts.pageId?.trim() || undefined;
+  const explicitPageNameOpt = opts.pageName?.trim() || undefined;
   const extractTokensFlag = opts.extractTokens !== false;
   const extractTweaksFlag = opts.extractTweaks !== false;
   const importStickiesFlag = opts.importStickyNotes !== false;
@@ -1554,7 +2252,9 @@ export async function importFromClaudeDesign(
     detectedMode = requestedMode;
   } else if (st.isDirectory()) {
     const dirFiles = collectDirectoryFiles(absSource);
-    const hasHtmlOrCss = Array.from(dirFiles.keys()).some((k) => /\.(html?|htm|css)$/i.test(k));
+    const hasHtmlOrCss = Array.from(dirFiles.keys()).some(
+      (k) => /\.(html?|htm|css)$/i.test(k) || /(?:^|\/)canvas\.json$/i.test(k),
+    );
     detectedMode = hasHtmlOrCss ? 'bundle' : 'images';
   } else if (sourceExt === '.zip') {
     detectedMode = 'bundle';
@@ -1574,6 +2274,9 @@ export async function importFromClaudeDesign(
   let remotePlaceholdersInserted = 0;
 
   const candidates                            = [];
+  const declaredPages               = [];
+  const incomingSections                                = {};
+  const preSectionsCreated = new Set        ();
   const combinedCssSources           = [];
   const combinedTweakSources           = [];
   let handoffMarkdown = '';
@@ -1581,27 +2284,62 @@ export async function importFromClaudeDesign(
   const sourceKeyHash = shortHash(absSource);
 
   // --------------------------------------------------------------------------
-  // Shape 1: Standalone / Multi-Artboard HTML
+  // Shape 1: Standalone / Multi-Artboard / Claude __bundler HTML
   // --------------------------------------------------------------------------
   if (detectedMode === 'html') {
-    const rawHtml = readFileSync(absSource, 'utf8');
-    combinedCssSources.push(rawHtml);
-    combinedTweakSources.push(rawHtml);
-    const extracted = extractBoardsFromClaudeHtml(rawHtml, sourceLabel);
-    candidates.push(...extracted.boards);
+    const rawFileHtml = readFileSync(absSource, 'utf8');
+    const unpacked = unpackClaudeBundlerHtml(rawFileHtml, { workspaceRoot, dryRun });
+    if (unpacked.isBundler) {
+      diagnostics.push(...unpacked.diagnostics);
+      for (const a of unpacked.extractedAssets) {
+        if (a.deduplicated) assetsDeduplicated += 1;
+        else assetsIngested += 1;
+      }
+      const inferredFilePageName =
+        preservePages && !explicitPageIdOpt && !explicitPageNameOpt
+          ? inferPageNameFromBundlerFileName(sourceLabel)
+          : undefined;
+      const htmlDocs =
+        unpacked.subPages.length > 0
+          ? unpacked.subPages.map((sp, i) => ({
+              html: sp.html,
+              label: `${sourceLabel.replace(/\.(?:html?|htm)$/i, '')}-page-${i + 1}`,
+            }))
+          : [{ html: unpacked.html, label: sourceLabel }];
+
+      for (const doc of htmlDocs) {
+        combinedCssSources.push(doc.html);
+        combinedTweakSources.push(doc.html);
+        const extracted = extractBoardsFromClaudeHtml(doc.html, doc.label);
+        declaredPages.push(...extracted.pages);
+        for (const b of extracted.boards) {
+          if (inferredFilePageName && !b.pageName && !b.pageId) {
+            b.pageName = inferredFilePageName;
+          }
+          candidates.push(b);
+        }
+      }
+    } else {
+      combinedCssSources.push(rawFileHtml);
+      combinedTweakSources.push(rawFileHtml);
+      const extracted = extractBoardsFromClaudeHtml(rawFileHtml, sourceLabel);
+      declaredPages.push(...extracted.pages);
+      candidates.push(...extracted.boards);
+    }
   }
 
   // --------------------------------------------------------------------------
-  // Shape 2: Handoff Bundle Directory OR ZIP Archive
+  // Shape 2: Handoff Bundle Directory OR ZIP Archive (incl. Claude canvas.json)
   // --------------------------------------------------------------------------
   if (detectedMode === 'bundle') {
     const bundleFiles = st.isDirectory()
       ? collectDirectoryFiles(absSource)
       : parseClaudeZipBuffer(readFileSync(absSource));
 
-    // Step 2a: Ingest binary/image/font/SVG assets first and build rewrite map
+    // Step 2a: Ingest binary/image/font/SVG assets first and build rewrite map (skip _runtime/*)
     const assetRelRewrite = new Map                ();
     for (const [relPath, buf] of bundleFiles.entries()) {
+      if (/(?:^|\/)_runtime\//i.test(relPath)) continue;
       const ext = extname(relPath).toLowerCase();
       if (ext === '.svg') {
         const iconName = slugify(basename(relPath, '.svg'), 'icon');
@@ -1636,9 +2374,11 @@ export async function importFromClaudeDesign(
         }
       }
     }
+    const assetMatchers = compileAssetRewriteMatchers(assetRelRewrite);
 
     // Step 2b: Collect CSS tokens & handoff docs
     for (const [relPath, buf] of bundleFiles.entries()) {
+      if (/(?:^|\/)_runtime\//i.test(relPath)) continue;
       const lower = relPath.toLowerCase();
       if (lower.endsWith('.css')) {
         combinedCssSources.push(buf.toString('utf8'));
@@ -1647,37 +2387,229 @@ export async function importFromClaudeDesign(
       }
     }
 
-    // Step 2c: Collect HTML boards (rewrite local asset refs)
-    const htmlEntries = Array.from(bundleFiles.entries()).filter(([k]) => /\.html?$/i.test(k));
-    const hasSubdirBoards = htmlEntries.some(([k]) => k.includes('/'));
-    for (const [relPath, buf] of htmlEntries) {
-      // Skip wrapper index.html if dedicated board subdirectories exist and index.html has no artboard markers
-      const raw = buf.toString('utf8');
-      if (
-        hasSubdirBoards &&
-        relPath.toLowerCase() === 'index.html' &&
-        !/<deck-stage\b|<design-canvas\b|data-artboard|data-screen-label|<iframe\b[^>]*srcdoc/i.test(raw)
-      ) {
-        continue;
-      }
-      combinedCssSources.push(raw);
-      combinedTweakSources.push(raw);
+    // Step 2c: Prefer native Claude Design `canvas.json` (pages + artboards + annotations)
+    const canvasJsonHit = findBundleJsonFile(bundleFiles, 'canvas.json');
+    const canvasDoc =
+      canvasJsonHit?.data &&
+      typeof canvasJsonHit.data === 'object' &&
+      !Array.isArray(canvasJsonHit.data)
+        ? (canvasJsonHit.data                          )
+        : null;
 
-      let rewritten = raw;
-      for (const [origRel, targetRel] of assetRelRewrite.entries()) {
-        const escaped = origRel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        rewritten = rewritten.replace(
-          new RegExp(`((?:src|href)\\s*=\\s*["'])(?:\\.\\/?)*${escaped}(["'])`, 'gi'),
-          `$1${targetRel}$2`,
-        );
-        rewritten = rewritten.replace(
-          new RegExp(`(url\\(\\s*["']?)(?:\\.\\/?)*${escaped}(["']?\\s*\\))`, 'gi'),
-          `$1${targetRel}$2`,
-        );
+    if (canvasDoc && Array.isArray(canvasDoc.artboards) && canvasDoc.artboards.length > 0) {
+      const prefix = canvasJsonHit .prefix;
+      const claudePageNameById = new Map                ();
+      if (Array.isArray(canvasDoc.pages)) {
+        for (let i = 0; i < canvasDoc.pages.length; i += 1) {
+          const p = canvasDoc.pages[i];
+          if (!p || typeof p.id !== 'string' || !p.id.trim()) continue;
+          const rawId = p.id.trim();
+          const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : rawId;
+          claudePageNameById.set(rawId, name);
+          declaredPages.push({ id: slugifyPageId(rawId), name, order: i });
+        }
       }
 
-      const extracted = extractBoardsFromClaudeHtml(rewritten, basename(relPath));
-      candidates.push(...extracted.boards);
+      const bundleLookup = new Map                ();
+      for (const [k, v] of bundleFiles.entries()) {
+        bundleLookup.set(k, v);
+        if (prefix && k.startsWith(prefix)) {
+          bundleLookup.set(k.slice(prefix.length), v);
+        }
+      }
+
+      // Track candidates per Claude page so sticky annotations can attach to nearest artboard
+      const candidatesByRawPage = new Map                                   ();
+
+      for (const ab of canvasDoc.artboards) {
+        if (!ab || typeof ab.file !== 'string' || !ab.file.trim()) continue;
+        const cleanFile = ab.file.replace(/^\.\//, '').trim();
+        const fileBuf =
+          bundleLookup.get(`${prefix}${cleanFile}`) ??
+          bundleLookup.get(cleanFile) ??
+          bundleLookup.get(basename(cleanFile));
+        if (!fileBuf) {
+          warnings.push(`canvas.json references missing artboard file: ${ab.file}`);
+          continue;
+        }
+        const rawHtml = fileBuf.toString('utf8');
+        combinedCssSources.push(rawHtml);
+        combinedTweakSources.push(rawHtml);
+
+        const rewritten = rewriteBundleAssetRefs(rawHtml, assetMatchers);
+        const { html: withoutStickies, notes: inlineStickies } = extractAndStripStickyNotes(rewritten);
+        const sync = parseRoundTripSyncMarkers(withoutStickies);
+        const baseKey = slugify(cleanFile.replace(/\.(?:dc\.)?(html?|htm)$/i, ''), 'claude-board');
+        const w = typeof ab.w === 'number' && ab.w > 0 ? Math.round(ab.w) : 1440;
+        const h = typeof ab.h === 'number' && ab.h > 0 ? Math.round(ab.h) : 900;
+        const x = typeof ab.x === 'number' && Number.isFinite(ab.x) ? Math.round(ab.x) : undefined;
+        const y = typeof ab.y === 'number' && Number.isFinite(ab.y) ? Math.round(ab.y) : undefined;
+        const rawPageId = typeof ab.page === 'string' && ab.page.trim() ? ab.page.trim() : undefined;
+        const pageName = rawPageId ? (claudePageNameById.get(rawPageId) ?? rawPageId) : undefined;
+        const label =
+          (typeof ab.title === 'string' && ab.title.trim()) ||
+          basename(cleanFile).replace(/\.(?:dc\.)?(html?|htm)$/i, '');
+
+        const cand                          = {
+          sourceKey: sync.syncBoardId ?? baseKey,
+          label,
+          html: withoutStickies,
+          platform: inferPlatformFromSizeAndHtml(w, h, withoutStickies, undefined, cleanFile),
+          w,
+          h,
+          x,
+          y,
+          hasExplicitCoords: typeof x === 'number' && typeof y === 'number',
+          ...(rawPageId ? { pageId: slugifyPageId(rawPageId), pageName } : {}),
+          syncId: sync.syncId,
+          syncBoardId: sync.syncBoardId,
+          stickyNotes: inlineStickies,
+        };
+        candidates.push(cand);
+        if (rawPageId) {
+          const list = candidatesByRawPage.get(rawPageId) ?? [];
+          list.push(cand);
+          candidatesByRawPage.set(rawPageId, list);
+        }
+      }
+
+      // Process Claude canvas.json annotations (title1 -> CanvasSection; notes -> CommentThread on nearest artboard)
+      if (Array.isArray(canvasDoc.annotations)) {
+        for (let i = 0; i < canvasDoc.annotations.length; i += 1) {
+          const ann = canvasDoc.annotations[i];
+          const text = typeof ann?.text === 'string' ? ann.text.trim() : '';
+          if (!ann || !text) continue;
+          const rawPage = typeof ann.page === 'string' ? ann.page.trim() : '';
+          if (ann.kind === 'title1') {
+            const secId = slugify(ann.id ?? `claude-sec-${i + 1}`, `claude-sec-${i + 1}`);
+            incomingSections[secId] = {
+              id: secId,
+              title: text,
+              x: typeof ann.x === 'number' ? Math.round(ann.x) : 0,
+              y: typeof ann.y === 'number' ? Math.round(ann.y) : 0,
+              w: Math.round(ann.maxW ?? ann.w ?? 480),
+              h: 80,
+              color: '#D97757',
+            };
+            preSectionsCreated.add(text);
+          } else if (importStickiesFlag) {
+            const pageBoards = (rawPage ? candidatesByRawPage.get(rawPage) : undefined) ?? candidates;
+            if (pageBoards.length > 0) {
+              const ax = typeof ann.x === 'number' ? ann.x : 0;
+              const ay = typeof ann.y === 'number' ? ann.y : 0;
+              let nearest = pageBoards[0] ;
+              let bestDist = Infinity;
+              for (const b of pageBoards) {
+                const cx = (b.x ?? 0) + b.w / 2;
+                const cy = (b.y ?? 0) + b.h / 2;
+                const dist = Math.hypot(ax - cx, ay - cy);
+                if (dist < bestDist) {
+                  bestDist = dist;
+                  nearest = b;
+                }
+              }
+              nearest.stickyNotes.push({ text, relX: 0.92, relY: 0.08 });
+            }
+          }
+        }
+      }
+
+      diagnostics.push({
+        level: 'info',
+        code: 'IMPORT_CLAUDE_CANVAS_JSON',
+        message: `Parsed Claude Design canvas.json (${declaredPages.length} pages, ${candidates.length} artboards).`,
+      });
+    } else {
+      // Check for AGY exported `manifest.json` with pages/boards metadata
+      const agyManifestHit = findBundleJsonFile(bundleFiles, 'manifest.json');
+      const agyManifestDoc =
+        agyManifestHit?.data &&
+        typeof agyManifestHit.data === 'object' &&
+        !Array.isArray(agyManifestHit.data)
+          ? (agyManifestHit.data                         )
+          : null;
+      const manifestBoardMetaByFile = new Map 
+               
+                                                            
+       ();
+      if (agyManifestDoc) {
+        if (Array.isArray(agyManifestDoc.pages)) {
+          for (let i = 0; i < agyManifestDoc.pages.length; i += 1) {
+            const p = agyManifestDoc.pages[i];
+            if (!p || typeof p.id !== 'string' || !p.id.trim()) continue;
+            declaredPages.push({
+              id: slugifyPageId(p.id),
+              name: (typeof p.name === 'string' && p.name.trim()) || p.id.trim(),
+              order: typeof p.order === 'number' ? p.order : i,
+            });
+          }
+        }
+        if (Array.isArray(agyManifestDoc.boards)) {
+          const mPrefix = agyManifestHit .prefix;
+          for (const b of agyManifestDoc.boards) {
+            if (!b || typeof b.file !== 'string') continue;
+            const norm = b.file.replace(/^\.\//, '');
+            manifestBoardMetaByFile.set(`${mPrefix}${norm}`, b);
+            manifestBoardMetaByFile.set(norm, b);
+          }
+        }
+      }
+
+      // Step 2d: Collect HTML boards (rewrite local asset refs, unpack __bundler if nested, infer page from subdir)
+      const htmlEntries = Array.from(bundleFiles.entries()).filter(
+        ([k]) => /\.html?$/i.test(k) && !/(?:^|\/)_runtime\//i.test(k),
+      );
+      const hasSubdirBoards = htmlEntries.some(([k]) => k.includes('/'));
+      for (const [relPath, buf] of htmlEntries) {
+        // Skip wrapper index.html if dedicated board subdirectories exist and index.html has no artboard markers
+        const rawInitial = buf.toString('utf8');
+        if (
+          hasSubdirBoards &&
+          relPath.toLowerCase() === 'index.html' &&
+          !/<deck-stage\b|<design-canvas\b|data-artboard|data-screen-label|<iframe\b[^>]*srcdoc|__bundler\/template/i.test(
+            rawInitial,
+          )
+        ) {
+          continue;
+        }
+        const unpackedInner = unpackClaudeBundlerHtml(rawInitial, { workspaceRoot, dryRun });
+        const raw = unpackedInner.isBundler ? unpackedInner.html : rawInitial;
+        if (unpackedInner.isBundler) {
+          diagnostics.push(...unpackedInner.diagnostics);
+          for (const a of unpackedInner.extractedAssets) {
+            if (a.deduplicated) assetsDeduplicated += 1;
+            else assetsIngested += 1;
+          }
+        }
+        combinedCssSources.push(raw);
+        combinedTweakSources.push(raw);
+
+        const rewritten = rewriteBundleAssetRefs(raw, assetMatchers);
+        const extracted = extractBoardsFromClaudeHtml(rewritten, basename(relPath));
+        declaredPages.push(...extracted.pages);
+        const manifestMeta = manifestBoardMetaByFile.get(relPath);
+        const subdirPageName = inferPageNameFromRelPath(relPath);
+
+        for (const b of extracted.boards) {
+          if (manifestMeta) {
+            if (manifestMeta.pageId && !b.pageId) b.pageId = slugifyPageId(manifestMeta.pageId);
+            if (manifestMeta.pageName && !b.pageName) b.pageName = manifestMeta.pageName;
+            if (typeof manifestMeta.x === 'number' && b.x === undefined) b.x = manifestMeta.x;
+            if (typeof manifestMeta.y === 'number' && b.y === undefined) b.y = manifestMeta.y;
+            if (typeof manifestMeta.x === 'number' && typeof manifestMeta.y === 'number') {
+              b.hasExplicitCoords = true;
+            }
+            if (typeof manifestMeta.w === 'number' && manifestMeta.w > 0) b.w = manifestMeta.w;
+            if (typeof manifestMeta.h === 'number' && manifestMeta.h > 0) b.h = manifestMeta.h;
+            if (manifestMeta.syncId && !b.syncId) b.syncId = manifestMeta.syncId;
+            if (manifestMeta.id && !b.syncBoardId) b.syncBoardId = manifestMeta.id;
+          }
+          if (!b.pageId && !b.pageName && subdirPageName) {
+            b.pageName = subdirPageName;
+          }
+          candidates.push(b);
+        }
+      }
     }
   }
 
@@ -1692,16 +2624,21 @@ export async function importFromClaudeDesign(
       );
     }
 
-    const imageFiles                                                    = [];
+    const imageFiles                                                                     = [];
     if (st.isDirectory()) {
       for (const [relPath, buf] of collectDirectoryFiles(absSource).entries()) {
         const ext = extname(relPath).toLowerCase();
         if (isImageExt(ext)) {
-          imageFiles.push({ name: basename(relPath), buf, ext });
+          imageFiles.push({ name: basename(relPath), relPath, buf, ext });
         }
       }
     } else {
-      imageFiles.push({ name: sourceLabel, buf: readFileSync(absSource), ext: sourceExt || '.png' });
+      imageFiles.push({
+        name: sourceLabel,
+        relPath: sourceLabel,
+        buf: readFileSync(absSource),
+        ext: sourceExt || '.png',
+      });
     }
 
     for (const img of imageFiles) {
@@ -1733,6 +2670,7 @@ export async function importFromClaudeDesign(
         `style="display:block;width:100%;height:100%;object-fit:contain;" />\n` +
         `</figure>\n`;
 
+      const subdirPageName = st.isDirectory() ? inferPageNameFromRelPath(img.relPath) : undefined;
       candidates.push({
         sourceKey: `${slug}-ref`,
         label: `${baseName} (Ref)`,
@@ -1740,6 +2678,7 @@ export async function importFromClaudeDesign(
         platform,
         w,
         h,
+        ...(subdirPageName ? { pageName: subdirPageName } : {}),
         stickyNotes: [],
         isVisualReference: true,
         tags: ['claude-import-ref', 'visual-reference'],
@@ -1786,18 +2725,106 @@ export async function importFromClaudeDesign(
     }
   }
 
-  // Track board IDs and horizontal cursor for clean +80px auto-layout
-  const activeIds = new Set        (Object.keys(initialManifest?.boards ?? {}));
-  let nextAutoX = 0;
-  if (initialManifest && Object.values(initialManifest.boards).length > 0) {
-    nextAutoX = Math.max(...Object.values(initialManifest.boards).map((b) => b.x + b.w)) + 80;
+  // --------------------------------------------------------------------------
+  // Page Synchronization (explicit override > declared pages > inferred pages)
+  // --------------------------------------------------------------------------
+  const desiredPages               = [];
+  const seenDesiredPageKey = new Set        ();
+  const pushDesiredPage = (idRaw                    , nameRaw                    )       => {
+    const cleanName = nameRaw?.trim() || idRaw?.trim() || '';
+    if (!cleanName) return;
+    const cleanId = idRaw?.trim() ? slugifyPageId(idRaw) : slugifyPageId(cleanName);
+    const dedupKey = `${cleanId}::${cleanName.toLowerCase()}`;
+    if (seenDesiredPageKey.has(cleanId) || seenDesiredPageKey.has(dedupKey)) return;
+    seenDesiredPageKey.add(cleanId);
+    seenDesiredPageKey.add(dedupKey);
+    desiredPages.push({ id: cleanId, name: cleanName, order: desiredPages.length });
+  };
+
+  if (explicitPageIdOpt || explicitPageNameOpt) {
+    pushDesiredPage(explicitPageIdOpt, explicitPageNameOpt ?? explicitPageIdOpt);
+  } else if (preservePages) {
+    for (const dp of declaredPages) {
+      pushDesiredPage(dp.id, dp.name);
+    }
+    for (const c of candidates) {
+      if (c.pageId || c.pageName) {
+        pushDesiredPage(c.pageId, c.pageName ?? c.pageId);
+      }
+    }
   }
 
+  const pageSync = syncImportedPages(
+    workspaceRoot,
+    initialManifest,
+    desiredPages,
+    incomingSections,
+    dryRun,
+  );
+  let workingManifest                        = !dryRun
+    ? (pageSync.manifestAfterSync ?? readManifest(workspaceRoot))
+    : initialManifest;
+
+  const resolveCandidatePage = (
+    candidate                         ,
+  )                                         => {
+    if (explicitPageIdOpt || explicitPageNameOpt) {
+      const pid =
+        (explicitPageIdOpt ? pageSync.pageIdByRawId.get(explicitPageIdOpt) : undefined) ??
+        (explicitPageNameOpt
+          ? pageSync.pageIdByNameLower.get(explicitPageNameOpt.toLowerCase())
+          : undefined) ??
+        (explicitPageIdOpt ? slugifyPageId(explicitPageIdOpt) : slugifyPageId(explicitPageNameOpt ));
+      return {
+        pageId: pid,
+        pageName: pageSync.pageNameById.get(pid) ?? explicitPageNameOpt ?? pid,
+      };
+    }
+    if (!preservePages) return {};
+    if (candidate.pageId) {
+      const pid =
+        pageSync.pageIdByRawId.get(candidate.pageId) ??
+        pageSync.pageIdByRawId.get(slugifyPageId(candidate.pageId)) ??
+        slugifyPageId(candidate.pageId);
+      return {
+        pageId: pid,
+        pageName: pageSync.pageNameById.get(pid) ?? candidate.pageName ?? pid,
+      };
+    }
+    if (candidate.pageName) {
+      const pid =
+        pageSync.pageIdByNameLower.get(candidate.pageName.toLowerCase()) ??
+        slugifyPageId(candidate.pageName);
+      return {
+        pageId: pid,
+        pageName: pageSync.pageNameById.get(pid) ?? candidate.pageName,
+      };
+    }
+    return {};
+  };
+
+  // Track board IDs and per-page horizontal cursor for clean +80px auto-layout
+  const activeIds = new Set        (Object.keys(workingManifest?.boards ?? {}));
+  const defaultPageKey = workingManifest?.pages?.[0]?.id ?? 'page-1';
+  const nextAutoXByPage = new Map                ();
+  if (workingManifest) {
+    for (const b of Object.values(workingManifest.boards)) {
+      const pKey = b.pageId ?? defaultPageKey;
+      const prev = nextAutoXByPage.get(pKey) ?? 0;
+      nextAutoXByPage.set(pKey, Math.max(prev, b.x + b.w + 80));
+    }
+  }
+  const getNextAutoX = (pKey        )         => nextAutoXByPage.get(pKey) ?? 0;
+  const bumpNextAutoX = (pKey        , rightEdge        )       => {
+    nextAutoXByPage.set(pKey, Math.max(getNextAutoX(pKey), rightEdge + 80));
+  };
+
   const boardResults                            = [];
-  const sectionsCreated = new Set        ();
+  const sectionsCreated = new Set        (preSectionsCreated);
+  const allCommentOps                                                           = [];
   let commentsImported = 0;
   const updatedLedgerEntries                                        = { ...priorSourceEntries };
-  let latestRev = initialManifest?.rev ?? 0;
+  let latestRev = workingManifest?.rev ?? 0;
 
   for (const candidate of candidates) {
     const sanitized = sanitizeClaudeHtmlForAgy(candidate.html, {
@@ -1819,9 +2846,11 @@ export async function importFromClaudeDesign(
       .map((d) => `${d.code}: ${d.message}`);
     warnings.push(...boardWarnings);
 
-    const currentManifest = !dryRun ? readManifest(workspaceRoot) : initialManifest;
+    const { pageId: resolvedPageId, pageName: resolvedPageName } = resolveCandidatePage(candidate);
+    const layoutPageKey = resolvedPageId ?? defaultPageKey;
+
     const matched = findMatchedExistingBoard(
-      currentManifest,
+      workingManifest,
       candidate,
       priorSourceEntries,
       syncLedger,
@@ -1830,14 +2859,21 @@ export async function importFromClaudeDesign(
     let action                                    = 'created';
     let targetBoardId = slugify(candidate.sourceKey);
     let branchedFromId                    ;
-    let finalX = candidate.x ?? nextAutoX;
+    let finalX = candidate.x ?? getNextAutoX(layoutPageKey);
     let finalY = candidate.y ?? 0;
 
     if (matched) {
       const existing = matched.board;
       const isFrozen = existing.status === 'approved' || existing.status === 'implemented';
+      const needsMetaUpdate =
+        Boolean(resolvedPageId && existing.pageId !== resolvedPageId) ||
+        Boolean(candidate.label && candidate.label !== existing.label) ||
+        Boolean(
+          candidate.hasExplicitCoords &&
+            (existing.x !== candidate.x || existing.y !== candidate.y),
+        );
 
-      if (existing.contentHash === incomingHash) {
+      if (existing.contentHash === incomingHash && !needsMetaUpdate) {
         action = 'skipped';
         targetBoardId = existing.id;
         finalX = existing.x;
@@ -1847,7 +2883,7 @@ export async function importFromClaudeDesign(
         branchedFromId = existing.id;
         targetBoardId = computeNextBranchId(activeIds, existing.id);
         activeIds.add(targetBoardId);
-        finalX = Math.max(nextAutoX, existing.x + existing.w + 80);
+        finalX = Math.max(getNextAutoX(layoutPageKey), existing.x + existing.w + 80);
         finalY = existing.y;
 
         if (!dryRun) {
@@ -1866,8 +2902,11 @@ export async function importFromClaudeDesign(
             y: finalY,
             w: candidate.w,
             h: candidate.h,
+            ...(resolvedPageId ? { pageId: resolvedPageId } : {}),
             ...(candidate.tags ? { tags: candidate.tags } : {}),
+            allowOverlap: true,
           });
+          workingManifest = up.manifest;
           latestRev = up.manifest.rev;
           compileBoard(workspaceRoot, targetBoardId, { bypassCache: true });
           updatedLedgerEntries[candidate.sourceKey] = {
@@ -1879,7 +2918,7 @@ export async function importFromClaudeDesign(
             lastImportedContentHash: up.board.contentHash,
           };
         }
-        nextAutoX = Math.max(nextAutoX, finalX + candidate.w + 80);
+        bumpNextAutoX(layoutPageKey, finalX + candidate.w);
       } else if (
         matched.lastImportedHash &&
         existing.contentHash !== matched.lastImportedHash &&
@@ -1889,7 +2928,7 @@ export async function importFromClaudeDesign(
         branchedFromId = existing.id;
         targetBoardId = computeNextBranchId(activeIds, existing.id);
         activeIds.add(targetBoardId);
-        finalX = Math.max(nextAutoX, existing.x + existing.w + 80);
+        finalX = Math.max(getNextAutoX(layoutPageKey), existing.x + existing.w + 80);
         finalY = existing.y;
 
         if (!dryRun) {
@@ -1908,8 +2947,11 @@ export async function importFromClaudeDesign(
             y: finalY,
             w: candidate.w,
             h: candidate.h,
+            ...(resolvedPageId ? { pageId: resolvedPageId } : {}),
             ...(candidate.tags ? { tags: candidate.tags } : {}),
+            allowOverlap: true,
           });
+          workingManifest = up.manifest;
           latestRev = up.manifest.rev;
           compileBoard(workspaceRoot, targetBoardId, { bypassCache: true });
           updatedLedgerEntries[candidate.sourceKey] = {
@@ -1921,13 +2963,13 @@ export async function importFromClaudeDesign(
             lastImportedContentHash: up.board.contentHash,
           };
         }
-        nextAutoX = Math.max(nextAutoX, finalX + candidate.w + 80);
+        bumpNextAutoX(layoutPageKey, finalX + candidate.w);
       } else {
         // Safe in-place update on mutable draft
         action = 'updated';
         targetBoardId = existing.id;
-        finalX = existing.x;
-        finalY = existing.y;
+        finalX = candidate.hasExplicitCoords ? candidate.x  : existing.x;
+        finalY = candidate.hasExplicitCoords ? candidate.y  : existing.y;
 
         if (!dryRun) {
           const up = upsertBoard(workspaceRoot, {
@@ -1935,11 +2977,14 @@ export async function importFromClaudeDesign(
             label: candidate.label || existing.label,
             platform: candidate.platform,
             html: cleanHtml,
+            ...(candidate.hasExplicitCoords ? { x: finalX, y: finalY, allowOverlap: true } : {}),
             w: candidate.w,
             h: candidate.h,
+            ...(resolvedPageId ? { pageId: resolvedPageId } : {}),
             ...(candidate.tags ? { tags: candidate.tags } : {}),
             ...(isFrozen && !preserveApproved ? { forceReopen: true } : {}),
           });
+          workingManifest = up.manifest;
           latestRev = up.manifest.rev;
           compileBoard(workspaceRoot, targetBoardId, { bypassCache: true });
           updatedLedgerEntries[candidate.sourceKey] = {
@@ -1959,7 +3004,7 @@ export async function importFromClaudeDesign(
         targetBoardId = `${targetBoardId}-${shortHash(`${targetBoardId}:${activeIds.size}`).slice(0, 4)}`;
       }
       activeIds.add(targetBoardId);
-      finalX = candidate.x ?? nextAutoX;
+      finalX = candidate.x ?? getNextAutoX(layoutPageKey);
       finalY = candidate.y ?? 0;
 
       if (!dryRun) {
@@ -1972,9 +3017,12 @@ export async function importFromClaudeDesign(
           y: finalY,
           w: candidate.w,
           h: candidate.h,
+          ...(resolvedPageId ? { pageId: resolvedPageId } : {}),
           ...(candidate.frameChrome ? { frameChrome: candidate.frameChrome } : {}),
           ...(candidate.tags ? { tags: candidate.tags } : {}),
+          ...(candidate.hasExplicitCoords ? { allowOverlap: true } : {}),
         });
+        workingManifest = up.manifest;
         latestRev = up.manifest.rev;
         compileBoard(workspaceRoot, targetBoardId, { bypassCache: true });
         updatedLedgerEntries[candidate.sourceKey] = {
@@ -1986,17 +3034,18 @@ export async function importFromClaudeDesign(
           lastImportedContentHash: up.board.contentHash,
         };
       }
-      nextAutoX = Math.max(nextAutoX, finalX + candidate.w + 80);
+      bumpNextAutoX(layoutPageKey, finalX + candidate.w);
     }
 
     if (opts.sectionTitle || candidate.sectionTitle) {
       sectionsCreated.add(opts.sectionTitle ?? candidate.sectionTitle );
     }
 
-    // Import sticky notes as CommentThread pins
+    // Queue sticky notes as CommentThread pins
     if (importStickiesFlag && candidate.stickyNotes.length > 0) {
       const nowIso = new Date().toISOString();
-      const commentOps = candidate.stickyNotes.map((note, idx) => {
+      for (let idx = 0; idx < candidate.stickyNotes.length; idx += 1) {
+        const note = candidate.stickyNotes[idx] ;
         const thread                = {
           id: `cmt-claude-${shortHash(`${targetBoardId}:${idx}:${note.text}`).slice(0, 8)}`,
           anchor: {
@@ -2018,13 +3067,9 @@ export async function importFromClaudeDesign(
           updatedAt: nowIso,
           replies: [],
         };
-        return { type: 'comment.upsert'         , thread };
-      });
-      if (!dryRun && commentOps.length > 0) {
-        const res = applyOps(workspaceRoot, commentOps);
-        latestRev = res.rev;
+        allCommentOps.push({ type: 'comment.upsert'         , thread });
       }
-      commentsImported += commentOps.length;
+      commentsImported += candidate.stickyNotes.length;
     }
 
     boardResults.push({
@@ -2033,6 +3078,8 @@ export async function importFromClaudeDesign(
       label: candidate.label,
       action,
       ...(branchedFromId ? { branchedFromId } : {}),
+      ...(resolvedPageId ? { pageId: resolvedPageId } : {}),
+      ...(resolvedPageName ? { pageName: resolvedPageName } : {}),
       platform: candidate.platform,
       w: candidate.w,
       h: candidate.h,
@@ -2041,6 +3088,12 @@ export async function importFromClaudeDesign(
       isVisualReference: Boolean(candidate.isVisualReference),
       warnings: boardWarnings,
     });
+  }
+
+  // Apply batched sticky-note comments once
+  if (!dryRun && allCommentOps.length > 0) {
+    const res = applyOps(workspaceRoot, allCommentOps);
+    latestRev = res.rev;
   }
 
   // Persist local import map (gitignored .design/.local/claude-import-map.json)
@@ -2059,6 +3112,7 @@ export async function importFromClaudeDesign(
     detectedMode,
     rev: latestRev,
     boards: boardResults,
+    pagesSynced: pageSync.pagesSynced,
     sectionsCreated: Array.from(sectionsCreated),
     tokensExtracted: extractedTokens.count,
     tweaksExtracted: extractedTweaks.length,
