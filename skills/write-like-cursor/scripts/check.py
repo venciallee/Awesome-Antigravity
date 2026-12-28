@@ -10,7 +10,7 @@ fig 做三件事：
   1. 渲染成 PNG（依次尝试：本机 Chrome/Edge 无头模式 → playwright → cairosvg → rsvg-convert），
      渲染出来的 PNG 一定要打开看一眼，数字检查替代不了眼睛。
   2. 量面积：底色占比、强调色占比、深色占比、有没有第二种彩色（需要 Pillow）。
-  3. 查结构：节点里超过两行字、有图例、字号超过四档、标题不是一句带数字的结论。
+  3. 查结构：节点里超过两行字、有图例、字号超过四档、标题是否给出具体结论。
 
 渲染器都没有时只做第 3 步，并提示你手动截图检查。
 
@@ -214,13 +214,13 @@ def lint_svg(path, allow_legend=False):
     if title is not None:
         concl = (title or "") + " " + (subtitle or "")   # OpenAI 标题写结论；Devin 副标题写结论
         if not re.search(r"\d|[一二两三四五六七八九十百千万半倍]", concl):
-            issues.append("图内结论句（标题或副标题）没有数字：最好带一个数字")
+            issues.append("图内结论句（标题或副标题）没有数字：数据图核对数值，机制图可用具体条件和结果")
         if not subtitle and len(title) <= 8:
             issues.append("图内标题太短，像主题词，不像结论句")
     alt = root.find(NS + "title")
     info["alt"] = alt.text if alt is not None else None
     if not info["alt"]:
-        issues.append("没有 <title>/aria-label：给图写一句带数字的 alt（Cursor、Devin 都靠 alt 说结论）")
+        issues.append("没有 <title>/aria-label：给图写一句有证据的 alt（Cursor、Devin 都靠 alt 说结论）")
     return issues, info
 
 
@@ -354,10 +354,16 @@ def check_article(path, kind="blog"):
     issues += _ai_flavor(_prose(body), paras, kind)
     if not re.search(r"局限|不适用|不成立|还没|推测|推断|边界|代价|有损|丢掉|做不到|风险", body):
         issues.append("没看到局限：单独写一段哪里不成立、哪些还没验证")
-    figs = re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", body)
-    for alt, src in figs:
-        if not re.search(r"\d", alt):
-            issues.append(f"图 {src} 的 alt 没有数字：alt 写一句带数字的结论")
+    figs = list(re.finditer(r"!\[([^\]]*)\]\(([^)]+)\)", body))
+    for match in figs:
+        alt, src = match.groups()
+        if not alt.strip():
+            issues.append(f"图 {src} 缺少 alt，请说明读者需要看出的关系")
+        elif re.search(r"条形图|柱状图|折线图|散点图", alt) and not re.search(r"\d", alt):
+            issues.append(f"图 {src} 的 alt 应写明对照数值和单位")
+        following = body[match.end():].lstrip()
+        if not following or following.startswith(("#", "![", "---")):
+            issues.append(f"图 {src} 后缺少关键洞察，补一句证据对判断或行动的影响")
     return {"file": path, "headings": [h for _, h in heads], "paragraphs": len(paras), "figures": len(figs),
             "issues": issues}
 

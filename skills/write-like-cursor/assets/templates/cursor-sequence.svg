@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="586" height="404" viewBox="0 0 586 404" data-style="cursor" role="img" aria-label="队列先返回任务编号，再分派任务。">
+<title>队列先返回任务编号，再分派任务。</title>
+<defs><marker id="arr-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#7a7a76" stroke-width="1.8" stroke-linecap="round"/></marker><marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#f54e00" stroke-width="1.8" stroke-linecap="round"/></marker></defs>
+<rect x="0.5" y="0.5" width="585" height="403" rx="0" fill="#ffffff" data-role="canvas"/>
+<path d="M119.0 72 V322" stroke="#c9c9c4" stroke-dasharray="4 5" data-role="lifeline"/>
+<rect x="44.0" y="32" width="150.0" height="40" rx="6" fill="#f4f4f2" stroke="#e2e2de"/>
+<text x="119.0" y="58.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="600" fill="#141414" text-anchor="middle">提交方</text>
+<path d="M293.0 72 V322" stroke="#c9c9c4" stroke-dasharray="4 5" data-role="lifeline"/>
+<rect x="218.0" y="32" width="150.0" height="40" rx="6" fill="#f4f4f2" stroke="#e2e2de"/>
+<text x="293.0" y="58.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="600" fill="#141414" text-anchor="middle">队列</text>
+<path d="M467.0 72 V322" stroke="#c9c9c4" stroke-dasharray="4 5" data-role="lifeline"/>
+<rect x="392.0" y="32" width="150.0" height="40" rx="6" fill="#f4f4f2" stroke="#e2e2de"/>
+<text x="467.0" y="58.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="600" fill="#141414" text-anchor="middle">执行器</text>
+<path d="M119.0 128 H293.0" stroke="#7a7a76" stroke-width="1.6" marker-end="url(#arr-n)" data-role="message"/>
+<rect x="165.0" y="101" width="82.0" height="24" fill="#ffffff"/>
+<text x="206.0" y="118.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="400" fill="#141414" text-anchor="middle">提交任务</text>
+<path d="M293.0 186 H119.0" stroke="#f54e00" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arr-a)" data-role="message"/>
+<rect x="148.5" y="159" width="115.0" height="24" fill="#ffffff"/>
+<text x="206.0" y="176.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="600" fill="#c23e00" text-anchor="middle">返回任务编号</text>
+<path d="M293.0 244 H467.0" stroke="#7a7a76" stroke-width="1.6" marker-end="url(#arr-n)" data-role="message"/>
+<rect x="339.0" y="217" width="82.0" height="24" fill="#ffffff"/>
+<text x="380.0" y="234.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="400" fill="#141414" text-anchor="middle">分派任务</text>
+<path d="M467.0 302 H293.0" stroke="#7a7a76" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arr-n)" data-role="message"/>
+<rect x="322.5" y="275" width="115.0" height="24" fill="#ffffff"/>
+<text x="380.0" y="292.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15" font-weight="400" fill="#141414" text-anchor="middle">写入完成状态</text>
+<path d="M32 338 H554.0" stroke="#ededea"/>
+<text x="32.0" y="359.0" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12" font-weight="400" fill="#7a7a76" text-anchor="start" data-role="note">示意协议。回执只证明队列已接收任务，提交方还需要按编号查询完成状态。</text>
+</svg>

@@ -1,6 +1,6 @@
 # figkit 规格（JSON）与手写 SVG 的约定
 
-`scripts/figkit.py` 用一份 JSON 出图，色板、字号、标题区都按风格自动处理。能运行 Python 时优先用它；不能运行时，照 `assets/templates/` 里的 SVG 手改（模板就是 figkit 的输出）。
+`scripts/figkit.py` 用一份 JSON 出图，色板、字号、标题区都按风格自动处理。先选构图。下列图型适合时用脚本，否则参考 `assets/templates/` 的字级和色板直接设计 SVG。自定义 SVG 或 HTML 保留源文件，无需虚构脚本参数。
 
 ```bash
 python3 scripts/figkit.py figs.json -o figures            # 用 spec 里的 style
@@ -16,13 +16,13 @@ python3 scripts/check.py fig figures/*.svg --png-dir figures   # 渲染 + 自查
 | 字段 | 说明 |
 |---|---|
 | `name` | 输出文件名（不含 .svg） |
-| `kind` | `flow` / `series` / `bars` / `stack` |
+| `kind` | `flow` / `series` / `sequence` / `bars` / `stack` |
 | `style` | `claude` / `openai` / `cursor` / `devin` |
 | `title` | 图内标题。OpenAI、Devin 默认画进图；Claude、Cursor 默认不画（结论放图注 / alt），要画就加 `"title_in_image": true` |
 | `subtitle` | 标题下一行灰字：口径或（Devin）结论句 |
 | `metric` | 只有 Devin 用：标题右边的灰色胶囊，写指标名 |
 | `note` | 图下方小字：数据来源、方法、局限 |
-| `alt` | 一句带数字的完整结论，写进 SVG 的 `<title>`，粘到文章里做 alt |
+| `alt` | 一句有证据的完整结论，写进 SVG 的 `<title>`，粘到文章里做 alt |
 
 ## flow / series
 
@@ -42,6 +42,23 @@ python3 scripts/check.py fig figures/*.svg --png-dir figures   # 渲染 + 自查
 - 连线：`dashed` 虚线；`back` 画成从下方绕回（同列时从右侧绕回）的虚线回路；`highlight` 让这条线用强调色（一张图最多一条强调路径）。
 - 分组：`groups` 画浅底或细描边容器，名字在左上角。
 - `series`：在 flow 的基础上加 `steps`，每步写 `title`、`highlight`（这一步点亮的节点）、`show`（已出现的节点，其余画成虚线轮廓）、`done`（讲过的，变灰）。输出 `name-1.svg`、`name-2.svg`…
+
+## sequence
+
+需要看清谁先收到什么时，按参与者分列。消息顺序从上到下，行距不代表耗时。用 `return` 标记返回，用 `highlight` 串起同一条证据。分支、并发或按真实时长对齐时直接定制布局。
+
+```json
+{"name":"ack","kind":"sequence","style":"openai",
+ "title":"收到回执时，任务还没有执行完",
+ "actors":["提交方","队列","执行器"],
+ "messages":[{"from":"提交方","to":"队列","label":"提交任务"},
+             {"from":"队列","to":"提交方","label":"返回任务编号","return":true,"highlight":true},
+             {"from":"队列","to":"执行器","label":"分派任务"},
+             {"from":"执行器","to":"队列","label":"写入完成状态","return":true}],
+ "alt":"队列先返回任务编号，再分派任务。","note":"示意协议，图中只表示先后。"}
+```
+
+图下可以写“提交方需要用编号查询完成状态。把回执计为成功会漏掉后续执行失败的任务。”
 
 ## bars
 

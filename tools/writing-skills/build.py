@@ -35,7 +35,7 @@ STYLES = {
         oneliner="Claude 风格：先纠正一个误解或给出结果，再用一个日常类比讲机制，数字和局限紧跟；配图是暖白底、一种珊瑚橙、其余暖灰，同一张底图逐块点亮。",
         pitfalls="- 开头铺背景。第一段就要给结果或纠正一个误解。\n"
                  "- 类比讲完不回到机制和数字。类比只是入口。\n"
-                 "- 图里堆字、三种强调。珊瑚橙只给一个元素，标题不画进图，结论写在图注。\n"
+                 "- 图里堆字、三种强调。珊瑚橙只强调一组关系，标题不画进图，结论写在图注。\n"
                  "- 只说好处。每节至少写一句代价或局限。"),
     "codex": dict(
         key="codex", style="openai", brand="OpenAI（Codex 团队所在的 openai.com 与开发者博客）", brand_short="OpenAI",
@@ -48,10 +48,10 @@ STYLES = {
     "cursor": dict(
         key="cursor", style="cursor", brand="Cursor", brand_short="Cursor",
         best="工程深挖、性能优化、算法与基础设施、观点文、经验总结",
-        oneliner="Cursor 风格：短句断言开场，一句话可以独占一段，小标题就是结论，参数要讲到「为什么是 3」；图很少，只放在说出数字的段落后面，一种橙色，不写图注，结论放进 alt，结尾一个 ■。",
+        oneliner="Cursor 风格：短句断言开场，一句话可以独占一段，小标题就是结论，参数要讲到「为什么是 3」；图少而精，用一种橙色，图后用短句写判断，alt 说明关系，结尾一个 ■。",
         pitfalls="- 句子太长、铺垫太多。每段先给判断。\n"
-                 "- 配图太多。没有读者需要「看见」的数就不配。\n"
-                 "- 写「如图所示」或图注。图前一段已经说完结论，alt 再写一遍。\n"
+                 "- 配图太多。没有值得比较的关系就不配。\n"
+                 "- 图后重复读数。用短句点明代价或行动，不加编号图注。\n"
                  "- 每个杠杆写法不一样。用同一模板：做了什么 → 为什么费 → 改了什么 → 省了多少。"),
     "devin": dict(
         key="devin", style="devin", brand="Devin（Cognition）", brand_short="Devin",
@@ -63,7 +63,7 @@ STYLES = {
                  "- 图下面没有方法说明。每张图下面一行灰字写数据来源。"),
 }
 
-SHARED_REFS = ["common-writing.md", "common-figures.md", "article-types.md", "figure-spec.md", "render-check.md",
+SHARED_REFS = ["analysis.md", "common-writing.md", "common-figures.md", "article-types.md", "figure-spec.md", "render-check.md",
                "facts-and-flow.md", "video.md", "revise.md"]
 SCRIPTS = ["figkit.py", "check.py", "vidkit.py"]
 
@@ -97,6 +97,13 @@ TEMPLATE_SPECS = [
                             {"label": "摘要", "value": 1, "tone": "accent"},
                             {"label": "最近", "value": 15, "tone": "light"}]}],
      "note": "示意数据，各段长度按 token 数绘制。"},
+    {"name": "sequence", "kind": "sequence", "title": "收到回执时，任务还没有执行完",
+     "subtitle": "3 个参与者，按消息先后排列", "actors": ["提交方", "队列", "执行器"],
+     "messages": [{"from": "提交方", "to": "队列", "label": "提交任务"},
+                  {"from": "队列", "to": "提交方", "label": "返回任务编号", "return": True, "highlight": True},
+                  {"from": "队列", "to": "执行器", "label": "分派任务"},
+                  {"from": "执行器", "to": "队列", "label": "写入完成状态", "return": True}],
+     "alt": "队列先返回任务编号，再分派任务。", "note": "示意协议。回执只证明队列已接收任务，提交方还需要按编号查询完成状态。"},
     {"name": "series", "kind": "series", "dir": "LR",
      "alt": "一次工具调用分三步：模型提出调用、harness 执行、结果写回上下文",
      "nodes": [{"id": "m", "label": "模型", "sketch": "split", "sub": "提出调用"},

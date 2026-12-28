@@ -86,7 +86,7 @@
 - **系列**：同一张底图画多版，每节只把当前讲的那个组件点亮（automations 一文同一张架构图画了 7 版）。figkit 用 `series`，Claude 风格不在图内写 (1)(2)。
 - **同型图**：多张数据图用同一个基准、同一种条形图，只换对象（unhobbling 的 FIG 2、3、6、8、9），读者读第二张时不用再学怎么读图。
 - **标题**：不进图。
-- **图注**：图下方，「图 N」+ 一句完整结论，复述正文里的数字。原文：「On a support-desk benchmark, a verification ritual … raised cost by ~23% per ticket on average across all 44 tickets.」
+- **图注**：图下方，「图 N」+ 一句完整结论，解释证据对读者的影响。原文：「On a support-desk benchmark, a verification ritual … raised cost by ~23% per ticket on average across all 44 tickets.」
 
 ## 一段样例（中文）
 

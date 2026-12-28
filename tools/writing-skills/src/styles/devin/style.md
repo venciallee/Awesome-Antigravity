@@ -76,7 +76,7 @@
 - **架构图全灰**：`#f2f2f2` 圆角框，框里粗体名字 + 一个白色状态小卡；连线是细的直角折线，边上灰色小字。没有强调色也可以。
 - **大面积黑色**：只有一个例外，层级预算图里的根节点 `#141414`，表示「一切从这里分出去」。
 - **图内批注**：直接写在图上（「blocked 4 days」）；散点图把目标象限写出来（「↖ Faster and more accurate」）。
-- **每张图下面**：灰色小字写方法或数据来源（figkit 的 `note`）。
+- **每张图下面**：紧接一句对使用者的影响，灰色小字另写方法或数据来源（figkit 的 `note`）。
 - **alt**：一句带数字的完整结论。原文：「Devin Oncall with Claude Opus 5.5 reaches 100% in 2 minutes 21 seconds, the fastest of the results at 100%.」
 - **长文**：在图之前先用文字「讲一遍图」：「The chart below follows two real engineers at different companies…」
 

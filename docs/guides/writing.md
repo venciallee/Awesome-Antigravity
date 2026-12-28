@@ -37,6 +37,10 @@ Your agent picks [`write-and-draw`](../../skills/write-and-draw/SKILL.md), which
 
 For example, ask “Show how the conversation turns into a summary, then compare token counts on one scale.” A flow can show the data changing at each step. A bar chart can mark the gap between two values. For consecutive stages of one request, the [timing example](../../skills/write-and-draw/assets/templates/claude-flow.svg) shows the share of time spent in each stage. Use durations from the same request for this calculation.
 
+For an architecture review, try “Follow one request through the source. Show where a rejection stops it, and explain what the trace proves.” All five skills look for the version, entry point, branch and result. Each figure is followed by the implication for the reader. A [sequence diagram](../../skills/write-and-draw/assets/templates/openai-sequence.svg) shows message order. A field map can show how a value changes hands. Custom SVG and optional standalone HTML are supported when the templates do not fit.
+
+The [blind evaluation kit](../../tools/writing-skills/evals/) compares paired drafts and rendered figures across five tasks. It keeps version labels out of the reader's copy.
+
 Here is the same topic, Cursor's post on self-summarization, drawn in each style. The text inside these sample figures is in Chinese.
 
 | Claude | OpenAI |
@@ -91,6 +95,10 @@ Agent 会选用 [`write-and-draw`](../../skills/write-and-draw/SKILL.md)，自�
 | Devin | 数字成对出现，有用户场景，护栏用绝对句，结尾给行动号召 | 近白底，电光蓝 |
 
 例如，试着说「画出对话记录怎么变成摘要，再用同一把尺子比较两种方案的 token 用量」。流程图可以画出每一步数据的变化，条形图可以直接标出两者相差多少。[耗时示例](../../skills/write-and-draw/assets/templates/claude-flow.svg) 还画出了各阶段的用时占比。计算占比时，只用同一次请求中连续执行的阶段。
+
+做架构评审时，可以说「沿源码跟踪一次请求，画出拒绝发生在哪一步，说明证据能证明什么」。五个 Skill 都会查版本、入口、关键分支和结果。每张图下面紧接一句对读者有用的判断。看消息顺序可以用[时序图](../../skills/write-and-draw/assets/templates/openai-sequence.svg)，看字段去向可以画映射图。现成图型不合适时，可以直接定制 SVG，按需附自包含 HTML。
+
+[盲评工具](../../tools/writing-skills/evals/)用五类题目对比正文和渲染后的配图，评审材料隐藏版本。
 
 下面是同一个主题（Cursor 关于自摘要的博客）用四种风格画出来的样子：
 

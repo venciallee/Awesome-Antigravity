@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """figkit: 用一份 JSON 规格，按 Claude / OpenAI / Cursor / Devin 四种配图风格出 SVG。
 
-只用标准库。四种图：
+只用标准库。五种图：
+  sequence  消息时序，按参与者分列，返回用虚线
   flow    框图 / 流程图（节点 + 连线 + 分组容器）
   series  同一张底图的编号系列，每张只多点亮一步
   bars    横向条形图，直接标注数值，只强调一根
@@ -711,6 +712,52 @@ def draw_stack(spec, t):
     return svg.render(spec.get("alt", spec.get("title", "")))
 
 
+def draw_sequence(spec, t):
+    """Each arrow represents one message. Spacing shows order, not elapsed time."""
+    actors, messages = spec["actors"], spec["messages"]
+    if len(set(actors)) != len(actors) or len(actors) < 2 or not messages:
+        raise ValueError("sequence needs distinct actors and at least one message")
+    index = {actor: i for i, actor in enumerate(actors)}
+    lane = max(174, max(text_w(a, F_N) for a in actors) * 1.1 + 56)
+    for message in messages:
+        source, target = message["from"], message["to"]
+        if source not in index or target not in index or source == target:
+            raise ValueError("Each message needs two distinct, known actors")
+        span = abs(index[source] - index[target])
+        lane = max(lane, (text_w(message["label"], F_N) * 1.1 + 44) / span)
+    margin = 32
+    width = max(lane * len(actors), caption_width(spec, t)) + 2 * margin
+    svg = Svg(width, 0, t)
+    top = header(svg, spec, t, margin, margin)
+    end = top + 58 + len(messages) * 58
+    centers = {}
+    for name, i in index.items():
+        cx = width / 2 + (i - (len(actors) - 1) / 2) * lane
+        centers[name] = cx
+        svg.add(f'<path d="M{cx:.1f} {top+40} V{end}" stroke="{t["muted"]}" '
+                'stroke-dasharray="4 5" data-role="lifeline"/>')
+        svg.add(f'<rect x="{cx-lane/2+12:.1f}" y="{top}" width="{lane-24:.1f}" height="40" '
+                f'rx="{min(t["radius"], 20)}" fill="{t["node"]}" stroke="{t["container_stroke"]}"/>')
+        svg.text(cx, top + 26, name, F_N, t["text"], 600, "middle")
+    colors = {"n": t["text2"], "a": t["accent"]}
+    arrow_defs(svg, colors)
+    for i, message in enumerate(messages):
+        x1, x2 = centers[message["from"]], centers[message["to"]]
+        y = top + 96 + i * 58
+        key = "a" if message.get("highlight") else "n"
+        dash = ' stroke-dasharray="5 4"' if message.get("return") else ""
+        svg.add(f'<path d="M{x1:.1f} {y} H{x2:.1f}" stroke="{colors[key]}" stroke-width="1.6"'
+                f'{dash} marker-end="url(#arr-{key})" data-role="message"/>')
+        label = message["label"]
+        lw = text_w(label, F_N) * 1.1 + 16
+        cx = (x1 + x2) / 2
+        svg.add(f'<rect x="{cx-lw/2:.1f}" y="{y-27}" width="{lw:.1f}" height="24" fill="{t["bg"]}"/>')
+        svg.text(cx, y - 10, label, F_N, t["accent_text"] if key == "a" else t["text"],
+                 600 if key == "a" else 400, "middle")
+    svg.h = footer(svg, spec, t, margin, end + 24) + margin if spec.get("note") else end + margin
+    return svg.render(spec.get("alt", spec.get("title", "")))
+
+
 def build(spec, style, out_dir, stem):
     t = TOKENS[style]
     os.makedirs(out_dir, exist_ok=True)
@@ -724,7 +771,7 @@ def build(spec, style, out_dir, stem):
             open(p, "w", encoding="utf-8").write(svg)
             written.append(p)
         return written
-    fn = {"flow": draw_flow, "bars": draw_bars, "stack": draw_stack}[kind]
+    fn = {"flow": draw_flow, "sequence": draw_sequence, "bars": draw_bars, "stack": draw_stack}[kind]
     p = os.path.join(out_dir, f"{stem}.svg")
     open(p, "w", encoding="utf-8").write(fn(spec, t))
     return [p]
