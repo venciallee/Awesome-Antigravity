@@ -103,6 +103,8 @@ export interface BoardEntry {
   approvedAt?: string;
   approvedBy?: string;
   statusNote?: string;
+  supersededBy?: string;
+  retiredAt?: string;
   branchedFrom?: BoardLineage;
   specVersionHash?: string;
   codeRefs?: CodeRef[];

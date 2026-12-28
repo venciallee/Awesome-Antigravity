@@ -443,7 +443,7 @@ export async function setBoardStatus(
   workspaceRoot: string,
   boardId: string,
   status: BoardStatus,
-  opts?: { by?: string; note?: string; forceReopen?: boolean; reason?: string },
+  opts?: { by?: string; note?: string; forceReopen?: boolean; reason?: string; supersededBy?: string },
 ): Promise<Record<string, unknown>> {
   const manifest = readManifest(workspaceRoot);
   const board = manifest.boards[boardId];
@@ -468,9 +468,15 @@ export async function setBoardStatus(
       board.locked = true;
     } else if (status === 'draft') {
       board.locked = false;
+      delete board.supersededBy;
+      delete board.retiredAt;
     } else if (status === 'archived') {
       board.zone = 'archive';
       board.hidden = true;
+      board.retiredAt = new Date().toISOString();
+      if (opts?.supersededBy?.trim()) {
+        board.supersededBy = opts.supersededBy.trim();
+      }
     }
     manifest.rev += 1;
     writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [boardId] });
@@ -480,6 +486,8 @@ export async function setBoardStatus(
       previousStatus: prevStatus,
       status: board.status,
       approvedContentHash: board.approvedContentHash,
+      ...(board.supersededBy ? { supersededBy: board.supersededBy } : {}),
+      ...(board.retiredAt ? { retiredAt: board.retiredAt } : {}),
       rev: manifest.rev,
     };
   });

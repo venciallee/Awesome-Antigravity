@@ -30,6 +30,80 @@ import {
                      
  
 
+                                  
+                
+               
+ 
+
+                                   
+                  
+                 
+                 
+                
+                   
+ 
+
+                                   
+                  
+                       
+ 
+
+                                
+                  
+                      
+                  
+                        
+ 
+
+                                  
+              
+                
+                       
+                
+                                            
+                                                 
+ 
+
+                                  
+               
+                  
+                  
+               
+                   
+               
+ 
+
+                                    
+                                         
+                  
+                                               
+                                            
+ 
+
+                                    
+                                                     
+                              
+                     
+                                
+                                
+    
+ 
+
+                                  
+              
+               
+                  
+                   
+               
+                   
+               
+                
+                 
+                     
+                 
+    
+ 
+
                                  
              
                
@@ -79,15 +153,226 @@ import {
                      
                    
       
+                                            
                           
     
                 
                              
                      
+                                      
+                                      
     
+                                     
+                                     
+                                  
+                                  
+                                 
                                                                 
                                     
  
+
+export const DEFAULT_AUTHORITY_ORDER                    = [
+  {
+    layer: 'Platform',
+    rule: 'Use native platform conventions as-is (navigation bars, menus, sheets, alerts, gestures, dynamic type, haptics). Platform wins on interaction mechanics and accessibility.',
+  },
+  {
+    layer: 'Standard',
+    rule: 'This ue-spec.json defines semantic roles, colors, states, wait thresholds, copy, and canonical components. It wins on meaning and consistency across surfaces.',
+  },
+  {
+    layer: 'Page',
+    rule: 'Pages compose standard components and tokens; a page introduces no ad-hoc sizes, raw hex colors, or duplicate components of its own.',
+  },
+];
+
+export const DEFAULT_WAIT_THRESHOLDS                   = {
+  pressMs: 100,
+  showMs: 300,
+  holdMs: 500,
+  sayMs: 2000,
+  wayOutMs: 10000,
+};
+
+export const DEFAULT_TOAST_DURATIONS                   = {
+  plainMs: 2000,
+  withActionMs: 3000,
+};
+
+export const DEFAULT_SPRINGS                                = {
+  press: { purpose: 'Button press and release', responseSec: 0.2, damping: 1.0, androidToken: 'fastSpatial' },
+  open: { purpose: 'Expand or open in place', responseSec: 0.32, damping: 0.9, androidToken: 'defaultSpatial' },
+  close: { purpose: 'Collapse or dismiss', responseSec: 0.24, damping: 1.0, androidToken: 'fastSpatial' },
+};
+
+export const DEFAULT_SEMANTIC_STATES                    = [
+  {
+    key: 'needsAttention',
+    label: 'Needs attention',
+    tone: 'warning',
+    dot: true,
+    copy: { en: 'Action required', zh: '需要处理' },
+    voiceOver: { en: 'Needs attention', zh: '需要处理' },
+  },
+  {
+    key: 'running',
+    label: 'Running',
+    tone: null,
+    dot: false,
+    copy: null,
+    voiceOver: { en: 'In progress', zh: '进行中' },
+  },
+  {
+    key: 'failed',
+    label: 'Failed',
+    tone: 'danger',
+    dot: true,
+    copy: { en: 'Failed', zh: '失败' },
+    voiceOver: { en: 'Failed', zh: '失败' },
+  },
+  {
+    key: 'unread',
+    label: 'Unread',
+    tone: 'success',
+    dot: true,
+    copy: { en: 'Updated', zh: '有更新' },
+    voiceOver: { en: 'Unread update', zh: '未读更新' },
+  },
+  {
+    key: 'idle',
+    label: 'Idle',
+    tone: null,
+    dot: false,
+    copy: null,
+    voiceOver: null,
+  },
+  {
+    key: 'offline',
+    label: 'Offline',
+    tone: null,
+    dot: false,
+    copy: { en: 'Offline', zh: '已离线' },
+    voiceOver: { en: 'Offline', zh: '已离线' },
+  },
+];
+
+export const DEFAULT_POPUP_LADDER                    = [
+  { kind: 'banner', useWhen: 'Persistent status while a condition holds', dismiss: 'Auto-clears when resolved', ios: 'Inline banner', android: 'Inline banner', web: 'Inline banner' },
+  { kind: 'toast', useWhen: 'Result of a completed off-screen action (with Undo if reversible)', dismiss: '2s plain / 3s with action', ios: 'Toast pill', android: 'Snackbar', web: 'Toast' },
+  { kind: 'suggestions', useWhen: 'Inline completions while typing', dismiss: 'Stops typing or taps outside', ios: 'Suggestion strip', android: 'Anchored panel', web: 'Combobox listbox' },
+  { kind: 'menu', useWhen: 'Compact set of contextual actions on an item', dismiss: 'Tap action or outside', ios: 'Menu', android: 'DropdownMenu', web: 'Menu popover' },
+  { kind: 'panel', useWhen: 'Docked prompt requiring an inline decision while keeping context visible', dismiss: 'Resolved by user', ios: 'Docked panel', android: 'Docked panel', web: 'Docked drawer' },
+  { kind: 'sheet', useWhen: 'Pick, inspect, or fill a focused task without losing the page behind', dismiss: 'Swipe down or close button', ios: '.sheet', android: 'ModalBottomSheet', web: 'Dialog / Side peek' },
+  { kind: 'alert', useWhen: 'Irreversible or high-impact confirmation (2 actions max; verb names the act)', dismiss: 'Explicit button tap', ios: '.alert', android: 'AlertDialog', web: 'AlertDialog' },
+  { kind: 'fullscreen', useWhen: 'Inspect dense media, diagram, or long-form content closely', dismiss: 'Close button or swipe down', ios: '.fullScreenCover', android: 'Full-screen Dialog', web: 'Fullscreen modal' },
+];
+
+export const DEFAULT_TERMINOLOGY                    = {
+  rules: [
+    { scope: 'Buttons', guidance: '1-2 verbs naming the concrete action (Retry, Delete); never vague OK/Yes.' },
+    { scope: 'Errors', guidance: "State what couldn't happen, why, and a Retry action; never expose raw HTTP codes." },
+    { scope: 'Loading', guidance: 'Wait 300ms before showing skeleton/spinner; avoid the literal word "Loading..." on screen.' },
+  ],
+  bannedCopyRegex: {
+    en: {
+      '\\bFailed to\\b|\\bUnable to\\b|\\bCould not\\b': "Couldn't ...",
+      '\\.\\.\\.': '…',
+      '^[Tt]ry [Aa]gain$': 'Retry',
+      '\\bLoading\\b': 'Use a skeleton or ring spinner instead of literal "Loading"',
+    },
+    zh: {
+      '再试一次|重新尝试': '重试',
+      '\\.\\.\\.|。。。': '…',
+      '加载中|正在加载': '使用骨架屏或圆环替代字面“加载中”',
+    },
+  },
+};
+
+export function mergeSemanticDefaults(
+  base                ,
+  custom                        ,
+)   
+                                    
+                                   
+                                   
+                                         
+                                    
+                                 
+                                 
+                                
+  {
+  const waitThresholds                   = {
+    ...DEFAULT_WAIT_THRESHOLDS,
+    ...(base.interaction.waitThresholds ?? {}),
+    ...(custom?.interaction?.waitThresholds ?? {}),
+  };
+  const toastDurations                   = {
+    ...DEFAULT_TOAST_DURATIONS,
+    ...(base.interaction.toastDurations ?? {}),
+    ...(custom?.interaction?.toastDurations ?? {}),
+  };
+  const springs                                = {
+    ...DEFAULT_SPRINGS,
+    ...(base.motion.springs ?? {}),
+    ...(custom?.motion?.springs ?? {}),
+  };
+  const authorityOrder =
+    Array.isArray(custom?.authorityOrder) && custom.authorityOrder.length > 0
+      ? custom.authorityOrder
+      : Array.isArray(base.authorityOrder) && base.authorityOrder.length > 0
+        ? base.authorityOrder
+        : DEFAULT_AUTHORITY_ORDER;
+  const semanticStates =
+    Array.isArray(custom?.semanticStates) && custom.semanticStates.length > 0
+      ? custom.semanticStates
+      : Array.isArray(base.semanticStates) && base.semanticStates.length > 0
+        ? base.semanticStates
+        : DEFAULT_SEMANTIC_STATES;
+  const popupLadder =
+    Array.isArray(custom?.popupLadder) && custom.popupLadder.length > 0
+      ? custom.popupLadder
+      : Array.isArray(base.popupLadder) && base.popupLadder.length > 0
+        ? base.popupLadder
+        : DEFAULT_POPUP_LADDER;
+  const terminology                    = {
+    rules:
+      custom?.terminology?.rules ??
+      base.terminology?.rules ??
+      DEFAULT_TERMINOLOGY.rules,
+    terms:
+      custom?.terminology?.terms ??
+      base.terminology?.terms ??
+      [],
+    bannedCopyRegex: {
+      en: {
+        ...(DEFAULT_TERMINOLOGY.bannedCopyRegex?.en ?? {}),
+        ...(base.terminology?.bannedCopyRegex?.en ?? {}),
+        ...(custom?.terminology?.bannedCopyRegex?.en ?? {}),
+      },
+      zh: {
+        ...(DEFAULT_TERMINOLOGY.bannedCopyRegex?.zh ?? {}),
+        ...(base.terminology?.bannedCopyRegex?.zh ?? {}),
+        ...(custom?.terminology?.bannedCopyRegex?.zh ?? {}),
+      },
+    },
+  };
+  const components =
+    Array.isArray(custom?.components) && custom.components.length > 0
+      ? custom.components
+      : Array.isArray(base.components) && base.components.length > 0
+        ? base.components
+        : [];
+  return {
+    authorityOrder,
+    waitThresholds,
+    toastDurations,
+    springs,
+    semanticStates,
+    popupLadder,
+    terminology,
+    components,
+  };
+}
 
 export const DEFAULT_TABLE_GUARDRAILS                            = {
   headerMatchesCellAlignment: true,
@@ -308,9 +593,20 @@ function ensureLatinFirstCjkStack(rawStack        , kind                        
             
                                                                    
                                                            
+                                            
                            
     
-                                                       
+                 
+                              
+                      
+                                               
+                                               
+    
+                                     
+                                     
+                                  
+                                  
+                                 
                                                                 
                                     
  
@@ -788,6 +1084,15 @@ export function compileUeSpecToTokensCss(spec                )         {
   lightDecls.push(`    --ease-bouncy: ${spec.motion.easings.bouncy};`);
   lightDecls.push(`    --ease-exit: ${spec.motion.easings.exit};`);
   lightDecls.push(`    --touch-min: ${spec.interaction.minTouchTargetPx}px;`);
+  const wait = spec.interaction.waitThresholds ?? DEFAULT_WAIT_THRESHOLDS;
+  const toast = spec.interaction.toastDurations ?? DEFAULT_TOAST_DURATIONS;
+  lightDecls.push(`    --wait-press: ${wait.pressMs}ms;`);
+  lightDecls.push(`    --wait-show: ${wait.showMs}ms;`);
+  lightDecls.push(`    --wait-hold: ${wait.holdMs}ms;`);
+  lightDecls.push(`    --wait-say: ${wait.sayMs}ms;`);
+  lightDecls.push(`    --wait-way-out: ${wait.wayOutMs}ms;`);
+  lightDecls.push(`    --toast-plain: ${toast.plainMs}ms;`);
+  lightDecls.push(`    --toast-action: ${toast.withActionMs}ms;`);
   lightDecls.push(`    --dynamic-type-resilience: ${guardrails.dynamicTypeScaleResilience};`);
 
   const darkDecls           = [];
@@ -1026,6 +1331,49 @@ function buildDesignMdFromSpec(spec                )         {
         `- **SaaS Operational Table (\`.ag-table-saas\` / \`data-table-variant="saas-operational"\`)**: 4–${tg.maxDesktopVisibleColumns} col sticky hairline tables — \`border-collapse: separate\`, 100% opaque sticky surfaces, right-aligned \`.col-num\` + \`tabular-nums\` + \`24px\` opposing buffer, \`.status-dot\` (7px), \`.val-null\` (\`—\`) / \`.val-zero\`, touch targets \`>=${tg.minTouchTargetPx}px\`, mobile sticky col \`<=${tg.maxMobileStickyColPct}%\`.`,
         `- **Editable Grid (\`data-table-variant="editable-grid"\`)**: 8+ col spreadsheet mode — \`${tg.densityRowHeightsPx.compact?.[0] ?? 30}–${tg.densityRowHeightsPx.compact?.[1] ?? 38}px\` compact rows, subtle cell gridlines allowed.`,
       ].join('\n');
+    })(),
+    '',
+    '## 6. Semantic Contract (Authority, Wait Ladder, Popup Escalation & Terminology)',
+    ...(() => {
+      const lines           = [];
+      const order = spec.authorityOrder ?? DEFAULT_AUTHORITY_ORDER;
+      lines.push('### Resolution Authority');
+      order.forEach((a, i) => lines.push(`${i + 1}. **${a.layer}**: ${a.rule}`));
+      const w = spec.interaction.waitThresholds ?? DEFAULT_WAIT_THRESHOLDS;
+      const td = spec.interaction.toastDurations ?? DEFAULT_TOAST_DURATIONS;
+      lines.push(
+        '',
+        '### Wait & Feedback Ladder',
+        `- **Press**: \`${w.pressMs}ms\` · **Show loading**: \`>=${w.showMs}ms\` (hold \`>=${w.holdMs}ms\` to avoid flicker) · **Explain in words**: \`>=${w.sayMs}ms\` · **Offer Cancel/Retry**: \`>=${w.wayOutMs}ms\``,
+        `- **Toast duration**: \`${td.plainMs}ms\` plain / \`${td.withActionMs}ms\` with action (Undo/Retry)`,
+      );
+      const ladder = spec.popupLadder ?? DEFAULT_POPUP_LADDER;
+      lines.push('', '### Popup Escalation Ladder (Pick the Mildest Kind That Fits)');
+      lines.push('| Kind | Use When | Dismiss |');
+      lines.push('|---|---|---|');
+      for (const p of ladder) {
+        lines.push(`| \`${p.kind}\` | ${p.useWhen} | ${p.dismiss} |`);
+      }
+      const states = spec.semanticStates ?? DEFAULT_SEMANTIC_STATES;
+      lines.push('', '### Semantic States');
+      lines.push('| Key | Label | Tone | Dot | Copy (EN / ZH) |');
+      lines.push('|---|---|---|---|---|');
+      for (const st of states) {
+        const copyStr = st.copy ? `${st.copy.en}${st.copy.zh ? ` / ${st.copy.zh}` : ''}` : '—';
+        lines.push(`| \`${st.key}\` | ${st.label} | ${st.tone ?? 'none'} | ${st.dot ? 'yes' : 'no'} | ${copyStr} |`);
+      }
+      const terms = spec.terminology?.terms ?? [];
+      if (terms.length > 0) {
+        lines.push('', '### Product Terminology');
+        lines.push('| Preferred (EN / ZH) | Meaning | Avoid |');
+        lines.push('|---|---|---|');
+        for (const t of terms) {
+          const pref = `${t.preferred.en}${t.preferred.zh ? ` / ${t.preferred.zh}` : ''}`;
+          const avoid = [...(t.forbidden?.en ?? []), ...(t.forbidden?.zh ?? [])].join(', ') || '—';
+          lines.push(`| ${pref} | ${t.meaning} | ${avoid} |`);
+        }
+      }
+      return lines;
     })(),
     '',
   ].join('\n');
@@ -1551,6 +1899,11 @@ ${motionStrips}
         </div>
         <p class="cjk-sample" lang="zh" data-ue-id="spec-cjk-sample">中英混排基准：拉丁字形优先于汉字，行高 1.72 配合 38em 行宽与 1,280.50 等宽数字，在 1.35x 缩放下依然保持清晰呼吸感。</p>
       </section>
+
+      <section class="spec-section full" data-ue-id="spec-section-semantic">
+        <h2 class="section-heading">08 · Semantic Contract (Wait Ladder &amp; Popup Escalation)</h2>
+        <div class="guardrail-grid"><div class="guardrail-card" data-ue-id="spec-sem-wait"><div class="swatch-name">Wait &amp; Hold Ladder</div><div class="type-nums">press ${(spec.interaction.waitThresholds ?? DEFAULT_WAIT_THRESHOLDS).pressMs}ms · show ${(spec.interaction.waitThresholds ?? DEFAULT_WAIT_THRESHOLDS).showMs}ms · hold ${(spec.interaction.waitThresholds ?? DEFAULT_WAIT_THRESHOLDS).holdMs}ms · say ${(spec.interaction.waitThresholds ?? DEFAULT_WAIT_THRESHOLDS).sayMs}ms · exit ${(spec.interaction.waitThresholds ?? DEFAULT_WAIT_THRESHOLDS).wayOutMs}ms</div></div><div class="guardrail-card" data-ue-id="spec-sem-popups"><div class="swatch-name">Popup Escalation (${(spec.popupLadder ?? DEFAULT_POPUP_LADDER).length} tiers)</div><div class="type-nums">${escapeHtmlText((spec.popupLadder ?? DEFAULT_POPUP_LADDER).map((p) => p.kind).join(' → '))}</div></div><div class="guardrail-card" data-ue-id="spec-sem-states"><div class="swatch-name">Semantic States (${(spec.semanticStates ?? DEFAULT_SEMANTIC_STATES).length})</div><div class="type-nums">${escapeHtmlText((spec.semanticStates ?? DEFAULT_SEMANTIC_STATES).map((s) => s.key).join(' · '))}</div></div></div>
+      </section>
     </div>
   </main>
 </body>
@@ -1601,6 +1954,8 @@ export async function initUeSpecFromTemplate(
       : {}),
   };
 
+  const semanticDefaults = mergeSemanticDefaults(baseTemplate, custom);
+
   const transformedMotion = applyMotionTransform(baseTemplate.motion, motionFeel);
   const mergedMotion                           = {
     durationsMs: {
@@ -1611,6 +1966,7 @@ export async function initUeSpecFromTemplate(
       ...transformedMotion.easings,
       ...(custom?.motion?.easings ?? {}),
     },
+    springs: semanticDefaults.springs,
     reducedMotion: custom?.motion?.reducedMotion ?? transformedMotion.reducedMotion,
   };
 
@@ -1644,6 +2000,8 @@ export async function initUeSpecFromTemplate(
       Array.isArray(custom?.interaction?.states) && custom.interaction.states.length > 0
         ? custom.interaction.states
         : baseTemplate.interaction.states,
+    waitThresholds: semanticDefaults.waitThresholds,
+    toastDurations: semanticDefaults.toastDurations,
   };
 
   const customLightCount = Object.keys(custom?.colors?.light ?? {}).length;
@@ -1721,6 +2079,11 @@ export async function initUeSpecFromTemplate(
     radii: mergedRadii,
     motion: mergedMotion,
     interaction: mergedInteraction,
+    authorityOrder: semanticDefaults.authorityOrder,
+    semanticStates: semanticDefaults.semanticStates,
+    popupLadder: semanticDefaults.popupLadder,
+    terminology: semanticDefaults.terminology,
+    ...(semanticDefaults.components.length > 0 ? { components: semanticDefaults.components } : {}),
     layoutAndTypographyGuardrails: mergedGuardrails,
     tableGuardrails: mergedTableGuardrails,
   };

@@ -1428,7 +1428,7 @@ export function createDesignMcpServer(opts
           customSpec: {
             type: 'object',
             description:
-              'User+LLM co-authored overrides deep-merged over the scaffold: styleBrief, colors, typography, spacing, radii, motion, interaction, activePacks.',
+              'User+LLM co-authored overrides deep-merged over the scaffold: styleBrief, colors, typography, spacing, radii, motion (durationsMs, easings, springs), interaction (minTouchTargetPx, states, waitThresholds, toastDurations), authorityOrder, semanticStates, popupLadder, terminology, components, activePacks.',
           },
           createSpecBoard: { type: 'boolean', description: 'Generate 00-ue-spec-sheet.html board (default true)' },
         },
@@ -1496,6 +1496,10 @@ export function createDesignMcpServer(opts
           note: { type: 'string' },
           forceReopen: { type: 'boolean' },
           reason: { type: 'string' },
+          supersededBy: {
+            type: 'string',
+            description: 'Optional replacement board ID when archiving/retiring a board; emits a tombstone redirect in RETIRED.md and handoff.',
+          },
         },
       },
     },
@@ -1510,6 +1514,7 @@ export function createDesignMcpServer(opts
           note: typeof args.note === 'string' ? args.note : undefined,
           forceReopen: args.forceReopen === true,
           reason: typeof args.reason === 'string' ? args.reason : undefined,
+          supersededBy: typeof args.supersededBy === 'string' ? args.supersededBy : undefined,
         },
       );
       return okResult(

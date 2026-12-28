@@ -24,6 +24,7 @@ import {
   writeSyncMap,
 } from './handoff.js';
                                                                                     
+                                                           
 import { findBlenderBinary, render3dScene } from './three-blender.js';
 import { loadCustomPrivacyTerms, scanAndRedactText, scanDesignPrivacy } from './privacy.js';
                                                 
@@ -80,6 +81,7 @@ import {
                            
                       
                                 
+                                    
                            
                                       
                     
@@ -303,12 +305,25 @@ function loadDesignWorkspace(workspaceRoot        , filterBoardIds              
 
   const explicitFilter = filterBoardIds && filterBoardIds.length > 0 ? new Set(filterBoardIds) : null;
   const boards                        = [];
+  const retiredBoards                     = [];
 
   for (const [id, entry] of boardRecords.entries()) {
-    if (explicitFilter && !explicitFilter.has(id)) continue;
-
     const status = String(entry['status'] ?? 'draft');
     const relFile = String(entry['file'] ?? `boards/${id}.html`);
+
+    // Capture archived boards as retired tombstones for handoff before skipping them from active export
+    if (status === 'archived') {
+      retiredBoards.push({
+        id,
+        title: String(entry['label'] ?? entry['title'] ?? id),
+        platform: String(entry['platform'] ?? 'web'),
+        supersededBy: typeof entry['supersededBy'] === 'string' ? entry['supersededBy'] : undefined,
+        retiredAt: typeof entry['retiredAt'] === 'string' ? entry['retiredAt'] : undefined,
+        note: typeof entry['statusNote'] === 'string' ? entry['statusNote'] : undefined,
+      });
+    }
+
+    if (explicitFilter && !explicitFilter.has(id)) continue;
 
     // Skip archived/exploration boards by default unless explicitly requested
     const isArchivedOrExploration =
@@ -418,6 +433,7 @@ function loadDesignWorkspace(workspaceRoot        , filterBoardIds              
   return {
     projectName,
     boards,
+    retiredBoards,
     flows,
     tokensJson,
     tokensCss,
@@ -770,6 +786,7 @@ export async function exportDesign(
     const res = await exportHandoffBundle({
       projectName: ws.projectName,
       boards: compiledBoards,
+      retiredBoards: ws.retiredBoards,
       flows: ws.flows,
       tokensJson: ws.tokensJson,
       tokensCss: ws.tokensCss,
