@@ -66,11 +66,7 @@ function resolveBoardPageId(manifest                , pageId         )         {
   return pageId?.trim() || defaultPageId;
 }
 
-function nextAutoBoardPosition(manifest                , pageId         )                           {
-  const targetPageId = resolveBoardPageId(manifest, pageId);
-  const existing = Object.values(manifest.boards).filter(
-    (b) => !b.hidden && resolveBoardPageId(manifest, b.pageId) === targetPageId,
-  );
+function nextAutoBoardPosition(existing              )                           {
   if (existing.length === 0) return { x: 0, y: 0 };
   let maxRight = -Infinity;
   for (const b of existing) {
@@ -80,18 +76,17 @@ function nextAutoBoardPosition(manifest                , pageId         )       
   return { x: maxRight + 80, y: 0 };
 }
 
-function hasVisibleBoardOverlap(
-  manifest                ,
-  rect                                                ,
-  pageId         ,
+function hasBoardOverlap(
+  neighbors              ,
+  rect                                                                         ,
 )          {
-  const targetPageId = resolveBoardPageId(manifest, pageId);
-  for (const b of Object.values(manifest.boards)) {
-    if (b.hidden) continue;
-    if (resolveBoardPageId(manifest, b.pageId) !== targetPageId) continue;
+  for (const b of neighbors) {
+    // iOS board bounds describe the display. Leave room for the 18pt body
+    // and protruding side keys on each device, including rotated phones.
+    const clearance = (rect.platform === 'ios' ? 24 : 0) + (b.platform === 'ios' ? 24 : 0);
     const overlapX = Math.min(rect.x + rect.w, b.x + b.w) - Math.max(rect.x, b.x);
     const overlapY = Math.min(rect.y + rect.h, b.y + b.h) - Math.max(rect.y, b.y);
-    if (overlapX >= 1 && overlapY >= 1) return true;
+    if (overlapX + clearance >= 1 && overlapY + clearance >= 1) return true;
   }
   return false;
 }
@@ -284,13 +279,21 @@ export function upsertBoard(
     const dims = defaultDimensionsForPlatform(platform);
     const w = input.w ?? existing?.w ?? dims.w;
     const h = input.h ?? existing?.h ?? dims.h;
-    const targetPageId = input.pageId ?? existing?.pageId;
-    const autoPos = nextAutoBoardPosition(manifest, targetPageId);
+    const targetPageId = resolveBoardPageId(manifest, input.pageId ?? existing?.pageId);
+    const neighbors = Object.values(manifest.boards).filter(
+      b => b.id !== input.id && !b.hidden && resolveBoardPageId(manifest, b.pageId) === targetPageId,
+    );
+    const autoPos = nextAutoBoardPosition(neighbors);
     let x = input.x ?? (existing ? existing.x : autoPos.x);
     let y = input.y ?? (existing ? existing.y : autoPos.y);
-    if (!existing && !input.allowOverlap && hasVisibleBoardOverlap(manifest, { x, y, w, h }, targetPageId)) {
-      x = autoPos.x;
-      y = autoPos.y;
+    // A generator can replay the original coordinates after we moved a new board.
+    // Prefer its current slot over sending it to the end on every revision.
+    const checkPlacement = !existing || input.x !== undefined || input.y !== undefined ||
+      w !== existing.w || h !== existing.h || targetPageId !== resolveBoardPageId(manifest, existing.pageId);
+    if (checkPlacement && !existing?.hidden && !input.allowOverlap && hasBoardOverlap(neighbors, { x, y, w, h, platform })) {
+      const keepSlot = existing && !hasBoardOverlap(neighbors, { x: existing.x, y: existing.y, w, h, platform });
+      x = keepSlot ? existing.x : autoPos.x;
+      y = keepSlot ? existing.y : autoPos.y;
     }
 
     const ext = renderMode === 'webgl-3d' ? '.scene.json' : '.html';
