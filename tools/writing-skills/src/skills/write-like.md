@@ -32,7 +32,7 @@ description: 用 {{BRAND}} 的写作、目录、配色和画图风格写用户�
 2. **定文章类型。** 查 `article-types.md`。如果这种类型不是 {{BRAND_SHORT}} 风格最擅长的，仍然用 {{BRAND_SHORT}} 风格（用户点名了），从风格文件里挑最接近的目录模板，并用一行告诉用户你是怎么套的。
 3. **写大纲**，标出每张图的位置和它要说明的结论。小标题按 `common-writing.md` 第 2 节分文章类型写；长方案、设计文档先给目录确认。
 4. **写正文**，按风格文件的口吻、`common-writing.md` 和 `facts-and-flow.md` 第 1–5 节：每个数字、名称、结论都有来源或标「推断」「示意」；术语第一次出现就解释；段与段之间接得上。写完删掉 `common-writing.md` 第 4 节表里的 AI 味写法。
-5. **画图（和视频）。** 能运行 Python 时写 `figs.json`（`"style": "{{STYLE}}"`），用 `scripts/figkit.py` 出 SVG；不能时照 `assets/templates/{{STYLE}}-*` 手改。图里的数字和术语照抄正文。用户要视频或动画时，按 `video.md` 里 {{BRAND_SHORT}} 那一列的做法，用 `scripts/vidkit.py` 合成。
+5. **画图（和视频）。** 按 `common-figures.md` 第 1 节选构图。讲机制时画出对象前后的变化，讲差距时标出比较的两端。照 `figure-spec.md` 写 `figs.json`（`"style": "{{STYLE}}"`），用 `scripts/figkit.py` 出 SVG。不能运行脚本或模板表达不了关键关系时，参考 `assets/templates/` 的色板和字级手绘 SVG。数字和术语对齐正文。用户要视频或动画时，按 `video.md` 里 {{BRAND_SHORT}} 那一列的做法，用 `scripts/vidkit.py` 合成。
 6. **渲染并看图**：`scripts/check.py fig figures/*.svg --png-dir figures`，然后打开每张 PNG 看；有视频时跑 `scripts/check.py video` 并看联系表。
 7. **事实、自洽、连贯和突出自检**：按 `facts-and-flow.md` 第 6 节的七步过一遍（突出按第 5 节表里 {{BRAND_SHORT}} 那一列），用 `scripts/check.py facts` 列清单和主线视图，改掉发现的问题，整理出自检表。
 8. **交付**：正文、`figures/`、`figs.json`、做了视频时的视频文件，以及几行说明（哪些数字是示意或推断、图和视频是否渲染检查过），附上自检表。短文或小改动的自检表只列没通过、已改和标了推断的项。要写进在线文档或已有文档时，按 `revise.md` 逐块改、读回核对。

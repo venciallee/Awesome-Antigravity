@@ -35,6 +35,8 @@ Your agent picks [`write-and-draw`](../../skills/write-and-draw/SKILL.md), which
 | Cursor | short claims, one sentence per paragraph, few figures | one orange |
 | Devin | numbers in pairs, user scenarios, firm guardrails, a call to action | near-white with electric blue |
 
+For example, ask “Show how the conversation turns into a summary, then compare token counts on one scale.” A flow can show the data changing at each step. A bar chart can mark the gap between two values. For consecutive stages of one request, the [timing example](../../skills/write-and-draw/assets/templates/claude-flow.svg) shows the share of time spent in each stage. Use durations from the same request for this calculation.
+
 Here is the same topic, Cursor's post on self-summarization, drawn in each style. The text inside these sample figures is in Chinese.
 
 | Claude | OpenAI |
@@ -87,6 +89,8 @@ Agent 会选用 [`write-and-draw`](../../skills/write-and-draw/SKILL.md)，自�
 | OpenAI | 开头先给路线图，配一组编号图，局限写进表格 | 白底，一种蓝 |
 | Cursor | 短句下判断，一句一段，图很少 | 一种橙 |
 | Devin | 数字成对出现，有用户场景，护栏用绝对句，结尾给行动号召 | 近白底，电光蓝 |
+
+例如，试着说「画出对话记录怎么变成摘要，再用同一把尺子比较两种方案的 token 用量」。流程图可以画出每一步数据的变化，条形图可以直接标出两者相差多少。[耗时示例](../../skills/write-and-draw/assets/templates/claude-flow.svg) 还画出了各阶段的用时占比。计算占比时，只用同一次请求中连续执行的阶段。
 
 下面是同一个主题（Cursor 关于自摘要的博客）用四种风格画出来的样子：
 

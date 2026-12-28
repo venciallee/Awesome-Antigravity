@@ -8,23 +8,27 @@
    {
     "id": "gen",
     "label": "继续生成",
-    "sub": "读上下文，调工具"
+    "sub": "读上下文，调工具",
+    "sketch": "history"
    },
    {
     "id": "trig",
     "label": "到达阈值",
-    "sub": "例如 80k token"
+    "sub": "例如 80k token",
+    "sketch": "threshold"
    },
    {
     "id": "sum",
     "label": "写摘要",
-    "sub": "100k token → 约 1,000",
-    "highlight": true
+    "sub": "约 1,000 token",
+    "highlight": true,
+    "sketch": "compress"
    },
    {
     "id": "resume",
     "label": "带着摘要续跑",
-    "sub": "计划、剩余任务"
+    "sub": "计划、剩余任务",
+    "sketch": "resume"
    }
   ],
   "edges": [
@@ -44,12 +48,12 @@
     "from": "resume",
     "to": "gen",
     "back": true,
-    "label": "同一个任务"
+    "label": "保留任务进度，继续生成"
    }
   ],
   "groups": [
    {
-    "label": "Agent 循环",
+    "label": "同一任务中的上下文变化",
     "nodes": [
      "gen",
      "trig",

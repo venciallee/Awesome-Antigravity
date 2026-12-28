@@ -29,7 +29,7 @@ description: "写技术文章并配图：根据任务（概念解释、教程、
 3. **读风格文件。** 只读选中的那一份 `references/style-*.md`。
 4. **写大纲。** 用风格文件里对应类型的目录模板。小标题按 `common-writing.md` 第 2 节：博客、复盘写成一句结论；OpenAI 研究文用主题词 + 首句结论；方案、设计、手册写看得出内容的短语。标出每张图放在哪一节、要说明哪个结论。
 5. **写正文。** 按 `common-writing.md`：开头给结果和路线图；每段一个意思；数字成对给；局限写出来。按 `facts-and-flow.md`：每个数字、名称、结论都有来源、算式，或标「推断」「示意」；术语第一次出现就解释；段与段之间接得上。写完删掉 `common-writing.md` 第 4 节表里的 AI 味写法。
-6. **画图（和视频）。** 每张图先回答 `common-figures.md` 第 1 节的三个问题，再选图型。能运行 Python 时写 `figs.json`，用 `scripts/figkit.py` 出 SVG；不能时照 `assets/templates/` 手改。图里的数字和术语照抄正文，不在图里提出正文没讲的结论。用户要视频或动画时，按 `video.md` 用 `scripts/vidkit.py` 合成。
+6. **画图（和视频）。** 按 `common-figures.md` 第 1 节选构图。讲机制时画出对象前后的变化，讲差距时标出比较的两端。照 `figure-spec.md` 写 `figs.json`，用 `scripts/figkit.py` 出 SVG。不能运行脚本或模板表达不了关键关系时，参考 `assets/templates/` 的色板和字级手绘 SVG。数字和术语对齐正文。用户要视频或动画时，按 `video.md` 用 `scripts/vidkit.py` 合成。
 7. **渲染并看图。** `scripts/check.py fig` 渲染 PNG 并检查；**打开每张 PNG 看**；有视频时用 `scripts/check.py video` 抽帧并看联系表。有问题改了再出。见 `render-check.md`。
 8. **自查文章。** 过 `common-writing.md` 末尾的清单；能运行时跑 `scripts/check.py article`。
 9. **事实、自洽、连贯和突出自检。** 按 `facts-and-flow.md` 第 6 节的七步：列事实、对来源、图和视频对正文、查推理链、查连贯、查黑话和难点、查突出。能运行时用 `scripts/check.py facts` 列清单、打印主线视图、生成自检表草稿，再逐条填来源。发现的问题当场改。

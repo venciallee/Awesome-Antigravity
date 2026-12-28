@@ -19,7 +19,7 @@ import argparse
 import json
 import os
 import sys
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, quoteattr
 
 SANS = ("Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', "
         "'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif")
@@ -169,7 +169,16 @@ class Svg:
 # ---------------------------------------------------------------------------
 # 标题区和脚注区：四家的差别主要在这里
 # ---------------------------------------------------------------------------
-def header(svg, spec, t, x, y, width):
+def caption_width(spec, t):
+    width = text_w(spec.get("note", ""), F_S) * 1.1
+    if spec.get("title_in_image", t["title_in_image"]):
+        metric = text_w(spec["metric"], F_S, True) + 44 if spec.get("metric") and t["pill"] else 0
+        width = max(width, text_w(spec.get("title") or "", F_T) * 1.1 + metric,
+                    text_w(spec.get("subtitle") or "", F_N) * 1.1)
+    return width
+
+
+def header(svg, spec, t, x, y):
     """在 (x, y) 处画标题区，返回标题区下沿的 y。"""
     title = spec.get("title")
     show = spec.get("title_in_image", t["title_in_image"])
@@ -178,12 +187,12 @@ def header(svg, spec, t, x, y, width):
     svg.text(x, y + 22, title, FONT_SIZES["title"], t["text"], 700, role="title")
     yy = y + 22
     if t.get("pill") and spec.get("metric"):
-        tw = text_w(title, FONT_SIZES["title"]) + 12
+        tw = text_w(title, F_T) * 1.05 + 14
         m = spec["metric"]
         pw = text_w(m, F_S, mono=True) + 18
         svg.add(f'<rect x="{x + tw:.1f}" y="{y + 6:.1f}" width="{pw:.1f}" height="22" rx="11" '
                 f'fill="{t["node"]}" data-role="pill"/>')
-        svg.text(x + tw + pw / 2, y + 21, m.upper(), F_S, t["muted"], 500, "middle", mono=True)
+        svg.text(x + tw + pw / 2, y + 21, m.upper(), F_S, t["text2"], 500, "middle", mono=True)
     if spec.get("subtitle"):
         yy += 24
         svg.text(x, yy, spec["subtitle"], F_N, t["text2"], 400, role="subtitle")
@@ -194,7 +203,8 @@ def footer(svg, spec, t, x, y):
     note = spec.get("note")
     if not note:
         return y
-    svg.text(x, y + 16, note, F_S, t["muted"] if t is TOKENS["devin"] else t["text2"], role="note")
+    svg.add(f'<path d="M{x} {y-8} H{svg.w-x:.1f}" stroke="{t["grid"]}"/>')
+    svg.text(x, y + 13, note, F_S, t["text2"], role="note")
     return y + 26
 
 
@@ -210,7 +220,67 @@ def node_size(n, t):
     h = 66 if n.get("sub") else 46
     if t is TOKENS["devin"] and n.get("sub"):
         h = 78
+    if n.get("sketch"):
+        return max(150, w), h + 72
     return w, h
+
+
+def draw_sketch(svg, kind, cx, y, ink, paper, shade):
+    """A 104 × 60 schematic of the data at this stage, independent of the label."""
+    svg.add(f'<g data-role="sketch" transform="translate({cx - 52:.1f} {y:.1f})" '
+            f'fill="none" stroke="{ink}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">')
+
+    def path(d, fill="none"):
+        svg.add(f'<path d="{d}" fill="{fill}"/>')
+
+    def sheet(x, top, width, height, fill):
+        svg.add(f'<rect x="{x}" y="{top}" width="{width}" height="{height}" rx="4" fill="{fill}"/>')
+
+    def dot(x, top, r=2):
+        svg.add(f'<circle cx="{x}" cy="{top}" r="{r}" fill="{ink}" stroke="none"/>')
+
+    if kind == "history":
+        for i in (2, 1, 0):
+            sheet(17 + i * 8, 17 - i * 7, 54, 38, paper if not i else shade)
+        path("M26 27h24 M26 35h35 M26 43h16")
+        for x in (52, 58, 64):
+            dot(x, 43, 1.4)
+    elif kind == "threshold":
+        sheet(9, 17, 86, 28, paper)
+        for i in range(7):
+            path(f"M{15 + i * 9} 23v16h5V23Z", ink if i == 6 else shade)
+        path("M76 10v42 M72 6l4 4 4-4")
+    elif kind == "compress":
+        for i, width in enumerate((26, 34, 22, 30, 34, 24)):
+            path(f"M5 {10 + i * 8}h{width}")
+        path("M44 6Q54 18 66 20V40Q54 42 44 54Z", shade)
+        sheet(73, 15, 26, 30, paper)
+        path("M79 23h14 M79 30h14 M79 37h8")
+    elif kind == "resume":
+        sheet(10, 7, 50, 46, paper)
+        path("M19 18h22 M19 29l3 3 6-7 M33 29h14 M19 41h6 M33 41h9")
+        path("M55 30h37 M81 19l11 11-11 11")
+    elif kind == "search":
+        for top in (6, 24, 42):
+            sheet(12, top, 58, 12, paper)
+            dot(20, top + 6)
+            path(f"M28 {top + 6}h22")
+        svg.add(f'<circle cx="66" cy="26" r="17" fill="{shade}"/>')
+        path("M78 38l16 16 M56 26h20 M56 32h10")
+    elif kind == "split":
+        sheet(6, 17, 30, 26, paper)
+        path("M13 26h16 M13 34h9 M36 30h16 M66 10h-9q-5 0-5 5v30q0 5 5 5h9 M52 30h14")
+        for top in (4, 24, 44):
+            sheet(66, top, 31, 12, shade)
+    elif kind == "merge":
+        for top in (4, 24, 44):
+            sheet(6, top, 24, 12, shade)
+        path("M30 10h8q5 0 5 5v30q0 5-5 5h-8 M30 30h27")
+        sheet(57, 7, 39, 46, paper)
+        path("M65 18h18 M65 26h23 M65 34h23 M65 42h13")
+    else:
+        raise ValueError(f"Unknown sketch: {kind}")
+    svg.add("</g>")
 
 
 def draw_node(svg, n, x, y, w, h, t):
@@ -220,6 +290,9 @@ def draw_node(svg, n, x, y, w, h, t):
     name_c, sub_c, dash = t["text"], t["text2"], ""
     if tone == "accent":
         fill, stroke, sw = t["accent_bg"], t["accent"], 1.5
+        # Leave room in the 10% accent budget for strokes and the illustration.
+        if w * h > svg.w * svg.h * .08:
+            fill = t["bg"]
         sub_c = t["accent_text"]
     elif tone == "dark":
         fill, stroke, sw = t["dark"], "none", 0
@@ -229,11 +302,22 @@ def draw_node(svg, n, x, y, w, h, t):
         name_c, sub_c, dash = t["muted"], t["muted"], ' stroke-dasharray="4 4"'
     elif tone == "done":   # 系列图里已经讲过的步骤：退成灰
         fill, stroke, sw = t["node"], t["node_stroke"], t["node_stroke_w"]
-        name_c, sub_c = t["text2"], t["muted"]
+        name_c, sub_c = t["text2"], t["text2"]
     st = f' stroke="{stroke}" stroke-width="{sw}"' if stroke != "none" and sw else ""
-    svg.add(f'<g data-role="node" data-id="{escape(n["id"])}">')
-    svg.add(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="{r:.1f}" '
-            f'fill="{fill}"{st}{dash}/>')
+    svg.add(f'<g data-role="node" data-id={quoteattr(n["id"])}>')
+    if n.get("sketch"):
+        # A bare illustration for each stage. Only the focal stage gets a frame.
+        if tone in ("accent", "dark", "ghost"):
+            svg.add(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="16" '
+                    f'fill="{fill}"{st}{dash}/>')
+        ink = t["accent_text"] if tone == "accent" else name_c
+        paper = t["dark"] if tone == "dark" else t["bg"]
+        shade = t["accent_bg"] if tone == "accent" else t["grid"]
+        draw_sketch(svg, n["sketch"], x + w / 2, y + 13, ink, paper, shade)
+        y, h = y + 72, h - 72
+    else:
+        svg.add(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="{r:.1f}" '
+                f'fill="{fill}"{st}{dash}/>')
     mono = t is TOKENS["openai"]
     label = case(n["label"], "upper") if mono else n["label"]
     cx = x + w / 2
@@ -252,11 +336,11 @@ def draw_node(svg, n, x, y, w, h, t):
     svg.add("</g>")
 
 
-def arrow_defs(svg, t, colors):
+def arrow_defs(svg, colors):
     for name, c in colors.items():
         svg.defs.append(f'<marker id="arr-{name}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" '
-                        f'markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" '
-                        f'fill="{c}"/></marker>')
+                        f'markerHeight="7" orient="auto"><path d="M2 1L8 5L2 9" '
+                        f'fill="none" stroke="{c}" stroke-width="1.8" stroke-linecap="round"/></marker>')
 
 
 def edge_label(svg, x, y, s, t):
@@ -296,7 +380,8 @@ def layout_flow(spec, t):
             gx = max(gx, text_w(case(e["label"], "upper") if mono else e["label"], F_S, mono=mono) + 40)
     gy = spec.get("gap_y", 56)
     groups = spec.get("groups", [])
-    pad_top = 30 if groups else 0
+    if groups:
+        gy = max(gy, 94)
     col_x, acc = [], 0.0
     for c in range(ncol):
         col_x.append(acc)
@@ -304,11 +389,31 @@ def layout_flow(spec, t):
     row_y, acc2 = [], 0.0
     for r in range(nrow):
         row_y.append(acc2)
-        acc2 += row_h[r] + gy + (pad_top if r > 0 else 0)
+        acc2 += row_h[r] + gy
     for n in nodes:
         n["_x"] = col_x[n["col"]] + (col_w[n["col"]] - n["_w"]) / 2
         n["_y"] = row_y[n["row"]] + (row_h[n["row"]] - n["_h"]) / 2
     return acc - gx, acc2 - gy
+
+
+def stage_strip(svg, nodes, x, y, width, t):
+    """Show each consecutive stage's share of one total on a common scale."""
+    values = [n["value"] for n in nodes]
+    total = sum(values)
+    if total <= 0 or min(values) < 0 or len({n["row"] for n in nodes}) != 1:
+        raise ValueError("stage_strip needs one row of non-negative values with a positive total")
+    for n in sorted(nodes, key=lambda node: node["col"]):
+        w = width * n["value"] / total
+        focal = n.get("tone", "accent" if n.get("highlight") else "normal") == "accent"
+        color = t["accent"] if focal else t["bar"]
+        svg.add(f'<rect x="{x:.2f}" y="{y}" width="{w:.2f}" height="10" rx="2" '
+                f'fill="{color}" stroke="{t["bg"]}" data-role="stage-share"/>')
+        if focal:
+            label = f'{n["label"]}  {n["value"] / total:.0%}'
+            half = text_w(label, F_S) * .55
+            cx = min(svg.w - half - 16, max(half + 16, x + w / 2))
+            svg.text(cx, y + 30, label, F_S, t["accent_text"], 600, "middle")
+        x += w
 
 
 def draw_flow(spec, t, step=None):
@@ -339,24 +444,24 @@ def draw_flow(spec, t, step=None):
     M = 36
     groups = spec.get("groups", [])
     gpad = 18
-    head_h = 0
-    probe = Svg(10, 10, t)
-    yy = header(probe, spec, t, M, M, gw)
-    head_h = yy - M
+    # A return path owns a lane beyond the last row (or right of a vertical chain).
+    backs = [e for e in spec.get("edges", []) if e.get("back")]
+    vertical = [e for e in backs if byid[e["from"]]["col"] == byid[e["to"]]["col"]]
+    horizontal = [e for e in backs if e not in vertical]
+    right = max((text_w(e.get("label", ""), F_S, True) + 64 for e in vertical), default=0)
+    bottom = 58 if horizontal else 0
+    gw += right
+    gh += bottom
+    svg = Svg(0, 0, t)
+    head_h = header(svg, spec, t, M, M) - M
     off_x = M + (gpad if groups else 0)
     off_y = M + head_h + (gpad + 30 if groups else 0) + (8 if head_h else 0)
     W = gw + 2 * M + (2 * gpad if groups else 0)
-    title_w = text_w(spec.get("title", ""), FONT_SIZES["title"]) + 2 * M + 120 \
-        if spec.get("title_in_image", t["title_in_image"]) else 0
-    sub_w = text_w(spec.get("subtitle", ""), F_N) + 2 * M \
-        if spec.get("title_in_image", t["title_in_image"]) else 0
-    note_w = text_w(spec.get("note", ""), F_S) + 2 * M
-    W = max(W, title_w, sub_w, note_w, spec.get("min_width", 0))
+    W = max(W, caption_width(spec, t) + 2 * M, spec.get("min_width", 0))
     extra_x = (W - (gw + 2 * M + (2 * gpad if groups else 0))) / 2 if spec.get("center", True) else 0
     off_x += extra_x
-    H = off_y + gh + (gpad if groups else 0) + M + (26 if spec.get("note") else 0)
-    svg = Svg(W, H, t)
-    header(svg, spec, t, M, M, gw)
+    H = off_y + gh + (gpad if groups else 0) + M + (40 if spec.get("note") else 0)
+    svg.w, svg.h = W, H + (56 if spec.get("stage_strip") else 0)
     for n in nodes:
         n["_x"] += off_x
         n["_y"] += off_y
@@ -367,7 +472,15 @@ def draw_flow(spec, t, step=None):
         y0 = min(n["_y"] for n in mem) - gpad - 26
         x1 = max(n["_x"] + n["_w"] for n in mem) + gpad
         y1 = max(n["_y"] + n["_h"] for n in mem) + gpad
-        fill = t["container"] if t["container"] != "none" else "none"
+
+        def internal(edges):
+            return any(e["from"] in g["nodes"] and e["to"] in g["nodes"] for e in edges)
+
+        if internal(horizontal):
+            y1 = off_y + gh + gpad
+        if internal(vertical):
+            x1 = off_x + gw + gpad
+        fill = t["container"]
         if t is TOKENS["openai"] and gi % 2 == 1:
             fill = t.get("container2", fill)
         cs = t["container_stroke"]
@@ -375,19 +488,17 @@ def draw_flow(spec, t, step=None):
         if all(n.get("tone") == "ghost" for n in mem):
             # 系列图里还没讲到的那一层：只留虚线轮廓，不铺底色
             fill, st = "none", f' stroke="{t["muted"]}" stroke-width="1" stroke-dasharray="4 4"'
-        if t is TOKENS["claude"] or t is TOKENS["cursor"]:
-            st += ' stroke-dasharray="0"'
         svg.add(f'<rect x="{x0:.1f}" y="{y0:.1f}" width="{x1 - x0:.1f}" height="{y1 - y0:.1f}" '
                 f'rx="{min(t["radius"], 14) + 4}" fill="{fill}"{st} data-role="container"/>')
         mono = t["label_font"] == "mono"
         lab = case(g["label"], "upper") if mono or t["label_case"] == "upper-small" else g["label"]
         svg.text(x0 + 14, y0 + 19, lab, F_S, t["text2"], 600, mono=mono,
                  spacing="0.06em" if (mono or t["label_case"] == "upper-small") else None)
-    colors = {"n": t["line"], "a": t["accent"], "g": t["muted"]}
-    arrow_defs(svg, t, colors)
+    colors = {"n": t["text2"], "a": t["accent"], "g": t["muted"]}
+    arrow_defs(svg, colors)
     for e in spec.get("edges", []):
         a, b = byid[e["from"]], byid[e["to"]]
-        key = "a" if e.get("highlight") else ("g" if e.get("ghost") else "n")
+        key = "g" if e.get("ghost") else ("a" if e.get("highlight") else "n")
         col = colors[key]
         dash = ' stroke-dasharray="5 5"' if e.get("dashed") or e.get("ghost") else ""
         ax, ay = a["_x"] + a["_w"] / 2, a["_y"] + a["_h"] / 2
@@ -395,7 +506,7 @@ def draw_flow(spec, t, step=None):
         if a["row"] == b["row"]:
             sx = a["_x"] + a["_w"] if bx > ax else a["_x"]
             ex = b["_x"] if bx > ax else b["_x"] + b["_w"]
-            y = ay + e.get("offset", 0)
+            y = (a["_y"] + 43 if a.get("sketch") and b.get("sketch") else ay) + e.get("offset", 0)
             d = f"M{sx:.1f},{y:.1f} L{ex - (2 if bx > ax else -2):.1f},{y:.1f}"
             lx, ly = (sx + ex) / 2, y - 14
         elif a["col"] == b["col"]:
@@ -405,142 +516,198 @@ def draw_flow(spec, t, step=None):
             d = f"M{x:.1f},{sy:.1f} L{x:.1f},{ey - (2 if by > ay else -2):.1f}"
             lx, ly = x, (sy + ey) / 2
         else:
-            # 直角折线：先竖后横（从上往下的流程更常见）
-            sy = a["_y"] + a["_h"] if by > ay else a["_y"]
-            ex = b["_x"] if bx > ax else b["_x"] + b["_w"]
-            d = f"M{ax:.1f},{sy:.1f} L{ax:.1f},{by:.1f} L{ex - (2 if bx > ax else -2):.1f},{by:.1f}"
-            lx, ly = (ax + ex) / 2, by - 14
+            # Turn between rows, clear of the boxes directly above and below.
+            sign = 1 if by > ay else -1
+            sy = ay + sign * a["_h"] / 2
+            ey = by - sign * b["_h"] / 2
+            mid = (sy + ey) / 2
+            d = f"M{ax:.1f},{sy:.1f} V{mid:.1f} H{bx:.1f} V{ey - sign * 3:.1f}"
+            lx, ly = (ax + bx) / 2, mid
         if e.get("back"):
-            # 回路：从 a 下方绕回 b 下方，虚线
-            yb = max(a["_y"] + a["_h"], b["_y"] + b["_h"]) + 30
-            d = (f"M{ax:.1f},{a['_y'] + a['_h']:.1f} L{ax:.1f},{yb:.1f} L{bx:.1f},{yb:.1f} "
-                 f"L{bx:.1f},{b['_y'] + b['_h'] + 2:.1f}")
             dash = ' stroke-dasharray="5 5"'
-            lx, ly = (ax + bx) / 2, yb
+            if a["col"] == b["col"]:
+                x = off_x + gw - right / 2
+                d = f"M{ax + a['_w']/2:.1f},{ay:.1f} H{x:.1f} V{by:.1f} H{bx + b['_w']/2 + 3:.1f}"
+                lx, ly = x, (ay + by) / 2
+            else:
+                yb = off_y + gh - 18
+                sign = 1 if bx > ax else -1
+                d = (f"M{ax:.1f},{ay + a['_h']/2:.1f} V{yb - 12:.1f} "
+                     f"q0 12 {12 * sign} 12 H{bx - 12 * sign:.1f} q{12 * sign} 0 {12 * sign} -12 "
+                     f"V{by + b['_h']/2 + 3:.1f}")
+                lx, ly = (ax + bx) / 2, yb
         sw = 1.6 if key == "a" else 1.2
         svg.add(f'<path d="{d}" fill="none" stroke="{col}" stroke-width="{sw}"{dash} '
                 f'marker-end="url(#arr-{key})" data-role="edge"/>')
         edge_label(svg, lx, ly, e.get("label", ""), t)
     for n in nodes:
         draw_node(svg, n, n["_x"], n["_y"], n["_w"], n["_h"], t)
-    footer(svg, spec, t, M, H - M - 4)
+    if spec.get("stage_strip"):
+        stage_strip(svg, nodes, off_x, off_y + gh + (gpad if groups else 0) + 20, gw - right, t)
+    footer(svg, spec, t, M, svg.h - M - 4)
     return svg.render(spec.get("alt", spec.get("title", "")))
 
 
 # ---------------------------------------------------------------------------
-# bars：横向条形图，只强调一根，数值直接标在柱子末端
-# ---------------------------------------------------------------------------
+def chart_frame(spec, t, labels, values, area, height):
+    """Reserve space for the actual strings, including custom displays and units."""
+    margin = 36
+    left = margin + max(text_w(s, F_N) for s in labels) * 1.1 + 22
+    right = max(text_w(s, F_N, mono=True) for s in values) * 1.12 + 24
+    width = max(left + area + right - margin, caption_width(spec, t),
+                text_w(spec.get("comparison", ""), F_S) * 1.1,
+                spec.get("min_width", 0) - 2 * margin)
+    svg = Svg(0, 0, t)
+    svg.w = width + 2 * margin
+    y = header(svg, spec, t, margin, margin)
+    end = y + height
+    svg.h = end + margin
+    if spec.get("note"):
+        svg.h = footer(svg, spec, t, margin, end + 26) + margin - 12
+    return svg, left, y
+
+
+def scale_limit(spec, values):
+    largest = max(values)
+    limit = spec.get("max", largest)
+    if min(values) < 0 or limit < largest or ("max" in spec and limit <= 0):
+        raise ValueError("Expected 0 <= value <= max and a positive max")
+    return limit or 1
+
+
 def draw_bars(spec, t):
     items = spec["items"]
-    M = 36
+    values = [it["value"] for it in items]
+    vmax = scale_limit(spec, values)
+    area = spec.get("bar_width", 440)
     unit = spec.get("unit", "")
-    lab_w = max(text_w(i["label"], F_N) for i in items) + 16
-    bar_area = spec.get("bar_width", 420)
-    vmax = spec.get("max", max(i["value"] for i in items))
-    bh, gap = 26, 14
-    probe = Svg(10, 10, t)
-    head = header(probe, spec, t, M, M, 0) - M
-    W = M * 2 + lab_w + bar_area + 90
-    show_t = spec.get("title_in_image", t["title_in_image"])
-    if show_t:
-        W = max(W, text_w(spec.get("title", ""), FONT_SIZES["title"]) + 2 * M + 140,
-                text_w(spec.get("subtitle", ""), F_N) + 2 * M)
-    W = max(W, text_w(spec.get("note", ""), F_S) + 2 * M)
-    top = M + head + (12 if head else 0)
-    H = top + len(items) * (bh + gap) - gap + M + (26 if spec.get("note") else 0)
-    svg = Svg(W, H, t)
-    header(svg, spec, t, M, M, 0)
-    x0 = M + lab_w
-    if t is TOKENS["openai"]:
-        svg.add(f'<line x1="{x0}" y1="{top - 6}" x2="{x0}" y2="{top + len(items) * (bh + gap) - gap + 6}" '
-                f'stroke="{t["grid"]}" stroke-width="1"/>')
-    for k, it in enumerate(items):
-        y = top + k * (bh + gap)
+    mono = t["label_font"] == "mono"
+    labels = []
+    largest = max(values)
+    for it in items:
+        suffix = unit if it["value"] == largest or t is not TOKENS["cursor"] else ""
+        label = str(it.get("display", f'{it["value"]:g}'))
+        labels.append(label if label.rstrip().endswith(suffix.strip()) else label + suffix)
+    comparison = spec.get("comparison")
+    bh, pitch = 22, 52
+    last = pitch * (len(items) - 1) + bh
+    svg, x0, y = chart_frame(spec, t, [it["label"] for it in items], labels, area,
+                             42 + last + (50 if comparison else 10))
+    top = y + 42
+    # The origin and the end of the scale always coincide with the plotted lengths.
+    divisions = 5 if area >= 320 and vmax % 5 == 0 else (4 if area >= 320 else 2)
+    for i in range(divisions + 1):
+        x = x0 + area * i / divisions
+        svg.text(x, y + 12, f"{vmax * i / divisions:g}", F_S, t["text2"], 500, "middle", mono=True)
+        svg.add(f'<path d="M{x:.1f} {y+23} V{top+last+9}" stroke="{t["grid"]}" '
+                f'stroke-dasharray="{"3 4" if i else "none"}" data-role="grid"/>')
+    for k, (it, label) in enumerate(zip(items, labels)):
+        y = top + k * pitch
         hi = it.get("highlight")
         fill = t["accent"] if hi else t["bar"]
         if t is TOKENS["openai"] and not hi and it.get("baseline"):
             fill = t["accent_light"]
-        bw = max(2, bar_area * it["value"] / vmax)
-        svg.text(x0 - 12, y + bh / 2 + 5, it["label"], F_N, t["text"] if hi else t["text2"],
-                 700 if hi else 400, "end")
-        r = 3 if t is not TOKENS["openai"] else 2
-        svg.add(f'<rect x="{x0}" y="{y}" width="{bw:.1f}" height="{bh}" rx="{r}" fill="{fill}" '
+        bw = area * it["value"] / vmax
+        svg.text(x0 - 18, y + bh / 2 + 5, it["label"], F_N, t["text"] if hi else t["text2"],
+                 700 if hi else 500, "end")
+        svg.add(f'<rect x="{x0:.1f}" y="{y}" width="{bw:.2f}" height="{bh}" rx="3" fill="{fill}" '
                 f'data-role="{"accent-bar" if hi else "bar"}"/>')
-        val = it.get("display", f'{it["value"]:g}')
-        is_max = it["value"] == max(i["value"] for i in items)
-        if unit and (is_max or t is not TOKENS["cursor"]):
-            val = f"{val}{unit}"
-        mono = t["label_font"] == "mono"
-        svg.text(x0 + bw + 8, y + bh / 2 + 5, val, F_N, t["accent_text"] if hi else t["text2"],
+        svg.text(x0 + bw + 12, y + bh / 2 + 5, label, F_N, t["accent_text"] if hi else t["text"],
                  700 if hi else 500, mono=mono)
-    footer(svg, spec, t, M, H - M - 4)
+    if comparison:
+        highlights = [it for it in items if it.get("highlight")]
+        if len(highlights) != 1 or len(items) < 2:
+            raise ValueError("comparison needs one highlighted item and a baseline")
+        focus = highlights[0]
+        others = [it for it in items if it is not focus]
+        base = next((it for it in others if it.get("baseline")), others[0])
+        x1, x2 = sorted(x0 + area * it["value"] / vmax for it in (base, focus))
+        cy = top + last + 28
+        color = t["accent_text"]
+        svg.add(f'<path d="M{x1:.1f} {cy-6}v6 H{x2:.1f}v-6" fill="none" stroke="{color}" '
+                f'stroke-width="1.4" data-role="difference"/>')
+        half = text_w(comparison, F_S) * .55 + 10
+        cx = max(half + 16, min((x1 + x2) / 2, svg.w - half - 16))
+        svg.text(cx, cy + 20, comparison, F_S, color, 600, "middle")
     return svg.render(spec.get("alt", spec.get("title", "")))
 
 
-# ---------------------------------------------------------------------------
-# stack：堆叠条，适合「压缩前 / 压缩后」「一个请求由哪几块组成」
-# ---------------------------------------------------------------------------
 def draw_stack(spec, t):
     rows = spec["rows"]
-    M = 36
-    lab_w = max(text_w(r["label"], F_N) for r in rows) + 18
-    area = spec.get("bar_width", 560)
-    vmax = spec.get("max", max(sum(s["value"] for s in r["segments"]) for r in rows))
-    bh, gap = 40, 58
-    probe = Svg(10, 10, t)
-    head = header(probe, spec, t, M, M, 0) - M
+    area = spec.get("bar_width", 520)
+    totals = [sum(s["value"] for s in r["segments"]) for r in rows]
+    vmax = scale_limit(spec, totals)
     unit = spec.get("unit", "")
-    W = M * 2 + lab_w + area + 110
-    if spec.get("title_in_image", t["title_in_image"]):
-        W = max(W, text_w(spec.get("title", ""), FONT_SIZES["title"]) + 2 * M + 140,
-                text_w(spec.get("subtitle", ""), F_N) + 2 * M)
-    W = max(W, text_w(spec.get("note", ""), F_S) + 2 * M)
-    top = M + head + (16 if head else 0) + 18
-    H = top + len(rows) * (bh + gap) - gap + 22 + M + (26 if spec.get("note") else 0)
-    svg = Svg(W, H, t)
-    header(svg, spec, t, M, M, 0)
-    x0 = M + lab_w
-    for k, r in enumerate(rows):
-        y = top + k * (bh + gap)
-        svg.text(x0 - 12, y + bh / 2 + 5, r["label"], F_N, t["text"], 700, "end")
-        x = x0
-        last_below = -1e9
-        for s in r["segments"]:
-            w = area * s["value"] / vmax
-            tone = s.get("tone", "neutral")
-            if tone == "accent":
-                fill, tc, st = t["accent"], "#ffffff", ""
-            elif tone == "accent-soft":
-                fill, tc, st = t["accent_bg"], t["accent_text"], f' stroke="{t["accent"]}" stroke-width="1"'
-            elif tone == "ghost":
-                fill, tc, st = "none", t["muted"], f' stroke="{t["muted"]}" stroke-dasharray="4 4"'
-            elif tone == "light":
-                fill, tc, st = t["grid"], t["text2"], ""
-            else:
-                fill, tc, st = t["bar"], t["text"], ""
-            svg.add(f'<rect x="{x + 1:.1f}" y="{y}" width="{max(w - 2, 1):.1f}" height="{bh}" rx="3" '
-                    f'fill="{fill}"{st} data-role="segment"/>')
-            lab = s.get("label", "")
-            if lab:
-                if text_w(lab, F_S) + 14 < w:
-                    svg.text(x + w / 2, y + bh / 2 + 4.5, lab, F_S, tc, 600, "middle")
-                else:
-                    # 窄段：标在条外，上下交替，避免两个小标签撞在一起
-                    lw = text_w(lab, F_S)
-                    cx = x + w / 2
-                    side = "below" if cx - lw / 2 > last_below + 6 else "above"
-                    if side == "below":
-                        svg.text(cx, y + bh + 17, lab, F_S, t["text2"], 500, "middle")
-                        last_below = cx + lw / 2
-                    else:
-                        col = t["accent_text"] if tone in ("accent", "accent-soft") else t["text2"]
-                        svg.add(f'<line x1="{cx:.1f}" y1="{y - 3}" x2="{cx:.1f}" y2="{y - 9}" stroke="{col}" stroke-width="1"/>')
-                        svg.text(cx, y - 13, lab, F_S, col, 600, "middle")
+    labels = [str(r.get("display", f"{v:g}{unit}")) for r, v in zip(rows, totals)]
+    # Pack external labels into lanes before setting the height of each row.
+    plans = []
+    height = 0
+    bh = 38
+    for row in rows:
+        x, lanes, parts = 0, [], []
+        for seg in row["segments"]:
+            w = area * seg["value"] / vmax
+            if w < 0:
+                raise ValueError("Stack segments must be non-negative")
+            label = seg.get("label", "")
+            lw = text_w(label, F_S) * 1.1 + 16
+            center, lane = x + w / 2, None
+            if label and lw > w:
+                center = max(lw / 2, min(area - lw / 2, center))
+                # Prefer the opposite side. If both are busy, fan the labels out.
+                for i, end in enumerate(lanes):
+                    if end <= center - lw / 2:
+                        lane = i
+                        break
+                if lane is None and len(lanes) >= 2:
+                    i = min(range(len(lanes)), key=lanes.__getitem__)
+                    if lanes[i] + lw <= area:
+                        lane, center = i, lanes[i] + lw / 2
+                if lane is None:
+                    lane = len(lanes)
+                    lanes.append(0)
+                lanes[lane] = center + lw / 2
+            parts.append((seg, x, w, center, lane))
             x += w
-        tot = r.get("display", f'{sum(s["value"] for s in r["segments"]):g}{unit}')
-        svg.text(x + 10, y + bh / 2 + 5, tot, F_N, t["accent_text"] if r.get("highlight") else t["text2"],
-                 700, mono=t["label_font"] == "mono")
-    footer(svg, spec, t, M, H - M - 4)
+        height += 24 * ((len(lanes) + 1) // 2)
+        plans.append((height, parts))
+        height += bh + 24 * (len(lanes) // 2) + 32
+
+    svg, x0, top = chart_frame(spec, t, [r["label"] for r in rows], labels, area, height - 32)
+    palette = {
+        "neutral": (t["bar"], t["text"], ""),
+        "light": (t["grid"], t["text2"], ""),
+        "accent": (t["accent"], "#ffffff", ""),
+        "accent-soft": (t["accent_bg"], t["accent_text"], f' stroke="{t["accent"]}"'),
+        "ghost": ("none", t["text2"], f' stroke="{t["muted"]}" stroke-dasharray="4 4"'),
+    }
+    for r, total, label, (dy, parts) in zip(rows, totals, labels, plans):
+        y = top + dy
+        svg.text(x0 - 18, y + bh / 2 + 5, r["label"], F_N, t["text"], 700, "end")
+        if total < vmax:
+            svg.add(f'<path d="M{x0:.1f} {y+bh-1}h{area}v-{bh-2}" stroke="{t["grid"]}" '
+                    f'stroke-dasharray="3 4" fill="none" data-role="extent"/>')
+        for seg, dx, w, center, lane in parts:
+            x = x0 + dx
+            tone = seg.get("tone", "neutral")
+            fill, tc, st = palette[tone]
+            gap = min(2, w * .08) if len(parts) > 1 else 0
+            svg.add(f'<rect x="{x + gap/2:.2f}" y="{y}" width="{w - gap:.2f}" height="{bh}" rx="3" '
+                    f'fill="{fill}"{st} data-role="segment"/>')
+            if not seg.get("label"):
+                continue
+            ty = y + bh / 2 + 4
+            if lane is not None:
+                sign = 1 if lane % 2 else -1
+                edge = y + (bh if sign == 1 else 0)
+                end = edge + sign * (10 + 24 * (lane // 2))
+                ty = end + (14 if sign == 1 else -5)
+                tc = t["accent_text"] if tone.startswith("accent") else t["text2"]
+                svg.add(f'<path d="M{x+w/2:.1f} {edge} L{x0+center:.1f} {end}" stroke="{tc}" '
+                        f'fill="none" data-role="leader"/>')
+            svg.text(x0 + center, ty, seg["label"], F_S, tc, 600, "middle")
+        svg.text(x0 + area * total / vmax + 12, y + bh / 2 + 5, label, F_N,
+                 t["accent_text"] if r.get("highlight") else t["text"], 700, mono=t["label_font"] == "mono")
     return svg.render(spec.get("alt", spec.get("title", "")))
 
 
