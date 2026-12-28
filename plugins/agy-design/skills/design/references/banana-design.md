@@ -30,3 +30,12 @@ Follow [Design Studio](../../design-studio/SKILL.md) from the board workflow onw
 Inspect the chosen reference locally. Reuse the project design system and extract any missing type, spacing, palette and material decisions. Resume the parent's normal pack, spec, component, interaction and verification steps on a **new** board with a distinct ID outside the `banana-concept-` prefix. Keep the source concepts for comparison. Rebuild the layout with editable text and components, restore exact copy and data from the brief, and implement working controls and requested states. Use separate art assets where needed. Never promote the image wrapper, use a full-screen raster underneath hotspots or overwrite approved work.
 
 Compare the rendered result with the chosen concept at the same viewport, fix meaningful differences, and explain any intentional departures for readability or interaction. Re-probe, reopen the canvas and link the editable preview. Pass explicit final `boardIds` to exports so concept images stay out of the deliverable unless requested.
+
+## Compare game or animation art
+
+Only when the user explicitly requests a Banana art comparison, use the same image permissions above. Open the local project first. Keep the baseline runnable. Capture an unassisted input trace or key poses, then branch the board and replace only the requested visual layer.
+
+- Generate the isolated asset with the built-in tool. Describe the place, palette, empty action area and camera in generic terms. Exclude characters, controls and text for background plates. Use a supported aspect ratio and check the actual viewport crop.
+- Keep motion, controls, hitboxes, seeds, camera, timing, overlays and copy fixed. Avoid painting existing scenery twice. Decode before playback and preserve the local fallback. Use local files for previews and check an offline export.
+- Check both variants with identical inputs, time points and viewport. Verify the new pixels, final state, readability of the active subject, file-size change, generation retries and limitations. A returned file alone cannot establish that a scene used it.
+- Stop and report missing evidence if generation fails. Never label a manually drawn substitute as Banana. Keep ordinary tasks and all automatic tests offline.

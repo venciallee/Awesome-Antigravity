@@ -2,6 +2,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync,
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileStandaloneBoardPreviewHtml } from '../export/board-preview.js';
+import { validatePlayback } from './playback.js';
+                                                                   
 import { validateChecks } from './action-probes.js';
                                                                               
 import { compileBoard, compileBoardSource } from '../compiler/index.js';
@@ -116,6 +118,7 @@ export function filterPackIdsForBoardPlatform(
 
                                         
                                                   
+                                            
                                
                                  
                                   
@@ -133,6 +136,7 @@ export function filterPackIdsForBoardPlatform(
 
                                        
                                               
+                                       
                               
                                      
                            
@@ -381,7 +385,10 @@ export async function runDesignProbe(
     : loaded.boards.filter((b) => !isExcludedByDefault(b, loaded.boardStatuses[b.id]));
 
   const checks = opts?.interactionChecks === undefined ? [] : opts.interactionChecks;
-  validateChecks(checks, new Set(targetBoards.filter(b => b.renderMode !== 'webgl-3d' && !b.file.endsWith('.scene.json')).map(b => b.id)));
+  const htmlIds = new Set(targetBoards.filter(b => b.renderMode !== 'webgl-3d' && !b.file.endsWith('.scene.json')).map(b => b.id));
+  validateChecks(checks, htmlIds);
+  const playbackChecks = opts?.playbackChecks === undefined ? [] : opts.playbackChecks;
+  validatePlayback(playbackChecks, htmlIds);
   const packIds = opts?.activePacks ?? loaded.activePacks;
   const pluginRoot = opts?.pluginRoot ?? defaultPluginRoot();
   const resolvedPacks = resolveActivePacks(pluginRoot, workspaceRoot, packIds);
@@ -503,11 +510,14 @@ export async function runDesignProbe(
     staticFindingsByBoard[board.id] = [...staticRes.findings];
     perBoardMetrics[board.id] = staticRes.metrics;
     const boardChecks = checks.filter(c => c.boardId === board.id);
-    const testClicks = boardChecks.length > 0 ||
+    const timeline = playbackChecks.filter(step => step.boardId === board.id);
+    const testClicks = timeline.length > 0 || boardChecks.length > 0 ||
+      (hasController && (board.platform === 'game' || board.platform === 'motion' || compiledHtml.includes('<canvas'))) ||
       (hasController && /\bdata-action\s*=|<button\b|\brole=["'](?:button|radio|tab)["']/i.test(compiledHtml));
     htmlBoardsForCdp.push({
       ...(testClicks ? {
         checks: boardChecks,
+        playbackChecks: timeline,
         preview: () => compileStandaloneBoardPreviewHtml(workspaceRoot, board.id, { pluginRoot }).html,
       } : {}),
       board,
@@ -545,12 +555,21 @@ export async function runDesignProbe(
 
   allFindings.push(...cdpRes.findings);
   const interactions = cdpRes.interactions ?? [];
+  const playback = cdpRes.playback ?? [];
+  for (const id of new Set(playbackChecks.map(step => step.boardId))) {
+    if (playback.filter(s => s.boardId === id).length !== playbackChecks.filter(s => s.boardId === id).length) {
+      allFindings.push({
+        id: 'PLAYBACK-UNVERIFIED', severity: 'P0', boardId: id, layer: 3, category: 'interaction',
+        message: 'Incomplete frame checks. Run layer 3 with Chrome and inspect the preview.',
+      });
+    }
+  }
   if (!cdpRes.chromiumAvailable) {
     for (const item of htmlBoardsForCdp) {
       if (!item.preview) continue;
       allFindings.push({
         id: 'ACTION-UNVERIFIED', severity: 'P0', boardId: item.board.id, layer: 3, category: 'interaction',
-        message: 'Preview clicks were not verified. Run design_probe with layer 3 and Chrome or Chromium.',
+        message: 'Preview behavior was not verified. Run design_probe with layer 3 and Chrome or Chromium.',
       });
     }
   }
@@ -596,7 +615,8 @@ export async function runDesignProbe(
       ? 'static-only'
       : `static-only(${cdpRes.degradedReason ?? 'degraded'})`;
   const summary = `${passed ? 'PASS' : 'FAIL'} [${modeTag}] — ${targetBoards.length} board(s): ${p0Count} P0, ${p1Count} P1, ${p2Count} P2.` +
-    (interactions.length ? ` Clicks: ${interactions.filter(i => i.passed).length}/${interactions.length} passed.` : ' No clicks verified.');
+    (interactions.length ? ` Clicks: ${interactions.filter(i => i.passed).length}/${interactions.length} passed.` : ' No clicks verified.') +
+    (playbackChecks.length ? ` Playback: ${playback.filter(s => s.passed).length}/${playbackChecks.length}.` : '');
 
   const relToWs = (p        )         => relative(workspaceRoot, p).replace(/\\/g, '/');
   const relScreenshots                         = {};
@@ -621,6 +641,7 @@ export async function runDesignProbe(
     p2Count,
     summary,
     interactions,
+    playback,
     metrics: perBoardMetrics,
     screenshots: relScreenshots,
     contactSheetPath: cdpRes.contactSheetPath ? relToWs(cdpRes.contactSheetPath) : null,
@@ -637,6 +658,7 @@ export async function runDesignProbe(
     p1Count,
     summary,
     interactions,
+    playback,
     findings: compactFindings,
   };
 }

@@ -219,6 +219,8 @@ ${previewCss}
       background: ${isMobileWidth ? stageBg : escapeHtmlText(boardBg)};
     }
     .ag-preview-stage {
+      width: 100vw;
+      max-width: 100%;
       min-height: 100vh;
       display: flex;
       justify-content: center;
@@ -232,6 +234,7 @@ ${previewCss}
       container-type: inline-size;
       box-sizing: border-box;
       ${rootWidthRule}
+      ${board.platform === 'game' || board.platform === 'motion' || (previewBodyHtml.includes('<canvas') && previewCss.includes('cqh')) ? `height: ${board.h}px;` : ''}
       ${rootFrameStyle}
     }
   </style>

@@ -4,7 +4,9 @@ import { findChromiumBinary, RawCdpClient } from '../export/cdp.ts';
 import type { BoardEntry, FlowEdge, PackRule, TweaksConfig } from '../types.ts';
 import { evaluateContrast, parseCssColor } from './contrast.ts';
 import { isPackRuleApplicableToPlatform } from './static-probes.ts';
-import { auditActions } from './action-probes.ts';
+import { auditPlayback } from './playback.ts';
+import type { PlaybackCheck, PlaybackResult } from './playback.ts';
+import { auditActions, isolatePreview } from './action-probes.ts';
 import type { InteractionCheck, InteractionResult } from './action-probes.ts';
 import type { EvalFinding, UeSpecData } from './static-probes.ts';
 
@@ -13,6 +15,7 @@ export interface CdpBoardInput {
   readonly html: string;
   readonly preview?: () => string;
   readonly checks?: InteractionCheck[];
+  readonly playbackChecks?: PlaybackCheck[];
   readonly activeRules?: readonly PackRule[];
   readonly mergedPackCss?: string;
 }
@@ -33,6 +36,7 @@ export interface CdpProbeOptions {
 
 export interface CdpProbeOutcome {
   readonly interactions?: InteractionResult[];
+  readonly playback?: PlaybackResult[];
   readonly chromiumAvailable: boolean;
   readonly degradedReason?: string;
   readonly findings: readonly EvalFinding[];
@@ -2499,6 +2503,7 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
   const screenshots: Record<string, string> = {};
   const snapshots: Record<string, string> = {};
   const interactions: InteractionResult[] = [];
+  const playback: PlaybackResult[] = [];
   const webFocus02ClearedBoardIds: string[] = [];
   const contactItems: Array<{ boardId: string; label: string; imageBase64: string; p0: number; p1: number }> = [];
 
@@ -2853,16 +2858,22 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
           try {
             await client.send('Network.enable');
             await client.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'file://*'] });
+            const preview = item.preview();
             await auditActions(
-              client, board.id, item.preview(), item.checks ?? [], flowIds, jsErrors,
+              client, board.id, preview, item.checks ?? [], flowIds, jsErrors,
               boardFindings, interactions, opts.outputDir,
             );
+            if (item.playbackChecks?.length) {
+              await auditPlayback(client, isolatePreview(preview), item.playbackChecks, jsErrors,
+                boardFindings, playback, opts.outputDir);
+            }
           } catch (err) {
             boardFindings.push({
               id: 'ACTION-UNVERIFIED', severity: 'P0', boardId: board.id, layer: 3, category: 'interaction',
               message: 'Could not finish preview clicks: ' + String(err).slice(0, 240),
             });
           } finally {
+            if (item.playbackChecks?.length) await client.navigate('about:blank').catch(() => {});
             await client.send('Network.disable');
           }
         }
@@ -2909,6 +2920,7 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
       snapshots,
       contactSheetPath,
       interactions,
+      playback,
       webFocus02ClearedBoardIds,
       durationMs: Date.now() - start,
     };

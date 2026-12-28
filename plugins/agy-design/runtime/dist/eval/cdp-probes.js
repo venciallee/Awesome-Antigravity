@@ -4,7 +4,9 @@ import { findChromiumBinary, RawCdpClient } from '../export/cdp.js';
                                                                                 
 import { evaluateContrast, parseCssColor } from './contrast.js';
 import { isPackRuleApplicableToPlatform } from './static-probes.js';
-import { auditActions } from './action-probes.js';
+import { auditPlayback } from './playback.js';
+                                                                   
+import { auditActions, isolatePreview } from './action-probes.js';
                                                                               
                                                                   
 
@@ -13,6 +15,7 @@ import { auditActions } from './action-probes.js';
                         
                                   
                                        
+                                            
                                              
                                   
  
@@ -33,6 +36,7 @@ import { auditActions } from './action-probes.js';
 
                                   
                                               
+                                       
                                       
                                    
                                             
@@ -2499,6 +2503,7 @@ export async function runCdpProbes(opts                 )                       
   const screenshots                         = {};
   const snapshots                         = {};
   const interactions                      = [];
+  const playback                   = [];
   const webFocus02ClearedBoardIds           = [];
   const contactItems                                                                                         = [];
 
@@ -2853,16 +2858,22 @@ export async function runCdpProbes(opts                 )                       
           try {
             await client.send('Network.enable');
             await client.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'file://*'] });
+            const preview = item.preview();
             await auditActions(
-              client, board.id, item.preview(), item.checks ?? [], flowIds, jsErrors,
+              client, board.id, preview, item.checks ?? [], flowIds, jsErrors,
               boardFindings, interactions, opts.outputDir,
             );
+            if (item.playbackChecks?.length) {
+              await auditPlayback(client, isolatePreview(preview), item.playbackChecks, jsErrors,
+                boardFindings, playback, opts.outputDir);
+            }
           } catch (err) {
             boardFindings.push({
               id: 'ACTION-UNVERIFIED', severity: 'P0', boardId: board.id, layer: 3, category: 'interaction',
               message: 'Could not finish preview clicks: ' + String(err).slice(0, 240),
             });
           } finally {
+            if (item.playbackChecks?.length) await client.navigate('about:blank').catch(() => {});
             await client.send('Network.disable');
           }
         }
@@ -2909,6 +2920,7 @@ export async function runCdpProbes(opts                 )                       
       snapshots,
       contactSheetPath,
       interactions,
+      playback,
       webFocus02ClearedBoardIds,
       durationMs: Date.now() - start,
     };

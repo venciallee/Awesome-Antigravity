@@ -573,6 +573,7 @@ export async function promoteExploration(
 export function patchBoard(
   workspaceRoot: string,
   input: {
+    lightingPatch?: { lighting?: string; lightingPreset?: string };
     boardId: string;
     expectedContentHash?: string;
     html?: string;
@@ -601,6 +602,23 @@ export function patchBoard(
     }
 
     let contentChanged = false;
+    if (input.lightingPatch !== undefined) {
+      const patch = input.lightingPatch;
+      if (!board.file.endsWith('.scene.json') || input.html !== undefined || input.textPatch ||
+          input.stylePatch || input.meta || !patch || typeof patch !== 'object' ||
+          !Object.keys(patch).length || Object.entries(patch).some(([key, value]) =>
+            !['lighting', 'lightingPreset'].includes(key) ||
+            typeof value !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(value))) {
+        throw new Error('lightingPatch requires only named lighting fields on a scene board');
+      }
+      const scene = JSON.parse(source);
+      if (!scene || typeof scene !== 'object' || Array.isArray(scene)) throw new Error('Invalid scene');
+      for (const key of Object.keys(patch)) {
+        if (typeof scene[key] !== 'string') throw new Error('Missing or structured lighting field: ' + key);
+      }
+      source = JSON.stringify({ ...scene, ...patch }, null, 2) + '\n';
+      contentChanged = true;
+    }
     if (typeof input.html === 'string') {
       source = input.html;
       contentChanged = true;

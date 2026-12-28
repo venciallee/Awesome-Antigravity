@@ -39,7 +39,22 @@ Start by typing `/design` to open the side-pane canvas immediately, or send a fu
 
 > Create an interactive 3D hero showcase scene on the canvas and render a studio preview.
 
+#### Games and animation
+
+Ask to play an actual route, check the result at contact and replay the final scene. For example, a generator can use the following checks on an HTML board with a score and a visible stage.
+
+```json
+{"boardIds":["bell"],"layers":[1,3],"playbackChecks":[
+  {"boardId":"bell","keyDown":"Space","advanceMs":64,"expect":{"ueId":"score","text":"0"}},
+  {"boardId":"bell","keyUp":"Space","advanceMs":16,"changed":"stage","expect":{"ueId":"score","text":"1"}}
+]}
+```
+
+The isolated browser steps through animation frames and saves screenshots under the run's playback directory. Check real-time audio, video, CSS animation and timers separately. A missing browser leaves the requested replay unverified. Named lights in scene files can be edited with a lighting-only patch. The offline 3D preview approximates supported primitives and does not render external meshes.
+
 #### Banana Design
+
+For a controlled comparison, ask “/design banana keep my current game and replace only the distant scenery in a second version. Replay the same inputs.” Check the image placement, gameplay and file sizes side by side. Only the requested art is generated online, under the same permissions below.
 
 > `/design banana` Design a tea shop's iOS home screen. Compare a full-bleed product photo with a type-led layout. Keep the menu and prices identical.
 
@@ -119,7 +134,13 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 <a id="banana-design-zh"></a>
 
+#### 游戏与动画
+
+可以要求 Agent 实际走完关卡，检查接触前后计分、结束与重播。上方英文部分的 JSON 示例让 design_probe 在临时预览中按下空格，推进 64 毫秒确认分数为 0，再松开、推进 16 毫秒确认画面变化且分数为 1。记录保存在本次检查的 playback 目录。帧时钟只推进 requestAnimationFrame 和 performance.now，音视频、CSS 动画、定时器和真实速度需另验。没有浏览器时会标为未验证。已有命名灯光的场景可单独改灯。离线三维预览近似展示支持的基本形体，不能渲染外部网格。
+
 #### Banana Design 模式
+
+可要求「/design banana 保留当前游戏，在副本中只替换远景，回放相同操作」，对比主体辨识度、玩法与文件大小。仅对明确要求的素材使用下述在线生成权限。
 
 > `/design banana` 设计一个茶饮店的 iOS 首页。A 用大幅商品摄影，B 用大字号排版，菜单和价格保持一致。
 
