@@ -1755,7 +1755,7 @@ ${inlineTokenVarsCss}
     .type-list { display: flex; flex-direction: column; gap: var(--space-2, 8px); }
     .type-row { padding-bottom: var(--space-2, 8px); border-bottom: 1px solid var(${borderVar}); }
     .type-meta { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-    .type-sample { font-variant-numeric: tabular-nums lining-nums; }
+    .type-sample { padding-block: 0.18em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums lining-nums; }
     .space-list { display: flex; flex-direction: column; gap: var(--space-2, 8px); }
     .space-row { display: grid; grid-template-columns: 96px 1fr 48px; align-items: center; gap: var(--space-2, 8px); }
     .space-bar-track { height: 10px; border-radius: var(--radius-pill); background: var(${surfaceVar}); overflow: hidden; }
@@ -2137,8 +2137,6 @@ export async function initUeSpecFromTemplate(
       platform: boardPlatform,
       renderMode: 'shadow-static',
       html: specHtml,
-      x: 0,
-      y: 0,
       w: 1200,
       h: 1480,
       dominantBg:

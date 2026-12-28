@@ -19,7 +19,8 @@
     "highlight": true
    }
   ],
-  "max": 100
+  "max": 100,
+  "comparison": "错误减少 50%"
  },
  {
   "name": "fig2-arch",
@@ -33,17 +34,20 @@
    {
     "id": "t",
     "label": "触发器",
-    "sub": "80k 或 40k token"
+    "sub": "80k 或 40k token",
+    "sketch": "threshold"
    },
    {
     "id": "s",
     "label": "摘要器",
-    "sub": "约 1,000 token"
+    "sub": "约 1,000 token",
+    "sketch": "compress"
    },
    {
     "id": "r",
     "label": "续跑器",
-    "sub": "计划 + 剩余任务"
+    "sub": "计划 + 剩余任务",
+    "sketch": "resume"
    }
   ],
   "edges": [

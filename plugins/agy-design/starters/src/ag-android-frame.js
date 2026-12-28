@@ -4,48 +4,27 @@
  * Supports Compact (412x915), Compact Floor (360x800), Medium (700x840), Expanded (840x1180).
  */
 
-export const ANDROID_PRESETS = {
-  compact: {
-    label: 'Compact Phone (412×915dp)',
-    sizeClass: 'compact',
-    width: 412,
-    height: 915,
-    insetTop: 36,
-    radius: 36,
-    punchHole: { diameter: 14, top: 11 },
-  },
-  'compact-floor': {
-    label: 'Compact Floor (360×800dp)',
-    sizeClass: 'compact',
-    width: 360,
-    height: 800,
-    insetTop: 32,
-    radius: 32,
-    punchHole: { diameter: 14, top: 10 },
-  },
-  medium: {
-    label: 'Medium Foldable (700×840dp)',
-    sizeClass: 'medium',
-    width: 700,
-    height: 840,
-    insetTop: 28,
-    radius: 24,
-    punchHole: null,
-  },
-  expanded: {
-    label: 'Expanded Tablet (840×1180dp)',
-    sizeClass: 'expanded',
-    width: 840,
-    height: 1180,
-    insetTop: 28,
-    radius: 20,
-    punchHole: null,
-  },
-};
+import { deviceFrame, wrapDeviceFrame } from './device-frame.js';
+
+function androidPreset(key, orientation) {
+  const frame = deviceFrame('android', key, orientation);
+  const { width, height, radius, cutout, form } = frame;
+  const sizeClass = form === 'tablet' ? 'expanded' : form === 'foldable' ? 'medium' : 'compact';
+  const punchHole = cutout && !frame.landscape ? { diameter: cutout.width, top: cutout.top } : null;
+  const insetTop = punchHole ? Math.max(36, cutout.top + cutout.height) : 28;
+  return { frame, width, height, radius, sizeClass, punchHole, insetTop };
+}
+
+export const ANDROID_PRESETS = Object.fromEntries(
+  ['compact', 'compact-floor', 'medium', 'expanded', 'pixel-9', 'pixel-fold', 'pixel-tablet'].map(key => {
+    const { frame, ...metrics } = androidPreset(key);
+    return [key, { ...metrics, label: key + ' (' + metrics.width + '×' + metrics.height + 'dp)' }];
+  }),
+);
 
 export class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : class {}) {
   static get observedAttributes() {
-    return ['preset', 'nav-mode', 'data-surface-mode', 'theme', 'time', 'predictive-back', 'bezel'];
+    return ['preset', 'device', 'orientation', 'nav-mode', 'data-surface-mode', 'theme', 'time', 'predictive-back', 'bezel'];
   }
 
   constructor() {
@@ -73,8 +52,8 @@ export class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLEl
   }
 
   _getMetrics() {
-    const key = this.getAttribute('preset') || 'compact';
-    const base = ANDROID_PRESETS[key] || ANDROID_PRESETS.compact;
+    const key = this.getAttribute('preset') || this.getAttribute('device') || 'compact';
+    const base = androidPreset(key, this.getAttribute('orientation'));
     const navMode = this.getAttribute('nav-mode') === 'three-button' ? 'three-button' : 'gesture';
     const insetBottom = navMode === 'three-button' ? 48 : 24;
     const marginX = base.width >= 600 ? 24 : 16;
@@ -96,7 +75,7 @@ export class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLEl
       { id: 'android-predictive-back-left', kind: 'system-gesture-edge', x: 0, y: m.insetTop, width: 16, height: m.base.height - m.insetTop - m.insetBottom },
       { id: 'android-predictive-back-right', kind: 'system-gesture-edge', x: m.base.width - 16, y: m.insetTop, width: 16, height: m.base.height - m.insetTop - m.insetBottom },
     ];
-    if (m.base.punchHole) {
+    if (m.base.punchHole && this.getAttribute('bezel') !== 'false') {
       const d = m.base.punchHole.diameter;
       rects.push({
         id: 'android-camera-cutout',
@@ -143,12 +122,6 @@ export class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLEl
 
     const surface = dark ? '#141218' : '#fef7ff';
     const onSurface = dark ? '#e6e0e9' : '#1d1b20';
-    const bezelBorder = showBezel ? (dark ? '8px solid #222126' : '8px solid #1d1b20') : '1px solid rgba(29,27,32,0.18)';
-
-    const punchHoleHtml = m.base.punchHole
-      ? `<div class="punch-hole" data-ue-chrome="true" aria-hidden="true" style="width:${m.base.punchHole.diameter}px;height:${m.base.punchHole.diameter}px;top:${m.base.punchHole.top}px;"></div>`
-      : '';
-
     const navBarHtml =
       m.navMode === 'three-button'
         ? `<div class="three-btn-bar" data-ue-chrome="true" data-role="safe-bottom" aria-hidden="true">
@@ -175,6 +148,10 @@ export class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLEl
       <style>
         :host {
           display: inline-block;
+          position: relative;
+          vertical-align: top;
+          width: ${m.base.width}px;
+          height: ${m.base.height}px;
           box-sizing: border-box;
           font-family: Roboto, "Noto Sans", system-ui, -apple-system, sans-serif;
           color: ${onSurface};
@@ -184,23 +161,23 @@ export class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLEl
           width: ${m.base.width}px;
           height: ${m.base.height}px;
           border-radius: ${showBezel ? m.base.radius : 12}px;
-          border: ${bezelBorder};
           background: var(--color-bg-canvas, var(--md-surface, ${surface}));
           overflow: hidden;
           box-sizing: border-box;
           container-type: inline-size;
-          box-shadow: ${showBezel ? '0 24px 60px rgba(0,0,0,0.34), 0 0 0 0.5px rgba(255,255,255,0.12)' : 'none'};
         }
         .viewport {
           position: relative;
           width: 100%;
           height: 100%;
           overflow-y: auto;
+          scrollbar-width: none;
           overflow-x: hidden;
           box-sizing: border-box;
           background: var(--color-bg-canvas, var(--md-surface, ${surface}));
           color: var(--color-text-primary, var(--md-on-surface, ${onSurface}));
         }
+        .viewport::-webkit-scrollbar { display: none; }
         .status-bar {
           position: absolute;
           top: 0;
@@ -225,15 +202,6 @@ export class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLEl
           display: inline-flex;
           align-items: center;
           gap: 6px;
-        }
-        .punch-hole {
-          position: absolute;
-          left: 50%;
-          transform: translateX(-50%);
-          z-index: 50;
-          border-radius: 9999px;
-          background: #050507;
-          pointer-events: none;
         }
         .gesture-bar {
           position: absolute;
@@ -294,10 +262,9 @@ export class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLEl
         .edge-guide.left { left: 0; border-right: 1px dashed rgba(103, 80, 164, 0.45); }
         .edge-guide.right { right: 0; border-left: 1px dashed rgba(103, 80, 164, 0.45); }
       </style>
-      <div class="shell" data-platform="android" data-window-size-class="${m.base.sizeClass}" data-surface-mode="${dark ? 'dark' : 'light'}">
-        ${punchHoleHtml}
+      ${wrapDeviceFrame(m.base.frame, `<div class="shell" data-platform="android" data-window-size-class="${m.base.sizeClass}" data-surface-mode="${dark ? 'dark' : 'light'}">
         <header class="status-bar" data-ue-chrome="true" data-role="safe-top" aria-hidden="true">
-          <span>${time}</span>
+          <span class="time"></span>
           <span class="status-icons">
             <svg width="14" height="11" viewBox="0 0 14 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M1 3.4C4.4 0.5 9.6 0.5 13 3.4"/><path d="M3.4 6.2C5.5 4.4 8.5 4.4 10.6 6.2"/><circle cx="7" cy="9.2" r="1.2" fill="currentColor" stroke="none"/></svg>
             <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M1 11L11 1V11H1Z"/></svg>
@@ -309,8 +276,9 @@ export class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLEl
         </div>
         ${predictiveHtml}
         ${navBarHtml}
-      </div>
+      </div>`, showBezel)}
     `;
+    this._root.querySelector('.time').textContent = time;
   }
 }
 

@@ -3,56 +3,37 @@
  * Zero-CDN Apple HIG (iOS 18-26 / Liquid Glass) device frame & chrome primitives.
  */
 
-export const IOS_PRESETS = {
-  'iphone-16': {
-    label: 'iPhone 16',
-    width: 393,
-    height: 852,
-    safeTop: 59,
-    safeBottom: 34,
-    landscapeSide: 59,
-    landscapeBottom: 21,
-    radius: 55,
-    island: { width: 126, height: 37, top: 11 },
-  },
-  'iphone-16-pro': {
-    label: 'iPhone 16 Pro',
-    width: 402,
-    height: 874,
-    safeTop: 62,
-    safeBottom: 34,
-    landscapeSide: 62,
-    landscapeBottom: 21,
-    radius: 55,
-    island: { width: 126, height: 37, top: 11 },
-  },
-  'iphone-16-pro-max': {
-    label: 'iPhone 16 Pro Max',
-    width: 440,
-    height: 956,
-    safeTop: 62,
-    safeBottom: 34,
-    landscapeSide: 62,
-    landscapeBottom: 21,
-    radius: 55,
-    island: { width: 126, height: 37, top: 11 },
-  },
-  'ipad-pro-11': {
-    label: 'iPad Pro 11"',
-    width: 834,
-    height: 1194,
-    safeTop: 24,
-    safeBottom: 20,
-    landscapeSide: 0,
-    landscapeBottom: 20,
-    radius: 18,
-    island: null,
-  },
-};
+import { deviceFrame, wrapDeviceFrame } from './device-frame.js';
+
+function iosPreset(key, orientation, posture) {
+  const frame = deviceFrame('ios', key, orientation, posture);
+  const { width, height, radius, watch, home, duo, form, cutout } = frame;
+  const island = cutout?.type === 'island' ? cutout : null;
+  const tablet = form === 'tablet';
+  const safeTop = watch ? 0 : tablet ? 24 : duo ? 44 : home ? 20 : island ? (radius >= 62 ? 62 : 59) : 47;
+  const safeBottom = watch || home ? 0 : tablet ? 20 : 34;
+  const landscapeSide = tablet || home ? 0 : safeTop;
+  const landscapeBottom = tablet ? safeBottom : home ? 0 : 21;
+  return { frame, width, height, radius, island, safeTop, safeBottom, landscapeSide, landscapeBottom };
+}
+
+const iosModels = [
+  'iphone-16', 'iphone-16-pro', 'iphone-16-pro-max', 'iphone-duo', 'iphone-duo-unfolded',
+  'ipad', 'ipad-mini', 'ipad-mini-a20', 'ipad-air-11', 'ipad-air-13', 'ipad-pro-11',
+  'ipad-pro-11-m4', 'ipad-pro-12', 'ipad-pro-13',
+  'apple-watch', 'apple-watch-series-10-42mm', 'apple-watch-series-10-46mm',
+  'apple-watch-series-9-41mm', 'apple-watch-series-9-45mm', 'apple-watch-ultra', 'apple-watch-ultra-3',
+];
+export const IOS_PRESETS = Object.fromEntries(iosModels.map(key => {
+  const { frame, ...metrics } = iosPreset(key);
+  const label = key.replaceAll('-', ' ').replace('iphone', 'iPhone').replace('ipad', 'iPad')
+    .replace(/\b(pro|max|duo|mini|air|apple|watch|series|ultra|unfolded)\b/g, word => word[0].toUpperCase() + word.slice(1));
+  return [key, { ...metrics, label }];
+}));
 
 export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : class {}) {
   static get observedAttributes() {
-    return ['preset', 'device', 'data-surface-mode', 'theme', 'appearance', 'time', 'orientation', 'bezel', 'glass'];
+    return ['preset', 'device', 'data-surface-mode', 'theme', 'appearance', 'time', 'orientation', 'posture', 'bezel', 'glass'];
   }
 
   constructor() {
@@ -81,10 +62,9 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
 
   _getMetrics() {
     const key = this.getAttribute('preset') || this.getAttribute('device') || 'iphone-16';
-    const base = IOS_PRESETS[key] || IOS_PRESETS['iphone-16'];
-    const landscape = this.getAttribute('orientation') === 'landscape';
-    const width = landscape ? base.height : base.width;
-    const height = landscape ? base.width : base.height;
+    const base = iosPreset(key, this.getAttribute('orientation'), this.getAttribute('posture'));
+    const { width, height } = base;
+    const landscape = Boolean(base.frame.landscape);
     const safeTop = landscape ? 0 : base.safeTop;
     const safeBottom = landscape ? base.landscapeBottom : base.safeBottom;
     const safeLeft = landscape ? base.landscapeSide : 0;
@@ -98,28 +78,10 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
     if (!m.landscape && m.safeTop > 0) {
       rects.push({ id: 'ios-status-bar', kind: 'status-bar', x: 0, y: 0, width: m.width, height: m.safeTop });
     }
-    if (m.base.island) {
-      if (!m.landscape) {
-        const iw = m.base.island.width;
-        const ih = m.base.island.height;
-        rects.push({
-          id: 'ios-dynamic-island',
-          kind: 'dynamic-island',
-          x: Math.round((m.width - iw) / 2),
-          y: m.base.island.top,
-          width: iw,
-          height: ih,
-        });
-      } else {
-        rects.push({
-          id: 'ios-dynamic-island',
-          kind: 'dynamic-island',
-          x: m.base.island.top,
-          y: Math.round((m.height - m.base.island.width) / 2),
-          width: m.base.island.height,
-          height: m.base.island.width,
-        });
-      }
+    if (m.base.island && !m.landscape && this.getAttribute('bezel') !== 'false') {
+      const { width, height, top } = m.base.island;
+      rects.push({ id: 'ios-dynamic-island', kind: 'dynamic-island',
+        x: Math.round((m.width - width) / 2), y: top, width, height });
     }
     if (m.safeBottom > 0) {
       rects.push({
@@ -158,7 +120,7 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
     const dark = this._isDarkMode();
     const time = this.getAttribute('time') || '9:41';
     const showBezel = this.getAttribute('bezel') !== 'false';
-    const marginX = m.width >= 414 ? 20 : 16;
+    const marginX = m.base.frame.watch ? 10 : m.width >= 414 ? 20 : 16;
 
     this.style.setProperty('--ag-safe-top', `${m.safeTop}px`);
     this.style.setProperty('--safe-top', `${m.safeTop}px`);
@@ -177,17 +139,10 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
 
     const bg = dark ? '#000000' : '#ffffff';
     const fg = dark ? '#ffffff' : '#000000';
-    const bezelBorder = showBezel ? (dark ? '8px solid #1f1f22' : '8px solid #141413') : '1px solid rgba(60,60,67,0.18)';
-    const radius = showBezel ? m.base.radius : 12;
-
-    const islandHtml =
-      m.base.island && !m.landscape
-        ? `<div class="island" data-ue-chrome="true" aria-hidden="true" style="width:${m.base.island.width}px;height:${m.base.island.height}px;top:${m.base.island.top}px;"></div>`
-        : '';
-
-    const statusBarHtml = !m.landscape
+    const frame = m.base.frame;
+    const statusBarHtml = m.safeTop > 0
       ? `<header class="status-bar" data-ue-chrome="true" data-role="safe-top" aria-hidden="true" style="height:${m.safeTop}px;">
-          <span class="time">${time}</span>
+          <span class="time"></span>
           <span class="status-icons">
             <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor" aria-hidden="true">
               <rect x="0" y="7" width="3" height="4" rx="0.8"/>
@@ -213,6 +168,10 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
       <style>
         :host {
           display: inline-block;
+          position: relative;
+          vertical-align: top;
+          width: ${m.width}px;
+          height: ${m.height}px;
           box-sizing: border-box;
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
           -webkit-font-smoothing: antialiased;
@@ -222,13 +181,11 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
           position: relative;
           width: ${m.width}px;
           height: ${m.height}px;
-          border-radius: ${radius}px;
-          border: ${bezelBorder};
+          border-radius: ${showBezel ? frame.corners : '12px'};
           background: var(--color-bg-canvas, ${bg});
           overflow: hidden;
           box-sizing: border-box;
           container-type: inline-size;
-          box-shadow: ${showBezel ? '0 24px 60px rgba(0,0,0,0.34), 0 0 0 0.5px rgba(255,255,255,0.12)' : 'none'};
         }
         .viewport {
           position: relative;
@@ -236,10 +193,12 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
           height: 100%;
           overflow-y: auto;
           overflow-x: hidden;
+          scrollbar-width: none;
           box-sizing: border-box;
           background: var(--color-bg-canvas, var(--bg-primary, ${bg}));
           color: var(--color-text-primary, var(--label-primary, ${fg}));
         }
+        .viewport::-webkit-scrollbar { display: none; }
         .status-bar {
           position: absolute;
           top: 0;
@@ -249,34 +208,18 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
           display: flex;
           align-items: center;
           justify-content: space-between;
-          padding: 0 22px;
+          padding: ${m.base.island ? '0 31px 0 49px' : '0 22px'};
           pointer-events: none;
           color: var(--ag-status-ink, var(--color-text-primary, ${fg}));
-          font-size: 15px;
+          font-size: ${m.base.island ? 17 : 15}px;
           font-weight: 600;
           letter-spacing: -0.24px;
           font-variant-numeric: tabular-nums;
-        }
-        :host-context([data-surface-mode="dark"]) .status-bar {
-          color: var(--ag-status-ink, var(--color-text-primary, #ffffff));
-        }
-        :host-context([data-surface-mode="dark"]) .home-pill {
-          background: rgba(255,255,255,0.82);
         }
         .status-icons {
           display: inline-flex;
           align-items: center;
           gap: 6px;
-        }
-        .island {
-          position: absolute;
-          left: 50%;
-          transform: translateX(-50%);
-          z-index: 50;
-          background: #000000;
-          border-radius: 9999px;
-          pointer-events: none;
-          box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08);
         }
         .home-zone {
           position: absolute;
@@ -299,18 +242,21 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
           background: ${dark ? 'rgba(255,255,255,0.88)' : 'rgba(0,0,0,0.85)'};
         }
       </style>
-      <div class="shell" data-platform="ios" data-preset="${m.key}" data-surface-mode="${dark ? 'dark' : 'light'}">
-        ${islandHtml}
+      ${wrapDeviceFrame(frame, `<div class="shell" data-platform="ios" data-surface-mode="${dark ? 'dark' : 'light'}">
         ${statusBarHtml}
         <div class="viewport" part="viewport">
           <slot></slot>
         </div>
         <slot name="overlay"></slot>
-        <div class="home-zone" data-ue-chrome="true" data-role="safe-bottom" aria-hidden="true">
+        ${m.safeBottom ? `<div class="home-zone" data-ue-chrome="true" data-role="safe-bottom" aria-hidden="true">
           <div class="home-pill"></div>
-        </div>
-      </div>
+        </div>` : ''}
+      </div>`, showBezel)}
     `;
+    const shell = this._root.querySelector('.shell');
+    shell.dataset.preset = m.key;
+    const clock = this._root.querySelector('.time');
+    if (clock) clock.textContent = time;
   }
 }
 

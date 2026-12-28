@@ -93,6 +93,7 @@ export interface BoardEntry {
   pageId?: string;
   sectionId?: string;
   frameChrome?: string;
+  frameInsets?: { x: number; y: number }; // Hardware around the display, in board units.
   dominantBg?: string;
   snapshot?: BoardSnapshotMeta;
   locked?: boolean;

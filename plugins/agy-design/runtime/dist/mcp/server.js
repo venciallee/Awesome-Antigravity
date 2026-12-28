@@ -901,7 +901,7 @@ export function createDesignMcpServer(opts
     {
       name: 'design_probe',
       title: 'Run Design Eval Probes',
-      description: 'Check design, layout and local preview clicks. onAction handlers receive (event, target). Use interactionChecks for clicks and playbackChecks for frame-timed input and visible outcomes.',
+      description: 'Check design, preview layout at 390, 498, 768 and 1440 px, and local clicks. Layer 3 returns viewports and failure screenshots. onAction handlers receive (event, target). Use interactionChecks for ordered clicks and expected visible results. Use playbackChecks for frame-timed input and visible outcomes.',
       inputSchema: {
         type: 'object',
         properties: {

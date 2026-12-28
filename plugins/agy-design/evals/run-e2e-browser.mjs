@@ -1235,6 +1235,9 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
         templateId: 'mobile-ios',
         workspaceRoot: liveTmpRoot,
       });
+      // Force more than one asset chunk, including a non-empty final chunk.
+      writeFileSync(join(liveTmpRoot, '.design', 'assets', 'mark.svg'),
+        `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><!--${' '.repeat(400 * 1024)}--><circle cx="12" cy="12" r="10" fill="teal"/></svg>`);
       await callTool('design_upsert_board', {
         workspaceRoot: liveTmpRoot,
         id: '01-mobile-overview',
@@ -1244,15 +1247,17 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
         h: 852,
         x: 0,
         y: 0,
-        html: `<main data-ue-id="mob-root" style="padding:28px 20px;background:#F8FAFC;color:#0F172A;font-family:system-ui,sans-serif;min-height:100%;">
+        html: `<ag-ios-frame device="iphone-16" appearance="light"><main data-ue-id="mob-root" style="box-sizing:border-box;padding:70px 20px;background:#F8FAFC;color:#0F172A;font-family:system-ui,sans-serif;height:852px;">
+          <img src="../assets/mark.svg" width="24" height="24" alt="Mark">
           <h1 data-ue-id="mob-title" style="margin:0 0 8px;font-size:26px;font-weight:700;">Pulse Wallet</h1>
           <p data-ue-id="mob-sub" style="margin:0 0 20px;color:#475569;font-size:14px;">Total Balance · Updated live</p>
           <div data-ue-id="mob-card" style="padding:18px;border-radius:16px;background:#FFFFFF;border:1px solid #E2E8F0;">
             <div style="font-size:32px;font-weight:700;">$24,890.40</div>
             <div style="margin-top:6px;font-size:13px;color:#16A34A;">+4.8% this month</div>
           </div>
-        </main>`,
+        </main></ag-ios-frame>`,
       });
+      await callTool('design_upsert_board', { workspaceRoot: liveTmpRoot, id: '01-mobile-overview', x: 0, y: 0 });
       await callTool('design_upsert_board', {
         workspaceRoot: liveTmpRoot,
         id: '02-desktop-console',
@@ -1315,6 +1320,13 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
           const doc = document.getElementById('studio').contentDocument;
           if (!doc) return null;
           const hosts = Array.from(doc.querySelectorAll('#world-layer .artboard-host'));
+          const phone = hosts.find(h => h.dataset.boardId === '01-mobile-overview')?.shadowRoot;
+          const frame = phone?.querySelector('ag-ios-frame')?.shadowRoot;
+          const viewport = frame?.querySelector('.viewport');
+          const hardware = frame?.querySelector('.hardware');
+          const frameReady = viewport?.clientWidth === 393 && viewport.clientHeight === 852 &&
+            viewport.scrollHeight === 852 && hardware?.offsetWidth === 429 && hardware.offsetHeight === 888 &&
+            phone.querySelector('img')?.naturalWidth === 24;
           const boardSummaries = hosts.map((h) => {
             const sr = h.shadowRoot;
             const txt = sr ? (sr.textContent || '').replace(/\\s+/g, ' ').trim() : '';
@@ -1329,6 +1341,7 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
             emptyCanvas: app?.dataset.emptyCanvas,
             isMobile: app?.dataset.mobile,
             mountedBoardCount: hosts.length,
+            frameReady,
             boardSummaries,
             zoomText,
             topbarSelects,
@@ -1339,6 +1352,7 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
         if (
           sidePaneState &&
           sidePaneState.mountedBoardCount === 4 &&
+          sidePaneState.frameReady &&
           sidePaneState.boardSummaries.every((b) => b.hasShadow && b.textLen >= 10)
         ) {
           break;
@@ -1353,6 +1367,7 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
           `Expected 4 hydrated Shadow DOM boards in 600x900 side pane, got ${JSON.stringify(sidePaneState)}`,
         );
       }
+      if (!sidePaneState.frameReady) throw new Error('Expected full-size iPhone viewport, external hardware and decoded local image');
       if (sidePaneState.topbarSelects !== 0 || sidePaneState.rightPillButtons !== 4 || sidePaneState.dockButtons !== 7) {
         throw new Error(`Simple & Beauty chrome counts mismatch: ${JSON.stringify(sidePaneState)}`);
       }
@@ -1736,6 +1751,56 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
       }
 
       return `9/9 states OK (share=${shareInfo.minContrast}:1, more=${moreInfo.minContrast}:1, darkPages=${pagesDark.minContrast}:1, lightPages=${pagesLight.minContrast}:1, mobileSheet=${mobileSheet.minContrast}:1, mobileDock=5, stickyInBounds=true, focus=${focusInfo.counter})`;
+    });
+    await runCheck('B8', 'Mobile Use hardware preserves display bounds, input and posture', async () => {
+      const result = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const win = doc.defaultView;
+        const cases = [
+          ['ios','apple-watch',208,248,'.watch-crown'],
+          ['ios','apple-watch-ultra',205,251,'.hw-action'],
+          ['ios','ipad-pro-11',834,1194,'.frame-lens'],
+          ['ios','ipad-pro-11-m4',1210,834,'.frame-lens','landscape'],
+          ['ios','iphone-duo',466,678,'.frame-spine'],
+          ['ios','iphone-duo-unfolded',922,678,'.frame-crease'],
+          ['android','pixel-9',412,915,'.bezel-notch'],
+          ['android','pixel-fold',673,841,'.frame-crease'],
+          ['android','pixel-tablet',800,1280,'.frame-lens'],
+        ];
+        for (const [platform, model, w, h, part, orientation] of cases) {
+          const host = doc.createElement('ag-' + platform + '-frame');
+          host.style.cssText = 'position:fixed;top:0;left:0;z-index:10000';
+          host.setAttribute('device', model);
+          if (orientation) host.setAttribute('orientation', orientation);
+          host.innerHTML = '<button>Open</button>';
+          doc.body.append(host);
+          try {
+            const root = host.shadowRoot;
+            const viewport = root.querySelector('.viewport');
+            const rect = viewport.getBoundingClientRect();
+            const hw = root.querySelector('.hardware');
+            if (rect.width !== w || rect.height !== h || rect.x !== 0 || rect.y !== 0 ||
+                viewport.scrollHeight !== h || win.getComputedStyle(viewport).pointerEvents === 'none' ||
+                !root.querySelector(part)?.offsetWidth || hw.offsetWidth <= w || hw.offsetHeight <= h) {
+              throw new Error(model + ' layout: ' + JSON.stringify(rect));
+            }
+            if (model.includes('watch') && (root.querySelector('.status-bar,.home-pill') ||
+                root.querySelectorAll('.hw-strap').length !== 2)) throw new Error(model + ' chrome');
+            if (model === 'iphone-duo') {
+              host.setAttribute('posture', 'unfolded');
+              if (root.querySelector('.viewport').clientWidth !== 922 || !root.querySelector('.frame-crease').offsetWidth)
+                throw new Error('Duo did not switch to the inner screen');
+            }
+            host.setAttribute('bezel', 'false');
+            if (root.querySelector('.hardware') || root.querySelector('.viewport').clientHeight !== h)
+              throw new Error(model + ' bezel override');
+          } finally {
+            host.remove();
+          }
+        }
+        return cases.length;
+      })()`);
+      return result + ' device configurations checked';
     });
   } finally {
     await cdp.close();

@@ -270,6 +270,10 @@
   background: transparent;
   overflow: visible;
 }
+.artboard-host[data-device-frame] {
+  /* Leave room for the tablet bezel, watch straps, keys and their shadows. */
+  overflow-clip-margin: 144px;
+}
 
 /* Native macOS Keycap Hover Tooltips (Zero JS overhead, instant hover clarity) */
 [data-tip] {

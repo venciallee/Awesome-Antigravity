@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { compileBoard } from '../compiler/index.js';
 import { resolveActivePacks } from '../packs/index.js';
 import { compileTweaksToCss, escapeHtmlText, inferMimeType, readManifest, readTweaks, resolveDesignPath } from '../storage/workspace.js';
+import { previewLayout } from './preview-layout.js';
 import { sanitizeLogicJsForClassicScript } from './standalone-html.js';
 
 const PREVIEW_MAX_INLINE_ASSET_BYTES = 2 * 1024 * 1024; // 2 MiB inline threshold for standalone previews
@@ -110,14 +111,19 @@ function collectReferencedStarterScripts(pluginRoot        , html        )      
   }
   if (files.size === 0) return '';
   const chunks           = [];
-  for (const file of [...files].sort()) {
+  const usesHardware = files.has('ag-ios-frame.js') || files.has('ag-android-frame.js');
+  const helpers = usesHardware ? ['mobile-use.generated.js', 'device-frame.js'] : [];
+  for (const file of [...helpers, ...[...files].sort()]) {
     const abs = join(pluginRoot, 'starters', 'src', file);
     if (!existsSync(abs)) continue;
-    const raw = readFileSync(abs, 'utf8');
+    // Both frame starters share a single copy of the offline hardware helpers.
+    const raw = readFileSync(abs, 'utf8').replace(
+      /^import \{[^}]+\} from '\.\/(?:device-frame|mobile-use\.generated)\.js';$/gm, '',
+    );
     const classic = sanitizeLogicJsForClassicScript(raw).replace(/<\/script/gi, '<\\/script');
-    chunks.push(`(() => {\n${classic}\n})();`);
+    chunks.push(helpers.includes(file) ? classic : `(() => {\n${classic}\n})();`);
   }
-  return chunks.join('\n');
+  return `(() => {\n${chunks.join('\n')}\n})();`;
 }
 
 /**
@@ -145,12 +151,7 @@ export function compileStandaloneBoardPreviewHtml(
   const previewBodyHtml = resolveAssetsForStandalonePreview(workspaceRoot, compiled.html);
   const starterScripts = collectReferencedStarterScripts(opts.pluginRoot, previewBodyHtml);
 
-  const isFramed = /<ag-(?:ios|android|miniprogram|window)-frame\b/i.test(previewBodyHtml);
-  const isMobileWidth = board.w <= 520;
-  // The preview frame must not consume screen space at the board's own viewport.
-  const stagePadding = isMobileWidth
-    ? `clamp(0px, (100vh - ${board.h}px) / 2, 24px) clamp(0px, (100vw - ${board.w}px) / 2, 16px)`
-    : '0';
+  const layout = previewLayout(board, previewBodyHtml);
   const stageBg = surfaceMode === 'dark' ? '#111216' : '#ECEBE6';
   const boardBg = board.dominantBg || (surfaceMode === 'dark' ? '#0D0E12' : '#FFFFFF');
   const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -196,27 +197,29 @@ export function compileStandaloneBoardPreviewHtml(
 </script>`
     : '';
 
-  const starterScriptTag = starterScripts ? `<script>\n${starterScripts}\n</script>` : '';
-  const rootWidthRule = isMobileWidth
-    ? `width: ${board.w}px; min-height: ${board.h}px;`
-    : `width: 100%; max-width: ${Math.max(board.w, 1200)}px; min-height: ${board.h}px;`;
-  const rootFrameStyle = isFramed
+  const starterScriptTag = starterScripts ? `<script>\n${starterScripts}\n${layout.bootstrap}\n</script>` : '';
+  const rootFrameStyle = layout.framed
     ? 'background: transparent; box-shadow: none; border-radius: 0;'
-    : `background: ${escapeHtmlText(boardBg)}; ${isMobileWidth ? 'border-radius: 28px; box-shadow: 0 24px 64px rgba(0,0,0,0.22); overflow: hidden;' : 'box-shadow: 0 12px 40px rgba(0,0,0,0.14);'}`;
+    : `background: ${escapeHtmlText(boardBg)}; ${layout.mobile ? 'border-radius: 28px; box-shadow: 0 24px 64px rgba(0,0,0,0.22); overflow-x: hidden; overflow-y: auto;' : 'box-shadow: 0 12px 40px rgba(0,0,0,0.14);'}`;
 
   const html = `<!doctype html>
 <html lang="en" data-surface-mode="${surfaceMode}" data-platform="${escapeHtmlText(board.platform)}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtmlText(board.label)} — AGY Design Preview</title>
+  <title>${escapeHtmlText(board.label ?? board.id)} — AGY Design Preview</title>
   <style>
 ${previewCss}
+    :where(ag-ios-frame *, ag-android-frame *) { scrollbar-width: none; }
+    :where(ag-ios-frame *, ag-android-frame *)::-webkit-scrollbar { display: none; }
     html, body {
+      width: auto;
+      height: auto;
+      overflow: visible;
       margin: 0;
       padding: 0;
       min-height: 100%;
-      background: ${isMobileWidth ? stageBg : escapeHtmlText(boardBg)};
+      background: ${layout.mobile ? stageBg : escapeHtmlText(boardBg)};
     }
     .ag-preview-stage {
       width: 100vw;
@@ -224,23 +227,23 @@ ${previewCss}
       min-height: 100vh;
       display: flex;
       justify-content: center;
-      align-items: flex-start;
-      padding: ${stagePadding};
+      align-items: ${layout.fit ? 'safe center' : 'flex-start'};
+      min-height: 100dvh;
       box-sizing: border-box;
     }
     #ag-preview-root.ag-board-root {
       position: relative;
       container-name: ag-board;
-      container-type: inline-size;
       box-sizing: border-box;
-      ${rootWidthRule}
-      ${board.platform === 'game' || board.platform === 'motion' || (previewBodyHtml.includes('<canvas') && previewCss.includes('cqh')) ? `height: ${board.h}px;` : ''}
+      ${layout.sizing}
+      ${!layout.fit && previewBodyHtml.includes('<canvas') && previewCss.includes('cqh') ? `height: ${board.h}px;` : ''}
       ${rootFrameStyle}
     }
+${layout.rules}
   </style>
 </head>
 <body data-surface-mode="${surfaceMode}" data-platform="${escapeHtmlText(board.platform)}">
-  <div class="ag-preview-stage">
+  <div class="ag-preview-stage" data-preview-mode="${layout.fit ? 'fit' : 'reflow'}">
     <div id="ag-preview-root" class="ag-board-root" data-board-id="${escapeHtmlText(board.id)}" data-platform="${escapeHtmlText(board.platform)}" data-surface-mode="${surfaceMode}">
 ${previewBodyHtml}
     </div>

@@ -36,6 +36,8 @@ Bootstrap & Pre-flight Environment Check:
      3. **Exception Fallback**: If `mobile_setup` fails on any step, report the exact failed step and error detail, ensure the preview is open (`previewUrl` from `mobile_ensure_preview`), and guide the user to retry via the Preview Hub's **一键 Setup / 重试 Setup** fallback button before resuming.
 3. **Runtime Error Recovery**: If any interaction or boot tool fails mid-session due to missing/broken tooling (e.g., `idb` missing or simulator boot error), do not stop at raw error output—re-run `mobile_doctor({ platform })`, trigger `mobile_setup({ platform })` (or surface the Preview Hub fallback), and automatically resume the interrupted step once recovered.
 4. Call `mobile_list_devices` to locate a booted target, or call `mobile_boot` to start an available simulator/emulator and wait until ready.
+   - For `mobile_boot` and `mobile_setup`, pass the current project root as `projectRoot` and a short generic `task` label when known. The local resource panel displays these labels. Never include private content.
+   - A simulator started here can shut down after 30 idle minutes by default. For long external work without a live preview or a detectable test or recording process, use **Simulator resources → Keep running** and resume automatic shutdown when done. Devices already running before attachment remain unmanaged.
 
 ## 2. Mandatory Live Preview Window
 

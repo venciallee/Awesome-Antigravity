@@ -123,12 +123,14 @@ export class AgWebShell extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
       <style>
         :host {
           display: inline-block;
+          max-width: 100%;
           box-sizing: border-box;
           font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
           color: ${fg};
         }
         .shell {
           width: ${m.width}px;
+          max-width: 100%;
           border: 1px solid ${border};
           border-radius: 10px;
           overflow: hidden;
@@ -136,7 +138,8 @@ export class AgWebShell extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
           box-sizing: border-box;
         }
         .bp-bar {
-          height: 40px;
+          min-height: 40px;
+          flex-wrap: wrap;
           padding: 0 12px;
           background: ${barBg};
           border-bottom: 1px solid ${border};
@@ -148,6 +151,7 @@ export class AgWebShell extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
         }
         .bp-group, .bp-meta {
           display: inline-flex;
+          flex-wrap: wrap;
           align-items: center;
           gap: 6px;
         }

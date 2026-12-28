@@ -587,6 +587,10 @@ html, body {
   background: transparent;
   overflow: visible;
 }
+.artboard-host[data-device-frame] {
+  /* Leave room for the tablet bezel, watch straps, keys and their shadows. */
+  overflow-clip-margin: 144px;
+}
 
 /* Native macOS Keycap Hover Tooltips (Zero JS overhead, instant hover clarity) */
 [data-tip] {
@@ -4619,47 +4623,25 @@ html, body {
  * Zero-CDN Material Design 3 / M3 Expressive edge-to-edge Android frame.
  * Supports Compact (412x915), Compact Floor (360x800), Medium (700x840), Expanded (840x1180).
  */
-const ANDROID_PRESETS = {
-  compact: {
-    label: 'Compact Phone (412×915dp)',
-    sizeClass: 'compact',
-    width: 412,
-    height: 915,
-    insetTop: 36,
-    radius: 36,
-    punchHole: { diameter: 14, top: 11 },
-  },
-  'compact-floor': {
-    label: 'Compact Floor (360×800dp)',
-    sizeClass: 'compact',
-    width: 360,
-    height: 800,
-    insetTop: 32,
-    radius: 32,
-    punchHole: { diameter: 14, top: 10 },
-  },
-  medium: {
-    label: 'Medium Foldable (700×840dp)',
-    sizeClass: 'medium',
-    width: 700,
-    height: 840,
-    insetTop: 28,
-    radius: 24,
-    punchHole: null,
-  },
-  expanded: {
-    label: 'Expanded Tablet (840×1180dp)',
-    sizeClass: 'expanded',
-    width: 840,
-    height: 1180,
-    insetTop: 28,
-    radius: 20,
-    punchHole: null,
-  },
-};
+const { deviceFrame, wrapDeviceFrame } = __agReq("./device-frame.js");
+
+function androidPreset(key, orientation) {
+  const frame = deviceFrame('android', key, orientation);
+  const { width, height, radius, cutout, form } = frame;
+  const sizeClass = form === 'tablet' ? 'expanded' : form === 'foldable' ? 'medium' : 'compact';
+  const punchHole = cutout && !frame.landscape ? { diameter: cutout.width, top: cutout.top } : null;
+  const insetTop = punchHole ? Math.max(36, cutout.top + cutout.height) : 28;
+  return { frame, width, height, radius, sizeClass, punchHole, insetTop };
+}
+const ANDROID_PRESETS = Object.fromEntries(
+  ['compact', 'compact-floor', 'medium', 'expanded', 'pixel-9', 'pixel-fold', 'pixel-tablet'].map(key => {
+    const { frame, ...metrics } = androidPreset(key);
+    return [key, { ...metrics, label: key + ' (' + metrics.width + '×' + metrics.height + 'dp)' }];
+  }),
+);
 class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : class {}) {
   static get observedAttributes() {
-    return ['preset', 'nav-mode', 'data-surface-mode', 'theme', 'time', 'predictive-back', 'bezel'];
+    return ['preset', 'device', 'orientation', 'nav-mode', 'data-surface-mode', 'theme', 'time', 'predictive-back', 'bezel'];
   }
 
   constructor() {
@@ -4687,8 +4669,8 @@ class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement :
   }
 
   _getMetrics() {
-    const key = this.getAttribute('preset') || 'compact';
-    const base = ANDROID_PRESETS[key] || ANDROID_PRESETS.compact;
+    const key = this.getAttribute('preset') || this.getAttribute('device') || 'compact';
+    const base = androidPreset(key, this.getAttribute('orientation'));
     const navMode = this.getAttribute('nav-mode') === 'three-button' ? 'three-button' : 'gesture';
     const insetBottom = navMode === 'three-button' ? 48 : 24;
     const marginX = base.width >= 600 ? 24 : 16;
@@ -4710,7 +4692,7 @@ class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement :
       { id: 'android-predictive-back-left', kind: 'system-gesture-edge', x: 0, y: m.insetTop, width: 16, height: m.base.height - m.insetTop - m.insetBottom },
       { id: 'android-predictive-back-right', kind: 'system-gesture-edge', x: m.base.width - 16, y: m.insetTop, width: 16, height: m.base.height - m.insetTop - m.insetBottom },
     ];
-    if (m.base.punchHole) {
+    if (m.base.punchHole && this.getAttribute('bezel') !== 'false') {
       const d = m.base.punchHole.diameter;
       rects.push({
         id: 'android-camera-cutout',
@@ -4757,12 +4739,6 @@ class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement :
 
     const surface = dark ? '#141218' : '#fef7ff';
     const onSurface = dark ? '#e6e0e9' : '#1d1b20';
-    const bezelBorder = showBezel ? (dark ? '8px solid #222126' : '8px solid #1d1b20') : '1px solid rgba(29,27,32,0.18)';
-
-    const punchHoleHtml = m.base.punchHole
-      ? `<div class="punch-hole" data-ue-chrome="true" aria-hidden="true" style="width:${m.base.punchHole.diameter}px;height:${m.base.punchHole.diameter}px;top:${m.base.punchHole.top}px;"></div>`
-      : '';
-
     const navBarHtml =
       m.navMode === 'three-button'
         ? `<div class="three-btn-bar" data-ue-chrome="true" data-role="safe-bottom" aria-hidden="true">
@@ -4789,6 +4765,10 @@ class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement :
       <style>
         :host {
           display: inline-block;
+          position: relative;
+          vertical-align: top;
+          width: ${m.base.width}px;
+          height: ${m.base.height}px;
           box-sizing: border-box;
           font-family: Roboto, "Noto Sans", system-ui, -apple-system, sans-serif;
           color: ${onSurface};
@@ -4798,23 +4778,23 @@ class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement :
           width: ${m.base.width}px;
           height: ${m.base.height}px;
           border-radius: ${showBezel ? m.base.radius : 12}px;
-          border: ${bezelBorder};
           background: var(--color-bg-canvas, var(--md-surface, ${surface}));
           overflow: hidden;
           box-sizing: border-box;
           container-type: inline-size;
-          box-shadow: ${showBezel ? '0 24px 60px rgba(0,0,0,0.34), 0 0 0 0.5px rgba(255,255,255,0.12)' : 'none'};
         }
         .viewport {
           position: relative;
           width: 100%;
           height: 100%;
           overflow-y: auto;
+          scrollbar-width: none;
           overflow-x: hidden;
           box-sizing: border-box;
           background: var(--color-bg-canvas, var(--md-surface, ${surface}));
           color: var(--color-text-primary, var(--md-on-surface, ${onSurface}));
         }
+        .viewport::-webkit-scrollbar { display: none; }
         .status-bar {
           position: absolute;
           top: 0;
@@ -4839,15 +4819,6 @@ class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement :
           display: inline-flex;
           align-items: center;
           gap: 6px;
-        }
-        .punch-hole {
-          position: absolute;
-          left: 50%;
-          transform: translateX(-50%);
-          z-index: 50;
-          border-radius: 9999px;
-          background: #050507;
-          pointer-events: none;
         }
         .gesture-bar {
           position: absolute;
@@ -4908,10 +4879,9 @@ class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement :
         .edge-guide.left { left: 0; border-right: 1px dashed rgba(103, 80, 164, 0.45); }
         .edge-guide.right { right: 0; border-left: 1px dashed rgba(103, 80, 164, 0.45); }
       </style>
-      <div class="shell" data-platform="android" data-window-size-class="${m.base.sizeClass}" data-surface-mode="${dark ? 'dark' : 'light'}">
-        ${punchHoleHtml}
+      ${wrapDeviceFrame(m.base.frame, `<div class="shell" data-platform="android" data-window-size-class="${m.base.sizeClass}" data-surface-mode="${dark ? 'dark' : 'light'}">
         <header class="status-bar" data-ue-chrome="true" data-role="safe-top" aria-hidden="true">
-          <span>${time}</span>
+          <span class="time"></span>
           <span class="status-icons">
             <svg width="14" height="11" viewBox="0 0 14 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M1 3.4C4.4 0.5 9.6 0.5 13 3.4"/><path d="M3.4 6.2C5.5 4.4 8.5 4.4 10.6 6.2"/><circle cx="7" cy="9.2" r="1.2" fill="currentColor" stroke="none"/></svg>
             <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M1 11L11 1V11H1Z"/></svg>
@@ -4923,8 +4893,9 @@ class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement :
         </div>
         ${predictiveHtml}
         ${navBarHtml}
-      </div>
+      </div>`, showBezel)}
     `;
+    this._root.querySelector('.time').textContent = time;
   }
 }
 function registerAndroidStarter() {
@@ -5073,7 +5044,8 @@ class AgDeckStage extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cl
     const stageWrap = this._root.querySelector('.stage-wrap');
     const scaler = this._root.querySelector('.scaler');
     if (!stageWrap || !scaler) return;
-    const rect = stageWrap.getBoundingClientRect();
+    // Layout dimensions exclude the outer canvas transform and preview zoom.
+    const rect = { width: stageWrap.clientWidth, height: stageWrap.clientHeight };
     if (rect.width <= 0 || rect.height <= 0) return;
     const scale = Math.min(rect.width / DECK_CANONICAL.width, rect.height / DECK_CANONICAL.height);
     scaler.style.transform = `scale(${scale})`;
@@ -5885,55 +5857,36 @@ exports["registerImageSlotStarter"] = registerImageSlotStarter;
  * <ag-ios-frame>, <ag-ios-navbar>, <ag-ios-tabbar>, <ag-ios-sheet>
  * Zero-CDN Apple HIG (iOS 18-26 / Liquid Glass) device frame & chrome primitives.
  */
-const IOS_PRESETS = {
-  'iphone-16': {
-    label: 'iPhone 16',
-    width: 393,
-    height: 852,
-    safeTop: 59,
-    safeBottom: 34,
-    landscapeSide: 59,
-    landscapeBottom: 21,
-    radius: 55,
-    island: { width: 126, height: 37, top: 11 },
-  },
-  'iphone-16-pro': {
-    label: 'iPhone 16 Pro',
-    width: 402,
-    height: 874,
-    safeTop: 62,
-    safeBottom: 34,
-    landscapeSide: 62,
-    landscapeBottom: 21,
-    radius: 55,
-    island: { width: 126, height: 37, top: 11 },
-  },
-  'iphone-16-pro-max': {
-    label: 'iPhone 16 Pro Max',
-    width: 440,
-    height: 956,
-    safeTop: 62,
-    safeBottom: 34,
-    landscapeSide: 62,
-    landscapeBottom: 21,
-    radius: 55,
-    island: { width: 126, height: 37, top: 11 },
-  },
-  'ipad-pro-11': {
-    label: 'iPad Pro 11"',
-    width: 834,
-    height: 1194,
-    safeTop: 24,
-    safeBottom: 20,
-    landscapeSide: 0,
-    landscapeBottom: 20,
-    radius: 18,
-    island: null,
-  },
-};
+const { deviceFrame, wrapDeviceFrame } = __agReq("./device-frame.js");
+
+function iosPreset(key, orientation, posture) {
+  const frame = deviceFrame('ios', key, orientation, posture);
+  const { width, height, radius, watch, home, duo, form, cutout } = frame;
+  const island = cutout?.type === 'island' ? cutout : null;
+  const tablet = form === 'tablet';
+  const safeTop = watch ? 0 : tablet ? 24 : duo ? 44 : home ? 20 : island ? (radius >= 62 ? 62 : 59) : 47;
+  const safeBottom = watch || home ? 0 : tablet ? 20 : 34;
+  const landscapeSide = tablet || home ? 0 : safeTop;
+  const landscapeBottom = tablet ? safeBottom : home ? 0 : 21;
+  return { frame, width, height, radius, island, safeTop, safeBottom, landscapeSide, landscapeBottom };
+}
+
+const iosModels = [
+  'iphone-16', 'iphone-16-pro', 'iphone-16-pro-max', 'iphone-duo', 'iphone-duo-unfolded',
+  'ipad', 'ipad-mini', 'ipad-mini-a20', 'ipad-air-11', 'ipad-air-13', 'ipad-pro-11',
+  'ipad-pro-11-m4', 'ipad-pro-12', 'ipad-pro-13',
+  'apple-watch', 'apple-watch-series-10-42mm', 'apple-watch-series-10-46mm',
+  'apple-watch-series-9-41mm', 'apple-watch-series-9-45mm', 'apple-watch-ultra', 'apple-watch-ultra-3',
+];
+const IOS_PRESETS = Object.fromEntries(iosModels.map(key => {
+  const { frame, ...metrics } = iosPreset(key);
+  const label = key.replaceAll('-', ' ').replace('iphone', 'iPhone').replace('ipad', 'iPad')
+    .replace(/\b(pro|max|duo|mini|air|apple|watch|series|ultra|unfolded)\b/g, word => word[0].toUpperCase() + word.slice(1));
+  return [key, { ...metrics, label }];
+}));
 class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : class {}) {
   static get observedAttributes() {
-    return ['preset', 'device', 'data-surface-mode', 'theme', 'appearance', 'time', 'orientation', 'bezel', 'glass'];
+    return ['preset', 'device', 'data-surface-mode', 'theme', 'appearance', 'time', 'orientation', 'posture', 'bezel', 'glass'];
   }
 
   constructor() {
@@ -5962,10 +5915,9 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
 
   _getMetrics() {
     const key = this.getAttribute('preset') || this.getAttribute('device') || 'iphone-16';
-    const base = IOS_PRESETS[key] || IOS_PRESETS['iphone-16'];
-    const landscape = this.getAttribute('orientation') === 'landscape';
-    const width = landscape ? base.height : base.width;
-    const height = landscape ? base.width : base.height;
+    const base = iosPreset(key, this.getAttribute('orientation'), this.getAttribute('posture'));
+    const { width, height } = base;
+    const landscape = Boolean(base.frame.landscape);
     const safeTop = landscape ? 0 : base.safeTop;
     const safeBottom = landscape ? base.landscapeBottom : base.safeBottom;
     const safeLeft = landscape ? base.landscapeSide : 0;
@@ -5979,28 +5931,10 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
     if (!m.landscape && m.safeTop > 0) {
       rects.push({ id: 'ios-status-bar', kind: 'status-bar', x: 0, y: 0, width: m.width, height: m.safeTop });
     }
-    if (m.base.island) {
-      if (!m.landscape) {
-        const iw = m.base.island.width;
-        const ih = m.base.island.height;
-        rects.push({
-          id: 'ios-dynamic-island',
-          kind: 'dynamic-island',
-          x: Math.round((m.width - iw) / 2),
-          y: m.base.island.top,
-          width: iw,
-          height: ih,
-        });
-      } else {
-        rects.push({
-          id: 'ios-dynamic-island',
-          kind: 'dynamic-island',
-          x: m.base.island.top,
-          y: Math.round((m.height - m.base.island.width) / 2),
-          width: m.base.island.height,
-          height: m.base.island.width,
-        });
-      }
+    if (m.base.island && !m.landscape && this.getAttribute('bezel') !== 'false') {
+      const { width, height, top } = m.base.island;
+      rects.push({ id: 'ios-dynamic-island', kind: 'dynamic-island',
+        x: Math.round((m.width - width) / 2), y: top, width, height });
     }
     if (m.safeBottom > 0) {
       rects.push({
@@ -6039,7 +5973,7 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
     const dark = this._isDarkMode();
     const time = this.getAttribute('time') || '9:41';
     const showBezel = this.getAttribute('bezel') !== 'false';
-    const marginX = m.width >= 414 ? 20 : 16;
+    const marginX = m.base.frame.watch ? 10 : m.width >= 414 ? 20 : 16;
 
     this.style.setProperty('--ag-safe-top', `${m.safeTop}px`);
     this.style.setProperty('--safe-top', `${m.safeTop}px`);
@@ -6058,17 +5992,10 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
 
     const bg = dark ? '#000000' : '#ffffff';
     const fg = dark ? '#ffffff' : '#000000';
-    const bezelBorder = showBezel ? (dark ? '8px solid #1f1f22' : '8px solid #141413') : '1px solid rgba(60,60,67,0.18)';
-    const radius = showBezel ? m.base.radius : 12;
-
-    const islandHtml =
-      m.base.island && !m.landscape
-        ? `<div class="island" data-ue-chrome="true" aria-hidden="true" style="width:${m.base.island.width}px;height:${m.base.island.height}px;top:${m.base.island.top}px;"></div>`
-        : '';
-
-    const statusBarHtml = !m.landscape
+    const frame = m.base.frame;
+    const statusBarHtml = m.safeTop > 0
       ? `<header class="status-bar" data-ue-chrome="true" data-role="safe-top" aria-hidden="true" style="height:${m.safeTop}px;">
-          <span class="time">${time}</span>
+          <span class="time"></span>
           <span class="status-icons">
             <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor" aria-hidden="true">
               <rect x="0" y="7" width="3" height="4" rx="0.8"/>
@@ -6094,6 +6021,10 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
       <style>
         :host {
           display: inline-block;
+          position: relative;
+          vertical-align: top;
+          width: ${m.width}px;
+          height: ${m.height}px;
           box-sizing: border-box;
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
           -webkit-font-smoothing: antialiased;
@@ -6103,13 +6034,11 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
           position: relative;
           width: ${m.width}px;
           height: ${m.height}px;
-          border-radius: ${radius}px;
-          border: ${bezelBorder};
+          border-radius: ${showBezel ? frame.corners : '12px'};
           background: var(--color-bg-canvas, ${bg});
           overflow: hidden;
           box-sizing: border-box;
           container-type: inline-size;
-          box-shadow: ${showBezel ? '0 24px 60px rgba(0,0,0,0.34), 0 0 0 0.5px rgba(255,255,255,0.12)' : 'none'};
         }
         .viewport {
           position: relative;
@@ -6117,10 +6046,12 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
           height: 100%;
           overflow-y: auto;
           overflow-x: hidden;
+          scrollbar-width: none;
           box-sizing: border-box;
           background: var(--color-bg-canvas, var(--bg-primary, ${bg}));
           color: var(--color-text-primary, var(--label-primary, ${fg}));
         }
+        .viewport::-webkit-scrollbar { display: none; }
         .status-bar {
           position: absolute;
           top: 0;
@@ -6130,34 +6061,18 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
           display: flex;
           align-items: center;
           justify-content: space-between;
-          padding: 0 22px;
+          padding: ${m.base.island ? '0 31px 0 49px' : '0 22px'};
           pointer-events: none;
           color: var(--ag-status-ink, var(--color-text-primary, ${fg}));
-          font-size: 15px;
+          font-size: ${m.base.island ? 17 : 15}px;
           font-weight: 600;
           letter-spacing: -0.24px;
           font-variant-numeric: tabular-nums;
-        }
-        :host-context([data-surface-mode="dark"]) .status-bar {
-          color: var(--ag-status-ink, var(--color-text-primary, #ffffff));
-        }
-        :host-context([data-surface-mode="dark"]) .home-pill {
-          background: rgba(255,255,255,0.82);
         }
         .status-icons {
           display: inline-flex;
           align-items: center;
           gap: 6px;
-        }
-        .island {
-          position: absolute;
-          left: 50%;
-          transform: translateX(-50%);
-          z-index: 50;
-          background: #000000;
-          border-radius: 9999px;
-          pointer-events: none;
-          box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08);
         }
         .home-zone {
           position: absolute;
@@ -6180,18 +6095,21 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
           background: ${dark ? 'rgba(255,255,255,0.88)' : 'rgba(0,0,0,0.85)'};
         }
       </style>
-      <div class="shell" data-platform="ios" data-preset="${m.key}" data-surface-mode="${dark ? 'dark' : 'light'}">
-        ${islandHtml}
+      ${wrapDeviceFrame(frame, `<div class="shell" data-platform="ios" data-surface-mode="${dark ? 'dark' : 'light'}">
         ${statusBarHtml}
         <div class="viewport" part="viewport">
           <slot></slot>
         </div>
         <slot name="overlay"></slot>
-        <div class="home-zone" data-ue-chrome="true" data-role="safe-bottom" aria-hidden="true">
+        ${m.safeBottom ? `<div class="home-zone" data-ue-chrome="true" data-role="safe-bottom" aria-hidden="true">
           <div class="home-pill"></div>
-        </div>
-      </div>
+        </div>` : ''}
+      </div>`, showBezel)}
     `;
+    const shell = this._root.querySelector('.shell');
+    shell.dataset.preset = m.key;
+    const clock = this._root.querySelector('.time');
+    if (clock) clock.textContent = time;
   }
 }
 class AgIosNavbar extends (typeof HTMLElement !== 'undefined' ? HTMLElement : class {}) {
@@ -8032,12 +7950,14 @@ class AgWebShell extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
       <style>
         :host {
           display: inline-block;
+          max-width: 100%;
           box-sizing: border-box;
           font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
           color: ${fg};
         }
         .shell {
           width: ${m.width}px;
+          max-width: 100%;
           border: 1px solid ${border};
           border-radius: 10px;
           overflow: hidden;
@@ -8045,7 +7965,8 @@ class AgWebShell extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
           box-sizing: border-box;
         }
         .bp-bar {
-          height: 40px;
+          min-height: 40px;
+          flex-wrap: wrap;
           padding: 0 12px;
           background: ${barBg};
           border-bottom: 1px solid ${border};
@@ -8057,6 +7978,7 @@ class AgWebShell extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
         }
         .bp-group, .bp-meta {
           display: inline-flex;
+          flex-wrap: wrap;
           align-items: center;
           gap: 6px;
         }
@@ -8238,12 +8160,14 @@ class AgWindowFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : 
       <style>
         :host {
           display: inline-block;
+          max-width: 100%;
           box-sizing: border-box;
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
           color: ${fg};
         }
         .window {
           width: ${width}px;
+          max-width: 100%;
           border-radius: 12px;
           border: 1px solid ${border};
           background: ${bg};
@@ -8393,6 +8317,101 @@ exports["registerWindowFrameStarter"] = registerWindowFrameStarter;
 exports["WINDOW_PRESETS"] = WINDOW_PRESETS;
 
   });
+  __agDef("./device-frame.js", function(exports, __agReq, module) {
+const { findDeviceFrame, rotateFrame, fourSides, leftRight, frameVariables, isWatchForm, mobileFrameCss } = __agReq("./mobile-use.generated.js");
+
+const androidModels = {
+  compact: 'phone', 'compact-floor': 'phone', medium: 'fold', expanded: 'tablet',
+};
+const appleModels = {
+  'ipad-mini': 'ipad mini a17', 'ipad-air': 'ipad air 11', 'ipad-pro': 'ipad pro 11',
+  'ipad-pro-13': 'ipad pro 13 m4', 'watch-42': 'watch series 10 42', 'watch-46': 'watch series 10 46',
+};
+
+// Old Android window-size presets describe layout breakpoints, not a physical model.
+const windowSizes = { 'compact-floor': [360, 800], medium: [700, 840], expanded: [840, 1180] };
+function deviceFrame(platform, key, orientation, posture) {
+  const android = platform === 'android';
+  const id = key.toLowerCase().trim().replace(/[ _]+/g, '-');
+  const models = android ? androidModels : appleModels;
+  const name = Object.hasOwn(models, id) ? models[id] : id.replaceAll('-', ' ');
+  const model = !android && !/iphone|ipad|watch|duo/.test(name) ? 'iphone 16' : name;
+  let frame = findDeviceFrame(model, platform);
+  if (android && Object.hasOwn(windowSizes, id)) frame.screen = windowSizes[id];
+  const watch = isWatchForm(frame.form);
+  const duo = frame.form === 'duo';
+  const unfolded = duo && (posture ? posture === 'unfolded' : /unfolded|open/.test(name));
+  if (unfolded) frame = { ...frame, ...frame.open };
+  if (!duo && !watch && orientation === 'landscape') frame = rotateFrame(frame);
+  const [width, height] = frame.screen;
+  const [top, right, bottom, left] = fourSides(frame.bezel);
+  const [rl, rr] = leftRight(frame.radius);
+  return {
+    ...frame, platform, width, height, watch, duo, unfolded, top, right, bottom, left,
+    corners: [rl, rr, rr, rl].map(r => r + 'px').join(' '),
+  };
+}
+
+// The canvas already applies zoom. One device point here is one layout pixel.
+const frameCss = mobileFrameCss + `
+  .hardware.phone-frame {
+    --u: 1px;
+    --shadow-contact: .5;
+    --shadow-near: .62;
+    --shadow-far: .7;
+    position: absolute;
+    top: calc(-1px * var(--bt));
+    left: calc(-1px * var(--bl));
+    margin: 0;
+    pointer-events: none;
+  }
+  .hardware *, .hardware *::before, .hardware *::after { box-sizing: border-box; }
+  .hardware .phone-screen { display: block; pointer-events: auto; isolation: isolate; }
+  .hardware .bezel-notch, .hardware .frame-crease { z-index: 5; }
+  .hardware[data-orientation="landscape"][data-crease="true"] .frame-crease {
+    inset: calc(50% - 15px) calc(var(--br) * 1px) auto calc(var(--bl) * 1px);
+    width: auto; height: 30px;
+    background: linear-gradient(transparent, #0002 38%, #ffffff17 50%, #0001 62%, transparent);
+  }
+  :host-context([data-theme="light"]) .hardware {
+    --shadow-contact: .2; --shadow-near: .26; --shadow-far: .3;
+  }
+  :host-context([data-theme="light"]) .hw-strap { --strap: #2f3238; }
+  :host-context([data-theme="light"]) .hardware[data-form-factor="watch-ultra"] .hw-strap { --strap: #3c3e41; }
+`;
+function wrapDeviceFrame(f, screen, bezel) {
+  if (!bezel) return screen;
+  const parts = [];
+  const key = ([side, at, len]) => parts.push(`<i class="hw" data-side="${side}" style="--at:${at};--len:${len}"></i>`);
+  for (const k of f.keys || []) key(k);
+  if (f.control) parts.push('<i class="hw-control"></i>');
+  if (f.watch) {
+    parts.push('<i class="hw-strap" style="top:0"></i><i class="hw-strap is-bottom"></i>');
+    if (f.form === 'watch-ultra') parts.push('<i class="hw-guard"></i>');
+    key(['right', ...f.side]);
+    if (f.action) parts.push(`<i class="hw-action" style="--at:${f.action[0]};--len:${f.action[1]}"></i>`);
+  }
+  const cutout = f.landscape ? 'none' : f.cutout?.type || 'none';
+  return `<style>${frameCss}</style>
+    <div class="hardware phone-frame" style="${frameVariables(f)}" data-platform="${f.platform}"
+      data-form-factor="${f.form}" data-finish="${f.finish}" data-orientation="${f.landscape ? 'landscape' : 'portrait'}"
+      data-cutout="${cutout}" data-lens="${f.lens || 'none'}" data-home="${Boolean(f.home && !f.landscape)}"
+      data-crease="${Boolean(f.crease || f.unfolded)}" data-duo-state="${f.duo ? (f.unfolded ? 'unfolded' : 'folded') : ''}">
+      <div id="frame-hardware" data-ue-chrome="true" aria-hidden="true">${parts.join('')}</div>
+      ${f.crown ? `<i class="watch-crown" aria-hidden="true" style="--at:${f.crown[0]};--len:${f.crown[1]}"></i>` : ''}
+      <div class="frame-body" aria-hidden="true"></div>
+      <i class="frame-spine" aria-hidden="true"></i><i class="frame-lens" aria-hidden="true"></i>
+      <i class="frame-home" aria-hidden="true"></i>
+      <div class="phone-screen">${screen}</div>
+      <div class="bezel-notch" data-ue-chrome="true" aria-hidden="true"></div>
+      <div class="frame-crease" aria-hidden="true"></div>
+    </div>`;
+}
+
+exports["deviceFrame"] = deviceFrame;
+exports["wrapDeviceFrame"] = wrapDeviceFrame;
+
+  });
   __agDef("./index.js", function(exports, __agReq, module) {
 /**
  * AGY Design — Zero-CDN Vanilla Web Component Starter Registry & Catalog.
@@ -8458,7 +8477,7 @@ const STARTER_CATALOG = {
     platforms: ['ios'],
     title: 'iOS Device Frame (Apple HIG / Liquid Glass)',
     presets: IOS_PRESETS,
-    attributes: ['preset', 'data-surface-mode', 'time', 'orientation', 'bezel', 'glass'],
+    attributes: ['preset', 'device', 'data-surface-mode', 'time', 'orientation', 'posture', 'bezel', 'glass'],
     cssVars: ['--ag-safe-top', '--safe-top', '--inset-top', '--ag-safe-bottom', '--safe-bottom', '--inset-bottom', '--ag-margin-x', '--ag-touch-min'],
     methods: ['getExclusionRects()'],
     snippet: '<ag-ios-frame preset="iphone-16" data-surface-mode="light"><ag-ios-navbar title="Home" variant="large"></ag-ios-navbar></ag-ios-frame>',
@@ -8469,7 +8488,7 @@ const STARTER_CATALOG = {
     platforms: ['android'],
     title: 'Android M3 Edge-to-Edge Frame',
     presets: ANDROID_PRESETS,
-    attributes: ['preset', 'nav-mode', 'data-surface-mode', 'time', 'predictive-back', 'bezel'],
+    attributes: ['preset', 'device', 'orientation', 'nav-mode', 'data-surface-mode', 'time', 'predictive-back', 'bezel'],
     cssVars: ['--ag-safe-top', '--safe-top', '--inset-top', '--ag-safe-bottom', '--safe-bottom', '--inset-bottom', '--ag-edge-gesture', '--ag-touch-min'],
     methods: ['getExclusionRects()'],
     snippet: '<ag-android-frame preset="compact" nav-mode="gesture" data-surface-mode="light"></ag-android-frame>',
@@ -8603,6 +8622,127 @@ registerAllStarters();
 exports["getStarterSpec"] = getStarterSpec;
 exports["registerAllStarters"] = registerAllStarters;
 exports["STARTER_CATALOG"] = STARTER_CATALOG;
+
+  });
+  __agDef("./mobile-use.generated.js", function(exports, __agReq, module) {
+// Generated from Mobile Use runtime/src/hub/ui by runtime/scripts/mobile-frames.mjs.
+
+const keysLeftRight = (action, up, down, power, long = 63) => [
+  ['left', action, 34, ''],
+  ['left', up, long, 'volume_up'],
+  ['left', down, long, 'volume_down'],
+  ['right', power, 101, 'lock'],
+];
+const ISLAND = { type: 'island', width: 125, height: 37, top: 12 };
+const SMALL_ISLAND = { type: 'island', width: 95, height: 36.5, top: 13.5 };
+const notch = (width, height) => ({ type: 'notch', width, height, top: 0 });
+const HOLE = { type: 'hole', width: 22, height: 22, top: 14 };
+
+const DEVICE_FRAMES = [
+  // iPhone Duo. Open, the same body shows its inner display.
+  { match: /\bduo\b/i, form: 'duo', finish: 'natural', screen: [466, 678], radius: [3, 59], outer: [7, 76], bezel: [14, 22, 14, 26],
+    keys: [['right', 202, 92, 'lock'], ['top', 236, 63, 'volume_down'], ['top', 316, 63, 'volume_up']],
+    open: { screen: [922, 678], radius: 57, outer: 74, bezel: 17,
+      keys: [['right', 196, 92, 'lock'], ['top', 712, 63, 'volume_down'], ['top', 790, 63, 'volume_up']] } },
+
+  { match: /iphone 1[67]e/i, screen: [390, 844], radius: 47.3, outer: 68, bezel: 22, finish: 'silver', cutout: notch(162, 33), keys: keysLeftRight(160, 221, 300, 262) },
+  { match: /iphone 18 pro max/i, screen: [440, 956], radius: 62, outer: 80, bezel: 18, finish: 'graphite', cutout: SMALL_ISLAND, control: true, keys: keysLeftRight(180, 268, 354, 293) },
+  { match: /iphone 1[67] pro max/i, screen: [440, 956], radius: 62, outer: 80, bezel: 18, finish: 'graphite', cutout: ISLAND, control: true, keys: keysLeftRight(180, 268, 354, 293) },
+  { match: /iphone air/i, screen: [420, 912], radius: 62, outer: 80, bezel: 18, finish: 'natural', cutout: ISLAND, control: true, keys: keysLeftRight(172, 256, 338, 280) },
+  { match: /iphone 18 pro/i, screen: [402, 874], radius: 62, outer: 80, bezel: 18, finish: 'graphite', cutout: SMALL_ISLAND, control: true, keys: keysLeftRight(160, 221, 300, 262) },
+  { match: /iphone (1[67] pro|1[78]\b)/i, screen: [402, 874], radius: 62, outer: 80, bezel: 18, finish: 'graphite', cutout: ISLAND, control: true, keys: keysLeftRight(160, 221, 300, 262) },
+  { match: /iphone (15 pro max|16 plus)/i, screen: [430, 932], radius: 55, outer: 74, bezel: 18, finish: 'graphite', cutout: ISLAND, keys: keysLeftRight(175, 255, 345, 270) },
+  { match: /iphone (15 plus|14 pro max)/i, screen: [430, 932], radius: 55, outer: 74, bezel: 20, finish: 'graphite', cutout: ISLAND, keys: keysLeftRight(173, 237, 322, 282) },
+  { match: /iphone (15 pro|16\b)/i, screen: [393, 852], radius: 55, outer: 75, bezel: 18, finish: 'graphite', cutout: ISLAND, keys: keysLeftRight(160, 221, 300, 262) },
+  { match: /iphone (15\b|14 pro)/i, screen: [393, 852], radius: 55, outer: 75, bezel: 21, finish: 'silver', cutout: ISLAND, keys: keysLeftRight(174, 239, 324, 284) },
+  { match: /iphone (14 plus|1[23] pro max)/i, screen: [428, 926], radius: 53.3, outer: 75, bezel: 22, finish: 'silver', cutout: notch(162, 33), keys: keysLeftRight(186, 249, 333, 272) },
+  { match: /iphone 1[23] mini/i, screen: [360, 780], radius: 44, outer: 65, bezel: 22, finish: 'silver', cutout: notch(175, 32), keys: keysLeftRight(138, 206, 297, 229) },
+  { match: /iphone 1[34]\b/i, screen: [390, 844], radius: 47.3, outer: 68, bezel: 22, finish: 'silver', cutout: notch(162, 33), keys: keysLeftRight(143, 207, 291, 230) },
+  { match: /iphone 12\b/i, screen: [390, 844], radius: 47, outer: 68, bezel: 22, finish: 'silver', cutout: notch(211, 32), keys: keysLeftRight(143, 207, 291, 230) },
+  { match: /iphone (11 pro max|xs max)/i, screen: [414, 896], radius: 39, outer: 67, bezel: 29, finish: 'silver', cutout: notch(209, 30), keys: keysLeftRight(147, 217, 306, 240) },
+  { match: /iphone (11 pro|xs?\b)/i, screen: [375, 812], radius: 39, outer: 67, bezel: 29, finish: 'silver', cutout: notch(209, 30), keys: keysLeftRight(147, 217, 306, 240) },
+  { match: /iphone (11|xr)\b/i, screen: [414, 896], radius: 41.5, outer: 70, bezel: 29, finish: 'silver', cutout: notch(230, 33), keys: keysLeftRight(131, 194, 275, 216) },
+  { match: /iphone (se|[5-8])/i, screen: [375, 667], radius: 1, outer: 61, bezel: [111, 28, 111, 28], finish: 'silver', home: true, keys: keysLeftRight(114, 188, 269, 188) },
+
+  { match: /ipad mini.*a20/i, form: 'tablet', finish: 'space', screen: [756, 1158], radius: 47, outer: 81, bezel: 45, lens: 'top', keys: [['top', 90, 58, 'volume_down'], ['top', 165, 58, 'volume_up'], ['top', 698, 58, 'lock']] },
+  { match: /ipad mini.*(a17|6th)/i, form: 'tablet', finish: 'space', screen: [744, 1133], radius: 21.5, outer: 81, bezel: 60, lens: 'top', keys: [['top', 82, 58, 'volume_down'], ['top', 158, 58, 'volume_up'], ['top', 724, 58, 'lock']] },
+  { match: /ipad pro.*13.*m[4-9]/i, form: 'tablet', finish: 'space', screen: [1032, 1376], radius: 30, outer: 75, bezel: 46, lens: 'right', keys: [['right', 100, 55, 'volume_up'], ['right', 163, 55, 'volume_down'], ['top', 988, 62, 'lock']] },
+  { match: /ipad pro.*11.*m[4-9]/i, form: 'tablet', finish: 'space', screen: [834, 1210], radius: 30, outer: 75, bezel: 46, lens: 'right', keys: [['right', 100, 55, 'volume_up'], ['right', 163, 55, 'volume_down'], ['top', 790, 62, 'lock']] },
+  { match: /ipad air.*13/i, form: 'tablet', finish: 'silver', screen: [1024, 1366], radius: 18, outer: 81, bezel: 59, lens: 'right', keys: [['right', 120, 55, 'volume_up'], ['right', 182, 55, 'volume_down'], ['top', 996, 62, 'lock']] },
+  { match: /ipad (air.*(11|[45]th)|.*(a16|10th))/i, form: 'tablet', finish: 'silver', screen: [820, 1180], radius: 21, outer: 81, bezel: 59, lens: 'right', keys: [['right', 120, 55, 'volume_up'], ['right', 182, 55, 'volume_down'], ['top', 792, 62, 'lock']] },
+  { match: /ipad pro.*12/i, form: 'tablet', finish: 'space', screen: [1024, 1366], radius: 18, outer: 61, bezel: 46, lens: 'top', keys: [['right', 113, 50, 'volume_up'], ['right', 167, 50, 'volume_down'], ['top', 924, 62, 'lock']] },
+  { match: /ipad pro.*11/i, form: 'tablet', finish: 'space', screen: [834, 1194], radius: 18, outer: 61, bezel: 46, lens: 'top', keys: [['right', 113, 50, 'volume_up'], ['right', 167, 50, 'volume_down'], ['top', 734, 62, 'lock']] },
+  { match: /ipad/i, form: 'tablet', finish: 'silver', screen: [810, 1080], radius: 1, outer: 48, bezel: [83, 47, 83, 47], home: true, lens: 'top', keys: [['right', 84, 55, 'volume_up'], ['right', 147, 55, 'volume_down'], ['top', 777, 62, 'lock']] },
+
+  { match: /watch.*ultra( 2)?( 49mm| \(49mm\)|$)/i, form: 'watch-ultra', finish: 'natural', screen: [205, 251], radius: 54, outer: 85, bezel: 31, crown: [64, 46], side: [146, 52], action: [120, 52] },
+  { match: /watch.*ultra/i, form: 'watch-ultra', finish: 'natural', screen: [211, 257], radius: 57, outer: 86, bezel: 31, crown: [66, 46], side: [150, 52], action: [124, 52] },
+  { match: /watch.*(series 1[0-9]).*42/i, form: 'watch', finish: 'graphite', screen: [187, 223], radius: 44, outer: 65.5, bezel: 22, crown: [55, 42], side: [137, 56] },
+  { match: /watch.*(series 1[0-9])/i, form: 'watch', finish: 'graphite', screen: [208, 248], radius: 50, outer: 72.5, bezel: 22, crown: [65, 44], side: [153, 60] },
+  { match: /watch.*(series [789]).*41/i, form: 'watch', finish: 'graphite', screen: [176, 215], radius: 38, outer: 60, bezel: 22, crown: [55, 42], side: [137, 54] },
+  { match: /watch.*(series [789])/i, form: 'watch', finish: 'graphite', screen: [198, 242], radius: 42, outer: 64, bezel: 22, crown: [65, 44], side: [153, 58] },
+  { match: /watch.*4[04] ?mm/i, form: 'watch', finish: 'silver', screen: [173, 211], radius: 31, outer: 58, bezel: 28, crown: [58, 42], side: [141, 54] },
+  { match: /watch/i, form: 'watch', finish: 'graphite', screen: [208, 248], radius: 50, outer: 72.5, bezel: 22, crown: [65, 44], side: [153, 60] },
+
+  { match: /tablet/i, android: true, form: 'tablet', finish: 'porcelain', screen: [800, 1280], radius: 16, outer: 60, bezel: 46, lens: 'right', keys: [['right', 110, 58, 'lock'], ['right', 188, 112, 'volume_up']] },
+  { match: /fold/i, android: true, form: 'foldable', finish: 'obsidian', screen: [673, 841], radius: 24, outer: 38, bezel: 15, crease: true, keys: [['right', 250, 54, 'lock'], ['right', 330, 116, 'volume_up']] },
+];
+const DEFAULT_IPHONE = { screen: [402, 874], radius: 62, outer: 80, bezel: 18, finish: 'graphite', cutout: ISLAND, control: true, keys: keysLeftRight(160, 221, 300, 262) };
+const DEFAULT_ANDROID = { screen: [412, 915], radius: 38, outer: 55, bezel: 17, finish: 'obsidian', cutout: HOLE, keys: [['right', 236, 50, 'lock'], ['right', 318, 112, 'volume_up']] };
+
+const MAX_SCALE = { watch: 1.5, 'watch-ultra': 1.5 };
+const isWatchForm = (form) => form === 'watch' || form === 'watch-ultra';
+const fourSides = (value) => (Array.isArray(value) ? value : [value, value, value, value]);
+const leftRight = (value) => (Array.isArray(value) ? value : [value, value]);
+
+function findDeviceFrame(name, platform) {
+  const android = platform === 'android';
+  const known = DEVICE_FRAMES.find((f) => Boolean(f.android) === android && f.match.test(name));
+  return { form: 'phone', ...(known || (android ? DEFAULT_ANDROID : DEFAULT_IPHONE)) };
+}
+
+/** Turns a portrait frame counterclockwise, as when a phone is laid on its left side. */
+function rotateFrame(frame) {
+  const [top, right, bottom, left] = fourSides(frame.bezel);
+  const width = frame.screen[0] + left + right;
+  const turned = { left: 'bottom', right: 'top', top: 'left' };
+  return {
+    ...frame,
+    landscape: true,
+    screen: [frame.screen[1], frame.screen[0]],
+    bezel: [right, bottom, left, top],
+    keys: (frame.keys || []).map(([side, at, length, action]) =>
+      [turned[side], side === 'top' ? width - at - length : at, length, action]),
+    lens: frame.lens && (frame.lens === 'top' ? 'left' : 'top'),
+  };
+}
+
+function frameVariables(frame) {
+  const [top, right, bottom, left] = fourSides(frame.bezel);
+  const [screenLeft, screenRight] = leftRight(frame.radius);
+  const [outerLeft, outerRight] = leftRight(frame.outer);
+  const cutout = frame.cutout || { width: 0, height: 0, top: 0 };
+  const values = {
+    '--ow': frame.screen[0] + left + right,
+    '--oh': frame.screen[1] + top + bottom,
+    '--bt': top, '--br': right, '--bb': bottom, '--bl': left,
+    '--sl': screenLeft, '--sr': screenRight,
+    '--ol': outerLeft, '--or': outerRight,
+    '--cw': cutout.width, '--ch': cutout.height, '--ct': cutout.top,
+    '--max-scale': `${MAX_SCALE[frame.form] || 1.04}px`,
+    // The corners catch the light, and where they are depends on the shape.
+    '--corner': `${Math.round((Math.atan2(frame.screen[0], frame.screen[1]) * 180) / Math.PI)}deg`,
+  };
+  return Object.entries(values).map(([key, value]) => `${key}:${value}`).join(';');
+}
+exports["findDeviceFrame"] = findDeviceFrame;
+exports["rotateFrame"] = rotateFrame;
+exports["fourSides"] = fourSides;
+exports["leftRight"] = leftRight;
+exports["frameVariables"] = frameVariables;
+exports["isWatchForm"] = isWatchForm;
+const mobileFrameCss = "/* Hardware frames. Numbers are device points, scaled by --u.\n   From the outside in: silhouette, polished chamfer, brushed rail, black glass, screen. */\n\n@property --u { syntax: \"<length>\"; inherits: true; initial-value: 1px; }\n\n/* Finishes: hi = glint, lit = facing the light, mid = body, low = turning away. */\n.phone-frame { --hi: #dfe2e6; --lit: #97999f; --mid: #5d5f65; --low: #35373c; --outline: #0a0a0c; --chamfer-dim: #a4a7ad; }\n.phone-frame[data-finish=\"silver\"] { --hi: #ffffff; --lit: #dcdfe3; --mid: #a9adb4; --low: #787c84; --outline: #2a2c30; --chamfer-dim: #c3c7cd; }\n.phone-frame[data-finish=\"space\"] { --hi: #e9ebee; --lit: #a7aab0; --mid: #72757c; --low: #484b51; --outline: #111215; --chamfer-dim: #b2b5bb; }\n.phone-frame[data-finish=\"natural\"] { --hi: #fffaf0; --lit: #d9d3c7; --mid: #a29c91; --low: #6d6960; --outline: #24221f; --chamfer-dim: #c9c3b7; }\n.phone-frame[data-finish=\"obsidian\"] { --hi: #d5dbe4; --lit: #7f8794; --mid: #474d58; --low: #262a32; --outline: #08090b; --chamfer-dim: #98a0ad; }\n.phone-frame[data-finish=\"porcelain\"] { --hi: #ffffff; --lit: #e6e3dd; --mid: #bdb9b1; --low: #8f8b84; --outline: #33312e; --chamfer-dim: #d5d1c9; }\n\n.bezel-wrap {\n  container-type: size;\n  flex: 1;\n  min-height: 0;\n  width: 100%;\n  display: grid;\n  place-items: safe center;\n  perspective: 1500px;\n}\n.bezel-wrap[data-zoomed=\"true\"] { overflow: auto; scrollbar-width: none; }\n\n.phone-frame {\n  --ow: 438; --oh: 910; --bt: 18; --br: 18; --bb: 18; --bl: 18;\n  --sl: 62; --sr: 62; --ol: 80; --or: 80; --corner: 25deg; --max-scale: 1.04px;\n  --cw: 0; --ch: 0; --ct: 0;\n  /* Room above for the status pill, and around for the glow. */\n  --air-x: 36px; --air-top: 44px; --air-bottom: 24px;\n  --chamfer: 1.35; --rail: 5.25;\n  --warm: #f5ce8c; --cool: #75b8ff;\n  --edge: max(.7px, calc(1.05 * var(--u)));\n  --u: calc(min((100cqh - var(--air-top) - var(--air-bottom)) / var(--oh), (100cqw - var(--air-x)) / var(--ow), var(--max-scale)) * var(--zoom, 1));\n  position: relative;\n  width: calc(var(--ow) * var(--u));\n  height: calc(var(--oh) * var(--u));\n  margin: var(--air-top) calc(var(--air-x) / 2) var(--air-bottom);\n  flex-shrink: 0;\n}\n\n/* A layer inset by --d points keeps its corners concentric with the body. */\n#frame-hardware, .frame-body, .frame-body::before, .frame-body::after, .frame-glow, .frame-glow > i {\n  --d: 0;\n  position: absolute;\n  inset: calc(var(--d) * var(--u));\n  border-radius:\n    calc(max(0, var(--ol) - var(--d)) * var(--u))\n    calc(max(0, var(--or) - var(--d)) * var(--u))\n    calc(max(0, var(--or) - var(--d)) * var(--u))\n    calc(max(0, var(--ol) - var(--d)) * var(--u));\n}\n\n/* Polished chamfer: a thin mirror edge, brightest where it faces the light. */\n.frame-body {\n  background: linear-gradient(138deg,\n    var(--warm) 2%, #fff8e5 9%, var(--warm) 17%, var(--chamfer-dim) 32%,\n    var(--lit) 46%, var(--hi) 55%, var(--cool) 76%, #e4f5ff 91%, var(--cool));\n  box-shadow: 0 0 0 var(--edge) var(--outline);\n}\n.phone-frame, .fold-stage {\n  --drop:\n    0 calc(2 * var(--u)) calc(5 * var(--u)) rgba(0, 0, 0, var(--shadow-contact)),\n    0 calc(18 * var(--u)) calc(34 * var(--u)) calc(-8 * var(--u)) rgba(0, 0, 0, var(--shadow-near)),\n    0 calc(52 * var(--u)) calc(90 * var(--u)) calc(-26 * var(--u)) rgba(0, 0, 0, var(--shadow-far));\n}\n/* Brushed rail: glints sit in the corners, where the surface turns through the light. */\n.frame-body::before {\n  content: \"\";\n  --d: var(--chamfer);\n  background:\n    linear-gradient(135deg, #ffdb995c, transparent 30% 65%, #6aaeff66),\n    linear-gradient(180deg, #ffffff42, transparent 7% 91%, #0003),\n    conic-gradient(\n      var(--mid), var(--lit) calc(var(--corner) - 10deg),\n      var(--hi) var(--corner), var(--mid) calc(var(--corner) + 6deg),\n      var(--low) 65deg, var(--lit) 106deg,\n      var(--mid) calc(172deg - var(--corner)), var(--hi) calc(180deg - var(--corner)), var(--mid) calc(187deg - var(--corner)),\n      var(--low) 180deg,\n      var(--mid) calc(173deg + var(--corner)), var(--lit) calc(180deg + var(--corner)), var(--mid) calc(188deg + var(--corner)),\n      var(--low) 247deg, var(--lit) 286deg,\n      var(--mid) calc(352deg - var(--corner)), var(--hi) calc(360deg - var(--corner)), var(--mid) calc(367deg - var(--corner)), var(--mid));\n  box-shadow:\n    inset 0 0 0 calc(.85 * var(--u)) #0006,\n    inset 0 0 0 calc(1.55 * var(--u)) #fff3,\n    inset 0 0 calc(2.5 * var(--u)) #0008;\n}\n/* Cover glass: pure black with one soft reflection. */\n.frame-body::after {\n  content: \"\";\n  --d: calc(var(--chamfer) + var(--rail));\n  background:\n    linear-gradient(128deg, rgba(255, 255, 255, .08) 0%, rgba(255, 255, 255, .018) 9%, transparent 17%, transparent 86%, rgba(255, 255, 255, .06) 100%),\n    #020203;\n  box-shadow:\n    0 0 0 max(.5px, calc(.8 * var(--u))) rgba(0, 0, 0, .86),\n    inset 0 0 0 max(.5px, calc(.6 * var(--u))) rgba(255, 255, 255, .11),\n    inset 0 0 calc(5 * var(--u)) rgba(255, 255, 255, .035);\n}\n\n.phone-screen, .screen-layer {\n  position: absolute;\n  inset: calc(var(--bt) * var(--u)) calc(var(--br) * var(--u)) calc(var(--bb) * var(--u)) calc(var(--bl) * var(--u));\n  border-radius: calc(var(--sl) * var(--u)) calc(var(--sr) * var(--u)) calc(var(--sr) * var(--u)) calc(var(--sl) * var(--u));\n  overflow: hidden;\n}\n.phone-screen { background: var(--surface); display: flex; flex-direction: column; }\n.phone-frame.has-live .phone-screen { background: #000; }\n.screen-layer { pointer-events: none; z-index: 3; }\n\n/* Paint static gold and blue reflections behind the keys, so their edges stay sharp. */\n#frame-hardware {\n  box-shadow:\n    -1px -1px 0 var(--edge) var(--warm),\n    1px 1px 0 var(--edge) var(--cool),\n    -5px -6px 16px -4px #ffc16870,\n    5px 7px 18px -4px #489aff85,\n    -12px -13px 42px -12px #ffbb5536,\n    12px 16px 48px -12px #358aff52,\n    var(--drop);\n}\n\n.hw {\n  --out: 5.2;\n  position: absolute;\n  padding: 0;\n  border: 0;\n  background:\n    linear-gradient(var(--along, 180deg), rgba(255, 255, 255, .55), transparent 7%, transparent 93%, rgba(0, 0, 0, .55)),\n    linear-gradient(var(--across, 90deg), var(--mid), var(--hi) 9%, var(--lit) 19%, var(--mid) 34%, var(--low) 50%);\n  box-shadow: 0 0 0 max(.5px, calc(.7 * var(--u))) var(--outline);\n  transition: transform 110ms ease-out;\n}\n.hw[data-side=\"left\"], .hw[data-side=\"right\"] { top: calc(var(--at) * var(--u)); height: calc(var(--len) * var(--u)); width: calc(10 * var(--u)); }\n.hw[data-side=\"top\"], .hw[data-side=\"bottom\"] { left: calc(var(--at) * var(--u)); width: calc(var(--len) * var(--u)); height: calc(10 * var(--u)); --along: 90deg; }\n.hw[data-side=\"left\"] { left: calc(var(--out) * -1 * var(--u)); border-radius: calc(2 * var(--u)) 0 0 calc(2 * var(--u)); }\n.hw[data-side=\"right\"] { right: calc(var(--out) * -1 * var(--u)); border-radius: 0 calc(2 * var(--u)) calc(2 * var(--u)) 0; --across: 270deg; }\n.hw[data-side=\"top\"] { top: calc(var(--out) * -1 * var(--u)); border-radius: calc(2 * var(--u)) calc(2 * var(--u)) 0 0; --across: 180deg; }\n.hw[data-side=\"bottom\"] { bottom: calc(var(--out) * -1 * var(--u)); border-radius: 0 0 calc(2 * var(--u)) calc(2 * var(--u)); --across: 0deg; }\nbutton.hw { cursor: pointer; }\n/* A key is only a few pixels wide. Give it a target people can hit. */\nbutton.hw::after { content: \"\"; position: absolute; inset: -4px -9px; }\nbutton.hw[data-side=\"left\"]:active { transform: translateX(calc(2 * var(--u))); }\nbutton.hw[data-side=\"right\"]:active { transform: translateX(calc(-2 * var(--u))); }\nbutton.hw[data-side=\"top\"]:active { transform: translateY(calc(2 * var(--u))); }\nbutton.hw[data-side=\"bottom\"]:active { transform: translateY(calc(-2 * var(--u))); }\n\n/* Camera Control lies flush in the rail. */\n.hw-control {\n  position: absolute;\n  z-index: 1;\n  right: 0;\n  top: 64.5%;\n  width: calc(4.6 * var(--u));\n  height: 9%;\n  border-radius: calc(2 * var(--u)) 0 0 calc(2 * var(--u));\n  background: linear-gradient(180deg, var(--low), var(--mid) 18%, var(--mid) 82%, var(--low));\n  box-shadow: inset 0 0 0 max(.5px, calc(.6 * var(--u))) rgba(0, 0, 0, .5);\n}\n.frame-body { z-index: 0; }\n\n/* The antenna breaks sit on the rail, outside the picture and clear of the keys. */\n.phone-frame[data-orientation=\"portrait\"]:is([data-form-factor=\"phone\"], [data-form-factor=\"tablet\"])::before {\n  content: \"\";\n  position: absolute;\n  inset: 0;\n  z-index: 1;\n  pointer-events: none;\n  --seam: linear-gradient(#0005, #0009 62%, #fff6);\n  --joint: calc((var(--chamfer) + var(--rail)) * var(--u)) max(1px, calc(2.4 * var(--u)));\n  background:\n    var(--seam) left 15% / var(--joint), var(--seam) right 15% / var(--joint),\n    var(--seam) left 85% / var(--joint), var(--seam) right 85% / var(--joint);\n  background-repeat: no-repeat;\n}\n.phone-frame[data-cutout=\"island\"]::after {\n  content: \"\";\n  position: absolute;\n  top: calc(7.4 * var(--u));\n  left: 50%;\n  transform: translateX(-50%);\n  width: calc(55 * var(--u));\n  height: max(1px, calc(2.4 * var(--u)));\n  border-radius: 99px;\n  background: repeating-linear-gradient(90deg, #111214 0 1px, #292a2c 1px 2px);\n  box-shadow: inset 0 1px 1px #000a, 0 .5px .5px #fff2;\n  pointer-events: none;\n}\n\n/* Display cutouts. The simulator's picture has none, so the frame draws them. */\n.bezel-notch {\n  display: none;\n  position: absolute;\n  z-index: 4;\n  left: calc(50% + (var(--bl) - var(--br)) * var(--u) / 2);\n  top: calc((var(--bt) + var(--ct)) * var(--u));\n  width: calc(var(--cw) * var(--u));\n  height: calc(var(--ch) * var(--u));\n  transform: translateX(-50%);\n  background: #000;\n  pointer-events: none;\n}\n.phone-frame[data-cutout=\"island\"] .bezel-notch { display: block; border-radius: 99px; }\n.phone-frame[data-cutout=\"island\"] .bezel-notch::after,\n.phone-frame[data-cutout=\"hole\"] .bezel-notch::after {\n  content: \"\";\n  position: absolute;\n  right: calc(var(--ch) * .28 * var(--u));\n  top: 50%;\n  width: calc(var(--ch) * .36 * var(--u));\n  aspect-ratio: 1;\n  border-radius: 50%;\n  transform: translateY(-50%);\n  background: radial-gradient(circle at 36% 34%, #2b3560 0%, #10142a 42%, #05060b 72%);\n  opacity: .48;\n}\n.phone-frame[data-cutout=\"hole\"]:not(.has-live) .bezel-notch { display: block; border-radius: 50%; }\n.phone-frame[data-cutout=\"notch\"] .bezel-notch { display: block; border-radius: 0 0 calc(20 * var(--u)) calc(20 * var(--u)); }\n.phone-frame[data-cutout=\"notch\"] .bezel-notch::before,\n.phone-frame[data-cutout=\"notch\"] .bezel-notch::after {\n  content: \"\";\n  position: absolute;\n  top: 0;\n  width: calc(6 * var(--u));\n  aspect-ratio: 1;\n  background: radial-gradient(circle at 0 100%, transparent 68%, #000 71%);\n  right: 100%;\n}\n.phone-frame[data-cutout=\"notch\"] .bezel-notch::after { right: auto; left: 100%; transform: scaleX(-1); }\n\n/* Front camera in the glass border of a tablet. */\n.frame-lens {\n  display: none;\n  position: absolute;\n  z-index: 2;\n  width: calc(11 * var(--u));\n  aspect-ratio: 1;\n  border-radius: 50%;\n  background: radial-gradient(circle at 36% 34%, #3a4674 0%, #141a33 40%, #06070c 72%);\n  box-shadow: 0 0 0 calc(1.2 * var(--u)) rgba(255, 255, 255, .05);\n  transform: translate(-50%, -50%);\n}\n.phone-frame:not([data-lens=\"none\"]) .frame-lens { display: block; }\n.phone-frame[data-lens=\"top\"] .frame-lens { left: 50%; top: calc((var(--bt) + 6) / 2 * var(--u)); }\n.phone-frame[data-lens=\"left\"] .frame-lens { top: 50%; left: calc((var(--bl) + 6) / 2 * var(--u)); }\n.phone-frame[data-lens=\"right\"] .frame-lens { top: 50%; left: calc(100% - (var(--br) + 6) / 2 * var(--u)); }\n\n/* Home button on older iPhones and iPads. */\n.frame-home {\n  display: none;\n  position: absolute;\n  z-index: 2;\n  left: 50%;\n  bottom: calc((var(--bb) + 4) / 2 * var(--u));\n  width: calc(var(--bb) * .56 * var(--u));\n  aspect-ratio: 1;\n  padding: 0;\n  border-radius: 50%;\n  border: max(1px, calc(2 * var(--u))) solid;\n  border-color: var(--lit) var(--mid) var(--hi) var(--mid);\n  background: radial-gradient(circle at 50% 35%, #17181b, #060607 70%);\n  transform: translate(-50%, 50%);\n  cursor: pointer;\n}\n.phone-frame[data-home=\"true\"] .frame-home { display: block; }\n.frame-home:active { background: #1b1c20; }\n\n/* iPhone Duo: a machined hinge spine when closed, a faint crease when open. */\n.frame-spine, .frame-crease { display: none; pointer-events: none; }\n.phone-frame[data-duo-state=\"folded\"] .frame-spine, .fold-spine {\n  display: block;\n  position: absolute;\n  z-index: 2;\n  inset: 0 auto 0 0;\n  width: calc(16 * var(--u));\n  border-radius: calc(6 * var(--u)) 0 0 calc(6 * var(--u));\n  background:\n    linear-gradient(180deg, rgba(255, 255, 255, .5), transparent 2%, transparent 98%, rgba(0, 0, 0, .5)),\n    linear-gradient(180deg, #ffcf864d, transparent 35% 65%, #589cff55),\n    linear-gradient(90deg, var(--low), var(--hi) 8%, var(--mid) 14%, var(--lit) 28%, var(--hi) 39%, var(--mid) 68%, var(--low) 77%, var(--lit) 86%, #101015 98%);\n  box-shadow: 0 0 0 max(.5px, calc(.9 * var(--u))) var(--outline), calc(1.5 * var(--u)) 0 calc(3 * var(--u)) rgba(0, 0, 0, .55);\n}\n.phone-frame[data-crease=\"true\"] .frame-crease {\n  display: block;\n  position: absolute;\n  z-index: 4;\n  left: calc(50% - 15 * var(--u));\n  width: calc(30 * var(--u));\n  top: calc(var(--bt) * var(--u));\n  bottom: calc(var(--bb) * var(--u));\n  background: linear-gradient(90deg, transparent, rgba(0, 0, 0, .1) 38%, rgba(255, 255, 255, .09) 50%, rgba(0, 0, 0, .08) 62%, transparent);\n}\n\n/* Apple Watch: a deep curved case under domed glass, on its band. */\n.phone-frame[data-form-factor^=\"watch\"] { --chamfer: 1.6; --rail: 8; --air-top: 92px; --air-bottom: 70px; --air-x: 72px; }\n.phone-frame[data-form-factor=\"watch-ultra\"] { --rail: 13; }\n.phone-frame[data-form-factor^=\"watch\"] .frame-body::before {\n  box-shadow: inset 0 0 calc(4 * var(--u)) rgba(0, 0, 0, .6), inset 0 calc(1.4 * var(--u)) calc(2 * var(--u)) rgba(255, 255, 255, .28);\n}\n.phone-frame[data-form-factor^=\"watch\"] .frame-body::after {\n  background:\n    radial-gradient(120% 60% at 50% -12%, rgba(255, 255, 255, .17), transparent 60%),\n    linear-gradient(90deg, rgba(255, 255, 255, .12), transparent 6%, transparent 94%, rgba(255, 255, 255, .09)),\n    #020203;\n}\n.phone-frame[data-form-factor=\"watch-ultra\"] .frame-body::after { box-shadow: 0 0 0 calc(1.2 * var(--u)) rgba(0, 0, 0, .7), inset 0 0 0 calc(1.6 * var(--u)) #17181b, inset 0 0 0 calc(2.2 * var(--u)) rgba(255, 255, 255, .1); }\n/* A band emerges from under the case and fades out before it meets the interface. */\n.hw-strap {\n  --strap: #303b4a;\n  position: absolute;\n  left: 14%;\n  right: 14%;\n  height: calc(96 * var(--u));\n  background:\n    linear-gradient(0deg, rgba(0, 0, 0, .62), transparent 34%),\n    linear-gradient(90deg, rgba(0, 0, 0, .5), rgba(255, 255, 255, .13) 5%, transparent 22%, transparent 78%, rgba(255, 255, 255, .07) 95%, rgba(0, 0, 0, .55)),\n    repeating-linear-gradient(115deg, #0002 0 1px, #fff1 1px 2px, transparent 2px 4px),\n    repeating-linear-gradient(65deg, #0002 0 1px, transparent 1px 4px),\n    var(--strap);\n  transform: translateY(-60%);\n  clip-path: polygon(5% 0, 95% 0, 100% 100%, 0 100%);\n  -webkit-mask: linear-gradient(0deg, #000 48%, transparent 96%);\n  mask: linear-gradient(0deg, #000 48%, transparent 96%);\n}\n.hw-strap.is-bottom { bottom: 0; transform: translateY(60%) scaleY(-1); }\n.phone-frame[data-form-factor=\"watch-ultra\"] .hw-strap { --strap: #4a4c4f; left: 17%; right: 17%; }\n:root[data-theme=\"light\"] .hw-strap { --strap: #2f3238; }\n:root[data-theme=\"light\"] .phone-frame[data-form-factor=\"watch-ultra\"] .hw-strap { --strap: #3c3e41; }\n.watch-crown, .hw-guard, .hw-action { display: none; }\n.phone-frame[data-form-factor^=\"watch\"] .watch-crown {\n  display: block;\n  position: absolute;\n  z-index: 0;\n  right: calc(-8.5 * var(--u));\n  top: calc(var(--at) * var(--u));\n  width: calc(15 * var(--u));\n  height: calc(var(--len) * var(--u));\n  padding: 0;\n  border: 0;\n  border-radius: calc(3 * var(--u)) calc(5 * var(--u)) calc(5 * var(--u)) calc(3 * var(--u));\n  background:\n    linear-gradient(180deg, rgba(0, 0, 0, .62), rgba(255, 255, 255, .22) 28%, rgba(255, 255, 255, .34) 42%, transparent 62%, rgba(0, 0, 0, .66)),\n    repeating-linear-gradient(180deg, var(--hi) 0 calc(.7 * var(--u)), var(--mid) calc(.7 * var(--u)) calc(1.4 * var(--u)), var(--low) calc(1.4 * var(--u)) calc(2.2 * var(--u)));\n  box-shadow: 0 0 0 max(.5px, calc(.7 * var(--u))) var(--outline), calc(2 * var(--u)) calc(3 * var(--u)) calc(6 * var(--u)) rgba(0, 0, 0, .35);\n  cursor: pointer;\n  transition: transform 110ms ease-out;\n}\n.watch-crown:active { transform: translateX(calc(-2.5 * var(--u))); }\n.phone-frame[data-form-factor=\"watch\"] .hw { --out: 2.6; }\n.phone-frame[data-form-factor=\"watch-ultra\"] .hw { --out: 13; width: calc(18 * var(--u)); }\n.phone-frame[data-form-factor=\"watch-ultra\"] .watch-crown {\n  right: calc(-15 * var(--u));\n  width: calc(20 * var(--u));\n  border-right: calc(1.6 * var(--u)) solid #ff6a1f;\n}\n.phone-frame[data-form-factor=\"watch-ultra\"] .hw-guard {\n  display: block;\n  position: absolute;\n  right: calc(-11 * var(--u));\n  top: 15%;\n  height: 66%;\n  width: calc(46 * var(--u));\n  border-radius: calc(9 * var(--u));\n  background:\n    linear-gradient(90deg, transparent 75%, #0006 79%, #fff6 94%, #0005),\n    linear-gradient(180deg, var(--hi), var(--lit) 8%, var(--mid) 46%, var(--lit) 88%, var(--low));\n  box-shadow: 0 0 0 max(.5px, calc(.9 * var(--u))) var(--outline), inset calc(-1.4 * var(--u)) 0 0 rgba(255, 255, 255, .45);\n}\n.phone-frame[data-form-factor=\"watch-ultra\"] .hw-action {\n  display: block;\n  position: absolute;\n  left: calc(-4.6 * var(--u));\n  top: calc(var(--at) * var(--u));\n  width: calc(12 * var(--u));\n  height: calc(var(--len) * var(--u));\n  border-radius: calc(3.4 * var(--u)) 0 0 calc(3.4 * var(--u));\n  background: linear-gradient(180deg, #ffa56b, #ff7a2e 12%, #f75f12 70%, #b83c02);\n  box-shadow: 0 0 0 max(.5px, calc(.7 * var(--u))) #4a1a03;\n}\n/* A wider satin edge keeps the tablet rim readable at small scales. */\n.phone-frame[data-form-factor=\"tablet\"] .hw { --out: 7; }\n.phone-frame[data-form-factor=\"tablet\"] { --chamfer: 2.6; --rail: 9; --air-x: 40px; }\n.phone-frame[data-platform=\"android\"][data-finish=\"obsidian\"] {\n  --hi: #e2f1ff; --lit: #90a9bf; --mid: #455d75; --low: #18232e;\n  --chamfer: 1.7; --rail: 5.7;\n}\n.phone-frame[data-platform=\"android\"] .hw { --out: 5.4; }\n.phone-frame[data-form-factor=\"foldable\"][data-finish=\"obsidian\"] { --rail: 4; }\n\n@media (prefers-reduced-motion: reduce) {\n  .phone-frame { animation: none !important; }\n}\n";
+
+exports["mobileFrameCss"] = mobileFrameCss;
 
   });
   window["__AG_STARTERS__"] = __agReq("./index.js");
@@ -9426,7 +9566,8 @@ class AntigravityCanvasApp {
         getSurfaceMode: () => this.surfaceMode,
         getShowRawDom: () => this.showRawDom,
         getLocalOverrides: (id) => this.localOverrides.get(id),
-        onBoardMounted: (boardId) => {
+        onBoardMounted: (boardId, mounted) => {
+          this.sessionSync.hydrateImages(mounted.shadow, this.boardMounter.getHtmlCache(boardId)?.externalAssets);
           if (boardId === this.selectedBoardId) {
             this.inspector.renderLayersTree();
             this.inspector.renderDesignInspector();
@@ -11798,7 +11939,8 @@ class AntigravityCanvasApp {
           panToBoard(board                   )       {
     this.camera.stopInertia();
     this.camera.isGesturing = false;
-    this.camera.state = this.fitBoundsWithSafeChrome({ minX: board.x, minY: board.y, maxX: board.x + board.w, maxY: board.y + board.h }, 1.0);
+    const { x, y } = board.frameInsets ?? { x: 0, y: 0 };
+    this.camera.state = this.fitBoundsWithSafeChrome({ minX: board.x - x, minY: board.y - y, maxX: board.x + board.w + x, maxY: board.y + board.h + y }, 1.0);
     this.chrome.syncZoomReadout(this.camera.state.z);
     this.mobileUi.showZoomBadge(this.camera.state.z);
     this.scheduleRender(true);
@@ -11809,10 +11951,11 @@ class AntigravityCanvasApp {
     if (boards.length === 0) return;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const b of boards) {
-      if (b.x < minX) minX = b.x;
-      if (b.y < minY) minY = b.y;
-      if (b.x + b.w > maxX) maxX = b.x + b.w;
-      if (b.y + b.h > maxY) maxY = b.y + b.h;
+      const { x, y } = b.frameInsets ?? { x: 0, y: 0 };
+      minX = Math.min(minX, b.x - x);
+      minY = Math.min(minY, b.y - y);
+      maxX = Math.max(maxX, b.x + b.w + x);
+      maxY = Math.max(maxY, b.y + b.h + y);
     }
     this.camera.stopInertia();
     this.camera.isGesturing = false;
@@ -12882,7 +13025,9 @@ function resolveBoardSurfaceMode(
 
 const BASE_HOST_CASCADE_CSS =
   `${CSS_CASCADE_LAYER_ORDER}\n` +
-  `:host { display: block; width: 100%; height: 100%; container-type: inline-size; position: relative; }`;
+  `:host { display: block; width: 100%; height: 100%; container-type: inline-size; position: relative; }
+   :where(ag-ios-frame *, ag-android-frame *) { scrollbar-width: none; }
+   :where(ag-ios-frame *, ag-android-frame *)::-webkit-scrollbar { display: none; }`;
 
 function createConstructableSheet(initialCss        )                       {
   try {
@@ -13117,6 +13262,7 @@ class BoardMounter {
     const resolvedSurfaceMode = this.userSurfaceModeOverride ?? naturalSurfaceMode;
     if (isDeviceFramed) {
       hostEl.dataset.framed = 'true';
+      if (/<ag-(ios|android)-frame\b/i.test(cached.html)) hostEl.dataset.deviceFrame = 'true';
     } else if (board.dominantBg && !this.userSurfaceModeOverride) {
       hostEl.style.background = board.dominantBg;
     }
@@ -16043,11 +16189,13 @@ exports["deriveLayerName"] = deriveLayerName;
  */
 const { BOARD_FETCH_BATCH_SIZE, REVISION_POLL_INTERVAL_MS } = __agReq("./engine/constants.js");
                                                   
+                                                           
 
 /** Bounded snapshot fetch batch size keeping responses far below the 1 MiB trajectory cap. */
 const SESSION_SNAPSHOT_BATCH_SIZE = 6;
 
                                       
+                                                     
                    
               
                 
@@ -16080,6 +16228,7 @@ function normalizeBoardsBatchResponse(
         cached: {
           html: String(item.html ?? ''),
           css: String(item.css ?? ''),
+          externalAssets: item.externalAssets,
           contentHash: String(item.contentHash ?? getFallbackHash(id)),
           ...(item.sceneJson ? { sceneJson: item.sceneJson                                            } : {}),
         },
@@ -16097,6 +16246,7 @@ function normalizeBoardsBatchResponse(
       cached: {
         html: String(item.html ?? ''),
         css: String(item.css ?? ''),
+        externalAssets: item.externalAssets,
         contentHash: String(item.contentHash ?? getFallbackHash(id)),
         ...(item.sceneJson ? { sceneJson: item.sceneJson                                            } : {}),
       },
@@ -16108,6 +16258,7 @@ class SessionSyncController {
                    host                 ;
                    ac                 ;
                    fetchingBoards = new Set        ();
+                   pendingImages = new Map                         ();
                    fetchingSnapshots = new Set        ();
           pollTimer                                        = null;
           pollingInFlight = false;
@@ -16231,6 +16382,52 @@ class SessionSyncController {
     return true;
   }
 
+  // Only hydrate compiler-listed images. A data-ag-asset attribute in authored
+  // markup alone must never trigger a workspace file read.
+         hydrateImages(shadow            , assets                                   )       {
+    const root = this.host.getActiveWorkspaceRoot();
+    if (!root || !assets?.length || this.disposed) return;
+    const images = shadow.querySelectorAll                  ('img[data-ag-asset]');
+    for (const asset of assets) {
+      if (!asset.mimeType.startsWith('image/') || !asset.relPath.startsWith('assets/')) continue;
+      const targets = Array.from(images).filter(img => img.dataset.agAsset === asset.relPath);
+      if (!targets.length) continue;
+      const key = JSON.stringify([root, asset.relPath, asset.sizeBytes]);
+      let pending = this.pendingImages.get(key);
+      if (!pending) {
+        pending = this.readImage(root, asset.relPath, asset.sizeBytes, asset.mimeType)
+          .finally(() => this.pendingImages.delete(key));
+        this.pendingImages.set(key, pending);
+      }
+      void pending.then(uri => {
+        if (this.disposed || root !== this.host.getActiveWorkspaceRoot()) return;
+        for (const img of targets) {
+          if (img.isConnected && !img.getAttribute('src')) img.src = uri;
+        }
+      }).catch(() => { /* Keep the alt text when a local asset is unavailable. */ });
+    }
+  }
+
+          async readImage(workspaceRoot        , relPath        , size        , mime        )                  {
+    // Whole three-byte groups make the base64 chunks directly concatenable.
+    const length = 384 * 1024;
+    const chunks           = [];
+    let hash                    ;
+    for (let offset = 0; offset < size; offset += length) {
+      if (this.disposed || workspaceRoot !== this.host.getActiveWorkspaceRoot()) throw new Error('Workspace changed');
+      const res = await this.host.scheduler.schedule('hydrate', () =>
+        this.host.bridge.callServerTool('design_app_read_asset_chunk', { workspaceRoot, relPath, offset, length }));
+      const chunk = res.structuredContent                                ;
+      if (!chunk || chunk.offset !== offset || chunk.totalBytes !== size || chunk.mimeType !== mime ||
+          chunk.length !== Math.min(length, size - offset) || (hash && chunk.sha256 !== hash)) {
+        throw new Error('Image changed during transfer');
+      }
+      hash = chunk.sha256;
+      chunks.push(chunk.base64Chunk);
+    }
+    return `data:${mime};base64,${chunks.join('')}`;
+  }
+
          async fetchBoardsBatch(boardIds          )                {
     if (this.disposed || !this.host.bridge.isConnected()) return;
     const needed = boardIds.filter((id) => !this.fetchingBoards.has(id)).slice(0, BOARD_FETCH_BATCH_SIZE);
@@ -16259,7 +16456,7 @@ class SessionSyncController {
                                                                              
            
                    ;
-      if (!sc || this.disposed) return;
+      if (!sc || this.disposed || wsRoot !== this.host.getActiveWorkspaceRoot()) return;
 
       const resolvedPackCss =
         typeof sc.packCss === 'string'
@@ -16389,6 +16586,7 @@ exports["SESSION_SNAPSHOT_BATCH_SIZE"] = SESSION_SNAPSHOT_BATCH_SIZE;
                                                                
                                          
                                                      
+                                                                
 
                                     
              
@@ -16404,6 +16602,7 @@ exports["SESSION_SNAPSHOT_BATCH_SIZE"] = SESSION_SNAPSHOT_BATCH_SIZE;
                   
                      
                       
+                                                                                                        
                                  
                                 
                   
@@ -16510,6 +16709,7 @@ exports["SESSION_SNAPSHOT_BATCH_SIZE"] = SESSION_SNAPSHOT_BATCH_SIZE;
  
 
                                   
+                                                           
                
               
                       

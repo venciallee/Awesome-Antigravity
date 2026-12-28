@@ -23,7 +23,17 @@ Reopen Antigravity and ask it to run `design_doctor`. The plugin runs from this 
 - **Chrome or Chromium** (or set `CHROME_PATH`): unlocks full headless CDP visual probes (real layout overlap, rendered contrast, accessibility tree), screenshot PPTX, vector PDF and contact sheets.
 - **Blender (`blender` in `PATH`)**: unlocks procedural `.glb` meshes and Cycles/EEVEE studio renders. Without Blender, 3D scenes fall back automatically to pure Three.js previews inside the canvas.
 
+### Compare real designs
+
+For a new open brief, ask for two directions with the same content and a blind review. AGY Design can search six original PNG studies by visual need, keep visual craft and task fit separate, and compare the chosen screenshot with the working preview. Small edits keep the current design. A visual comparison needs actual screenshots. The optional pixel comparison needs Chromium.
+
+Try `node plugins/agy-design/evals/visual.mjs find "mobile focus"` from the repository root. The [offline review guide](../../plugins/agy-design/evals/visual/README.md) includes three unlabeled pairs. The HTML embeds the source screenshots. Use approved images and keep the panel private. Only explicit opt-in creates a local feedback file, used only when supplied. Delete it to forget its votes.
+
 ### Use it
+
+**Resize a preview.** Open a generated `.design/previews/<id>.html` and drag the pane divider. Devices, slides, motion boards and print pages shrink proportionally. Web pages, design RFCs and spec sheets reflow, with horizontal scrolling inside wide tables. For posters use `<ag-doc-page>` or `data-doc-type="poster"` on the outer element. Regenerate older previews by updating the board. The original canvas dimensions stay unchanged.
+
+With Chrome or Chromium, the default `design_probe` checks HTML previews at 390×844, 498×800, 768×1024 and 1440×900. See `viewports` in the report for each result and failure screenshot. Page overflow, squeezed text, clipping or overlaps block acceptance. Custom layouts may need their own container queries. Static checks alone cannot verify fit.
 
 **Check interactive previews.** Ask for a concrete sequence such as “Select large, check that the total becomes ¥32, then add to bag and verify the receipt.” The agent can pass these steps to `design_probe` as `interactionChecks`. For boards with controller code, the probe also clicks eligible `data-action` controls in a disposable local Chromium preview after saving the screenshot. Errors, blocked clicks, unchanged selections and missing feedback fail acceptance. Chrome or Chromium is required for these checks. Static checks alone leave interaction unverified. Each requested step that runs saves a local screenshot under `.design/.eval/<run>/steps/`. Check these for sensitive content before sharing.
 
@@ -65,6 +75,10 @@ Expect two static concepts side by side by default. Reply “Build A with B’s 
 Antigravity's online image tool receives the visual brief and controls model availability. Keep sensitive details out. Selecting a board sends its context to chat without attaching its screenshot. Explicitly identify any image you want the generator to use. Concept files live in `.design/assets/banana/`. If generation is unavailable, you can continue with ordinary `/design`.
 
 #### Canvas workflow
+
+**Preview devices.** Ask for a watch face on Apple Watch and Ultra, the same page on a folded and unfolded iPhone Duo, or a comparison across an iPad, Android phone, foldable and tablet. Studio uses the device frames from Mobile Use. The crown, hinge and keys are visual details. They do not control a simulator.
+
+**Arrange screens.** The board size is the usable display. Omit coordinates to leave room for the case, buttons and watch straps automatically. When a generated update would overlap another board on the same page, Studio keeps the previous position if it still fits. You can still drag boards manually. Use `bezel="false"` on a frame to show the screen alone.
 
 **Co-author your UE spec, layouts, tables and typography.** Instead of forcing a generic theme, start from `templates/ue-spec/custom-blank.template.json` (or the iOS, Android, Web and MiniProgram starter templates), mix in any of the 30 WCAG 2.2 AA verified Light/Dark palettes (`color-palettes-30.json`), pick from 12 `@container`-driven layout archetypes (`layout-archetypes-12.json`), apply the 3-archetype table system (`tables-3-archetypes.css`: `editorial-open` chromeless booktabs, `saas-operational` sticky hairline, or `editable-grid`) and 4 modular type scales with Latin-first CJK mixed typography (`typography-scales-cjk.css`), or layer any of the **14 built-in Design Packs** (5 platform packs + 9 aesthetic/domain packs including `minimal-workbench`, `warm-async-workspace`, `organic-lifestyle`, `luxury-commerce`, `expressive-consumer`, and dedicated `game-ui` covering Dark Fantasy RPG, Stylized Anime/Urban, Cozy Tactile Indie, and Sci-Fi Tactical HUD — with `apple-ios@26-liquid-glass`, `android-m3@expressive`, `dribbble-craft`, and `web@wcag2.2` encoding borderless-first, atmospheric lighting, and ADA 2026 / Mobbin 80→95 craft elevation guidance). Each mounted board preserves its own intended light/dark surface mode independent of the IDE theme, and every board write also generates a 100% self-contained standalone preview at `.design/previews/<id>.html`.
 
@@ -116,7 +130,17 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 - **Chrome 或 Chromium**（或设置 `CHROME_PATH`）：解锁完整的无头 CDP 视觉检查（真实重叠、渲染对比度、无障碍树）、截图版 PPTX、矢量 PDF 和拼图预览。
 - **Blender（`PATH` 中有 `blender`）**：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；未安装时 3D 场景会自动降级为画布内纯 Three.js 预览。
 
+### 比较真实设计稿
+
+开放式新设计可以要求「同一内容出两个方向，匿名看图选稿」。AGY Design 能按视觉需求检索六张原创参考图，分别比较视觉完成度与任务适配度，再对照入选稿和可操作预览。小改动沿用原设计。看图评审需要实际截图，可选的像素比较需要 Chromium。
+
+在仓库根目录试用 `node plugins/agy-design/evals/visual.mjs find "移动 仪表"`。[离线评审指南](../../plugins/agy-design/evals/visual/README.md#中文)附三组未预设赢家的实图。HTML 内嵌原图，请只选获准使用的图片并妥善保管。偏好文件仅在明确同意后本地生成，只在指定时使用，删除即可清除其中的记录。
+
 ### 使用
+
+**调整预览窗口。** 打开生成的 `.design/previews/<id>.html`，拖动分栏即可查看效果。设备、幻灯片、动效和打印页会等比缩小，网页、设计 RFC 和规范页会随宽度重排，宽表格可在表内横向滚动。海报请使用 `<ag-doc-page>` 或在最外层标记 `data-doc-type="poster"`。更新画板可重新生成旧版预览，画布中的设计尺寸保持不变。
+
+安装 Chrome 或 Chromium 后，`design_probe` 默认在 390×844、498×800、768×1024、1440×900 四种窗口下检查 HTML 预览。报告中的 `viewports` 列出每个窗口的结果和失败截图。检测到页面横向溢出、文字挤成窄列、裁切或重叠时，验收不通过。自定义布局可能还需补充容器查询。仅靠静态检查无法确认适配效果。
 
 **验收交互。** 可以直接要求「点大杯，确认总价变成 ¥32，再加入茶袋并核对回执」。Agent 可用 `design_probe` 的 `interactionChecks` 按顺序验证这些结果。对于带交互代码的画板，检查还会在截图后用临时 Chromium 预览点击符合条件的 `data-action` 控件。点击报错、控件被挡、选中状态不变或缺少反馈都会阻止通过。需要安装 Chrome 或 Chromium，静态检查无法证明交互可用。每一步实际执行的指定操作都会在本地 `.design/.eval/<run>/steps/` 保存截图，分享前请检查其中是否有敏感内容。
 
@@ -151,6 +175,10 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 Antigravity 的在线生图工具会接收视觉需求，实际模型取决于宿主。请勿填写敏感信息。选中画板会将画板上下文带入对话，默认不附截图。如需用某张图在线生成，请明确指定。概念图保存在 `.design/assets/banana/`。生图不可用时，可以改用普通 `/design`。
 
 #### 画布工作流
+
+**预览不同机型。** 可以让 Studio 把同一张表盘放在 Apple Watch 和 Ultra 上，分别展示 iPhone Duo 折叠和展开的样子，或对比同一页面在 iPad、Android 手机、折叠屏和平板上的效果。Studio 沿用 Mobile Use 的机框。表冠、铰链和侧键只展示外观，不会操作模拟器。
+
+**排列画板。** 画板尺寸就是屏幕的可用尺寸。省略坐标时，画布会自动为机身、按键和表带留出空间。重新生成时，如果新坐标会与同页其他画板重叠，原位置仍放得下就会留在原处。也可以手动拖动画板，或给机框设置 `bezel="false"` 只看屏幕。
 
 **共创 UE 规范、布局、表格与中英混排。** 不用被固定模板绑死——可以从空白协作模板 `templates/ue-spec/custom-blank.template.json`（或 iOS、Android、Web、小程序起手模板）出发，搭配 30 套通过 WCAG 2.2 AA 校验的浅/深双模色板（`color-palettes-30.json`）、12 套 `@container` 响应式布局原型（`layout-archetypes-12.json`）、三式数据表体系（`tables-3-archetypes.css`：`editorial-open` 无框书页表、`saas-operational` 吸顶发丝业务表、`editable-grid` 电子表格）和 4 套模块化字阶与拉丁优先中英混排 CSS（`typography-scales-cjk.css`），再叠加 **14 个内置 Design Pack**（5 个平台规范包 + 9 个美学/领域风格包，含 `minimal-workbench`、`warm-async-workspace`、`organic-lifestyle`、`luxury-commerce`、`expressive-consumer` 与专用游戏包 `game-ui`，覆盖暗黑奇幻 RPG、二次元潮流动作、治愈系独立游戏与科幻战术 HUD；`apple-ios@26-liquid-glass`、`android-m3@expressive`、`dribbble-craft` 与 `web@wcag2.2` 内置无框减法、物理光照与 ADA 2026 / Mobbin 80→95 工艺跃升指引）。每个画板在画布中严格保持自身浅/深色模式不被深色 IDE 宿主反转，同时每次写入画板都会自动生成 100% 自包含的独立预览页 `.design/previews/<id>.html`。
 

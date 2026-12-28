@@ -211,7 +211,8 @@ export class AntigravityCanvasApp {
         getSurfaceMode: () => this.surfaceMode,
         getShowRawDom: () => this.showRawDom,
         getLocalOverrides: (id) => this.localOverrides.get(id),
-        onBoardMounted: (boardId) => {
+        onBoardMounted: (boardId, mounted) => {
+          this.sessionSync.hydrateImages(mounted.shadow, this.boardMounter.getHtmlCache(boardId)?.externalAssets);
           if (boardId === this.selectedBoardId) {
             this.inspector.renderLayersTree();
             this.inspector.renderDesignInspector();
@@ -2583,7 +2584,8 @@ export class AntigravityCanvasApp {
   private panToBoard(board: BoardManifestItem): void {
     this.camera.stopInertia();
     this.camera.isGesturing = false;
-    this.camera.state = this.fitBoundsWithSafeChrome({ minX: board.x, minY: board.y, maxX: board.x + board.w, maxY: board.y + board.h }, 1.0);
+    const { x, y } = board.frameInsets ?? { x: 0, y: 0 };
+    this.camera.state = this.fitBoundsWithSafeChrome({ minX: board.x - x, minY: board.y - y, maxX: board.x + board.w + x, maxY: board.y + board.h + y }, 1.0);
     this.chrome.syncZoomReadout(this.camera.state.z);
     this.mobileUi.showZoomBadge(this.camera.state.z);
     this.scheduleRender(true);
@@ -2594,10 +2596,11 @@ export class AntigravityCanvasApp {
     if (boards.length === 0) return;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const b of boards) {
-      if (b.x < minX) minX = b.x;
-      if (b.y < minY) minY = b.y;
-      if (b.x + b.w > maxX) maxX = b.x + b.w;
-      if (b.y + b.h > maxY) maxY = b.y + b.h;
+      const { x, y } = b.frameInsets ?? { x: 0, y: 0 };
+      minX = Math.min(minX, b.x - x);
+      minY = Math.min(minY, b.y - y);
+      maxX = Math.max(maxX, b.x + b.w + x);
+      maxY = Math.max(maxY, b.y + b.h + y);
     }
     this.camera.stopInertia();
     this.camera.isGesturing = false;

@@ -8,6 +8,7 @@ import type { FlowEdge } from '../flow-layer.ts';
 import type { BoardLifecycleStatus } from '../library-view.ts';
 import type { LodTier } from '../lod.ts';
 import type { Scene3DSpec } from '../three-plane.ts';
+import type { CompiledBoardArtifact } from '../../src/types.ts';
 
 export interface BoardManifestItem {
   id: string;
@@ -23,6 +24,7 @@ export interface BoardManifestItem {
   pageId?: string;
   sectionId?: string;
   dominantBg?: string;
+  frameInsets?: { x: number; y: number }; // Included in zoom-to-fit, excluded from content coordinates.
   surfaceMode?: 'light' | 'dark';
   status?: BoardLifecycleStatus;
   tags?: string[];
@@ -129,6 +131,7 @@ export interface MountedBoardState {
 }
 
 export interface CachedBoardHtml {
+  externalAssets?: CompiledBoardArtifact['externalAssets'];
   html: string;
   css: string;
   contentHash: string;
