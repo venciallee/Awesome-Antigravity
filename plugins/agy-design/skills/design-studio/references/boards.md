@@ -5,7 +5,7 @@ Use the local `agy-design` MCP server. Keep each project's work in its own `<wor
 ## Before editing
 
 - Read `design_get_manifest` before board source. Match the requested page, board and element. For an `approved` board or `ERR_BOARD_FROZEN`, call `design_branch_board` and edit the draft only. Patch the requested `data-ue-id` with `design_patch_board`. Preserve unrelated work.
-- When starting a design session, call `design_list_packs`, set explicit `activePacks` in `.design/canvas.json` and follow their `guidance.md` and `rules.json`. Keep existing choices for a small edit.
+- Call `design_list_packs` and keep required platform constraints. For an open visual brief, follow [visual selection](./visual-selection.md) **before** committing to a visual system. Set explicit `activePacks` in `.design/canvas.json` and follow their `guidance.md` and `rules.json`. Keep existing choices for a small edit.
 - For complex new multi-screen products, follow the [Design RFC step](../SKILL.md#complex-new-products) once before drawing screens. Before new high-fidelity UI, check `ue-spec.json` and `DESIGN.md` under `.design/`. Index existing app code with `design_index_system`. If both spec and code tokens are absent, [agree on a project spec](../../design-system-sync/SKILL.md) and call `design_init_spec_from_template` with `customSpec`.
 
 ## Build locally
@@ -39,5 +39,6 @@ Check the four Layer 3 `viewports` results per HTML board, including noninteract
 
 1. Run `design_probe` on changed IDs. Fix P0/P1 issues and any `P9-RFC-01`, `FLOW-*`, `TASTE-*`, `ASSET-GAME-01` or `ARCH-UI-LOGIC-01` findings.
 2. For new boards, multi-screen flows or visual polish, ask `design-verifier` to review the individual 2× PNGs. If unavailable, inspect each yourself at high resolution. Skip offline suites during live design sessions. Report missing visual evidence. After any edit by you or the verifier, run `design_probe` again.
-3. Refresh with `design_open_canvas`. Link `.design/previews/<id>.html` and available `.design/.eval/shots/<id>.png`. Never link raw board fragments.
-4. Before any export or external sharing, follow [export preflight](../../design-export-handoff/SKILL.md), including `design_privacy_scan`.
+3. When a concept was selected, run the [implementation comparison](./visual-selection.md#check-the-implementation) before presenting the result.
+4. Refresh with `design_open_canvas`. Link `.design/previews/<id>.html` and available `.design/.eval/shots/<id>.png`. Never link raw board fragments.
+5. Before any export or external sharing, follow [export preflight](../../design-export-handoff/SKILL.md), including `design_privacy_scan`.

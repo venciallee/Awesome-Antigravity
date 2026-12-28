@@ -1,6 +1,11 @@
 # UI direction and craft
 
-## Choose a direction
+## Before picking a visual system
+
+For an open brief, first decide what the audience should notice, feel and do. Keep platform, accessibility, content, viewport and supplied brand fixed. Delay the aesthetic pack until you can explain why it helps. The table below is a set of possibilities, never a default mapping. A custom system is valid.
+
+Explore two independent directions at actual use size. Change the organizing idea, reading order, typography, scale and treatment of the subject, not just the palette. Give one a clear object or expressive visual metaphor and the other an action or consequence. Preserve the same information and working controls. If rendering a single deliverable, resolve the alternatives into one coherent direction before output.
+Use references to study relationships rather than copy a layout. Choose one signature detail grounded in the content, carry it into the next state, and remove competing ornament. Treat alignment, rhythm, negative space, type details and interaction feedback as part of the concept. Do not put the brief, a design rationale or accessibility implementation notes on the customer surface.
 
 Respect the user's reference, brand and project tokens. Capture missing palette, type, spacing, material and radii in `customSpec`. If the style is open, compare 2–3 distinct compositions before committing to a system. Promote the chosen exploration with `design_promote_exploration`. Choose at most one aesthetic pack alongside the platform pack.
 

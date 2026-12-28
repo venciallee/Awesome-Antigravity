@@ -10,7 +10,7 @@
  *                                       Run the executable 42-fixture CI benchmark suite (18 Gold + 24 Traps)
  *   --list-refs                         List all 44 Apple ADA + Dribbble + Mobbin + Game UI reference benchmarks & local PNG slots
  *   --ref-eval [--references-dir <dir>] [--workspace <dir>]
- *                                       Run reference-anchored evaluation + Craft vs. Usability Dual Score
+ *                                       Report reference availability and deterministic checks only
  *   --smoke [--workspace <dir>]         Run the canary prompt subset
  *   --full  [--workspace <dir>]         Run all 100 prompts from golden-suite.json
  *   --arena <matches.json> [--out ...]  Compute swap-debiased Bradley-Terry Elo + 95% bootstrap CIs
@@ -1313,20 +1313,14 @@ async function runCli() {
     const workspaceDir = wsIdx !== -1 && args[wsIdx + 1] ? resolve(args[wsIdx + 1]) : null;
 
     let workspaceProbe = null;
-    let dualScore = null;
+    const dualScore = null;
     if (workspaceDir) {
       const { runDesignProbe } = await loadProbeRunner();
       workspaceProbe = await runDesignProbe(workspaceDir, {
         layers: [1, 3],
         pluginRoot: resolve(__dirname, '..'),
       });
-      // Compute dual score using deterministic usability gate + baseline rubric craft proxy
-      dualScore = computeCraftUsabilityDualScore({
-        craftScore: workspaceProbe.passed ? 85 : 70,
-        p0Count: workspaceProbe.p0Count,
-        p1Count: workspaceProbe.p1Count,
-        gate: { wcagNormalMin: 4.5, maxHorizontalOverflowPx: 1 },
-      });
+      // A successful layout probe supplies no visual preference evidence.
     }
 
     const visualReady = slots.filter((s) => s.hasLocalScreenshot).length;
@@ -1339,6 +1333,7 @@ async function runCli() {
           rubricAnchoredCount: slots.length - visualReady,
           calibrationPairsLoaded: cal.pairs.length,
           calibrationThresholds: cal.thresholds,
+          visualReview: 'unmeasured',
           dualScore,
           workspaceProbe,
         },
@@ -1346,7 +1341,7 @@ async function runCli() {
         2,
       ),
     );
-    if (dualScore && !dualScore.dualPassed) {
+    if (workspaceProbe && !workspaceProbe.passed) {
       process.exitCode = 1;
     }
     return;
