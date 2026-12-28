@@ -155,8 +155,8 @@ interface PendingLayerNode {
 const BASE_HOST_CASCADE_CSS =
   `${CSS_CASCADE_LAYER_ORDER}\n` +
   `:host { display: block; width: 100%; height: 100%; container-type: inline-size; position: relative; }
-   :where(ag-ios-frame *) { scrollbar-width: none; }
-   :where(ag-ios-frame *)::-webkit-scrollbar { display: none; }`;
+   :where(ag-ios-frame *, ag-android-frame *) { scrollbar-width: none; }
+   :where(ag-ios-frame *, ag-android-frame *)::-webkit-scrollbar { display: none; }`;
 
 function createConstructableSheet(initialCss: string): CSSStyleSheet | null {
   try {
@@ -392,7 +392,7 @@ export class BoardMounter {
     const resolvedSurfaceMode = this.userSurfaceModeOverride ?? naturalSurfaceMode;
     if (isDeviceFramed) {
       hostEl.dataset.framed = 'true';
-      if (/<ag-ios-frame\b/i.test(cached.html)) hostEl.dataset.iosFrame = 'true';
+      if (/<ag-(ios|android)-frame\b/i.test(cached.html)) hostEl.dataset.deviceFrame = 'true';
     } else if (board.dominantBg && !this.userSurfaceModeOverride) {
       hostEl.style.background = board.dominantBg;
     }
