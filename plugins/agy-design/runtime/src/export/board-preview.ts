@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { compileBoard } from '../compiler/index.ts';
 import { resolveActivePacks } from '../packs/index.ts';
 import { compileTweaksToCss, escapeHtmlText, inferMimeType, readManifest, readTweaks, resolveDesignPath } from '../storage/workspace.ts';
+import { previewLayout } from './preview-layout.ts';
 import { sanitizeLogicJsForClassicScript } from './standalone-html.ts';
 
 const PREVIEW_MAX_INLINE_ASSET_BYTES = 2 * 1024 * 1024; // 2 MiB inline threshold for standalone previews
@@ -150,12 +151,7 @@ export function compileStandaloneBoardPreviewHtml(
   const previewBodyHtml = resolveAssetsForStandalonePreview(workspaceRoot, compiled.html);
   const starterScripts = collectReferencedStarterScripts(opts.pluginRoot, previewBodyHtml);
 
-  const isFramed = /<ag-(?:ios|android|miniprogram|window)-frame\b/i.test(previewBodyHtml);
-  const isMobileWidth = board.w <= 520 || /<ag-(?:ios|android)-frame\b/i.test(previewBodyHtml);
-  // The preview frame must not consume screen space at the board's own viewport.
-  const stagePadding = isMobileWidth
-    ? `clamp(0px, (100vh - ${board.h}px) / 2, ${(board.frameInsets?.y ?? 0) + 24}px) clamp(0px, (100vw - ${board.w}px) / 2, ${(board.frameInsets?.x ?? 0) + 16}px)`
-    : '0';
+  const layout = previewLayout(board, previewBodyHtml);
   const stageBg = surfaceMode === 'dark' ? '#111216' : '#ECEBE6';
   const boardBg = board.dominantBg || (surfaceMode === 'dark' ? '#0D0E12' : '#FFFFFF');
   const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -201,50 +197,50 @@ export function compileStandaloneBoardPreviewHtml(
 </script>`
     : '';
 
-  const starterScriptTag = starterScripts ? `<script>\n${starterScripts}\n</script>` : '';
-  const rootWidthRule = isMobileWidth
-    ? `width: ${board.w}px; min-height: ${board.h}px;`
-    : `width: 100%; max-width: ${Math.max(board.w, 1200)}px; min-height: ${board.h}px;`;
-  const rootFrameStyle = isFramed
+  const starterScriptTag = starterScripts ? `<script>\n${starterScripts}\n${layout.bootstrap}\n</script>` : '';
+  const rootFrameStyle = layout.framed
     ? 'background: transparent; box-shadow: none; border-radius: 0;'
-    : `background: ${escapeHtmlText(boardBg)}; ${isMobileWidth ? 'border-radius: 28px; box-shadow: 0 24px 64px rgba(0,0,0,0.22); overflow: hidden;' : 'box-shadow: 0 12px 40px rgba(0,0,0,0.14);'}`;
+    : `background: ${escapeHtmlText(boardBg)}; ${layout.mobile ? 'border-radius: 28px; box-shadow: 0 24px 64px rgba(0,0,0,0.22); overflow-x: hidden; overflow-y: auto;' : 'box-shadow: 0 12px 40px rgba(0,0,0,0.14);'}`;
 
   const html = `<!doctype html>
 <html lang="en" data-surface-mode="${surfaceMode}" data-platform="${escapeHtmlText(board.platform)}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtmlText(board.label)} — AGY Design Preview</title>
+  <title>${escapeHtmlText(board.label ?? board.id)} — AGY Design Preview</title>
   <style>
 ${previewCss}
     :where(ag-ios-frame *, ag-android-frame *) { scrollbar-width: none; }
     :where(ag-ios-frame *, ag-android-frame *)::-webkit-scrollbar { display: none; }
     html, body {
+      width: auto;
+      height: auto;
+      overflow: visible;
       margin: 0;
       padding: 0;
       min-height: 100%;
-      background: ${isMobileWidth ? stageBg : escapeHtmlText(boardBg)};
+      background: ${layout.mobile ? stageBg : escapeHtmlText(boardBg)};
     }
     .ag-preview-stage {
       min-height: 100vh;
       display: flex;
       justify-content: center;
-      align-items: flex-start;
-      padding: ${stagePadding};
+      align-items: ${layout.fit ? 'safe center' : 'flex-start'};
+      min-height: 100dvh;
       box-sizing: border-box;
     }
     #ag-preview-root.ag-board-root {
       position: relative;
       container-name: ag-board;
-      container-type: inline-size;
       box-sizing: border-box;
-      ${rootWidthRule}
+      ${layout.sizing}
       ${rootFrameStyle}
     }
+${layout.rules}
   </style>
 </head>
 <body data-surface-mode="${surfaceMode}" data-platform="${escapeHtmlText(board.platform)}">
-  <div class="ag-preview-stage">
+  <div class="ag-preview-stage" data-preview-mode="${layout.fit ? 'fit' : 'reflow'}">
     <div id="ag-preview-root" class="ag-board-root" data-board-id="${escapeHtmlText(board.id)}" data-platform="${escapeHtmlText(board.platform)}" data-surface-mode="${surfaceMode}">
 ${previewBodyHtml}
     </div>

@@ -108,6 +108,19 @@ function inspectActions() {
   };
 }
 
+export function isolatePreview(html: string): string {
+  return html.replace(
+    '<head>',
+    `<head>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'">
+    <script>
+      window.open = () => null;
+      document.addEventListener('click', e => { if (e.target.closest('a[href]')) e.preventDefault(); }, true);
+      document.addEventListener('submit', e => e.preventDefault(), true);
+    </script>`,
+  );
+}
+
 // Each automatic click starts from the same state. A declared journey keeps its state between steps.
 export async function auditActions(
   client: RawCdpClient,
@@ -121,16 +134,7 @@ export async function auditActions(
   outputDir: string,
 ): Promise<void> {
   const inspect = '(' + inspectActions.toString() + ')()';
-  const isolated = html.replace(
-    '<head>',
-    `<head>
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'">
-    <script>
-      window.open = () => null;
-      document.addEventListener('click', e => { if (e.target.closest('a[href]')) e.preventDefault(); }, true);
-      document.addEventListener('submit', e => e.preventDefault(), true);
-    </script>`,
-  );
+  const isolated = isolatePreview(html);
   const reset = async () => {
     await client.navigate('about:blank');
     errors.length = 0;

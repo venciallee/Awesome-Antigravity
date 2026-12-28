@@ -5044,7 +5044,8 @@ class AgDeckStage extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cl
     const stageWrap = this._root.querySelector('.stage-wrap');
     const scaler = this._root.querySelector('.scaler');
     if (!stageWrap || !scaler) return;
-    const rect = stageWrap.getBoundingClientRect();
+    // Layout dimensions exclude the outer canvas transform and preview zoom.
+    const rect = { width: stageWrap.clientWidth, height: stageWrap.clientHeight };
     if (rect.width <= 0 || rect.height <= 0) return;
     const scale = Math.min(rect.width / DECK_CANONICAL.width, rect.height / DECK_CANONICAL.height);
     scaler.style.transform = `scale(${scale})`;
@@ -7856,12 +7857,14 @@ class AgWebShell extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
       <style>
         :host {
           display: inline-block;
+          max-width: 100%;
           box-sizing: border-box;
           font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
           color: ${fg};
         }
         .shell {
           width: ${m.width}px;
+          max-width: 100%;
           border: 1px solid ${border};
           border-radius: 10px;
           overflow: hidden;
@@ -7869,7 +7872,8 @@ class AgWebShell extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
           box-sizing: border-box;
         }
         .bp-bar {
-          height: 40px;
+          min-height: 40px;
+          flex-wrap: wrap;
           padding: 0 12px;
           background: ${barBg};
           border-bottom: 1px solid ${border};
@@ -7881,6 +7885,7 @@ class AgWebShell extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
         }
         .bp-group, .bp-meta {
           display: inline-flex;
+          flex-wrap: wrap;
           align-items: center;
           gap: 6px;
         }
@@ -8062,12 +8067,14 @@ class AgWindowFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : 
       <style>
         :host {
           display: inline-block;
+          max-width: 100%;
           box-sizing: border-box;
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
           color: ${fg};
         }
         .window {
           width: ${width}px;
+          max-width: 100%;
           border-radius: 12px;
           border: 1px solid ${border};
           background: ${bg};

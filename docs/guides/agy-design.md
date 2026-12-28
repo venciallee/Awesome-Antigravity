@@ -25,6 +25,10 @@ Reopen Antigravity and ask it to run `design_doctor`. The plugin runs from this 
 
 ### Use it
 
+**Resize a preview.** Open a generated `.design/previews/<id>.html` and drag the pane divider. Devices, slides, motion boards and print pages shrink proportionally. Web pages, design RFCs and spec sheets reflow, with horizontal scrolling inside wide tables. For posters use `<ag-doc-page>` or `data-doc-type="poster"` on the outer element. Regenerate older previews by updating the board. The original canvas dimensions stay unchanged.
+
+With Chrome or Chromium, the default `design_probe` checks HTML previews at 390×844, 498×800, 768×1024 and 1440×900. See `viewports` in the report for each result and failure screenshot. Page overflow, squeezed text, clipping or overlaps block acceptance. Custom layouts may need their own container queries. Static checks alone cannot verify fit.
+
 **Check interactive previews.** Ask for a concrete sequence such as “Select large, check that the total becomes ¥32, then add to bag and verify the receipt.” The agent can pass these steps to `design_probe` as `interactionChecks`. For boards with controller code, the probe also clicks eligible `data-action` controls in a disposable local Chromium preview after saving the screenshot. Errors, blocked clicks, unchanged selections and missing feedback fail acceptance. Chrome or Chromium is required for these checks. Static checks alone leave interaction unverified. Each requested step that runs saves a local screenshot under `.design/.eval/<run>/steps/`. Check these for sensitive content before sharing.
 
 Start by typing `/design` to open the side-pane canvas immediately, or send a full prompt directly:
@@ -106,6 +110,10 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 - **Blender（`PATH` 中有 `blender`）**：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；未安装时 3D 场景会自动降级为画布内纯 Three.js 预览。
 
 ### 使用
+
+**调整预览窗口。** 打开生成的 `.design/previews/<id>.html`，拖动分栏即可查看效果。设备、幻灯片、动效和打印页会等比缩小，网页、设计 RFC 和规范页会随宽度重排，宽表格可在表内横向滚动。海报请使用 `<ag-doc-page>` 或在最外层标记 `data-doc-type="poster"`。更新画板可重新生成旧版预览，画布中的设计尺寸保持不变。
+
+安装 Chrome 或 Chromium 后，`design_probe` 默认在 390×844、498×800、768×1024、1440×900 四种窗口下检查 HTML 预览。报告中的 `viewports` 列出每个窗口的结果和失败截图。检测到页面横向溢出、文字挤成窄列、裁切或重叠时，验收不通过。自定义布局可能还需补充容器查询。仅靠静态检查无法确认适配效果。
 
 **验收交互。** 可以直接要求「点大杯，确认总价变成 ¥32，再加入茶袋并核对回执」。Agent 可用 `design_probe` 的 `interactionChecks` 按顺序验证这些结果。对于带交互代码的画板，检查还会在截图后用临时 Chromium 预览点击符合条件的 `data-action` 控件。点击报错、控件被挡、选中状态不变或缺少反馈都会阻止通过。需要安装 Chrome 或 Chromium，静态检查无法证明交互可用。每一步实际执行的指定操作都会在本地 `.design/.eval/<run>/steps/` 保存截图，分享前请检查其中是否有敏感内容。
 

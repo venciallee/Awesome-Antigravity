@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync,
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileStandaloneBoardPreviewHtml } from '../export/board-preview.ts';
+import type { ViewportResult } from './viewport-probes.ts';
 import { validateChecks } from './action-probes.ts';
 import type { InteractionCheck, InteractionResult } from './action-probes.ts';
 import { compileBoard, compileBoardSource } from '../compiler/index.ts';
@@ -132,6 +133,7 @@ export interface DesignProbeFinding {
 }
 
 export interface RunDesignProbeResult {
+  readonly viewports?: ViewportResult[];
   readonly interactions?: InteractionResult[];
   readonly reportPath: string;
   readonly contactSheetPath?: string;
@@ -506,10 +508,8 @@ export async function runDesignProbe(
     const testClicks = boardChecks.length > 0 ||
       (hasController && /\bdata-action\s*=|<button\b|\brole=["'](?:button|radio|tab)["']/i.test(compiledHtml));
     htmlBoardsForCdp.push({
-      ...(testClicks ? {
-        checks: boardChecks,
-        preview: () => compileStandaloneBoardPreviewHtml(workspaceRoot, board.id, { pluginRoot }).html,
-      } : {}),
+      ...(testClicks ? { checks: boardChecks } : {}),
+      preview: () => compileStandaloneBoardPreviewHtml(workspaceRoot, board.id, { pluginRoot }).html,
       board,
       html: inlineLocalAssetsForCdpProbe(designDir, compiledHtml),
       activeRules: scopedPacks.rules,
@@ -544,10 +544,18 @@ export async function runDesignProbe(
         };
 
   allFindings.push(...cdpRes.findings);
+  const viewports = cdpRes.viewports ?? [];
   const interactions = cdpRes.interactions ?? [];
   if (!cdpRes.chromiumAvailable) {
     for (const item of htmlBoardsForCdp) {
-      if (!item.preview) continue;
+      if (!staticOnlyRequested) {
+        allFindings.push({
+          id: 'VIEWPORT-UNVERIFIED', severity: cdpRes.degradedReason === 'no-chromium' ? 'P2' : 'P1',
+          boardId: item.board.id, layer: 3, category: 'layout',
+          message: 'No multi-viewport evidence. Run design_probe with a working Chrome or Chromium.',
+        });
+      }
+      if (!item.checks) continue;
       allFindings.push({
         id: 'ACTION-UNVERIFIED', severity: 'P0', boardId: item.board.id, layer: 3, category: 'interaction',
         message: 'Preview clicks were not verified. Run design_probe with layer 3 and Chrome or Chromium.',
@@ -596,6 +604,7 @@ export async function runDesignProbe(
       ? 'static-only'
       : `static-only(${cdpRes.degradedReason ?? 'degraded'})`;
   const summary = `${passed ? 'PASS' : 'FAIL'} [${modeTag}] — ${targetBoards.length} board(s): ${p0Count} P0, ${p1Count} P1, ${p2Count} P2.` +
+    (viewports.length ? ` Viewports: ${viewports.filter(v => v.passed).length}/${viewports.length} passed.` : ' No preview viewports verified.') +
     (interactions.length ? ` Clicks: ${interactions.filter(i => i.passed).length}/${interactions.length} passed.` : ' No clicks verified.');
 
   const relToWs = (p: string): string => relative(workspaceRoot, p).replace(/\\/g, '/');
@@ -620,6 +629,7 @@ export async function runDesignProbe(
     p1Count,
     p2Count,
     summary,
+    viewports,
     interactions,
     metrics: perBoardMetrics,
     screenshots: relScreenshots,
@@ -636,6 +646,7 @@ export async function runDesignProbe(
     p0Count,
     p1Count,
     summary,
+    viewports,
     interactions,
     findings: compactFindings,
   };
