@@ -1,12 +1,7 @@
 ---
 name: design-refresh-pack
 description: >-
-  Update an existing Design Pack or author a new versioned Era Design Pack
-  (e.g., new iOS, Android Material, WCAG, or company brand release) by fetching
-  official platform specs, generating a structured pack.diff.md, running offline
-  eval regression gates, and publishing cleanly under packs/ or .design/packs/.
-  Use when refreshing platform guidelines or creating a new versioned pack. Do
-  NOT use for day-to-day screen design (use design-studio or design-mobile-ue).
+  Create or update a versioned AGY Design Pack for platform, accessibility or brand guidelines. Use for pack maintenance only.
 ---
 
 # Refreshing or Authoring a Versioned Design Pack
@@ -24,7 +19,7 @@ AGY Design decouples platform & aesthetic standards from runtime engine code via
 
 ## 2. Gather Authoritative Spec Changes
 
-Use `search_web` targeting official documentation (`developer.apple.com/design/human-interface-guidelines`, `m3.material.io`, `w3.org/TR/WCAG22/`, WeChat MiniProgram docs) to verify exact numeric changes:
+Keep local files, private brand material, paths and project identifiers out of queries. Use `search_web` targeting official documentation (`developer.apple.com/design/human-interface-guidelines`, `m3.material.io`, `w3.org/TR/WCAG22/`, WeChat MiniProgram docs) to verify exact numeric changes:
 - Viewport sizes, safe areas, exclusion zones
 - Typography scales, optical tracking, dynamic type floors
 - Touch target minimums, contrast formulas, elevation/material semantics
