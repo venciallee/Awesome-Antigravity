@@ -16,7 +16,7 @@ python3 scripts/check.py fig figures/*.svg --png-dir figures   # 渲染 + 自查
 | 字段 | 说明 |
 |---|---|
 | `name` | 输出文件名（不含 .svg） |
-| `kind` | `flow` / `series` / `sequence` / `bars` / `stack` |
+| `kind` | `flow` / `series` / `sequence` / `limits` / `bars` / `stack` |
 | `style` | `claude` / `openai` / `cursor` / `devin` |
 | `title` | 图内标题。OpenAI、Devin 默认画进图；Claude、Cursor 默认不画（结论放图注 / alt），要画就加 `"title_in_image": true` |
 | `subtitle` | 标题下一行灰字：口径或（Devin）结论句 |
@@ -59,6 +59,23 @@ python3 scripts/check.py fig figures/*.svg --png-dir figures   # 渲染 + 自查
 ```
 
 图下可以写“提交方需要用编号查询完成状态。把回执计为成功会漏掉后续执行失败的任务。”
+
+## limits
+
+对比多种方案的一到两个上限。每列从零起算，虚线为 `limit`，读数在图外单独右对齐。`values` 与 `metrics` 按位置对应。每列可以指定 `max`，须为正且容纳所有读数和上限。数值、上限均为非负数。最多突出一行，突出哪一行由作者决定。只用于上限型指标。比较下限、区间或同口径跨列大小时另选布局。
+
+```json
+{"name":"budget","kind":"limits","style":"openai",
+ "title":"3 种方案中，只有分批处理同时满足两项上限",
+ "metrics":[{"label":"耗时","unit":"ms","limit":200,"max":300},
+            {"label":"峰值内存","unit":"MiB","limit":512,"max":768}],
+ "items":[{"label":"串行","values":[265,320]},
+          {"label":"全并行","values":[124,692]},
+          {"label":"分批处理","values":[184,480],"highlight":true}],
+ "note":"示意数据，虚线为上限。","alt":"分批处理耗时 184 ms，峰值内存 480 MiB，两项都在预算内。"}
+```
+
+图后点明分批处理仍有哪项风险。例如“分批处理只剩 32 MiB 内存余量。扩大输入前，先用最大的批次复测峰值。”正文同时写出 512 − 480 = 32 MiB，读者无图也能核对。
 
 ## bars
 

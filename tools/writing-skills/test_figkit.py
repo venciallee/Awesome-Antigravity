@@ -82,3 +82,43 @@ def test_adjacent_narrow_segments_get_separate_labels():
         assert 12 < y < float(svg.get("height")) - 12
         for other_x, other_y in labels[:i]:
             assert y != other_y or abs(x - other_x) >= figkit.text_w("Segment 0", 12)
+
+
+@pytest.mark.parametrize("style", figkit.TOKENS)
+def test_limits_preserves_scales_and_keeps_labels_outside_plots(style, tmp_path):
+    # Reproduce the near-threshold label collision in the held-out remote sensing draft.
+    spec = {"kind": "limits", "metrics": [
+        {"label": "错误率", "limit": 6, "unit": "%", "max": 10},
+        {"label": "总耗时", "limit": 600, "unit": "s", "max": 750}],
+        "items": [{"label": "甲", "values": [5.2, 300]},
+                  {"label": "乙", "values": [6.4, 660]},
+                  {"label": "组合", "values": [3.2, 372], "highlight": True}]}
+    path, = figkit.build(spec, style, tmp_path, "two")
+    svg = ET.parse(path).getroot()
+    values = elements(svg, "value")
+    bars = elements(svg, "measure")
+    limits = elements(svg, "limit")
+    assert len(values) == len(bars) == 6 and len(limits) == 2
+    assert [v.text for v in values] == ["5.2", "6.4", "3.2", "300", "660", "372"]
+    assert [v.get("y") for v in values[:3]] == [v.get("y") for v in values[3:]]
+    for i, line in enumerate(limits):
+        col = values[i*3:i*3+3]
+        assert len({v.get("x") for v in col}) == 1
+        threshold = float(line.get("x1"))
+        assert all(v.get("text-anchor") == "end" and threshold <
+                   float(v.get("x")) - figkit.text_w(v.text, figkit.F_N, True) for v in col)
+        for j, bar in enumerate(bars[i*3:i*3+3]):
+            rate = spec["items"][j]["values"][i] / spec["metrics"][i]["limit"]
+            assert float(bar.get("width")) == pytest.approx(
+                (threshold - float(bar.get("x"))) * rate, abs=.2)
+
+
+def test_limits_handles_zero_and_rejects_misleading_scales():
+    spec = {"metrics": [{"label": "cost", "limit": 0}], "items": [{"label": "A", "values": [0]}]}
+    svg = ET.fromstring(figkit.draw_limits(spec, CLAUDE))
+    assert float(elements(svg, "measure")[0].get("width")) == 0
+    for invalid in [[], [2, 3], [-1], [False], [float("nan")]]:
+        with pytest.raises(ValueError):
+            figkit.draw_limits(dict(spec, items=[{"label": "A", "values": invalid}]), CLAUDE)
+    with pytest.raises(ValueError):
+        figkit.draw_limits(dict(spec, metrics=[{"label": "cost", "limit": 10, "max": 9}]), CLAUDE)

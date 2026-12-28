@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """figkit: 用一份 JSON 规格，按 Claude / OpenAI / Cursor / Devin 四种配图风格出 SVG。
 
-只用标准库。五种图：
+只用标准库。六种图：
+  limits  一到两项上限，按行对齐方案和读数
   sequence  消息时序，按参与者分列，返回用虚线
   flow    框图 / 流程图（节点 + 连线 + 分组容器）
   series  同一张底图的编号系列，每张只多点亮一步
@@ -18,6 +19,7 @@
 """
 import argparse
 import json
+import math
 import os
 import sys
 from xml.sax.saxutils import escape, quoteattr
@@ -576,6 +578,76 @@ def scale_limit(spec, values):
     return limit or 1
 
 
+def draw_limits(spec, t):
+    """Aligned comparison: reserve a separate value column outside each plot."""
+    metrics, items = spec["metrics"], spec["items"]
+    if len(metrics) not in (1, 2) or not items:
+        raise ValueError("limits needs one or two metrics and at least one item")
+    if any(len(item["values"]) != len(metrics) for item in items):
+        raise ValueError("Each item needs one value per metric")
+    if sum(bool(item.get("highlight")) for item in items) > 1:
+        raise ValueError("Only one row can be highlighted")
+
+    margin, gutter, pitch = 32, 34, 54
+    label_width = max(90, max(text_w(it["label"], F_N) for it in items) * 1.15 + 24)
+    # Each metric has its own scale. Keep the columns on a shared row grid.
+    plot_min = 230 if len(metrics) == 2 else 380
+    columns = []
+    for i, metric in enumerate(metrics):
+        numbers = [it["values"][i] for it in items]
+        limit = metric["limit"]
+        if not all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in [*numbers, limit]):
+            raise ValueError("Expected finite non-negative values and limits")
+        maximum = scale_limit(metric, numbers + [limit])
+        if not math.isfinite(maximum):
+            raise ValueError("Scale maximum must be finite")
+        unit = metric.get("unit", "")
+        heading = metric["label"] + (f" ({unit})" if unit else "")
+        cap = f"上限 {limit}"
+        labels = [str(v) for v in numbers]
+        reserved = max(text_w(v, F_N, mono=True) for v in labels) * 1.1 + 24
+        width = max(plot_min + reserved, text_w(heading, F_N) * 1.15 + text_w(cap, F_N) * 1.1 + 32)
+        columns.append((heading, cap, labels, width, reserved, maximum))
+
+    required = label_width + sum(c[3] for c in columns) + gutter * (len(metrics) - 1)
+    inner = max(required, caption_width(spec, t))
+    svg = Svg(inner + 2 * margin, 0, t)
+    top = header(svg, spec, t, margin, margin)
+    y0 = top + 42
+    bottom = y0 + len(items) * pitch
+    svg.add(f'<path d="M{margin} {y0-4}h{inner:.1f}" stroke="{t["grid"]}"/>')
+    for j, item in enumerate(items):
+        y = y0 + j * pitch
+        hi = item.get("highlight")
+        if hi:
+            svg.add(f'<rect x="{margin-12}" y="{y+3}" width="{inner+24:.1f}" height="{pitch-6}" '
+                    f'rx="8" fill="{t["accent_bg"]}" fill-opacity="0.32"/>')
+        svg.text(margin, y + pitch/2 + 5, item["label"], F_N, t["accent_text"] if hi else t["text"],
+                 700 if hi else 500)
+
+    x = margin + label_width
+    for i, (heading, cap, labels, width, reserved, maximum) in enumerate(columns):
+        width += (inner - required) / len(columns)
+        plot = width - reserved
+        svg.text(x, top + 20, heading, F_N, t["text"], 600)
+        svg.text(x + width, top + 20, cap, F_N, t["text2"], 500, "end")
+        for j, item in enumerate(items):
+            y = y0 + j * pitch + pitch/2
+            hi = item.get("highlight")
+            fill = t["accent"] if hi else t["bar"]
+            length = plot * item["values"][i] / maximum
+            svg.add(f'<rect x="{x:.1f}" y="{y-9:.1f}" width="{length:.2f}" height="18" '
+                    f'rx="2" fill="{fill}" data-role="measure"/>')
+            svg.text(x + width, y + 5, labels[j], F_N, t["accent_text"] if hi else t["text"],
+                     700 if hi else 500, "end", mono=True, role="value")
+        marker = x + plot * metrics[i]["limit"] / maximum
+        svg.add(f'<line x1="{marker:.1f}" x2="{marker:.1f}" y1="{y0+4}" y2="{bottom-4}" '
+                f'stroke="{t["text"]}" stroke-dasharray="3 4" data-role="limit"/>')
+        x += width + gutter
+    svg.h = footer(svg, spec, t, margin, bottom + 24) + margin if spec.get("note") else bottom + margin
+    return svg.render(spec.get("alt", spec.get("title", "")))
+
+
 def draw_bars(spec, t):
     items = spec["items"]
     values = [it["value"] for it in items]
@@ -771,7 +843,8 @@ def build(spec, style, out_dir, stem):
             open(p, "w", encoding="utf-8").write(svg)
             written.append(p)
         return written
-    fn = {"flow": draw_flow, "sequence": draw_sequence, "bars": draw_bars, "stack": draw_stack}[kind]
+    fn = {"flow": draw_flow, "sequence": draw_sequence, "bars": draw_bars,
+          "limits": draw_limits, "stack": draw_stack}[kind]
     p = os.path.join(out_dir, f"{stem}.svg")
     open(p, "w", encoding="utf-8").write(fn(spec, t))
     return [p]

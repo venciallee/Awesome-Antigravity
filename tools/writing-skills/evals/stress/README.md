@@ -6,13 +6,46 @@ The previous trial gave both versions full credit for legibility. Here the text 
 
 上轮两版可读性均为满分。本轮单独看分支推演是否成立、单位面积能核对几条关系，以及缩小后构图和文字是否仍然清楚。两轮交换的是同一对稿件，只计一个样本。架构按 8 项证据判定，前两项与重大错误有否决权。密度按每张图能独立回答的 3 个读图问题计数。视觉按构图留白、文字对齐、视觉编码和缩略阅读 4 项分别投票，净胜至少 2 票才算偏好。严重图面问题单独否决。分项不能互相抵分。
 
-## Evidence status / 验证状态
+## Second run · 第二批结果
 
-[Completed comparison](archive/) · [Twenty drafts](archive/samples/) · [Reversed ballots](archive/results/) · [Follow-up briefs](cases.json)
+[Briefs](cases.json) · [Baseline](samples/base/) · [Revision](samples/new/) · [Ballots](results/votes.json) · [Key](results/key.json) · [First trial](archive/)
 
-The first blind run did **not** meet the overall improvement rule. Its negative results are retained. Follow-up writing requests for the corrected skills hit HTTP 429 before a complete paired run. No score for the correction can be inferred from the first run. The examples below replay the completed comparison.
+The second set compares `559ac42` with `53b1ef8`. We reused the six existing drafts and their original anonymous mapping. The remaining fourteen drafts and fourteen review batches ran one request at a time with backoff on rate limits. Every draft rendered successfully. The text and image packets were separated. We checked that both orders contained identical prose and byte-identical images with the sides reversed. Both visual controls passed.
 
-第一次独立出题的盲测未达标。新版架构均分略高，但图上可独立核对的关系变少。修正版已经写入五个入口，新题也已生成。后续生成请求遇到 HTTP 429，未形成完整对照。下方复算和对照页均针对第一批，不把第一批的分数归到修正版上。
+第二批从断点续跑。复用旧版 01、07、08 和新版 02、03、05 的原稿；只补剩余 14 篇，保持匿名映射与题面不变。两轮共 6 批正文评审、8 批看图评审。校准题两次都正确识别重叠标签。下表按两轮一致的结果计，每题只计一次。
+
+| Dimension / 维度 | Old → new / 旧 → 新 | Win / 胜 | Loss / 负 | Tie / 平 | Unstable / 不稳 | Pass / 达标 |
+|---|---|---:|---:|---:|---:|---|
+| Reasoning / 架构证据 | 4.10 → 5.90 / 8 | 5 | 1 | 3 | 1 | Yes |
+| Relationships / 每图可核对关系 | 0.80 → 1.70 / 3 | 6 | 0 | 3 | 1 | Yes |
+| Visual preference / 视觉偏好 | Pairwise / 逐对比较 | 2 | 2 | 1 | 5 | No |
+
+**The overall target was missed.** Only one revised draft met every delivery gate in both orders, compared with none on the baseline. The visual encoding of relationships won five pairs, but typography and alignment won only one and lost five. Correct answers on the calibration task did not catch every collision. Both visual readings missed a reference line crossing the 5.2% label in the revised remote-sensing chart. The stored draft and votes are unchanged.
+
+**整体未达标。** 架构 20 次读数合计 82 → 118，每图关系合计 16 → 34。每个版本的分母是 10 题各读 2 次，同一题的两次评分不是两个独立样本。旧版无稿件两轮都过交付门槛，新版仅有连座题通过。视觉编码稳定胜 5 题，但字体对齐只胜 1 题、负 5 题。下面各格为首次和换序后分数，架构满分 8，关系满分 3。
+
+| Case · 题目 | Architecture 旧 → 新 | Density 旧 → 新 | Visual 视觉 |
+|---|---|---|---|
+| 注释归属 · [旧](samples/base/q01.json) / [新](samples/new/q01.json) | 5 / 5 → 7 / 7 | 0 / 0 → 1 / 1 | 不稳 |
+| 连座取舍 · [旧](samples/base/q02.json) / [新](samples/new/q02.json) | 6 / 5 → 8 / 7 | 1 / 1 → 3 / 3 | 平 |
+| 帧批阻塞 · [旧](samples/base/q03.json) / [新](samples/new/q03.json) | 4 / 4 → 5 / 6 | 0 / 1 → 2 / 2 | 负 |
+| 识别证据 · [旧](samples/base/q04.json) / [新](samples/new/q04.json) | 6 / 4 → 8 / 6 | 0 / 0 → 2 / 2 | 不稳 |
+| 报表换代 · [旧](samples/base/q05.json) / [新](samples/new/q05.json) | 4 / 4 → 5 / 5 | 1 / 1 → 2 / 2 | 胜 |
+| 棋谱分支 · [旧](samples/base/q06.json) / [新](samples/new/q06.json) | 3 / 3 → 6 / 6 | 1 / 1 → 2 / 1 | 负 |
+| 换模能源 · [旧](samples/base/q07.json) / [新](samples/new/q07.json) | 5 / 5 → 6 / 5 | 1 / 1 → 1 / 1 | 不稳 |
+| 场景交接 · [旧](samples/base/q08.json) / [新](samples/new/q08.json) | 4 / 3 → 7 / 7 | 1 / 1 → 1 / 1 | 胜 |
+| 遥感准入 · [旧](samples/base/q09.json) / [新](samples/new/q09.json) | 4 / 4 → 4 / 4 | 0 / 0 → 1 / 1 | 不稳 |
+| 账本截面 · [旧](samples/base/q10.json) / [新](samples/new/q10.json) | 2 / 2 → 5 / 4 | 3 / 2 → 3 / 2 | 不稳 |
+
+## Changes after scoring · 揭盲后的调整
+
+- **Cost and ownership.** Only 2 of 20 revised readings identified who absorbs the cost and how to contain it. The updated instructions ask the author to make that trade-off explicit.
+- **Independent checks.** A critical calculation in the ledger case appeared only in the figure. Prose should carry enough inputs to reproduce the decision. A figure needs named quantities, conditions and outcomes.
+- **Alignment.** The new `limits` layout reserves value columns outside the bar and threshold area. It was tested with the remote-sensing values across four styles.
+
+代价承担与约束这一项，新版只有 2/20 通过。账本题的净处理能力只出现在图内，独立评正文时两次均缺必要证据。遥感图的 5.2% 被阈值线穿过，两轮模型评审均漏判；静态检查和图面复核确认该问题。保留原稿和原评分，新增独立读数列并用同组参数回归。
+
+These edits follow the trial. The reported scores apply to `53b1ef8`, not to the post-review edits. A fresh comparison would need new questions. 此处公布的是被测版本的结果，后续优化只做了构建、布局和回归检查，未用相同题目证明泛化提升。
 
 ## Isolation / 隔离方式
 
@@ -42,9 +75,10 @@ Use Python 3.10+ at the repository root. Scoring saved ballots is offline. Rebui
 
 ```sh
 d=tools/writing-skills/evals/stress
+python3 "$d/trial.py" score "$d/results"
 python3 "$d/trial.py" score "$d/archive/results"
-python3 "$d/gallery.py" "$d/archive" "$(mktemp -d)/review.html"
-python3 "$d/trial.py" pair "$d/archive/samples" "$(mktemp -d)/packets"
+python3 "$d/gallery.py" "$d" "$(mktemp -d)/review.html"
+python3 "$d/trial.py" pair "$d/samples" "$(mktemp -d)/packets"
 ```
 
 The gallery bundles the PNGs and text for a personal side-by-side review. Toggle between half and full width, then reveal the prose. Use the separate packets above for scored trials to preserve modality isolation. The [warehouse reference](../../../../docs/writing-skills/takeover.svg) is a custom illustration made after the first trial and is excluded from all ballots.

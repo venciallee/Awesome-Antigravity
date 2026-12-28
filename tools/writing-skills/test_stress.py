@@ -3,11 +3,14 @@ import json
 import sys
 from collections import Counter
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import pytest
 
 ROOT = Path(__file__).parent
 sys.path.insert(0, str(ROOT / "evals"))
+sys.path.insert(0, str(ROOT / "src/shared/scripts"))
+import check  # noqa: E402
 from stress import trial  # noqa: E402
 
 CASES = trial.blind.read(trial.HERE / "cases.json")
@@ -140,3 +143,28 @@ def test_completed_ballots_preserve_evidence_per_dimension():
         for case in cases:
             sample = trial.blind.read(root / "samples" / arm / (case["id"] + ".json"))
             assert all(sample[k] for k in ("title", "before", "svg", "alt", "after"))
+
+
+def test_second_run_is_complete_and_reproducible():
+    files = trial.HERE / "results"
+    scores = trial.assess(CASES, trial.blind.read(files / "key.json"),
+                          trial.blind.read(files / "votes.json"), trial.blind.read(files / "failures.json"))
+    assert scores["calibration"] == [True, True]
+    assert scores["usable"] == {"base": 0, "new": 1}
+    assert not scores["improved"]
+    for axis, expected in {"reasoning": (5, 1, 3, 1), "density": (6, 0, 3, 1),
+                           "visual": (2, 2, 1, 5)}.items():
+        result = scores["axes"][axis]
+        assert tuple(result[k] for k in ("win", "loss", "tie", "unstable")) == expected
+    for arm, expected in [("base", (82, 16)), ("new", (118, 34))]:
+        rows = [r[arm] for c in scores["cases"].values() for r in c["rounds"]]
+        assert (sum(r["reasoning"] for r in rows), sum(r["density"] for r in rows)) == expected
+        for case in CASES:
+            sample = trial.blind.read(trial.HERE / "samples" / arm / (case["id"] + ".json"))
+            assert ET.fromstring(sample["svg"]).get("viewBox") == "0 0 1000 520"
+            assert all(sample[k] for k in ("title", "before", "alt", "after"))
+
+
+def test_reference_line_detects_real_draft_overlap():
+    draft = trial.blind.read(trial.HERE / "samples/new/q09.json")
+    assert any("5.2%" in issue for issue in check.line_over_labels(ET.fromstring(draft["svg"])))

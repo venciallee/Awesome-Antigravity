@@ -45,6 +45,8 @@ The [decision review](../../tools/writing-skills/evals/decision/) tests ten pair
 
 For a multi-system decision, ask which component can still act after another fails, what evidence permits recovery and who handles unresolved work. The [warehouse handover example](../writing-skills/takeover.svg) aligns two views of one action and separates capacity from recovery time. This custom illustration uses invented data and was made separately from the scored drafts.
 
+For a decision memo, name the group that takes on extra work or risk and how to limit the impact. Give the key calculation in the prose so the decision remains checkable without the chart. The [two-limit example](../../skills/write-and-draw/assets/templates/openai-limits.svg) keeps values aligned outside the plotting area, with one scale per metric.
+
 The [new architecture and visual review](../../tools/writing-skills/evals/stress/) grades the reasoning without the image. A separate reader sees only the diagrams at half and full width. Visual preference and the number of verifiable relationships are reported separately.
 
 Here is the same topic, Cursor's post on self-summarization, drawn in each style. The text inside these sample figures is in Chinese.
@@ -109,6 +111,8 @@ Agent 会选用 [`write-and-draw`](../../skills/write-and-draw/SKILL.md)，自�
 [决策盲评](../../tools/writing-skills/evals/decision/)用十组图文检查建议是否有足够依据。评审逐项写出证据，交换顺序再评一次。
 
 跨系统评审可以追问「一个组件停了，谁还会继续执行？依据什么恢复？谁处理未决任务？」[仓位接管示例](../writing-skills/takeover.svg)把同一个动作在两个系统里的状态对齐，再分别画出容量限制和恢复时间。示意数据来自虚构题目，图片为单独制作的参考图，不参与评分。
+
+写决策稿时，点明谁承担新增的工作或风险，以及如何限制损失。关键算式写进正文，收起图也能复算。[双指标上限示例](../../skills/write-and-draw/assets/templates/openai-limits.svg)把同一方案放在一行，每个指标独立定标，读数单独右对齐，避开阈值线。
 
 [新一轮架构与视觉评测](../../tools/writing-skills/evals/stress/)分开评正文和图片。视觉评审只看半宽和原宽图，分别记录视觉偏好与可独立核对的关系数。
 
