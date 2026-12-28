@@ -222,6 +222,8 @@ export interface ProjectRegistryRecord {
   title?: string;
   source?: ProjectSource;
   archived?: boolean;
+  lastConversationId?: string;
+  lastConversationTitle?: string;
   updatedAt: string;
 }
 
@@ -246,6 +248,8 @@ export interface ProjectSummary {
   platforms: string[];
   activePacks: string[];
   updatedAt?: string;
+  lastConversationId?: string;
+  lastConversationTitle?: string;
   previewBoards?: ProjectPreviewBoard[];
 }
 
@@ -409,6 +413,7 @@ export type ApplyOp =
   | { type: 'token.set'; tokenPath: string; cssVar?: string; value: string }
   | { type: 'comment.upsert'; thread: CommentThread }
   | { type: 'comment.resolve'; threadId: string; resolved: boolean }
+  | { type: 'comment.delete'; threadId: string }
   | { type: 'page.upsert'; page: CanvasPage }
   | { type: 'page.delete'; pageId: string }
   | { type: 'packs.set'; activePacks: string[] }

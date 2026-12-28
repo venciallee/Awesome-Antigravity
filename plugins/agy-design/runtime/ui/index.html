@@ -29,19 +29,26 @@
           <span class="canvas-only populated-only" id="sync-pill" data-status="saved" hidden>Saved</span>
         </div>
 
-        <div class="glass-pill">
-          <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-play" data-tip="Play & Focus" aria-label="Play Prototype">
-            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.75 5.45C6.75 4.55 7.72 4 8.5 4.46l6.65 4.49c.73.49.73 1.61 0 2.1L8.5 15.54c-.78.46-1.75-.09-1.75-.99V5.45Z" fill="currentColor" fill-opacity="0.16"/></svg>
+        <div class="topbar-right-cluster">
+          <button type="button" class="review-queue-pill canvas-only populated-only" id="review-queue-pill" data-open="false" hidden title="Queued Review Notes">
+            <span class="review-queue-dot" aria-hidden="true"></span>
+            <span id="review-queue-pill-label">0 notes</span>
           </button>
-          <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-tweaks" data-tip="Live Tweaks" aria-label="Live Tweaks">
-            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" aria-hidden="true"><path d="M3.5 6.5h3.2M11.3 6.5h5.2"/><circle cx="9" cy="6.5" r="2.1" fill="currentColor" fill-opacity="0.18"/><path d="M3.5 13.5h6.2M14.3 13.5h2.2"/><circle cx="12" cy="13.5" r="2.1" fill="currentColor" fill-opacity="0.18"/></svg>
-          </button>
-          <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-share" data-tip="Share & Export" aria-label="Share and Export">
-            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="8.75" width="13" height="7.75" rx="2" fill="currentColor" fill-opacity="0.12" stroke="none"/><path d="M10 12.25V3.75"/><path d="M6.75 6.75 10 3.5l3.25 3.25"/><path d="M6.25 8.75H5.5a2 2 0 0 0-2 2v3.75a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3.75a2 2 0 0 0-2-2h-.75"/></svg>
-          </button>
-          <button class="tb-btn tb-icon-btn" id="btn-top-more" data-tip="More" aria-label="More Actions">
-            <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4.75" cy="10" r="1.25"/><circle cx="10" cy="10" r="1.25"/><circle cx="15.25" cy="10" r="1.25"/></svg>
-          </button>
+
+          <div class="glass-pill">
+            <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-play" data-tip="Play & Focus" aria-label="Play Prototype">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.75 5.45C6.75 4.55 7.72 4 8.5 4.46l6.65 4.49c.73.49.73 1.61 0 2.1L8.5 15.54c-.78.46-1.75-.09-1.75-.99V5.45Z" fill="currentColor" fill-opacity="0.16"/></svg>
+            </button>
+            <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-tweaks" data-tip="Live Tweaks" aria-label="Live Tweaks">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" aria-hidden="true"><path d="M3.5 6.5h3.2M11.3 6.5h5.2"/><circle cx="9" cy="6.5" r="2.1" fill="currentColor" fill-opacity="0.18"/><path d="M3.5 13.5h6.2M14.3 13.5h2.2"/><circle cx="12" cy="13.5" r="2.1" fill="currentColor" fill-opacity="0.18"/></svg>
+            </button>
+            <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-share" data-tip="Share & Export" aria-label="Share and Export">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="8.75" width="13" height="7.75" rx="2" fill="currentColor" fill-opacity="0.12" stroke="none"/><path d="M10 12.25V3.75"/><path d="M6.75 6.75 10 3.5l3.25 3.25"/><path d="M6.25 8.75H5.5a2 2 0 0 0-2 2v3.75a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3.75a2 2 0 0 0-2-2h-.75"/></svg>
+            </button>
+            <button class="tb-btn tb-icon-btn" id="btn-top-more" data-tip="More" aria-label="More Actions">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4.75" cy="10" r="1.25"/><circle cx="10" cy="10" r="1.25"/><circle cx="15.25" cy="10" r="1.25"/></svg>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -174,6 +181,24 @@
                 <span class="comment-kbd-hint" aria-hidden="true">⌘↵</span>
                 <button type="button" class="comment-send-btn" id="btn-comment-send">Send</button>
               </div>
+            </div>
+          </div>
+
+          <!-- Queued Studio Review Notes Popover (Batch Review -> Native Chat Handoff) -->
+          <div id="review-queue-popover" data-open="false" role="dialog" aria-label="Review Notes Queue">
+            <div class="rq-header">
+              <div class="rq-title-wrap">
+                <span class="review-queue-dot" aria-hidden="true"></span>
+                <strong id="review-queue-title">Review Notes</strong>
+              </div>
+              <button type="button" class="comment-close-btn" id="btn-review-queue-close" aria-label="Close review notes">×</button>
+            </div>
+            <div id="review-queue-origin" class="rq-origin" hidden></div>
+            <div id="review-queue-list" class="rq-list"></div>
+            <div class="rq-footer">
+              <button type="button" class="comment-note-btn" id="btn-review-copy-all">Copy all</button>
+              <span class="rq-hint" id="review-queue-hint" hidden>Auto-attaches in Chat</span>
+              <button type="button" class="comment-send-btn" id="btn-review-send-all">Send all</button>
             </div>
           </div>
 

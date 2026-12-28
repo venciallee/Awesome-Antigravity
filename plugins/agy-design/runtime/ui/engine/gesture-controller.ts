@@ -86,7 +86,7 @@ type DragSession =
   | null;
 
 const INTERACTIVE_CHROME_SELECTOR =
-  '#comment-popover, #bottom-hud, #canvas-dock, #mobile-tool-dock, #context-prop-bar, #context-prop-popover, #ask-popover, #empty-canvas-stage, #canvas-error-banner';
+  '#comment-popover, #review-queue-popover, #bottom-hud, #canvas-dock, #mobile-tool-dock, #context-prop-bar, #context-prop-popover, #ask-popover, #empty-canvas-stage, #canvas-error-banner';
 
 export class GestureController {
   private readonly host: GestureControllerHost;

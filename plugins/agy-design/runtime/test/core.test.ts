@@ -411,7 +411,7 @@ describe('Build Bundler, Doctor & MCP JSON-RPC Server', () => {
       };
     };
 
-    assert.equal(toolsRes.result.tools.length, 40, `Expected 40 registered MCP tools, got ${toolsRes.result.tools.length}`);
+    assert.equal(toolsRes.result.tools.length, 41, `Expected 41 registered MCP tools, got ${toolsRes.result.tools.length}`);
 
     const openTool = toolsRes.result.tools.find((t) => t.name === 'design_open_canvas');
     assert.ok(openTool);

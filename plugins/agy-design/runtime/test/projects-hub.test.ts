@@ -637,6 +637,90 @@ describe('Projects Hub & Cross-Project Drafts Backend', () => {
       assert.notEqual(repoUpsert.result.isError, true);
       assert.ok(readManifest(boundRepo).boards['repo-screen'], 'Bound git repo must keep its own .design/');
       assert.equal(readManifest(alphaRoot).boards['repo-screen'], undefined);
+
+      // 9. Review notes queue: comment.upsert -> design_open_canvas surfaces unresolved notes -> comment.delete & design_resolve_comments clear them
+      await callTool('design_app_apply_ops', {
+        workspaceRoot: alphaRoot,
+        ops: [
+          {
+            type: 'comment.upsert',
+            thread: {
+              id: 'cmt-q1',
+              anchor: {
+                boardId: 'alpha-home',
+                screenLabel: 'Alpha Home',
+                ueId: 'btn-primary',
+                astPath: 'main[0]/button[0]',
+                fingerprint: { tag: 'button', relRect: [0.1, 0.8, 0.8, 0.08] },
+              },
+              relX: 0.5,
+              relY: 0.84,
+              text: 'Use warmer amber gold for primary CTA',
+              resolved: false,
+              createdAt: '2026-12-28T03:00:00Z',
+              updatedAt: '2026-12-28T03:00:00Z',
+              replies: [],
+            },
+          },
+          {
+            type: 'comment.upsert',
+            thread: {
+              id: 'cmt-q2',
+              anchor: {
+                boardId: 'alpha-home',
+                screenLabel: 'Alpha Home',
+                ueId: 'hero-title',
+                astPath: 'main[0]/h1[0]',
+                fingerprint: { tag: 'h1', relRect: [0.1, 0.1, 0.6, 0.1] },
+              },
+              relX: 0.3,
+              relY: 0.15,
+              text: 'Increase title contrast slightly',
+              resolved: false,
+              createdAt: '2026-12-28T03:01:00Z',
+              updatedAt: '2026-12-28T03:01:00Z',
+              replies: [],
+            },
+          },
+        ],
+      });
+
+      const openedWithNotes = await callTool('design_open_canvas', { workspaceRoot: alphaRoot });
+      assert.equal(openedWithNotes.unresolvedCommentCount, 2);
+      assert.equal((openedWithNotes.unresolvedComments as unknown[]).length, 2);
+
+      await callTool('design_app_apply_ops', {
+        workspaceRoot: alphaRoot,
+        ops: [{ type: 'comment.delete', threadId: 'cmt-q2' }],
+      });
+      const openedAfterDelete = await callTool('design_open_canvas', { workspaceRoot: alphaRoot });
+      assert.equal(openedAfterDelete.unresolvedCommentCount, 1);
+
+      const resolveRes = await callTool('design_resolve_comments', {
+        workspaceRoot: alphaRoot,
+        resolveAll: true,
+        replyText: 'Updated CTA fill to warm amber gold.',
+      });
+      assert.equal(resolveRes.resolvedCount, 1);
+      assert.equal(resolveRes.remainingUnresolvedCount, 0);
+
+      const openedAfterResolve = await callTool('design_open_canvas', { workspaceRoot: alphaRoot });
+      assert.equal(openedAfterResolve.unresolvedCommentCount, undefined);
+
+      // 10. Origin conversation ID memory
+      const prevConv = process.env.ANTIGRAVITY_CONVERSATION_ID;
+      process.env.ANTIGRAVITY_CONVERSATION_ID = 'conv-sea-breeze-123';
+      try {
+        await callTool('design_open_canvas', { workspaceRoot: alphaRoot });
+        const listWithOrigin = await callTool('design_app_list_projects', {});
+        const alphaSummary = (listWithOrigin.projects as Array<Record<string, unknown>>).find(
+          (p) => p.rootPath === alphaRoot,
+        );
+        assert.equal(alphaSummary?.lastConversationId, 'conv-sea-breeze-123');
+      } finally {
+        if (prevConv === undefined) delete process.env.ANTIGRAVITY_CONVERSATION_ID;
+        else process.env.ANTIGRAVITY_CONVERSATION_ID = prevConv;
+      }
     });
   });
 });

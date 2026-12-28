@@ -910,6 +910,7 @@ export function applyOps(
       case 'comment.upsert': {
         getComments().threads[op.thread.id] = op.thread;
         commentsDirty = true;
+        manifestDirty = true;
         break;
       }
       case 'comment.resolve': {
@@ -918,6 +919,15 @@ export function applyOps(
           thread.resolved = op.resolved;
           thread.updatedAt = new Date().toISOString();
           commentsDirty = true;
+          manifestDirty = true;
+        }
+        break;
+      }
+      case 'comment.delete': {
+        if (getComments().threads[op.threadId]) {
+          delete getComments().threads[op.threadId];
+          commentsDirty = true;
+          manifestDirty = true;
         }
         break;
       }
@@ -1233,5 +1243,70 @@ export async function bulkUpdateBoards(input
     action,
     updatedCount,
     errors,
+  };
+}
+
+export function resolveComments(
+  workspaceRoot        ,
+  opts   
+                         
+                         
+                       
+                       
+   ,
+)   
+           
+                        
+                                   
+              
+  {
+  ensureDesignWorkspace(workspaceRoot);
+  const comments = readComments(workspaceRoot);
+  const targetIds = new Set(
+    Array.isArray(opts.threadIds)
+      ? opts.threadIds.filter((id)               => typeof id === 'string' && id.trim().length > 0)
+      : [],
+  );
+  const nextResolved = opts.resolved !== false;
+  const now = new Date().toISOString();
+  let resolvedCount = 0;
+
+  for (const thread of Object.values(comments.threads)) {
+    const matches = opts.resolveAll === true || targetIds.has(thread.id);
+    if (!matches) continue;
+    if (thread.resolved !== nextResolved || (opts.replyText && opts.replyText.trim())) {
+      thread.resolved = nextResolved;
+      thread.updatedAt = now;
+      if (opts.replyText && opts.replyText.trim()) {
+        thread.replies = [
+          ...(Array.isArray(thread.replies) ? thread.replies : []),
+          {
+            id: `rep_${shortHash(`${thread.id}:${now}:${resolvedCount}`).slice(0, 8)}`,
+            author: 'agent',
+            text: opts.replyText.trim(),
+            createdAt: now,
+          },
+        ];
+      }
+      resolvedCount += 1;
+    }
+  }
+
+  let rev = readManifest(workspaceRoot).rev;
+  if (resolvedCount > 0) {
+    comments.rev += 1;
+    writeComments(workspaceRoot, comments);
+    const manifest = readManifest(workspaceRoot);
+    manifest.rev += 1;
+    writeManifestBack(workspaceRoot, manifest, { projectDirty: true });
+    rev = manifest.rev;
+  }
+
+  const remainingUnresolvedCount = Object.values(comments.threads).filter((t) => !t.resolved).length;
+  return {
+    ok: true,
+    resolvedCount,
+    remainingUnresolvedCount,
+    rev,
   };
 }

@@ -47,6 +47,7 @@ import {
   readTokensCss,
   readTweaks,
   recordRecentProject,
+  resolveComments,
   resolveDesignPath,
   setActiveProject,
   setBoardStatus,
@@ -319,13 +320,29 @@ function buildCompactOpenManifest(
   availablePackIds          ,
   focusBoardId         ,
   activeProjectRoot         ,
+  unresolvedComments          
+               
+                    
+                        
+                 
+                 
+                      
+    ,
 )                          {
+  const unresolvedExtra =
+    unresolvedComments && unresolvedComments.length > 0
+      ? {
+          unresolvedCommentCount: unresolvedComments.length,
+          unresolvedComments: unresolvedComments.slice(0, 12),
+        }
+      : {};
   const fullPayload                          = {
     workspaceRoot,
     ...(activeProjectRoot ? { activeProjectRoot } : {}),
     manifest,
     availablePackIds,
     ...(focusBoardId ? { focusBoardId } : {}),
+    ...unresolvedExtra,
   };
   if (Buffer.byteLength(JSON.stringify(fullPayload), 'utf8') <= MAX_OPEN_CANVAS_PAYLOAD_BYTES) {
     return fullPayload;
@@ -365,6 +382,7 @@ function buildCompactOpenManifest(
     },
     availablePackIds,
     ...(focusBoardId ? { focusBoardId } : {}),
+    ...unresolvedExtra,
   };
 }
 
@@ -742,15 +760,31 @@ export function createDesignMcpServer(opts
       const activeProjectRoot = (allowActive ? readActiveProjectRoot() : undefined) ?? workspaceRoot;
       const focusBoardId = typeof args.focusBoardId === 'string' ? args.focusBoardId : undefined;
       const availablePackIds = listAvailablePacks(pluginRoot, workspaceRoot).map((p) => p.id);
+      const unresolvedComments = Object.values(readComments(workspaceRoot).threads)
+        .filter((t) => !t.resolved)
+        .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''))
+        .map((t) => ({
+          id: t.id,
+          boardId: t.anchor.boardId,
+          screenLabel: t.anchor.screenLabel,
+          ueId: t.anchor.ueId,
+          text: t.text,
+          createdAt: t.createdAt,
+        }));
       const compact = buildCompactOpenManifest(
         workspaceRoot,
         manifest,
         availablePackIds,
         focusBoardId,
         activeProjectRoot,
+        unresolvedComments,
       );
       const boardCount = Object.keys(manifest.boards).length;
-      const summary = `Opened "${manifest.title}" (rev ${manifest.rev}, ${boardCount} boards, packs: ${manifest.activePacks.join(', ') || 'none'}).`;
+      const reviewSuffix =
+        unresolvedComments.length > 0
+          ? ` — ${unresolvedComments.length} unresolved review note(s) pending in .design/comments.json.`
+          : '';
+      const summary = `Opened "${manifest.title}" (rev ${manifest.rev}, ${boardCount} boards, packs: ${manifest.activePacks.join(', ') || 'none'}).${reviewSuffix}`;
       return okResult(summary, compact);
     },
   );
@@ -2048,7 +2082,12 @@ export function createDesignMcpServer(opts
     async (args) => {
       const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
       const manifest = readManifest(workspaceRoot);
-      const lastRev = typeof args.lastRev === 'number' ? args.lastRev : -1;
+      const lastRev =
+        typeof args.lastRev === 'number'
+          ? args.lastRev
+          : typeof args.sinceRev === 'number'
+            ? args.sinceRev
+            : -1;
       if (lastRev === manifest.rev) {
         return okResult('unchanged', { unchanged: true, rev: manifest.rev });
       }
@@ -2067,7 +2106,53 @@ export function createDesignMcpServer(opts
         activePacks: manifest.activePacks,
         changedBoardIds,
         manifest,
+        comments: readComments(workspaceRoot),
       });
+    },
+  );
+
+  // Resolve queued Design Studio review comments after applying fixes (visible to model + app)
+  server.registerTool(
+    {
+      name: 'design_resolve_comments',
+      title: 'Resolve Design Review Comments',
+      description:
+        'Mark one or more queued Design Studio review comments in .design/comments.json as resolved (optionally appending a short agent reply) so the review queue clears in both Chat and Design Studio.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          workspaceRoot: { type: 'string' },
+          threadIds: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Specific comment thread IDs to resolve',
+          },
+          resolveAll: {
+            type: 'boolean',
+            description: 'Resolve all currently open review comments in this project',
+          },
+          replyText: {
+            type: 'string',
+            description: 'Optional concise agent confirmation note appended to resolved threads',
+          },
+        },
+      },
+      _meta: { ui: { visibility: ['model', 'app'] } },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const threadIds = Array.isArray(args.threadIds)
+        ? args.threadIds.filter((x)              => typeof x === 'string')
+        : undefined;
+      const res = resolveComments(workspaceRoot, {
+        threadIds,
+        resolveAll: args.resolveAll === true,
+        replyText: typeof args.replyText === 'string' ? args.replyText : undefined,
+      });
+      return okResult(
+        `Resolved ${res.resolvedCount} review comment(s) (${res.remainingUnresolvedCount} remaining, rev=${res.rev}).`,
+        res                                      ,
+      );
     },
   );
 

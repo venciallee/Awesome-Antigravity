@@ -876,6 +876,12 @@ function readProjectRegistry(): ProjectRegistryFile {
           ...(typeof item.title === 'string' && item.title.trim() ? { title: item.title.trim() } : {}),
           ...(item.source === 'repo' || item.source === 'standalone' ? { source: item.source } : {}),
           ...(typeof item.archived === 'boolean' ? { archived: item.archived } : {}),
+          ...(typeof item.lastConversationId === 'string' && item.lastConversationId.trim()
+            ? { lastConversationId: item.lastConversationId.trim() }
+            : {}),
+          ...(typeof item.lastConversationTitle === 'string' && item.lastConversationTitle.trim()
+            ? { lastConversationTitle: item.lastConversationTitle.trim() }
+            : {}),
           updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : new Date(0).toISOString(),
         });
       }
@@ -923,6 +929,8 @@ export function recordRecentProject(
     source?: ProjectSource;
     archived?: boolean;
     setActive?: boolean;
+    conversationId?: string;
+    conversationTitle?: string;
   },
 ): void {
   const registryPath = getRecentProjectsRegistryPath();
@@ -944,6 +952,9 @@ export function recordRecentProject(
         manifestTitle = existing?.title;
       }
     }
+    const envConvId = process.env.ANTIGRAVITY_CONVERSATION_ID?.trim();
+    const lastConversationId = opts?.conversationId?.trim() || envConvId || existing?.lastConversationId;
+    const lastConversationTitle = opts?.conversationTitle?.trim() || existing?.lastConversationTitle;
     const now = new Date().toISOString();
     const nextRecord: ProjectRegistryRecord = {
       rootPath: absRoot,
@@ -954,6 +965,8 @@ export function recordRecentProject(
         : existing?.archived !== undefined
           ? { archived: existing.archived }
           : {}),
+      ...(lastConversationId ? { lastConversationId } : {}),
+      ...(lastConversationTitle ? { lastConversationTitle } : {}),
       updatedAt: now,
     };
     const nextProjects: ProjectRegistryRecord[] = [
@@ -1002,7 +1015,12 @@ function getLatestBoardMtimeIso(workspaceRoot: string, board: BoardEntry, fallba
 function summarizeDesignRoot(
   slug: string,
   designDir: string,
-  meta?: { source?: ProjectSource; archived?: boolean },
+  meta?: {
+    source?: ProjectSource;
+    archived?: boolean;
+    lastConversationId?: string;
+    lastConversationTitle?: string;
+  },
 ): ProjectSummary | null {
   const projectJson = join(designDir, 'project.json');
   const canvasJson = join(designDir, 'canvas.json');
@@ -1061,6 +1079,8 @@ function summarizeDesignRoot(
     platforms,
     activePacks: manifest.activePacks ?? [],
     ...(updatedAt ? { updatedAt } : {}),
+    ...(meta?.lastConversationId ? { lastConversationId: meta.lastConversationId } : {}),
+    ...(meta?.lastConversationTitle ? { lastConversationTitle: meta.lastConversationTitle } : {}),
     previewBoards,
   };
 }
@@ -1394,6 +1414,8 @@ export async function listProjects(
   const rootSummary = summarizeDesignRoot('default', designDir, {
     source: rootMeta?.source,
     archived: rootMeta?.archived,
+    lastConversationId: rootMeta?.lastConversationId,
+    lastConversationTitle: rootMeta?.lastConversationTitle,
   });
   if (pushUnique(rootSummary)) {
     activeProject = rootSummary!.slug;
@@ -1441,6 +1463,8 @@ export async function listProjects(
       const summary = summarizeDesignRoot(slug, candDesignDir, {
         source: rec?.source ?? forcedSource,
         archived: rec?.archived,
+        lastConversationId: rec?.lastConversationId,
+        lastConversationTitle: rec?.lastConversationTitle,
       });
       if (summary) {
         seenDesignDirs.add(resolve(summary.designDir));

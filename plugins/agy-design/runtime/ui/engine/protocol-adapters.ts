@@ -231,6 +231,10 @@ export function toServerApplyOp(op: DesignOp): Record<string, unknown> {
       return { type: 'tweak.set', key: p.key, value: p.value };
     case 'comment.upsert':
       return { type: 'comment.upsert', thread: p.thread };
+    case 'comment.resolve':
+      return { type: 'comment.resolve', threadId: p.threadId, resolved: Boolean(p.resolved) };
+    case 'comment.delete':
+      return { type: 'comment.delete', threadId: p.threadId };
     case 'page.upsert':
       return { type: 'page.upsert', page: p.page };
     case 'page.delete':

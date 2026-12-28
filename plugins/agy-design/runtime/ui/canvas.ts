@@ -81,7 +81,7 @@ import type { AABB } from './rtree.ts';
 import { STRTree } from './rtree.ts';
 import { SharedThreePlane } from './three-plane.ts';
 import { ChromeController } from './ue/chrome-controller.ts';
-import { copyTextToClipboard, formatElementDisplayName } from './ue/dom-utils.ts';
+import { copyTextToClipboard, escapeHtml, escapeHtmlAttr, formatElementDisplayName } from './ue/dom-utils.ts';
 import { InspectorPanelController } from './ue/inspector-panel.ts';
 import { detectPreferredTheme, EMPTY_ARTBOARD_PRESETS } from './ue/presets.ts';
 import type { HubDraftItem, HubDraftsPayload, HubProjectItem, HubTab } from './ue/projects-hub-controller.ts';
@@ -151,6 +151,8 @@ export class AntigravityCanvasApp {
   private readonly selfSupersededHashes = new Set<string>();
   private readonly pendingArrivalBoardIds = new Set<string>();
   private readonly arrivalPulseTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private lastModelContextSignature = '';
+  private selectedElementContextBlock: ModelContextBlock | null = null;
 
   private viewportSize: ViewportSize = { w: 1200, h: 800 };
   private isMobileLayout = false;
@@ -311,6 +313,9 @@ export class AntigravityCanvasApp {
       onRemoteRevisionChanged: () => {
         if (this.persistence.getPendingCount() > 0) return;
         void this.reloadWorkspaceManifest();
+      },
+      onCommentsSynced: (comments) => {
+        this.applySharedAssets({ comments });
       },
       onLoadError: (detail) => this.mobileUi.showErrorBanner(detail),
       onLoadRecovered: () => this.mobileUi.hideErrorBanner(),
@@ -684,6 +689,51 @@ export class AntigravityCanvasApp {
       { signal: this.ac.signal },
     );
 
+    document.getElementById('review-queue-pill')?.addEventListener(
+      'click',
+      () => this.toggleReviewQueuePopover(),
+      { signal: this.ac.signal },
+    );
+    document.getElementById('btn-review-queue-close')?.addEventListener(
+      'click',
+      () => this.toggleReviewQueuePopover(false),
+      { signal: this.ac.signal },
+    );
+    document.getElementById('btn-review-copy-all')?.addEventListener(
+      'click',
+      () => void this.copyAllReviewNotes(),
+      { signal: this.ac.signal },
+    );
+    document.getElementById('btn-review-send-all')?.addEventListener(
+      'click',
+      () => void this.sendAllCommentsToAgent(),
+      { signal: this.ac.signal },
+    );
+    document.getElementById('review-queue-list')?.addEventListener(
+      'click',
+      (ev) => {
+        const target = ev.target as HTMLElement | null;
+        if (!target) return;
+        const resolveBtn = target.closest<HTMLElement>('[data-rq-resolve]');
+        if (resolveBtn?.dataset.rqResolve) {
+          ev.stopPropagation();
+          this.resolveCommentThread(resolveBtn.dataset.rqResolve, true);
+          return;
+        }
+        const delBtn = target.closest<HTMLElement>('[data-rq-delete]');
+        if (delBtn?.dataset.rqDelete) {
+          ev.stopPropagation();
+          this.deleteCommentThread(delBtn.dataset.rqDelete);
+          return;
+        }
+        const row = target.closest<HTMLElement>('[data-rq-thread]');
+        if (row?.dataset.rqThread) {
+          this.focusCommentThread(row.dataset.rqThread);
+        }
+      },
+      { signal: this.ac.signal },
+    );
+
     const diffEl = document.getElementById('diff-overlay');
     if (diffEl) {
       this.diffView = new DiffViewCtrl(diffEl, {
@@ -757,9 +807,10 @@ export class AntigravityCanvasApp {
    * Strict mutual exclusion across all floating overlays so 2-3 popovers/bars
    * never stack vertically on narrow Desktop side panes or mobile viewports.
    */
-  private closeAllPopovers(except?: 'ask' | 'comment' | 'sheet' | 'context' | 'pager'): void {
+  private closeAllPopovers(except?: 'ask' | 'comment' | 'review' | 'sheet' | 'context' | 'pager'): void {
     if (except !== 'ask') this.chrome.toggleAskPopover(false);
     if (except !== 'comment') this.closeCommentPopover();
+    if (except !== 'review') this.toggleReviewQueuePopover(false);
     if (except !== 'sheet') this.mobileUi.closeHalfSheet();
     if (except !== 'context') {
       this.mobileUi.closeContextPropPopover();
@@ -1051,6 +1102,8 @@ export class AntigravityCanvasApp {
         if (t && typeof t === 'object' && t.anchor) this.comments.set(id, t);
       }
       this.mobileUi.refreshOpenSheet();
+      this.syncReviewQueueUi();
+      this.syncModelContextState();
       changed = true;
     }
     if (changed) {
@@ -1298,6 +1351,46 @@ export class AntigravityCanvasApp {
       tweaks: sc.tweaks,
       comments: sc.comments,
     });
+    if (!sc.comments && Array.isArray((sc as Record<string, unknown>).unresolvedComments)) {
+      const rawOpen = (sc as {
+        unresolvedComments?: Array<{
+          id?: string;
+          boardId?: string;
+          screenLabel?: string;
+          ueId?: string;
+          text?: string;
+          createdAt?: string;
+        }>;
+      }).unresolvedComments;
+      if (Array.isArray(rawOpen)) {
+        this.comments.clear();
+        for (const item of rawOpen) {
+          if (!item?.id || !item.boardId || !item.text) continue;
+          this.comments.set(item.id, {
+            id: item.id,
+            anchor: {
+              boardId: item.boardId,
+              screenLabel: item.screenLabel || this.manifest.boards[item.boardId]?.label || item.boardId,
+              ueId: item.ueId || `board_${item.boardId}`,
+              astPath: 'root[0]',
+              fingerprint: { tag: 'div', relRect: [0, 0, 1, 1] },
+            },
+            relX: 0.5,
+            relY: 0.5,
+            text: item.text,
+            resolved: false,
+            createdAt: item.createdAt || new Date().toISOString(),
+            updatedAt: item.createdAt || new Date().toISOString(),
+            replies: [],
+          });
+        }
+        this.syncReviewQueueUi();
+        this.syncModelContextState();
+      }
+    } else {
+      this.syncReviewQueueUi();
+      this.syncModelContextState();
+    }
 
     for (const [bid, nextB] of Object.entries(this.manifest.boards)) {
       const oldB = prevBoards[bid];
@@ -1476,10 +1569,12 @@ export class AntigravityCanvasApp {
           rect,
           styleSummary: `board=${board.w}x${board.h}; platform=${board.platform}`,
         });
-        const projBlock = this.buildActiveProjectContextBlock();
-        const blocks: ModelContextBlock[] = projBlock ? [projBlock, block] : [block];
-        void this.bridge.updateModelContext(blocks).catch(() => {});
+        this.selectedElementContextBlock = block;
+        this.syncModelContextState();
       }
+    } else {
+      this.selectedElementContextBlock = null;
+      this.syncModelContextState();
     }
   }
 
@@ -1666,6 +1761,8 @@ export class AntigravityCanvasApp {
     if (input) input.value = '';
     this.closeCommentPopover();
     this.syncLibraryData();
+    this.syncReviewQueueUi();
+    this.syncModelContextState();
     this.scheduleRender();
 
     if (sendToAgent) {
@@ -1684,24 +1781,227 @@ export class AntigravityCanvasApp {
     }
   }
 
-  private async sendAllCommentsToAgent(): Promise<void> {
-    const open = Array.from(this.comments.values()).filter((c) => !c.resolved);
-    if (open.length === 0) return;
+  private formatReviewNotesBatchPrompt(open: CommentThreadRecord[]): string {
+    const projectLabel = this.manifest.title || 'Active Design Project';
     const lines = open.map(
-      (c, i) => `${i + 1}. [${c.anchor.screenLabel} · ${formatElementDisplayName(c.anchor.ueId)} (${c.anchor.ueId})]: ${c.text}`,
+      (c, i) =>
+        `${i + 1}. [${c.anchor.screenLabel} · ${formatElementDisplayName(c.anchor.ueId)} (${c.anchor.ueId}, threadId: ${c.id})]: ${c.text}`,
     );
-    const batchPrompt = `Apply these ${open.length} design review notes to the active boards:\n${lines.join('\n')}`;
+    return [
+      `Apply these ${open.length} Design Studio review note(s) in project "${projectLabel}"${this.activeWorkspaceRoot ? ` (workspaceRoot: ${this.activeWorkspaceRoot})` : ''}, then call design_resolve_comments:`,
+      ...lines,
+    ].join('\n');
+  }
+
+  private async copyAllReviewNotes(): Promise<void> {
+    const open = this.getOpenReviewComments();
+    if (open.length === 0) return;
+    const prompt = this.formatReviewNotesBatchPrompt(open);
+    const ok = await copyTextToClipboard(prompt);
+    this.chrome.showToast(
+      ok
+        ? `Copied ${open.length} review ${open.length === 1 ? 'note' : 'notes'} for Chat`
+        : 'Unable to copy review notes',
+      3000,
+    );
+  }
+
+  private async sendAllCommentsToAgent(): Promise<void> {
+    const open = this.getOpenReviewComments();
+    if (open.length === 0) return;
+    const batchPrompt = this.formatReviewNotesBatchPrompt(open);
+    this.toggleReviewQueuePopover(false);
     if (this.bridge.canSendMessage()) {
       await this.handlePromptAgent(batchPrompt);
     } else {
+      if (this.activeWorkspaceRoot) {
+        const activeProj = this.hubProjects.find((p) => p.rootPath === this.activeWorkspaceRoot);
+        await this.bindActiveProjectToChat({
+          title: activeProj?.title || this.manifest.title || 'Design Project',
+          rootPath: this.activeWorkspaceRoot,
+          boardCount: Object.keys(this.manifest.boards).length,
+        });
+      }
       const ok = await copyTextToClipboard(batchPrompt);
       this.chrome.showToast(
         ok
-          ? `Copied ${open.length} review notes — paste into Antigravity chat`
-          : 'Open /design in a chat side pane to send review notes live',
-        3600,
+          ? `Copied ${open.length} notes & bound project — switch to Chat and paste or ask Agent to fix`
+          : 'Project bound — switch to Chat and ask Agent to apply your review notes',
+        3800,
       );
     }
+  }
+
+  private getOpenReviewComments(): CommentThreadRecord[] {
+    return Array.from(this.comments.values())
+      .filter((c) => !c.resolved)
+      .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+  }
+
+  private buildUnresolvedCommentsContextBlock(): ModelContextBlock | null {
+    const open = this.getOpenReviewComments();
+    if (open.length === 0) return null;
+    const projectLabel = this.manifest.title || 'Design Project';
+    const items = open.slice(0, 12).map(
+      (c, idx) =>
+        `${idx + 1}. threadId=${c.id} board=${c.anchor.boardId} ("${c.anchor.screenLabel}") ueId=${c.anchor.ueId}: ${c.text}`,
+    );
+    return {
+      type: 'text',
+      text: [
+        '<studio-review-notes>',
+        `project: ${projectLabel}`,
+        ...(this.activeWorkspaceRoot ? [`workspaceRoot: ${this.activeWorkspaceRoot}`] : []),
+        `count: ${open.length}`,
+        'instruction: Address each review note on its board/ueId and call design_resolve_comments when done.',
+        ...items,
+        '</studio-review-notes>',
+      ].join('\n'),
+      _meta: {
+        'com.google.antigravity/ui': {
+          label: `Review notes (${open.length}) · ${projectLabel}`,
+          description: open.slice(0, 2).map((c) => c.text).join(' · '),
+          group: { label: 'Studio Review Notes' },
+        },
+      },
+    };
+  }
+
+  private syncModelContextState(projectOverride?: {
+    title: string;
+    rootPath: string;
+    boardCount: number;
+  }): void {
+    if (!this.bridge.canUpdateModelContext()) return;
+    const blocks: ModelContextBlock[] = [];
+    const projBlock = this.buildActiveProjectContextBlock(projectOverride);
+    if (projBlock) blocks.push(projBlock);
+    const notesBlock = this.buildUnresolvedCommentsContextBlock();
+    if (notesBlock) blocks.push(notesBlock);
+    if (this.selectedElementContextBlock) blocks.push(this.selectedElementContextBlock);
+    const sig = blocks.map((b) => b.text).join('\n---\n');
+    if (sig === this.lastModelContextSignature) return;
+    this.lastModelContextSignature = sig;
+    void this.bridge.updateModelContext(blocks).catch(() => {});
+  }
+
+  private syncReviewQueueUi(): void {
+    const open = this.getOpenReviewComments();
+    const pill = document.getElementById('review-queue-pill');
+    const pillLabel = document.getElementById('review-queue-pill-label');
+    const pop = document.getElementById('review-queue-popover');
+    const titleEl = document.getElementById('review-queue-title');
+    const originEl = document.getElementById('review-queue-origin');
+    const listEl = document.getElementById('review-queue-list');
+    const sendBtn = document.getElementById('btn-review-send-all');
+    const copyBtn = document.getElementById('btn-review-copy-all');
+
+    if (pill) {
+      pill.hidden = open.length === 0;
+      if (open.length === 0 && pop) {
+        pop.dataset.open = 'false';
+        pill.dataset.open = 'false';
+      }
+    }
+    if (pillLabel) {
+      pillLabel.textContent = `${open.length} ${open.length === 1 ? 'note' : 'notes'}`;
+    }
+    if (titleEl) {
+      titleEl.textContent = `Review Notes (${open.length})`;
+    }
+    if (originEl) {
+      const activeProj = this.hubProjects.find((p) => p.rootPath === this.activeWorkspaceRoot);
+      const originLabel = activeProj?.lastConversationTitle || activeProj?.lastConversationId;
+      if (originLabel) {
+        originEl.textContent = `Origin chat: ${originLabel}`;
+        originEl.hidden = false;
+      } else {
+        originEl.hidden = true;
+      }
+    }
+    if (sendBtn) {
+      sendBtn.textContent = this.bridge.canSendMessage()
+        ? `Send all (${open.length})`
+        : `Bind & copy (${open.length})`;
+    }
+    if (copyBtn) {
+      copyBtn.style.display = this.bridge.canSendMessage() ? '' : 'none';
+    }
+    const hintEl = document.getElementById('review-queue-hint');
+    if (hintEl) {
+      hintEl.hidden = this.bridge.canSendMessage();
+    }
+    if (listEl) {
+      listEl.innerHTML = open
+        .map((c) => {
+          const target = `${c.anchor.screenLabel} › ${formatElementDisplayName(c.anchor.ueId)}`;
+          return `<div class="rq-item" data-rq-thread="${escapeHtmlAttr(c.id)}">
+            <div class="rq-item-top">
+              <span class="rq-item-target" title="${escapeHtmlAttr(target)}">${escapeHtml(target)}</span>
+              <span class="rq-item-actions">
+                <button type="button" class="rq-mini-btn" data-rq-resolve="${escapeHtmlAttr(c.id)}" title="Mark resolved" aria-label="Mark resolved">✓</button>
+                <button type="button" class="rq-mini-btn danger" data-rq-delete="${escapeHtmlAttr(c.id)}" title="Delete note" aria-label="Delete note">×</button>
+              </span>
+            </div>
+            <div class="rq-item-text">${escapeHtml(c.text)}</div>
+          </div>`;
+        })
+        .join('');
+    }
+  }
+
+  private toggleReviewQueuePopover(force?: boolean): void {
+    const pop = document.getElementById('review-queue-popover');
+    const pill = document.getElementById('review-queue-pill');
+    if (!pop || !pill) return;
+    const isOpen = pop.dataset.open === 'true';
+    const next = force ?? !isOpen;
+    if (next) {
+      this.closeAllPopovers('review');
+      this.syncReviewQueueUi();
+    }
+    pop.dataset.open = String(next);
+    pill.dataset.open = String(next);
+  }
+
+  private resolveCommentThread(threadId: string, resolved: boolean): void {
+    const thread = this.comments.get(threadId);
+    if (!thread) return;
+    thread.resolved = resolved;
+    thread.updatedAt = new Date().toISOString();
+    this.persistence.enqueue(
+      [{ opId: createOpId('cmt'), type: 'comment.resolve', boardId: thread.anchor.boardId, payload: { threadId, resolved }, inverse: { threadId, resolved: !resolved } }],
+      'immediate',
+    );
+    this.syncLibraryData();
+    this.syncReviewQueueUi();
+    this.syncModelContextState();
+    this.scheduleRender();
+    this.chrome.showToast(resolved ? 'Marked note resolved' : 'Reopened note', 2000);
+  }
+
+  private deleteCommentThread(threadId: string): void {
+    const thread = this.comments.get(threadId);
+    if (!thread) return;
+    this.comments.delete(threadId);
+    this.persistence.enqueue(
+      [{ opId: createOpId('cmt'), type: 'comment.delete', boardId: thread.anchor.boardId, payload: { threadId }, inverse: { thread } }],
+      'immediate',
+    );
+    this.syncLibraryData();
+    this.syncReviewQueueUi();
+    this.syncModelContextState();
+    this.scheduleRender();
+    this.chrome.showToast('Deleted review note', 2000);
+  }
+
+  private focusCommentThread(threadId: string): void {
+    const thread = this.comments.get(threadId);
+    if (!thread) return;
+    this.toggleReviewQueuePopover(false);
+    const board = this.manifest.boards[thread.anchor.boardId];
+    if (board) this.panToBoard(board);
+    this.selectBoard(thread.anchor.boardId, thread.anchor.ueId);
   }
 
   private formatPromptWithContext(prompt: string): string {
@@ -1943,16 +2243,14 @@ export class AntigravityCanvasApp {
       }
     }
     if (this.bridge.canUpdateModelContext()) {
-      const block = this.buildActiveProjectContextBlock({
+      this.syncModelContextState({
         title: project.title,
         rootPath: project.rootPath,
         boardCount: project.boardCount ?? Object.keys(this.manifest.boards).length,
       });
-      if (block) {
-        void this.bridge.updateModelContext([block]).catch(() => {});
-      }
     }
     this.syncTopbarProjectLabel();
+    this.syncReviewQueueUi();
     if (opts?.toast) {
       this.chrome.showToast(`Bound "${project.title}" to Chat`, 2800);
     }

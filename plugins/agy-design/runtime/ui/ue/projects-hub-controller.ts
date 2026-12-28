@@ -42,6 +42,8 @@ export interface HubProjectItem {
   approvedCount: number;
   platforms: string[];
   updatedAt?: string;
+  lastConversationId?: string;
+  lastConversationTitle?: string;
   previewBoards: HubPreviewBoard[];
 }
 
@@ -252,6 +254,8 @@ export function normalizeHubProject(raw: Record<string, unknown>): HubProjectIte
     approvedCount,
     platforms,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+    lastConversationId: typeof raw.lastConversationId === 'string' ? raw.lastConversationId : undefined,
+    lastConversationTitle: typeof raw.lastConversationTitle === 'string' ? raw.lastConversationTitle : undefined,
     previewBoards,
   };
 }

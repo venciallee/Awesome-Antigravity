@@ -97,6 +97,7 @@ export interface SessionSyncHost {
   onSharedAssetsFetched?: (shared: SharedAssetsPayload) => void;
   onSnapshotsFetched: (snapshots: SnapshotEntryPayload[]) => void;
   onRemoteRevisionChanged: (newRev: number, changedBoardIds: string[]) => void;
+  onCommentsSynced?: (comments: unknown) => void;
   onLoadError: (detail: string) => void;
   onLoadRecovered: () => void;
 }
@@ -163,11 +164,14 @@ export class SessionSyncController {
         'poll:rev',
       );
       const sc = res.structuredContent as
-        | { changed?: boolean; unchanged?: boolean; rev?: number; changedBoardIds?: string[] }
+        | { changed?: boolean; unchanged?: boolean; rev?: number; changedBoardIds?: string[]; comments?: unknown }
         | undefined;
       if (!sc) return;
       const changed = sc.changed === true || sc.unchanged === false;
       if (changed && typeof sc.rev === 'number' && sc.rev > this.host.getCurrentRev()) {
+        if (sc.comments && typeof sc.comments === 'object') {
+          this.host.onCommentsSynced?.(sc.comments);
+        }
         this.host.onRemoteRevisionChanged(sc.rev, Array.isArray(sc.changedBoardIds) ? sc.changedBoardIds : []);
       }
     } catch {
