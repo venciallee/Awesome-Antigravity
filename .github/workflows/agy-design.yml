@@ -76,3 +76,41 @@ jobs:
 
       - name: Figma bridge script syntax check
         run: node --check ../figma-bridge/code.js
+
+  game-cg:
+    name: Game and CG browser regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Replay the twelve game and CG cases on both runtimes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HOME: ${{ runner.temp }}/game-cg-home
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME" "$RUNNER_TEMP/previous" "$RUNNER_TEMP/game-cg"
+          args=()
+          if [[ -n "$BASE" && ! "$BASE" =~ ^0+$ ]]; then
+            git rev-parse --verify "$BASE^{commit}"
+            if git cat-file -e "$BASE:plugins/agy-design/runtime/dist/mcp/server.js"; then
+              git -C "$GITHUB_WORKSPACE" archive "$BASE" plugins/agy-design | tar -x -C "$RUNNER_TEMP/previous"
+              args+=(--base "$RUNNER_TEMP/previous/plugins/agy-design")
+            fi
+          fi
+          node ../evals/game-cg/ci.mjs --output "$RUNNER_TEMP/game-cg" \
+            --summary-md "$GITHUB_STEP_SUMMARY" "${args[@]}"
+      - name: Save frame comparisons and replay results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: game-cg-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/game-cg/
+          retention-days: 7
+          if-no-files-found: error
