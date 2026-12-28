@@ -1251,7 +1251,7 @@ export function createDesignMcpServer(opts?: {
       name: 'design_import_claude',
       title: 'Import from Claude Design',
       description:
-        'Import a Claude Design artifact (single-file HTML, .zip/directory handoff bundle, or PNG/JPG/WebP/PDF export) into .design/, preserving approved/locked boards, extracting tokens/tweaks/sticky-notes, and compiling boards.',
+        'Import a Claude Design artifact (multi-page project .zip with canvas.json, single-file __bundler or standalone HTML, directory handoff bundle, or PNG/JPG/WebP export) into .design/, syncing Claude Pages, preserving approved/locked boards, extracting tokens/tweaks/sticky-notes, and compiling boards.',
       inputSchema: {
         type: 'object',
         required: ['sourcePath'],
@@ -1260,7 +1260,7 @@ export function createDesignMcpServer(opts?: {
           sourcePath: {
             type: 'string',
             description:
-              'Path to a Claude Design single-file HTML, .zip/directory handoff bundle, or image/PDF export',
+              'Path to a Claude Design project .zip (with canvas.json), single-file HTML, directory handoff bundle, or image export',
           },
           mode: {
             type: 'string',
@@ -1270,6 +1270,19 @@ export function createDesignMcpServer(opts?: {
           sectionTitle: {
             type: 'string',
             description: 'Optional canvas section title for imported boards',
+          },
+          pageId: {
+            type: 'string',
+            description: 'Optional target AGY Design page ID for imported boards (overrides inferred page)',
+          },
+          pageName: {
+            type: 'string',
+            description: 'Optional target AGY Design page name (creates or reuses a matching CanvasPage)',
+          },
+          preservePages: {
+            type: 'boolean',
+            description:
+              'Sync multi-page structure from Claude Design canvas.json, manifest.json, HTML data-page, or subdirectories (default: true)',
           },
           extractTokens: {
             type: 'boolean',
@@ -1319,6 +1332,9 @@ export function createDesignMcpServer(opts?: {
         sourcePath,
         ...(mode ? { mode } : {}),
         ...(typeof args.sectionTitle === 'string' ? { sectionTitle: args.sectionTitle } : {}),
+        ...(typeof args.pageId === 'string' ? { pageId: args.pageId } : {}),
+        ...(typeof args.pageName === 'string' ? { pageName: args.pageName } : {}),
+        ...(typeof args.preservePages === 'boolean' ? { preservePages: args.preservePages } : {}),
         ...(typeof args.extractTokens === 'boolean' ? { extractTokens: args.extractTokens } : {}),
         ...(typeof args.extractTweaks === 'boolean' ? { extractTweaks: args.extractTweaks } : {}),
         ...(typeof args.importStickyNotes === 'boolean'
@@ -1340,9 +1356,10 @@ export function createDesignMcpServer(opts?: {
       const branched = report.boards.filter((b) => b.action === 'branched').length;
       const skipped = report.boards.filter((b) => b.action === 'skipped').length;
       const prefix = report.dryRun ? '[dry-run] ' : '';
+      const pagesPart = report.pagesSynced.length > 0 ? `, ${report.pagesSynced.length} pages synced` : '';
       const summary =
         `${prefix}Imported Claude Design (${report.detectedMode}): ` +
-        `${report.boards.length} boards (${created} created, ${updated} updated, ${branched} branched, ${skipped} skipped), ` +
+        `${report.boards.length} boards (${created} created, ${updated} updated, ${branched} branched, ${skipped} skipped)${pagesPart}, ` +
         `${report.tokensExtracted} tokens, ${report.tweaksExtracted} tweaks, ` +
         `${report.commentsImported} comments, ${report.diagnostics.length} diagnostics (rev ${report.rev}).`;
       return okResult(summary, report as unknown as Record<string, unknown>);

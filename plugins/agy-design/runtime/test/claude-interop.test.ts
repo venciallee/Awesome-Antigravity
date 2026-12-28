@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
+import { gzipSync } from 'node:zlib';
 import {
   flattenAgyStartersForClaude,
   stampClaudeRoundTripHeader,
@@ -17,8 +18,10 @@ import {
   parseClaudeZipBuffer,
   parsePngDimensions,
   sanitizeClaudeHtmlForAgy,
+  unpackClaudeBundlerHtml,
 } from '../src/import/claude-design.ts';
 import {
+  applyOps,
   ensureDesignWorkspace,
   readComments,
   readManifest,
@@ -541,5 +544,269 @@ describe('Claude Design <-> AGY Design Bidirectional Interop', () => {
       readFileSync(join(ws, '.design', 'boards', `${branchImport.boards[0]!.boardId}.html`), 'utf8'),
       /Checkout Claude Iteration 2/,
     );
+  });
+
+  it('T11: syncs multi-page Claude Design project ZIP (canvas.json pages, .dc.html unwrapping, coordinates, annotations, incremental re-sync)', async () => {
+    const ws = makeTempDir('agy-cl-t11-ws-');
+    const srcDir = makeTempDir('agy-cl-t11-src-');
+
+    const thumbPng = makeMinimalPng(320, 180);
+    const makeDcHtml = (title: string, w: number, h: number, body: string): string => `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>${title}</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap">
+<style>body{margin:0}.card{color:#141413;font-family:Inter,sans-serif;}</style>
+</helmet>
+<div style="width:${w}px;height:${h}px;background:#FFFFFF;">${body}</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":${w},"height":${h}}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>`;
+
+    const canvasJson = {
+      launch: { view: 'canvas', page: 'overview' },
+      pages: [
+        { id: 'overview', name: '总览' },
+        { id: 'auth', name: '启动和登录' },
+        { id: 'settings', name: '设置' },
+      ],
+      artboards: [
+        { file: 'overview-board.dc.html', x: 0, y: 0, w: 1600, h: 900, title: 'Overview Grid', page: 'overview' },
+        { file: 'ios-signin.dc.html', x: 100, y: 200, w: 393, h: 852, title: 'iOS Sign In', page: 'auth' },
+        { file: 'and-settings.dc.html', x: 600, y: 200, w: 412, h: 915, title: 'Android Settings', page: 'settings' },
+      ],
+      annotations: [
+        { id: 'hdr1', x: 0, y: -120, w: 240, maxW: 1600, text: 'Latest Layout', kind: 'title1', page: 'overview' },
+        { id: 'note1', x: 1680, y: 0, w: 360, text: 'Check dark mode contrast before release', fill: 'gray', page: 'overview' },
+      ],
+    };
+
+    const zipPath = join(srcDir, 'multi-page-project.zip');
+    writeFileSync(
+      zipPath,
+      createZipBuffer([
+        { name: '_runtime/react.js', data: '/* runtime stub */' },
+        { name: '_runtime/support.js', data: '/* support stub */' },
+        { name: 'assets/preview.png', data: thumbPng },
+        { name: 'canvas.json', data: JSON.stringify(canvasJson, null, 2) },
+        {
+          name: 'overview-board.dc.html',
+          data: makeDcHtml('Overview', 1600, 900, '<h1 class="card">Overview</h1><img src="./assets/preview.png" alt="Preview"/>'),
+        },
+        {
+          name: 'ios-signin.dc.html',
+          data: makeDcHtml('Sign In', 393, 852, '<h1 class="card">Sign In</h1>'),
+        },
+        {
+          name: 'and-settings.dc.html',
+          data: makeDcHtml('Settings', 412, 915, '<h1 class="card">Settings</h1>'),
+        },
+      ]),
+    );
+
+    const r1 = await importFromClaudeDesign(ws, { sourcePath: zipPath });
+    assert.equal(r1.ok, true);
+    assert.equal(r1.detectedMode, 'bundle');
+    assert.equal(r1.boards.length, 3);
+    assert.deepEqual(
+      r1.pagesSynced.map((p) => ({ id: p.id, name: p.name })),
+      [
+        { id: 'overview', name: '总览' },
+        { id: 'auth', name: '启动和登录' },
+        { id: 'settings', name: '设置' },
+      ],
+    );
+
+    const manifest = readManifest(ws);
+    assert.equal(manifest.pages?.length, 3, 'fresh workspace must not retain phantom default Page 1');
+    assert.equal(manifest.boards['overview-board']?.pageId, 'overview');
+    assert.equal(manifest.boards['overview-board']?.w, 1600);
+    assert.equal(manifest.boards['overview-board']?.h, 900);
+    assert.equal(manifest.boards['ios-signin']?.pageId, 'auth');
+    assert.equal(manifest.boards['ios-signin']?.x, 100);
+    assert.equal(manifest.boards['ios-signin']?.y, 200);
+    assert.equal(manifest.boards['ios-signin']?.platform, 'ios');
+    assert.equal(manifest.boards['and-settings']?.pageId, 'settings');
+    assert.equal(manifest.boards['and-settings']?.platform, 'android');
+    assert.equal(Object.keys(manifest.sections).length, 1);
+    assert.equal(r1.commentsImported, 1);
+    assert.equal(Object.keys(readComments(ws).threads).length, 1);
+
+    const overviewHtml = readFileSync(join(ws, '.design', 'boards', 'overview-board.html'), 'utf8');
+    assert.doesNotMatch(overviewHtml, /_runtime\/|<x-dc|<helmet|text\/x-dc/i);
+    assert.match(overviewHtml, /\.\.\/assets\/blobs\//, 'relative ./assets/ image should be rewritten to .design/assets/blobs/');
+
+    // Re-importing identical ZIP skips all 3 boards
+    const r2 = await importFromClaudeDesign(ws, { sourcePath: zipPath });
+    assert.equal(r2.boards.every((b) => b.action === 'skipped'), true);
+
+    // Moving ios-signin to 'settings' page in canvas.json updates pageId on re-import
+    canvasJson.artboards[1]!.page = 'settings';
+    writeFileSync(
+      zipPath,
+      createZipBuffer([
+        { name: 'assets/preview.png', data: thumbPng },
+        { name: 'canvas.json', data: JSON.stringify(canvasJson, null, 2) },
+        { name: 'overview-board.dc.html', data: makeDcHtml('Overview', 1600, 900, '<h1 class="card">Overview</h1><img src="./assets/preview.png" alt="Preview"/>') },
+        { name: 'ios-signin.dc.html', data: makeDcHtml('Sign In', 393, 852, '<h1 class="card">Sign In</h1>') },
+        { name: 'and-settings.dc.html', data: makeDcHtml('Settings', 412, 915, '<h1 class="card">Settings</h1>') },
+      ]),
+    );
+    const r3 = await importFromClaudeDesign(ws, { sourcePath: zipPath });
+    assert.equal(r3.boards.find((b) => b.boardId === 'ios-signin')?.action, 'updated');
+    assert.equal(readManifest(ws).boards['ios-signin']?.pageId, 'settings');
+  });
+
+  it('T12: unpacks Claude Design __bundler single-file HTML (gzip manifest, sc-camel-* SVG attrs, hz:canvas dims, filename & explicit pageName)', async () => {
+    const ws = makeTempDir('agy-cl-t12-ws-');
+    const srcDir = makeTempDir('agy-cl-t12-src-');
+
+    const jsUuid = '11111111-2222-4333-8444-555555555555';
+    const imgUuid = '22222222-3333-4444-8555-666666666666';
+    const innerTpl = `<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Demo Project</title>
+<script src="${jsUuid}"></script>
+<meta name="hz:canvas-width" content="2400"><meta name="hz:canvas-height" content="3200">
+</head><body>
+<x-dc>
+<helmet><style>.hero{color:#141413;}</style></helmet>
+<div data-canvas-width="2400" data-canvas-height="3200" data-label="Primary Overview">
+  <svg width="24" height="24" sc-camel-view-box="0 0 24 24"><defs><linearGradient id="g1" sc-camel-gradient-units="userSpaceOnUse"></linearGradient></defs><circle cx="12" cy="12" r="10"/></svg>
+  <img src="${imgUuid}" alt="Embedded"/>
+</div>
+</x-dc>
+</body></html>`;
+
+    const manifestPayload = {
+      [jsUuid]: {
+        mime: 'text/javascript',
+        compressed: true,
+        data: gzipSync(Buffer.from('console.log("bundler runtime");', 'utf8')).toString('base64'),
+      },
+      [imgUuid]: {
+        mime: 'image/png',
+        compressed: true,
+        data: gzipSync(makeMinimalPng(64, 64)).toString('base64'),
+      },
+    };
+
+    const bundlerHtml = `<!DOCTYPE html>
+<html><head><title>Demo Project</title></head><body>
+<div id="__bundler_placeholder">Loading...</div>
+<script type="__bundler/manifest">${JSON.stringify(manifestPayload)}</script>
+<script type="__bundler/page_order">[]</script>
+<script type="__bundler/template">${JSON.stringify(innerTpl).replace(/<\//g, '<\\u002F')}</script>
+</body></html>`;
+
+    const unpacked = unpackClaudeBundlerHtml(bundlerHtml, { dryRun: true });
+    assert.equal(unpacked.isBundler, true);
+    assert.doesNotMatch(unpacked.html, /__bundler_placeholder/);
+    assert.doesNotMatch(unpacked.html, new RegExp(jsUuid));
+    assert.match(unpacked.html, /data:image\/png;base64,/);
+
+    // Filename "<Project> - <Page>.html" infers pageName automatically
+    const filePath = join(srcDir, 'Demo App - 总览.html');
+    writeFileSync(filePath, bundlerHtml, 'utf8');
+
+    const rep = await importFromClaudeDesign(ws, { sourcePath: filePath });
+    assert.equal(rep.ok, true);
+    assert.equal(rep.boards.length, 1);
+    assert.equal(rep.boards[0]?.w, 2400);
+    assert.equal(rep.boards[0]?.h, 3200);
+    assert.equal(rep.boards[0]?.label, 'Primary Overview');
+    assert.equal(rep.pagesSynced.length, 1);
+    assert.equal(rep.pagesSynced[0]?.name, '总览');
+
+    const storedHtml = readFileSync(join(ws, '.design', 'boards', `${rep.boards[0]!.boardId}.html`), 'utf8');
+    assert.match(storedHtml, /viewBox="0 0 24 24"/);
+    assert.match(storedHtml, /gradientUnits="userSpaceOnUse"/);
+    assert.doesNotMatch(storedHtml, /sc-camel-|<x-dc|<helmet|__bundler_placeholder/i);
+
+    // Explicit pageName override places board into the specified page
+    const repOverride = await importFromClaudeDesign(ws, { sourcePath: filePath, pageName: '规范' });
+    assert.equal(repOverride.pagesSynced[0]?.name, '规范');
+    assert.equal(readManifest(ws).pages?.length, 2);
+  });
+
+  it('T13: preserves multi-page structure across AGY -> Claude export -> AGY import round-trip and subdirectory bundles', async () => {
+    const wsSrc = makeTempDir('agy-cl-t13-src-');
+    const wsDstBundle = makeTempDir('agy-cl-t13-dst-bundle-');
+    const wsDstHtml = makeTempDir('agy-cl-t13-dst-html-');
+    const wsSubdir = makeTempDir('agy-cl-t13-subdir-');
+    const rawSubdir = makeTempDir('agy-cl-t13-raw-');
+
+    ensureDesignWorkspace(wsSrc, { title: 'MultiPage App' });
+    applyOps(wsSrc, [
+      { type: 'page.upsert', page: { id: 'overview', name: 'Overview', order: 0 } },
+      { type: 'page.upsert', page: { id: 'billing', name: 'Billing', order: 1 } },
+    ]);
+    upsertBoard(wsSrc, {
+      id: 'home-screen',
+      label: '01 Home',
+      platform: 'ios',
+      pageId: 'overview',
+      w: 393,
+      h: 852,
+      html: '<main data-ue-id="root"><h1>Home Page</h1></main>',
+    });
+    upsertBoard(wsSrc, {
+      id: 'plans-screen',
+      label: '02 Plans',
+      platform: 'ios',
+      pageId: 'billing',
+      w: 393,
+      h: 852,
+      html: '<main data-ue-id="root"><h1>Billing Plans</h1></main>',
+    });
+
+    // 1. Round-trip via claude-bundle (.zip)
+    const bundleExp = await exportDesign(wsSrc, { format: 'claude-bundle' });
+    const bundleImp = await importFromClaudeDesign(wsDstBundle, { sourcePath: bundleExp.outputPath });
+    assert.equal(bundleImp.ok, true);
+    const dstBundleManifest = readManifest(wsDstBundle);
+    assert.equal(dstBundleManifest.boards['home-screen']?.pageId, 'overview');
+    assert.equal(dstBundleManifest.boards['plans-screen']?.pageId, 'billing');
+    assert.ok(dstBundleManifest.pages?.some((p) => p.id === 'overview' && p.name === 'Overview'));
+    assert.ok(dstBundleManifest.pages?.some((p) => p.id === 'billing' && p.name === 'Billing'));
+
+    // 2. Round-trip via claude-canvas-html (single-file HTML)
+    const htmlExp = await exportDesign(wsSrc, { format: 'claude-canvas-html' });
+    const htmlImp = await importFromClaudeDesign(wsDstHtml, { sourcePath: htmlExp.outputPath });
+    assert.equal(htmlImp.ok, true);
+    const dstHtmlManifest = readManifest(wsDstHtml);
+    assert.equal(dstHtmlManifest.boards['home-screen']?.pageId, 'overview');
+    assert.equal(dstHtmlManifest.boards['plans-screen']?.pageId, 'billing');
+
+    // 3. Generic subdirectory bundle infers page names from folder hierarchy
+    mkdirSync(join(rawSubdir, 'pages', 'Onboarding'), { recursive: true });
+    mkdirSync(join(rawSubdir, 'pages', 'Profile'), { recursive: true });
+    writeFileSync(join(rawSubdir, 'pages', 'Onboarding', 'welcome.html'), '<main><h1>Welcome</h1></main>', 'utf8');
+    writeFileSync(join(rawSubdir, 'pages', 'Profile', 'account.html'), '<main><h1>Account</h1></main>', 'utf8');
+
+    const subImp = await importFromClaudeDesign(wsSubdir, { sourcePath: rawSubdir });
+    assert.equal(subImp.ok, true);
+    const subManifest = readManifest(wsSubdir);
+    assert.deepEqual(
+      subManifest.pages?.map((p) => p.name),
+      ['Onboarding', 'Profile'],
+    );
+    assert.equal(subManifest.boards['welcome']?.pageId, 'onboarding');
+    assert.equal(subManifest.boards['account']?.pageId, 'profile');
   });
 });
