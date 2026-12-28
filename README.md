@@ -156,6 +156,12 @@ mkdir -p ~/.gemini/config/skills && cp -R skills/write-* ~/.gemini/config/skills
 
 To contribute, read [`AGENTS.md`](AGENTS.md) first. This repository is public, so nothing in it may contain personal or work information.
 
+### Notices & license
+
+- **Independent project:** Awesome-Antigravity is an independent, unofficial open-source project and is not affiliated with, sponsored by, or endorsed by Google, Apple, Anthropic, OpenAI, Cursor, Cognition, Figma, or any other vendor mentioned here. All product names and trademarks belong to their respective owners.
+- **Style guides & packs:** The writing skills (`write-like-*`) and design packs distill patterns from public documentation and public engineering posts; they do not represent official vendor guidelines.
+- **Third-party software & terms:** This repository is released under the [MIT License](LICENSE), which covers only the code in this repository. Setup scripts download third-party open-source projects (such as `amontlabs/lcu`, `instruments-mcp-server`, or `idb`) and integrate with locally installed third-party apps; each remains subject to its own license and terms of service, and you are responsible for ensuring your use complies with applicable terms and organizational policies.
+
 ## 中文
 
 **让 Antigravity 更好用。** 这里提供装好就能用的插件和 Skill，主要面向 [Google Antigravity](https://antigravity.google) 和 Gemini Mac App，部分也支持 Codex 和 Claude Code。
@@ -309,3 +315,9 @@ mkdir -p ~/.gemini/config/skills && cp -R skills/write-* ~/.gemini/config/skills
 [PocketIon](https://github.com/venciallee/PocketIon) 让你在 iPhone、Apple Watch 或 Android 手机上查看 Antigravity 会话、批准命令，可从 [App Store](https://apps.apple.com/us/app/pocketion/id6844347255) 下载（中国大陆区暂未上架）。它是本仓库维护者自己的非官方 App，与 Google 没有关联，也没有得到 Google 认可。
 
 想参与修改，请先看 [`AGENTS.md`](AGENTS.md)。这是公开仓库，不能包含任何个人信息或工作信息。
+
+### 声明与许可
+
+- **独立非官方项目**：Awesome-Antigravity 是独立的社区开源项目，与 Google、Apple、Anthropic、OpenAI、Cursor、Cognition、Figma 及文中提及的其他厂商均无官方关联、赞助或背书；所有产品名称与商标均归其各自权利人所有。
+- **写作与设计规范**：写作 Skill（`write-like-*`）与 Design Packs 仅基于公开文档和公开技术博客总结实践规律，不代表相关厂商的官方指南。
+- **第三方组件与服务条款**：本仓库自身代码采用 [MIT 协议](LICENSE)开源。安装脚本会下载第三方开源组件（如 `amontlabs/lcu`、`instruments-mcp-server`、`idb` 等），并接入本机已安装的第三方应用；这些组件和应用分别受其各自的开源协议与服务条款约束，请在使用前自行确认符合相关条款与所在组织策略。
