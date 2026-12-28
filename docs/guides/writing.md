@@ -43,6 +43,10 @@ For a decision, ask “What could reverse the recommendation?” The skills chec
 
 The [decision review](../../tools/writing-skills/evals/decision/) tests ten pairs of articles and rendered diagrams. It checks whether each draft supports a decision, records the evidence for each verdict and repeats the comparison in reverse order.
 
+For a multi-system decision, ask which component can still act after another fails, what evidence permits recovery and who handles unresolved work. The [warehouse handover example](../writing-skills/takeover.svg) aligns two views of one action and separates capacity from recovery time. This custom illustration uses invented data and was made separately from the scored drafts.
+
+The [new architecture and visual review](../../tools/writing-skills/evals/stress/) grades the reasoning without the image. A separate reader sees only the diagrams at half and full width. Visual preference and the number of verifiable relationships are reported separately.
+
 Here is the same topic, Cursor's post on self-summarization, drawn in each style. The text inside these sample figures is in Chinese.
 
 | Claude | OpenAI |
@@ -103,6 +107,10 @@ Agent 会选用 [`write-and-draw`](../../skills/write-and-draw/SKILL.md)，自�
 写决策稿时，可以追问「什么情况下应该改变推荐？」五个 Skill 会检查假设变化后的结果，标出不可逆的步骤，说明何时停止或回退。只读图也应该能核对影响决策的关键差异。
 
 [决策盲评](../../tools/writing-skills/evals/decision/)用十组图文检查建议是否有足够依据。评审逐项写出证据，交换顺序再评一次。
+
+跨系统评审可以追问「一个组件停了，谁还会继续执行？依据什么恢复？谁处理未决任务？」[仓位接管示例](../writing-skills/takeover.svg)把同一个动作在两个系统里的状态对齐，再分别画出容量限制和恢复时间。示意数据来自虚构题目，图片为单独制作的参考图，不参与评分。
+
+[新一轮架构与视觉评测](../../tools/writing-skills/evals/stress/)分开评正文和图片。视觉评审只看半宽和原宽图，分别记录视觉偏好与可独立核对的关系数。
 
 下面是同一个主题（Cursor 关于自摘要的博客）用四种风格画出来的样子：
 

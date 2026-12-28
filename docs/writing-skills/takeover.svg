@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="520" viewBox="0 0 1000 520" data-style="openai" role="img" aria-label="队列已接收的动作不能撤销。保留四个空位时求解器可支撑每秒十项，接管者核对四十个仓位至少要八秒。">
+<title>接管时，记录为空的仓位也可能在使用中。核对 40 个仓位至少需要 8 秒。</title>
+<rect width="1000" height="520" fill="#ffffff"/>
+<text x="36" y="46" font-size="29" fill="#142333" font-weight="700" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">仓位接管时，空记录不能证明仓位空闲</text>
+<text x="964" y="44" font-size="16" fill="#506276" font-weight="500" text-anchor="end" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">架构评审   /   虚构示例</text>
+<path d="M36 68H964" stroke="#d0dbe6" stroke-width="1" stroke-dasharray="none" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="36" y="101" font-size="20" fill="#142333" font-weight="650" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">01   一次中断，两个系统看到不同的状态</text>
+<text x="964" y="101" font-size="16" fill="#506276" font-weight="400" text-anchor="end" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">按事件先后排列，间距不代表时长</text>
+<rect x="347" y="115" width="285" height="122" rx="7" fill="#eaf3ff"/>
+<text x="36" y="160" font-size="17" fill="#142333" font-weight="600" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">执行队列</text>
+<text x="36" y="216" font-size="17" fill="#142333" font-weight="600" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">占用记录</text>
+<path d="M132 154H943 M132 210H943" stroke="#d0dbe6" stroke-width="2" stroke-dasharray="none" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M347 154H942l-8 -6m8 6-8 6" stroke="#1956bb" stroke-width="2.6" stroke-dasharray="none" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M347 210H702" stroke="#506276" stroke-width="1.6" stroke-dasharray="5 6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="152" cy="154" r="5.5" fill="#506276" stroke="white" stroke-width="2"/>
+<circle cx="347" cy="154" r="5.5" fill="#1956bb" stroke="white" stroke-width="2"/>
+<circle cx="702" cy="210" r="5.5" fill="#142333" stroke="white" stroke-width="2"/>
+<text x="152" y="139" font-size="17" fill="#506276" font-weight="400" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">提交动作</text>
+<text x="366" y="139" font-size="17" fill="#1956bb" font-weight="650" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">队列接受，动作不可撤销</text>
+<text x="686" y="139" font-size="17" fill="#1956bb" font-weight="650" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">搬运仍可能执行</text>
+<text x="152" y="197" font-size="17" fill="#506276" font-weight="400" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">尚未写入</text>
+<text x="365" y="197" font-size="17" fill="#1956bb" font-weight="650" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">分配器中断，未落盘</text>
+<text x="702" y="197" font-size="17" fill="#142333" font-weight="550" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">接管者读到空记录</text>
+<path d="M597 129V225" stroke="#1956bb" stroke-width="1.3" stroke-dasharray="4 5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M36 258H964 M565 277V445" stroke="#d0dbe6" stroke-width="1" stroke-dasharray="none" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="36" y="293" font-size="20" fill="#142333" font-weight="650" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">02   预留 4 个空位，最多占用 36 个</text>
+<text x="36" y="325" font-size="16" fill="#506276" font-weight="400" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">输入 10 项/秒，平均占用分别为 4 秒和 3 秒</text>
+<text x="530" y="326" font-size="16" fill="#506276" font-weight="500" text-anchor="end" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">吞吐上限</text>
+<text x="36" y="366" font-size="17" fill="#142333" font-weight="600" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">规则引擎</text>
+<rect x="148" y="348" width="240" height="23" rx="3" fill="#edf1f6"/>
+<rect x="148" y="348" width="240" height="23" rx="3" fill="#506276"/>
+<text x="397" y="366" font-size="16" fill="#142333" font-weight="400" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">40 个</text>
+<text x="530" y="366" font-size="17" fill="#142333" font-weight="650" text-anchor="end" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">9 项/秒</text>
+<text x="36" y="417" font-size="17" fill="#142333" font-weight="600" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">约束求解器</text>
+<rect x="148" y="399" width="240" height="23" rx="3" fill="#edf1f6"/>
+<rect x="148" y="399" width="180" height="23" rx="3" fill="#1956bb"/>
+<text x="397" y="417" font-size="16" fill="#142333" font-weight="400" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">30 个</text>
+<text x="530" y="417" font-size="17" fill="#1956bb" font-weight="650" text-anchor="end" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">12 项/秒</text>
+<path d="M364 336V433" stroke="#142333" stroke-width="1.3" stroke-dasharray="4 4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="364" y="452" font-size="16" fill="#506276" font-weight="500" text-anchor="middle" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">36</text>
+<text x="593" y="293" font-size="20" fill="#142333" font-weight="650" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">03   接管核对至少要 8 秒</text>
+<text x="593" y="325" font-size="16" fill="#506276" font-weight="400" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">40 个仓位  ÷  每秒最多核对 5 个</text>
+<rect x="593" y="342" width="38" height="11" rx="2" fill="#1956bb"/>
+<rect x="593" y="357" width="38" height="11" rx="2" fill="#1956bb"/>
+<rect x="593" y="372" width="38" height="11" rx="2" fill="#1956bb"/>
+<rect x="593" y="387" width="38" height="11" rx="2" fill="#1956bb"/>
+<rect x="593" y="402" width="38" height="11" rx="2" fill="#1956bb"/>
+<text x="612" y="437" font-size="16" fill="#1956bb" font-weight="550" text-anchor="middle" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">1</text>
+<rect x="639" y="342" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="639" y="357" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="639" y="372" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="639" y="387" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="639" y="402" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<text x="658" y="437" font-size="16" fill="#506276" font-weight="550" text-anchor="middle" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">2</text>
+<rect x="685" y="342" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="685" y="357" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="685" y="372" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="685" y="387" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="685" y="402" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<text x="704" y="437" font-size="16" fill="#506276" font-weight="550" text-anchor="middle" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">3</text>
+<rect x="731" y="342" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="731" y="357" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="731" y="372" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="731" y="387" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="731" y="402" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<text x="750" y="437" font-size="16" fill="#506276" font-weight="550" text-anchor="middle" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">4</text>
+<rect x="777" y="342" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="777" y="357" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="777" y="372" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="777" y="387" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="777" y="402" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<text x="796" y="437" font-size="16" fill="#506276" font-weight="550" text-anchor="middle" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">5</text>
+<rect x="823" y="342" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="823" y="357" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="823" y="372" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="823" y="387" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="823" y="402" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<text x="842" y="437" font-size="16" fill="#506276" font-weight="550" text-anchor="middle" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">6</text>
+<rect x="869" y="342" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="869" y="357" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="869" y="372" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="869" y="387" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="869" y="402" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<text x="888" y="437" font-size="16" fill="#506276" font-weight="550" text-anchor="middle" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">7</text>
+<rect x="915" y="342" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="915" y="357" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="915" y="372" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="915" y="387" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<rect x="915" y="402" width="38" height="11" rx="2" fill="#c6d9f6"/>
+<text x="934" y="437" font-size="16" fill="#506276" font-weight="550" text-anchor="middle" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">8</text>
+<text x="965" y="437" font-size="16" fill="#506276" font-weight="400" text-anchor="end" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">秒</text>
+<rect x="36" y="467" width="928" height="39" rx="6" fill="#eaf3ff"/>
+<text x="52" y="493" font-size="17" fill="#1956bb" font-weight="600" text-anchor="start" font-family="Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif">先隔离旧分配器，再逐仓核对。8 秒是核对下界，动作未确认结束的仓位仍须冻结。</text>
+</svg>
