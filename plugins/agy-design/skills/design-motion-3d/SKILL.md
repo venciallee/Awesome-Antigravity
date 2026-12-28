@@ -1,17 +1,14 @@
 ---
 name: design-motion-3d
 description: >-
-  Design timeline-based motion graphics, product explainer animations, and
-  interactive 3D object/scene showcases (Three.js Plane 2 + headless Blender
-  CLI pipeline) inside AGY Design. Use when creating animated videos,
-  UI motion studies, kinetic typography, procedural 3D hardware/product models,
-  or `.glb` turntable showcases. Do NOT use for static UI screens (use
-  design-mobile-ue or design-web-proto) or slide decks (use design-deck-doc).
+  Create AGY Design motion graphics, UI animations, explainer videos, 3D product scenes and GLB turntables with Three.js or Blender.
 ---
 
 # Motion Graphics & 3D Design Workflow
 
 Build deterministic, offline CSP-safe motion pieces and 3D product showcases inside Antigravity's unified `ui://agy-design/canvas.html` studio.
+
+Follow the [shared board workflow](../design-studio/references/boards.md) for project selection, safe edits, verification and handoff. If already loaded, continue from the current step.
 
 ## 1. Choose the Right Stage & Format
 

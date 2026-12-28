@@ -1,19 +1,12 @@
 ---
 name: design-system-sync
 description: >-
-  Index local codebase design tokens and component signatures (Tailwind v4/v3,
-  CSS/SCSS/Less, SwiftUI, Jetpack Compose, Flutter, MiniProgram) into W3C DTCG
-  .design/tokens.json and DESIGN.md, detect bi-directional drift in
-  DESIGN-SYNC.md, build net-new design systems, and configure zero-token
-  .design/tweaks.json panels. Use when syncing tokens with code, auditing design
-  drift, creating a brand design system, or making prototypes tweakable. Do NOT
-  use for general screen layout without token work (use design-mobile-ue or
-  design-web-proto).
+  Index design tokens and components from local code, sync DESIGN.md, detect drift, create a UE spec or design system, and configure AGY Design Tweaks.
 ---
 
 # Design System Indexing, Template-First UE Spec & Drift Sync Workflow
 
-Keep `.design/` tightly grounded in the user's real codebase—or lock a crisp, platform-calibrated 6-dimension UE specification via template before drawing net-new screens.
+Use the selected project's `workspaceRoot` for local indexing and sync. Keep source code and tokens local. When creating or editing boards, follow the [board workflow](../design-studio/references/boards.md) for safe edits and verification. Reuse existing indexing results from this task.
 
 ## 0. Collaborative Custom-First UE Spec Gate (Before Drawing Screens)
 

@@ -69,6 +69,8 @@ Antigravity's online image tool receives the visual brief and controls model ava
 
 ### How it works
 
+AGY Design adds no global Rules. Antigravity still lists its Skills. The design steps live in those Skills and their references. After updating, reopen Antigravity and check the Rules breakdown. Rules from your workspace or other plugins can still appear.
+
 1. **Antigravity calls a local MCP server.** The plugin bundles a zero-cloud stdio MCP server (`runtime/dist/mcp-server.js`) with `design_*` tools covering specs, token indexing, board CRUD, components, probes, lifecycle freezes, releases, GC, privacy scans, native agent prompting, Claude Design interop and exports.
 2. **Codebase tokens stay in sync.** A deterministic scanner reads Tailwind CSS, CSS/SCSS/Less variables, SwiftUI, Jetpack Compose / Android XML, Flutter and MiniProgram styles into W3C DTCG `.design/tokens.json` and `.design/DESIGN.md`, and flags drift in `.design/DESIGN-SYNC.md`.
 3. **You design on an offline canvas.** The bundled MCP App (`ui://agy-design/canvas.html`) renders Shadow DOM artboards with 11 zero-CDN starter components (iOS, Android, MiniProgram, responsive web, flow canvas, deck, print doc, motion, 3D and Tweaks), spatial culling and flow arrows.
@@ -144,6 +146,8 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 **隐私保护与 Git 友好。** 项目文件保存在本机 `<workspace>/.design/`。插件会自动生成 `.design/.gitignore`，把画布缩放等本地视图状态隔离到 `.local/session.json`；Format v2 按画板拆分元数据避免合并冲突；分享或导出前可用 `design_privacy_scan` 扫描密钥、本机路径和敏感信息。
 
 ### 工作原理
+
+AGY Design 不添加全局 Rules。Antigravity 仍会列出可用的 Skills，具体设计步骤保存在对应的 Skill 和参考文件中。更新后重新打开 Antigravity，即可在 Rules 明细中检查。工作区或其他插件的规则仍可能出现在这里。
 
 1. **Antigravity 调用本地 MCP 服务。** 插件内置无云端 stdio MCP 服务（`runtime/dist/mcp-server.js`），提供 `design_*` 工具，覆盖规范模板、Token 索引、画板编辑、组件复用、自动检查、定稿冻结、版本发布、垃圾回收、隐私扫描、原生对话桥接、Claude Design 双向互操作和导出。
 2. **代码库 Design Tokens 双向同步。** 确定性扫描器解析 Tailwind CSS、CSS/SCSS/Less 变量、SwiftUI、Jetpack Compose / Android XML、Flutter 与小程序样式，生成 W3C DTCG `.design/tokens.json` 和 `.design/DESIGN.md`，并在 `.design/DESIGN-SYNC.md` 中标出漂移。
