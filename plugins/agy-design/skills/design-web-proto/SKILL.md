@@ -10,6 +10,14 @@ Build crisp, accessible, CSP-safe web interfaces and clickable prototypes inside
 
 Follow the [shared board workflow](../design-studio/references/boards.md) for project selection, safe edits, verification and handoff. If already loaded, continue from the current step.
 
+## Direct the decision
+
+Use [art direction](../design-studio/references/taste.md) for new work. For a site, test an unaided first read of audience, promise and next step. Let visitors manipulate the object behind a claim before asking them to commit. On a workbench compare an evidence-first view with a decision-first view. Make the affected object, measured difference, consequence and next action readable in that order. Keep a single source of truth for the list, selection, detail, totals, preview and undo. Give density a purpose. A filtered-out selection must not remain silently actionable.
+
+Test the visual metaphor with two inputs that produce meaningfully different outcomes. A diagram that promises to explain a cost should reveal which part changed and how the total follows. If an illustration only signals mood, keep it subordinate to the working example. Preserve that example near the promise on narrow screens.
+
+Replay a non-default object by keyboard. Change sort, filter to zero, clear, retry a partial failure and undo. Check identifiers, focus and stale async responses. After undo or revocation, recheck already open receipts, copied-status labels, exports and audit details. Retain the historical event while invalidating any current approval. Compare wide and narrow views with the same content. Preserve context, full values and access to code at 200% zoom. Avoid copying a desktop panel stack onto a narrow viewport.
+
 ## 1. Bind Platform & Aesthetic Packs
 
 - Always bind `web@wcag2.2` in `.design/canvas.json` (`activePacks`).

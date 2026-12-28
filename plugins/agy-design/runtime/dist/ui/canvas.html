@@ -4783,6 +4783,9 @@ class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement :
           box-sizing: border-box;
           container-type: inline-size;
         }
+        @media (max-width: ${m.base.width + 16}px) {
+          .shell { border: 0; border-radius: 0; box-shadow: none; }
+        }
         .viewport {
           position: relative;
           width: 100%;
@@ -6040,6 +6043,9 @@ class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElement : cla
           box-sizing: border-box;
           container-type: inline-size;
         }
+        @media (max-width: ${m.width + 16}px) {
+          .shell { border: 0; border-radius: 0; box-shadow: none; }
+        }
         .viewport {
           position: relative;
           width: 100%;
@@ -6640,6 +6646,9 @@ class AgMiniprogramFrame extends (typeof HTMLElement !== 'undefined' ? HTMLEleme
           container-type: inline-size;
           --rpx: calc(100cqw / 750);
           box-shadow: ${showBezel ? '0 24px 60px rgba(0,0,0,0.22)' : 'none'};
+        }
+        @media (max-width: ${m.base.width + 16}px) {
+          .shell { border: 0; border-radius: 0; box-shadow: none; }
         }
         .viewport {
           position: relative;

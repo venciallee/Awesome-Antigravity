@@ -10,6 +10,16 @@ Build authentic, platform-idiomatic mobile UE screens that feel like real native
 
 Follow the [shared board workflow](../design-studio/references/boards.md) for project selection, safe edits, verification and handoff. If already loaded, continue from the current step.
 
+## Direct the first glance and the return
+
+Use [art direction](../design-studio/references/taste.md) for new work. Compare two entry views with the same data at actual device size. Use one visual anchor the user needs in this moment, such as today's departure becoming a boarding credential. Choose the direction that preserves meaning during one-handed use. Keep photography specific to the selected variant. Check a non-default choice, an interruption, a stale response, undo and resumption. The same item and terms must survive. Show the consequence before a commitment and a clear receipt afterwards.
+
+Temporarily cover the app name, promotional copy and helper text. Can the user still distinguish a live instrument, a learning prompt and a purchase decision from the shape and placement of the content? If the same header, white cards and bottom button would fit all three after a text swap, redesign the main interaction. Keep common platform controls familiar. Restore accessible names and necessary instructions. Put testing notes outside the product.
+
+Follow the focus through keyboard appearance, long text, 135% type and a scroll to the last actionable line. Inspect errors and cancellation feedback while the bottom action is present. Clear obsolete feedback on state change. At the largest requested type size check the transition into a sheet, including the last exposed line under its top edge. A recreated status bar is design evidence only. Check the dark appearance, reduced motion, and an alternative to a required gesture. A browser accessibility tree cannot establish device screen-reader success.
+
+Record both viewport and content bounds. Where a fixed preview stage clips the board, render a separate board at the requested width or use a genuinely resizing host. Check the last visible control with an actual pointer. For hold actions, inspect progress at several times, release early, slide out while captured and retry. A changing timer alone cannot prove the progress indicator moved.
+
 ## 1. Bind Platform Pack & Starter Frame First
 
 Always call `design_list_packs` and activate the matching platform pack in `.design/canvas.json` (`activePacks`) so live tokens, guidance, and `rules.json` checks govern the session:

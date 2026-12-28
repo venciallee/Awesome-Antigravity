@@ -1,3 +1,4 @@
+import { checkController } from '../eval/static-probes.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -707,7 +708,7 @@ export function createDesignMcpServer(opts?: {
           logicJs: {
             type: 'string',
             description:
-              'Optional separated interaction/state controller JS persisted to .design/logic/<id>.js. Executed inside a board-scoped controller with (boardRoot, onAction(action, (event, target) => { ... })). Read dataset on the second argument (the matched element) bound via data-action / data-ue-id (top-level ESM export keywords are also automatically sanitized for classic scripts).',
+              'Use top-level onAction("action", (event, element) => { ... }) registrations. The first parameter is the click event, the second is the action element. Avoid uncalled init wrappers. Optional separated interaction/state controller JS persisted to .design/logic/<id>.js. Executed inside a board-scoped controller with (boardRoot, onAction(action, handler)) bound via data-action / data-ue-id (top-level ESM export keywords are also automatically sanitized for classic scripts).',
           },
           sceneJson: { type: 'object' },
           x: { type: 'number' },
@@ -771,6 +772,7 @@ export function createDesignMcpServer(opts?: {
         dominantBg: typeof args.dominantBg === 'string' ? args.dominantBg : undefined,
       });
       const compiled = compileBoard(workspaceRoot, board.id, { bypassCache: true });
+      const interactionWarnings = checkController(board.id, compiled.logicJs);
       const preview = writeStandaloneBoardPreview(workspaceRoot, board.id, { pluginRoot });
       recordRecentProject(workspaceRoot);
       const extraFiles = [
@@ -779,13 +781,14 @@ export function createDesignMcpServer(opts?: {
         `preview=${preview.previewFile}`,
       ];
       return okResult(
-        `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}, ${extraFiles.join(', ')}).`,
+        `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, ${extraFiles.join(', ')}).`,
         {
           rev: manifest.rev,
           board,
           ...(cssFile ? { cssFile } : {}),
           ...(logicFile ? { logicFile } : {}),
           previewFile: preview.previewFile,
+          interactionWarnings,
           ueIdCount: compiled.ueIdIndex.length,
           diagnostics: compiled.diagnostics,
         },
@@ -849,11 +852,12 @@ export function createDesignMcpServer(opts?: {
             : undefined,
       });
       const compiled = compileBoard(workspaceRoot, board.id, { bypassCache: true });
+      const interactionWarnings = checkController(board.id, compiled.logicJs);
       const preview = writeStandaloneBoardPreview(workspaceRoot, board.id, { pluginRoot });
       recordRecentProject(workspaceRoot);
       return okResult(
-        `Patched board "${board.id}" (rev=${manifest.rev}, hash=${board.contentHash}, diagnostics=${compiled.diagnostics.length}, preview=${preview.previewFile}).`,
-        { rev: manifest.rev, board, previewFile: preview.previewFile, diagnostics: compiled.diagnostics },
+        `Patched board "${board.id}" (rev=${manifest.rev}, hash=${board.contentHash}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, preview=${preview.previewFile}).`,
+        { rev: manifest.rev, board, previewFile: preview.previewFile, interactionWarnings, diagnostics: compiled.diagnostics },
       );
     },
   );

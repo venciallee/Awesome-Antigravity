@@ -2554,3 +2554,26 @@ export function runStaticProbesForBoard(ctx: StaticProbeContext): StaticProbeBoa
     },
   };
 }
+
+/** Advisory only. A replay of the delivered board decides whether an action works. */
+export function checkController(boardId: string, logic: string): EvalFinding[] {
+  const findings: EvalFinding[] = [];
+  const warn = (id: string, message: string, fixHint: string) => {
+    findings.push({ boardId, id, layer: 0, category: 'interaction', severity: 'P2', message, fixHint });
+  };
+  const handler = /^\s*onAction\(\s*['"][^'"]+['"]\s*,\s*(?:async\s+)?\(?\s*(\w+)\s*\)?\s*=>\s*\{?([^{}]{0,400})/gm;
+  for (const match of logic.matchAll(handler)) {
+    const first = match[1];
+    if (first && new RegExp('\\b' + first + '\\s*\\.\\s*(?:getAttribute|setAttribute|classList|dataset)\\b').test(match[2] ?? '')) {
+      warn('FLOW-HANDLER-01', 'A click event appears to be used as a DOM element.',
+        'Use onAction(name, (event, element) => ...), then replay the action on the preview.');
+      break;
+    }
+  }
+  const init = /^\s*export\s+default\s+function\s+(\w+)\s*\(\s*boardRoot\s*,\s*onAction\s*\)/.exec(logic);
+  if (init && init[1] && !new RegExp('\\b' + init[1] + '\\s*\\(').test(logic.slice(init.index + init[0].length))) {
+    warn('FLOW-INIT-01', 'The preview runs a classic script. A default export alone does not initialize the board.',
+      'Register handlers at the top level or call the initializer once with boardRoot and onAction.');
+  }
+  return findings;
+}

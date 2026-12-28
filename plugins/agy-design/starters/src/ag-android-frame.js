@@ -166,6 +166,9 @@ export class AgAndroidFrame extends (typeof HTMLElement !== 'undefined' ? HTMLEl
           box-sizing: border-box;
           container-type: inline-size;
         }
+        @media (max-width: ${m.base.width + 16}px) {
+          .shell { border: 0; border-radius: 0; box-shadow: none; }
+        }
         .viewport {
           position: relative;
           width: 100%;

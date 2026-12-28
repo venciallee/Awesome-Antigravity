@@ -22,6 +22,8 @@ Read only the matching skill. Keep the same project and run the shared board ste
 - [Slides, print, email or maps](../design-deck-doc/SKILL.md)
 - [Motion and 3D](../design-motion-3d/SKILL.md)
 
+For original UI or game work, use [art direction and review](./references/taste.md) during the RFC and final review. For games also follow [interactive world direction](./references/game-direction.md).
+
 For UI, use [visual direction and craft](./references/ui-direction.md) when choosing a style or refining the result. Preserve a supplied reference or established system. For Game UI, select `game-ui` and follow the asset instructions there.
 
 ## Complex new products

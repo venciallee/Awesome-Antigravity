@@ -2,6 +2,28 @@
 
 This directory provides a zero-dependency offline evaluation and hill-climbing harness for quantitatively measuring improvements to AGY Design's skills, starter components, and Design Packs.
 
+## Principal evaluation
+
+Use the [52-task development suite](principal/README.md) for interactive evidence. The 42 fixtures below test the harness. The legacy 100 prompts are a catalog, and the math self-check uses synthetic predictions. None of these counts establishes a design rating.
+
+Arena reports now retain raw matches. Store only anonymous IDs and votes. Each row needs playerA, playerB, promptId and both passAB and passBA (A, B or tie by displayed position). Supply a distinct judgeId per independent rater. Incomplete or duplicated votes invalidate health. The self-audit recomputes the result and only considers direct comparisons with three or more distinct prompts, at least one non-tie decision, no unresolved conflicts, and support for both players. Its conservative gap compares the upper reference bound with the lower candidate bound. This is a screening statistic. External review still requires held-out tasks, calibrated judges and a justified sample size.
+
+## Inventory a formal visual review
+
+Run `node evals/review-run.mjs WORKSPACE RUN_ID [PRIOR_RUN_ID]` from the plugin folder on a trusted local workspace. This offline command reads saved run reports and PNG headers and prints the filenames, dimensions, digests, action counts, failures and evidence gaps. Compare two runs of the same task and scope. Repeated clicks count separately. If a step disappears or changes order, review the difference before attributing improvement. Explicit journeys and automatic checks are distinct. A nonzero exit means the evidence is missing, invalid or blocked.
+
+`REVIEW_REQUIRED` only asks a person to inspect the output. The inventory cannot authenticate a renderer, validate PNG pixels or establish world physics, intent, originality, chronology, screen-reader behavior or a P9 score. Retain the actual previews, generated layers, rejected alternatives and recorded paths with the run. Keep these local. Check required views against the original brief separately.
+
+工作区内可按同一任务的运行编号对照两份报告。检查器保留重复点击和明确步骤的顺序，输出原图路径、尺寸、摘要、失败项和证据缺口。缺图、步骤丢失、顺序改变或探针失败都要核实。通过只表示可以进入独立评审，不能证明视觉、物理或 P9 达标。
+
+The comparison and motion workflow adapts public case studies on [choosing a composition](https://claudia.gallery/record/what-could-go-right/readme/), [keeping a visual identity](https://claudia.gallery/wiki/consistency/), [reviewing physical contact](https://claudia.gallery/record/white-lie/readme/) and [learning from failed revisions](https://claudia.gallery/wiki/failures/). Platform-specific checks are local design decisions.
+
+### Compare two renders offline
+
+Run `node evals/compare-taste.mjs A.png B.png review.html` on two trusted, non-sensitive local images. Keep the two source digests printed in input order with the generation settings. The page shuffles the images, hides file names, records a first impression, a choice, a reason and a tradeoff, and offers an optional local JSON download. Tie and neither are valid. The result is one observation, never a standing preference or a score. Use matching content and viewport, change one factor, and disclose any confounds. This is presentation blinding only. The HTML embeds both original files including their metadata. Do not distribute private renders.
+
+用相同数据和视口生成两张候选图，运行上述命令。将终端按输入顺序输出的摘要与生成参数一起留在本地。评审页随机交换位置，隐藏文件名，允许平局和都不选。记录第一印象、依据和取舍后，可下载本轮 JSON。页面内含图片和原始元数据，不要外传私有素材。一次选择不能自动成为长期偏好。
+
 ## Benchmark Assets
 
 | File | Purpose |
