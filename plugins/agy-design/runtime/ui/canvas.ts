@@ -84,7 +84,13 @@ import { ChromeController } from './ue/chrome-controller.ts';
 import { copyTextToClipboard, formatElementDisplayName } from './ue/dom-utils.ts';
 import { InspectorPanelController } from './ue/inspector-panel.ts';
 import { detectPreferredTheme, EMPTY_ARTBOARD_PRESETS } from './ue/presets.ts';
-import type { HubDraftItem, HubDraftsPayload, HubProjectItem, HubTab } from './ue/projects-hub-controller.ts';
+import type {
+  HubBoardPreviewsPayload,
+  HubDraftItem,
+  HubDraftsPayload,
+  HubProjectItem,
+  HubTab,
+} from './ue/projects-hub-controller.ts';
 import { normalizeHubProject, ProjectsHubController } from './ue/projects-hub-controller.ts';
 
 export function refreshSelfSupersededOps(
@@ -148,6 +154,7 @@ export class AntigravityCanvasApp {
   private readonly comments = new Map<string, CommentThreadRecord>();
   private readonly localOverrides = new Map<string, Map<string, Record<string, string>>>();
   private readonly boardTiers = new Map<string, LodTier>();
+  private hubPreviewsBatchToolUnsupported = false;
   private readonly selfSupersededHashes = new Set<string>();
   private readonly pendingArrivalBoardIds = new Set<string>();
   private readonly arrivalPulseTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -674,6 +681,7 @@ export class AntigravityCanvasApp {
         onCreateProject: (params) => this.createDesignProject(params),
         onManageProject: (params) => this.manageDesignProject(params),
         onBulkUpdateBoards: (params) => this.bulkUpdateCrossProjectBoards(params),
+        onFetchHubPreviews: (params) => this.fetchHubPreviews(params),
         onShowToast: (msg, dur) => this.chrome.showToast(msg, dur),
       });
     }
@@ -2049,6 +2057,7 @@ export class AntigravityCanvasApp {
       status: normalizeBoardStatus(b.status),
       w: b.w,
       h: b.h,
+      contentHash: b.contentHash,
       dominantBg: b.dominantBg,
       commentCount: 0,
       projectRoot: this.activeWorkspaceRoot ?? '.',
@@ -2075,6 +2084,153 @@ export class AntigravityCanvasApp {
       },
       drafts: filtered,
     };
+  }
+
+  private async fetchHubPreviews(params: {
+    items: Array<{ projectRoot: string; boardId: string }>;
+    knownStyleKeys: string[];
+  }): Promise<HubBoardPreviewsPayload> {
+    if (!this.bridge.isConnected() || params.items.length === 0) {
+      return { previews: [], projectStyles: {}, truncated: false, remainingItems: [] };
+    }
+    if (!this.hubPreviewsBatchToolUnsupported) {
+      try {
+        const res = await this.scheduler.schedule('inspect', () =>
+          this.bridge.callServerTool('design_app_get_hub_previews', {
+            items: params.items,
+            knownStyleKeys: params.knownStyleKeys,
+          }),
+        );
+        if (!res.isError) {
+          const sc = (res.structuredContent ?? {}) as Partial<HubBoardPreviewsPayload>;
+          return {
+            previews: Array.isArray(sc.previews) ? sc.previews : [],
+            projectStyles:
+              sc.projectStyles && typeof sc.projectStyles === 'object' ? sc.projectStyles : {},
+            truncated: Boolean(sc.truncated),
+            remainingItems: Array.isArray(sc.remainingItems) ? sc.remainingItems : [],
+          };
+        }
+        const errText = (res.content ?? []).map((c) => c.text ?? '').join(' ');
+        if (/unknown tool|not found|unsupported/i.test(errText)) {
+          this.hubPreviewsBatchToolUnsupported = true;
+        }
+      } catch {
+        this.hubPreviewsBatchToolUnsupported = true;
+      }
+    }
+
+    // Compatibility fallback when an already-running MCP server process has not reloaded yet:
+    // use existing `design_app_get_snapshots` (for real PNGs) + `design_app_get_boards` (for compiled DOM).
+    const knownSet = new Set(params.knownStyleKeys);
+    const byProject = new Map<string, string[]>();
+    for (const item of params.items) {
+      const list = byProject.get(item.projectRoot) ?? [];
+      if (!list.includes(item.boardId)) list.push(item.boardId);
+      byProject.set(item.projectRoot, list);
+    }
+
+    const previews: HubBoardPreviewsPayload['previews'] = [];
+    const projectStyles: HubBoardPreviewsPayload['projectStyles'] = {};
+
+    for (const [projectRoot, boardIds] of byProject.entries()) {
+      const unresolvedIds: string[] = [];
+      const fallbackMeta = new Map<string, { w: number; h: number; platform: string; dominantBg?: string }>();
+      const proj = this.hubProjects.find((p) => p.rootPath === projectRoot);
+      for (const pb of proj?.previewBoards ?? []) {
+        fallbackMeta.set(pb.id, { w: pb.w, h: pb.h, platform: pb.platform, dominantBg: pb.dominantBg });
+      }
+
+      try {
+        const snapRes = await this.scheduler.schedule('inspect', () =>
+          this.bridge.callServerTool('design_app_get_snapshots', {
+            workspaceRoot: projectRoot,
+            boardIds,
+          }),
+        );
+        const snapList = ((snapRes.structuredContent as { snapshots?: Array<Record<string, unknown>> })?.snapshots ?? []);
+        const snapById = new Map<string, Record<string, unknown>>();
+        for (const s of snapList) {
+          if (typeof s.boardId === 'string') snapById.set(s.boardId, s);
+        }
+        for (const boardId of boardIds) {
+          const s = snapById.get(boardId);
+          const src = typeof s?.source === 'string' ? s.source : '';
+          const dataUri = typeof s?.dataUri === 'string' ? s.dataUri : '';
+          if ((src === 'snapshot' || src === 'eval-shot') && dataUri) {
+            const meta = fallbackMeta.get(boardId);
+            previews.push({
+              projectRoot,
+              boardId,
+              contentHash: typeof s?.hash === 'string' ? s.hash : '',
+              kind: 'image',
+              w: meta?.w ?? (typeof s?.width === 'number' ? s.width : 1280),
+              h: meta?.h ?? (typeof s?.height === 'number' ? s.height : 800),
+              platform: meta?.platform ?? 'web',
+              ...(meta?.dominantBg ? { dominantBg: meta.dominantBg } : {}),
+              mimeType: typeof s?.mimeType === 'string' ? s.mimeType : 'image/png',
+              dataUri,
+              source: src as 'snapshot' | 'eval-shot',
+            });
+          } else {
+            unresolvedIds.push(boardId);
+          }
+        }
+      } catch {
+        unresolvedIds.push(...boardIds);
+      }
+
+      if (unresolvedIds.length === 0) continue;
+
+      try {
+        const styleKey = `${projectRoot}::compat`;
+        const needShared = !knownSet.has(styleKey) && !projectStyles[styleKey];
+        const bRes = await this.scheduler.schedule('inspect', () =>
+          this.bridge.callServerTool('design_app_get_boards', {
+            workspaceRoot: projectRoot,
+            boardIds: unresolvedIds,
+            includeShared: needShared,
+          }),
+        );
+        const sc = (bRes.structuredContent ?? {}) as {
+          boards?: Array<Record<string, unknown>>;
+          tokensCss?: string;
+          tweaksCss?: string;
+          resolvedPacks?: { mergedTokensCss?: string };
+        };
+        if (needShared) {
+          projectStyles[styleKey] = {
+            tokensCss: typeof sc.tokensCss === 'string' ? sc.tokensCss : '',
+            packCss: typeof sc.resolvedPacks?.mergedTokensCss === 'string' ? sc.resolvedPacks.mergedTokensCss : '',
+            tweaksCss: typeof sc.tweaksCss === 'string' ? sc.tweaksCss : '',
+          };
+        }
+        for (const b of sc.boards ?? []) {
+          const bid = typeof b.boardId === 'string' ? b.boardId : typeof b.id === 'string' ? b.id : '';
+          if (!bid) continue;
+          const html = typeof b.html === 'string' ? b.html : '';
+          if (!html) continue;
+          const meta = fallbackMeta.get(bid);
+          previews.push({
+            projectRoot,
+            boardId: bid,
+            contentHash: typeof b.contentHash === 'string' ? b.contentHash : '',
+            kind: 'dom',
+            w: typeof b.w === 'number' ? b.w : meta?.w ?? 1280,
+            h: typeof b.h === 'number' ? b.h : meta?.h ?? 800,
+            platform: typeof b.platform === 'string' ? b.platform : meta?.platform ?? 'web',
+            ...(meta?.dominantBg ? { dominantBg: meta.dominantBg } : {}),
+            html,
+            css: typeof b.css === 'string' ? b.css : '',
+            styleKey,
+          });
+        }
+      } catch {
+        // Keep wireframe fallback on transient error
+      }
+    }
+
+    return { previews, projectStyles, truncated: false, remainingItems: [] };
   }
 
   private async startChatForProject(project: HubProjectItem): Promise<void> {

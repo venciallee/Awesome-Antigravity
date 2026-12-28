@@ -1039,6 +1039,7 @@ function summarizeDesignRoot(
     platform: b.platform,
     w: b.w,
     h: b.h,
+    ...(b.contentHash ? { contentHash: b.contentHash } : {}),
     ...(b.dominantBg ? { dominantBg: b.dominantBg } : {}),
     status: b.status ?? 'draft',
   }));
@@ -1558,6 +1559,7 @@ export async function listAllDrafts(
           status,
           w: board.w,
           h: board.h,
+          ...(board.contentHash ? { contentHash: board.contentHash } : {}),
           ...(board.dominantBg ? { dominantBg: board.dominantBg } : {}),
           ...(updatedAt ? { updatedAt } : {}),
           commentCount: commentCounts.get(board.id) ?? 0,
