@@ -25,6 +25,8 @@ Reopen Antigravity and ask it to run `design_doctor`. The plugin runs from this 
 
 ### Use it
 
+**Check interactive previews.** Ask for a concrete sequence such as “Select large, check that the total becomes ¥32, then add to bag and verify the receipt.” The agent can pass these steps to `design_probe` as `interactionChecks`. For boards with controller code, the probe also clicks eligible `data-action` controls in a disposable local Chromium preview after saving the screenshot. Errors, blocked clicks, unchanged selections and missing feedback fail acceptance. Chrome or Chromium is required for these checks. Static checks alone leave interaction unverified. Each requested step that runs saves a local screenshot under `.design/.eval/<run>/steps/`. Check these for sensitive content before sharing.
+
 Start by typing `/design` to open the side-pane canvas immediately, or send a full prompt directly:
 
 > `/design`
@@ -100,6 +102,8 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 - **Blender（`PATH` 中有 `blender`）**：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；未安装时 3D 场景会自动降级为画布内纯 Three.js 预览。
 
 ### 使用
+
+**验收交互。** 可以直接要求「点大杯，确认总价变成 ¥32，再加入茶袋并核对回执」。Agent 可用 `design_probe` 的 `interactionChecks` 按顺序验证这些结果。对于带交互代码的画板，检查还会在截图后用临时 Chromium 预览点击符合条件的 `data-action` 控件。点击报错、控件被挡、选中状态不变或缺少反馈都会阻止通过。需要安装 Chrome 或 Chromium，静态检查无法证明交互可用。每一步实际执行的指定操作都会在本地 `.design/.eval/<run>/steps/` 保存截图，分享前请检查其中是否有敏感内容。
 
 在对话里直接输入 `/design` 即可秒开右侧画布，也可以直接附带完整需求：
 

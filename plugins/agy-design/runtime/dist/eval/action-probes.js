@@ -1,0 +1,227 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+                                                     
+                                                      
+
+                                   
+                  
+                
+                                                
+ 
+
+                                    
+                  
+                
+                           
+                  
+                      
+                 
+ 
+
+export function validateChecks(checks                    , boards             )       {
+  const valid = (s         ) => typeof s === 'string' && s.trim().length > 0;
+  if (!Array.isArray(checks) || checks.length > 32) throw new Error('Expected at most 32 interactionChecks');
+  for (const step of checks) {
+    if (!boards.has(step?.boardId)) throw new Error('interactionChecks must target a selected HTML board');
+    if (
+      !valid(step.click) ||
+      !Array.isArray(step.expect) ||
+      !step.expect.length ||
+      step.expect.length > 8 ||
+      step.expect.some((e) => !valid(e?.ueId) || !valid(e?.text))
+    ) {
+      throw new Error('Each click needs 1–8 expected visible text values with ueId and text');
+    }
+  }
+}
+
+// Runs inside a disposable preview. Resolve by stable ID again after renders replace nodes.
+function inspectActions() {
+  const root = document.getElementById('ag-preview-root') ;
+  const visible = (el         ) =>
+    el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getClientRects().length > 0;
+  const enabled = (el         ) => !el.closest(':disabled,[inert],[aria-disabled=true]');
+  const find = (id        ) => {
+    const matches = root.querySelectorAll             ('[data-ue-id="' + CSS.escape(id) + '"]');
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const toggle = (el         ) =>
+    ['aria-checked', 'aria-selected', 'aria-pressed', 'aria-expanded'].find((attr) =>
+      /^(true|false)$/.test(el.getAttribute(attr) ?? ''),
+    );
+  const exclusive = (el         ) => el.matches('[role=radio],[role=tab],[role=option]');
+  const buttons = Array.from(
+    root.querySelectorAll             ('[data-action],button,[role=button],[role=radio],[role=tab]'),
+  ).filter(
+    (el) =>
+      visible(el) &&
+      enabled(el) &&
+      !el.matches('input,textarea,select,a[href]') &&
+      !el.parentElement?.closest('[data-action],button,[role=button]') &&
+      !(exclusive(el) && el.getAttribute(toggle(el) ?? 'aria-selected') === 'true'),
+  );
+  const state = () =>
+    JSON.stringify([
+      root.innerText,
+      Array.from(
+        root.querySelectorAll(
+          '[aria-checked],[aria-selected],[aria-pressed],[aria-expanded],[data-state],[disabled],dialog,details',
+        ),
+        (el) => [
+          el.getAttribute('data-ue-id'),
+          el.getAttribute(toggle(el) ?? 'data-state'),
+          el.hasAttribute('disabled'),
+          el.hasAttribute('open'),
+        ],
+      ),
+    ]);
+  const normalize = (s        ) => s.replace(/\s+/g, ' ').trim();
+  return {
+    ids: buttons.map((el) => el.dataset.ueId ?? ''),
+    locate(id        ) {
+      const el = find(id);
+      if (!el || !visible(el) || !enabled(el)) return null;
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2,
+        y = r.top + r.height / 2;
+      if (!el.contains(document.elementFromPoint(x, y))) return null;
+      const attr = toggle(el);
+      const before = state();
+      const wanted =
+        attr && !(exclusive(el) && el.getAttribute(attr) === 'true')
+          ? String(el.getAttribute(attr) !== 'true')
+          : null;
+      const group = el.closest('[role=radiogroup],[role=tablist]');
+      const siblings =
+        group && exclusive(el)
+          ? Array.from(group.querySelectorAll('[role=radio],[role=tab]'))
+              .filter((node) => node !== el)
+              .map((node) => node.getAttribute('data-ue-id'))
+          : [];
+      return { x, y, attr, wanted, before, siblings };
+    },
+    state,
+    find,
+    visible,
+    normalize,
+  };
+}
+
+// Each automatic click starts from the same state. A declared journey keeps its state between steps.
+export async function auditActions(
+  client              ,
+  boardId        ,
+  html        ,
+  checks                    ,
+  flowIds             ,
+  errors          ,
+  findings               ,
+  results                     ,
+  outputDir        ,
+)                {
+  const inspect = '(' + inspectActions.toString() + ')()';
+  const isolated = html.replace(
+    '<head>',
+    `<head>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'">
+    <script>
+      window.open = () => null;
+      document.addEventListener('click', e => { if (e.target.closest('a[href]')) e.preventDefault(); }, true);
+      document.addEventListener('submit', e => e.preventDefault(), true);
+    </script>`,
+  );
+  const reset = async () => {
+    await client.navigate('about:blank');
+    errors.length = 0;
+    await client.setContent(isolated);
+  };
+  const record = (click        , mode                           , code        , detail        ) => {
+    results.push({ boardId, click, mode, passed: !code, detail });
+    if (code)
+      findings.push({
+        boardId,
+        ueId: click,
+        id: code,
+        severity: 'P0',
+        layer: 3,
+        category: 'interaction',
+        message: detail,
+        fixHint:
+          'Check the live preview. onAction passes (event, target). Read target.dataset and update the visible result.',
+      });
+  };
+  await reset();
+  const ids = await client.evaluate          (inspect + '.ids');
+  const automatic = ids.filter((id) => !flowIds.has(id) && !checks.some((step) => step.click === id));
+  if (automatic.length > 32)
+    record(
+      '',
+      'auto',
+      'ACTION-UNVERIFIED',
+      'More than 32 automatic actions. Split this board for complete verification.',
+    );
+  const independent = automatic.slice(0, 32).map((click) => ({ click, expect: [] }));
+  const steps = [...independent, ...checks];
+  for (let i = 0; i < steps.length; i++) {
+    const { click, expect } = steps[i] ;
+    const mode = expect.length ? 'journey' : 'auto';
+    if (i && (mode === 'auto' || i === independent.length)) await reset();
+    const target = await client.evaluate  
+                
+                
+                    
+                            
+                     
+                         
+             (inspect + '.locate(' + JSON.stringify(click) + ')');
+    if (!target) {
+      record(click, mode, 'ACTION-BLOCKED', 'Click target is missing, ambiguous, disabled, hidden or covered.');
+      continue;
+    }
+    const { x, y } = target;
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await client.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    }
+    const outcome = await client.evaluate                                  (`(async () => {
+      const {find,visible,state,normalize} = ${inspect};
+      const {attr,wanted,before,siblings} = ${JSON.stringify(target)};
+      const checks = ${JSON.stringify(expect)};
+      const started = performance.now();
+      const deadline = started + 650;
+      let result;
+      do {
+        await new Promise(resolve => setTimeout(resolve, 45));
+        const el = find(${JSON.stringify(click)});
+        if (wanted && (el?.getAttribute(attr)!==wanted ||
+            siblings.some(id=>id && find(id)?.getAttribute(attr)==='true'))) {
+          result = {code:'ACTION-STATE',detail:'Expected '+attr+'='+wanted+' and exclusive selection where applicable.'};
+          continue;
+        }
+        const missing = checks.find(c => {
+          const node = find(c.ueId);
+          return !node || !visible(node) || !normalize(node.innerText ?? node.textContent ?? '').includes(normalize(c.text));
+        });
+        if (missing) {
+          result = {code:'ACTION-EXPECT',detail:'Expected visible text on '+missing.ueId+' was not found.'};
+          continue;
+        }
+        if (!wanted && state()===before) {
+          result = {code:'ACTION-NO-CHANGE',detail:'No visible text or control state changed after click.'};
+          continue;
+        }
+        if (performance.now() - started < 100) continue;
+        return {code:'',detail:checks.length ? 'Visible results verified: '+checks.map(c=>c.ueId).join(', ') : (wanted ? attr+'='+wanted : 'UI changed')};
+      } while (performance.now() < deadline);
+      return result ?? {code:'ACTION-UNVERIFIED',detail:'Click timed out before observation.'};
+    })()`);
+    if (errors.length) record(click, mode, 'ACTION-ERROR', errors.splice(0).join(' ').slice(0, 320));
+    else record(click, mode, outcome.code, outcome.detail);
+    if (mode === 'journey') {
+      const path = 'steps/step-' + results.length + '.png';
+      mkdirSync(join(outputDir, 'steps'), { recursive: true });
+      writeFileSync(join(outputDir, path), await client.screenshot({ format: 'png' }));
+      results[results.length - 1] .screenshot = path;
+    }
+  }
+}

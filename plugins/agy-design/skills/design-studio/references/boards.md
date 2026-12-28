@@ -16,6 +16,21 @@ For UI, use `var(--*)` from `tokens.css`, extract shared markup with `design_ups
 
 For new UI, read [visual direction](./ui-direction.md) when choosing a style or sourcing game assets. Use `game-ui` for games. Keep private data, source code, local paths and unrequested images out of online tools. Declare `data-surface-mode` as `light` or `dark`. For core flows, cover ideal, actionable empty, calibrating, loading skeleton and recoverable error states (`data-flow-contract="5-state"`, one `data-state` per state using `ideal`, `empty`, `calibrating`, `loading` or `error`). Explain prerequisites, preserve layout while loading, and offer retry on errors. Preserve context with inline actions, side panels or undo. Only describe motion that works.
 
+### Wire and check interactions
+
+The click callback is `onAction('choose', (event, target) => { /* read target.dataset */ })`. The first argument is the click event. Use the second argument for the matched control, including when a nested icon receives the click. Set the actual checked/selected state and update visible output. Give every actionable control an effect, a real flow edge or an honest disabled state.
+
+For interactive work pass ordered `interactionChecks` on every acceptance run of `design_probe`. Use existing data-ue-id values and visible outcomes from the brief. For example, to verify a size change followed by checkout, pass
+
+```json
+{"boardIds":["order"],"interactionChecks":[
+  {"boardId":"order","click":"large","expect":[{"ueId":"total","text":"¥32"}]},
+  {"boardId":"order","click":"add","expect":[{"ueId":"receipt","text":"Large"},{"ueId":"receipt","text":"¥32"}]}
+]}
+```
+
+Automatic clicks start from fresh previews. Explicit steps on the same board share state. Include the selected option and downstream total or receipt. Fix ACTION-* failures and verify that the interaction results cover each requested step. Missing browser evidence or zero tested clicks cannot establish that an interactive board works. Use the standalone preview to verify unsupported gestures or cross-board flows separately.
+
 ## Verify changed boards
 
 1. Run `design_probe` on changed IDs. Fix P0/P1 issues and any `P9-RFC-01`, `FLOW-*`, `TASTE-*`, `ASSET-GAME-01` or `ARCH-UI-LOGIC-01` findings.
