@@ -1,26 +1,20 @@
 ---
 name: design-export-handoff
 description: >-
-  Compile and export AGY Design boards into Native Editable PPTX,
-  Screenshot PPTX, Print-Ready Vector PDF, Standalone Offline HTML, Developer
-  Handoff Bundles, Layered Figma SVG, Figma Plugin Bridge IR, Claude Design
-  packages (`claude-bundle`, `claude-canvas-html`, `claude-design-system`), and
-  3D renders—or import Claude Design HTML/ZIP/PNG artifacts via
-  `design_import_claude`. Use when the user asks to export, download, print,
-  hand off to engineering, or transfer designs to/from PowerPoint, PDF, Figma,
-  Canva, or Claude Design. Do NOT use for authoring new UI screens (use
-  design-mobile-ue or design-web-proto).
+  Export, print, share or hand off AGY Design boards as PPTX, PDF, offline HTML, Figma, Claude Design, 3D renders or developer bundles.
 ---
 
 # Deterministic Export & Developer Handoff Workflow
 
 Compile `<workspace>/.design/` boards into production deliverables using `design_export` and `design_render_3d`.
 
+Reuse the selected project's `workspaceRoot` for every call. Read `design_get_manifest` and confirm the target board IDs before compiling. Keep outputs local unless the user explicitly requests sharing.
+
 ## 1. Pre-Export Preflight & Privacy Gate
 
 1. Run `design_doctor` once if Chromium/Blender availability is unknown so you can set accurate expectations (every exporter degrades gracefully if Chromium or Blender is absent).
 2. Run `design_probe` on the target `boardIds` to ensure zero clipping, zero broken assets, and clean contrast before compiling.
-3. **Mandatory Privacy Gate**: Run `design_privacy_scan` (or pass `privacyMode: "block" | "redact" | "warn"` to `design_export`) before sharing externally so accidental API keys, emails, phone numbers, Luhn credit cards, or local home paths are caught before rasterization or bundling.
+3. Before every export or external share, run `design_privacy_scan` on the same project and board selection. Resolve sensitive findings before proceeding. Use `privacyMode: "block"` for `design_export`.
 4. **Release & Staleness Tracking**: Call `design_release({ tag, pinned: true })` to stamp a committed `.design/releases/<tag>/release.json` (`sourceHashes`, protected from `design_gc`), and call `design_check_staleness` before re-sharing deliverables (`fresh` / `stale` / `missing-output` / `output-modified` / `upgradeable-engine`).
 
 ## 2. Export Format Matrix (`design_export`)
