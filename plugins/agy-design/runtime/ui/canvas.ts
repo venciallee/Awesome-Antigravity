@@ -89,6 +89,7 @@ import type {
   HubDraftItem,
   HubDraftsPayload,
   HubProjectItem,
+  HubStartChatResult,
   HubTab,
 } from './ue/projects-hub-controller.ts';
 import { normalizeHubProject, ProjectsHubController } from './ue/projects-hub-controller.ts';
@@ -2235,28 +2236,55 @@ export class AntigravityCanvasApp {
     return { previews, projectStyles, truncated: false, remainingItems: [] };
   }
 
-  private async startChatForProject(project: HubProjectItem): Promise<void> {
+  private async startChatForProject(project: HubProjectItem): Promise<HubStartChatResult> {
     await this.bindActiveProjectToChat(project);
     const prompt = `Continue designing in project "${project.title}" (workspaceRoot: ${project.rootPath}).`;
     if (this.bridge.canSendMessage()) {
       try {
-        await this.bridge.sendNewChatMessage(prompt);
-        this.chrome.showToast(`Started new chat for "${project.title}"`, 3200);
-        return;
+        const newRes = await this.bridge.sendNewChatMessage(prompt);
+        if (!newRes.isError && !newRes.ignored) {
+          const meta = newRes._meta as Record<string, unknown> | undefined;
+          const agyMeta = meta?.['com.google.antigravity/message'] as { conversationId?: string } | undefined;
+          const conversationId = typeof agyMeta?.conversationId === 'string' ? agyMeta.conversationId : null;
+          this.chrome.showToast(`Started new chat for "${project.title}"`, 3200);
+          return { status: 'started-new', prompt, conversationId };
+        }
       } catch {
-        // Fallback to standard message
-        await this.bridge.sendMessage(prompt);
-        this.chrome.showToast(`Bound "${project.title}" in chat`, 3200);
-        return;
+        // Fall through to current conversation message
+      }
+      try {
+        const curRes = await this.bridge.sendMessage(prompt);
+        if (!curRes.isError && !curRes.ignored) {
+          this.chrome.showToast(`Sent "${project.title}" to chat`, 3200);
+          return { status: 'sent-current', prompt };
+        }
+      } catch {
+        // Fall through to clipboard/modal fallback below
       }
     }
     const res = await this.bridge.promptAgent(prompt, project.title, project.rootPath);
     if (res.dispatched) {
       this.chrome.showToast(`Started Antigravity chat for "${project.title}"`, 3200);
-    } else {
-      await copyTextToClipboard(res.prompt || prompt);
-      this.chrome.showToast('Bound as active project — switch to any Chat and run /design', 3800);
+      return {
+        status: 'started-new',
+        prompt: res.prompt || prompt,
+        conversationId: res.conversationId ?? null,
+      };
     }
+    const fallbackPrompt = res.prompt || prompt;
+    const copied = await copyTextToClipboard(fallbackPrompt);
+    this.chrome.showToast(
+      copied
+        ? 'Prompt copied — paste into any Chat or run /design'
+        : 'Bound as active project — copy the prompt to start a Chat',
+      3600,
+    );
+    return {
+      status: 'fallback',
+      prompt: fallbackPrompt,
+      copied,
+      reason: res.reason,
+    };
   }
 
   private async createDesignProject(params: {

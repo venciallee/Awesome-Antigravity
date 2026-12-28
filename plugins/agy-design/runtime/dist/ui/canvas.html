@@ -2222,6 +2222,10 @@ html, body {
 .hub-ghost-btn:active {
   transform: scale(0.97);
 }
+.hub-ghost-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .hub-ghost-btn--danger {
   color: var(--ag-danger);
   border-color: var(--ag-danger-soft);
@@ -2433,8 +2437,15 @@ html, body {
   border-color: var(--ag-ok);
 }
 
-.proj-card[data-archived="true"] {
+.proj-card[data-archived="true"] .proj-stage,
+.proj-card[data-archived="true"] .proj-meta {
   opacity: 0.72;
+}
+
+.proj-card[data-menu-open="true"],
+.proj-card[data-menu-open="true"]:hover {
+  z-index: 15;
+  transform: none;
 }
 
 .proj-stage {
@@ -2606,6 +2617,11 @@ html, body {
   gap: 2px;
   z-index: 35;
   animation: ag-spring-pop 160ms var(--ag-ease-spring) both;
+}
+
+.proj-card-menu[data-placement="top"] {
+  top: auto;
+  bottom: 48px;
 }
 
 .proj-menu-item {
@@ -3296,6 +3312,26 @@ html, body {
   user-select: text;
 }
 .hub-modal-input:focus {
+  outline: none;
+  border-color: var(--ag-accent);
+  box-shadow: 0 0 0 2.5px var(--ag-focus-ring);
+}
+
+.hub-modal-textarea {
+  width: 100%;
+  min-height: 76px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--ag-border-strong);
+  background: var(--ag-bg);
+  color: var(--ag-ink);
+  font-family: var(--ag-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: none;
+  user-select: text;
+}
+.hub-modal-textarea:focus {
   outline: none;
   border-color: var(--ag-accent);
   box-shadow: 0 0 0 2.5px var(--ag-focus-ring);
@@ -4553,8 +4589,6 @@ html, body {
             <div class="error-banner-detail" id="canvas-error-detail">Unable to load design workspace. Check connection and try again.</div>
             <button type="button" class="dock-ask-btn" id="btn-retry-load">Try again</button>
           </div>
-
-          <div id="toast"></div>
         </main>
 
         <!-- Floating Right Inspector & Tweaks Drawer (Collapsed by default) -->
@@ -4600,6 +4634,8 @@ html, body {
           <button type="button" class="tb-btn" id="btn-pager-next" aria-label="Next Board">Next ›</button>
         </div>
       </section>
+
+      <div id="toast"></div>
     </div>
   </div>
 
@@ -11599,28 +11635,55 @@ class AntigravityCanvasApp {
     return { previews, projectStyles, truncated: false, remainingItems: [] };
   }
 
-          async startChatForProject(project                )                {
+          async startChatForProject(project                )                              {
     await this.bindActiveProjectToChat(project);
     const prompt = `Continue designing in project "${project.title}" (workspaceRoot: ${project.rootPath}).`;
     if (this.bridge.canSendMessage()) {
       try {
-        await this.bridge.sendNewChatMessage(prompt);
-        this.chrome.showToast(`Started new chat for "${project.title}"`, 3200);
-        return;
+        const newRes = await this.bridge.sendNewChatMessage(prompt);
+        if (!newRes.isError && !newRes.ignored) {
+          const meta = newRes._meta                                       ;
+          const agyMeta = meta?.['com.google.antigravity/message']                                           ;
+          const conversationId = typeof agyMeta?.conversationId === 'string' ? agyMeta.conversationId : null;
+          this.chrome.showToast(`Started new chat for "${project.title}"`, 3200);
+          return { status: 'started-new', prompt, conversationId };
+        }
       } catch {
-        // Fallback to standard message
-        await this.bridge.sendMessage(prompt);
-        this.chrome.showToast(`Bound "${project.title}" in chat`, 3200);
-        return;
+        // Fall through to current conversation message
+      }
+      try {
+        const curRes = await this.bridge.sendMessage(prompt);
+        if (!curRes.isError && !curRes.ignored) {
+          this.chrome.showToast(`Sent "${project.title}" to chat`, 3200);
+          return { status: 'sent-current', prompt };
+        }
+      } catch {
+        // Fall through to clipboard/modal fallback below
       }
     }
     const res = await this.bridge.promptAgent(prompt, project.title, project.rootPath);
     if (res.dispatched) {
       this.chrome.showToast(`Started Antigravity chat for "${project.title}"`, 3200);
-    } else {
-      await copyTextToClipboard(res.prompt || prompt);
-      this.chrome.showToast('Bound as active project — switch to any Chat and run /design', 3800);
+      return {
+        status: 'started-new',
+        prompt: res.prompt || prompt,
+        conversationId: res.conversationId ?? null,
+      };
     }
+    const fallbackPrompt = res.prompt || prompt;
+    const copied = await copyTextToClipboard(fallbackPrompt);
+    this.chrome.showToast(
+      copied
+        ? 'Prompt copied — paste into any Chat or run /design'
+        : 'Bound as active project — copy the prompt to start a Chat',
+      3600,
+    );
+    return {
+      status: 'fallback',
+      prompt: fallbackPrompt,
+      copied,
+      reason: res.reason,
+    };
   }
 
           async createDesignProject(params   
@@ -20962,7 +21025,9 @@ class McpAppBridge {
   }
 
          async sendNewChatMessage(text        )                                   {
-    return this.sendMessage(text, { target: 'new' });
+    return this.sendMessage(text, {
+      'com.google.antigravity/message': { target: 'new' },
+    });
   }
 
          sendRequest(method        , params                         , timeoutMs = 30000)                   {
@@ -23667,7 +23732,7 @@ exports["EMPTY_ARTBOARD_PRESETS"] = EMPTY_ARTBOARD_PRESETS;
  *
  * Zero external CDN, zero browser storage, zero dynamic eval.
  */
-const { escapeHtml, escapeHtmlAttr, formatPlatformLabel } = __agReq("./ue/dom-utils.js");
+const { copyTextToClipboard, escapeHtml, escapeHtmlAttr, formatPlatformLabel } = __agReq("./ue/dom-utils.js");
 const { CSS_CASCADE_LAYER_ORDER } = __agReq("./engine/constants.js");
 const { resolveBoardSurfaceMode } = __agReq("./engine/board-mounter.js");
 
@@ -23761,6 +23826,14 @@ const { resolveBoardSurfaceMode } = __agReq("./engine/board-mounter.js");
                          
  
 
+                                     
+                                                      
+                 
+                   
+                                 
+                  
+ 
+
                                   
                                          
                                                     
@@ -23779,7 +23852,7 @@ const { resolveBoardSurfaceMode } = __agReq("./engine/board-mounter.js");
                                   
                                                                                          
                                                                   
-                                                                    
+                                                                                         
                                  
                              
                  
@@ -23809,7 +23882,8 @@ const { resolveBoardSurfaceMode } = __agReq("./engine/board-mounter.js");
                                                                                       
                                                                        
                                                                                              
-                                                                     
+                                                                    
+                                                                                                               
 
 const HUB_PREVIEW_CACHE_LIMIT = 140;
 const HUB_STYLE_CACHE_LIMIT = 60;
@@ -24002,6 +24076,7 @@ class ProjectsHubController {
                    selectedDraftKeys = new Set        ();
           openCardMenuRoot                = null;
           modal                   = null;
+          startingChatRoot                = null;
           loadingDrafts = false;
           searchTimer                                       = null;
 
@@ -24485,7 +24560,7 @@ class ProjectsHubController {
             <span class="bound-path" title="${escapeHtmlAttr(activeProj.rootPath)}">${escapeHtml(formatCompactPath(activeProj.rootPath))}</span>
           </div>
           <div class="bound-strip-actions">
-            <button type="button" class="hub-ghost-btn" id="hub-bound-start-chat">Start Chat</button>
+            <button type="button" class="hub-ghost-btn" id="hub-bound-start-chat" ${this.startingChatRoot === activeProj.rootPath ? 'disabled' : ''}>${this.startingChatRoot === activeProj.rootPath ? 'Starting…' : 'Start Chat'}</button>
             <button type="button" class="hub-primary-btn" id="hub-bound-open-canvas">Open Canvas →</button>
           </div>
         </section>
@@ -24548,7 +24623,7 @@ class ProjectsHubController {
         void this.openProjectAndClose(activeProj);
       });
       main.querySelector('#hub-bound-start-chat')?.addEventListener('click', () => {
-        void this.host.onStartChatForProject(activeProj);
+        void this.handleStartChat(activeProj);
       });
     }
 
@@ -24568,6 +24643,18 @@ class ProjectsHubController {
         ev.stopPropagation();
         this.openCardMenuRoot = this.openCardMenuRoot === proj.rootPath ? null : proj.rootPath;
         this.renderBody();
+        if (this.openCardMenuRoot) {
+          const openCard = main.querySelector             ('.proj-card[data-menu-open="true"]');
+          const menuEl = openCard?.querySelector             ('.proj-card-menu');
+          const scrollEl = this.root.querySelector             ('.hub-scroll');
+          if (openCard && menuEl && scrollEl) {
+            const scrollRect = scrollEl.getBoundingClientRect();
+            const menuRect = menuEl.getBoundingClientRect();
+            if (menuRect.bottom > scrollRect.bottom - 12 && openCard.getBoundingClientRect().top - scrollRect.top > menuRect.height) {
+              menuEl.dataset.placement = 'top';
+            }
+          }
+        }
       });
 
       card.querySelectorAll                   ('[data-proj-action]').forEach((item) => {
@@ -24635,7 +24722,7 @@ class ProjectsHubController {
       : '';
 
     return `
-      <article class="proj-card" data-project-root="${escapeHtmlAttr(proj.rootPath)}" data-source="${proj.source}" data-bound="${isBound}" data-archived="${Boolean(proj.archived)}">
+      <article class="proj-card" data-project-root="${escapeHtmlAttr(proj.rootPath)}" data-source="${proj.source}" data-bound="${isBound}" data-archived="${Boolean(proj.archived)}" data-menu-open="${menuOpen}">
         <div class="proj-stage ${stageIsLight ? 'proj-stage--light' : ''}">
           ${isBound ? `<span class="proj-stage-label"><span class="hub-live-dot" aria-hidden="true"></span>Bound to Chat</span>` : ''}
           <span class="proj-source-text">${escapeHtml(sourceLabel)}</span>
@@ -25183,12 +25270,94 @@ class ProjectsHubController {
         this.modal = null;
         this.renderModal();
       });
+      return;
+    }
+
+    if (state.kind === 'start-chat-fallback') {
+      backdrop.innerHTML = `
+        <div class="hub-modal-card" role="dialog" aria-modal="true" aria-label="Start Chat">
+          <h2 class="hub-modal-title">Continue "${escapeHtml(state.project.title)}" in Chat</h2>
+          <p class="hub-modal-desc">Bound as the active design project. Standalone Design Studio has no linked chat tab — copy this prompt into any Antigravity chat, or run <code>/design</code> in a chat to open the live side pane.</p>
+          <label class="hub-modal-field">
+            <span>Ready-to-paste prompt</span>
+            <textarea id="hub-start-chat-prompt" class="hub-modal-textarea" rows="3" readonly>${escapeHtml(state.prompt)}</textarea>
+          </label>
+          <div class="hub-modal-footer">
+            <button type="button" class="hub-ghost-btn" id="hub-modal-cancel">Close</button>
+            <button type="button" class="hub-ghost-btn" id="hub-start-chat-open-canvas">Open Canvas →</button>
+            <button type="button" class="hub-primary-btn" id="hub-start-chat-copy">${state.copied ? 'Copied ✓' : 'Copy Prompt'}</button>
+          </div>
+        </div>
+      `;
+      const promptEl = backdrop.querySelector                     ('#hub-start-chat-prompt');
+      const copyBtn = backdrop.querySelector                   ('#hub-start-chat-copy');
+      promptEl?.focus();
+      promptEl?.select();
+      backdrop.querySelector('#hub-modal-cancel')?.addEventListener('click', () => {
+        this.modal = null;
+        this.renderModal();
+      });
+      backdrop.querySelector('#hub-start-chat-open-canvas')?.addEventListener('click', () => {
+        const proj = state.project;
+        this.modal = null;
+        this.renderModal();
+        void this.openProjectAndClose(proj);
+      });
+      copyBtn?.addEventListener('click', () => {
+        const text = promptEl?.value || state.prompt;
+        void copyTextToClipboard(text).then((ok) => {
+          if (this.modal?.kind === 'start-chat-fallback') {
+            this.modal.copied = ok;
+          }
+          if (copyBtn) copyBtn.textContent = ok ? 'Copied ✓' : 'Select & ⌘C';
+          if (ok) {
+            this.host.onShowToast('Prompt copied — paste into any Antigravity chat', 3200);
+          } else {
+            promptEl?.focus();
+            promptEl?.select();
+          }
+        });
+      });
     }
   }
 
   // --------------------------------------------------------------------------
   // Action Handlers
   // --------------------------------------------------------------------------
+
+          async handleStartChat(proj                )                {
+    if (this.startingChatRoot) return;
+    this.startingChatRoot = proj.rootPath;
+    const btn = this.root.querySelector                   ('#hub-bound-start-chat');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Starting…';
+    }
+    try {
+      const res = await this.host.onStartChatForProject(proj);
+      this.activeProjectRoot = proj.rootPath;
+      if (res && res.status === 'fallback') {
+        this.modal = {
+          kind: 'start-chat-fallback',
+          project: proj,
+          prompt: res.prompt,
+          copied: Boolean(res.copied),
+          reason: res.reason,
+        };
+        this.renderModal();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to start chat';
+      this.host.onShowToast(msg, 3600);
+    } finally {
+      this.startingChatRoot = null;
+      const curBtn = this.root.querySelector                   ('#hub-bound-start-chat');
+      if (curBtn) {
+        curBtn.disabled = false;
+        curBtn.textContent = 'Start Chat';
+      }
+    }
+  }
 
           async openProjectAndClose(proj                , focusBoardId         )                {
     this.activeProjectRoot = proj.rootPath;
