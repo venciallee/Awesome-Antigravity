@@ -23,6 +23,12 @@ Reopen Antigravity and ask it to run `design_doctor`. The plugin runs from this 
 - **Chrome or Chromium** (or set `CHROME_PATH`): unlocks full headless CDP visual probes (real layout overlap, rendered contrast, accessibility tree), screenshot PPTX, vector PDF and contact sheets.
 - **Blender (`blender` in `PATH`)**: unlocks procedural `.glb` meshes and Cycles/EEVEE studio renders. Without Blender, 3D scenes fall back automatically to pure Three.js previews inside the canvas.
 
+### Compare real designs
+
+For a new open brief, ask for two directions with the same content and a blind review. AGY Design can search six original PNG studies by visual need, keep visual craft and task fit separate, and compare the chosen screenshot with the working preview. Small edits keep the current design. A visual comparison needs actual screenshots. The optional pixel comparison needs Chromium.
+
+Try `node plugins/agy-design/evals/visual.mjs find "mobile focus"` from the repository root. The [offline review guide](../../plugins/agy-design/evals/visual/README.md) includes three unlabeled pairs. The HTML embeds the source screenshots. Use approved images and keep the panel private. Only explicit opt-in creates a local feedback file, used only when supplied. Delete it to forget its votes.
+
 ### Use it
 
 **Check interactive previews.** Ask for a concrete sequence such as “Select large, check that the total becomes ¥32, then add to bag and verify the receipt.” The agent can pass these steps to `design_probe` as `interactionChecks`. For boards with controller code, the probe also clicks eligible `data-action` controls in a disposable local Chromium preview after saving the screenshot. Errors, blocked clicks, unchanged selections and missing feedback fail acceptance. Chrome or Chromium is required for these checks. Static checks alone leave interaction unverified. Each requested step that runs saves a local screenshot under `.design/.eval/<run>/steps/`. Check these for sensitive content before sharing.
@@ -104,6 +110,12 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 - **Chrome 或 Chromium**（或设置 `CHROME_PATH`）：解锁完整的无头 CDP 视觉检查（真实重叠、渲染对比度、无障碍树）、截图版 PPTX、矢量 PDF 和拼图预览。
 - **Blender（`PATH` 中有 `blender`）**：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；未安装时 3D 场景会自动降级为画布内纯 Three.js 预览。
+
+### 比较真实设计稿
+
+开放式新设计可以要求「同一内容出两个方向，匿名看图选稿」。AGY Design 能按视觉需求检索六张原创参考图，分别比较视觉完成度与任务适配度，再对照入选稿和可操作预览。小改动沿用原设计。看图评审需要实际截图，可选的像素比较需要 Chromium。
+
+在仓库根目录试用 `node plugins/agy-design/evals/visual.mjs find "移动 仪表"`。[离线评审指南](../../plugins/agy-design/evals/visual/README.md#中文)附三组未预设赢家的实图。HTML 内嵌原图，请只选获准使用的图片并妥善保管。偏好文件仅在明确同意后本地生成，只在指定时使用，删除即可清除其中的记录。
 
 ### 使用
 
