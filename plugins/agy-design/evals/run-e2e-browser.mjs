@@ -1752,6 +1752,56 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
 
       return `9/9 states OK (share=${shareInfo.minContrast}:1, more=${moreInfo.minContrast}:1, darkPages=${pagesDark.minContrast}:1, lightPages=${pagesLight.minContrast}:1, mobileSheet=${mobileSheet.minContrast}:1, mobileDock=5, stickyInBounds=true, focus=${focusInfo.counter})`;
     });
+    await runCheck('B8', 'Mobile Use hardware preserves display bounds, input and posture', async () => {
+      const result = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const win = doc.defaultView;
+        const cases = [
+          ['ios','apple-watch',208,248,'.watch-crown'],
+          ['ios','apple-watch-ultra',205,251,'.hw-action'],
+          ['ios','ipad-pro-11',834,1194,'.frame-lens'],
+          ['ios','ipad-pro-11-m4',1210,834,'.frame-lens','landscape'],
+          ['ios','iphone-duo',466,678,'.frame-spine'],
+          ['ios','iphone-duo-unfolded',922,678,'.frame-crease'],
+          ['android','pixel-9',412,915,'.bezel-notch'],
+          ['android','pixel-fold',673,841,'.frame-crease'],
+          ['android','pixel-tablet',800,1280,'.frame-lens'],
+        ];
+        for (const [platform, model, w, h, part, orientation] of cases) {
+          const host = doc.createElement('ag-' + platform + '-frame');
+          host.style.cssText = 'position:fixed;top:0;left:0;z-index:10000';
+          host.setAttribute('device', model);
+          if (orientation) host.setAttribute('orientation', orientation);
+          host.innerHTML = '<button>Open</button>';
+          doc.body.append(host);
+          try {
+            const root = host.shadowRoot;
+            const viewport = root.querySelector('.viewport');
+            const rect = viewport.getBoundingClientRect();
+            const hw = root.querySelector('.hardware');
+            if (rect.width !== w || rect.height !== h || rect.x !== 0 || rect.y !== 0 ||
+                viewport.scrollHeight !== h || win.getComputedStyle(viewport).pointerEvents === 'none' ||
+                !root.querySelector(part)?.offsetWidth || hw.offsetWidth <= w || hw.offsetHeight <= h) {
+              throw new Error(model + ' layout: ' + JSON.stringify(rect));
+            }
+            if (model.includes('watch') && (root.querySelector('.status-bar,.home-pill') ||
+                root.querySelectorAll('.hw-strap').length !== 2)) throw new Error(model + ' chrome');
+            if (model === 'iphone-duo') {
+              host.setAttribute('posture', 'unfolded');
+              if (root.querySelector('.viewport').clientWidth !== 922 || !root.querySelector('.frame-crease').offsetWidth)
+                throw new Error('Duo did not switch to the inner screen');
+            }
+            host.setAttribute('bezel', 'false');
+            if (root.querySelector('.hardware') || root.querySelector('.viewport').clientHeight !== h)
+              throw new Error(model + ' bezel override');
+          } finally {
+            host.remove();
+          }
+        }
+        return cases.length;
+      })()`);
+      return result + ' device configurations checked';
+    });
   } finally {
     await cdp.close();
     server.close();

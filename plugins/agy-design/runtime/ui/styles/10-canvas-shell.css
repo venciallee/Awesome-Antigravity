@@ -270,9 +270,9 @@
   background: transparent;
   overflow: visible;
 }
-.artboard-host[data-ios-frame] {
-  /* Keep paint containment while leaving room for the external rail and keys. */
-  overflow-clip-margin: 46px;
+.artboard-host[data-device-frame] {
+  /* Leave room for the tablet bezel, watch straps, keys and their shadows. */
+  overflow-clip-margin: 144px;
 }
 
 /* Native macOS Keycap Hover Tooltips (Zero JS overhead, instant hover clarity) */

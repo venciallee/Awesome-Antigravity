@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
+import { deviceFrame } from '../../../starters/src/device-frame.js';
              
                                                      
                                                                  
@@ -66,27 +67,51 @@ function resolveBoardPageId(manifest                , pageId         )         {
   return pageId?.trim() || defaultPageId;
 }
 
-function nextAutoBoardPosition(existing              )                           {
+// Only a root device determines the board size. Embedded demos inside a web
+// page keep their own layout, and explicit board dimensions always win.
+function rootDevice(html                    ) {
+  const match = html?.match(/^\s*(?:<!--[\s\S]*?-->\s*)*<ag-(ios|android)-frame(?=\s|>)([^>]*)>/i);
+  if (!match) return;
+  const platform = match[1] .toLowerCase()                     ;
+  const attrs = new Map                ();
+  for (const m of match[2] .matchAll(/\s+([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+    attrs.set(m[1] .toLowerCase(), m[2] ?? m[3] ?? m[4] ?? '');
+  }
+  const key = attrs.get('preset') || attrs.get('device') || (platform === 'ios' ? 'iphone-16' : 'compact');
+  const f = deviceFrame(platform, key, attrs.get('orientation'), attrs.get('posture'));
+  const insets = attrs.get('bezel') === 'false' ? { x: 0, y: 0 } : {
+    x: Math.max(f.left, f.right) + (f.watch ? 16 : 8),
+    y: Math.max(f.top, f.bottom) + (f.watch ? 58 : 8),
+  };
+  return { platform, w: f.width, h: f.height, insets };
+}
+
+function frameSpace(board                                              ) {
+  // Older iPhone boards predate the per-device insets.
+  const fallback = board.platform === 'ios' ? 24 : 0;
+  return board.frameInsets ?? { x: fallback, y: fallback };
+}
+
+function nextAutoBoardPosition(existing              , inset        )                           {
   if (existing.length === 0) return { x: 0, y: 0 };
   let maxRight = -Infinity;
   for (const b of existing) {
-    const rightEdge = b.x + b.w;
+    const rightEdge = b.x + b.w + Math.max(80, frameSpace(b).x + inset + 24);
     if (rightEdge > maxRight) maxRight = rightEdge;
   }
-  return { x: maxRight + 80, y: 0 };
+  return { x: maxRight, y: 0 };
 }
 
 function hasBoardOverlap(
   neighbors              ,
-  rect                                                                         ,
+  rect                                                                      ,
 )          {
+  const space = frameSpace(rect);
   for (const b of neighbors) {
-    // iOS board bounds describe the display. Leave room for the 18pt body
-    // and protruding side keys on each device, including rotated phones.
-    const clearance = (rect.platform === 'ios' ? 24 : 0) + (b.platform === 'ios' ? 24 : 0);
+    const other = frameSpace(b);
     const overlapX = Math.min(rect.x + rect.w, b.x + b.w) - Math.max(rect.x, b.x);
     const overlapY = Math.min(rect.y + rect.h, b.y + b.h) - Math.max(rect.y, b.y);
-    if (overlapX + clearance >= 1 && overlapY + clearance >= 1) return true;
+    if (overlapX + space.x + other.x > 0 && overlapY + space.y + other.y > 0) return true;
   }
   return false;
 }
@@ -273,25 +298,34 @@ export function upsertBoard(
   assertBoardMutable(existing, { forceReopen: input.forceReopen });
 
   return withBoardLock(workspaceRoot, existing?.uid ?? input.id, () => {
-    const platform                = input.platform ?? existing?.platform ?? 'ios';
+    const device = rootDevice(input.html);
+    const platform                = input.platform ?? device?.platform ?? existing?.platform ?? 'ios';
     const renderMode                  =
       input.renderMode ?? existing?.renderMode ?? (platform === '3d' ? 'webgl-3d' : 'shadow-static');
     const dims = defaultDimensionsForPlatform(platform);
-    const w = input.w ?? existing?.w ?? dims.w;
-    const h = input.h ?? existing?.h ?? dims.h;
+    const frameInsets = input.html === undefined ? existing?.frameInsets : device?.insets;
+    const changedFrame = device && (frameInsets?.x !== existing?.frameInsets?.x || frameInsets?.y !== existing?.frameInsets?.y);
+    // Preserve a custom board size on content edits. Follow the device when
+    // switching models or unfolding a Duo that was at its native dimensions.
+    const oldFile = existing && device ? resolveDesignPath(workspaceRoot, existing.file) : undefined;
+    const prior = oldFile && existsSync(oldFile) ? rootDevice(readFileSync(oldFile, 'utf8')) : undefined;
+    const nativeSize = !existing || !prior || (existing.w === prior.w && existing.h === prior.h);
+    const w = input.w ?? (nativeSize ? device?.w : undefined) ?? existing?.w ?? dims.w;
+    const h = input.h ?? (nativeSize ? device?.h : undefined) ?? existing?.h ?? dims.h;
     const targetPageId = resolveBoardPageId(manifest, input.pageId ?? existing?.pageId);
     const neighbors = Object.values(manifest.boards).filter(
       b => b.id !== input.id && !b.hidden && resolveBoardPageId(manifest, b.pageId) === targetPageId,
     );
-    const autoPos = nextAutoBoardPosition(neighbors);
+    const rect = { w, h, platform, frameInsets };
+    const autoPos = nextAutoBoardPosition(neighbors, frameSpace(rect).x);
     let x = input.x ?? (existing ? existing.x : autoPos.x);
     let y = input.y ?? (existing ? existing.y : autoPos.y);
     // A generator can replay the original coordinates after we moved a new board.
     // Prefer its current slot over sending it to the end on every revision.
-    const checkPlacement = !existing || input.x !== undefined || input.y !== undefined ||
+    const checkPlacement = !existing || changedFrame || input.x !== undefined || input.y !== undefined ||
       w !== existing.w || h !== existing.h || targetPageId !== resolveBoardPageId(manifest, existing.pageId);
-    if (checkPlacement && !existing?.hidden && !input.allowOverlap && hasBoardOverlap(neighbors, { x, y, w, h, platform })) {
-      const keepSlot = existing && !hasBoardOverlap(neighbors, { x: existing.x, y: existing.y, w, h, platform });
+    if (checkPlacement && !existing?.hidden && !input.allowOverlap && hasBoardOverlap(neighbors, { x, y, ...rect })) {
+      const keepSlot = existing && !hasBoardOverlap(neighbors, { x: existing.x, y: existing.y, ...rect });
       x = keepSlot ? existing.x : autoPos.x;
       y = keepSlot ? existing.y : autoPos.y;
     }
@@ -361,6 +395,7 @@ export function upsertBoard(
       pageId: input.pageId ?? existing?.pageId,
       sectionId: input.sectionId ?? existing?.sectionId,
       frameChrome: input.frameChrome ?? existing?.frameChrome,
+      frameInsets,
       dominantBg: input.dominantBg ?? existing?.dominantBg ?? '#FAF9F5',
       status: existing?.status ?? 'draft',
       zone: existing?.zone ?? 'canonical',

@@ -110,14 +110,19 @@ function collectReferencedStarterScripts(pluginRoot: string, html: string): stri
   }
   if (files.size === 0) return '';
   const chunks: string[] = [];
-  for (const file of [...files].sort()) {
+  const usesHardware = files.has('ag-ios-frame.js') || files.has('ag-android-frame.js');
+  const helpers = usesHardware ? ['mobile-use.generated.js', 'device-frame.js'] : [];
+  for (const file of [...helpers, ...[...files].sort()]) {
     const abs = join(pluginRoot, 'starters', 'src', file);
     if (!existsSync(abs)) continue;
-    const raw = readFileSync(abs, 'utf8');
+    // Both frame starters share a single copy of the offline hardware helpers.
+    const raw = readFileSync(abs, 'utf8').replace(
+      /^import \{[^}]+\} from '\.\/(?:device-frame|mobile-use\.generated)\.js';$/gm, '',
+    );
     const classic = sanitizeLogicJsForClassicScript(raw).replace(/<\/script/gi, '<\\/script');
-    chunks.push(`(() => {\n${classic}\n})();`);
+    chunks.push(helpers.includes(file) ? classic : `(() => {\n${classic}\n})();`);
   }
-  return chunks.join('\n');
+  return `(() => {\n${chunks.join('\n')}\n})();`;
 }
 
 /**
@@ -146,10 +151,10 @@ export function compileStandaloneBoardPreviewHtml(
   const starterScripts = collectReferencedStarterScripts(opts.pluginRoot, previewBodyHtml);
 
   const isFramed = /<ag-(?:ios|android|miniprogram|window)-frame\b/i.test(previewBodyHtml);
-  const isMobileWidth = board.w <= 520;
+  const isMobileWidth = board.w <= 520 || /<ag-(?:ios|android)-frame\b/i.test(previewBodyHtml);
   // The preview frame must not consume screen space at the board's own viewport.
   const stagePadding = isMobileWidth
-    ? `clamp(0px, (100vh - ${board.h}px) / 2, 24px) clamp(0px, (100vw - ${board.w}px) / 2, 16px)`
+    ? `clamp(0px, (100vh - ${board.h}px) / 2, ${(board.frameInsets?.y ?? 0) + 24}px) clamp(0px, (100vw - ${board.w}px) / 2, ${(board.frameInsets?.x ?? 0) + 16}px)`
     : '0';
   const stageBg = surfaceMode === 'dark' ? '#111216' : '#ECEBE6';
   const boardBg = board.dominantBg || (surfaceMode === 'dark' ? '#0D0E12' : '#FFFFFF');
@@ -212,6 +217,8 @@ export function compileStandaloneBoardPreviewHtml(
   <title>${escapeHtmlText(board.label)} — AGY Design Preview</title>
   <style>
 ${previewCss}
+    :where(ag-ios-frame *, ag-android-frame *) { scrollbar-width: none; }
+    :where(ag-ios-frame *, ag-android-frame *)::-webkit-scrollbar { display: none; }
     html, body {
       margin: 0;
       padding: 0;

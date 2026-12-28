@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { syncMobileFrames } from './mobile-frames.mjs';
 import {
   cpSync,
   existsSync,
@@ -203,7 +204,7 @@ export function transformEsmToInlineModule(rawCode, moduleId) {
 }
 
 export function bundleDirectoryToIife(dir, entryCandidates, globalExportName) {
-  const files = walk(dir).filter((f) => f.endsWith('.ts') || f.endsWith('.js'));
+  const files = walk(dir).filter((f) => !f.endsWith('.d.ts') && (f.endsWith('.ts') || f.endsWith('.js')));
   if (files.length === 0) {
     return `/* No modules found in ${relative(pluginRoot, dir)} */`;
   }
@@ -370,6 +371,7 @@ function main() {
       `Building needs module.stripTypeScriptTypes (Node 22.13+ or 23.2+), but this is Node ${process.versions.node}.`,
     );
   }
+  syncMobileFrames(pluginRoot);
   rmSync(distDir, { recursive: true, force: true });
   mkdirSync(distDir, { recursive: true });
   compileServerSources();

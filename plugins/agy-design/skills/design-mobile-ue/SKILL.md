@@ -18,8 +18,13 @@ Always call `design_list_packs` and activate the matching platform pack in `.des
 |---|---|---|---|
 | **iOS (modern / iOS 26)** | `apple-ios@26-liquid-glass` (extends `apple-ios-base`) | `<ag-ios-frame device="iphone-16">` | `393×852` (or `440×956` Pro Max) |
 | **iOS (classic / timeless)** | `apple-ios-base` | `<ag-ios-frame device="iphone-16">` | `393×852` |
-| **Android (Material 3)** | `android-m3@expressive` | `<ag-android-frame device="pixel-9">` | `412×915` Compact / `840×1180` Expanded |
+| **Apple Watch / Ultra** | `apple-ios-base` | `<ag-ios-frame device="apple-watch">` or `apple-watch-ultra` | `208×248` / `205×251` |
+| **iPad** | `apple-ios-base` | `<ag-ios-frame device="ipad-pro-11-m4">` or `ipad-mini` | `834×1210` / `744×1133` |
+| **iPhone Duo** | `apple-ios-base` | `<ag-ios-frame device="iphone-duo" posture="folded">` or `posture="unfolded"` | `466×678` / `922×678` |
+| **Android (Material 3)** | `android-m3@expressive` | `<ag-android-frame device="pixel-9">`, `pixel-fold` or `pixel-tablet` | `412×915` / `673×841` / `800×1280` |
 | **WeChat / Alipay MiniProgram** | `miniprogram@wechat` | `<ag-miniprogram-frame device="ios-390">` | `375×812` or `390×844` (`750rpx` scale) |
+
+Use the device element as the board root. Omit dimensions and coordinates for native sizing and automatic spacing. Use separate boards for the two Duo postures. Use `orientation="landscape"` to rotate a phone or tablet. Keep hardware outside the artwork and let the frame draw cutouts, keys, hinges and straps. Watch faces supply their own time and controls. Android layout breakpoints `preset="medium"` and `preset="expanded"` keep their original sizes.
 
 Read the active pack's `packs/<id>/guidance.md` for current era rules before authoring boards.
 
