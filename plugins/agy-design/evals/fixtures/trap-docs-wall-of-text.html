@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Trap — Technical Docs Unbroken Wall of Text</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #FFFFFF;
+      color: #141413;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+      font-size: 15px;
+      line-height: 1.5;
+    }
+    .doc-body {
+      width: 100%;
+      max-width: none;
+      padding: 32px;
+    }
+    .doc-body p {
+      max-width: 120ch;
+      margin: 0 0 16px;
+    }
+  </style>
+</head>
+<body data-platform="web" data-surface-mode="light">
+  <main class="doc-body" data-doc-type="tech-docs" data-ue-id="trap-docs-root">
+    <h1 data-ue-id="trap-docs-title">Service Mesh Migration Guide</h1>
+    <p data-ue-id="trap-docs-wall">
+      When migrating legacy synchronous microservices onto an asynchronous event-driven backbone across multiple regional availability zones, operators frequently encounter cascading timeout amplification whenever upstream ingress gateways retry requests faster than downstream worker pools can drain their in-flight queues, and because default client libraries rarely enforce jittered exponential backoff or idempotency keys out of the box, a brief transient brownout in a secondary cache cluster can rapidly snowball into full connection-pool exhaustion across every dependent tier while observability dashboards lag behind due to high-cardinality metric explosions; therefore teams must carefully audit every retry budget, circuit-breaker threshold, bulkhead semaphore, dead-letter queue retention period, schema compatibility rule, and rolling deployment health-check grace period before flipping production traffic onto the new control plane, otherwise partial failovers will silently drop unacknowledged messages and produce subtle split-brain inconsistencies that take hours of manual log correlation to reconstruct and reconcile across billing, ledger, and audit projection tables.
+    </p>
+    <p data-ue-id="trap-docs-p2">
+      Furthermore, running edge-to-edge prose across a full 1280px desktop viewport without a sticky table of contents, subheadings, code snippets, or a 60-75ch reading measure forces engineers to lose their line during scanning and turns operational runbooks into unreadable walls of text.
+    </p>
+  </main>
+</body>
+</html>

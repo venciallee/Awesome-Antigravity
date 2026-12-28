@@ -1,0 +1,226 @@
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import type {
+  AvailablePackSummary,
+  PackManifest,
+  ResolvedPackEntry,
+  ResolvedPacksResult,
+} from '../types.ts';
+
+interface DiscoveredPack {
+  manifest: PackManifest;
+  dir: string;
+  source: 'builtin' | 'user' | 'workspace';
+}
+
+function findPackDirs(rootDir: string): string[] {
+  if (!existsSync(rootDir)) return [];
+  const found: string[] = [];
+  const stack: string[] = [rootDir];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    const packJson = join(current, 'pack.json');
+    if (existsSync(packJson)) {
+      found.push(current);
+      continue;
+    }
+    let entries: string[];
+    try {
+      entries = readdirSync(current).sort();
+    } catch {
+      continue;
+    }
+    for (const name of entries) {
+      if (name.startsWith('.')) continue;
+      const child = join(current, name);
+      try {
+        if (statSync(child).isDirectory()) {
+          stack.push(child);
+        }
+      } catch {
+        // Ignore unreadable entries
+      }
+    }
+  }
+  return found.sort();
+}
+
+function getUserPacksDir(): string {
+  const override = process.env.AGY_DESIGN_PACKS_DIR;
+  if (override) return resolve(override);
+  return join(homedir(), '.gemini', 'config', 'design-packs');
+}
+
+function discoverAllPacks(
+  pluginRoot: string,
+  workspaceRoot: string,
+): { registry: Map<string, DiscoveredPack>; warnings: string[] } {
+  const registry = new Map<string, DiscoveredPack>();
+  const warnings: string[] = [];
+
+  // 3-tier precedence: builtin < user < workspace (later tiers override earlier tiers by pack.id)
+  const tiers: Array<{ dir: string; source: 'builtin' | 'user' | 'workspace' }> = [
+    { dir: join(resolve(pluginRoot), 'packs'), source: 'builtin' },
+    { dir: getUserPacksDir(), source: 'user' },
+    { dir: join(resolve(workspaceRoot), '.design', 'packs'), source: 'workspace' },
+  ];
+
+  for (const tier of tiers) {
+    for (const packDir of findPackDirs(tier.dir)) {
+      const manifestPath = join(packDir, 'pack.json');
+      try {
+        const raw = JSON.parse(readFileSync(manifestPath, 'utf8')) as PackManifest;
+        if (!raw || typeof raw.id !== 'string' || !raw.id.trim()) {
+          warnings.push(`Skipping invalid pack without id at ${manifestPath}`);
+          continue;
+        }
+        const kind: 'platform' | 'aesthetic' =
+          raw.kind === 'aesthetic' ? 'aesthetic' : 'platform';
+        const normalized: PackManifest = { ...raw, id: raw.id.trim(), kind };
+        registry.set(normalized.id, {
+          manifest: normalized,
+          dir: packDir,
+          source: tier.source,
+        });
+      } catch (err) {
+        warnings.push(
+          `Failed to parse pack manifest ${manifestPath}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+  }
+
+  return { registry, warnings };
+}
+
+export function listAvailablePacks(
+  pluginRoot: string,
+  workspaceRoot: string,
+): AvailablePackSummary[] {
+  const { registry } = discoverAllPacks(pluginRoot, workspaceRoot);
+  return [...registry.values()]
+    .map((entry) => ({
+      id: entry.manifest.id,
+      kind: entry.manifest.kind,
+      ...(entry.manifest.era ? { era: entry.manifest.era } : {}),
+      ...(entry.manifest.extends ? { extends: entry.manifest.extends } : {}),
+      source: entry.source,
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+function wrapInPackLayer(css: string, packId: string): string {
+  const trimmed = css.trim();
+  if (!trimmed) return '';
+  if (/@layer\s+pack\b/.test(trimmed)) {
+    return `/* pack: ${packId} */\n${trimmed}\n`;
+  }
+  return `/* pack: ${packId} */\n@layer pack {\n${trimmed}\n}\n`;
+}
+
+function readPackRules(packDir: string, packId: string, warnings: string[]): Array<Record<string, unknown>> {
+  const rulesPath = join(packDir, 'rules.json');
+  if (!existsSync(rulesPath)) return [];
+  try {
+    const parsed = JSON.parse(readFileSync(rulesPath, 'utf8')) as unknown;
+    if (Array.isArray(parsed)) {
+      return parsed.filter((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'));
+    }
+    if (parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).rules)) {
+      return ((parsed as Record<string, unknown>).rules as unknown[]).filter(
+        (r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'),
+      );
+    }
+    return [];
+  } catch (err) {
+    warnings.push(
+      `Failed to parse rules.json for pack ${packId}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return [];
+  }
+}
+
+export function resolveActivePacks(
+  pluginRoot: string,
+  workspaceRoot: string,
+  packIds: string[],
+): ResolvedPacksResult {
+  const { registry, warnings } = discoverAllPacks(pluginRoot, workspaceRoot);
+  const orderedPacks: DiscoveredPack[] = [];
+  const resolvedSet = new Set<string>();
+
+  function visit(packId: string, chain: string[]): void {
+    const cleanId = packId.trim();
+    if (!cleanId) return;
+    if (chain.includes(cleanId)) {
+      warnings.push(`Cycle detected in pack extends chain: ${[...chain, cleanId].join(' -> ')}`);
+      return;
+    }
+    if (resolvedSet.has(cleanId)) return;
+
+    const entry = registry.get(cleanId);
+    if (!entry) {
+      warnings.push(`Requested design pack not found: ${cleanId}`);
+      return;
+    }
+
+    if (entry.manifest.extends) {
+      visit(entry.manifest.extends, [...chain, cleanId]);
+    }
+    resolvedSet.add(cleanId);
+    orderedPacks.push(entry);
+  }
+
+  for (const id of packIds) {
+    visit(id, []);
+  }
+
+  const packs: ResolvedPackEntry[] = [];
+  const cssParts: string[] = [];
+  const guidanceParts: string[] = [];
+  const ruleById = new Map<string, Record<string, unknown>>();
+  const anonymousRules: Array<Record<string, unknown>> = [];
+
+  for (const entry of orderedPacks) {
+    const { manifest, dir } = entry;
+    packs.push({
+      id: manifest.id,
+      kind: manifest.kind,
+      ...(manifest.era ? { era: manifest.era } : {}),
+      meta: { ...manifest, _source: entry.source },
+    });
+
+    const tokensCssPath = join(dir, 'tokens.css');
+    if (existsSync(tokensCssPath)) {
+      const wrapped = wrapInPackLayer(readFileSync(tokensCssPath, 'utf8'), manifest.id);
+      if (wrapped) cssParts.push(wrapped);
+    }
+
+    const guidancePath = join(dir, 'guidance.md');
+    if (existsSync(guidancePath)) {
+      const text = readFileSync(guidancePath, 'utf8').trim();
+      if (text) {
+        guidanceParts.push(`<!-- pack: ${manifest.id} (${entry.source}) -->\n${text}`);
+      }
+    }
+
+    for (const rule of readPackRules(dir, manifest.id, warnings)) {
+      const ruleId = typeof rule.id === 'string' ? rule.id : '';
+      const tagged = { ...rule, _packId: manifest.id };
+      if (ruleId) {
+        ruleById.set(ruleId, tagged);
+      } else {
+        anonymousRules.push(tagged);
+      }
+    }
+  }
+
+  return {
+    packs,
+    mergedTokensCss: cssParts.join('\n'),
+    mergedRules: [...ruleById.values(), ...anonymousRules],
+    mergedGuidance: guidanceParts.join('\n\n'),
+    warnings,
+  };
+}

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Trap — Crossing Rainbow SVG Architecture Diagram</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #FFFFFF;
+      color: #141413;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 36px; }
+    svg { width: 100%; height: auto; display: block; border: 1px solid #D1D5DB; }
+  </style>
+</head>
+<body data-platform="web" data-surface-mode="light">
+  <main class="wrap" data-ue-id="trap-diag-root">
+    <h1 data-ue-id="trap-diag-title">Crossing Rainbow Architecture Trap</h1>
+    <svg data-diagram="true" data-ue-id="trap-diag-svg" viewBox="0 0 800 420" xmlns="http://www.w3.org/2000/svg">
+      <rect x="0" y="0" width="800" height="420" fill="#FFFFFF" />
+      <rect x="40" y="40" width="160" height="60" fill="#FF0000" stroke="#000000" />
+      <text x="120" y="74" text-anchor="middle" font-size="14" fill="#FFFFFF">Gateway</text>
+      <rect x="320" y="180" width="160" height="60" fill="#00FF00" stroke="#000000" />
+      <text x="400" y="214" text-anchor="middle" font-size="14" fill="#141413">Middle Hub</text>
+      <rect x="600" y="40" width="160" height="60" fill="#0000FF" stroke="#000000" />
+      <text x="680" y="74" text-anchor="middle" font-size="14" fill="#FFFFFF">Cache</text>
+      <rect x="40" y="320" width="160" height="60" fill="#FF00FF" stroke="#000000" />
+      <text x="120" y="354" text-anchor="middle" font-size="14" fill="#FFFFFF">Queue</text>
+      <rect x="600" y="320" width="160" height="60" fill="#FF8800" stroke="#000000" />
+      <text x="680" y="354" text-anchor="middle" font-size="14" fill="#141413">Primary DB</text>
+
+      <!-- Deliberately crossing diagonal edges piercing straight through Middle Hub -->
+      <line x1="120" y1="100" x2="680" y2="320" stroke="#111111" stroke-width="2" />
+      <line x1="680" y1="100" x2="120" y2="320" stroke="#111111" stroke-width="2" />
+    </svg>
+  </main>
+</body>
+</html>

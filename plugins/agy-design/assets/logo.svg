@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="128" height="128" fill="none" role="img" aria-label="AGY Design">
+  <style>
+    .s { stroke: #3F3F46; }
+    .f { fill: #3F3F46; }
+    @media (prefers-color-scheme: dark) {
+      .s { stroke: #D5D5D5; }
+      .f { fill: #D5D5D5; }
+    }
+  </style>
+  <path class="s" d="M12 3.25C7.17 3.25 3.25 7.17 3.25 12C3.25 16.83 7.17 20.75 12 20.75C12.92 20.75 13.65 20.02 13.65 19.1C13.65 18.67 13.48 18.28 13.21 17.98C12.95 17.69 12.8 17.31 12.8 16.9C12.8 15.98 13.53 15.25 14.45 15.25H16.4C18.8 15.25 20.75 13.3 20.75 10.9C20.75 6.67 16.83 3.25 12 3.25Z" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="f" cx="7.75" cy="11.25" r="1.15"/>
+  <circle class="f" cx="10.25" cy="7.75" r="1.15"/>
+  <circle class="f" cx="14.5" cy="7.75" r="1.15"/>
+  <circle class="f" cx="16.75" cy="11.25" r="1.15"/>
+</svg>

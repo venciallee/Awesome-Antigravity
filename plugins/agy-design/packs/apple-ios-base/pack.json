@@ -1,0 +1,24 @@
+{
+  "id": "apple-ios-base",
+  "name": "Apple iOS — HIG Foundations",
+  "kind": "platform",
+  "platform": "ios",
+  "era": "timeless",
+  "version": "1.0.0",
+  "description": "Timeless Apple Human Interface Guidelines foundations: content-first deference, 44pt touch targets, 8pt grid, 11-step Dynamic Type with SF Pro optical tracking, semantic light/dark/elevated colors, WWDC23 spring physics, and inset grouped patterns.",
+  "starterHint": "ag-ios-frame",
+  "surfaceModes": ["light", "dark"],
+  "viewport": {
+    "default": { "width": 393, "height": 852, "unit": "pt", "label": "iPhone 16" },
+    "alternates": [
+      { "width": 440, "height": 956, "unit": "pt", "label": "iPhone 16 Pro Max" },
+      { "width": 375, "height": 667, "unit": "pt", "label": "iPhone SE" }
+    ]
+  },
+  "files": {
+    "tokensCss": "tokens.css",
+    "tokensJson": "tokens.json",
+    "guidance": "guidance.md",
+    "rules": "rules.json"
+  }
+}

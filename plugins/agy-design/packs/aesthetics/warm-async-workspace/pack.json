@@ -1,0 +1,16 @@
+{
+  "id": "warm-async-workspace",
+  "name": "Warm Async Workspace — Channels, Inbox & Contextual Tinting",
+  "kind": "aesthetic",
+  "platform": "any",
+  "era": "2026",
+  "version": "1.0.0",
+  "description": "Async collaboration workspace uniting a fixed 17.4% slim channel rail driving 3 morph layouts (Channel Chat, Task Inbox, Creation Gallery), warm contextual pastel surface tinting (#FDF5E0 / #F2D0DE / #DBC8D2 / #F9D8C9), sequential #F3F3F3 IM bubbles, stacked-paper artifact cards, terracotta wavy dividers, green-ring task refs, and vertical step timelines.",
+  "surfaceModes": ["light", "dark"],
+  "files": {
+    "tokensCss": "tokens.css",
+    "tokensJson": "tokens.json",
+    "guidance": "guidance.md",
+    "rules": "rules.json"
+  }
+}

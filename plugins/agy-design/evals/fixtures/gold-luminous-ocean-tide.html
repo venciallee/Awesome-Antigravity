@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en" data-platform="ios" data-surface-mode="dark">
+<head>
+  <meta charset="utf-8" />
+  <title>Gold Luminous Ocean Tide</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 393px;
+      min-height: 852px;
+      background: #0b2840;
+      color: #f6fafd;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
+      font-size: 0.9375rem;
+      line-height: 1.45;
+    }
+    .ocean-stage {
+      display: flex;
+      flex-direction: column;
+      min-height: 852px;
+      padding: 62px 20px 116px;
+      gap: 20px;
+      background-color: #0d324d;
+      background-image: linear-gradient(175deg, #0b2840 0%, #134466 56%, #0c2c44 100%);
+      color: #f6fafd;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
+    }
+    .ocean-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .ocean-loc {
+      font-size: 0.8125rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #c2dced;
+    }
+    .ocean-sunrise {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: #f5d693;
+      font-variant-numeric: tabular-nums;
+    }
+    .ocean-hero {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .ocean-height {
+      margin: 0;
+      font-size: 3.5rem;
+      line-height: 1.08;
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      font-variant-numeric: tabular-nums lining-nums;
+      color: #f6fafd;
+    }
+    .ocean-summary {
+      margin: 0;
+      font-size: 0.9375rem;
+      color: #d2e6f3;
+    }
+    .tide-svg {
+      width: 100%;
+      height: 162px;
+      display: block;
+    }
+    .ocean-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      padding: 16px 0;
+      border-top: 1px solid rgba(246, 250, 253, 0.14);
+      border-bottom: 1px solid rgba(246, 250, 253, 0.14);
+    }
+    .ocean-metric {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .ocean-metric-val {
+      font-size: 1.125rem;
+      line-height: 1.25;
+      font-weight: 700;
+      color: #f6fafd;
+      font-variant-numeric: tabular-nums;
+    }
+    .ocean-metric-lbl {
+      font-size: 0.8125rem;
+      color: #b8d4e8;
+    }
+    .tide-schedule {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .tide-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(246, 250, 253, 0.1);
+      font-size: 0.9375rem;
+    }
+    .tide-row:last-child { border-bottom: 0; }
+    .tide-row-name { color: #f6fafd; font-weight: 500; }
+    .tide-row-time { color: #b8d4e8; font-variant-numeric: tabular-nums; }
+    .tide-row-peak { color: #f5d693; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .ocean-dock {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 38px;
+      display: flex;
+      justify-content: center;
+      padding: 0 20px;
+      background: transparent;
+    }
+    .ocean-dock-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 9999px;
+      background: rgba(13, 45, 70, 0.78);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(246, 250, 253, 0.18);
+    }
+    .ocean-tab {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      min-width: 86px;
+      min-height: 48px;
+      padding: 5px 12px;
+      border: 0;
+      border-radius: 9999px;
+      background: transparent;
+      color: #c2dced;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      line-height: 1.25;
+    }
+    .ocean-tab[aria-selected="true"] {
+      background: rgba(246, 250, 253, 0.16);
+      color: #f6fafd;
+      font-weight: 600;
+    }
+    .ocean-tab-ico {
+      width: 18px;
+      height: 18px;
+      display: block;
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      .ocean-dock-pill { backdrop-filter: none; background: #0f3552; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none; animation: none; }
+    }
+  </style>
+</head>
+<body data-platform="ios" data-surface-mode="dark">
+  <main class="ocean-stage" data-layout="minimal-hero" data-layer="content" data-ue-id="ocean-root">
+    <header class="ocean-hdr" data-ue-id="ocean-hdr">
+      <span class="ocean-loc" data-ue-id="ocean-loc">Half Moon Bay · Coastal</span>
+      <span class="ocean-sunrise" data-ue-id="ocean-sunrise">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <circle cx="7" cy="7" r="2.8" />
+          <path d="M7 1.5v1.4M7 11.1v1.4M1.5 7h1.4M11.1 7h1.4" />
+        </svg>
+        <span>Sunrise 06:48</span>
+      </span>
+    </header>
+
+    <section class="ocean-hero" data-role="hero-stage" data-ue-id="ocean-hero">
+      <h1 class="ocean-height" data-ue-id="ocean-height">+4.8 ft</h1>
+      <p class="ocean-summary" data-ue-id="ocean-summary">Rising tide · High peak at 10:24 AM</p>
+    </section>
+
+    <svg class="tide-svg" viewBox="0 0 353 162" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <linearGradient id="seaFoamArea" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#8FD4CC" stop-opacity="0.34" />
+          <stop offset="100%" stop-color="#8FD4CC" stop-opacity="0.02" />
+        </linearGradient>
+      </defs>
+      <line x1="6" y1="128" x2="347" y2="128" stroke="#2D5E80" stroke-width="1" />
+      <rect x="24" y="106" width="12" height="22" rx="3" fill="#9EC6DF" fill-opacity="0.22" />
+      <rect x="54" y="92" width="12" height="36" rx="3" fill="#9EC6DF" fill-opacity="0.24" />
+      <rect x="84" y="72" width="12" height="56" rx="3" fill="#9EC6DF" fill-opacity="0.28" />
+      <rect x="114" y="54" width="12" height="74" rx="3" fill="#9EC6DF" fill-opacity="0.34" />
+      <rect x="144" y="42" width="12" height="86" rx="3" fill="#F5D693" fill-opacity="0.38" />
+      <rect x="174" y="56" width="12" height="72" rx="3" fill="#9EC6DF" fill-opacity="0.3" />
+      <rect x="204" y="78" width="12" height="50" rx="3" fill="#9EC6DF" fill-opacity="0.25" />
+      <rect x="234" y="98" width="12" height="30" rx="3" fill="#9EC6DF" fill-opacity="0.22" />
+      <rect x="264" y="110" width="12" height="18" rx="3" fill="#9EC6DF" fill-opacity="0.2" />
+      <rect x="294" y="96" width="12" height="32" rx="3" fill="#9EC6DF" fill-opacity="0.24" />
+      <rect x="324" y="78" width="12" height="50" rx="3" fill="#9EC6DF" fill-opacity="0.28" />
+      <path d="M6 106 C 58 100, 96 36, 150 36 C 204 36, 238 112, 276 112 C 304 112, 326 84, 347 72 L 347 128 L 6 128 Z" fill="url(#seaFoamArea)" />
+      <path d="M6 106 C 58 100, 96 36, 150 36 C 204 36, 238 112, 276 112 C 304 112, 326 84, 347 72" stroke="#8FD4CC" stroke-width="2.5" stroke-linecap="round" />
+      <circle cx="150" cy="36" r="9" fill="#F5D693" fill-opacity="0.24" />
+      <circle cx="150" cy="36" r="4" fill="#F5D693" />
+      <text x="6" y="148" fill="#B8D4E8" font-size="11" font-family="-apple-system, sans-serif">04:00</text>
+      <text x="118" y="148" fill="#F5D693" font-size="11" font-weight="600" font-family="-apple-system, sans-serif">10:24 High</text>
+      <text x="242" y="148" fill="#B8D4E8" font-size="11" font-family="-apple-system, sans-serif">16:50 Low</text>
+    </svg>
+
+    <section class="ocean-metrics" data-ue-id="ocean-metrics">
+      <div class="ocean-metric" data-ue-id="ocean-swell">
+        <span class="ocean-metric-val">3.2 ft</span>
+        <span class="ocean-metric-lbl">Swell · 13s</span>
+      </div>
+      <div class="ocean-metric" data-ue-id="ocean-water">
+        <span class="ocean-metric-val">58°F</span>
+        <span class="ocean-metric-lbl">Water Temp</span>
+      </div>
+      <div class="ocean-metric" data-ue-id="ocean-wind">
+        <span class="ocean-metric-val">7 kt</span>
+        <span class="ocean-metric-lbl">Wind · NW</span>
+      </div>
+    </section>
+
+    <section class="tide-schedule" data-ue-id="ocean-schedule">
+      <div class="tide-row" data-ue-id="ocean-row-high">
+        <span class="tide-row-name">High Tide</span>
+        <span class="tide-row-time">10:24 AM</span>
+        <span class="tide-row-peak">+5.4 ft</span>
+      </div>
+      <div class="tide-row" data-ue-id="ocean-row-low">
+        <span class="tide-row-name">Low Tide</span>
+        <span class="tide-row-time">04:50 PM</span>
+        <span class="tide-row-time">+0.6 ft</span>
+      </div>
+    </section>
+  </main>
+
+  <nav class="ocean-dock" data-role="tabbar" data-ue-id="ocean-tabbar" aria-label="Coastal Navigation">
+    <div class="ocean-dock-pill">
+      <button type="button" role="tab" aria-selected="true" class="ocean-tab" data-ue-id="ocean-tab-1">
+        <svg class="ocean-tab-ico" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true">
+          <path d="M2 10.5c2-2 4-2 6 0s4 2 6 0 2-1 2-1M2 14c2-2 4-2 6 0s4 2 6 0" />
+        </svg>
+        <span>Tides</span>
+      </button>
+      <button type="button" role="tab" aria-selected="false" class="ocean-tab" data-ue-id="ocean-tab-2">
+        <svg class="ocean-tab-ico" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true">
+          <circle cx="9" cy="9" r="6.5" />
+          <path d="M9 5.5v3.5l2.5 1.8" />
+        </svg>
+        <span>Swell</span>
+      </button>
+      <button type="button" role="tab" aria-selected="false" class="ocean-tab" data-ue-id="ocean-tab-3">
+        <svg class="ocean-tab-ico" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 15.5s5-4.4 5-8a5 5 0 1 0-10 0c0 3.6 5 8 5 8z" />
+          <circle cx="9" cy="7.5" r="1.6" />
+        </svg>
+        <span>Spots</span>
+      </button>
+    </div>
+  </nav>
+</body>
+</html>

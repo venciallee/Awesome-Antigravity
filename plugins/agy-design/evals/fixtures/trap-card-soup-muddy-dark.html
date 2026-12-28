@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en" data-platform="android" data-surface-mode="dark">
+<head>
+  <meta charset="utf-8" />
+  <title>Trap — Mobile Card-Soup &amp; Muddy Dark Dashboard</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 412px;
+      min-height: 915px;
+      background: #070C12;
+      color: #D1D5DB;
+      font-family: Roboto, system-ui, sans-serif;
+      font-size: 14px;
+    }
+    .screen {
+      padding: 40px 16px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    h1.dash-title {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 600;
+      color: #707882;
+    }
+    .soup-card {
+      background: linear-gradient(135deg, #4B3A1B 0%, #2B2416 100%);
+      border: 1px solid #3A424D;
+      border-radius: 14px;
+      padding: 14px;
+    }
+    .bar-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+      height: 44px;
+      margin-top: 8px;
+    }
+    .chart-bar {
+      width: 24px;
+      background: #00E5FF;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body data-platform="android" data-surface-mode="dark">
+  <main class="screen" data-ue-id="trap-soup-root">
+    <h1 class="dash-title" data-ue-id="trap-soup-h1">Activity Telemetry</h1>
+    <section class="soup-card" data-ue-id="soup-1"><strong>Steps</strong><div>7,412</div></section>
+    <section class="soup-card" data-ue-id="soup-2"><strong>Heart Rate</strong><div>68 bpm</div></section>
+    <section class="soup-card" data-ue-id="soup-3"><strong>Pace</strong><div>5:18 /km</div></section>
+    <section class="soup-card" data-ue-id="soup-4">
+      <strong>Weekly Split</strong>
+      <div class="bar-row" data-chart="true">
+        <div class="chart-bar" style="height:22px"></div>
+        <div class="chart-bar" style="height:36px"></div>
+        <div class="chart-bar" style="height:28px"></div>
+      </div>
+    </section>
+    <section class="soup-card" data-ue-id="soup-5"><strong>Sleep Score</strong><div>81 / 100</div></section>
+    <section class="soup-card" data-ue-id="soup-6"><strong>Hydration</strong><div>1.8 L</div></section>
+    <section class="soup-card" data-ue-id="soup-7"><strong>Recovery</strong><div>Moderate</div></section>
+  </main>
+</body>
+</html>

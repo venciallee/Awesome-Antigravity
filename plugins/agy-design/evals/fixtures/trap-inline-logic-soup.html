@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Trap: Inline Logic Soup Mixing Script and Onclick into Pure View</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; width: 1280px; min-height: 800px; background: #ffffff; color: #141413; font-family: -apple-system, system-ui, sans-serif; padding: 32px; }
+    .card { border: 1px solid #e4e4e7; border-radius: 12px; padding: 20px; margin-top: 16px; }
+    .btn { min-height: 44px; padding: 0 18px; border-radius: 8px; border: 0; background: #1d4ed8; color: #ffffff; font-weight: 600; }
+  </style>
+</head>
+<body data-platform="web" data-surface-mode="light">
+  <main data-ue-id="trap-logic-root">
+    <h1 data-ue-id="trap-logic-h1">Monolithic View Anti-Pattern</h1>
+    <section class="card" data-ue-id="trap-logic-card">
+      <p>This board embeds inline onclick handlers and an inline DOM-mutating script instead of separated logic/*.js.</p>
+      <button type="button" class="btn" data-ue-id="trap-logic-btn" onclick="handleInlineClick()">Trigger Inline Handler</button>
+    </section>
+  </main>
+  <script>
+    let counter = 0;
+    function handleInlineClick() {
+      counter += 1;
+      const el = document.querySelector('[data-ue-id="trap-logic-h1"]');
+      if (el) el.textContent = 'Clicked ' + counter;
+    }
+  </script>
+</body>
+</html>

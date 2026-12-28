@@ -1,0 +1,136 @@
+@layer pack {
+  :root,
+  :host,
+  [data-surface-mode="dark"] {
+    /* Atmospheric 2025-2026 Dark Game Canvas (No Muddy Olive/Brown or Pure #000 Halation) */
+    --game-canvas: #0d111c;
+    --game-surface-1: #161c2c;
+    --game-surface-2: #212a40;
+    --game-scrim: rgba(9, 13, 24, 0.72);
+
+    /* Luminous High-Contrast Game Ink (H1 >= 90% Lightness on Dark) */
+    --game-ink-primary: #f4f1ea;
+    --game-ink-secondary: #cfd5e6;
+    --game-ink-muted: #98a2bd;
+
+    /* Iconic Game Accents & Rarity Ladder */
+    --game-accent: #eab308;
+    --game-accent-ink: #120f07;
+    --game-rarity-common: #94a3b8;
+    --game-rarity-rare: #38bdf8;
+    --game-rarity-epic: #c084fc;
+    --game-rarity-legendary: #f59e0b;
+
+    /* Combat & Telemetry Meters */
+    --game-hp: #ef4444;
+    --game-mp: #3b82f6;
+    --game-xp: #22c55e;
+
+    /* Diegetic Hairlines & Soft Physical Depth (Zero 2013 Glossy Web-2.0 Bevels) */
+    --game-border-subtle: rgba(244, 241, 234, 0.14);
+    --game-border-ornate: rgba(234, 179, 8, 0.42);
+    --game-specular-rim: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    --game-depth-shadow: 0 10px 28px rgba(4, 7, 15, 0.46), 0 2px 6px rgba(4, 7, 15, 0.32);
+
+    /* Typography (Offline Latin-First Stacks) */
+    --game-font-display: "SF Pro Display", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    --game-font-fantasy: "Iowan Old Style", "Palatino Linotype", Georgia, ui-serif, serif;
+    --game-font-cozy: "SF Pro Rounded", "Hiragino Maru Gothic ProN", "PingFang SC", "Avenir Next Rounded", ui-rounded, system-ui, sans-serif;
+    --game-font-hud: "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    --game-font-mono: "SF Mono", Menlo, ui-monospace, monospace;
+
+    /* Radii & Spacing */
+    --game-radius-hud: 12px;
+    --game-radius-plush: 20px;
+    --game-radius-pill: 9999px;
+
+    /* Cross-Pack Aliases */
+    --ag-bg: var(--game-canvas);
+    --ag-surface: var(--game-surface-1);
+    --ag-ink: var(--game-ink-primary);
+    --ag-ink-muted: var(--game-ink-secondary);
+    --ag-accent: var(--game-accent);
+    --ag-border: var(--game-border-subtle);
+  }
+
+  /* 2025-2026 Cozy Tactile Indie Light Surface (Matte Kraft/Linen, Clay & Warm Ambient Shadow) */
+  :root[data-surface-mode="light"],
+  :host([data-surface-mode="light"]),
+  [data-surface-mode="light"] {
+    --game-canvas: #f6efe2;
+    --game-surface-1: rgba(252, 248, 239, 0.92);
+    --game-surface-2: #ede2ce;
+    --game-scrim: rgba(42, 33, 25, 0.34);
+
+    --game-ink-primary: #2f241c;
+    --game-ink-secondary: #5c4b3c;
+    --game-ink-muted: #7b6654;
+
+    --game-accent: #d46a34;
+    --game-accent-ink: #fffaf3;
+    --game-rarity-common: #64748b;
+    --game-rarity-rare: #0284c7;
+    --game-rarity-epic: #7e22ce;
+    --game-rarity-legendary: #b45309;
+
+    --game-hp: #d9483b;
+    --game-mp: #2f7db8;
+    --game-xp: #3f8f5c;
+
+    --game-border-subtle: rgba(68, 50, 34, 0.12);
+    --game-border-ornate: rgba(164, 118, 72, 0.28);
+    --game-specular-rim: inset 0 1px 0 rgba(255, 252, 245, 0.65);
+    --game-depth-shadow: 0 12px 30px rgba(58, 41, 24, 0.12), 0 2px 6px rgba(58, 41, 24, 0.08);
+
+    --ag-bg: var(--game-canvas);
+    --ag-surface: var(--game-surface-1);
+    --ag-ink: var(--game-ink-primary);
+    --ag-ink-muted: var(--game-ink-secondary);
+    --ag-accent: var(--game-accent);
+    --ag-border: var(--game-border-subtle);
+  }
+
+  .game-hud-num {
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1;
+  }
+
+  .game-tactile-btn,
+  .game-plush-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 0 22px;
+    border-radius: var(--game-radius-pill);
+    border: 1px solid var(--game-border-subtle);
+    background: var(--game-accent);
+    color: var(--game-accent-ink);
+    font-family: var(--game-font-cozy);
+    font-weight: 700;
+    box-shadow: var(--game-specular-rim), var(--game-depth-shadow);
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+    cursor: pointer;
+  }
+
+  .game-tactile-btn:active,
+  .game-plush-btn:active {
+    transform: scale(0.97);
+  }
+
+  .game-tactile-btn:focus-visible,
+  .game-plush-btn:focus-visible,
+  button:focus-visible {
+    outline: 2px solid var(--game-accent);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .game-tactile-btn,
+    .game-plush-btn {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+}

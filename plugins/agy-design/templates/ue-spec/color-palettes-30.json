@@ -1,0 +1,1653 @@
+{
+  "$schema": "agy-design/color-palettes/v1",
+  "version": 1,
+  "description": "30 WCAG 2.2 AA verified dual-mode (Light + Dark) color palettes paired with layout recipes across Dribbble Craft (#01-#10), Apple HIG Craft (#11-#20), and Claude / Editorial / Dev-Tool Craft (#21-#30). Used as an inspiration library during collaborative customSpec co-authoring.",
+  "count": 30,
+  "lineages": [
+    {
+      "id": "dribbble",
+      "label": "Dribbble Craft",
+      "range": "01-10"
+    },
+    {
+      "id": "apple",
+      "label": "Apple HIG Craft",
+      "range": "11-20"
+    },
+    {
+      "id": "claude-editorial",
+      "label": "Claude / Editorial / Dev-Tool",
+      "range": "21-30"
+    }
+  ],
+  "palettes": [
+    {
+      "id": "dribbble-01-porcelain-tangerine",
+      "num": 1,
+      "name": "Porcelain Peach & Tangerine Ink",
+      "nameZh": "瓷桃暖白 × 橘墨活力",
+      "lineage": "dribbble",
+      "scenario": "consumer-mobile",
+      "mood": "Warm, approachable, tactile, optimistic",
+      "bestFor": [
+        "Consumer mobile apps",
+        "Daily companions",
+        "Food delivery",
+        "Local lifestyle"
+      ],
+      "layoutPairing": "Single-Hero Focal Mobile Screen (16px margins, 24px radius hero card, 44pt+ action pill row, 24px section gaps)",
+      "light": {
+        "bg": "#FBF7F4",
+        "surface": "#FFFEFD",
+        "surfaceAlt": "#F2EAE3",
+        "border": "#E5DAD0",
+        "ink": "#1E1612",
+        "inkMuted": "#63544B",
+        "accent": "#C2410C",
+        "accentInk": "#FFFDFB",
+        "success": "#0F7657",
+        "warning": "#A15505",
+        "danger": "#B91C1C"
+      },
+      "dark": {
+        "bg": "#14100E",
+        "surface": "#1D1714",
+        "surfaceAlt": "#28201C",
+        "border": "#392E28",
+        "ink": "#FAF4EF",
+        "inkMuted": "#B7A69B",
+        "accent": "#FB923C",
+        "accentInk": "#231004",
+        "success": "#34D399",
+        "warning": "#FBBF24",
+        "danger": "#F87171"
+      },
+      "wcagContrast": {
+        "lightBody": 17.69,
+        "lightBodyOnBg": 16.72,
+        "lightMuted": 7.19,
+        "lightAccentBtn": 5.1,
+        "darkBody": 16.25,
+        "darkBodyOnBg": 17.34,
+        "darkMuted": 7.55,
+        "darkAccentBtn": 8.09
+      },
+      "whyItWorks": "Warm peach-porcelain neutrals (H~52deg, C~0.008) keep consumer mobile cards inviting without sugary saturation, while deep burnt tangerine (#C2410C light / #FB923C dark) anchors primary CTAs at >5.1:1 contrast."
+    },
+    {
+      "id": "dribbble-02-fintech-cream-emerald",
+      "num": 2,
+      "name": "Warm Fintech Cream & Forest Emerald",
+      "nameZh": "暖奶油金 × 森林祖母绿",
+      "lineage": "dribbble",
+      "scenario": "fintech",
+      "mood": "Trustworthy, editorial, calm wealth, precision",
+      "bestFor": [
+        "Personal finance",
+        "Neo-banking",
+        "Wealth management",
+        "Treasury dashboards"
+      ],
+      "layoutPairing": "Single-Hero Balance Card + Bento 2.0 Analytics (20px card pad, tabular-nums KPIs, 1px hairline dividers)",
+      "light": {
+        "bg": "#F7F5F0",
+        "surface": "#FFFEFB",
+        "surfaceAlt": "#EEEAE0",
+        "border": "#DFDACD",
+        "ink": "#161B18",
+        "inkMuted": "#58625B",
+        "accent": "#0B6B4F",
+        "accentInk": "#FFFFFF",
+        "success": "#0B6B4F",
+        "warning": "#9A5B04",
+        "danger": "#B42318"
+      },
+      "dark": {
+        "bg": "#101412",
+        "surface": "#171D1A",
+        "surfaceAlt": "#212925",
+        "border": "#2E3A34",
+        "ink": "#F3F2EC",
+        "inkMuted": "#929D95",
+        "accent": "#34D399",
+        "accentInk": "#072118",
+        "success": "#34D399",
+        "warning": "#FBBF24",
+        "danger": "#F87171"
+      },
+      "wcagContrast": {
+        "lightBody": 17.29,
+        "lightBodyOnBg": 16.01,
+        "lightMuted": 6.28,
+        "lightAccentBtn": 6.5,
+        "darkBody": 15.26,
+        "darkBodyOnBg": 16.56,
+        "darkMuted": 6.09,
+        "darkAccentBtn": 8.81
+      },
+      "whyItWorks": "Limestone cream surfaces paired with deep forest emerald replace cold blue banking cliches with private-wealth calm; dark mode steps up monotonically across pine-tinted charcoal tiers."
+    },
+    {
+      "id": "dribbble-03-wellness-blush-plum",
+      "num": 3,
+      "name": "Blush Lavender & Deep Plum Ink",
+      "nameZh": "柔雾丁香 × 深梅墨韵",
+      "lineage": "dribbble",
+      "scenario": "wellness",
+      "mood": "Serene, restorative, botanical, human-centered",
+      "bestFor": [
+        "Wellness",
+        "Mindfulness",
+        "Sleep & cycle trackers",
+        "Habit journals"
+      ],
+      "layoutPairing": "Soft Rounded Card Stack + Horizontal Progress Shelf (24px outer radius, 12px concentric inner wells, 40% whitespace)",
+      "light": {
+        "bg": "#FAF5F8",
+        "surface": "#FFFEFF",
+        "surfaceAlt": "#F1E6EE",
+        "border": "#E3D2DF",
+        "ink": "#25132E",
+        "inkMuted": "#685073",
+        "accent": "#7C2D8C",
+        "accentInk": "#FFFFFF",
+        "success": "#1F6F54",
+        "warning": "#9A5B04",
+        "danger": "#B4234E"
+      },
+      "dark": {
+        "bg": "#140F17",
+        "surface": "#1E1622",
+        "surfaceAlt": "#29202F",
+        "border": "#3B2F44",
+        "ink": "#F8F2FA",
+        "inkMuted": "#A28EAE",
+        "accent": "#D896EA",
+        "accentInk": "#200C28",
+        "success": "#6EE7B7",
+        "warning": "#FCD34D",
+        "danger": "#FB7185"
+      },
+      "wcagContrast": {
+        "lightBody": 17.23,
+        "lightBodyOnBg": 16.08,
+        "lightMuted": 7.0,
+        "lightAccentBtn": 8.04,
+        "darkBody": 15.99,
+        "darkBodyOnBg": 17.18,
+        "darkMuted": 5.88,
+        "darkAccentBtn": 8.27
+      },
+      "whyItWorks": "Solves the classic pastel-wellness low-contrast failure by anchoring blush-tinted surfaces with deep plum ink (#25132E, 17.23:1) and mulberry accent (#7C2D8C / #D896EA)."
+    },
+    {
+      "id": "dribbble-04-social-ice-cerulean",
+      "num": 4,
+      "name": "Crisp Ice Mist & Electric Cerulean",
+      "nameZh": "清透冰雾 × 跃动蔚蓝",
+      "lineage": "dribbble",
+      "scenario": "social",
+      "mood": "Crisp, lively, social, zero-friction",
+      "bestFor": [
+        "Social feeds",
+        "Messaging apps",
+        "Community forums",
+        "Live audio/video rooms"
+      ],
+      "layoutPairing": "Floating Pill Navigation + Edge-to-Edge Content Stream (48px capsule nav, 1px subtle stream dividers, 44pt media actions)",
+      "light": {
+        "bg": "#F3F8FC",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#E6EFF7",
+        "border": "#D4E2EE",
+        "ink": "#0E1A26",
+        "inkMuted": "#4E6173",
+        "accent": "#0267C1",
+        "accentInk": "#FFFFFF",
+        "success": "#0D7A56",
+        "warning": "#A15C07",
+        "danger": "#C81E3A"
+      },
+      "dark": {
+        "bg": "#0B1117",
+        "surface": "#121B24",
+        "surfaceAlt": "#1A2633",
+        "border": "#273748",
+        "ink": "#F0F6FC",
+        "inkMuted": "#92A7BC",
+        "accent": "#52B2FF",
+        "accentInk": "#05192B",
+        "success": "#34D399",
+        "warning": "#FBBF24",
+        "danger": "#FB7185"
+      },
+      "wcagContrast": {
+        "lightBody": 17.58,
+        "lightBodyOnBg": 16.45,
+        "lightMuted": 6.4,
+        "lightAccentBtn": 5.66,
+        "darkBody": 15.97,
+        "darkBodyOnBg": 17.43,
+        "darkMuted": 7.02,
+        "darkAccentBtn": 7.77
+      },
+      "whyItWorks": "Cool ice-mist neutrals let user photography and avatars supply emotional color while electric cerulean cleanly marks unread indicators, verified badges, and primary reply actions."
+    },
+    {
+      "id": "dribbble-05-saas-slate-cobalt",
+      "num": 5,
+      "name": "Soft Cool Slate & Electric Cobalt",
+      "nameZh": "柔雾冷板岩 × 精密钴蓝",
+      "lineage": "dribbble",
+      "scenario": "ai-saas",
+      "mood": "Sharp, modern, analytical, high-clarity",
+      "bestFor": [
+        "AI SaaS workspaces",
+        "Product analytics",
+        "CRM & B2B dashboards"
+      ],
+      "layoutPairing": "Split-Pane Editorial Workspace + Bento 2.0 Grid (248px tinted rail, 16px bento gutters, 24px card padding)",
+      "light": {
+        "bg": "#F4F6FA",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#E9EEF6",
+        "border": "#D8E0EC",
+        "ink": "#0F172A",
+        "inkMuted": "#55637A",
+        "accent": "#254EDB",
+        "accentInk": "#FFFFFF",
+        "success": "#047857",
+        "warning": "#A15C07",
+        "danger": "#B91C1C"
+      },
+      "dark": {
+        "bg": "#0C1018",
+        "surface": "#141A26",
+        "surfaceAlt": "#1D2536",
+        "border": "#2B364D",
+        "ink": "#F1F5FA",
+        "inkMuted": "#8F9DB4",
+        "accent": "#6B93FF",
+        "accentInk": "#091229",
+        "success": "#34D399",
+        "warning": "#FBBF24",
+        "danger": "#F87171"
+      },
+      "wcagContrast": {
+        "lightBody": 17.85,
+        "lightBodyOnBg": 16.5,
+        "lightMuted": 6.08,
+        "lightAccentBtn": 6.58,
+        "darkBody": 15.91,
+        "darkBodyOnBg": 17.39,
+        "darkMuted": 6.35,
+        "darkAccentBtn": 6.41
+      },
+      "whyItWorks": "Aligns cool slate neutral hue (H~262deg) directly with cobalt indigo so tables, charts, and sidebars feel unified while chroma-moderated dark cobalt (#6B93FF) eliminates dark-mode vibration."
+    },
+    {
+      "id": "dribbble-06-commerce-limestone-terracotta",
+      "num": 6,
+      "name": "Gallery Limestone & Espresso Terracotta",
+      "nameZh": "画廊石灰岩 × 浓咖陶釉",
+      "lineage": "dribbble",
+      "scenario": "commerce-landing",
+      "mood": "Editorial luxury, tactile craft, boutique",
+      "bestFor": [
+        "D2C e-commerce",
+        "Fashion & home goods",
+        "Architectural lookbooks",
+        "Checkout flows"
+      ],
+      "layoutPairing": "Layered Card-over-Canvas Showcase (5fr/7fr split hero, 40-50% negative space, clean product framing without sticker clutter)",
+      "light": {
+        "bg": "#F6F3EE",
+        "surface": "#FFFDF9",
+        "surfaceAlt": "#ECE6DC",
+        "border": "#DDD5C7",
+        "ink": "#1F1915",
+        "inkMuted": "#61564D",
+        "accent": "#9E3B24",
+        "accentInk": "#FFFDFB",
+        "success": "#266D4D",
+        "warning": "#965709",
+        "danger": "#B42318"
+      },
+      "dark": {
+        "bg": "#141210",
+        "surface": "#1E1B18",
+        "surfaceAlt": "#282420",
+        "border": "#3A342E",
+        "ink": "#F6F1EA",
+        "inkMuted": "#B0A599",
+        "accent": "#E8836B",
+        "accentInk": "#240C06",
+        "success": "#4ADE80",
+        "warning": "#FBBF24",
+        "danger": "#F87171"
+      },
+      "wcagContrast": {
+        "lightBody": 17.11,
+        "lightBodyOnBg": 15.7,
+        "lightMuted": 7.01,
+        "lightAccentBtn": 6.67,
+        "darkBody": 15.25,
+        "darkBodyOnBg": 16.63,
+        "darkMuted": 7.09,
+        "darkAccentBtn": 6.98
+      },
+      "whyItWorks": "Warm limestone canvas frames product photography like museum matte paper while espresso ink and kiln terracotta give Add-to-Bag actions tactile authority without harsh retail red."
+    },
+    {
+      "id": "dribbble-07-creator-charcoal-coral",
+      "num": 7,
+      "name": "Studio Charcoal & Vermilion Coral",
+      "nameZh": "影棚暖炭 × 朱砂珊瑚红",
+      "lineage": "dribbble",
+      "scenario": "creator-editorial",
+      "mood": "Bold, expressive, editorial studio, decisive",
+      "bestFor": [
+        "Creator studios",
+        "Design portfolios",
+        "Video/audio editors",
+        "Indie product launches"
+      ],
+      "layoutPairing": "Asymmetric Editorial Bento + Floating Studio Dock (dramatic >=2.5x display-to-body scale, monochrome cards, 1 coral focal CTA)",
+      "light": {
+        "bg": "#F6F5F2",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#EBE9E4",
+        "border": "#DCD9D2",
+        "ink": "#171614",
+        "inkMuted": "#5F5D57",
+        "accent": "#C93D22",
+        "accentInk": "#FFFFFF",
+        "success": "#0F7657",
+        "warning": "#9A5B04",
+        "danger": "#B91C1C"
+      },
+      "dark": {
+        "bg": "#121110",
+        "surface": "#1B1A18",
+        "surfaceAlt": "#252421",
+        "border": "#35332F",
+        "ink": "#F4F3EF",
+        "inkMuted": "#969288",
+        "accent": "#FF785A",
+        "accentInk": "#210B06",
+        "success": "#34D399",
+        "warning": "#FBBF24",
+        "danger": "#F87171"
+      },
+      "wcagContrast": {
+        "lightBody": 18.08,
+        "lightBodyOnBg": 16.59,
+        "lightMuted": 6.58,
+        "lightAccentBtn": 5.03,
+        "darkBody": 15.66,
+        "darkBodyOnBg": 16.99,
+        "darkMuted": 5.6,
+        "darkAccentBtn": 7.25
+      },
+      "whyItWorks": "Near-monochrome warm stone (C~0.005) turns the entire UI into a neutral gallery frame so a single high-energy coral accent commands instant 300ms focal hierarchy."
+    },
+    {
+      "id": "dribbble-08-travel-sand-teal",
+      "num": 8,
+      "name": "Sunlit Sand & Mediterranean Teal",
+      "nameZh": "日光细沙 × 地中海青碧",
+      "lineage": "dribbble",
+      "scenario": "travel-maps",
+      "mood": "Breezy, curated, sunlit, map-friendly",
+      "bestFor": [
+        "Travel booking",
+        "Hospitality",
+        "Itinerary planners",
+        "Map-first discovery apps"
+      ],
+      "layoutPairing": "Full-Bleed Media Hero + Layered Bottom Sheet / Split Map-List (concentric 20px/8px photo cards, high-contrast pills over maps)",
+      "light": {
+        "bg": "#F8F6F1",
+        "surface": "#FFFEFC",
+        "surfaceAlt": "#ECEAE1",
+        "border": "#DDDAD0",
+        "ink": "#121D1F",
+        "inkMuted": "#4E6063",
+        "accent": "#0A6E75",
+        "accentInk": "#FFFFFF",
+        "success": "#0E7454",
+        "warning": "#9B5A06",
+        "danger": "#BE2626"
+      },
+      "dark": {
+        "bg": "#0E1415",
+        "surface": "#151E20",
+        "surfaceAlt": "#1E2A2D",
+        "border": "#2C3C40",
+        "ink": "#F2F6F5",
+        "inkMuted": "#94A8AB",
+        "accent": "#38D1DA",
+        "accentInk": "#051E20",
+        "success": "#34D399",
+        "warning": "#FBBF24",
+        "danger": "#F87171"
+      },
+      "wcagContrast": {
+        "lightBody": 17.06,
+        "lightBodyOnBg": 15.92,
+        "lightMuted": 6.56,
+        "lightAccentBtn": 6.0,
+        "darkBody": 15.56,
+        "darkBodyOnBg": 17.07,
+        "darkMuted": 6.82,
+        "darkAccentBtn": 9.32
+      },
+      "whyItWorks": "Sunlit sand softens harsh white travel-card walls and harmonizes with coastal photography, while deep Mediterranean teal keeps booking CTAs and map pins razor-legible."
+    },
+    {
+      "id": "dribbble-09-spatial-velvet-violet",
+      "num": 9,
+      "name": "Velvet Dusk & Hyper Orchid Violet",
+      "nameZh": "丝绒暮夜 × 幻彩兰紫",
+      "lineage": "dribbble",
+      "scenario": "spatial-3d",
+      "mood": "Immersive, kinetic, next-gen spatial, atmospheric",
+      "bestFor": [
+        "Gaming hubs",
+        "3D/WebGL showcases",
+        "Music & spatial media",
+        "Esports telemetry"
+      ],
+      "layoutPairing": "Dark-First 3D Stage + Floating Translucent HUD Dock (single-plane backdrop-filter, 60-80% focal 3D canvas, tabular telemetry)",
+      "light": {
+        "bg": "#F6F4FA",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#ECE7F5",
+        "border": "#DBD2EA",
+        "ink": "#171124",
+        "inkMuted": "#5A4F73",
+        "accent": "#6D28D9",
+        "accentInk": "#FFFFFF",
+        "success": "#0D7A56",
+        "warning": "#A15505",
+        "danger": "#BE185D"
+      },
+      "dark": {
+        "bg": "#0E0B16",
+        "surface": "#161224",
+        "surfaceAlt": "#201A33",
+        "border": "#322A4D",
+        "ink": "#F4F1FC",
+        "inkMuted": "#A095BA",
+        "accent": "#B48BFF",
+        "accentInk": "#17092E",
+        "success": "#34D399",
+        "warning": "#FBBF24",
+        "danger": "#FB7185"
+      },
+      "wcagContrast": {
+        "lightBody": 18.39,
+        "lightBodyOnBg": 16.85,
+        "lightMuted": 7.5,
+        "lightAccentBtn": 7.1,
+        "darkBody": 16.43,
+        "darkBodyOnBg": 17.47,
+        "darkMuted": 6.55,
+        "darkAccentBtn": 7.24
+      },
+      "whyItWorks": "Delivers gaming and spatial energy without cheap neon-cyan-on-black AI slop by using deep violet-tinted obsidian surfaces and a single calibrated orchid accent (#B48BFF dark / #6D28D9 light)."
+    },
+    {
+      "id": "dribbble-10-obsidian-specular-sky",
+      "num": 10,
+      "name": "Dark Obsidian & Specular Sky Cyan",
+      "nameZh": "曜石深邃 × 高光天青",
+      "lineage": "dribbble",
+      "scenario": "dev-pro",
+      "mood": "Machined precision, ultra-crisp, dark-first pro",
+      "bestFor": [
+        "Pro developer tools",
+        "Trading terminals",
+        "AI command palettes",
+        "Observability suites"
+      ],
+      "layoutPairing": "4-Tier Elevated Dark Bento + 1px Top Specular Bevel (inset 0 1px 0 rgba(255,255,255,0.09), 28% open space, tabular-nums grids)",
+      "light": {
+        "bg": "#F5F6F9",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#EAEDF3",
+        "border": "#D7DCE6",
+        "ink": "#10131A",
+        "inkMuted": "#596175",
+        "accent": "#0369A1",
+        "accentInk": "#FFFFFF",
+        "success": "#047857",
+        "warning": "#9A5B04",
+        "danger": "#B91C1C"
+      },
+      "dark": {
+        "bg": "#0B0C10",
+        "surface": "#13151C",
+        "surfaceAlt": "#1B1F29",
+        "border": "#2A3040",
+        "ink": "#F2F4F8",
+        "inkMuted": "#8F97AA",
+        "accent": "#38BDF8",
+        "accentInk": "#061926",
+        "success": "#34D399",
+        "warning": "#FBBF24",
+        "danger": "#F87171"
+      },
+      "wcagContrast": {
+        "lightBody": 18.58,
+        "lightBodyOnBg": 17.2,
+        "lightMuted": 6.19,
+        "lightAccentBtn": 5.93,
+        "darkBody": 16.56,
+        "darkBodyOnBg": 17.75,
+        "darkMuted": 6.23,
+        "darkAccentBtn": 8.34
+      },
+      "whyItWorks": "Steps dark indigo-slate lightness cleanly (+4.3% L per tier) with 1px overhead specular highlights and precision sky cyan (#38BDF8) for zero-glare 8-hour pro sessions."
+    },
+    {
+      "id": "apple-ios-classic-blue",
+      "num": 11,
+      "name": "iOS Classic Blue",
+      "nameZh": "iOS 经典蓝 · 极简原生",
+      "lineage": "apple",
+      "scenario": "consumer-mobile",
+      "mood": "Crisp, trustworthy, iconic Cupertino clarity",
+      "bestFor": [
+        "Mobile utility & settings apps",
+        "Productivity & calendar flows",
+        "Consumer iOS onboarding & account screens"
+      ],
+      "layoutPairing": "Inset Grouped List (16pt outer margin, 12-20pt radius, 0.5pt inset hairlines) + Large Title (34pt Bold) collapsing to 44pt Inline Navigation Bar + Bottom Tab Bar (3-5 tabs).",
+      "light": {
+        "bg": "#F2F2F7",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#E5E5EA",
+        "border": "#D1D1D6",
+        "ink": "#000000",
+        "inkMuted": "#636366",
+        "accent": "#0071E3",
+        "accentInk": "#FFFFFF",
+        "success": "#1E7E34",
+        "warning": "#B25900",
+        "danger": "#D70015"
+      },
+      "dark": {
+        "bg": "#000000",
+        "surface": "#1C1C1E",
+        "surfaceAlt": "#2C2C2E",
+        "border": "#38383A",
+        "ink": "#FFFFFF",
+        "inkMuted": "#98989D",
+        "accent": "#0A84FF",
+        "accentInk": "#000000",
+        "success": "#30D158",
+        "warning": "#FF9F0A",
+        "danger": "#FF453A"
+      },
+      "elevatedDark": {
+        "bg": "#1C1C1E",
+        "surface": "#2C2C2E",
+        "border": "#48484A"
+      },
+      "wcagContrast": {
+        "lightBody": 21.0,
+        "lightBodyOnBg": 18.82,
+        "lightMuted": 5.99,
+        "lightAccentBtn": 4.7,
+        "darkBody": 17.01,
+        "darkBodyOnBg": 21.0,
+        "darkMuted": 5.93,
+        "darkAccentBtn": 5.76
+      },
+      "whyItWorks": "Pairs Apple micro-cool grouped neutrals (#F2F2F7/#FFFFFF light, true OLED #000000/#1C1C1E dark) with AA-calibrated Apple Blue (#0071E3 light, #0A84FF dark) and +1 luminance Elevated Dark sheets so hierarchy reads instantly without drop shadows."
+    },
+    {
+      "id": "apple-liquid-glass-daylight",
+      "num": 12,
+      "name": "iOS 26 Liquid Glass Daylight",
+      "nameZh": "iOS 26 液态玻璃 · 日光清透",
+      "lineage": "apple",
+      "scenario": "consumer-mobile",
+      "mood": "Airy, luminous, physical glass-over-content depth",
+      "bestFor": [
+        "iOS 26 flagship consumer apps",
+        "Maps, travel & photo-forward flows",
+        "Floating capsule tab bar & concentric sheet UX"
+      ],
+      "layoutPairing": "Two-Plane Z-Separation: opaque content layer (#F5F6FA canvas + #FFFFFF 26pt concentric cards) beneath single-plane floating Liquid Glass nav pills, pure gradient scroll-edge fade, and floating bottom capsule Tab Bar + detached Search island.",
+      "light": {
+        "bg": "#F5F6FA",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#EAECF2",
+        "border": "#D6DAE3",
+        "ink": "#14161A",
+        "inkMuted": "#5A606D",
+        "accent": "#0066CC",
+        "accentInk": "#FFFFFF",
+        "success": "#1B7A43",
+        "warning": "#AD5700",
+        "danger": "#CC2424"
+      },
+      "dark": {
+        "bg": "#000000",
+        "surface": "#1A1C20",
+        "surfaceAlt": "#282B32",
+        "border": "#3A3E47",
+        "ink": "#F5F7FA",
+        "inkMuted": "#9CA3B0",
+        "accent": "#389BFF",
+        "accentInk": "#041426",
+        "success": "#32D76B",
+        "warning": "#FFB340",
+        "danger": "#FF5757"
+      },
+      "elevatedDark": {
+        "bg": "#1E2026",
+        "surface": "#2C2F37",
+        "border": "#444954"
+      },
+      "wcagContrast": {
+        "lightBody": 18.11,
+        "lightBodyOnBg": 16.77,
+        "lightMuted": 6.31,
+        "lightAccentBtn": 5.57,
+        "darkBody": 15.9,
+        "darkBodyOnBg": 19.57,
+        "darkMuted": 6.73,
+        "darkAccentBtn": 6.44
+      },
+      "whyItWorks": "Keeps chrome cool-neutral and daylight-bright so real color comes from scrolling photography and data; high-contrast #0066CC/#389BFF tints reserve prominence strictly for the single primary floating glass CTA."
+    },
+    {
+      "id": "apple-titanium-pro-dark",
+      "num": 13,
+      "name": "iOS Titanium Pro Dark",
+      "nameZh": "钛金属 Pro · 旗舰工业风",
+      "lineage": "apple",
+      "scenario": "commerce-landing",
+      "mood": "Precision-machined, architectural, understated hardware luxury",
+      "bestFor": [
+        "Apple.com keynote bento product pages",
+        "Pro camera / audio / hardware companion apps",
+        "Executive dark-mode showcase decks"
+      ],
+      "layoutPairing": "Alternating full-bleed Pro Dark (#000000 + #1D1D1F tiles) and Light (#FFFFFF + #F5F5F7 tiles) Bento chapters (1260px max, 7fr 5fr asymmetric grid, 20px gap, 28px radius, 36px generous inner padding, zero shadows).",
+      "light": {
+        "bg": "#F5F5F7",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#E8E8ED",
+        "border": "#D2D2D7",
+        "ink": "#1D1D1F",
+        "inkMuted": "#5C5C61",
+        "accent": "#2C2C2E",
+        "accentInk": "#F5F5F7",
+        "success": "#1D7A3F",
+        "warning": "#9E5800",
+        "danger": "#C81E2B"
+      },
+      "dark": {
+        "bg": "#000000",
+        "surface": "#1D1D1F",
+        "surfaceAlt": "#2A2A2D",
+        "border": "#3D3D42",
+        "ink": "#F5F5F7",
+        "inkMuted": "#A1A1A6",
+        "accent": "#D2C9BC",
+        "accentInk": "#141415",
+        "success": "#34D36A",
+        "warning": "#F5A623",
+        "danger": "#FF5252"
+      },
+      "elevatedDark": {
+        "bg": "#1D1D1F",
+        "surface": "#2C2C2E",
+        "border": "#48484D"
+      },
+      "wcagContrast": {
+        "lightBody": 16.83,
+        "lightBodyOnBg": 15.46,
+        "lightMuted": 6.65,
+        "lightAccentBtn": 12.8,
+        "darkBody": 15.46,
+        "darkBodyOnBg": 19.29,
+        "darkMuted": 6.54,
+        "darkAccentBtn": 11.24
+      },
+      "whyItWorks": "Channels Apple Natural Titanium hardware: near-monochrome #1D1D1F graphite tiles on pure #000000 with warm brushed-titanium #D2C9BC accent pills, letting metallic highlights and tight -0.03em display type command authority."
+    },
+    {
+      "id": "apple-health-coral-mint",
+      "num": 14,
+      "name": "Apple Health & Fitness Coral-Mint",
+      "nameZh": "Apple 健康健身 · 活力珊瑚青",
+      "lineage": "apple",
+      "scenario": "wellness",
+      "mood": "Energetic, motivating, high-legibility biometric telemetry",
+      "bestFor": [
+        "Health, fitness & sleep trackers",
+        "Wearable & workout ring summaries",
+        "Habit & personal wellness dashboards"
+      ],
+      "layoutPairing": "Hero Metric + Activity Ring Summary Card (full-width, 24pt radius) -> 2-column symmetric glance grid (12pt gap, 1 big tabular-nums figure per tile) -> 80%-width horizontal scroll-snap peek shelf.",
+      "light": {
+        "bg": "#F2F2F7",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#EAEAF0",
+        "border": "#D5D5DC",
+        "ink": "#111113",
+        "inkMuted": "#5E5E63",
+        "accent": "#C9184A",
+        "accentInk": "#FFFFFF",
+        "success": "#16794B",
+        "warning": "#B05A00",
+        "danger": "#C81D25"
+      },
+      "dark": {
+        "bg": "#000000",
+        "surface": "#1C1C1E",
+        "surfaceAlt": "#2C2C2E",
+        "border": "#3A3A3C",
+        "ink": "#F5F5F7",
+        "inkMuted": "#A1A1A6",
+        "accent": "#FF4D79",
+        "accentInk": "#170208",
+        "success": "#30D158",
+        "warning": "#FF9F0A",
+        "danger": "#FF453A"
+      },
+      "elevatedDark": {
+        "bg": "#1C1C1E",
+        "surface": "#2C2C2E",
+        "border": "#48484A"
+      },
+      "wcagContrast": {
+        "lightBody": 18.86,
+        "lightBodyOnBg": 16.9,
+        "lightMuted": 6.45,
+        "lightAccentBtn": 5.66,
+        "darkBody": 15.63,
+        "darkBodyOnBg": 19.29,
+        "darkMuted": 6.61,
+        "darkAccentBtn": 6.28
+      },
+      "whyItWorks": "Keeps cards and typography strictly neutral so biometric rings (Move coral #FF4D79/#C9184A and Exercise mint #30D158/#16794B) pop with electric OLED clarity while maintaining full WCAG AA text legibility in both modes."
+    },
+    {
+      "id": "apple-weather-atmospheric-sky",
+      "num": 15,
+      "name": "Apple Weather Atmospheric Sky",
+      "nameZh": "Apple 天气 · 大气晴空蓝",
+      "lineage": "apple",
+      "scenario": "travel-maps",
+      "mood": "Calm, elemental, atmospheric telemetry clarity",
+      "bestFor": [
+        "Weather, environmental & IoT apps",
+        "Travel & aviation companion UI",
+        "Calm real-time status & forecast dashboards"
+      ],
+      "layoutPairing": "Centered Hero Numerals (72-96pt Ultralight tabular-nums) over airy atmospheric canvas -> full-width hourly horizontal strip -> 2-column translucent/tonal metric bento grid (UV, Wind, AQI, Sunset).",
+      "light": {
+        "bg": "#EEF5FB",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#E1ECF6",
+        "border": "#C5D8EA",
+        "ink": "#0F2233",
+        "inkMuted": "#455E75",
+        "accent": "#006699",
+        "accentInk": "#FFFFFF",
+        "success": "#167A52",
+        "warning": "#A85D00",
+        "danger": "#C92A2A"
+      },
+      "dark": {
+        "bg": "#081421",
+        "surface": "#132436",
+        "surfaceAlt": "#1D344C",
+        "border": "#2C4866",
+        "ink": "#F0F6FC",
+        "inkMuted": "#9BB5CE",
+        "accent": "#5AC8FA",
+        "accentInk": "#051926",
+        "success": "#3CD070",
+        "warning": "#FFB833",
+        "danger": "#FF6B6B"
+      },
+      "elevatedDark": {
+        "bg": "#15283C",
+        "surface": "#203954",
+        "border": "#355678"
+      },
+      "wcagContrast": {
+        "lightBody": 16.19,
+        "lightBodyOnBg": 14.72,
+        "lightMuted": 6.75,
+        "lightAccentBtn": 6.25,
+        "darkBody": 14.47,
+        "darkBodyOnBg": 17.04,
+        "darkMuted": 7.42,
+        "darkAccentBtn": 9.44
+      },
+      "whyItWorks": "Replaces harsh black with deep midnight-sky blue (#081421 -> #132436 -> #1D344C) and crisp sky-tinted light neutrals (#EEF5FB), pairing serene atmospheric cohesion with razor-sharp cyan/deep-cerulean data contrast."
+    },
+    {
+      "id": "apple-journal-warm-indigo",
+      "num": 16,
+      "name": "Apple Journal Warm Indigo",
+      "nameZh": "Apple 手记 · 温润靛青",
+      "lineage": "apple",
+      "scenario": "docs-knowledge",
+      "mood": "Reflective, intimate, literary personal sanctuary",
+      "bestFor": [
+        "Journaling, notes & personal knowledge apps",
+        "Reading, mindfulness & reflection flows",
+        "Editorial mobile cards with New York serif accents"
+      ],
+      "layoutPairing": "Spacious single-column editorial card feed (20pt outer margin, 24pt card radius, New York serif headings + SF Pro 17pt body) + floating center circular compose pill above bottom safe area.",
+      "light": {
+        "bg": "#F6F5F9",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#ECEAF3",
+        "border": "#D8D4E5",
+        "ink": "#181722",
+        "inkMuted": "#5B586E",
+        "accent": "#4B48C6",
+        "accentInk": "#FFFFFF",
+        "success": "#1F7A54",
+        "warning": "#A66000",
+        "danger": "#C9243F"
+      },
+      "dark": {
+        "bg": "#090910",
+        "surface": "#1A1926",
+        "surfaceAlt": "#272538",
+        "border": "#3A3752",
+        "ink": "#F4F3FA",
+        "inkMuted": "#A5A2BA",
+        "accent": "#8C8AFF",
+        "accentInk": "#0F0E24",
+        "success": "#3DD68C",
+        "warning": "#FFB547",
+        "danger": "#FF5C77"
+      },
+      "elevatedDark": {
+        "bg": "#1C1B2A",
+        "surface": "#2A283D",
+        "border": "#43405E"
+      },
+      "wcagContrast": {
+        "lightBody": 17.73,
+        "lightBodyOnBg": 16.33,
+        "lightMuted": 6.85,
+        "lightAccentBtn": 6.9,
+        "darkBody": 15.73,
+        "darkBodyOnBg": 18.0,
+        "darkMuted": 7.0,
+        "darkAccentBtn": 6.49
+      },
+      "whyItWorks": "Infuses Apple cool grays with whisper-soft lavender-indigo chroma (#F6F5F9 light, #090910/#1A1926 dark), making long-form reflection feel warm and bespoke while #4B48C6/#8C8AFF indigo guides calm action."
+    },
+    {
+      "id": "apple-music-cinema-crimson",
+      "num": 17,
+      "name": "Apple Music & TV Cinema Crimson",
+      "nameZh": "Apple 影音 · 剧场绯红",
+      "lineage": "apple",
+      "scenario": "media",
+      "mood": "Cinematic, expressive, gallery-grade media immersion",
+      "bestFor": [
+        "Music, podcast & streaming media apps",
+        "Content discovery shelves & album/poster galleries",
+        "Floating mini-player + Now Playing sheet flows"
+      ],
+      "layoutPairing": "Horizontal artwork carousels (16pt rounded square covers, 12pt gap) + Large Title media headers + persistent floating Liquid Glass Mini-Player docked 8pt above floating Tab Bar + full-height .large Now Playing sheet.",
+      "light": {
+        "bg": "#F8F7F9",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#EFECEF",
+        "border": "#DCD8DE",
+        "ink": "#141215",
+        "inkMuted": "#5E5861",
+        "accent": "#D1163A",
+        "accentInk": "#FFFFFF",
+        "success": "#1B7A43",
+        "warning": "#AD5B00",
+        "danger": "#C41230"
+      },
+      "dark": {
+        "bg": "#000000",
+        "surface": "#1C1C1E",
+        "surfaceAlt": "#2C2C2E",
+        "border": "#3A3A3D",
+        "ink": "#FFFFFF",
+        "inkMuted": "#A09FA6",
+        "accent": "#FF4D6D",
+        "accentInk": "#1B0207",
+        "success": "#30D158",
+        "warning": "#FF9F0A",
+        "danger": "#FF453A"
+      },
+      "elevatedDark": {
+        "bg": "#1F1E22",
+        "surface": "#2E2D33",
+        "border": "#48464F"
+      },
+      "wcagContrast": {
+        "lightBody": 18.63,
+        "lightBodyOnBg": 17.45,
+        "lightMuted": 6.9,
+        "lightAccentBtn": 5.4,
+        "darkBody": 17.01,
+        "darkBodyOnBg": 21.0,
+        "darkMuted": 6.49,
+        "darkAccentBtn": 6.17
+      },
+      "whyItWorks": "Provides a neutral gallery frame where vivid album art and film stills supply the color, anchored by Apple Music signature crimson (#D1163A light, #FF4D6D dark) exclusively on play controls, active tabs, and scrub bars."
+    },
+    {
+      "id": "apple-wallet-slate-emerald",
+      "num": 18,
+      "name": "Apple Finance & Wallet Slate-Emerald",
+      "nameZh": "Apple 钱包金融 · 磐石翠绿",
+      "lineage": "apple",
+      "scenario": "fintech",
+      "mood": "Composed, institutional trust, tactile card precision",
+      "bestFor": [
+        "Digital wallets, banking & expense trackers",
+        "Crypto/stock portfolio & checkout flows",
+        "Subscription & billing management screens"
+      ],
+      "layoutPairing": "Top physical-aspect stacked card deck (1.586:1 ratio, 20pt radius) -> 2-column balance & weekly-spend sparkline bento -> Inset Grouped transaction ledger with tabular-nums right-aligned amounts.",
+      "light": {
+        "bg": "#F2F4F3",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#E5EAE7",
+        "border": "#CDD6D1",
+        "ink": "#121614",
+        "inkMuted": "#525D57",
+        "accent": "#0F7648",
+        "accentInk": "#FFFFFF",
+        "success": "#0F7648",
+        "warning": "#A85B00",
+        "danger": "#C81E2B"
+      },
+      "dark": {
+        "bg": "#000000",
+        "surface": "#191D1B",
+        "surfaceAlt": "#262C29",
+        "border": "#37403B",
+        "ink": "#F4F7F5",
+        "inkMuted": "#9AA6A0",
+        "accent": "#34D399",
+        "accentInk": "#031C12",
+        "success": "#34D399",
+        "warning": "#FBBF24",
+        "danger": "#FF5A5F"
+      },
+      "elevatedDark": {
+        "bg": "#1B201E",
+        "surface": "#29302D",
+        "border": "#404B46"
+      },
+      "wcagContrast": {
+        "lightBody": 18.25,
+        "lightBodyOnBg": 16.52,
+        "lightMuted": 6.86,
+        "lightAccentBtn": 5.67,
+        "darkBody": 15.79,
+        "darkBodyOnBg": 19.47,
+        "darkMuted": 6.76,
+        "darkAccentBtn": 9.27
+      },
+      "whyItWorks": "Subtle sage-slate neutrals (#F2F4F3 light, #191D1B dark) combined with restrained Apple Cash emerald (#0F7648/#34D399) communicate financial stability and crisp tabular legibility without loud fintech neon."
+    },
+    {
+      "id": "apple-visionos-spatial-frost",
+      "num": 19,
+      "name": "visionOS Spatial Frost",
+      "nameZh": "visionOS 空间计算 · 冰晶磨砂",
+      "lineage": "apple",
+      "scenario": "spatial-3d",
+      "mood": "Ethereal, weightless, spatial glass-window ergonomics",
+      "bestFor": [
+        "Spatial computing & AR/3D viewer interfaces",
+        "Ambient media, AI canvas & futuristic product demos",
+        "Floating ornament navigation + large 60pt gaze-friendly controls"
+      ],
+      "layoutPairing": "Floating spatial glass window (36pt continuous corners, 24pt inner padding) + detached vertical left Ornament Tab Bar + top/bottom floating capsule controls with generous 16pt inter-target breathing room.",
+      "light": {
+        "bg": "#EDF0F5",
+        "surface": "#F9FAFC",
+        "surfaceAlt": "#E2E7F0",
+        "border": "#C8D0DF",
+        "ink": "#12151C",
+        "inkMuted": "#505868",
+        "accent": "#2B5CE6",
+        "accentInk": "#FFFFFF",
+        "success": "#18794E",
+        "warning": "#A85D00",
+        "danger": "#C92A3E"
+      },
+      "dark": {
+        "bg": "#12151C",
+        "surface": "#1E232E",
+        "surfaceAlt": "#2B3140",
+        "border": "#424B60",
+        "ink": "#F7F9FC",
+        "inkMuted": "#A9B3C7",
+        "accent": "#6CA6FF",
+        "accentInk": "#07162E",
+        "success": "#4ADE80",
+        "warning": "#FBBF24",
+        "danger": "#FF6B7A"
+      },
+      "elevatedDark": {
+        "bg": "#232936",
+        "surface": "#31384A",
+        "border": "#4D5870"
+      },
+      "wcagContrast": {
+        "lightBody": 17.49,
+        "lightBodyOnBg": 15.99,
+        "lightMuted": 6.85,
+        "lightAccentBtn": 5.56,
+        "darkBody": 14.91,
+        "darkBodyOnBg": 17.32,
+        "darkMuted": 7.46,
+        "darkAccentBtn": 7.34
+      },
+      "whyItWorks": "Follows visionOS HIG by avoiding heavy pure-black opaque slabs (#12151C -> #1E232E -> #2B3140 luminous slate-glass ladder), pairing soft icy borders with crisp high-luminance labels that stay legible over ambient 3D scenes."
+    },
+    {
+      "id": "apple-macos-studio-graphite",
+      "num": 20,
+      "name": "macOS Studio Graphite",
+      "nameZh": "macOS 专业工作室 · 石墨灰",
+      "lineage": "apple",
+      "scenario": "dev-pro",
+      "mood": "Focused, neutral, color-accurate pro desktop workstation",
+      "bestFor": [
+        "Desktop creative suites, IDEs & design tools",
+        "Multi-pane Sidebar + Canvas + Inspector workspaces",
+        "Data-dense macOS Tahoe / pro web productivity apps"
+      ],
+      "layoutPairing": "3-pane macOS NavigationSplitView: translucent 240px Sidebar + crisp main workspace stage + 280px Inspector panel + compact 38px toolbar with 6-8px control radii (capsules reserved for primary toolbar pills).",
+      "light": {
+        "bg": "#ECECEE",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#F5F5F7",
+        "border": "#D1D1D6",
+        "ink": "#1A1A1C",
+        "inkMuted": "#5A5A5F",
+        "accent": "#2D5BD6",
+        "accentInk": "#FFFFFF",
+        "success": "#1B7A43",
+        "warning": "#A65C00",
+        "danger": "#C9242B"
+      },
+      "dark": {
+        "bg": "#161618",
+        "surface": "#222225",
+        "surfaceAlt": "#2E2E32",
+        "border": "#3F3F45",
+        "ink": "#F2F2F5",
+        "inkMuted": "#A2A2AA",
+        "accent": "#5CA3FF",
+        "accentInk": "#061529",
+        "success": "#34D36A",
+        "warning": "#FFB340",
+        "danger": "#FF5A5F"
+      },
+      "elevatedDark": {
+        "bg": "#242428",
+        "surface": "#323237",
+        "border": "#4B4B52"
+      },
+      "wcagContrast": {
+        "lightBody": 17.38,
+        "lightBodyOnBg": 14.73,
+        "lightMuted": 6.86,
+        "lightAccentBtn": 5.87,
+        "darkBody": 14.2,
+        "darkBodyOnBg": 16.17,
+        "darkMuted": 6.26,
+        "darkAccentBtn": 7.09
+      },
+      "whyItWorks": "Mirrors Apple Pro Apps (Final Cut, Logic, Xcode) with neutral graphite workbenches (#161618/#222225 dark, #ECECEE/#FFFFFF light) so color-critical user artwork, timelines, or syntax highlighting never suffer chromatic interference."
+    },
+    {
+      "id": "claude-warm-paper-terracotta",
+      "num": 21,
+      "name": "Claude Warm Paper Terracotta",
+      "nameZh": "暖纸赤陶",
+      "lineage": "claude-editorial",
+      "scenario": "ai-saas",
+      "mood": "Warm humanist, calm editorial authority, unhurried intellect",
+      "bestFor": [
+        "Conversational AI workspaces",
+        "Writing studios",
+        "Long-form research apps"
+      ],
+      "layoutPairing": "38/62 Split Chat + Live Artifact Workspace, 680px borderless serif reading column, 1px hairline rings",
+      "light": {
+        "bg": "#FAF9F5",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#F0EEE6",
+        "border": "#D1CFC5",
+        "ink": "#141413",
+        "inkMuted": "#65645E",
+        "accent": "#B85130",
+        "accentInk": "#FFFFFF",
+        "success": "#4E6336",
+        "warning": "#8C5A16",
+        "danger": "#B04A3F"
+      },
+      "dark": {
+        "bg": "#1A1917",
+        "surface": "#262522",
+        "surfaceAlt": "#302F2B",
+        "border": "#3E3D38",
+        "ink": "#FAF9F5",
+        "inkMuted": "#A6A39A",
+        "accent": "#E08666",
+        "accentInk": "#1A1917",
+        "success": "#9AB07B",
+        "warning": "#DBAF63",
+        "danger": "#E07A6F"
+      },
+      "wcagContrast": {
+        "lightBody": 18.43,
+        "lightBodyOnBg": 17.5,
+        "lightMuted": 5.94,
+        "lightAccentBtn": 4.93,
+        "darkBody": 14.55,
+        "darkBodyOnBg": 16.68,
+        "darkMuted": 6.08,
+        "darkAccentBtn": 6.5
+      },
+      "whyItWorks": "Locks every neutral to warm parchment hue (OKLCH H≈95°) so long-form reading feels like ink on fine paper; steps signature terracotta #D97757 to #B85130 for AA-compliant light CTAs and lifts to #E08666 over warm obsidian in dark mode."
+    },
+    {
+      "id": "anthropic-midnight-charcoal",
+      "num": 22,
+      "name": "Anthropic Midnight Charcoal",
+      "nameZh": "午夜暖炭",
+      "lineage": "claude-editorial",
+      "scenario": "dev-pro",
+      "mood": "Grounded studio night, focused craft, warm obsidian with sand-gold metadata",
+      "bestFor": [
+        "Coding agents",
+        "IDE side panes",
+        "CLI playgrounds",
+        "Dark-first technical workspaces"
+      ],
+      "layoutPairing": "240px collapsible tree rail + 1px hairline-collapsed telemetry bento + Dark Slate anchor terminal",
+      "light": {
+        "bg": "#F5F3EC",
+        "surface": "#FDFCF8",
+        "surfaceAlt": "#E9E6DC",
+        "border": "#CCC8BC",
+        "ink": "#161513",
+        "inkMuted": "#5E5C55",
+        "accent": "#1C1B18",
+        "accentInk": "#FAF9F5",
+        "success": "#3F6240",
+        "warning": "#8A5B14",
+        "danger": "#A83F36"
+      },
+      "dark": {
+        "bg": "#141413",
+        "surface": "#1F1E1C",
+        "surfaceAlt": "#2B2926",
+        "border": "#3C3A35",
+        "ink": "#F6F4EC",
+        "inkMuted": "#A39F94",
+        "accent": "#C9B98A",
+        "accentInk": "#141413",
+        "success": "#8DB580",
+        "warning": "#E2B86B",
+        "danger": "#E37B70"
+      },
+      "wcagContrast": {
+        "lightBody": 17.78,
+        "lightBodyOnBg": 16.44,
+        "lightMuted": 6.52,
+        "lightAccentBtn": 16.35,
+        "darkBody": 15.13,
+        "darkBodyOnBg": 16.74,
+        "darkMuted": 6.3,
+        "darkAccentBtn": 9.47
+      },
+      "whyItWorks": "Replaces cold blue-black developer themes with warm #141413 charcoal and sand-gold #C9B98A highlights (9.47:1), delivering effortless nocturnal readability and zero chromatic fatigue during multi-hour coding sessions."
+    },
+    {
+      "id": "swiss-technical-hairline",
+      "num": 23,
+      "name": "Swiss Technical Hairline",
+      "nameZh": "瑞士精工细线",
+      "lineage": "claude-editorial",
+      "scenario": "dev-pro",
+      "mood": "Clinical precision, architectural rigor, high-density clarity",
+      "bestFor": [
+        "Observability dashboards",
+        "Financial ledgers",
+        "Hardware specs",
+        "Design system tables"
+      ],
+      "layoutPairing": "12-column strict grid, 1px collapsed hairline cell matrix, tabular-nums monospace KPIs, zero shadows",
+      "light": {
+        "bg": "#F8F8F6",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#EFEFEC",
+        "border": "#D4D4CE",
+        "ink": "#111210",
+        "inkMuted": "#595B55",
+        "accent": "#C83E2B",
+        "accentInk": "#FFFFFF",
+        "success": "#236B43",
+        "warning": "#8F5600",
+        "danger": "#B82924"
+      },
+      "dark": {
+        "bg": "#131413",
+        "surface": "#1B1D1B",
+        "surfaceAlt": "#242724",
+        "border": "#353935",
+        "ink": "#F3F4F1",
+        "inkMuted": "#9A9E97",
+        "accent": "#F06451",
+        "accentInk": "#131413",
+        "success": "#68C18B",
+        "warning": "#E5AA4A",
+        "danger": "#F2746B"
+      },
+      "wcagContrast": {
+        "lightBody": 18.79,
+        "lightBodyOnBg": 17.67,
+        "lightMuted": 6.88,
+        "lightAccentBtn": 5.02,
+        "darkBody": 15.36,
+        "darkBodyOnBg": 16.73,
+        "darkMuted": 6.23,
+        "darkAccentBtn": 5.85
+      },
+      "whyItWorks": "Pairs International Typographic Style warm-stone neutrals with a single surgical Swiss red focal accent; crisp 1px structural dividers create dense scannability without visual noise or drop-shadow mud."
+    },
+    {
+      "id": "editorial-ink-sage",
+      "num": 24,
+      "name": "Editorial Ink & Sage",
+      "nameZh": "书墨鼠尾草",
+      "lineage": "claude-editorial",
+      "scenario": "docs-knowledge",
+      "mood": "Botanical print magazine, tranquil authority, scholarly poise",
+      "bestFor": [
+        "Knowledge bases",
+        "Essay platforms",
+        "Digital publishing",
+        "Academic & policy reports"
+      ],
+      "layoutPairing": "Editorial split hero (58/42), 64ch serif prose column, sticky marginalia notes, muted sage callout wells",
+      "light": {
+        "bg": "#F9FAF6",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#EDF1E8",
+        "border": "#CFD6C7",
+        "ink": "#181C17",
+        "inkMuted": "#555E52",
+        "accent": "#3D5E43",
+        "accentInk": "#FFFFFF",
+        "success": "#2E6A44",
+        "warning": "#875B12",
+        "danger": "#A6423D"
+      },
+      "dark": {
+        "bg": "#141814",
+        "surface": "#1D231D",
+        "surfaceAlt": "#262E26",
+        "border": "#384338",
+        "ink": "#F3F6EF",
+        "inkMuted": "#9BA698",
+        "accent": "#8FB896",
+        "accentInk": "#141814",
+        "success": "#7EC295",
+        "warning": "#DFB25E",
+        "danger": "#E2807A"
+      },
+      "wcagContrast": {
+        "lightBody": 17.25,
+        "lightBodyOnBg": 16.46,
+        "lightMuted": 6.75,
+        "lightAccentBtn": 7.29,
+        "darkBody": 14.68,
+        "darkBodyOnBg": 16.44,
+        "darkMuted": 6.34,
+        "darkAccentBtn": 8.09
+      },
+      "whyItWorks": "Micro-tinted sage neutrals (H≈128°) soften white glare while deep botanical ink #3D5E43 carries serene print authority; works seamlessly with Georgia/Newsreader serif display headlines and subtle italic accents."
+    },
+    {
+      "id": "monochrome-studio-cobalt",
+      "num": 25,
+      "name": "Monochrome Studio Cobalt",
+      "nameZh": "单色工坊钴蓝",
+      "lineage": "claude-editorial",
+      "scenario": "ai-saas",
+      "mood": "Gallery minimalism, crisp architectural ink, decisive primary signal",
+      "bestFor": [
+        "Design tools",
+        "B2B SaaS workspaces",
+        "Collaborative whiteboards",
+        "Product specs"
+      ],
+      "layoutPairing": "Left 240px neutral rail + spacious fluid canvas + 1px hairline inspector + single cobalt primary action",
+      "light": {
+        "bg": "#F8F9FB",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#EEF1F6",
+        "border": "#D2D7E0",
+        "ink": "#12151C",
+        "inkMuted": "#555D6E",
+        "accent": "#1F54C7",
+        "accentInk": "#FFFFFF",
+        "success": "#1F6E4A",
+        "warning": "#8F5700",
+        "danger": "#B83232"
+      },
+      "dark": {
+        "bg": "#111318",
+        "surface": "#191C24",
+        "surfaceAlt": "#222732",
+        "border": "#323949",
+        "ink": "#F4F6FA",
+        "inkMuted": "#98A1B3",
+        "accent": "#7AA5FF",
+        "accentInk": "#111318",
+        "success": "#68C496",
+        "warning": "#E6AF52",
+        "danger": "#F07A7A"
+      },
+      "wcagContrast": {
+        "lightBody": 18.26,
+        "lightBodyOnBg": 17.34,
+        "lightMuted": 6.61,
+        "lightAccentBtn": 6.66,
+        "darkBody": 15.74,
+        "darkBodyOnBg": 17.17,
+        "darkMuted": 6.56,
+        "darkAccentBtn": 7.66
+      },
+      "whyItWorks": "92% cool-tinted monochrome slate lets user content and diagrams dominate, reserving high-conviction cobalt (#1F54C7 light / #7AA5FF dark) exclusively for active focus, selection outlines, and primary CTAs."
+    },
+    {
+      "id": "linear-crisp-violet-slate",
+      "num": 26,
+      "name": "Linear-Style Crisp Violet-Slate",
+      "nameZh": "极简靛紫石板",
+      "lineage": "claude-editorial",
+      "scenario": "dev-pro",
+      "mood": "Ultra-crisp keyboard-first engineering, refined indigo restraint, zero neon glare",
+      "bestFor": [
+        "Issue trackers",
+        "Roadmap planners",
+        "Sprint workspaces",
+        "Developer productivity suites"
+      ],
+      "layoutPairing": "Command-palette first + dense 40px list rows + split issue detail drawer + subtle 1px hairline borders",
+      "light": {
+        "bg": "#F9F9FC",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#F0F0F7",
+        "border": "#D6D6E4",
+        "ink": "#14141F",
+        "inkMuted": "#595970",
+        "accent": "#5346D6",
+        "accentInk": "#FFFFFF",
+        "success": "#1E6F4E",
+        "warning": "#8F5600",
+        "danger": "#BE3242"
+      },
+      "dark": {
+        "bg": "#121218",
+        "surface": "#1A1A23",
+        "surfaceAlt": "#232330",
+        "border": "#333345",
+        "ink": "#F4F4FA",
+        "inkMuted": "#9C9CB2",
+        "accent": "#A49CFF",
+        "accentInk": "#121218",
+        "success": "#6AC79F",
+        "warning": "#E6B055",
+        "danger": "#F27986"
+      },
+      "wcagContrast": {
+        "lightBody": 18.27,
+        "lightBodyOnBg": 17.38,
+        "lightMuted": 6.8,
+        "lightAccentBtn": 6.53,
+        "darkBody": 15.76,
+        "darkBodyOnBg": 17.03,
+        "darkMuted": 6.42,
+        "darkAccentBtn": 7.8
+      },
+      "whyItWorks": "Disciplined violet-slate avoids neon purple-cyan AI slop by keeping chroma tightly restrained in surfaces (C<0.015) and stepping indigo to crisp #5346D6 light / luminous #A49CFF dark with razor-sharp hairlines."
+    },
+    {
+      "id": "warm-coffee-documentation",
+      "num": 27,
+      "name": "Warm Coffee Documentation",
+      "nameZh": "暖咖技术文档",
+      "lineage": "claude-editorial",
+      "scenario": "docs-knowledge",
+      "mood": "Bookshop calm, low eye-strain archival warmth, approachable engineering docs",
+      "bestFor": [
+        "API documentation",
+        "Developer handbooks",
+        "RFC portals",
+        "Personal wikis"
+      ],
+      "layoutPairing": "3-column Docs shell (240px nav + 68ch centered prose + 200px sticky TOC) with warm-sand code blocks",
+      "light": {
+        "bg": "#FAF7F2",
+        "surface": "#FFFDF9",
+        "surfaceAlt": "#F1EAE0",
+        "border": "#D6CBBF",
+        "ink": "#1E1813",
+        "inkMuted": "#695C51",
+        "accent": "#7D4827",
+        "accentInk": "#FFFFFF",
+        "success": "#3F653E",
+        "warning": "#8B580E",
+        "danger": "#AC3E35"
+      },
+      "dark": {
+        "bg": "#181411",
+        "surface": "#231E1A",
+        "surfaceAlt": "#2E2722",
+        "border": "#423932",
+        "ink": "#F8F3EC",
+        "inkMuted": "#ABA094",
+        "accent": "#DBA178",
+        "accentInk": "#181411",
+        "success": "#8DB88A",
+        "warning": "#E4B567",
+        "danger": "#E67E75"
+      },
+      "wcagContrast": {
+        "lightBody": 17.29,
+        "lightBodyOnBg": 16.44,
+        "lightMuted": 6.36,
+        "lightAccentBtn": 7.43,
+        "darkBody": 14.95,
+        "darkBodyOnBg": 16.58,
+        "darkMuted": 6.44,
+        "darkAccentBtn": 8.18
+      },
+      "whyItWorks": "Espresso-tinted neutrals eliminate blue-light fatigue during deep technical reading; warm sepia code wells separate syntax clearly from surrounding prose without jarring dark boxes on light pages."
+    },
+    {
+      "id": "scientific-teal-ivory",
+      "num": 28,
+      "name": "Scientific Teal-Ivory",
+      "nameZh": "科研青绿象牙",
+      "lineage": "claude-editorial",
+      "scenario": "ai-saas",
+      "mood": "Empirical rigor, calm analytical clarity, museum-grade data storytelling",
+      "bestFor": [
+        "AI eval harnesses",
+        "Biotech & climate analytics",
+        "Benchmark explorers",
+        "Research decks"
+      ],
+      "layoutPairing": "1280×720 data narrative deck or 2-col benchmark split (methodology left + crisp SVG chart right)",
+      "light": {
+        "bg": "#FAF9F4",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#EBF1F0",
+        "border": "#C9D5D3",
+        "ink": "#111A1A",
+        "inkMuted": "#4E5F5E",
+        "accent": "#16696B",
+        "accentInk": "#FFFFFF",
+        "success": "#236B49",
+        "warning": "#8A5908",
+        "danger": "#B33E38"
+      },
+      "dark": {
+        "bg": "#111717",
+        "surface": "#192222",
+        "surfaceAlt": "#222E2E",
+        "border": "#324343",
+        "ink": "#F3F6F5",
+        "inkMuted": "#95A8A7",
+        "accent": "#6BC4C7",
+        "accentInk": "#111717",
+        "success": "#6DC299",
+        "warning": "#E3B25A",
+        "danger": "#E87A74"
+      },
+      "wcagContrast": {
+        "lightBody": 17.7,
+        "lightBodyOnBg": 16.79,
+        "lightMuted": 6.73,
+        "lightAccentBtn": 6.43,
+        "darkBody": 14.93,
+        "darkBodyOnBg": 16.67,
+        "darkMuted": 6.52,
+        "darkAccentBtn": 8.93
+      },
+      "whyItWorks": "Balances warm ivory paper against cool mineral teal (#16696B / #6BC4C7) so multi-series charts, confidence intervals, and benchmark tables read with scientific authority and zero visual clutter."
+    },
+    {
+      "id": "brutalist-newsprint-vermilion",
+      "num": 29,
+      "name": "Brutalist Newsprint Vermilion",
+      "nameZh": "粗野报纸朱红",
+      "lineage": "claude-editorial",
+      "scenario": "commerce-landing",
+      "mood": "Bold print manifesto, architectural honesty, unmistakable editorial punch",
+      "bestFor": [
+        "Launch microsites",
+        "Design manifestos",
+        "Editorial magazines",
+        "Print-ready fliers & decks"
+      ],
+      "layoutPairing": "Full-bleed ruled newspaper columns, oversized 64px serif/grotesk headlines, 0–4px corners, 1px solid ink rules",
+      "light": {
+        "bg": "#F4F1E8",
+        "surface": "#FCFBF7",
+        "surfaceAlt": "#E8E3D5",
+        "border": "#B8B2A3",
+        "ink": "#141311",
+        "inkMuted": "#57544C",
+        "accent": "#C2351E",
+        "accentInk": "#FFFFFF",
+        "success": "#2D663B",
+        "warning": "#875405",
+        "danger": "#B5251B"
+      },
+      "dark": {
+        "bg": "#151412",
+        "surface": "#1F1E1B",
+        "surfaceAlt": "#2B2925",
+        "border": "#46433C",
+        "ink": "#F6F3EB",
+        "inkMuted": "#A8A397",
+        "accent": "#F56B54",
+        "accentInk": "#151412",
+        "success": "#7BC28A",
+        "warning": "#E8B051",
+        "danger": "#F7766A"
+      },
+      "wcagContrast": {
+        "lightBody": 17.93,
+        "lightBodyOnBg": 16.44,
+        "lightMuted": 7.3,
+        "lightAccentBtn": 5.49,
+        "darkBody": 15.03,
+        "darkBodyOnBg": 16.6,
+        "darkMuted": 6.63,
+        "darkAccentBtn": 6.24
+      },
+      "whyItWorks": "Tactile unbleached newsprint (#F4F1E8) and sharp 1px rules give structural grit, while high-impact vermilion (#C2351E / #F56B54) delivers poster-grade focal tension without relying on gradients or 3D gimmicks."
+    },
+    {
+      "id": "calm-forest-focus",
+      "num": 30,
+      "name": "Calm Forest Focus",
+      "nameZh": "静谧深林专注",
+      "lineage": "claude-editorial",
+      "scenario": "wellness",
+      "mood": "Deep restorative focus, quiet confidence, organic long-session ergonomics",
+      "bestFor": [
+        "Note-taking apps",
+        "Focus timers",
+        "Mindful productivity tools",
+        "Sustainable fintech"
+      ],
+      "layoutPairing": "Distraction-free single column (640px) + collapsible outline drawer + generous 40% whitespace",
+      "light": {
+        "bg": "#F6F8F5",
+        "surface": "#FFFFFF",
+        "surfaceAlt": "#E9EFE8",
+        "border": "#C7D2C6",
+        "ink": "#131C15",
+        "inkMuted": "#4E5F51",
+        "accent": "#1F6444",
+        "accentInk": "#FFFFFF",
+        "success": "#1F6B46",
+        "warning": "#8A590C",
+        "danger": "#AD3F39"
+      },
+      "dark": {
+        "bg": "#101712",
+        "surface": "#18221B",
+        "surfaceAlt": "#212E25",
+        "border": "#324437",
+        "ink": "#F2F6F3",
+        "inkMuted": "#95A899",
+        "accent": "#74C79B",
+        "accentInk": "#101712",
+        "success": "#72C799",
+        "warning": "#E2B25D",
+        "danger": "#E67C76"
+      },
+      "wcagContrast": {
+        "lightBody": 17.43,
+        "lightBodyOnBg": 16.32,
+        "lightMuted": 6.82,
+        "lightAccentBtn": 7.08,
+        "darkBody": 15.0,
+        "darkBodyOnBg": 16.69,
+        "darkMuted": 6.5,
+        "darkAccentBtn": 9.0
+      },
+      "whyItWorks": "Low-chroma pine-tinted neutrals soothe prolonged screen focus while deep evergreen (#1F6444 light / #74C79B dark) anchors interactive controls with over 7:1 contrast in both modes."
+    }
+  ]
+}

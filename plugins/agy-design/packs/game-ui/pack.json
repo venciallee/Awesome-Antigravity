@@ -1,0 +1,16 @@
+{
+  "id": "game-ui",
+  "name": "Game UI — Genre-Native HUD & Tactile Craft",
+  "kind": "aesthetic",
+  "platform": "any",
+  "era": "2026",
+  "version": "1.0.0",
+  "description": "Dedicated Game UI pack covering Dark Fantasy RPG, Stylized Anime/Urban, Cozy Tactile Indie, and Sci-Fi Tactical HUD — enforcing atmospheric world art, luminous rarity/meter craft, pictorial sprites via image-generator, and strict separation from utility/editorial app chrome.",
+  "surfaceModes": ["dark", "light"],
+  "files": {
+    "tokensCss": "tokens.css",
+    "tokensJson": "tokens.json",
+    "guidance": "guidance.md",
+    "rules": "rules.json"
+  }
+}

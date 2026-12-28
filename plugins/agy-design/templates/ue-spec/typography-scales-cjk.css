@@ -1,0 +1,178 @@
+/*
+ * AGY Design — Zero-CDN Modular Type Scales & CJK + Latin Mixed Typography
+ * CSP-safe (zero external fonts/CDNs), 4px-baseline snapped, 1.35x Dynamic Type resilient.
+ */
+
+:root {
+  /* Latin FIRST, CJK SECOND so ASCII digits & English use crisp Latin metrics */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+               "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei",
+               system-ui, sans-serif;
+  --font-serif: Georgia, "New York", "Iowan Old Style",
+                "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas,
+               "PingFang SC", "Microsoft YaHei", monospace;
+
+  /* Default: Balanced Mobile / SaaS (1.200 Minor Third, base 16px) */
+  --t-hero: 2.5rem;      /* 40px */ --lh-hero: 1.10; --tr-hero: -0.03em;
+  --t-h1:   2.125rem;    /* 34px */ --lh-h1:   1.18; --tr-h1:   -0.025em;
+  --t-h2:   1.75rem;     /* 28px */ --lh-h2:   1.29; --tr-h2:   -0.02em;
+  --t-h3:   1.25rem;     /* 20px */ --lh-h3:   1.35; --tr-h3:   -0.01em;
+  --t-body: 1rem;        /* 16px */ --lh-body: 1.50; --tr-body: 0em;
+  --t-sm:   0.8125rem;   /* 13px */ --lh-sm:   1.42; --tr-sm:   0em;
+  --t-xs:   0.75rem;     /* 12px */ --lh-xs:   1.33; --tr-xs:   0.05em;
+}
+
+/* Scale A: Dense Pro / Dev Tool (1.125 Major Second, base 14px) */
+[data-type-scale="pro-1125"] {
+  --t-hero: 1.5625rem;   /* 25px */ --lh-hero: 1.28; --tr-hero: -0.02em;
+  --t-h1:   1.375rem;    /* 22px */ --lh-h1:   1.27; --tr-h1:   -0.018em;
+  --t-h2:   1.25rem;     /* 20px */ --lh-h2:   1.40; --tr-h2:   -0.015em;
+  --t-h3:   1rem;        /* 16px */ --lh-h3:   1.50; --tr-h3:   -0.01em;
+  --t-body: 0.875rem;    /* 14px */ --lh-body: 1.43; --tr-body: 0em;
+  --t-sm:   0.75rem;     /* 12px */ --lh-sm:   1.33; --tr-sm:   0.01em;
+  --t-xs:   0.6875rem;   /* 11px */ --lh-xs:   1.45; --tr-xs:   0.06em;
+}
+
+/* Scale B: Balanced Mobile / SaaS (1.200 Minor Third, base 16px) */
+[data-type-scale="balanced-1200"] {
+  --t-hero: 2.5rem;      /* 40px */ --lh-hero: 1.10; --tr-hero: -0.03em;
+  --t-h1:   2.125rem;    /* 34px */ --lh-h1:   1.18; --tr-h1:   -0.025em;
+  --t-h2:   1.75rem;     /* 28px */ --lh-h2:   1.29; --tr-h2:   -0.02em;
+  --t-h3:   1.25rem;     /* 20px */ --lh-h3:   1.35; --tr-h3:   -0.01em;
+  --t-body: 1rem;        /* 16px */ --lh-body: 1.50; --tr-body: 0em;
+  --t-sm:   0.8125rem;   /* 13px */ --lh-sm:   1.42; --tr-sm:   0em;
+  --t-xs:   0.75rem;     /* 12px */ --lh-xs:   1.33; --tr-xs:   0.05em;
+}
+
+/* Scale C: Editorial / Landing / Docs (1.250 Major Third, base 16-17px) */
+[data-type-scale="editorial-1250"] {
+  --t-hero: 3.75rem;     /* 60px */ --lh-hero: 1.07; --tr-hero: -0.03em;
+  --t-h1:   3rem;        /* 48px */ --lh-h1:   1.08; --tr-h1:   -0.025em;
+  --t-h2:   2.25rem;     /* 36px */ --lh-h2:   1.22; --tr-h2:   -0.02em;
+  --t-h3:   1.75rem;     /* 28px */ --lh-h3:   1.29; --tr-h3:   -0.015em;
+  --t-body: 1rem;        /* 16px */ --lh-body: 1.62; --tr-body: 0em;
+  --t-sm:   0.8125rem;   /* 13px */ --lh-sm:   1.54; --tr-sm:   0.01em;
+  --t-xs:   0.75rem;     /* 12px */ --lh-xs:   1.33; --tr-xs:   0.08em;
+}
+
+/* Scale D: Canonical 1280x720 Keynote / Deck (1.333 Perfect Fourth, base 18px) */
+[data-type-scale="deck-1333"] {
+  --t-hero: 4.5rem;      /* 72px */ --lh-hero: 1.05; --tr-hero: -0.035em;
+  --t-h1:   3.5rem;      /* 56px */ --lh-h1:   1.11; --tr-h1:   -0.03em;
+  --t-h2:   2.5rem;      /* 40px */ --lh-h2:   1.18; --tr-h2:   -0.025em;
+  --t-h3:   1.5rem;      /* 24px */ --lh-h3:   1.33; --tr-h3:   -0.01em;
+  --t-body: 1.125rem;    /* 18px */ --lh-body: 1.55; --tr-body: 0em;
+  --t-sm:   0.875rem;    /* 14px */ --lh-sm:   1.43; --tr-sm:   0.04em;
+  --t-xs:   0.875rem;    /* 14px slide hard floor */ --lh-xs: 1.43; --tr-xs: 0.06em;
+}
+
+/* Base Latin + CJK Mixed Typography Hygiene */
+body {
+  font-family: var(--font-sans);
+  font-size: var(--t-body);
+  line-height: var(--lh-body);
+  letter-spacing: var(--tr-body);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  line-break: strict;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  hanging-punctuation: allow-end;
+  text-spacing-trim: trim-start;
+  text-autospace: normal;
+}
+
+/* CJK Optical Compensation (30-40 Hanzi/line, airy 1.72 leading, <= 600 small-text cap) */
+:lang(zh),
+.cjk-prose {
+  line-height: 1.72;
+  letter-spacing: 0.015em;
+  font-feature-settings: "halt" 1;
+}
+
+:lang(zh) p,
+.cjk-prose p {
+  max-width: 38em;
+  text-wrap: pretty;
+}
+
+:lang(zh) :is(h1, h2, h3),
+.cjk-heading {
+  line-height: 1.28;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+:lang(zh) :is(small, .meta, .badge, .eyebrow) {
+  font-weight: 500;
+}
+
+/* Tabular Numerals & Baseline-Locked KPI Utility */
+.num,
+[data-metric] {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.kpi-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.kpi-currency {
+  font-size: 0.52em;
+  font-weight: 500;
+  color: var(--color-text-muted, #65645e);
+  transform: translateY(-0.28em);
+}
+
+.kpi-figure {
+  font-size: var(--t-hero);
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.kpi-unit {
+  font-size: 0.42em;
+  font-weight: 500;
+  color: var(--color-text-muted, #65645e);
+  letter-spacing: 0;
+}
+
+.kpi-delta {
+  margin-left: 8px;
+  font-size: var(--t-xs);
+  font-weight: 600;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Metadata Row Rhythm (Use Latin middle dot U+00B7 ·) */
+.meta-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--t-sm);
+  color: var(--color-text-muted, #65645e);
+}
+
+.meta-row > .sep {
+  opacity: 0.45;
+  user-select: none;
+}
+
+/* Descender- & CJK-Stroke-Safe 2-Line Clamp (Never pair with rigid fixed height) */
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.5;
+  padding-bottom: 0.08em;
+  overflow-wrap: anywhere;
+}

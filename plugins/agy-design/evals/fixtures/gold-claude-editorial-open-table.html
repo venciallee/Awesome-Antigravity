@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN" data-platform="web" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=1280, initial-scale=1" />
+  <title>Editorial Paper — Open Borderless Summary Table</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 1280px;
+      min-height: 800px;
+      background: #FAF9F5;
+      color: #141413;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 15px;
+      line-height: 1.7;
+      word-break: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .ep-page {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 48px 32px 56px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+      background: #FAF9F5;
+    }
+
+    .ep-header {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .ep-eyebrow {
+      font-size: 13px;
+      font-weight: 500;
+      color: #52504A;
+      letter-spacing: 0.04em;
+    }
+
+    .ep-title {
+      margin: 0;
+      font-family: Georgia, "Iowan Old Style", "Songti SC", "Noto Serif CJK SC", serif;
+      font-size: 32px;
+      font-weight: 600;
+      line-height: 1.25;
+      color: #141413;
+    }
+
+    .ep-lead {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.7;
+      color: #52504A;
+      max-width: 680px;
+    }
+
+    .ep-section {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .ep-h2 {
+      margin: 0;
+      font-family: Georgia, "Iowan Old Style", "Songti SC", "Noto Serif CJK SC", serif;
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 1.35;
+      color: #141413;
+    }
+
+    .ep-prose {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.7;
+      color: #141413;
+    }
+
+    /* Claude-style chromeless editorial-open table: transparent header, zero vertical borders, flush-left */
+    table.ag-table-open {
+      width: 100%;
+      border-collapse: collapse;
+      border: none;
+      background: transparent;
+      text-align: left;
+      font-size: 14px;
+      line-height: 1.65;
+    }
+
+    table.ag-table-open thead th {
+      background: transparent;
+      border-top: none;
+      border-left: none;
+      border-right: none;
+      border-bottom: 1.5px solid #141413;
+      padding: 10px 24px 10px 0;
+      font-size: 13px;
+      font-weight: 600;
+      color: #141413;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    table.ag-table-open thead th:last-child,
+    table.ag-table-open tbody td:last-child {
+      padding-right: 0;
+    }
+
+    table.ag-table-open tbody td {
+      background: transparent;
+      border-top: none;
+      border-left: none;
+      border-right: none;
+      border-bottom: 1px solid #E6E3DA;
+      padding: 12px 24px 12px 0;
+      color: #141413;
+      vertical-align: top;
+    }
+
+    table.ag-table-open tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .ep-col-key {
+      font-weight: 600;
+      white-space: nowrap;
+      width: 180px;
+      color: #141413;
+    }
+
+    .ep-col-meta {
+      color: #52504A;
+      font-family: "SF Mono", Menlo, Consolas, monospace;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .ep-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 16px;
+      border-top: 1px solid #E6E3DA;
+      gap: 16px;
+    }
+
+    .ep-footnote {
+      margin: 0;
+      font-size: 13px;
+      color: #52504A;
+    }
+
+    .ep-action {
+      min-height: 44px;
+      padding: 10px 18px;
+      border-radius: 12px;
+      border: 1px solid #8F3B1F;
+      background: #8F3B1F;
+      color: #FFFFFF;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .ep-action:focus-visible {
+      outline: 2px solid #141413;
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body>
+  <main class="ep-page" data-ue-id="ep-main">
+    <header class="ep-header" data-ue-id="ep-header">
+      <div class="ep-eyebrow" data-ue-id="ep-eyebrow">ARCHITECTURE NOTE · ISSUE 14</div>
+      <h1 class="ep-title" data-ue-id="ep-title">边缘缓存与本地同步策略对比</h1>
+      <p class="ep-lead" data-ue-id="ep-lead">
+        面向跨区域静态资源与轻量设计稿同步场景，以下汇总了三种主流本地优先存储模式在延迟、离线一致性与存储开销上的核心权衡。
+      </p>
+    </header>
+
+    <section class="ep-section" data-ue-id="ep-table-section">
+      <h2 class="ep-h2" data-ue-id="ep-table-heading">方案对比摘要</h2>
+      <p class="ep-prose" data-ue-id="ep-prose-intro">
+        在单机工作台模式下，读写路径完全运行于本地文件系统，无需外部数据库依赖，因此可将同步延迟稳定控制在毫秒级。
+      </p>
+
+      <table class="ag-table-open" data-table-variant="editorial-open" data-ue-id="ep-open-table">
+        <thead>
+          <tr>
+            <th>同步策略</th>
+            <th>核心机制与适用场景</th>
+            <th>典型延迟</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="ep-col-key">原子文件落盘</td>
+            <td>先写入同目录临时文件再执行原子 rename，确保断电或并发写入时不产生半截 JSON。</td>
+            <td class="ep-col-meta">1.2 ms</td>
+          </tr>
+          <tr>
+            <td class="ep-col-key">增量快照日志</td>
+            <td>仅追加字段级变更记录并按检查点合并，适合高频细粒度画布属性调优与撤回重做。</td>
+            <td class="ep-col-meta">2.8 ms</td>
+          </tr>
+          <tr>
+            <td class="ep-col-key">内容哈希索引</td>
+            <td>按文件 SHA-256 签名跳过未变更资源，在多画板批量校验与导出阶段减少重复编译。</td>
+            <td class="ep-col-meta">4.5 ms</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer class="ep-footer" data-ue-id="ep-footer">
+      <p class="ep-footnote" data-ue-id="ep-footnote">数据基于本地 NVMe 基准测试汇总 · 2026 Q3</p>
+      <button type="button" class="ep-action" data-ue-id="ep-export-btn">导出评审摘要</button>
+    </footer>
+  </main>
+</body>
+</html>

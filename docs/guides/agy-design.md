@@ -1,0 +1,127 @@
+# Design UI, mobile UE and decks locally · 本地画移动端 UE、前端与 PPT 设计稿
+
+[English](#english) · [简体中文](#中文) · [README](../../README.md)
+
+## English
+
+<img src="../showcase/agy-design.en.png" width="400" alt="Illustration: Antigravity opens a local multi-board canvas with connected iOS screens, live Tweaks sliders, passing WCAG checks, and PPTX, Figma and Handoff exports">
+
+AGY Design turns Antigravity into a local multi-board design studio. You co-author your project's UE specification, draw mobile UE, web apps, decks, documents and 3D scenes on an interactive canvas in the side pane, run automated visual checks, and export to editable PPTX, PDF, Figma or developer handoff. Everything stays on your machine in `<workspace>/.design/` with no cloud backend.
+
+### Set up
+
+You need Node.js 22 or later (for building and full runtime support). Run this from the root of this repository:
+
+```sh
+mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemini/config/plugins/agy-design
+```
+
+Reopen Antigravity and ask it to run `design_doctor`. The plugin runs from this folder, so keep the folder where it is.
+
+**Optional local engines.** Core design, canvas editing, static checks and native editable PPTX work with Node.js alone. Two optional tools unlock extra capabilities if installed on your machine:
+
+- **Chrome or Chromium** (or set `CHROME_PATH`): unlocks full headless CDP visual probes (real layout overlap, rendered contrast, accessibility tree), screenshot PPTX, vector PDF and contact sheets.
+- **Blender (`blender` in `PATH`)**: unlocks procedural `.glb` meshes and Cycles/EEVEE studio renders. Without Blender, 3D scenes fall back automatically to pure Three.js previews inside the canvas.
+
+### Use it
+
+Start by typing `/design` to open the side-pane canvas immediately, or send a full prompt directly:
+
+> `/design`
+
+> Help me create a custom UE spec for this project starting from `custom-blank`, pick a clean palette from the 30 WCAG-verified palettes, and design a 3-screen iOS onboarding flow with clickable hotspots.
+
+> Index this repo's Tailwind tokens, explore 3 distinct directions for our settings workspace with a live Tweaks panel, and run `design_probe` to check contrast and touch targets.
+
+> Build a 6-slide `1280×720` product architecture deck, review it in the canvas, and export both an editable `.pptx` and a developer handoff bundle.
+
+> Create an interactive 3D hero showcase scene on the canvas and render a studio preview.
+
+**Co-author your UE spec, layouts, tables and typography.** Instead of forcing a generic theme, start from `templates/ue-spec/custom-blank.template.json` (or the iOS, Android, Web and MiniProgram starter templates), mix in any of the 30 WCAG 2.2 AA verified Light/Dark palettes (`color-palettes-30.json`), pick from 12 `@container`-driven layout archetypes (`layout-archetypes-12.json`), apply the 3-archetype table system (`tables-3-archetypes.css`: `editorial-open` chromeless booktabs, `saas-operational` sticky hairline, or `editable-grid`) and 4 modular type scales with Latin-first CJK mixed typography (`typography-scales-cjk.css`), or layer any of the **14 built-in Design Packs** (5 platform packs + 9 aesthetic/domain packs including `minimal-workbench`, `warm-async-workspace`, `organic-lifestyle`, `luxury-commerce`, `expressive-consumer`, and dedicated `game-ui` covering Dark Fantasy RPG, Stylized Anime/Urban, Cozy Tactile Indie, and Sci-Fi Tactical HUD — with `apple-ios@26-liquid-glass`, `android-m3@expressive`, `dribbble-craft`, and `web@wcag2.2` encoding borderless-first, atmospheric lighting, and ADA 2026 / Mobbin 80→95 craft elevation guidance). Each mounted board preserves its own intended light/dark surface mode independent of the IDE theme, and every board write also generates a 100% self-contained standalone preview at `.design/previews/<id>.html`.
+
+**Design RFC, divergent strategy & 5-state flow continuity.** For complex greenfield multi-screen products, `/design` and `design-studio` frame a compact **Design RFC** (`data-doc-type="design-rfc"` board or chat alignment block) declaring the **North Star Metric**, **Explicit Non-Goals**, and **2–3 divergent interaction directions** with a **Tradeoff Matrix** before hi-fi pixel execution—while skipping straight to the canvas for bare `/design`, single-component tweaks, or surgical fixes so fast paths stay instant. Core product flows default to a **5-State Lifecycle** (`Ideal`, `Actionable Empty`, `Calibrating`, `Loading Skeleton`, `Recoverable Error`) with context-preserving patterns like Side Peek drawers and non-blocking undo toasts.
+
+**Edit without spending model tokens.** Use the canvas **Tweaks** panel to adjust spacing, radius, contrast or layout density live on the artboard. Shared `<ag-part>` partials and `<ag-icon>` SVGs expand at compile time across the canvas, probes and exports, so one component edit propagates cleanly across every screen.
+
+**Projects & Drafts Hub and active chat binding.** Manage both code-repo and standalone design projects from the Studio Hub (`←` in the top-left pill, auto-opened in global view when 2+ projects exist), browse and bulk-approve/move/archive drafts across all workspaces, and bind any project to your active Antigravity chat (`Project: <name>` context pill).
+
+**Canvas-first Apple × Linear Studio & `/design` instant open.** Type `/design` in chat to immediately open the side-pane canvas (`aux_pane`), or launch the full-page **Library** view (`global` entrypoint). The studio matches Antigravity's native light (`#F5F5F7`) or dark (`#111112`) chrome with floating glass top pills, a floating bottom tool dock, and a 1×4 empty-canvas artboard picker (`Desktop`, `Phone`, `Slide 16:9`, `Doc`) that creates a persisted `.design/boards/` file in one click. Click **Ask Antigravity** on the dock to message your active chat or start a new session (`design_app_prompt_agent`) with zero extra CLI setup. Open the on-demand **Library** overlay (`Page 1 ▾`) to search across projects, compare screens in 4 diff modes (Side-by-Side, Split Curtain, Onion-Skin, Pixel Heatmap plus `data-ue-id` structural diff), pin inline comments, freeze `approved` boards, and branch in one click.
+
+**Touch-first mobile infinite canvas & native mobile bridge.** On mobile viewports (`<640px` or coarse touch pointer), the same offline `canvas.html` switches automatically to touch ergonomics: two-finger pinch-zoom and pan with real Chromium JPEG LOD0 thumbnails auto-persisted during `design_probe` (with clean neutral SVG fallback), a `1/N` Focus Pager with interactive **Play** hotspot navigation, `50vh` half-sheet drawers (**Pages**, **Tweaks**, **Comments**, **Share**), a floating horizontal element property bar with design-token swatches, and a 7-tool bottom pill dock for direct element insert, resize, lock, and delete (`el.insert`, `el.toggleLock`, `el.delete`). A built-in `NativeBridgeTransport` lets iOS `WKWebView` and Android `WebView` host apps embed the canvas offline with strict mobile memory caps (`K <= 2` live Shadow DOM boards, `32 MiB` bitmap LRU) and FIFO offline op replay.
+
+**Modular 4-layer UI-vs-Logic generated code & engineering handoff pack.** Boards compile and export across four cleanly separated layers — `tokens/` (CSS variables + W3C DTCG), `components/` (reusable semantic Light-DOM parts via `<ag-part>`), `views/` (pure declarative HTML + CSS with zero inline `<script>` or `on*=` handlers), and `logic/` (isolated `*.controller.js` controllers + `flows.json`) — enforced statically by `ARCH-UI-LOGIC-01` and `ARCH-COMP-MOD-01` probes. Developer handoff bundles (`.design/handoff/`) also ship a single-source semantic `specs/ue/ue-spec.json` (authority order, wait ladder, spring curves, semantic states, popup escalation ladder, terminology), `STANDARD.md`, Swift/Kotlin/TypeScript specs with parity tests, a `scripts/render-ue-spec.mjs --check` CI drift gate, a "baseline only goes down" target-repo ratchet linter (`verification/verify-ui-standard.mjs`), PR-sized Agent execution prompts (`prompts/00-read-first.md`, `01+`), a `.design-delta/` SHA-256 sync manifest, retired-board tombstones (`RETIRED.md`, via `design_set_board_status` `supersededBy`), and a zero-CDN offline visual gallery (`index.html`).
+
+**Automated checks, fast-path taste review, Claude Design interop & multi-format export.** `design_probe` captures **2x Retina lossless PNG** screenshots (`shots/<id>.png` and `contact-sheet.png`) and enforces 10 deterministic layout/hierarchy/CJK guardrails, 9 table guardrails (`TABLE-01`..`TABLE-08` and variant-aware `TABLE-OPEN-01`), anti-mediocrity, copy-leak & asset/motion probes (`TASTE-CARDSOUP-01`, `TASTE-COLOR-MUD-01`, `ASSET-GAME-01`, `ASSET-DUP-01`, `COPY-META-LEAK-01`, `FLOW-MOTION-01`), RFC/flow/diagram/docs/paywall contracts (`P9-RFC-01`, `FLOW-EMPTY-01`, `FLOW-STATE-01`, `FLOW-PAYWALL-01`, `DIAG-SVG-01`, `DOCS-WALL-01`), live CDP layout/dock/KPI and interactive flow state-machine probes (`TYPE-KPI-WRAP-01`, `IOS-DOCK-MARGIN-01`, `FLOW-CDP-ESC-01`, `FLOW-CDP-SCROLL-01`, `FLOW-CDP-STATE-01` verifying single-line KPIs, floating dock margins, real `Escape` dismissal, `<= 8px` scroll preservation, clickable empty/error CTAs, non-blocking toasts, and 5-state coverage), plus contrast and touch-target audits. On newly created or multi-screen deliverables, the isolated `design-verifier` subagent runs a ruthless fast-path P9 Art-Director gate (9 Hard Auto-Fail Veto Gates including `VETO-IA-META-DATA-01` on 2x Retina individual board PNGs, anti-inflation calibration, side-by-side ADA 2026 / Mobbin reference flaw critiques, 5-point 80→95 elevation checklist, max 2 repair cycles, never running full offline eval suites live), followed by a mandatory final `design_probe` re-check. Export directly to native editable PPTX, screenshot PPTX with speaker notes, print-ready vector PDF, single-file offline HTML, a zero-server stakeholder review bundle (with comment round-trip via `design_import_review_feedback`), a developer handoff bundle (`.design/handoff/`), layered Figma SVG, an idempotent local Figma Plugin Bridge IR (`figma-bridge/`, works on Figma's free plan), **Claude Design packages** (`claude-bundle`, `claude-canvas-html`, `claude-design-system` with Light-DOM flattening, `/*EDITMODE-BEGIN*/` Tweaks, `data-agy-sync-id` round-trip sync and a mandatory `privacyMode: "block"` cloud-upload privacy gate — plus `design_import_claude` to safely import Claude Design HTML/ZIP/PNG exports back into `.design/`), or 3D Three.js / Blender renders.
+
+**Privacy and Git hygiene.** All files stay in `<workspace>/.design/`. The plugin auto-scaffolds `.design/.gitignore` to keep local camera state in `.local/session.json` out of Git, shards Format v2 metadata per board to avoid merge conflicts, and runs `design_privacy_scan` to catch secrets, personal paths or PII before sharing.
+
+### How it works
+
+1. **Antigravity calls a local MCP server.** The plugin bundles a zero-cloud stdio MCP server (`runtime/dist/mcp-server.js`) with 40 `design_*` tools covering specs, token indexing, board CRUD, components, probes, lifecycle freezes, releases, GC, privacy scans, native agent prompting, Claude Design interop and exports.
+2. **Codebase tokens stay in sync.** A deterministic scanner reads Tailwind CSS, CSS/SCSS/Less variables, SwiftUI, Jetpack Compose / Android XML, Flutter and MiniProgram styles into W3C DTCG `.design/tokens.json` and `.design/DESIGN.md`, and flags drift in `.design/DESIGN-SYNC.md`.
+3. **You design on an offline canvas.** The bundled MCP App (`ui://agy-design/canvas.html`) renders Shadow DOM artboards with 11 zero-CDN starter components (iOS, Android, MiniProgram, responsive web, flow canvas, deck, print doc, motion, 3D and Tweaks), spatial culling and flow arrows.
+4. **Four-layer automated E2E and P9 v3 Eval CI gate.** Every change is verified locally and in GitHub Actions across 4 deterministic layers: runtime unit tests + byte-identical `dist/` builds, an 11-scenario live 35-tool stdio MCP E2E suite (`evals/run-e2e-mcp.mjs`, including Claude Design round-trip & privacy gate), headless Chrome CDP UI E2E checks (`evals/run-e2e-browser.mjs`), and an executable **42-fixture Craft, Flow & Anti-Slop benchmark gate** (`evals/run-eval.mjs --benchmark-ci`: 18 Gold positive fixtures + 24 Adversarial Traps verifying exact rule recall and Anti-Dribbblisation dual-score caps) backed by the **10-dimension v3 rubric (`evals/rubric-p9-v3.json`)**, 100 golden prompts, 44 structured ADA/Dribbble/Mobbin/Game reference benchmarks, 70 calibration pairs, and an **honest two-axis `--audit-self`** separating deterministic `harnessReadinessScore` from empirical `visualCraftEvidenceScore` (hard-capping `overallP9Score <= 78` until `>= 80%` real reference PNGs and a verified blind Arena report prove `<= 50 Elo` gap).
+
+[All tools, workspace layout and troubleshooting](../../plugins/agy-design/README.md#english)
+
+## 中文
+
+<img src="../showcase/agy-design.zh.png" width="400" alt="示意图：Antigravity 打开本地多画板画布，展示连线的 iOS 界面、实时 Tweaks 滑块、通过的 WCAG 检查以及 PPTX、Figma 和 Handoff 导出">
+
+AGY Design 把 Antigravity 变成一个本地多画板设计工作室。你可以和 Agent 共同制定项目的 UE 规范，在侧栏画布上画移动端 UE、Web 前端、PPT 演示文稿、打印文档和 3D 场景，跑自动视觉检查，再导出为可编辑 PPTX、PDF、Figma 或研发交付包。所有文件都保存在本机的 `<workspace>/.design/` 目录，不依赖云端服务。
+
+### 安装
+
+需要 Node.js 22 或更高版本。在本仓库根目录运行：
+
+```sh
+mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemini/config/plugins/agy-design
+```
+
+重开 Antigravity，让它运行 `design_doctor`。插件直接从这个目录运行，装好后不要移动它。
+
+**可选的本地引擎。** 只装 Node.js 就能用核心画板、实时编辑、静态检查和原生可编辑 PPTX 导出。如果本机装了下面两个工具，会自动解锁更多能力：
+
+- **Chrome 或 Chromium**（或设置 `CHROME_PATH`）：解锁完整的无头 CDP 视觉检查（真实重叠、渲染对比度、无障碍树）、截图版 PPTX、矢量 PDF 和拼图预览。
+- **Blender（`PATH` 中有 `blender`）**：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；未安装时 3D 场景会自动降级为画布内纯 Three.js 预览。
+
+### 使用
+
+在对话里直接输入 `/design` 即可秒开右侧画布，也可以直接附带完整需求：
+
+> `/design`
+
+> 从 `custom-blank` 开始帮我制定本项目的 UE 规范，从 30 套 WCAG 色板里挑一套配色，画一个 3 屏可点击的 iOS 引导流程。
+
+> 扫描这个仓库的 Tailwind Design Tokens，为设置页探索 3 个视觉方向并带上 Tweaks 调参面板，然后运行 `design_probe` 检查对比度和触控热区。
+
+> 做一套 6 页 `1280×720` 产品架构演示文稿，在画布里确认后，同时导出可编辑 `.pptx` 和研发交付包。
+
+> 在画布里做一个可交互的 3D 产品主视觉场景，并渲染一张棚拍预览图。
+
+**共创 UE 规范、布局、表格与中英混排。** 不用被固定模板绑死——可以从空白协作模板 `templates/ue-spec/custom-blank.template.json`（或 iOS、Android、Web、小程序起手模板）出发，搭配 30 套通过 WCAG 2.2 AA 校验的浅/深双模色板（`color-palettes-30.json`）、12 套 `@container` 响应式布局原型（`layout-archetypes-12.json`）、三式数据表体系（`tables-3-archetypes.css`：`editorial-open` 无框书页表、`saas-operational` 吸顶发丝业务表、`editable-grid` 电子表格）和 4 套模块化字阶与拉丁优先中英混排 CSS（`typography-scales-cjk.css`），再叠加 **14 个内置 Design Pack**（5 个平台规范包 + 9 个美学/领域风格包，含 `minimal-workbench`、`warm-async-workspace`、`organic-lifestyle`、`luxury-commerce`、`expressive-consumer` 与专用游戏包 `game-ui`，覆盖暗黑奇幻 RPG、二次元潮流动作、治愈系独立游戏与科幻战术 HUD；`apple-ios@26-liquid-glass`、`android-m3@expressive`、`dribbble-craft` 与 `web@wcag2.2` 内置无框减法、物理光照与 ADA 2026 / Mobbin 80→95 工艺跃升指引）。每个画板在画布中严格保持自身浅/深色模式不被深色 IDE 宿主反转，同时每次写入画板都会自动生成 100% 自包含的独立预览页 `.design/previews/<id>.html`。
+
+**Design RFC 多方向策略与五态流程连续性。** 面对复杂全新多屏需求，`/design` 与 `design-studio` 会先产出精简 **Design RFC**（`data-doc-type="design-rfc"` 画板或对话对齐块），明确**北极星指标（North Star）**、**显式 Non-Goals** 以及 **2–3 个真正不同的交互/流程方向与权衡矩阵（Tradeoff Matrix）**，对齐策略后再做高保真像素；空 `/design`、单组件微调或局部修补则自动跳过该门禁，保持秒级快路径。核心业务流默认覆盖**五态生命周期**（`Ideal`、`Actionable Empty`、`Calibrating`、`Loading Skeleton`、`Recoverable Error`），并优先用 Side Peek 抽屉与非阻塞撤销 Toast 保持上下文连贯。
+
+**零 Token 实时调参和组件复用。** 在画布的 **Tweaks** 面板里直接拖滑块改圆角、间距、密度，不消耗模型 Token。公共 `<ag-part>` 片段和 `<ag-icon>` SVG 图标会在画布、检查和导出时统一展开，改一处即可同步更新所有页面。
+
+**项目与草稿管理中心及对话绑定。** 在设计中心（左上角 `←` 入口，全局视图存在 2 个及以上项目时自动进入）统一管理代码仓库与独立设计项目，跨工作区检索并批量通过、移动或归档草稿，并一键将当前活跃项目绑定到 Antigravity 对话上下文（`Project: <name>` 上下文胶囊）。
+
+**Apple × Linear 画布优先工作室与 `/design` 秒开。** 在对话中输入 `/design` 即可第一时间打开右侧 `aux_pane` 画布，也可以从全局入口打开全屏 **Library**。工作室自动贴合 Antigravity 原生浅色（`#F5F5F7`）与深色（`#111112`）外观，提供悬浮玻璃顶栏胶囊、底部悬浮工具栏，以及空画布 1×4 一键起手画板选择器（`Desktop`、`Phone`、`Slide 16:9`、`Doc`，点一下即生成落盘画板）。点击底栏 **Ask Antigravity** 可在单层无嵌套输入框中直接向当前对话或新会话发送设计指令（`design_app_prompt_agent`，无需额外 CLI）。需要跨项目检索、4 种 Diff 对比（并排、分屏卷帘、洋葱皮、像素热力图 + `data-ue-id` 结构化对比）、元素评论、`approved` 冻结或一键分支时，随时点左上角 `Page 1 ▾` 切入资产库。
+
+**移动端触控无限画布与原生桥接。** 在移动端视口（`<640px` 或触控指针）下，同一份离线 `canvas.html` 自动切换为触控优先交互：双指缩放平移搭配 `design_probe` 自动落盘的真实 Chromium JPEG 缩略图（未渲染时回退极简中性 SVG 骨架）、`1/N` 聚焦翻页器与可点击热区的 **Play** 交互模式、`50vh` 半屏抽屉（**Pages**、**Tweaks**、**Comments**、**Share**）、带设计令牌色板的悬浮横向元素属性条，以及底部 7 工具胶囊栏（支持直接插入、缩放、锁定与删除元素并落盘）。内置 `NativeBridgeTransport` 支持 iOS `WKWebView` 与 Android `WebView` 离线内嵌，自动启用移动端内存预算（`K <= 2` 活态 Shadow DOM、`32 MiB` 位图 LRU）与断网操作队列重放。
+
+**四层模块化 UI 与逻辑分离及工程级研发交付包。** 画板编译与研发交付包按 `tokens/`（设计变量）、`components/`（`<ag-part>` 复用纯 UI 组件）、`views/`（纯声明式 HTML + CSS，零内联 `<script>` 与 `on*=` 事件）与 `logic/`（独立 `*.controller.js` 控制器 + `flows.json`）四层解耦输出，并由 `ARCH-UI-LOGIC-01` 与 `ARCH-COMP-MOD-01` 静态探针自动把关。同时，`.design/handoff/` 附带单一事实源语义规范 `specs/ue/ue-spec.json`（裁决优先级、等待阶梯、物理弹簧、语义状态机、弹窗升级阶梯、术语黑白名单）、`STANDARD.md`、Swift/Kotlin/TypeScript 规范与跨端对齐单测、`scripts/render-ue-spec.mjs --check` 防漂移门禁、“只降不升”目标代码仓棘轮检查器（`verification/verify-ui-standard.mjs`）、按 PR 拆分的 Agent 施工剧本（`prompts/00-read-first.md`、`01+`）、`.design-delta/` SHA-256 增量清单、废弃画板墓碑跳转卡（`RETIRED.md`，配合 `design_set_board_status` 的 `supersededBy`）以及零 CDN 离线图册页（`index.html`）。
+
+**自动化门禁、快路径审美验收、Claude Design 双向互操作与多格式导出。** `design_probe` 自动抓取 **2x Retina 无损 PNG** 截图（`shots/<id>.png` 与 `contact-sheet.png`），并自动校验 10 条布局/视觉层级/中英混排规则、9 条数据表规则（`TABLE-01`..`TABLE-08` 及变体感知 `TABLE-OPEN-01`）、反平庸/元数据泄漏/资产与动效门禁（`TASTE-CARDSOUP-01`、`TASTE-COLOR-MUD-01`、`ASSET-GAME-01`、`ASSET-DUP-01`、`COPY-META-LEAK-01`、`FLOW-MOTION-01`）、RFC/流程/架构图/文档/付费墙契约（`P9-RFC-01`、`FLOW-EMPTY-01`、`FLOW-STATE-01`、`FLOW-PAYWALL-01`、`DIAG-SVG-01`、`DOCS-WALL-01`）、实机 CDP 排版/底栏安全边距与交互状态机探针（`TYPE-KPI-WRAP-01`、`IOS-DOCK-MARGIN-01`、`FLOW-CDP-ESC-01`、`FLOW-CDP-SCROLL-01`、`FLOW-CDP-STATE-01`，检验数字 KPI 防折行、悬浮底栏边距、`Escape` 关闭、`<= 8px` 滚动保持、空/错态可点击恢复操作、非阻塞 Toast 与五态可达性）以及对比度和触控热区。新建画板或多屏交付物会交由独立的 `design-verifier` 子代理执行严苛的快路径 P9 美术总监评审（在 2x Retina 单屏 PNG 上执行 9 条硬否决门禁，含 `VETO-IA-META-DATA-01`、反虚高评分校准、对标 ADA 2026 / Mobbin 参考图的 3 项具体差距挑刺与 5 项 80→95 工艺跃升清单，最多 2 轮修复，绝不在交互设计时跑离线全量评测），且任何修改后必须补跑最终 `design_probe` 复检。可直接导出原生可编辑 PPTX、带备注的截图版 PPTX、可打印矢量 PDF、单文件离线 HTML、免服务器的评审包（支持 `design_import_review_feedback` 评论回流）、研发交付包（`.design/handoff/`）、分层 Figma SVG、本地 Figma Plugin Bridge IR（`figma-bridge/`，免费版 Figma 即可原地更新画板）、**Claude Design 互操作包**（`claude-bundle`、`claude-canvas-html`、`claude-design-system`，自动拍平 `<ag-*>`、转译 `/*EDITMODE-BEGIN*/` Tweaks、附带 `data-agy-sync-id` 往返追踪并默认启用 `privacyMode: "block"` 云端隐私硬闸；同时支持 `design_import_claude` 将 Claude Design 导出的 HTML/ZIP/PNG 安全净化导入 `.design/`），以及 3D Three.js / Blender 渲染图。
+
+**隐私保护与 Git 友好。** 所有产物都保存在本机 `<workspace>/.design/`。插件会自动生成 `.design/.gitignore`，把画布缩放等本地视图状态隔离到 `.local/session.json`；Format v2 按画板拆分元数据避免合并冲突；分享或导出前可用 `design_privacy_scan` 扫描密钥、本机路径和敏感信息。
+
+### 工作原理
+
+1. **Antigravity 调用本地 MCP 服务。** 插件内置无云端 stdio MCP 服务（`runtime/dist/mcp-server.js`），提供 40 个 `design_*` 工具，覆盖规范模板、Token 索引、画板编辑、组件复用、自动检查、定稿冻结、版本发布、垃圾回收、隐私扫描、原生对话桥接、Claude Design 双向互操作和导出。
+2. **代码库 Design Tokens 双向同步。** 确定性扫描器解析 Tailwind CSS、CSS/SCSS/Less 变量、SwiftUI、Jetpack Compose / Android XML、Flutter 与小程序样式，生成 W3C DTCG `.design/tokens.json` 和 `.design/DESIGN.md`，并在 `.design/DESIGN-SYNC.md` 中标出漂移。
+3. **离线画布即时渲染。** 打包好的 MCP App（`ui://agy-design/canvas.html`）在 Shadow DOM 中渲染画板，内置 11 套零 CDN Starter 组件（iOS、Android、小程序、响应式 Web、流程图、PPT 舞台、打印页、动效、3D 和 Tweaks），支持空间裁剪与流程连线。
+4. **四层自动化 E2E 与 42 题 P9 v3 Eval CI 门禁。** 每次变更都在本机与 GitHub Actions 跑通四层确定性校验：运行时单元测试与字节一致的 `dist/` 构建校验、11 场景实时 35 工具 Stdio MCP 端到端套件（`evals/run-e2e-mcp.mjs`，含 Claude Design 双向往返与隐私阻断）、无头 Chrome CDP 工作室 UI 端到端校验（`evals/run-e2e-browser.mjs`），以及 **42 题可执行审美、交互流与反 AI 敷衍基准门禁**（`evals/run-eval.mjs --benchmark-ci`：18 套 Gold 正向样板 + 24 套对抗陷阱，校验 100% 规则命中与反 Dribbblisation 双分上限），并配套 **10 维 v3 审美量表（`evals/rubric-p9-v3.json`）**、100 题黄金提示集、44 项 ADA/Dribbble/Mobbin/Game 参考基准、70 对校准样本与**诚实双轴 `--audit-self` 自评**（严格分离确定性工程完备度 `harnessReadinessScore` 与实证视觉工艺分 `visualCraftEvidenceScore`，未达成 `>= 80%` 真实参考图覆盖与盲测 Arena `<= 50 Elo` 差距前硬封顶 `<= 78`，杜绝虚高打分）。
+
+[全部工具、目录结构和排查方法](../../plugins/agy-design/README.md#简体中文)

@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-surface-mode="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AGY Design Studio</title>
+  <!-- INJECT_STYLES -->
+</head>
+<body>
+  <div id="app" data-view="canvas" data-theme="dark" data-empty-canvas="true">
+    <div id="app-shell">
+      <!-- Floating Transparent Top Overlay: Ultra-Clean Apple x Linear 2-Pill Bar -->
+      <header id="topbar">
+        <div class="glass-pill" id="canvas-hud">
+          <button type="button" class="tb-btn tb-hub-back-btn" id="btn-open-hub" data-tip="All Projects &amp; Drafts" aria-label="All Projects &amp; Drafts">←</button>
+          <span class="hub-pill-sep" aria-hidden="true"></span>
+          <button class="tb-page-btn" id="btn-toggle-library" data-active="false" title="Projects, Pages &amp; Boards">
+            <span class="hud-live-dot" id="hud-project-dot" data-active="false" aria-hidden="true"></span>
+            <span id="page-switcher-label">Page 1</span>
+            <span class="tb-chevron" aria-hidden="true">▾</span>
+          </button>
+          <button class="tb-page-btn library-only" id="btn-canvas-tab" data-active="false" title="Back to Canvas">
+            ← Canvas
+          </button>
+          <span class="pill-sep" aria-hidden="true"></span>
+          <span id="bridge-status" data-mode="standalone" title="Antigravity Host Connection">
+            <span class="bridge-dot"></span>
+          </span>
+          <span class="canvas-only populated-only" id="sync-pill" data-status="saved" hidden>Saved</span>
+        </div>
+
+        <div class="glass-pill">
+          <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-play" data-tip="Play & Focus" aria-label="Play Prototype">
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.75 5.45C6.75 4.55 7.72 4 8.5 4.46l6.65 4.49c.73.49.73 1.61 0 2.1L8.5 15.54c-.78.46-1.75-.09-1.75-.99V5.45Z" fill="currentColor" fill-opacity="0.16"/></svg>
+          </button>
+          <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-tweaks" data-tip="Live Tweaks" aria-label="Live Tweaks">
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" aria-hidden="true"><path d="M3.5 6.5h3.2M11.3 6.5h5.2"/><circle cx="9" cy="6.5" r="2.1" fill="currentColor" fill-opacity="0.18"/><path d="M3.5 13.5h6.2M14.3 13.5h2.2"/><circle cx="12" cy="13.5" r="2.1" fill="currentColor" fill-opacity="0.18"/></svg>
+          </button>
+          <button class="tb-btn tb-icon-btn canvas-only populated-only" id="btn-top-share" data-tip="Share & Export" aria-label="Share and Export">
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="8.75" width="13" height="7.75" rx="2" fill="currentColor" fill-opacity="0.12" stroke="none"/><path d="M10 12.25V3.75"/><path d="M6.75 6.75 10 3.5l3.25 3.25"/><path d="M6.25 8.75H5.5a2 2 0 0 0-2 2v3.75a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3.75a2 2 0 0 0-2-2h-.75"/></svg>
+          </button>
+          <button class="tb-btn tb-icon-btn" id="btn-top-more" data-tip="More" aria-label="More Actions">
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4.75" cy="10" r="1.25"/><circle cx="10" cy="10" r="1.25"/><circle cx="15.25" cy="10" r="1.25"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="workspace-main">
+        <!-- Floating Left Layers Drawer (Collapsed by default) -->
+        <aside class="side-panel" id="layers-panel" data-collapsed="true">
+          <div class="panel-header">
+            <span>Layers</span>
+            <div style="display:inline-flex;align-items:center;gap:4px;">
+              <button class="tb-btn" id="btn-raw-dom" style="height:22px;padding:0 7px;font-size:10.5px;">Semantic</button>
+              <button type="button" id="btn-close-layers" class="panel-close-btn" aria-label="Close layers" title="Close layers">×</button>
+            </div>
+          </div>
+          <div class="panel-subbar">
+            <select class="tb-select" id="select-flow-mode" style="max-width:none;width:100%;" title="Flow Connector Mode">
+              <option value="focus">Flow: Focus</option>
+              <option value="all">Flow: All</option>
+              <option value="journey">Flow: Journey</option>
+              <option value="off">Flow: Off</option>
+            </select>
+          </div>
+          <div class="panel-body" id="layers-tree"></div>
+        </aside>
+
+        <!-- Full-Bleed Infinite Drafting Canvas -->
+        <main id="viewport" data-tool="select">
+          <!-- Plane 0: Screen-space Grid + LOD0 micro-cards + LOD1 snapshots + >120 edge fallback -->
+          <canvas id="grid-canvas"></canvas>
+          <!-- Plane 2: Single shared scissored THREE/WebGL canvas -->
+          <canvas id="three-shared-canvas"></canvas>
+          <!-- Plane 1: Single GPU-composited world layer hosting <= 16 Open Shadow DOM artboards -->
+          <div id="world-layer"></div>
+          <!-- Plane 3a: Screen-space crisp SVG flow connectors -->
+          <svg id="flow-svg"></svg>
+          <!-- Plane 3b: Screen-space selection boxes, 8px resize handles, redlines, comment pins -->
+          <div id="overlay-layer"></div>
+
+          <!-- Centered Empty Canvas Artboard Picker (Shown ONLY when 0 boards exist) -->
+          <section id="empty-canvas-stage" aria-label="Choose a first artboard">
+            <div class="empty-stage-inner">
+              <h1 class="empty-stage-title">Nothing on this canvas yet</h1>
+              <p class="empty-stage-subtitle">Choose a first artboard, or describe an idea in chat</p>
+              <div id="empty-artboard-grid">
+                <button type="button" class="artboard-preset-card" data-preset="desktop">
+                  <span class="preset-preview" aria-hidden="true">
+                    <svg width="84" height="54" viewBox="0 0 84 54" fill="none">
+                      <rect x="2" y="2" width="80" height="50" rx="5" fill="var(--ag-wire-bg)" stroke="var(--ag-wire-stroke)" stroke-width="1.2"/>
+                      <line x1="2" y1="11" x2="82" y2="11" stroke="var(--ag-wire-stroke)" stroke-width="1"/>
+                      <circle cx="7.5" cy="6.5" r="1.3" fill="var(--ag-wire-stroke)"/>
+                      <circle cx="12" cy="6.5" r="1.3" fill="var(--ag-wire-stroke)"/>
+                      <line x1="22" y1="11" x2="22" y2="52" stroke="var(--ag-wire-stroke)" stroke-width="1"/>
+                      <rect x="28" y="17" width="48" height="13" rx="2.5" fill="var(--ag-wire-fill)"/>
+                      <rect x="28" y="34" width="22" height="12" rx="2.5" fill="var(--ag-wire-fill)"/>
+                      <rect x="54" y="34" width="22" height="12" rx="2.5" fill="var(--ag-wire-fill)"/>
+                    </svg>
+                  </span>
+                  <span class="preset-meta">
+                    <span class="preset-name">Desktop</span>
+                    <span class="preset-dim">1440×900</span>
+                  </span>
+                </button>
+
+                <button type="button" class="artboard-preset-card" data-preset="phone">
+                  <span class="preset-preview" aria-hidden="true">
+                    <svg width="36" height="68" viewBox="0 0 36 68" fill="none">
+                      <rect x="2" y="2" width="32" height="64" rx="7" fill="var(--ag-wire-bg)" stroke="var(--ag-wire-stroke)" stroke-width="1.2"/>
+                      <rect x="13" y="6.5" width="10" height="2.4" rx="1.2" fill="var(--ag-wire-stroke)"/>
+                      <rect x="6.5" y="14" width="23" height="17" rx="3" fill="var(--ag-wire-fill)"/>
+                      <rect x="6.5" y="35" width="23" height="6" rx="2" fill="var(--ag-wire-fill)"/>
+                      <rect x="6.5" y="44" width="23" height="6" rx="2" fill="var(--ag-wire-fill)"/>
+                      <rect x="12" y="60.5" width="12" height="2" rx="1" fill="var(--ag-wire-stroke)"/>
+                    </svg>
+                  </span>
+                  <span class="preset-meta">
+                    <span class="preset-name">Phone</span>
+                    <span class="preset-dim">393×852 pt</span>
+                  </span>
+                </button>
+
+                <button type="button" class="artboard-preset-card" data-preset="slide">
+                  <span class="preset-preview" aria-hidden="true">
+                    <svg width="86" height="50" viewBox="0 0 86 50" fill="none">
+                      <rect x="2" y="2" width="82" height="46" rx="4.5" fill="var(--ag-wire-bg)" stroke="var(--ag-wire-stroke)" stroke-width="1.2"/>
+                      <rect x="9" y="12" width="28" height="4.5" rx="1.5" fill="var(--ag-wire-stroke)"/>
+                      <rect x="9" y="20" width="22" height="3" rx="1.5" fill="var(--ag-wire-fill)"/>
+                      <rect x="9" y="26" width="18" height="3" rx="1.5" fill="var(--ag-wire-fill)"/>
+                      <rect x="44" y="11" width="33" height="28" rx="3" fill="var(--ag-wire-fill)"/>
+                    </svg>
+                  </span>
+                  <span class="preset-meta">
+                    <span class="preset-name">Slide 16:9</span>
+                    <span class="preset-dim">1280×720</span>
+                  </span>
+                </button>
+
+                <button type="button" class="artboard-preset-card" data-preset="doc">
+                  <span class="preset-preview" aria-hidden="true">
+                    <svg width="50" height="64" viewBox="0 0 50 64" fill="none">
+                      <rect x="2" y="2" width="46" height="60" rx="4" fill="var(--ag-wire-bg)" stroke="var(--ag-wire-stroke)" stroke-width="1.2"/>
+                      <rect x="9" y="11" width="22" height="4" rx="1.5" fill="var(--ag-wire-stroke)"/>
+                      <rect x="9" y="20" width="32" height="2.6" rx="1.3" fill="var(--ag-wire-fill)"/>
+                      <rect x="9" y="26" width="29" height="2.6" rx="1.3" fill="var(--ag-wire-fill)"/>
+                      <rect x="9" y="32" width="32" height="2.6" rx="1.3" fill="var(--ag-wire-fill)"/>
+                      <line x1="9" y1="40" x2="41" y2="40" stroke="var(--ag-wire-stroke)" stroke-width="1"/>
+                      <rect x="9" y="45" width="32" height="9" rx="2" fill="var(--ag-wire-fill)"/>
+                    </svg>
+                  </span>
+                  <span class="preset-meta">
+                    <span class="preset-name">Doc</span>
+                    <span class="preset-dim">816×1056</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- macOS NSPopover Comment Composer -->
+          <div id="comment-popover" data-open="false" role="dialog" aria-label="Element Comment">
+            <div class="comment-pop-header">
+              <div class="comment-pop-title-wrap">
+                <span class="comment-pop-dot" aria-hidden="true"></span>
+                <strong id="comment-anchor-label">Comment</strong>
+              </div>
+              <button type="button" class="comment-close-btn" id="btn-comment-close" aria-label="Close comment">×</button>
+            </div>
+            <textarea id="comment-input" rows="2" placeholder="Describe the change for this element…"></textarea>
+            <div class="comment-pop-footer">
+              <button type="button" class="comment-note-btn" id="btn-comment-save">Save note</button>
+              <div class="comment-pop-actions">
+                <span class="comment-kbd-hint" aria-hidden="true">⌘↵</span>
+                <button type="button" class="comment-send-btn" id="btn-comment-send">Send</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Single-Layer Borderless Ask Antigravity Popover (Hidden by default) -->
+          <div id="ask-popover" hidden role="dialog" aria-label="Ask Antigravity">
+            <div class="ask-input-row">
+              <input id="ask-agent-input" type="text" placeholder="Describe a screen, layout, or change..." autocomplete="off" />
+              <button type="button" class="ask-submit-btn" id="ask-agent-submit" title="Send to Antigravity" aria-label="Send prompt">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="13" x2="8" y2="3.5"/><polyline points="4 7.5 8 3.5 12 7.5"/></svg>
+              </button>
+            </div>
+            <div id="ask-status-row" class="ask-status-row" hidden role="status" aria-live="polite">
+              <span id="ask-status-text" class="ask-status-text"></span>
+              <button type="button" id="ask-copy-btn" class="ask-copy-btn" hidden>Copy</button>
+            </div>
+          </div>
+
+          <!-- Sleek Floating Bottom Glass Dock (Linear Duotone 20px icons + Keycap Tooltips) -->
+          <div id="canvas-dock" class="canvas-only" role="toolbar" aria-label="Canvas Controls">
+            <button class="tb-btn" id="btn-tool-select" data-active="true" data-tip="Select  V" aria-label="Select Tool">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.2 3.8 15 10.25l-4.35.95-2.05 4.05L5.2 3.8Z" fill="currentColor" fill-opacity="0.18"/></svg>
+            </button>
+            <button class="tb-btn" id="btn-tool-hand" data-active="false" data-tip="Hand  H" aria-label="Pan Tool">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.2 10.6V5.5a1.15 1.15 0 1 1 2.3 0v4M9.5 9.2V4.3a1.15 1.15 0 1 1 2.3 0v5.2M11.8 9.5V5.3a1.15 1.15 0 1 1 2.3 0v5.2M14.1 10.2V7.2a1.1 1.1 0 1 1 2.2 0v4.4a5.2 5.2 0 0 1-5.2 5.2H10a4.7 4.7 0 0 1-4-2.25l-1.95-3.1a1.15 1.15 0 0 1 1.85-1.35L7.2 11.4" fill="currentColor" fill-opacity="0.12"/></svg>
+            </button>
+            <button class="tb-btn populated-only" data-dock-insert="text" data-tip="Text  T" aria-label="Insert Text">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3.5" width="12" height="13" rx="2.5" fill="currentColor" fill-opacity="0.08" stroke="none"/><path d="M5 6.2V5a.9.9 0 0 1 .9-.9h8.2a.9.9 0 0 1 .9.9v1.2M10 4.1v11.8M7.6 15.9h4.8"/></svg>
+            </button>
+            <button class="tb-btn populated-only" data-dock-insert="sticky" data-tip="Note  N" aria-label="Insert Sticky Note">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.75h9a1.75 1.75 0 0 1 1.75 1.75v6.25a1.5 1.5 0 0 1-.44 1.06l-3 3a1.5 1.5 0 0 1-1.06.44H5.5a1.75 1.75 0 0 1-1.75-1.75v-9A1.75 1.75 0 0 1 5.5 3.75Z" fill="currentColor" fill-opacity="0.14"/><path d="M11.75 16.25V13a1.25 1.25 0 0 1 1.25-1.25h3.25"/></svg>
+            </button>
+            <button class="tb-btn populated-only" data-dock-insert="rect" data-tip="Shape  R" aria-label="Insert Shape">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" aria-hidden="true"><rect x="3.75" y="3.75" width="12.5" height="12.5" rx="3.25" fill="currentColor" fill-opacity="0.14"/></svg>
+            </button>
+            <button class="tb-btn" id="btn-tool-comment" data-active="false" data-tip="Comment  C" aria-label="Comment Tool">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.75a6.25 6.25 0 0 1 0 12.5H5.25a1.5 1.5 0 0 1-1.5-1.5V10A6.25 6.25 0 0 1 10 3.75Z" fill="currentColor" fill-opacity="0.16"/></svg>
+            </button>
+            <span class="dock-sep" aria-hidden="true"></span>
+            <button type="button" class="dock-ask-btn" id="btn-ask-agent" data-tip="Ask Antigravity  ⌘K">Ask</button>
+          </div>
+
+          <!-- Transient Floating Zoom Badge (Appears on zoom/fit; click to Fit All) -->
+          <button type="button" id="zoom-badge" data-visible="false" aria-live="polite" title="Click to Fit All">100%</button>
+
+          <!-- Floating Horizontal Scrollable Element Context Property Bar -->
+          <div id="context-prop-bar" data-open="false" role="toolbar" aria-label="Element Properties">
+            <button type="button" class="ctx-pill-btn" id="prop-type-pill" title="Element Type & Size">Body 15 ▾</button>
+            <span class="dock-sep" aria-hidden="true"></span>
+            <button type="button" class="ctx-pill-btn" id="prop-size-btn" title="Font Size">A</button>
+            <button type="button" class="ctx-pill-btn" id="prop-fill-btn" title="Fill Color"><span class="ctx-swatch" id="prop-fill-swatch"></span></button>
+            <button type="button" class="ctx-pill-btn" id="prop-align-btn" title="Text Align" aria-label="Align">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="2.5" y1="4" x2="13.5" y2="4"/><line x1="2.5" y1="8" x2="10.5" y2="8"/><line x1="2.5" y1="12" x2="12.5" y2="12"/></svg>
+            </button>
+            <button type="button" class="ctx-pill-btn" id="prop-radius-btn" title="Corner Radius" aria-label="Radius">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 12V7a4 4 0 0 1 4-4h5"/></svg>
+            </button>
+            <button type="button" class="ctx-pill-btn" id="prop-padding-btn" title="Padding" aria-label="Padding">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><rect x="5.5" y="5.5" width="5" height="5" rx="1"/></svg>
+            </button>
+            <span class="dock-sep" aria-hidden="true"></span>
+            <button type="button" class="ctx-pill-btn" id="prop-lock-btn" data-active="false" title="Lock / Unlock Element" aria-label="Lock Element">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="3.5" y="7.5" width="9" height="6" rx="1.5"/><path d="M5.5 7.5V5.5a2.5 2.5 0 0 1 5 0v2"/></svg>
+            </button>
+            <button type="button" class="ctx-pill-btn danger" id="prop-delete-btn" title="Delete Element" aria-label="Delete Element">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 4.5h10"/><path d="M6 4.5V3h4v1.5"/><path d="M4.5 4.5l.7 8.5h5.6l.7-8.5"/></svg>
+            </button>
+          </div>
+          <div id="context-prop-popover" data-open="false" role="dialog" aria-label="Property Picker"></div>
+
+          <!-- Mobile Bottom Floating 5-Tool Pill Dock (44pt hit targets, Linear Duotone 20px) -->
+          <div id="mobile-tool-dock" class="canvas-only" role="toolbar" aria-label="Mobile Editing Tools">
+            <button type="button" class="mobile-tool-btn" data-mobile-tool="select" data-active="true" title="Select" aria-label="Select">
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.2 3.8 15 10.25l-4.35.95-2.05 4.05L5.2 3.8Z" fill="currentColor" fill-opacity="0.18"/></svg>
+            </button>
+            <button type="button" class="mobile-tool-btn" data-mobile-tool="hand" data-active="false" title="Hand Pan" aria-label="Hand Pan">
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.2 10.6V5.5a1.15 1.15 0 1 1 2.3 0v4M9.5 9.2V4.3a1.15 1.15 0 1 1 2.3 0v5.2M11.8 9.5V5.3a1.15 1.15 0 1 1 2.3 0v5.2M14.1 10.2V7.2a1.1 1.1 0 1 1 2.2 0v4.4a5.2 5.2 0 0 1-5.2 5.2H10a4.7 4.7 0 0 1-4-2.25l-1.95-3.1a1.15 1.15 0 0 1 1.85-1.35L7.2 11.4" fill="currentColor" fill-opacity="0.12"/></svg>
+            </button>
+            <button type="button" class="mobile-tool-btn" data-mobile-tool="text" data-active="false" title="Insert Text" aria-label="Insert Text">
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3.5" width="12" height="13" rx="2.5" fill="currentColor" fill-opacity="0.08" stroke="none"/><path d="M5 6.2V5a.9.9 0 0 1 .9-.9h8.2a.9.9 0 0 1 .9.9v1.2M10 4.1v11.8M7.6 15.9h4.8"/></svg>
+            </button>
+            <button type="button" class="mobile-tool-btn" data-mobile-tool="sticky" data-active="false" title="Insert Sticky Note" aria-label="Insert Sticky Note">
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.75h9a1.75 1.75 0 0 1 1.75 1.75v6.25a1.5 1.5 0 0 1-.44 1.06l-3 3a1.5 1.5 0 0 1-1.06.44H5.5a1.75 1.75 0 0 1-1.75-1.75v-9A1.75 1.75 0 0 1 5.5 3.75Z" fill="currentColor" fill-opacity="0.14"/><path d="M11.75 16.25V13a1.25 1.25 0 0 1 1.25-1.25h3.25"/></svg>
+            </button>
+            <button type="button" class="mobile-tool-btn" data-mobile-tool="shape" data-active="false" title="Insert Shape" aria-label="Insert Shape">
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" aria-hidden="true"><rect x="3.75" y="3.75" width="12.5" height="12.5" rx="3.25" fill="currentColor" fill-opacity="0.14"/></svg>
+            </button>
+          </div>
+
+          <!-- Crash / Offline Retry Banner -->
+          <div id="canvas-error-banner" data-open="false" role="alert">
+            <div class="error-banner-title">Couldn't load</div>
+            <div class="error-banner-detail" id="canvas-error-detail">Unable to load design workspace. Check connection and try again.</div>
+            <button type="button" class="dock-ask-btn" id="btn-retry-load">Try again</button>
+          </div>
+
+          <div id="toast"></div>
+        </main>
+
+        <!-- Floating Right Inspector & Tweaks Drawer (Collapsed by default) -->
+        <aside class="side-panel right" id="inspector-panel" data-collapsed="true">
+          <div class="panel-tabs">
+            <button class="panel-tab" id="tab-design" data-active="true">Design</button>
+            <button class="panel-tab" id="tab-tweaks" data-active="false">Tweaks</button>
+          </div>
+          <div class="panel-body" id="inspector-design-body"></div>
+          <div class="panel-body" id="inspector-tweaks-body" style="display:none;"></div>
+        </aside>
+      </div>
+
+      <!-- On-Demand Floating Library, Projects Hub & Diff Overlays -->
+      <div id="library-view" data-open="false"></div>
+      <section id="projects-hub-overlay" data-open="false" data-tab="projects" aria-label="Projects &amp; Drafts Hub"></section>
+      <div id="diff-overlay" data-open="false"></div>
+
+      <!-- Mobile Half-Sheet Drawer (50vh: Pages, Tweaks, Comments, Share) -->
+      <div id="mobile-sheet-backdrop" data-open="false"></div>
+      <section id="mobile-half-sheet" data-open="false" data-sheet="none" role="dialog" aria-label="Mobile Sheet">
+        <div class="sheet-grabber" aria-hidden="true"></div>
+        <div class="sheet-header">
+          <span class="sheet-title" id="mobile-sheet-title">Pages</span>
+          <button type="button" class="tb-btn" id="btn-close-mobile-sheet" aria-label="Close Sheet">Done</button>
+        </div>
+        <div class="sheet-body" id="mobile-sheet-body"></div>
+      </section>
+
+      <!-- 1/N Focus Pager & Interactive Play Mode Overlay -->
+      <section id="focus-pager-overlay" data-open="false" data-play-mode="false" role="dialog" aria-label="Focus Pager">
+        <header class="pager-topbar" id="focus-pager-header">
+          <button type="button" class="tb-btn pager-pill" id="btn-pager-close">← Canvas</button>
+          <div class="pager-title-pill">
+            <span class="pager-title" id="pager-board-title">Board</span>
+            <span class="pager-counter" id="pager-counter">1 / 1</span>
+          </div>
+          <button type="button" class="tb-btn pager-pill" id="btn-pager-play" data-active="false">Play ▶</button>
+        </header>
+        <div class="pager-stage" id="pager-stage"></div>
+        <div class="pager-nav-bar">
+          <button type="button" class="tb-btn" id="btn-pager-prev" aria-label="Previous Board">‹ Prev</button>
+          <button type="button" class="tb-btn" id="btn-pager-next" aria-label="Next Board">Next ›</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- INJECT_STARTERS -->
+  <!-- INJECT_APP_JS -->
+</body>
+</html>

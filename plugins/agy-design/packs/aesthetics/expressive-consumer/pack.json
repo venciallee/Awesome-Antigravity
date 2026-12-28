@@ -1,0 +1,16 @@
+{
+  "id": "expressive-consumer",
+  "name": "Expressive Consumer — Tactile Joyful & Bold Brand Craft",
+  "kind": "aesthetic",
+  "platform": "any",
+  "era": "2026",
+  "version": "1.0.0",
+  "description": "High-personality tactile consumer aesthetic (ADA 2026 grug/Guitar Wiz x Duolingo x Arc): crisp cloud/midnight canvas, bold domain-authentic hero color moments, tactile >=44pt pill controls, dual-channel icon+label feedback, and energetic spring motion without neon slop.",
+  "surfaceModes": ["light", "dark"],
+  "files": {
+    "tokensCss": "tokens.css",
+    "tokensJson": "tokens.json",
+    "guidance": "guidance.md",
+    "rules": "rules.json"
+  }
+}

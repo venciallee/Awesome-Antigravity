@@ -1,0 +1,307 @@
+/* ============================================================================
+ * 00-tokens.css — Semantic 4-Tier Surface Ladder, Apple Spring Motion & Z-Index
+ * Apple macOS x Linear Precision x Antigravity Native (Zero CDN / Zero Serif)
+ * ========================================================================== */
+
+:root,
+[data-theme="dark"] {
+  /* Strict Semantic 4-Tier macOS Liquid Glass Surface Ladder */
+  --ag-surface-0: #0E0E10;
+  --ag-surface-1: rgba(34, 34, 38, 0.72);
+  --ag-surface-2: rgba(255, 255, 255, 0.065);
+  --ag-surface-3: rgba(255, 255, 255, 0.13);
+  --ag-hairline: rgba(255, 255, 255, 0.12);
+  --ag-specular:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.04);
+
+  /* Toast & Tooltip obsidian surfaces (never glaring white on dark canvas) */
+  --ag-toast-bg: rgba(26, 26, 30, 0.88);
+  --ag-toast-ink: #F5F5F7;
+  --ag-tooltip-bg: rgba(22, 22, 25, 0.94);
+  --ag-tooltip-ink: #F5F5F7;
+
+  /* Drafting canvas & compatibility aliases (decoupled from host --color-* so Studio Dark/Light toggles never invert) */
+  --ag-bg: #111112;
+  --ag-bg-sidebar: #161618;
+  --ag-bg-panel: #1C1C1F;
+  --ag-bg-elevated: var(--ag-surface-2);
+  --ag-bg-active: var(--ag-surface-3);
+  --ag-dot-color: rgba(255, 255, 255, 0.065);
+
+  /* Frosted macOS Liquid Glass & multi-layer stage shadows */
+  --ag-glass-bg: var(--ag-surface-1);
+  --ag-glass-blur: saturate(200%) blur(28px);
+  --ag-glass-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.14),
+    var(--ag-specular),
+    0 18px 42px rgba(0, 0, 0, 0.46),
+    0 2px 8px rgba(0, 0, 0, 0.28);
+  --ag-board-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    0 2px 6px rgba(0, 0, 0, 0.30),
+    0 22px 54px rgba(0, 0, 0, 0.46);
+  --ag-card-bg: rgba(28, 28, 32, 0.84);
+  --ag-card-shadow:
+    0 0 0 0.5px var(--ag-hairline),
+    var(--ag-specular),
+    0 4px 16px rgba(0, 0, 0, 0.28);
+  --ag-card-hover-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.24),
+    var(--ag-specular),
+    0 14px 32px rgba(0, 0, 0, 0.46);
+
+  /* High-contrast inks & hairlines */
+  --ag-ink: #F4F4F5;
+  --ag-ink-secondary: #A1A1AA;
+  --ag-ink-muted: #8E8E93;
+  --ag-border: var(--ag-hairline);
+  --ag-border-strong: rgba(255, 255, 255, 0.20);
+
+  /* High-contrast monochrome primary CTA */
+  --ag-primary-bg: #F4F4F5;
+  --ag-primary-hover: #FFFFFF;
+  --ag-primary-ink: #09090B;
+  --ag-primary-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+
+  /* Apple / Linear cobalt for canvas selection & keyboard focus (zero purple) */
+  --ag-accent: #3B82F6;
+  --ag-focus-ring: rgba(59, 130, 246, 0.40);
+
+  /* Semantic statuses */
+  --ag-ok: #34D399;
+  --ag-ok-soft: rgba(52, 211, 153, 0.14);
+  --ag-warn: #FBBF24;
+  --ag-warn-soft: rgba(251, 191, 36, 0.14);
+  --ag-danger: #F87171;
+  --ag-danger-soft: rgba(248, 113, 113, 0.14);
+
+  /* Wireframe preset illustration tokens */
+  --ag-wire-bg: rgba(255, 255, 255, 0.035);
+  --ag-wire-stroke: rgba(255, 255, 255, 0.16);
+  --ag-wire-fill: rgba(255, 255, 255, 0.09);
+
+  /* Typography (Latin-first CJK-safe Apple/Linear sans + mono) */
+  --ag-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter",
+    "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif;
+  --ag-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+
+  /* Apple Spring Motion Tokens */
+  --ag-ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --ag-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ag-dur-fast: 150ms;
+  --ag-dur-med: 220ms;
+
+  /* Canonical Z-Index Ladder (single source of truth across all layers) */
+  --z-empty-stage: 25;
+  --z-side-panel: 35;
+  --z-dock: 42;
+  --z-mobile-dock: 46;
+  --z-popover: 48;
+  --z-library: 50;
+  --z-context-bar: 52;
+  --z-context-popover: 53;
+  --z-zoom-badge: 55;
+  --z-topbar: 60;
+  --z-comment-popover: 62;
+  --z-diff: 65;
+  --z-error-banner: 66;
+  --z-sheet-backdrop: 68;
+  --z-sheet: 70;
+  --z-bulk-bar: 70;
+  --z-pager: 72;
+  --z-pager-nav: 74;
+  --z-toast: 80;
+}
+
+[data-theme="light"] {
+  --ag-surface-0: #F5F5F7;
+  --ag-surface-1: rgba(255, 255, 255, 0.74);
+  --ag-surface-2: rgba(0, 0, 0, 0.042);
+  --ag-surface-3: rgba(0, 0, 0, 0.08);
+  --ag-hairline: rgba(0, 0, 0, 0.085);
+  --ag-specular:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -0.5px 0 rgba(0, 0, 0, 0.03);
+
+  --ag-toast-bg: rgba(29, 29, 31, 0.90);
+  --ag-toast-ink: #F5F5F7;
+  --ag-tooltip-bg: rgba(29, 29, 31, 0.94);
+  --ag-tooltip-ink: #F5F5F7;
+
+  --ag-bg: #F5F5F7;
+  --ag-bg-sidebar: #EFEFF2;
+  --ag-bg-panel: #FFFFFF;
+  --ag-bg-elevated: var(--ag-surface-2);
+  --ag-bg-active: var(--ag-surface-3);
+  --ag-dot-color: rgba(0, 0, 0, 0.075);
+
+  --ag-glass-bg: var(--ag-surface-1);
+  --ag-glass-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.09),
+    var(--ag-specular),
+    0 12px 32px rgba(0, 0, 0, 0.09),
+    0 2px 6px rgba(0, 0, 0, 0.04);
+  --ag-board-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.08),
+    0 2px 6px rgba(0, 0, 0, 0.05),
+    0 18px 44px rgba(0, 0, 0, 0.09);
+  --ag-card-bg: rgba(255, 255, 255, 0.88);
+  --ag-card-shadow:
+    0 0 0 0.5px var(--ag-hairline),
+    var(--ag-specular),
+    0 2px 8px rgba(0, 0, 0, 0.04);
+  --ag-card-hover-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.16),
+    var(--ag-specular),
+    0 10px 26px rgba(0, 0, 0, 0.09);
+
+  --ag-ink: #18181B;
+  --ag-ink-secondary: #52525B;
+  --ag-ink-muted: #6E6E73;
+  --ag-border: var(--ag-hairline);
+  --ag-border-strong: rgba(0, 0, 0, 0.18);
+
+  --ag-primary-bg: #18181B;
+  --ag-primary-hover: #27272A;
+  --ag-primary-ink: #FFFFFF;
+  --ag-primary-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+
+  --ag-accent: #2563EB;
+  --ag-focus-ring: rgba(37, 99, 235, 0.32);
+
+  --ag-ok: #15803D;
+  --ag-ok-soft: rgba(21, 128, 61, 0.10);
+  --ag-warn: #B45309;
+  --ag-warn-soft: rgba(180, 83, 9, 0.10);
+  --ag-danger: #DC2626;
+  --ag-danger-soft: rgba(220, 38, 38, 0.10);
+
+  --ag-wire-bg: rgba(0, 0, 0, 0.025);
+  --ag-wire-stroke: rgba(0, 0, 0, 0.14);
+  --ag-wire-fill: rgba(0, 0, 0, 0.07);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ag-bg);
+  color: var(--ag-ink);
+  font-family: var(--ag-font);
+  font-size: 13px;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app,
+#app-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ag-bg);
+  color: var(--ag-ink);
+}
+
+/* Context-aware chrome visibility */
+#app[data-view="library"] .canvas-only,
+[data-view="library"] .canvas-only {
+  display: none !important;
+}
+
+#app[data-view="canvas"] .library-only {
+  display: none !important;
+}
+
+#app[data-empty-canvas="true"] .populated-only {
+  display: none !important;
+}
+
+/* Mobile-only controls hidden on desktop */
+.mobile-only {
+  display: none;
+}
+
+/* Shared borderless single-layer input reset (zero box-in-box, zero white bar, zero purple outline) */
+#ask-agent-input,
+.lib-prompt-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: none !important;
+  outline: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--ag-ink);
+  font: inherit;
+  font-size: 13px;
+  user-select: text;
+}
+
+#ask-agent-input { height: 32px; }
+.lib-prompt-input { height: 30px; }
+
+#ask-agent-input::placeholder,
+.lib-prompt-input::placeholder {
+  color: var(--ag-ink-muted);
+}
+
+/* Apple Spring Entrance Keyframes */
+@keyframes ag-spring-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ag-spring-center-up {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+@keyframes ag-sheet-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ag-pager-fade-scale {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

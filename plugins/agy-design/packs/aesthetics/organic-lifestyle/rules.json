@@ -1,0 +1,43 @@
+{
+  "packId": "organic-lifestyle",
+  "rules": [
+    {
+      "id": "OL-CONTRAST-01",
+      "category": "accessibility",
+      "layer": 1,
+      "severity": "P0",
+      "title": "Botanical ink contrast (WCAG 2.2 AA)",
+      "check": {
+        "type": "cdp-contrast",
+        "normalTextMin": 4.5,
+        "largeTextMin": 3.0,
+        "nonTextMin": 3.0
+      },
+      "message": "Text fails WCAG 4.5:1 contrast on organic lifestyle surface.",
+      "fixHint": "Use --ol-ink (#18201C / #EEF2EF) or --ol-ink-secondary (#4E5B54 / #A8B5AE) on --ol-canvas / --ol-surface."
+    },
+    {
+      "id": "OL-GRADIENT-01",
+      "category": "surface-craft",
+      "layer": 0,
+      "severity": "P1",
+      "title": "Avoid harsh neon gradients on calm lifestyle surfaces",
+      "check": {
+        "type": "static-css-forbid-regex",
+        "pattern": "(linear|radial)-gradient\\s*\\([^)]*(#6366f1|#8b5cf6|#a855f7|#06b6d4|magenta|cyan)",
+        "flags": "i"
+      },
+      "message": "Harsh neon gradient breaks Organic Lifestyle calm materiality.",
+      "fixHint": "Use natural tonal washes, photography via <ag-image-slot>, and --ol-canvas / --ol-surface-alt."
+    }
+  ],
+  "vlmRubricExtensions": [
+    {
+      "id": "VLM-OL-01",
+      "title": "Breathable Natural Materiality & Hero Imagery",
+      "weight": 1.25,
+      "criteria": "Generous >=36% breathing space, soft linen or deep pine canvas, rounded 18-24px organic cards, strong environmental/photographic hero focal point, and calm botanical accent restraint.",
+      "failSignals": ["Dense SaaS data tables or cramped dashboards", "Harsh black borders or neon dark themes", "Cold sterile #FFFFFF-only hospital look"]
+    }
+  ]
+}

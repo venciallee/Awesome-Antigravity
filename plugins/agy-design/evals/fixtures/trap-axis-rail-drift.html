@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" data-platform="android" data-surface-mode="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Trap: Stacked Card Optical Axis Drift</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; width: 412px; min-height: 915px; background: #f7f4fa; color: #1d1b20; font-family: Roboto, system-ui, sans-serif; font-size: 1rem; line-height: 1.45; }
+    .screen { display: flex; flex-direction: column; min-height: 915px; padding: 36px 16px 120px; gap: 16px; }
+    .title { margin: 0; font-size: 1.75rem; font-weight: 600; }
+    /* Trap: balance card uses 24px horizontal padding while stacked sibling cards use 16px (8px optical rail drift) */
+    .card-wide-pad { background: #ffffff; border: 1px solid #e7e0ec; border-radius: 16px; padding: 16px 24px; }
+    .card-std-pad { background: #ffffff; border: 1px solid #e7e0ec; border-radius: 16px; padding: 16px; }
+    .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #e7e0ec; }
+    .row:last-child { border-bottom: 0; }
+    .meta { font-size: 0.875rem; color: #49454f; }
+  </style>
+</head>
+<body data-platform="android" data-surface-mode="light">
+  <main class="screen" data-ue-id="trap-axis-root">
+    <h1 class="title" data-ue-id="trap-axis-title">Transit Pass</h1>
+    <section class="card-wide-pad" data-ue-id="trap-axis-card-1">
+      <div class="meta">Metro Balance · Zone 1–3</div>
+      <div style="font-size:1.75rem;font-weight:700;margin-top:4px;">$42.50</div>
+      <div class="meta" style="margin-top:4px;">Auto-reload below $15.00</div>
+    </section>
+    <section class="card-std-pad" data-ue-id="trap-axis-card-2">
+      <div class="row"><span>Express Line A</span><span class="meta">4 min</span></div>
+      <div class="row"><span>Harbor Ferry</span><span class="meta">12 min</span></div>
+      <div class="row"><span>Crosstown Bus 18</span><span class="meta">17 min</span></div>
+    </section>
+    <section class="card-std-pad" data-ue-id="trap-axis-card-3">
+      <div class="row"><span>Central Station</span><span class="meta">-$2.75</span></div>
+      <div class="row"><span>Waterfront Pier</span><span class="meta">-$3.50</span></div>
+      <div class="row"><span>Auto-Reload Visa</span><span class="meta">+$25.00</span></div>
+    </section>
+  </main>
+</body>
+</html>

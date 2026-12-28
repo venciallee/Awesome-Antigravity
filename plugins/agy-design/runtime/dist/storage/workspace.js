@@ -1,0 +1,1237 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { extname, join, resolve } from 'node:path';
+             
+                                                     
+                                                                 
+                                                      
+                     
+import {
+  applyBoardOrElementOp, createBoardHtmlReader,
+  patchElementStylesInHtml, patchElementTextInHtml,
+} from './html-patcher.js';
+import {
+  assertBoardMutable, atomicWriteFile, atomicWriteJson, compileTokensToCss,
+  defaultTokensJson, detectTopologyFormat, ensureDesignWorkspace, getDesignDir,
+  isWorkspaceInitialized, makeBoardUid, persistBoardSidecarV2, readBoardMetaV2,
+  readBoardSource, readComments, readManifest, readProjectV2Header, readSessionState, readTweaks,
+  recordRecentProject, resolveDesignPath, shortHash, withBoardLock, writeComments,
+  writeManifestBack, writeSessionState,
+} from './topology.js';
+
+// Re-export all extracted storage & escaping APIs so callers stay 100% backward compatible.
+export { escapeHtmlText } from '../shared/escape.js';
+export {
+  DESIGN_DIR_NAME, DEFAULT_DESIGN_GITIGNORE, sha256Hex, shortHash, makeBoardUid,
+  getDesignDir, resolveDesignPath, recursiveSortKeys, atomicWriteFile, atomicWriteJson,
+  ensureDesignGitignore, detectTopologyFormat, isWorkspaceInitialized, readSessionState, writeSessionState,
+  acquireBoardLock, withBoardLock, assertBoardMutable, compileTokensToCss, compileTweaksToCss,
+  ensureDesignWorkspace, readManifest, readTweaks, readComments, readTokensCss,
+  readBoardSource, migrateTopologyToV2, listProjects, recordRecentProject, relativeFromDesign,
+  isEphemeralTempPath, hasExplicitRegistryOverride, getStandaloneProjectsDir, detectProjectSource,
+  readActiveProjectRoot, createDesignProject, setActiveProject, manageDesignProject, listAllDrafts,
+} from './topology.js';
+export {
+  computeStructuralDiff, getDiffPair, patchElementStylesInHtml, patchElementTextInHtml,
+  insertElementInHtml, deleteElementInHtml, toggleElementLockInHtml,
+} from './html-patcher.js';
+export {
+  DEFAULT_ASSET_CHUNK_BYTES, DEFAULT_SNAPSHOT_RESPONSE_BUDGET_BYTES, inferMimeType,
+  generateBoardPreviewSvgDataUri, listSnapshots, listSnapshotsPaged, readAssetChunk,
+} from './preview-svg.js';
+                                                           
+
+function defaultDimensionsForPlatform(platform               )                           {
+  switch (platform) {
+    case 'ios':
+      return { w: 393, h: 852 };
+    case 'android':
+      return { w: 412, h: 915 };
+    case 'miniprogram':
+      return { w: 375, h: 812 };
+    case 'web':
+      return { w: 1440, h: 900 };
+    case 'deck':
+      return { w: 1280, h: 720 };
+    case 'doc':
+      return { w: 794, h: 1123 };
+    case 'motion':
+      return { w: 1280, h: 720 };
+    case '3d':
+      return { w: 800, h: 600 };
+  }
+}
+
+function resolveBoardPageId(manifest                , pageId         )         {
+  const defaultPageId = manifest.pages?.[0]?.id ?? 'page-1';
+  return pageId?.trim() || defaultPageId;
+}
+
+function nextAutoBoardPosition(manifest                , pageId         )                           {
+  const targetPageId = resolveBoardPageId(manifest, pageId);
+  const existing = Object.values(manifest.boards).filter(
+    (b) => !b.hidden && resolveBoardPageId(manifest, b.pageId) === targetPageId,
+  );
+  if (existing.length === 0) return { x: 0, y: 0 };
+  let maxRight = -Infinity;
+  for (const b of existing) {
+    const rightEdge = b.x + b.w;
+    if (rightEdge > maxRight) maxRight = rightEdge;
+  }
+  return { x: maxRight + 80, y: 0 };
+}
+
+function hasVisibleBoardOverlap(
+  manifest                ,
+  rect                                                ,
+  pageId         ,
+)          {
+  const targetPageId = resolveBoardPageId(manifest, pageId);
+  for (const b of Object.values(manifest.boards)) {
+    if (b.hidden) continue;
+    if (resolveBoardPageId(manifest, b.pageId) !== targetPageId) continue;
+    const overlapX = Math.min(rect.x + rect.w, b.x + b.w) - Math.max(rect.x, b.x);
+    const overlapY = Math.min(rect.y + rect.h, b.y + b.h) - Math.max(rect.y, b.y);
+    if (overlapX >= 1 && overlapY >= 1) return true;
+  }
+  return false;
+}
+
+                                              
+                   
+                     
+  
+
+                                       
+               
+                   
+                   
+               
+              
+ 
+
+                              
+                           
+               
+              
+                  
+                   
+                     
+                                     
+ 
+
+function sanitizeBoardFileId(boardId        )         {
+  return boardId.replace(/[^a-zA-Z0-9_-]/g, '-');
+}
+
+function collectReferencedComponentNames(workspaceRoot        , html        )           {
+  const seen = new Set        ();
+  const queue           = [];
+  const compDir = join(getDesignDir(workspaceRoot), 'components');
+
+  const scan = (markup        )       => {
+    for (const m of markup.matchAll(/<ag-part\b[^>]*\b(?:src|name)\s*=\s*["']([^"']+)["']/gi)) {
+      const clean = (m[1] ?? '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        queue.push(clean);
+      }
+    }
+    for (const m of markup.matchAll(/\bdata-component\s*=\s*["']([^"']+)["']/gi)) {
+      const clean = (m[1] ?? '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        queue.push(clean);
+      }
+    }
+  };
+
+  scan(html);
+  while (queue.length > 0) {
+    const name = queue.shift() ;
+    const compHtmlPath = join(compDir, `${name}.html`);
+    if (existsSync(compHtmlPath)) {
+      scan(readFileSync(compHtmlPath, 'utf8'));
+    }
+  }
+  return [...seen].sort();
+}
+
+/**
+ * Read a board's full 4-layer bundle: pure HTML view (`boards/<id>.html`),
+ * optional separated CSS (`boards/<id>.css`), optional separated controller JS (`logic/<id>.js`),
+ * and all referenced reusable UI components (`.design/components/<name>.{html,css}`).
+ */
+export function readBoardBundle(workspaceRoot        , boardId        )              {
+  const { board, source } = readBoardSource(workspaceRoot, boardId);
+  const modBoard = board                     ;
+  const safeId = sanitizeBoardFileId(board.id);
+
+  const candidateCssRel = modBoard.cssFile ?? `boards/${safeId}.css`;
+  let css = '';
+  let cssFile                    ;
+  try {
+    const cssFull = resolveDesignPath(workspaceRoot, candidateCssRel);
+    if (existsSync(cssFull)) {
+      css = readFileSync(cssFull, 'utf8');
+      cssFile = candidateCssRel;
+    }
+  } catch {
+    // Ignore invalid cssFile path
+  }
+
+  const candidateLogicRel = modBoard.logicFile ?? `logic/${safeId}.js`;
+  let logicJs = '';
+  let logicFile                    ;
+  try {
+    const logicFull = resolveDesignPath(workspaceRoot, candidateLogicRel);
+    if (existsSync(logicFull)) {
+      logicJs = readFileSync(logicFull, 'utf8');
+      logicFile = candidateLogicRel;
+    }
+  } catch {
+    // Ignore invalid logicFile path
+  }
+
+  const compDir = join(getDesignDir(workspaceRoot), 'components');
+  const referencedNames = collectReferencedComponentNames(workspaceRoot, source);
+  // Also include standalone component definitions when none explicitly referenced but present on disk
+  const nameSet = new Set(referencedNames);
+  if (existsSync(compDir)) {
+    for (const fileName of readdirSync(compDir).sort()) {
+      if (fileName.endsWith('.css')) {
+        const base = fileName.slice(0, -'.css'.length);
+        if (nameSet.has(base)) continue;
+      }
+    }
+  }
+
+  const components                         = [];
+  for (const name of [...nameSet].sort()) {
+    const htmlRel = `components/${name}.html`;
+    const cssRel = `components/${name}.css`;
+    const htmlAbs = join(compDir, `${name}.html`);
+    const cssAbs = join(compDir, `${name}.css`);
+    if (!existsSync(htmlAbs) && !existsSync(cssAbs)) continue;
+
+    const rawCompHtml = existsSync(htmlAbs) ? readFileSync(htmlAbs, 'utf8') : '';
+    const extractedStyles           = [];
+    const cleanCompHtml = rawCompHtml
+      .replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (_m, styleBody        ) => {
+        const trimmed = styleBody.trim();
+        if (trimmed) extractedStyles.push(trimmed);
+        return '';
+      })
+      .trim();
+    const externalCompCss = existsSync(cssAbs) ? readFileSync(cssAbs, 'utf8').trim() : '';
+    const mergedCompCss = [externalCompCss, ...extractedStyles].filter(Boolean).join('\n\n');
+
+    components.push({
+      name,
+      htmlFile: htmlRel,
+      ...(existsSync(cssAbs) ? { cssFile: cssRel } : {}),
+      html: cleanCompHtml,
+      css: mergedCompCss,
+    });
+  }
+
+  return {
+    board: {
+      ...modBoard,
+      ...(cssFile ? { cssFile } : {}),
+      ...(logicFile ? { logicFile } : {}),
+    },
+    html: source,
+    css,
+    logicJs,
+    ...(cssFile ? { cssFile } : {}),
+    ...(logicFile ? { logicFile } : {}),
+    components,
+  };
+}
+
+export function upsertBoard(
+  workspaceRoot        ,
+  input   
+               
+                   
+                             
+                                 
+                  
+                 
+                     
+                                        
+               
+               
+               
+               
+                    
+                       
+                         
+                        
+                    
+                          
+                           
+   ,
+)                                                                                               {
+  const manifest = ensureDesignWorkspace(workspaceRoot);
+  const existing = manifest.boards[input.id]                                 ;
+  assertBoardMutable(existing, { forceReopen: input.forceReopen });
+
+  return withBoardLock(workspaceRoot, existing?.uid ?? input.id, () => {
+    const platform                = input.platform ?? existing?.platform ?? 'ios';
+    const renderMode                  =
+      input.renderMode ?? existing?.renderMode ?? (platform === '3d' ? 'webgl-3d' : 'shadow-static');
+    const dims = defaultDimensionsForPlatform(platform);
+    const w = input.w ?? existing?.w ?? dims.w;
+    const h = input.h ?? existing?.h ?? dims.h;
+    const targetPageId = input.pageId ?? existing?.pageId;
+    const autoPos = nextAutoBoardPosition(manifest, targetPageId);
+    let x = input.x ?? (existing ? existing.x : autoPos.x);
+    let y = input.y ?? (existing ? existing.y : autoPos.y);
+    if (!existing && !input.allowOverlap && hasVisibleBoardOverlap(manifest, { x, y, w, h }, targetPageId)) {
+      x = autoPos.x;
+      y = autoPos.y;
+    }
+
+    const ext = renderMode === 'webgl-3d' ? '.scene.json' : '.html';
+    const safeId = sanitizeBoardFileId(input.id);
+    const relFile = existing?.file ?? `boards/${safeId}${ext}`;
+    const fullPath = resolveDesignPath(workspaceRoot, relFile);
+
+    const fileContent =
+      renderMode === 'webgl-3d'
+        ? `${JSON.stringify(input.sceneJson ?? { primitives: [], camera: { position: [0, 1.4, 3.2] } }, null, 2)}\n`
+        : (input.html ??
+          (existing && existsSync(fullPath)
+            ? readFileSync(fullPath, 'utf8')
+            : `<div data-ue-id="root-${safeId}" data-screen-label="${input.label ?? safeId}"></div>\n`));
+
+    atomicWriteFile(fullPath, fileContent);
+    const contentHash = shortHash(fileContent);
+
+    // Optional separated board stylesheet (.design/boards/<safeId>.css)
+    let cssFile                     = existing?.cssFile;
+    if (typeof input.css === 'string') {
+      const relCss = `boards/${safeId}.css`;
+      const cssBody = input.css.endsWith('\n') || input.css.length === 0 ? input.css : `${input.css}\n`;
+      atomicWriteFile(resolveDesignPath(workspaceRoot, relCss), cssBody);
+      cssFile = relCss;
+    } else if (!cssFile && existsSync(resolveDesignPath(workspaceRoot, `boards/${safeId}.css`))) {
+      cssFile = `boards/${safeId}.css`;
+    }
+
+    // Optional separated controller JS (.design/logic/<safeId>.js)
+    let logicFile                     = existing?.logicFile;
+    if (typeof input.logicJs === 'string') {
+      const relLogic = `logic/${safeId}.js`;
+      const logicBody =
+        input.logicJs.endsWith('\n') || input.logicJs.length === 0
+          ? input.logicJs
+          : `${input.logicJs}\n`;
+      atomicWriteFile(resolveDesignPath(workspaceRoot, relLogic), logicBody);
+      logicFile = relLogic;
+    } else if (!logicFile && existsSync(resolveDesignPath(workspaceRoot, `logic/${safeId}.js`))) {
+      logicFile = `logic/${safeId}.js`;
+    }
+
+    const boardIndex = Object.keys(manifest.boards).length + (existing ? 0 : 1);
+    const defaultLabel = `${String(boardIndex).padStart(2, '0')} ${safeId}`;
+
+    const ueSpecPath = join(getDesignDir(workspaceRoot), 'ue-spec.json');
+    const specVersionHash = existsSync(ueSpecPath) ? shortHash(readFileSync(ueSpecPath)) : existing?.specVersionHash;
+
+    const board                    = {
+      ...existing,
+      id: input.id,
+      uid: existing?.uid ?? makeBoardUid(input.id),
+      label: input.label ?? existing?.label ?? defaultLabel,
+      file: relFile,
+      ...(cssFile ? { cssFile } : {}),
+      ...(logicFile ? { logicFile } : {}),
+      platform,
+      renderMode,
+      x,
+      y,
+      w,
+      h,
+      contentHash,
+      pageId: input.pageId ?? existing?.pageId,
+      sectionId: input.sectionId ?? existing?.sectionId,
+      frameChrome: input.frameChrome ?? existing?.frameChrome,
+      dominantBg: input.dominantBg ?? existing?.dominantBg ?? '#FAF9F5',
+      status: existing?.status ?? 'draft',
+      zone: existing?.zone ?? 'canonical',
+      tags: input.tags ?? existing?.tags,
+      ...(specVersionHash ? { specVersionHash } : {}),
+    };
+
+    manifest.boards[input.id] = board;
+    manifest.rev += 1;
+    writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [input.id] });
+    return {
+      manifest,
+      board,
+      ...(cssFile ? { cssFile } : {}),
+      ...(logicFile ? { logicFile } : {}),
+    };
+  });
+}
+
+export function copyBoard(
+  workspaceRoot        ,
+  sourceBoardId        ,
+  newBoardId        ,
+  opts                                                                                 ,
+)                                                  {
+  const manifest = readManifest(workspaceRoot);
+  const src = manifest.boards[sourceBoardId];
+  if (!src) throw new Error(`Source board not found: ${sourceBoardId}`);
+  const srcFull = resolveDesignPath(workspaceRoot, src.file);
+  const sourceContent = readFileSync(srcFull, 'utf8');
+  const safeNewId = newBoardId.replace(/[^a-zA-Z0-9_-]/g, '-');
+  const suffix = src.file.endsWith('.scene.json') ? '.scene.json' : extname(src.file) || '.html';
+  const relFile = `boards/${safeNewId}${suffix}`;
+  atomicWriteFile(resolveDesignPath(workspaceRoot, relFile), sourceContent);
+
+  const srcMod = src                     ;
+  const srcSafeId = sanitizeBoardFileId(src.id);
+  const srcCssRel = srcMod.cssFile ?? `boards/${srcSafeId}.css`;
+  let copiedCssFile                    ;
+  const srcCssFull = resolveDesignPath(workspaceRoot, srcCssRel);
+  if (existsSync(srcCssFull)) {
+    copiedCssFile = `boards/${safeNewId}.css`;
+    atomicWriteFile(resolveDesignPath(workspaceRoot, copiedCssFile), readFileSync(srcCssFull, 'utf8'));
+  }
+
+  const srcLogicRel = srcMod.logicFile ?? `logic/${srcSafeId}.js`;
+  let copiedLogicFile                    ;
+  const srcLogicFull = resolveDesignPath(workspaceRoot, srcLogicRel);
+  if (existsSync(srcLogicFull)) {
+    copiedLogicFile = `logic/${safeNewId}.js`;
+    atomicWriteFile(resolveDesignPath(workspaceRoot, copiedLogicFile), readFileSync(srcLogicFull, 'utf8'));
+  }
+
+  const copied                    = {
+    ...src,
+    id: newBoardId,
+    uid: makeBoardUid(newBoardId),
+    label: opts?.label ?? `${src.label} Copy`,
+    file: relFile,
+    ...(copiedCssFile ? { cssFile: copiedCssFile } : { cssFile: undefined }),
+    ...(copiedLogicFile ? { logicFile: copiedLogicFile } : { logicFile: undefined }),
+    x: opts?.x ?? src.x + (opts?.offsetX ?? src.w + 64),
+    y: opts?.y ?? src.y + (opts?.offsetY ?? 0),
+    contentHash: shortHash(sourceContent),
+    status: 'draft',
+    approvedContentHash: undefined,
+    approvedAt: undefined,
+    approvedBy: undefined,
+    branchedFrom: {
+      boardId: src.id,
+      ...(src.uid ? { uid: src.uid } : {}),
+      contentHash: src.contentHash,
+      branchedAt: new Date().toISOString(),
+    },
+  };
+  manifest.boards[newBoardId] = copied;
+  manifest.rev += 1;
+  writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [newBoardId] });
+  return { manifest, board: copied };
+}
+
+export async function setBoardStatus(
+  workspaceRoot        ,
+  boardId        ,
+  status             ,
+  opts                                                                                                ,
+)                                   {
+  const manifest = readManifest(workspaceRoot);
+  const board = manifest.boards[boardId];
+  if (!board) throw new Error(`Board not found: ${boardId}`);
+
+  const prevStatus              = board.status ?? 'draft';
+  if (prevStatus === 'approved' && (status === 'draft' || status === 'in-review') && !opts?.forceReopen) {
+    const err = new Error(
+      `Board "${boardId}" is approved and frozen. Pass forceReopen: true (with reason) or call design_branch_board to create an editable draft copy.`,
+    )                             ;
+    err.code = 'ERR_BOARD_FROZEN';
+    throw err;
+  }
+
+  return withBoardLock(workspaceRoot, board.uid ?? boardId, () => {
+    board.status = status;
+    board.statusNote = opts?.note ?? opts?.reason ?? board.statusNote;
+    if (status === 'approved') {
+      board.approvedContentHash = board.contentHash;
+      board.approvedAt = new Date().toISOString();
+      board.approvedBy = opts?.by ?? 'user';
+      board.locked = true;
+    } else if (status === 'draft') {
+      board.locked = false;
+      delete board.supersededBy;
+      delete board.retiredAt;
+    } else if (status === 'archived') {
+      board.zone = 'archive';
+      board.hidden = true;
+      board.retiredAt = new Date().toISOString();
+      if (opts?.supersededBy?.trim()) {
+        board.supersededBy = opts.supersededBy.trim();
+      }
+    }
+    manifest.rev += 1;
+    writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [boardId] });
+    return {
+      ok: true,
+      boardId,
+      previousStatus: prevStatus,
+      status: board.status,
+      approvedContentHash: board.approvedContentHash,
+      ...(board.supersededBy ? { supersededBy: board.supersededBy } : {}),
+      ...(board.retiredAt ? { retiredAt: board.retiredAt } : {}),
+      rev: manifest.rev,
+    };
+  });
+}
+
+export async function branchBoard(
+  workspaceRoot        ,
+  sourceBoardId        ,
+  opts                                                             ,
+)                                   {
+  const manifest = readManifest(workspaceRoot);
+  const src = manifest.boards[sourceBoardId];
+  if (!src) throw new Error(`Source board not found: ${sourceBoardId}`);
+
+  let targetId = opts?.newId?.trim();
+  if (!targetId) {
+    let ver = 2;
+    while (manifest.boards[`${sourceBoardId}-v${ver}`]) ver += 1;
+    targetId = `${sourceBoardId}-v${ver}`;
+  }
+
+  const { manifest: updated, board } = copyBoard(workspaceRoot, sourceBoardId, targetId, {
+    label: opts?.label ?? `${src.label} (Branch)`,
+    x: opts?.x,
+    y: opts?.y,
+  });
+
+  return {
+    ok: true,
+    rev: updated.rev,
+    sourceBoardId,
+    board,
+    branchedFrom: board.branchedFrom,
+  };
+}
+
+export async function promoteExploration(
+  workspaceRoot        ,
+  explorationSlug        ,
+  boardId        ,
+)                                   {
+  const manifest = ensureDesignWorkspace(workspaceRoot);
+  const designDir = getDesignDir(workspaceRoot);
+  const safeExp = explorationSlug.replace(/[^a-zA-Z0-9_-]/g, '-');
+  const safeBoard = boardId.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+  const expFilePath = join(designDir, 'explorations', safeExp, `${safeBoard}.html`);
+  let html                = null;
+  let platform                = 'ios';
+  let label = `${safeBoard}`;
+
+  if (existsSync(expFilePath)) {
+    html = readFileSync(expFilePath, 'utf8');
+  } else if (manifest.boards[boardId]) {
+    const existing = manifest.boards[boardId] ;
+    html = readFileSync(resolveDesignPath(workspaceRoot, existing.file), 'utf8');
+    platform = existing.platform;
+    label = existing.label;
+  }
+
+  if (html === null) {
+    throw new Error(`Exploration board not found: explorations/${safeExp}/${safeBoard}.html or board "${boardId}"`);
+  }
+
+  const { manifest: updated, board } = upsertBoard(workspaceRoot, {
+    id: safeBoard,
+    label,
+    platform,
+    html,
+  });
+  board.zone = 'canonical';
+  board.status = 'draft';
+  writeManifestBack(workspaceRoot, updated, { touchedBoardIds: [board.id] });
+
+  return {
+    ok: true,
+    promotedFrom: explorationSlug,
+    board,
+    rev: updated.rev,
+  };
+}
+
+export function patchBoard(
+  workspaceRoot        ,
+  input   
+                    
+                                 
+                  
+                                               
+                                                                         
+                                                                                                                           
+                          
+   ,
+)                                                  {
+  const manifest = readManifest(workspaceRoot);
+  const board = manifest.boards[input.boardId];
+  if (!board) throw new Error(`Board not found: ${input.boardId}`);
+  assertBoardMutable(board, { forceReopen: input.forceReopen });
+
+  return withBoardLock(workspaceRoot, board.uid ?? board.id, () => {
+    const fullPath = resolveDesignPath(workspaceRoot, board.file);
+    let source = existsSync(fullPath) ? readFileSync(fullPath, 'utf8') : '';
+    const currentHash = shortHash(source);
+
+    if (input.expectedContentHash && input.expectedContentHash !== currentHash) {
+      const err = new Error(
+        `OCC contentHash conflict for board ${input.boardId}: expected ${input.expectedContentHash}, actual ${currentHash}`,
+      )                             ;
+      err.code = 'OCC_CONFLICT';
+      throw err;
+    }
+
+    let contentChanged = false;
+    if (typeof input.html === 'string') {
+      source = input.html;
+      contentChanged = true;
+    }
+    if (input.textPatch) {
+      source = patchElementTextInHtml(source, input.textPatch.ueId, input.textPatch.text);
+      contentChanged = true;
+    }
+    if (input.stylePatch) {
+      source = patchElementStylesInHtml(source, input.stylePatch.ueId, input.stylePatch.styles);
+      contentChanged = true;
+    }
+
+    if (contentChanged) {
+      atomicWriteFile(fullPath, source);
+      board.contentHash = shortHash(source);
+    }
+    if (input.meta) {
+      Object.assign(board, input.meta);
+    }
+
+    manifest.rev += 1;
+    writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [board.id] });
+    return { manifest, board };
+  });
+}
+
+function setNestedToken(obj                         , pathSegments          , value        )       {
+  let cursor = obj;
+  for (let i = 0; i < pathSegments.length - 1; i += 1) {
+    const seg = pathSegments[i] ;
+    if (!cursor[seg] || typeof cursor[seg] !== 'object' || Array.isArray(cursor[seg])) {
+      cursor[seg] = {};
+    }
+    cursor = cursor[seg]                           ;
+  }
+  const leafKey = pathSegments[pathSegments.length - 1] ;
+  const existing = cursor[leafKey];
+  if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
+    (existing                           ).$value = value;
+  } else {
+    cursor[leafKey] = { $value: value };
+  }
+}
+
+const SURGICAL_BOARD_OP_TYPES = new Set                 ([
+  'camera.set', 'board.move', 'board.resize', 'board.lock', 'board.hide',
+  'el.setText', 'el.setStyle', 'el.insert', 'el.delete', 'el.toggleLock',
+]);
+
+function tryFastPathV2SurgicalOps(
+  workspaceRoot        ,
+  ops           ,
+  opts                           ,
+)                        {
+  if (detectTopologyFormat(workspaceRoot) !== 2) return null;
+  if (!ops.every((o) => SURGICAL_BOARD_OP_TYPES.has(o.type))) return null;
+
+  const projectV2 = readProjectV2Header(workspaceRoot);
+  if (!projectV2) return null;
+  const session = readSessionState(workspaceRoot);
+
+  if (opts?.expectedRev !== undefined && opts.expectedRev !== session.rev) {
+    return {
+      ok: false,
+      rev: session.rev,
+      appliedCount: 0,
+      changedBoardIds: [],
+      boardHashes: {},
+      tokensHash: projectV2.tokensHash,
+      tweaksHash: projectV2.tweaksHash,
+      conflict: {
+        expectedRev: opts.expectedRev,
+        actualRev: session.rev,
+        reason: `Manifest revision mismatch: expected ${opts.expectedRev}, actual ${session.rev}`,
+      },
+    };
+  }
+
+  // Load ONLY the targeted board sidecars referenced by ops (O(touched), never scanning all boards/flows)
+  const boards = new Map                    ();
+  for (const op of ops) {
+    if ('boardId' in op && !boards.has(op.boardId)) {
+      const meta = readBoardMetaV2(workspaceRoot, op.boardId);
+      if (!meta) return null;
+      boards.set(op.boardId, meta);
+    }
+  }
+
+  const boardContentCache = new Map                ();
+  const dirtyBoardIds = new Set        ();
+  const changedBoardIds = new Set        ();
+  const insertedUeIds           = [];
+  let revDirty = false;
+  let cameraUpdated                     = null;
+
+  const getBoard = (id        )             => boards.get(id) ;
+  const getBoardHtml = createBoardHtmlReader(workspaceRoot, getBoard, boardContentCache);
+
+  for (const op of ops) {
+    if (op.type === 'camera.set') {
+      cameraUpdated = { ...op.camera };
+    } else if (applyBoardOrElementOp(op, getBoard, getBoardHtml, boardContentCache, dirtyBoardIds, changedBoardIds, insertedUeIds)) {
+      revDirty = true;
+    }
+  }
+
+  for (const boardId of dirtyBoardIds) {
+    const board = getBoard(boardId);
+    const content = boardContentCache.get(boardId) ;
+    atomicWriteFile(resolveDesignPath(workspaceRoot, board.file), content);
+    board.contentHash = shortHash(content);
+  }
+  for (const boardId of changedBoardIds) {
+    persistBoardSidecarV2(workspaceRoot, getBoard(boardId));
+  }
+
+  const nextRev = revDirty ? session.rev + 1 : session.rev;
+  if (revDirty || cameraUpdated) {
+    writeSessionState(workspaceRoot, {
+      ...(revDirty ? { rev: nextRev } : {}),
+      ...(cameraUpdated ? { camera: cameraUpdated } : {}),
+    });
+  }
+
+  return {
+    ok: true,
+    rev: nextRev,
+    appliedCount: ops.length,
+    changedBoardIds: [...changedBoardIds],
+    boardHashes: Object.fromEntries([...boards.entries()].map(([id, b]) => [id, b.contentHash])),
+    tokensHash: projectV2.tokensHash,
+    tweaksHash: projectV2.tweaksHash,
+    ...(insertedUeIds.length > 0 ? { insertedUeIds } : {}),
+  };
+}
+
+export function applyOps(
+  workspaceRoot        ,
+  ops           ,
+  opts                           ,
+)                 {
+  const initialized = isWorkspaceInitialized(workspaceRoot);
+
+  // Ultra-fast path: camera.set-only batches skip manifest/tweaks/comments/tokens/mkdirSync completely
+  if (initialized && ops.length > 0 && ops.every((o) => o.type === 'camera.set') && opts?.expectedRev === undefined) {
+    const lastCam = (ops[ops.length - 1]                                            ).camera;
+    const session = writeSessionState(workspaceRoot, { camera: lastCam });
+    const projV2 = readProjectV2Header(workspaceRoot);
+    if (projV2) {
+      return {
+        ok: true,
+        rev: session.rev,
+        appliedCount: ops.length,
+        changedBoardIds: [],
+        boardHashes: {},
+        tokensHash: projV2.tokensHash,
+        tweaksHash: projV2.tweaksHash,
+      };
+    }
+    const manifestV1 = readManifest(workspaceRoot);
+    return {
+      ok: true,
+      rev: manifestV1.rev,
+      appliedCount: ops.length,
+      changedBoardIds: [],
+      boardHashes: {},
+      tokensHash: manifestV1.tokensHash,
+      tweaksHash: manifestV1.tweaksHash,
+    };
+  }
+
+  // Targeted Format v2 surgical fast-path (reads/writes ONLY touched board sidecars & HTML files)
+  if (initialized) {
+    const fastRes = tryFastPathV2SurgicalOps(workspaceRoot, ops, opts);
+    if (fastRes) return fastRes;
+  }
+
+  const manifest = initialized ? readManifest(workspaceRoot) : ensureDesignWorkspace(workspaceRoot);
+  if (opts?.expectedRev !== undefined && opts.expectedRev !== manifest.rev) {
+    return {
+      ok: false,
+      rev: manifest.rev,
+      appliedCount: 0,
+      changedBoardIds: [],
+      boardHashes: Object.fromEntries(Object.values(manifest.boards).map((b) => [b.id, b.contentHash])),
+      tokensHash: manifest.tokensHash,
+      tweaksHash: manifest.tweaksHash,
+      conflict: {
+        expectedRev: opts.expectedRev,
+        actualRev: manifest.rev,
+        reason: `Manifest revision mismatch: expected ${opts.expectedRev}, actual ${manifest.rev}`,
+      },
+    };
+  }
+
+  const designDir = getDesignDir(workspaceRoot);
+  const changedBoardIds = new Set        ();
+  let manifestDirty = false;
+  let projectDirty = false;
+  let edgesDirty = false;
+  let tweaksDirty = false;
+  let commentsDirty = false;
+  let tokensDirty = false;
+  let cameraUpdated                     = null;
+
+  // Lazy domain loading: read tweaks/comments/tokens ONLY when ops actually touch them
+  let tweaksCache                                       = null;
+  let commentsCache                                         = null;
+  let tokensCache                                 = null;
+  const tokensPath = join(designDir, 'tokens.json');
+  const getTweaks = () => (tweaksCache ??= readTweaks(workspaceRoot));
+  const getComments = () => (commentsCache ??= readComments(workspaceRoot));
+  const getTokens = () =>
+    (tokensCache ??= existsSync(tokensPath)
+      ? (JSON.parse(readFileSync(tokensPath, 'utf8'))                           )
+      : defaultTokensJson());
+
+  const boardContentCache = new Map                ();
+  const dirtyBoardIds = new Set        ();
+  const insertedUeIds           = [];
+
+  const getBoard = (boardId        )             => {
+    const b = manifest.boards[boardId];
+    if (!b) throw new Error(`Board not found: ${boardId}`);
+    return b;
+  };
+  const getBoardHtml = createBoardHtmlReader(workspaceRoot, getBoard, boardContentCache);
+
+  for (const op of ops) {
+    if (applyBoardOrElementOp(op, getBoard, getBoardHtml, boardContentCache, dirtyBoardIds, changedBoardIds, insertedUeIds)) {
+      manifestDirty = true;
+      continue;
+    }
+    switch (op.type) {
+      case 'board.delete': {
+        const b = manifest.boards[op.boardId]                                 ;
+        if (b) {
+          assertBoardMutable(b);
+          const fullPath = resolveDesignPath(workspaceRoot, b.file);
+          if (existsSync(fullPath)) unlinkSync(fullPath);
+          const delSafeId = sanitizeBoardFileId(b.id);
+          const delCssPath = resolveDesignPath(workspaceRoot, b.cssFile ?? `boards/${delSafeId}.css`);
+          if (existsSync(delCssPath)) unlinkSync(delCssPath);
+          const delLogicPath = resolveDesignPath(workspaceRoot, b.logicFile ?? `logic/${delSafeId}.js`);
+          if (existsSync(delLogicPath)) unlinkSync(delLogicPath);
+          delete manifest.boards[op.boardId];
+          for (const [edgeId, edge] of Object.entries(manifest.edges)) {
+            if (edge.sourceBoardId === op.boardId) {
+              delete manifest.edges[edgeId];
+              edgesDirty = true;
+            } else {
+              edge.branches = edge.branches.filter((br) => br.targetBoardId !== op.boardId);
+              if (edge.branches.length === 0) {
+                delete manifest.edges[edgeId];
+                edgesDirty = true;
+              }
+            }
+          }
+          manifestDirty = true;
+          changedBoardIds.add(op.boardId);
+        }
+        break;
+      }
+      case 'edge.upsert': {
+        manifest.edges[op.edge.id] = op.edge;
+        manifestDirty = true;
+        edgesDirty = true;
+        break;
+      }
+      case 'edge.delete': {
+        delete manifest.edges[op.edgeId];
+        manifestDirty = true;
+        edgesDirty = true;
+        break;
+      }
+      case 'tweak.set': {
+        const tweaks = getTweaks();
+        const existing = tweaks.controls.find((c) => c.key === op.key);
+        if (existing) {
+          existing.value = op.value;
+        } else {
+          tweaks.controls.push({
+            key: op.key,
+            label: op.key,
+            cssVar: `--ag-tweak-${op.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+            type: typeof op.value === 'boolean' ? 'boolean' : typeof op.value === 'number' ? 'range' : 'text',
+            value: op.value,
+            defaultValue: op.value,
+          });
+        }
+        tweaksDirty = true;
+        projectDirty = true;
+        manifestDirty = true;
+        break;
+      }
+      case 'token.set': {
+        const segs = op.tokenPath.split('.').filter(Boolean);
+        if (segs.length > 0) {
+          setNestedToken(getTokens(), segs, op.value);
+          tokensDirty = true;
+          projectDirty = true;
+          manifestDirty = true;
+        }
+        break;
+      }
+      case 'comment.upsert': {
+        getComments().threads[op.thread.id] = op.thread;
+        commentsDirty = true;
+        break;
+      }
+      case 'comment.resolve': {
+        const thread = getComments().threads[op.threadId];
+        if (thread) {
+          thread.resolved = op.resolved;
+          thread.updatedAt = new Date().toISOString();
+          commentsDirty = true;
+        }
+        break;
+      }
+      case 'page.upsert': {
+        const pages = Array.isArray(manifest.pages) && manifest.pages.length > 0
+          ? [...manifest.pages]
+          : [{ id: 'page-1', name: 'Page 1', order: 0 }];
+        const idx = pages.findIndex((p) => p.id === op.page.id);
+        const nextPage = {
+          id: op.page.id,
+          name: op.page.name.trim() || 'Untitled Page',
+          order: op.page.order ?? (idx >= 0 ? pages[idx] .order : pages.length),
+        };
+        if (idx >= 0) pages[idx] = nextPage;
+        else pages.push(nextPage);
+        manifest.pages = pages;
+        projectDirty = true;
+        manifestDirty = true;
+        break;
+      }
+      case 'page.delete': {
+        if (Array.isArray(manifest.pages) && manifest.pages.length > 1) {
+          const remaining = manifest.pages.filter((p) => p.id !== op.pageId);
+          if (remaining.length > 0) {
+            const fallbackPageId = remaining[0] .id;
+            for (const b of Object.values(manifest.boards)) {
+              if (b.pageId === op.pageId) {
+                b.pageId = fallbackPageId;
+                changedBoardIds.add(b.id);
+              }
+            }
+            manifest.pages = remaining;
+            projectDirty = true;
+            manifestDirty = true;
+          }
+        }
+        break;
+      }
+      case 'packs.set': {
+        manifest.activePacks = [...op.activePacks];
+        projectDirty = true;
+        manifestDirty = true;
+        break;
+      }
+      case 'camera.set': {
+        cameraUpdated = { ...op.camera };
+        break;
+      }
+    }
+  }
+
+  for (const boardId of dirtyBoardIds) {
+    const board = manifest.boards[boardId] ;
+    const content = boardContentCache.get(boardId) ;
+    atomicWriteFile(resolveDesignPath(workspaceRoot, board.file), content);
+    board.contentHash = shortHash(content);
+  }
+
+  if (tokensDirty && tokensCache) {
+    atomicWriteJson(tokensPath, tokensCache);
+    atomicWriteFile(join(designDir, 'tokens.css'), compileTokensToCss(tokensCache));
+    manifest.tokensHash = shortHash(readFileSync(tokensPath));
+  }
+
+  if (tweaksDirty && tweaksCache) {
+    tweaksCache.rev += 1;
+    const tweaksPath = join(designDir, 'tweaks.json');
+    atomicWriteJson(tweaksPath, tweaksCache);
+    manifest.tweaksHash = shortHash(readFileSync(tweaksPath));
+  }
+
+  if (commentsDirty && commentsCache) {
+    commentsCache.rev += 1;
+    writeComments(workspaceRoot, commentsCache);
+  }
+
+  if (cameraUpdated) {
+    writeSessionState(workspaceRoot, { camera: cameraUpdated });
+  }
+
+  if (manifestDirty) {
+    manifest.rev += 1;
+    writeManifestBack(workspaceRoot, manifest, {
+      touchedBoardIds: [...changedBoardIds],
+      edgesDirty,
+      projectDirty,
+    });
+  }
+
+  return {
+    ok: true,
+    rev: manifest.rev,
+    appliedCount: ops.length,
+    changedBoardIds: [...changedBoardIds],
+    boardHashes: Object.fromEntries(Object.values(manifest.boards).map((b) => [b.id, b.contentHash])),
+    tokensHash: manifest.tokensHash,
+    tweaksHash: manifest.tweaksHash,
+    ...(insertedUeIds.length > 0 ? { insertedUeIds } : {}),
+  };
+}
+
+function removeBoardFilesAndManifestEntry(
+  workspaceRoot        ,
+  boardId        ,
+  opts                            ,
+)       {
+  const manifest = readManifest(workspaceRoot);
+  const b = manifest.boards[boardId]                                 ;
+  if (!b) {
+    throw new Error(`Board not found: ${boardId}`);
+  }
+  if (!opts?.allowFrozen) {
+    assertBoardMutable(b);
+  }
+  const fullPath = resolveDesignPath(workspaceRoot, b.file);
+  if (existsSync(fullPath)) unlinkSync(fullPath);
+  const safeId = sanitizeBoardFileId(b.id);
+  const cssPath = resolveDesignPath(workspaceRoot, b.cssFile ?? `boards/${safeId}.css`);
+  if (existsSync(cssPath)) unlinkSync(cssPath);
+  const logicPath = resolveDesignPath(workspaceRoot, b.logicFile ?? `logic/${safeId}.js`);
+  if (existsSync(logicPath)) unlinkSync(logicPath);
+  const commentsShard = join(getDesignDir(workspaceRoot), 'boards', `${safeId}.comments.json`);
+  if (existsSync(commentsShard)) unlinkSync(commentsShard);
+
+  delete manifest.boards[boardId];
+  let edgesDirty = false;
+  for (const [edgeId, edge] of Object.entries(manifest.edges)) {
+    if (edge.sourceBoardId === boardId) {
+      delete manifest.edges[edgeId];
+      edgesDirty = true;
+    } else {
+      const filtered = edge.branches.filter((br) => br.targetBoardId !== boardId);
+      if (filtered.length !== edge.branches.length) {
+        edgesDirty = true;
+        if (filtered.length === 0) {
+          delete manifest.edges[edgeId];
+        } else {
+          edge.branches = filtered;
+        }
+      }
+    }
+  }
+  manifest.rev += 1;
+  writeManifestBack(workspaceRoot, manifest, {
+    touchedBoardIds: [boardId],
+    edgesDirty,
+  });
+}
+
+export async function bulkUpdateBoards(input   
+                          
+                           
+                             
+ )                                  {
+  const action = input.action;
+  const items = Array.isArray(input.items) ? input.items : [];
+  const errors                                                                 = [];
+  let updatedCount = 0;
+
+  let resolvedTarget                    ;
+  if (action === 'move') {
+    if (!input.targetProjectRoot || !input.targetProjectRoot.trim()) {
+      throw new Error('targetProjectRoot is required for move action');
+    }
+    resolvedTarget = resolve(input.targetProjectRoot.trim());
+    if (!isWorkspaceInitialized(resolvedTarget)) {
+      throw new Error(`Target design project not found at ${resolvedTarget}`);
+    }
+  }
+
+  for (const item of items) {
+    const projectRoot = typeof item?.projectRoot === 'string' ? resolve(item.projectRoot) : '';
+    const boardId = typeof item?.boardId === 'string' ? item.boardId.trim() : '';
+    if (!projectRoot || !boardId) {
+      errors.push({
+        projectRoot: String(item?.projectRoot ?? ''),
+        boardId: String(item?.boardId ?? ''),
+        error: 'Both projectRoot and boardId are required',
+      });
+      continue;
+    }
+
+    try {
+      if (!isWorkspaceInitialized(projectRoot)) {
+        throw new Error(`Design project not found at ${projectRoot}`);
+      }
+
+      if (action === 'approve') {
+        await setBoardStatus(projectRoot, boardId, 'approved', { by: 'user' });
+        recordRecentProject(projectRoot);
+        updatedCount += 1;
+      } else if (action === 'archive') {
+        await setBoardStatus(projectRoot, boardId, 'archived', { by: 'user' });
+        recordRecentProject(projectRoot);
+        updatedCount += 1;
+      } else if (action === 'delete') {
+        removeBoardFilesAndManifestEntry(projectRoot, boardId, { allowFrozen: false });
+        recordRecentProject(projectRoot);
+        updatedCount += 1;
+      } else if (action === 'move') {
+        const dstRoot = resolvedTarget ;
+        if (dstRoot === projectRoot) {
+          throw new Error('Source and target project are identical');
+        }
+        const bundle = readBoardBundle(projectRoot, boardId);
+        const srcBoard = bundle.board;
+        const dstManifestBefore = readManifest(dstRoot);
+
+        let targetBoardId = boardId;
+        if (dstManifestBefore.boards[targetBoardId]) {
+          let suffix = 2;
+          while (dstManifestBefore.boards[`${boardId}-${suffix}`]) {
+            suffix += 1;
+          }
+          targetBoardId = `${boardId}-${suffix}`;
+        }
+
+        // Copy referenced components if missing in target project
+        if (bundle.components.length > 0) {
+          const dstCompDir = join(getDesignDir(dstRoot), 'components');
+          mkdirSync(dstCompDir, { recursive: true });
+          for (const comp of bundle.components) {
+            const dstHtml = join(dstCompDir, `${comp.name}.html`);
+            const srcHtml = join(getDesignDir(projectRoot), 'components', `${comp.name}.html`);
+            if (!existsSync(dstHtml) && existsSync(srcHtml)) {
+              atomicWriteFile(dstHtml, readFileSync(srcHtml));
+            }
+            const dstCss = join(dstCompDir, `${comp.name}.css`);
+            const srcCss = join(getDesignDir(projectRoot), 'components', `${comp.name}.css`);
+            if (!existsSync(dstCss) && existsSync(srcCss)) {
+              atomicWriteFile(dstCss, readFileSync(srcCss));
+            }
+          }
+        }
+
+        // Persist copied board into destination FIRST (copy-before-delete safety)
+        const sceneJson =
+          srcBoard.renderMode === 'webgl-3d'
+            ? (JSON.parse(bundle.html)                           )
+            : undefined;
+        const { manifest: dstManifest, board: created } = upsertBoard(dstRoot, {
+          id: targetBoardId,
+          label: srcBoard.label,
+          platform: srcBoard.platform,
+          renderMode: srcBoard.renderMode,
+          ...(sceneJson ? { sceneJson } : { html: bundle.html }),
+          ...(bundle.cssFile ? { css: bundle.css } : {}),
+          ...(bundle.logicFile ? { logicJs: bundle.logicJs } : {}),
+          w: srcBoard.w,
+          h: srcBoard.h,
+          frameChrome: srcBoard.frameChrome,
+          dominantBg: srcBoard.dominantBg,
+          tags: srcBoard.tags,
+        });
+
+        // Preserve board lifecycle & traceability metadata on destination board
+        created.status = srcBoard.status ?? 'draft';
+        created.zone = srcBoard.zone ?? 'canonical';
+        if (srcBoard.approvedContentHash) created.approvedContentHash = srcBoard.approvedContentHash;
+        if (srcBoard.approvedAt) created.approvedAt = srcBoard.approvedAt;
+        if (srcBoard.approvedBy) created.approvedBy = srcBoard.approvedBy;
+        if (srcBoard.statusNote) created.statusNote = srcBoard.statusNote;
+        if (srcBoard.locked !== undefined) created.locked = srcBoard.locked;
+        if (srcBoard.hidden !== undefined) created.hidden = srcBoard.hidden;
+        if (srcBoard.branchedFrom) created.branchedFrom = srcBoard.branchedFrom;
+        if (srcBoard.codeRefs) created.codeRefs = srcBoard.codeRefs;
+        if (srcBoard.ticketRefs) created.ticketRefs = srcBoard.ticketRefs;
+        dstManifest.boards[targetBoardId] = created;
+        writeManifestBack(dstRoot, dstManifest, { touchedBoardIds: [targetBoardId] });
+
+        // Migrate comments anchored to moved board
+        const srcComments = readComments(projectRoot);
+        const movedThreadIds           = [];
+        const dstComments = readComments(dstRoot);
+        for (const [tid, th] of Object.entries(srcComments.threads)) {
+          if (th.anchor?.boardId === boardId) {
+            dstComments.threads[tid] = {
+              ...th,
+              anchor: { ...th.anchor, boardId: targetBoardId },
+            };
+            movedThreadIds.push(tid);
+          }
+        }
+        if (movedThreadIds.length > 0) {
+          dstComments.rev += 1;
+          writeComments(dstRoot, dstComments);
+          for (const tid of movedThreadIds) {
+            delete srcComments.threads[tid];
+          }
+          srcComments.rev += 1;
+          writeComments(projectRoot, srcComments);
+        }
+
+        // Now safely remove source board files & manifest entry
+        removeBoardFilesAndManifestEntry(projectRoot, boardId, { allowFrozen: true });
+        recordRecentProject(dstRoot);
+        recordRecentProject(projectRoot);
+        updatedCount += 1;
+      } else {
+        throw new Error(`Unsupported bulk action: ${String(action)}`);
+      }
+    } catch (err) {
+      errors.push({
+        projectRoot,
+        boardId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    action,
+    updatedCount,
+    errors,
+  };
+}

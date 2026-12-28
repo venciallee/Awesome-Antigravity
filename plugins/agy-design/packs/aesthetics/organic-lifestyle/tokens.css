@@ -1,0 +1,49 @@
+@layer pack {
+  :root,
+  :host,
+  [data-aesthetic="organic-lifestyle"],
+  [data-surface-mode="light"] {
+    --ol-canvas: #f7f6f2;
+    --ol-surface: #ffffff;
+    --ol-surface-alt: #eceee9;
+    --ol-border: rgba(24, 32, 28, 0.09);
+    --ol-ink: #18201c;
+    --ol-ink-secondary: #4e5b54;
+    --ol-ink-muted: #64726a;
+    --ol-accent: #2f5e4e;
+    --ol-accent-ink: #ffffff;
+    --ol-accent-soft: rgba(47, 94, 78, 0.10);
+    --ol-radius-sm: 12px;
+    --ol-radius-md: 18px;
+    --ol-radius-lg: 24px;
+    --ol-radius-pill: 9999px;
+    --ol-shadow-soft: 0 8px 28px rgba(24, 32, 28, 0.06), 0 1px 3px rgba(24, 32, 28, 0.04);
+    --ol-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+      "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif;
+
+    --bg-canvas: var(--ol-canvas);
+    --bg-primary: var(--ol-canvas);
+    --bg-secondary: var(--ol-surface);
+    --bg-subtle: var(--ol-surface-alt);
+    --text-primary: var(--ol-ink);
+    --text-secondary: var(--ol-ink-secondary);
+    --border-subtle: var(--ol-border);
+    --accent: var(--ol-accent);
+  }
+
+  :root[data-surface-mode="dark"],
+  :host([data-surface-mode="dark"]),
+  [data-aesthetic="organic-lifestyle"][data-surface-mode="dark"] {
+    --ol-canvas: #101513;
+    --ol-surface: #171f1c;
+    --ol-surface-alt: #1f2925;
+    --ol-border: rgba(238, 242, 239, 0.10);
+    --ol-ink: #eef2ef;
+    --ol-ink-secondary: #a8b5ae;
+    --ol-ink-muted: #8a9991;
+    --ol-accent: #7ec2a6;
+    --ol-accent-ink: #0c1713;
+    --ol-accent-soft: rgba(126, 194, 166, 0.14);
+    --ol-shadow-soft: 0 12px 34px rgba(0, 0, 0, 0.36);
+  }
+}
