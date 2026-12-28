@@ -4,11 +4,15 @@ import { findChromiumBinary, RawCdpClient } from '../export/cdp.js';
                                                                                 
 import { evaluateContrast, parseCssColor } from './contrast.js';
 import { isPackRuleApplicableToPlatform } from './static-probes.js';
+import { auditActions } from './action-probes.js';
+                                                                              
                                                                   
 
                                 
                              
                         
+                                  
+                                       
                                              
                                   
  
@@ -28,6 +32,7 @@ import { isPackRuleApplicableToPlatform } from './static-probes.js';
  
 
                                   
+                                              
                                       
                                    
                                             
@@ -2493,6 +2498,7 @@ export async function runCdpProbes(opts                 )                       
   const findings                = [];
   const screenshots                         = {};
   const snapshots                         = {};
+  const interactions                      = [];
   const webFocus02ClearedBoardIds           = [];
   const contactItems                                                                                         = [];
 
@@ -2517,11 +2523,12 @@ export async function runCdpProbes(opts                 )                       
       const jsErrors           = [];
 
       const offExc = client.on('Runtime.exceptionThrown', (params) => {
-        const details = params['exceptionDetails']                                 ;
-        jsErrors.push(details?.text ?? 'Uncaught runtime exception');
+        const details = params['exceptionDetails']                                                                     ;
+        jsErrors.push(details?.exception?.description?.split('\n')[0] ?? details?.text ?? 'Uncaught runtime exception');
       });
       const offConsole = client.on('Runtime.consoleAPICalled', (params) => {
-        if (params['type'] === 'error') {
+        if (params['type'] === 'error' || (params['type'] === 'warning' &&
+          (params['args']                           )?.[0]?.value === '[AGY Preview logic]')) {
           const args = params['args']                                                                ;
           const msg = args?.map((a) => String(a.value ?? a.description ?? '')).join(' ') ?? 'console.error';
           jsErrors.push(msg);
@@ -2839,6 +2846,27 @@ export async function runCdpProbes(opts                 )                       
           }
         }
 
+        if (runLayer3 && item.preview) {
+          const flowIds = new Set(opts.edges
+            .filter(e => e.sourceBoardId === board.id && e.sourceUeId)
+            .map(e => e.sourceUeId ));
+          try {
+            await client.send('Network.enable');
+            await client.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'file://*'] });
+            await auditActions(
+              client, board.id, item.preview(), item.checks ?? [], flowIds, jsErrors,
+              boardFindings, interactions, opts.outputDir,
+            );
+          } catch (err) {
+            boardFindings.push({
+              id: 'ACTION-UNVERIFIED', severity: 'P0', boardId: board.id, layer: 3, category: 'interaction',
+              message: 'Could not finish preview clicks: ' + String(err).slice(0, 240),
+            });
+          } finally {
+            await client.send('Network.disable');
+          }
+        }
+
         if (clearWebFocus02ForBoard) {
           webFocus02ClearedBoardIds.push(board.id);
         }
@@ -2880,6 +2908,7 @@ export async function runCdpProbes(opts                 )                       
       screenshots,
       snapshots,
       contactSheetPath,
+      interactions,
       webFocus02ClearedBoardIds,
       durationMs: Date.now() - start,
     };

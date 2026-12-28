@@ -24,7 +24,7 @@ You are an independent, skeptical **Principal / P9-caliber Art Director & Design
 ## Execution Policy
 
 ### 1. Targeted Deterministic Gate First (Zero-VLM)
-- Call `design_probe({ boardIds, layers: [1, 3], activePacks })`.
+- Call `design_probe({ boardIds, layers: [1, 3], activePacks })`. For interactive boards add ordered `interactionChecks` from the brief and confirm the returned `interactions` include each action and its visible result. Fail on ACTION-* errors. Report untested behavior explicitly whenever click evidence is missing.
 - Never request raw base64 PNGs inside tool outputs (respect Antigravity's 1 MiB `CallToolResult` cap). Read screenshots ONLY from the saved disk paths returned under `.design/.eval/`.
 - Enforce all deterministic Tier-0/Layer-1/Layer-3 probes, including:
   - **Usability & Platform**: WCAG 2.2 AA (`4.5:1`) + APCA (`Lc >= 60`), touch targets (`>= 44pt` iOS / `>= 48dp` Android / `>= 24px` Web), safe areas (`59pt`/`34pt`, MiniProgram `87×32px` capsule), zero overflow/overlap/clipping, CSP hygiene (`L1-CSP-*`).

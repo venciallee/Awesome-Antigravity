@@ -4,11 +4,15 @@ import { findChromiumBinary, RawCdpClient } from '../export/cdp.ts';
 import type { BoardEntry, FlowEdge, PackRule, TweaksConfig } from '../types.ts';
 import { evaluateContrast, parseCssColor } from './contrast.ts';
 import { isPackRuleApplicableToPlatform } from './static-probes.ts';
+import { auditActions } from './action-probes.ts';
+import type { InteractionCheck, InteractionResult } from './action-probes.ts';
 import type { EvalFinding, UeSpecData } from './static-probes.ts';
 
 export interface CdpBoardInput {
   readonly board: BoardEntry;
   readonly html: string;
+  readonly preview?: () => string;
+  readonly checks?: InteractionCheck[];
   readonly activeRules?: readonly PackRule[];
   readonly mergedPackCss?: string;
 }
@@ -28,6 +32,7 @@ export interface CdpProbeOptions {
 }
 
 export interface CdpProbeOutcome {
+  readonly interactions?: InteractionResult[];
   readonly chromiumAvailable: boolean;
   readonly degradedReason?: string;
   readonly findings: readonly EvalFinding[];
@@ -2493,6 +2498,7 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
   const findings: EvalFinding[] = [];
   const screenshots: Record<string, string> = {};
   const snapshots: Record<string, string> = {};
+  const interactions: InteractionResult[] = [];
   const webFocus02ClearedBoardIds: string[] = [];
   const contactItems: Array<{ boardId: string; label: string; imageBase64: string; p0: number; p1: number }> = [];
 
@@ -2517,11 +2523,12 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
       const jsErrors: string[] = [];
 
       const offExc = client.on('Runtime.exceptionThrown', (params) => {
-        const details = params['exceptionDetails'] as { text?: string } | undefined;
-        jsErrors.push(details?.text ?? 'Uncaught runtime exception');
+        const details = params['exceptionDetails'] as { text?: string; exception?: {description?: string} } | undefined;
+        jsErrors.push(details?.exception?.description?.split('\n')[0] ?? details?.text ?? 'Uncaught runtime exception');
       });
       const offConsole = client.on('Runtime.consoleAPICalled', (params) => {
-        if (params['type'] === 'error') {
+        if (params['type'] === 'error' || (params['type'] === 'warning' &&
+          (params['args'] as Array<{value?: string}>)?.[0]?.value === '[AGY Preview logic]')) {
           const args = params['args'] as Array<{ value?: unknown; description?: string }> | undefined;
           const msg = args?.map((a) => String(a.value ?? a.description ?? '')).join(' ') ?? 'console.error';
           jsErrors.push(msg);
@@ -2839,6 +2846,27 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
           }
         }
 
+        if (runLayer3 && item.preview) {
+          const flowIds = new Set(opts.edges
+            .filter(e => e.sourceBoardId === board.id && e.sourceUeId)
+            .map(e => e.sourceUeId!));
+          try {
+            await client.send('Network.enable');
+            await client.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'file://*'] });
+            await auditActions(
+              client, board.id, item.preview(), item.checks ?? [], flowIds, jsErrors,
+              boardFindings, interactions, opts.outputDir,
+            );
+          } catch (err) {
+            boardFindings.push({
+              id: 'ACTION-UNVERIFIED', severity: 'P0', boardId: board.id, layer: 3, category: 'interaction',
+              message: 'Could not finish preview clicks: ' + String(err).slice(0, 240),
+            });
+          } finally {
+            await client.send('Network.disable');
+          }
+        }
+
         if (clearWebFocus02ForBoard) {
           webFocus02ClearedBoardIds.push(board.id);
         }
@@ -2880,6 +2908,7 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
       screenshots,
       snapshots,
       contactSheetPath,
+      interactions,
       webFocus02ClearedBoardIds,
       durationMs: Date.now() - start,
     };

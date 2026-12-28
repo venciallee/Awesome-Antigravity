@@ -1,6 +1,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compileStandaloneBoardPreviewHtml } from '../export/board-preview.ts';
+import { validateChecks } from './action-probes.ts';
+import type { InteractionCheck, InteractionResult } from './action-probes.ts';
 import { compileBoard, compileBoardSource } from '../compiler/index.ts';
 import { sanitizeLogicJsForClassicScript } from '../export/standalone-html.ts';
 import { resolveActivePacks } from '../packs/index.ts';
@@ -112,6 +115,7 @@ export function filterPackIdsForBoardPlatform(
 }
 
 export interface RunDesignProbeOptions {
+  readonly interactionChecks?: InteractionCheck[];
   readonly boardIds?: string[];
   readonly layers?: Array<1 | 3>;
   readonly activePacks?: string[];
@@ -128,6 +132,7 @@ export interface DesignProbeFinding {
 }
 
 export interface RunDesignProbeResult {
+  readonly interactions?: InteractionResult[];
   readonly reportPath: string;
   readonly contactSheetPath?: string;
   readonly passed: boolean;
@@ -375,6 +380,8 @@ export async function runDesignProbe(
     ? loaded.boards.filter((b) => explicitBoardIds.has(b.id))
     : loaded.boards.filter((b) => !isExcludedByDefault(b, loaded.boardStatuses[b.id]));
 
+  const checks = opts?.interactionChecks === undefined ? [] : opts.interactionChecks;
+  validateChecks(checks, new Set(targetBoards.filter(b => b.renderMode !== 'webgl-3d' && !b.file.endsWith('.scene.json')).map(b => b.id)));
   const packIds = opts?.activePacks ?? loaded.activePacks;
   const pluginRoot = opts?.pluginRoot ?? defaultPluginRoot();
   const resolvedPacks = resolveActivePacks(pluginRoot, workspaceRoot, packIds);
@@ -452,6 +459,7 @@ export async function runDesignProbe(
     // U5 Invariant: Route board HTML through compileBoard() so <ag-part> partials & <ag-icon> SVGs
     // (and scoped instId::childId data-ue-id anchors) are expanded prior to static & CDP probes.
     let compiledHtml = rawContent;
+    let hasController = Boolean('logicFile' in board && board.logicFile);
     try {
       let compiled;
       try {
@@ -471,6 +479,7 @@ export async function runDesignProbe(
         : compiled.css;
       const styleBlock = boardCss.trim() ? `<style>\n${boardCss}\n</style>\n` : '';
       const safeJs = sanitizeLogicJsForClassicScript(compiled.js).trim();
+      hasController ||= Boolean(safeJs);
       const scriptBlock = safeJs
         ? `\n<script>\n((boardRoot) => {\n  const onAction = (action, handler) => {\n    boardRoot.addEventListener('click', (event) => {\n      const target = event.target && event.target.closest ? event.target.closest('[data-action="' + action + '"]') : null;\n      if (target && boardRoot.contains(target)) handler(event, target);\n    });\n  };\n${safeJs}\n})(document.body || document.documentElement);\n</script>`
         : '';
@@ -493,7 +502,14 @@ export async function runDesignProbe(
     allFindings.push(...staticRes.findings);
     staticFindingsByBoard[board.id] = [...staticRes.findings];
     perBoardMetrics[board.id] = staticRes.metrics;
+    const boardChecks = checks.filter(c => c.boardId === board.id);
+    const testClicks = boardChecks.length > 0 ||
+      (hasController && /\bdata-action\s*=|<button\b|\brole=["'](?:button|radio|tab)["']/i.test(compiledHtml));
     htmlBoardsForCdp.push({
+      ...(testClicks ? {
+        checks: boardChecks,
+        preview: () => compileStandaloneBoardPreviewHtml(workspaceRoot, board.id, { pluginRoot }).html,
+      } : {}),
       board,
       html: inlineLocalAssetsForCdpProbe(designDir, compiledHtml),
       activeRules: scopedPacks.rules,
@@ -528,7 +544,25 @@ export async function runDesignProbe(
         };
 
   allFindings.push(...cdpRes.findings);
+  const interactions = cdpRes.interactions ?? [];
+  if (!cdpRes.chromiumAvailable) {
+    for (const item of htmlBoardsForCdp) {
+      if (!item.preview) continue;
+      allFindings.push({
+        id: 'ACTION-UNVERIFIED', severity: 'P0', boardId: item.board.id, layer: 3, category: 'interaction',
+        message: 'Preview clicks were not verified. Run design_probe with layer 3 and Chrome or Chromium.',
+      });
+    }
+  }
 
+  for (const id of explicitBoardIds ?? []) {
+    if (!targetBoards.some(b => b.id === id)) {
+      allFindings.push({
+        id: 'L0-BOARD-MISSING', severity: 'P0', boardId: id, layer: 0, category: 'storage',
+        message: 'Requested board ID is missing from the manifest.',
+      });
+    }
+  }
   const webFocus02ClearedSet = new Set(cdpRes.webFocus02ClearedBoardIds ?? []);
 
   // Deduplicate findings by (id + boardId + ueId), dropping WEB-FOCUS-02 when CDP confirmed no top-anchored sticky/fixed header
@@ -545,6 +579,8 @@ export async function runDesignProbe(
   const p2Count = uniqueFindings.filter((f) => f.severity === 'P2').length;
   const passed = p0Count === 0 && p1Count === 0;
 
+  const priority = { P0: 0, P1: 1, P2: 2 };
+  uniqueFindings.sort((a, b) => priority[a.severity] - priority[b.severity]);
   const compactFindings: DesignProbeFinding[] = uniqueFindings.slice(0, 40).map((f) => ({
     id: f.id,
     severity: f.severity,
@@ -559,7 +595,8 @@ export async function runDesignProbe(
     : staticOnlyRequested
       ? 'static-only'
       : `static-only(${cdpRes.degradedReason ?? 'degraded'})`;
-  const summary = `${passed ? 'PASS' : 'FAIL'} [${modeTag}] — ${targetBoards.length} board(s): ${p0Count} P0, ${p1Count} P1, ${p2Count} P2.`;
+  const summary = `${passed ? 'PASS' : 'FAIL'} [${modeTag}] — ${targetBoards.length} board(s): ${p0Count} P0, ${p1Count} P1, ${p2Count} P2.` +
+    (interactions.length ? ` Clicks: ${interactions.filter(i => i.passed).length}/${interactions.length} passed.` : ' No clicks verified.');
 
   const relToWs = (p: string): string => relative(workspaceRoot, p).replace(/\\/g, '/');
   const relScreenshots: Record<string, string> = {};
@@ -583,6 +620,7 @@ export async function runDesignProbe(
     p1Count,
     p2Count,
     summary,
+    interactions,
     metrics: perBoardMetrics,
     screenshots: relScreenshots,
     contactSheetPath: cdpRes.contactSheetPath ? relToWs(cdpRes.contactSheetPath) : null,
@@ -598,6 +636,7 @@ export async function runDesignProbe(
     p0Count,
     p1Count,
     summary,
+    interactions,
     findings: compactFindings,
   };
 }
