@@ -1,3 +1,4 @@
+import type { Boot } from '../../hub/simulator-lifecycle.ts';
 import type { SetupRunner } from '../../cli/setup.ts';
 import { readLocalConfig } from '../../config/state.ts';
 import type { DriverRegistry } from '../../drivers/registry.ts';
@@ -15,6 +16,7 @@ export interface MobileUseContext {
   localDrivers: DriverRegistry;
   uiCache: UiTreeCache;
   setup: SetupRunner;
+  boot: Boot;
   hub: HubConnection;
   windowId: string;
 }

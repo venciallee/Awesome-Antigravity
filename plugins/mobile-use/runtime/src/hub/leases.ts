@@ -11,6 +11,7 @@ export interface WindowInfo {
   /** The folder whose project settings this window's preview page shows. */
   projectRoot?: string;
   previews: readonly PreviewTarget[];
+  work?: readonly PreviewTarget[];
 }
 
 export type LeaseEvent = 'joined' | 'replacing';
@@ -41,10 +42,11 @@ export function parseWindowId(value: unknown): string {
 }
 
 export function parseWindowInfo(value: unknown): WindowInfo {
-  const { windowId, projectRoot, previews = [] } = (value ?? {}) as Record<string, unknown>;
+  const { windowId, projectRoot, previews = [], work = [] } = (value ?? {}) as Record<string, unknown>;
   if (projectRoot !== undefined && typeof projectRoot !== 'string') throw new Error('projectRoot must be a string.');
   if (!Array.isArray(previews)) throw new Error('previews must be a list.');
-  return { windowId: parseWindowId(windowId), projectRoot, previews: previews.map(parseTarget) };
+  if (!Array.isArray(work)) throw new Error('work must be a list.');
+  return { windowId: parseWindowId(windowId), projectRoot, previews: previews.map(parseTarget), work: work.map(parseTarget) };
 }
 
 /**
@@ -53,6 +55,13 @@ export function parseWindowInfo(value: unknown): WindowInfo {
  */
 export class WindowLeases {
   private readonly leases = new Map<string, Lease>();
+
+  has(windowId: string) { return this.leases.has(windowId); }
+
+  isWorking(platform: Platform, deviceId: string): boolean {
+    return [...this.leases.values()].some(({ info }) =>
+      info.work?.some(target => matchesTarget(target, { platform, deviceId })));
+  }
 
   get size(): number {
     return this.leases.size;
@@ -91,6 +100,10 @@ export class WindowLeases {
 
   projectRoot(windowId: string | null): string | undefined {
     return windowId ? this.leases.get(windowId)?.info.projectRoot : undefined;
+  }
+
+  work(windowId: string): readonly PreviewTarget[] {
+    return this.leases.get(windowId)?.info.work ?? [];
   }
 
   previews(windowId: string): readonly PreviewTarget[] {

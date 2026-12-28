@@ -1,6 +1,7 @@
 import { request } from 'node:http';
 import { resolve as resolvePath } from 'node:path';
-                                                    
+                                                     
+                                                                
 import { sleep } from '../utils/exec.js';
 import { windowHeaders } from './access.js';
 import { findHub, HUB_API_VERSION, hubUrl, resolveHubPort,               } from './discovery.js';
@@ -135,6 +136,7 @@ export class HubClient                          {
           joining                       = null;
           lastChange                   = Promise.resolve();
           disposed = false;
+          releaseAfterWork = false;
 
   constructor(windowId        ) {
     this.info = { windowId, projectRoot: process.cwd(), previews: [] };
@@ -156,6 +158,7 @@ export class HubClient                          {
   }
 
           async connect(use        )                  {
+    if (use.preview) this.releaseAfterWork = false;
     this.remember(use);
     if (use.preview && this.lease && this.lease.hub.apiVersion < HUB_API_VERSION) {
       // The older Hub was busy when this window joined it. Try the upgrade again.
@@ -165,6 +168,49 @@ export class HubClient                          {
       if (!this.lease) await this.joinOnce();
       const { lease } = this;
       if (lease && (await this.sync(lease))) return lease.hub.baseUrl;
+    }
+  }
+
+  boot       = async (platform, selector, waitSec, source) => {
+    const url = await this.ensure();
+    // A cold boot can take longer than fetch's response-header timeout. Never retry a lost reply.
+    const timeout = Math.min(2_000_000_000, Math.ceil((Math.max(120, waitSec ?? 120) * 3 + 60) * 1000));
+    return new Promise            ((resolve, reject) => {
+      const req = request(url + '/api/simulators/boot', {
+        method: 'POST', headers: windowHeaders(url), agent: false, signal: AbortSignal.timeout(timeout),
+      }, res => {
+        const chunks           = [];
+        res.on('data', chunk => chunks.push(chunk));
+        res.once('error', reject);
+        res.once('end', () => {
+          try {
+            const result = JSON.parse(Buffer.concat(chunks).toString('utf8'))                                           ;
+            if (res.statusCode !== 200 || !result.device) throw new Error(result.error || 'Restart Mobile Use to update the Preview Hub.');
+            resolve(result.device);
+          } catch (error) { reject(error); }
+        });
+      });
+      req.once('error', reject);
+      req.end(JSON.stringify({ ...source, windowId: this.info.windowId, platform, selector, waitSec }));
+    });
+  };
+
+  /** Keep long tests in the window lease. A crashed client automatically releases them. */
+  async withDevice   (target               , run                  )             {
+    try {
+      await this.inOrder(async () => {
+        this.info = { ...this.info, work: [...(this.info.work ?? []), target] };
+        await this.connect({});
+      });
+      return await run();
+    } finally {
+      await this.inOrder(async () => {
+        this.info = { ...this.info, work: this.info.work?.filter(item => item !== target) };
+        if (!this.info.work?.length && this.releaseAfterWork) {
+          this.releaseAfterWork = false;
+          await this.endPreview();
+        } else if (this.lease) await this.sync(this.lease);
+      });
     }
   }
 
@@ -212,6 +258,13 @@ export class HubClient                          {
     };
     const baseUrl = lease?.hub.baseUrl ?? (await this.locate());
     if (!baseUrl) return HUB_GONE;
+    // Closing a preview must not drop this window's protection for an ongoing test.
+    if (lease && !target && this.info.work?.length) {
+      this.releaseAfterWork = true;
+      const result = await requestRelease(baseUrl, { windowId, keepWork: true });
+      await this.sync(lease);
+      return result;
+    }
     if (lease && target) await this.sync(lease);
     // Forget the lease first, so that its end is not mistaken for a crash.
     if (!target) this.lease = null;
