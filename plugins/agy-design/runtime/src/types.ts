@@ -6,6 +6,7 @@ export type BoardPlatform =
   | 'deck'
   | 'doc'
   | 'motion'
+  | 'game'
   | '3d';
 
 export type BoardRenderMode = 'shadow-static' | 'shadow-react' | 'webgl-3d';

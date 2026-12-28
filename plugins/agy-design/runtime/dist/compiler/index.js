@@ -1,3 +1,4 @@
+import { escapeHtmlAttr } from '../shared/escape.js';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
              
@@ -18,7 +19,7 @@ import {
 import { resolveAssetById, sanitizeSvgIcon } from '../storage/assets.js';
 import { computeReferencedComponentHashes, expandPartialsInHtml } from './parts.js';
 
-export const COMPILER_VERSION = '2.1.0';
+export const COMPILER_VERSION = '2.2.0';
 
                                                                              
                                                                                                               
@@ -652,6 +653,43 @@ export function ensureComponentBoundaryAnnotations(
   return annotated;
 }
 
+// Component expansion gives children instance-qualified IDs. Preserve the ID in
+// the DOM and resolve only exact, unambiguous short selector literals in controllers.
+// Do not splice arbitrary component attributes into executable JavaScript.
+function resolvePartSelectors(js        , html        , diagnostics                     )         {
+  if (!js || !html.includes('data-ag-part-instance=')) return js;
+  const exact = new Set        ();
+  const candidates = new Map                  ();
+  for (const match of html.matchAll(/\bdata-ue-id\s*=\s*["']([^"']+)["']/gi)) {
+    const id = match[1] ;
+    exact.add(id);
+    if (!id.includes('::')) continue;
+    const local = id.split('::').at(-1) ;
+    const list = candidates.get(local) ?? [];
+    list.push(id);
+    candidates.set(local, list);
+  }
+  const warned = new Set        ();
+  return js.replace(
+    /(["'`])\[data-ue-id=(["'])([\w.-]+)\2\]\1/g,
+    (literal, quote        , attr        , local        ) => {
+      const matches = candidates.get(local);
+      if (!matches || exact.has(local)) return literal;
+      if (matches.length === 1 && /^[\w.-]+(?:::[\w.-]+)+$/.test(matches[0] )) {
+        return quote + '[data-ue-id=' + attr + matches[0] + attr + ']' + quote;
+      }
+      if (!warned.has(local)) {
+        warned.add(local);
+        diagnostics.push({
+          level: 'warning', code: 'PART_SELECTOR_AMBIGUOUS',
+          message: 'Use an explicit instance ID or a scoped data-role selector for ' + local,
+        });
+      }
+      return literal;
+    },
+  );
+}
+
 function sanitizeSeparatedLogicJs(
   rawLogicJs                    ,
   diagnostics                     ,
@@ -721,7 +759,7 @@ export function compileBoardSource(
       contentHash,
       compilerVersion: COMPILER_VERSION,
       renderMode: 'webgl-3d',
-      html: `<ag-three-stage data-ue-id="${stageUeId}" data-board-id="${opts.boardId}"></ag-three-stage>`,
+      html: `<ag-three-stage data-ue-id="${escapeHtmlAttr(stageUeId)}" data-board-id="${escapeHtmlAttr(opts.boardId)}" data-scene="${escapeHtmlAttr(JSON.stringify(sceneJson))}"></ag-three-stage>`,
       css: '@layer board { :host, .ag-board-root { display: block; width: 100%; height: 100%; } }',
       js: cleanLogic,
       logicJs: cleanLogic,
@@ -801,7 +839,9 @@ export function compileBoardSource(
 
   // Layer 4: Separated interaction/state controller JS (strictly isolated from HTML markup)
   const separatedLogic = sanitizeSeparatedLogicJs(opts.logicJs, diagnostics);
-  const combinedLogicJs = [separatedLogic, inlineJs.trim()].filter(Boolean).join('\n\n');
+  const combinedLogicJs = resolvePartSelectors(
+    [separatedLogic, inlineJs.trim()].filter(Boolean).join('\n\n'), assetResult.html, diagnostics,
+  );
 
   return {
     boardId: opts.boardId,

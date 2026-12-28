@@ -222,6 +222,8 @@ ${previewCss}
       background: ${layout.mobile ? stageBg : escapeHtmlText(boardBg)};
     }
     .ag-preview-stage {
+      width: 100vw;
+      max-width: 100%;
       min-height: 100vh;
       display: flex;
       justify-content: center;
@@ -234,6 +236,7 @@ ${previewCss}
       container-name: ag-board;
       box-sizing: border-box;
       ${layout.sizing}
+      ${!layout.fit && previewBodyHtml.includes('<canvas') && previewCss.includes('cqh') ? `height: ${board.h}px;` : ''}
       ${rootFrameStyle}
     }
 ${layout.rules}

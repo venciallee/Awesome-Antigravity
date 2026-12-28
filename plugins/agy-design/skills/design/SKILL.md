@@ -11,7 +11,7 @@ Call `design_open_canvas` **first**, even for bare `/design`. Do not ask questio
 
 For bare `/design` only, invite the user in one sentence to pick a starter on the canvas or describe their design. Stop there.
 
-For an exact first argument `banana` (case-insensitive, including Studio messages) or an explicit follow-up on a concept, follow [Banana Design](./references/banana-design.md) before ordinary design work. Keep the active project. A bare `/design banana` asks for a brief. Present static concepts and wait for a choice before building editable UI. A mention of bananas elsewhere stays in ordinary design mode.
+For an exact first argument `banana` (case-insensitive, including Studio messages) or an explicit follow-up on a concept, follow [Banana Design](./references/banana-design.md) before ordinary design work. Keep the active project. A bare `/design banana` asks for a brief. For UI exploration present static concepts and wait for a choice before building editable UI. For an explicitly requested art-only comparison, keep the existing interaction and follow the asset comparison workflow. A mention of bananas elsewhere stays in ordinary design mode.
 
 For a brief, pass the selected project's `workspaceRoot` from the project pill or canvas to subsequent calls. For a new named project, call `design_create_project` and use its returned root.
 

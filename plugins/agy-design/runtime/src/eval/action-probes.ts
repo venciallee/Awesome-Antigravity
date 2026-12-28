@@ -108,6 +108,7 @@ function inspectActions() {
   };
 }
 
+// Reuse the same network and navigation restrictions for clicks and frame replays.
 export function isolatePreview(html: string): string {
   return html.replace(
     '<head>',
@@ -121,7 +122,7 @@ export function isolatePreview(html: string): string {
   );
 }
 
-// Each automatic click starts from the same state. A declared journey keeps its state between steps.
+// Automatic clicks reset the preview. Declared steps share state.
 export async function auditActions(
   client: RawCdpClient,
   boardId: string,
@@ -156,6 +157,10 @@ export async function auditActions(
       });
   };
   await reset();
+  if (errors.length) {
+    record('', 'auto', 'ACTION-ERROR', errors.splice(0).join(' ').slice(0, 320));
+    return;
+  }
   const ids = await client.evaluate<string[]>(inspect + '.ids');
   const automatic = ids.filter((id) => !flowIds.has(id) && !checks.some((step) => step.click === id));
   if (automatic.length > 32)

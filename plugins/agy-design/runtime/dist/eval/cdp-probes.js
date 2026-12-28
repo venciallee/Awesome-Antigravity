@@ -4,9 +4,11 @@ import { findChromiumBinary, RawCdpClient } from '../export/cdp.js';
                                                                                 
 import { evaluateContrast, parseCssColor } from './contrast.js';
 import { isPackRuleApplicableToPlatform } from './static-probes.js';
+import { auditPlayback } from './playback.js';
+                                                                   
+import { auditActions, isolatePreview } from './action-probes.js';
 import { auditViewports } from './viewport-probes.js';
                                                            
-import { auditActions } from './action-probes.js';
                                                                               
                                                                   
 
@@ -15,6 +17,7 @@ import { auditActions } from './action-probes.js';
                         
                                   
                                        
+                                            
                                              
                                   
  
@@ -36,6 +39,7 @@ import { auditActions } from './action-probes.js';
                                   
                                         
                                               
+                                       
                                       
                                    
                                             
@@ -2509,6 +2513,7 @@ export async function runCdpProbes(opts                 )                       
   const screenshots                         = {};
   const snapshots                         = {};
   const interactions                      = [];
+  const playback                   = [];
   const viewports                   = [];
   const webFocus02ClearedBoardIds           = [];
   const contactItems                                                                                         = [];
@@ -2875,13 +2880,19 @@ export async function runCdpProbes(opts                 )                       
                 boardFindings, interactions, opts.outputDir,
               );
             }
+            if (item.playbackChecks?.length) {
+              phase = 'playback';
+              await auditPlayback(client, isolatePreview(preview), item.playbackChecks, jsErrors,
+                boardFindings, playback, opts.outputDir);
+            }
           } catch (err) {
             boardFindings.push({
-              id: phase === 'click' ? 'ACTION-UNVERIFIED' : 'VIEWPORT-UNVERIFIED',
-              severity: 'P0', boardId: board.id, layer: 3, category: phase === 'click' ? 'interaction' : 'layout',
+              id: phase === 'playback' ? 'PLAYBACK-UNVERIFIED' : phase === 'click' ? 'ACTION-UNVERIFIED' : 'VIEWPORT-UNVERIFIED',
+              severity: 'P0', boardId: board.id, layer: 3, category: phase === 'viewport' ? 'layout' : 'interaction',
               message: 'Could not finish preview ' + phase + ' checks: ' + String(err).slice(0, 240),
             });
           } finally {
+            if (item.playbackChecks?.length) await client.navigate('about:blank').catch(() => {});
             await client.send('Network.disable');
           }
         }
@@ -2928,6 +2939,7 @@ export async function runCdpProbes(opts                 )                       
       snapshots,
       contactSheetPath,
       interactions,
+      playback,
       viewports,
       webFocus02ClearedBoardIds,
       durationMs: Date.now() - start,

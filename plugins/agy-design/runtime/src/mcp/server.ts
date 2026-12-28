@@ -807,6 +807,11 @@ export function createDesignMcpServer(opts?: {
           workspaceRoot: { type: 'string' },
           boardId: { type: 'string' },
           expectedContentHash: { type: 'string' },
+          lightingPatch: {
+            type: 'object', additionalProperties: false, minProperties: 1,
+            description: 'Change only existing named lighting fields on a scene. Cannot be mixed with other edits.',
+            properties: { lighting: { type: 'string' }, lightingPreset: { type: 'string' } },
+          },
           html: { type: 'string' },
           textPatch: {
             type: 'object',
@@ -825,6 +830,7 @@ export function createDesignMcpServer(opts?: {
       const boardId = String(args.boardId ?? '').trim();
       if (!boardId) throw new Error('boardId is required');
       const { manifest, board } = patchBoard(workspaceRoot, {
+        lightingPatch: args.lightingPatch as { lighting?: string; lightingPreset?: string } | undefined,
         boardId,
         expectedContentHash:
           typeof args.expectedContentHash === 'string' ? args.expectedContentHash : undefined,
@@ -895,13 +901,25 @@ export function createDesignMcpServer(opts?: {
     {
       name: 'design_probe',
       title: 'Run Design Eval Probes',
-      description: 'Check design, preview layout at 390, 498, 768 and 1440 px, and local clicks. Layer 3 returns viewports and failure screenshots. onAction handlers receive (event, target). Use interactionChecks for ordered clicks and expected visible results.',
+      description: 'Check design, preview layout at 390, 498, 768 and 1440 px, and local clicks. Layer 3 returns viewports and failure screenshots. onAction handlers receive (event, target). Use interactionChecks for ordered clicks and expected visible results. Use playbackChecks for frame-timed input and visible outcomes.',
       inputSchema: {
         type: 'object',
         properties: {
           workspaceRoot: { type: 'string' },
           boardIds: { type: 'array', items: { type: 'string' } },
           layers: { type: 'array', items: { type: 'number' } },
+          playbackChecks: {
+            type: 'array', maxItems: 64,
+            description: 'Isolated ordered HTML preview steps. Optionally press/release one key or click a data-ue-id, then advance requestAnimationFrame time (30000 ms total). Check exact visible text or changed pixels of an element by ID. Ordinary timers are not advanced.',
+            items: { type: 'object', required: ['boardId'], additionalProperties: false, properties: {
+              boardId: { type: 'string' }, keyDown: { type: 'string' }, keyUp: { type: 'string' },
+              click: { type: 'string' }, advanceMs: { type: 'integer', minimum: 0, maximum: 30000 },
+              changed: { type: 'string' },
+              expect: { type: 'object', required: ['ueId', 'text'], properties: {
+                ueId: { type: 'string' }, text: { type: 'string' },
+              }},
+            }},
+          },
           interactionChecks: {
             type: 'array', maxItems: 32,
             description: 'Ordered clicks by data-ue-id on each board. Expect visible text containing each supplied string.',
@@ -921,6 +939,7 @@ export function createDesignMcpServer(opts?: {
       const manifest = readManifest(workspaceRoot);
       const mod = await import('../eval/index.ts');
       const res = await mod.runDesignProbe(workspaceRoot, {
+        playbackChecks: args.playbackChecks as import('../eval/playback.ts').PlaybackCheck[] | undefined,
         interactionChecks: args.interactionChecks as import('../eval/action-probes.ts').InteractionCheck[] | undefined,
         boardIds: Array.isArray(args.boardIds)
           ? args.boardIds.filter((x): x is string => typeof x === 'string')
