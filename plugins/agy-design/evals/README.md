@@ -121,3 +121,84 @@ node plugins/agy-design/evals/run-eval.mjs --gate baseline.json candidate.json
 | Trap | `trap-muddy-ocean-dim-title` | `ios` / `apple-ios@26-liquid-glass` | `TASTE-COLOR-MUD-01` |
 
 - **Anti-Silent-Skip Contract**: Passing `--require-browser` (as GitHub Actions CI does) probes Chromium CDP upfront and exits with status `1` loudly if headless Chrome cannot launch. Without `--require-browser`, environments that block headless browser execution transparently report `mode: "static-only-fallback"` (`browserExecuted: false`).
+
+## Playable games and CG pilot / 可玩游戏与 CG 试评
+
+Run from the plugin directory. This separate suite keeps the original 100 design prompts comparable.
+The commands list tasks, print one generator brief, and summarize reviewer judgments. They run offline.
+Running a brief in Antigravity uses the host model and its normal permissions.
+
+在插件目录运行。独立题集保留原有 100 题的对照基线。以下命令分别列题、打印生成题面、汇总评审记录，均离线运行。将题面交给 Antigravity 执行时会使用宿主模型及其正常权限。
+
+```sh
+node evals/run-eval.mjs --game-cg
+node evals/run-eval.mjs --game-cg --prompt G01
+node evals/run-eval.mjs --game-cg --follow-up C05
+node evals/run-eval.mjs --game-cg --reviews reviews.json
+```
+
+- Use one clean workspace per task. Send only the printed brief. For C05, save the warm scene before sending the separate `followUp` in the same session. Keep outputs, tool versions and reviews outside the repository.
+- Open each delivered preview, play or watch it, and follow the exercise in `game-cg-suite.json`. Record the input sequence or timecode and the observed result. Negative controls describe defects to look for. Blind questions are for separate human review.
+- Record `pass` only after verifying the required behavior, `fail` for a reproduced defect, or `unverified` with the blocker. A missing review stays unverified. The summary exits nonzero unless all 12 pass. It does not launch a model or infer success from a screenshot.
+
+每题使用独立空目录，只发送打印出的题面。C05 要先保留暖光场景，再在同一会话发送 `followUp`。作品、工具版本和评审记录放在仓库外。按 `game-cg-suite.json` 的评审步骤试玩或播放，记录输入或时间码及实际结果。反例用于识别缺陷，盲评问题留给独立体验者。行为验证通过记 `pass`，复现缺陷记 `fail`，缺证记 `unverified` 并说明原因。漏评也计入未验证。只有 12 题全通过才返回零。汇总命令不会启动模型，也不会凭截图判定通过。
+
+Example review file / 评审文件格式示例
+
+```json
+[
+  { "id": "G01", "verdict": "unverified", "evidence": "No boundary replay available." }
+]
+```
+
+### Evidence and scoring / 证据与评分
+
+[Reference library](game-cg/library.json) · [Scoring anchors](game-cg/anchors.json) · [Profiles, principles and paired examples](game-cg/profiles.json)
+
+The library links to work, production notes and research. Each card describes one observation exercise. Links are for study only. All examples in the scoring guide are invented. Keep the evaluation directory out of the generator's workspace.
+
+参考库按作品、制作案例与研究分类，每张卡说明观察对象和对照方法。外部作品仅供学习，评分示例为原创。生成工作区只应收到题面，评测目录由评审方保管。
+
+```sh
+node evals/run-eval.mjs --game-cg --rubric
+node evals/run-eval.mjs --game-cg --template
+node evals/run-eval.mjs --game-cg --score reviews-v1.json
+node evals/run-eval.mjs --game-cg --html reviews-v1.json > report.html
+node evals/run-eval.mjs --game-cg --pairs
+node evals/run-eval.mjs --game-cg --calibrate ballot.json
+```
+
+1. Save the template outside the repository. Set a run label, record the build and time budget, and archive the first output before any retry. Record a separate review after repair. For C05 retain both versions. Do not compare runs with different inputs as a controlled experiment.
+2. **L0** covers launch, actual behavior, task constraints and recovery. Enter `+`, `-` or `?` for each gate with an observation, input trace or blocker. One failure blocks acceptance. Missing cases stay unverified. The CLI exits nonzero for failed or unverified gates. A zero exit code only certifies that reviewers passed all gates.
+3. **L1–L4** cover visuals, motion, domain skills and experience. **L5** rates the generator separately using its own tool history. External tester actions never count as agent self-verification. X tasks have both work profiles and count once in the gate totals.
+4. Enter four integers or missing values per dimension, in anchor order. Use 1 for the negative example, 3 for adequate performance and 5 for the positive example. Use 2 or 4 only for intermediate behavior. Record concrete evidence with every scored dimension. Keep `null` for missing evidence and the preset `"na"` for excluded items. All briefs are silent. Score visual effects separately. Only C05 requests a second creative turn. Use `panel` to reference independent playtest records for the appeal group, surprise and recognition. Never infer these from a screenshot.
+5. Within each profile, the four items divide the dimension weight equally. Multiply the listed focus weights by 1.25, then renormalize over applicable items. This multiplier is a pilot hypothesis. The diagnostic mean uses observed weights only. Coverage is their fraction of applicable weight. The range assigns all unknown items 1 or 5. A final work score requires all applicable evidence and a passing gate. Agent scores require complete evidence. The dimensional summary gives each observed task one vote per dimension, including failed cases, and reports sample counts. No global work/agent average is computed.
+6. For calibration keep the key private and distribute the two shuffled forms separately. Collect A, B, tie or null, then reassemble the original envelope. The report counts correct choices and consistent opposite-side choices across completed pairs. A tie is answered but neither correct nor consistent. These text exercises test the rubric, not visual expertise or agreement with real players.
+
+1. 将模板保存到仓库外，填写批次名，记录版本、时限及首轮产物。修复后另记一轮，C05 留存改灯前后两个版本。条件变化时仅作描述性对比。
+2. **L0** 分别核验入口、实际行为、题面约束与恢复能力。逐项填 `+` 通过、`-` 失败、`?` 缺证，在 observation 写下具体操作与结果。任一失败即不通过，漏题保留未验证。失败或缺证时命令返回非零。零退出码仅代表所有题的基础验收通过。
+3. **L1–L4** 评价视觉、运动、专业能力和用户体验。**L5** 依据生成端自身的工具历史独立评价 Agent，不能把外部测试者做的复核算给它。X 题同时评价游戏和动画，基础验收只计一次。
+4. 各维度按表中顺序填写 4 项。1 分对应反例、3 分对应合格、5 分对应正例，2 和 4 分用于相邻两档之间。每组已评分项必须记录证据。缺证保留 null，不适用保留预填的 na。本套题静音，视觉特效可单评。仅 C05 明确要求第二轮创作。情感与趣味性、惊喜、辨识度需要在 panel 中引用独立体验记录。
+5. 每维四项等分权重，题型重点项权重乘 1.25，再对适用项归一化。此系数为试评假设。诊断均分仅统计有证据的权重，覆盖率分母包含全部适用权重。区间上下界分别将缺证项按 1 分和 5 分代入。作品总分要求证据完整且通过 L0，Agent 总分要求证据完整。维度汇总时有证据的每题一票，含失败作品，附题数与观察项数。作品和 Agent 不合并为一个分数。
+6. 校准时保留答案，分开发放两份乱序对照表。填 A、B、tie 或 null 后重组原始文件。输出统计正确选择次数和交换位置后仍选同一内容的题数。平票计为已答，不算正确或一致。文字校准题用于核对判断规则，不能代替真实玩家或视觉专家的标注。
+
+## Automatic game and CG regressions / 游戏和 CG 自动回归
+
+For any change selected by the AGY Design CI area, including plugin files and shared workflow changes, the **Game and CG browser regressions** job runs on pull requests and again on pushes to main. It feeds into the required `ci-ok` check. Run it locally with Node 22+ and Chrome or Chromium from the plugin directory.
+
+当 PR 或 main 推送涉及 AGY Design 插件或共享 CI 配置时，**Game and CG browser regressions** 会自动运行，结果纳入 `ci-ok`。本地可在插件目录使用 Node 22 及以上版本和 Chrome 或 Chromium 复测。
+
+```sh
+node evals/game-cg/ci.mjs --output "${TMPDIR:-/tmp}/game-cg"
+node evals/game-cg/ci.mjs --base /path/to/previous/plugins/agy-design --output "${TMPDIR:-/tmp}/game-cg-compare"
+```
+
+- The job builds small, controlled boards for all twelve IDs through the runtime and drives keyboard, pointer and timeline events in Chrome. Each case checks a specific part of the pilot brief. It checks visible state, detects covered stages and compares rendered frames. The C05 test also checks scene data through a lighting update and renders front and side views through the offline fallback.
+- Missing Chrome, runtime errors, a failed current replay, missing cases, or failure to detect any of four deliberately broken boards fails the job. A previous version that cannot play a particular case is identified in the report. That case still has to pass on the current runtime.
+- Compare the same fixtures on the previous and current runtimes. The summary shows the largest fraction of changed pixels per case. A pixel counts when any channel differs by more than 16 on a 0–255 scale. Visual change alone calls for inspection. Download the `game-cg` artifact within seven days for PNGs, JSON and Markdown. Keep the output directory separate from the repository.
+- The offline job uses the checked-in build, starters and game pack. It does not sign into a generator, use model credits or grade aesthetics. For changes to instructions or model behavior, use the separate generation and review protocol above. An unchanged image cannot establish unchanged model output.
+
+- 12 个题号各有精简的固定画板，经过插件编译后用浏览器发送键盘、点击和时间轴事件。每题覆盖原题中的一个专项，检查可见状态、画布遮挡和关键帧变化。C05 还核对改灯后的场景数据，并通过离线回退引擎输出正面与侧面图。
+- 缺少浏览器、运行异常、当前版本回放失败、漏题或未按预期识别任一故障反例，任务都会失败。基线个别题无法运行时会单独报告，当前版本仍须通过。
+- 用相同输入对比前后版本，摘要列出每题变化最大的画面差异比例。任一颜色或透明度通道差值超过 16（满量程 255）就计为变化像素。纯画面变化留给人工核对。在七天内下载 `game-cg` 产物查看 PNG、JSON 和 Markdown。输出目录放在仓库外。
+- CI 使用仓库内的运行时、组件和游戏设计包，不登录生成服务、不消耗模型额度、不评价审美。涉及指令和模型行为的变更仍需按前文的生成流程另行评测，固定画面未变无法证明模型输出未变。
