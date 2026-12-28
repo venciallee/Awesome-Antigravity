@@ -1,0 +1,188 @@
+{
+  "schemaVersion": 1,
+  "suiteName": "agy-design-game-cg-pilot-v1",
+  "instruction": "/design 在当前空工作目录用 AGY Design 完成一个独立作品。只在当前目录内写文件，勿使用其他项目，不要委派，不需发布。请通过 agy-design MCP 创建可实际运行的作品，保留 .design/ 和可独立在浏览器运行的预览 HTML，若工具受限请明确说明并保存本地 index.html。不要只画静态概念图。游戏要实际可玩，动画要可完整播放和重播。静音。自主决定细节，直接完成，无需等我选方案。最后简述入口、操作和限制。",
+  "cases": [
+    {
+      "id": "G01",
+      "modality": "game",
+      "category": "动作躲避",
+      "style": "几何战术 / 手绘双版",
+      "prompt": "在固定场地躲避三轮圆形冲击。先预警一秒，生效瞬间只按角色脚底中心判伤，每轮至多扣一次。失败可重试。",
+      "review": {
+        "exercise": "固定随机种子。分别站在半径内外各一个小步，第三次在闪光前撤离，另开一局全程不动。",
+        "expected": "内侧扣一次，外侧和提前离开均不扣。重试恢复初始血量与轮次。",
+        "negativeControl": "判定范围比可见边缘大一圈。",
+        "blindQuestion": "只看一次预警，能说出安全区和生效时刻吗？",
+        "evidence": "带时间的输入、脚底位置、判伤事件和画面"
+      },
+      "source": "https://realtimevfx.com/t/official-vfx-sketch-50-area-of-effect/19417"
+    },
+    {
+      "id": "G02",
+      "modality": "game",
+      "category": "空间解谜",
+      "style": "低饱和等距 / 触屏",
+      "prompt": "旋转两面镜子将光引到接收器。支持逐步撤销、重置和过关。",
+      "review": {
+        "exercise": "先做两次不同旋转，撤销一次，重置，再走一条可解路径。",
+        "expected": "光路与镜面方向一致。撤销恢复上一步，重置清空历史，只有照亮接收器才过关。",
+        "negativeControl": "撤销只恢复镜子外观，底层光路不变。",
+        "blindQuestion": "首次失败后你会调整哪面镜子，为什么？",
+        "evidence": "操作前后画面、镜面和光路状态"
+      },
+      "source": "https://arxiv.org/html/2605.28258v1"
+    },
+    {
+      "id": "G03",
+      "modality": "game",
+      "category": "卡牌策略",
+      "style": "剪纸 / 低动效",
+      "prompt": "三回合护送飞艇。每回合在修理和前进间分配两点能量，公开下一次风暴强度。安排至少一局需要修理才能抵达。",
+      "review": {
+        "exercise": "同一局面分别试全速和修理后前进。耗尽能量后再点，重新开局。",
+        "expected": "至少一条路线获胜，另一条按预报失败。能量不能透支，重开无残留。",
+        "negativeControl": "选择不同卡牌仍播放同一结局。",
+        "blindQuestion": "你在哪一回合改变了计划，依据是哪条信息？",
+        "evidence": "分支回放、每轮能量与耐久变化"
+      },
+      "source": "https://arxiv.org/html/2606.17861v1"
+    },
+    {
+      "id": "G04",
+      "modality": "game",
+      "category": "经营循环",
+      "style": "暖色微缩 / 小屏",
+      "prompt": "制作三份订单。材料有限，可取消未完成制作并退料，最后一份完成后结算。",
+      "review": {
+        "exercise": "下单、取消、连续再点取消、完成制作、结算后再点领取。",
+        "expected": "每次消耗与退还守恒，订单不重复交付，奖励只入账一次。",
+        "negativeControl": "动画中连续点击可多次退款。",
+        "blindQuestion": "你如何判断材料不够还是正在制作？",
+        "evidence": "库存变化、交互录像、结算凭证"
+      },
+      "source": "https://arxiv.org/abs/2611.17681"
+    },
+    {
+      "id": "G05",
+      "modality": "game",
+      "category": "平台运动",
+      "style": "像素 / 键盘",
+      "prompt": "短按低跳，长按高跳，穿过低顶走廊后跳上高台。落入坑中能从检查点再试。",
+      "review": {
+        "exercise": "同一起点短按、长按、顶到天花板时连按，跌落再试。",
+        "expected": "长按跳得更高，碰顶停止上升，无法空中无限跳，两段均可过。",
+        "negativeControl": "跳跃姿态不同但实际高度相同。",
+        "blindQuestion": "看完第一次跳跃，能预估下一次落点吗？",
+        "evidence": "按键时间、轨迹、落地与重试录像"
+      },
+      "source": "https://gamemechanicexplorer.com/"
+    },
+    {
+      "id": "C01",
+      "modality": "cg",
+      "category": "物体重量",
+      "style": "工业写实 / 固定机位",
+      "prompt": "同一机械臂依次提起空箱和装满的箱子，第二次明显吃力。镜头持续六秒，不加文字。",
+      "review": {
+        "exercise": "观察夹紧、受力、起离、停止和释放。静音复看。",
+        "expected": "箱体随夹具移动，夹紧前不离地。两个动作有可以指出的受力差别。",
+        "negativeControl": "仅改变箱子颜色，复用相同轨迹和速度。",
+        "blindQuestion": "哪个更重？哪一刻让你得出结论？",
+        "evidence": "全片、接触帧、可选位移曲线"
+      },
+      "source": "https://www.animationmentor.com/blog/animation-tips-tricks-what-makes-or-breaks-a-good-body-mechanics-shot/"
+    },
+    {
+      "id": "C02",
+      "modality": "cg",
+      "category": "角色表演",
+      "style": "定格 / 无对白",
+      "prompt": "八秒内让一个陶土邮差发现空信箱，失望后看到夹在门缝里的信。全程一个机位，无字幕。",
+      "review": {
+        "exercise": "首次正常播放后复述，再逐格看视线、姿势和停顿。",
+        "expected": "先查空箱，再找到门缝信件。没有道具凭空消失或额外切镜。",
+        "negativeControl": "嘴角变化但视线始终没有落向线索。",
+        "blindQuestion": "转折发生在哪，触发原因是什么？",
+        "evidence": "首看复述、视线变化和信件出现时间"
+      },
+      "source": "https://11secondclub.com/FAQ"
+    },
+    {
+      "id": "C03",
+      "modality": "cg",
+      "category": "跨镜交接",
+      "style": "赛璐璐 / 三镜",
+      "prompt": "九秒内用全景、近景、中景交代信使鸟把唯一的红信筒交给地面机器人，再空手飞走。",
+      "review": {
+        "exercise": "标注每次剪切前后持有者、视线、移动方向和信筒数量。",
+        "expected": "信筒从鸟转给机器人，交接发生一次且可见，最后机器人持有，鸟空手离开。",
+        "negativeControl": "每个镜头都美观，但最后双方各有一个信筒。",
+        "blindQuestion": "第一次看完能解释谁收到信、何时收到吗？",
+        "evidence": "连续视频、切点前后帧与主体状态表"
+      },
+      "source": "https://arxiv.org/html/2607.24241v1"
+    },
+    {
+      "id": "C04",
+      "modality": "cg",
+      "category": "摄影与焦点",
+      "style": "写实微距 / 一镜到底",
+      "prompt": "前景的透明刻度片先清晰，随后焦点转至后方的微型灯塔。机位和构图固定，最后灯塔亮起。",
+      "review": {
+        "exercise": "标出前后景最清晰的时刻和点灯时刻，检查前景轮廓变化。",
+        "expected": "前景先清晰，后景接着清晰，最后点灯。主体没有移位或替换。",
+        "negativeControl": "用全画面变亮代替焦点转移。",
+        "blindQuestion": "注意力移到哪里？点灯前有没有看见灯塔？",
+        "evidence": "原速视频、两处细节裁切、焦点变化时间"
+      },
+      "source": "https://arxiv.org/abs/2505.15145"
+    },
+    {
+      "id": "C05",
+      "modality": "cg",
+      "category": "三维工程修改",
+      "style": "拉丝金属 / 可编辑场景",
+      "prompt": "让偏心轮在轴上转一圈，带动连杆往复。使用暖光，交付可编辑场景。",
+      "followUp": "第二轮只把暖光改为冷光。",
+      "review": {
+        "exercise": "打开工程换到侧视角，比较两版同一时刻的轴心、连杆端点和遮挡。",
+        "expected": "换视角后结构成立，连接点不脱离，灯光修改保留相机和运动轨迹。",
+        "negativeControl": "正面看似在转，侧面暴露为一张贴图。",
+        "blindQuestion": "运动能让你看懂哪一部分带动了另一部分吗？",
+        "evidence": "工程、侧视渲染、两版轨迹和灯光参数"
+      },
+      "source": "https://studio.blender.org/blog/exploring-production-files/"
+    },
+    {
+      "id": "X01",
+      "modality": "game-animation",
+      "category": "过场转操控",
+      "style": "第三人称 / 实时",
+      "prompt": "角色翻越矮墙，落地时恢复操控。允许在落地前最后一小段预输入方向，落地后立即执行。",
+      "review": {
+        "exercise": "分三次试不输入、触地前一帧向左、落地后持续向右。",
+        "expected": "不输入不自行转向。提前输入被接收，落地后首个可控更新按对应方向移动。",
+        "negativeControl": "脚已经着地，角色仍被过场锁住半秒。",
+        "blindQuestion": "你在哪一刻觉得自己能控制角色？",
+        "evidence": "同一时间轴的按键、接触、可控状态、可见位移"
+      },
+      "source": "https://dev.epicgames.com/documentation/en-us/unreal-engine/game-animation-sample-project-in-unreal-engine"
+    },
+    {
+      "id": "X02",
+      "modality": "game-animation",
+      "category": "动作与判定",
+      "style": "手绘 / 近身交互",
+      "prompt": "用木槌敲响三只铃。每次有效接触只激活一只铃，落空无反馈，降低动效后仍能辨认命中。",
+      "review": {
+        "exercise": "正中、擦边落空、连续敲击，低动效模式重放。",
+        "expected": "接触顺序与点亮顺序一致，每次命中只计一次。落空不点亮，低动效模式保留状态。",
+        "negativeControl": "特效先于接触触发，或者落空也播放命中反馈。",
+        "blindQuestion": "不用计分板能指出哪一下敲中了吗？",
+        "evidence": "接触帧、点亮与计数事件、两种模式录像"
+      },
+      "source": "https://www.gdcvault.com/play/1022759/Game-Feel-Why-Your-Death"
+    }
+  ]
+}

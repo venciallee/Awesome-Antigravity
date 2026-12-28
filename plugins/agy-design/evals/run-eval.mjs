@@ -1242,12 +1242,18 @@ async function runCli() {
         '  node evals/run-eval.mjs --list-refs [--references-dir <dir>]',
         '  node evals/run-eval.mjs --ref-eval  [--references-dir <dir>] [--workspace <dir>]',
         '  node evals/run-eval.mjs --smoke     [--workspace <dir>]',
+        '  node evals/run-eval.mjs --game-cg [--prompt ID | --follow-up ID | --reviews FILE]',
         '  node evals/run-eval.mjs --full      [--workspace <dir>]',
         '  node evals/run-eval.mjs --arena <matches.json> [--out <report.json>]',
         '  node evals/run-eval.mjs --gate <baseline.json> <candidate.json>',
       ].join('\n'),
     );
     return;
+  }
+
+  if (args[0] === '--game-cg') {
+    const { runGameCg } = await import('./game-cg.mjs');
+    return runGameCg(args);
   }
 
   if (args.includes('--audit-self')) {

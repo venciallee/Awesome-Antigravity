@@ -101,3 +101,32 @@ node plugins/agy-design/evals/run-eval.mjs --gate baseline.json candidate.json
 | Trap | `trap-muddy-ocean-dim-title` | `ios` / `apple-ios@26-liquid-glass` | `TASTE-COLOR-MUD-01` |
 
 - **Anti-Silent-Skip Contract**: Passing `--require-browser` (as GitHub Actions CI does) probes Chromium CDP upfront and exits with status `1` loudly if headless Chrome cannot launch. Without `--require-browser`, environments that block headless browser execution transparently report `mode: "static-only-fallback"` (`browserExecuted: false`).
+
+## Playable games and CG pilot / 可玩游戏与 CG 试评
+
+Run from the plugin directory. This separate suite keeps the original 100 design prompts comparable.
+The commands list tasks, print one generator brief, and summarize reviewer judgments. They run offline.
+Running a brief in Antigravity uses the host model and its normal permissions.
+
+在插件目录运行。独立题集保留原有 100 题的对照基线。以下命令分别列题、打印生成题面、汇总评审记录，均离线运行。将题面交给 Antigravity 执行时会使用宿主模型及其正常权限。
+
+```sh
+node evals/run-eval.mjs --game-cg
+node evals/run-eval.mjs --game-cg --prompt G01
+node evals/run-eval.mjs --game-cg --follow-up C05
+node evals/run-eval.mjs --game-cg --reviews reviews.json
+```
+
+- Use one clean workspace per task. Send only the printed brief. For C05, save the warm scene before sending the separate `followUp` in the same session. Keep outputs, tool versions and reviews outside the repository.
+- Open each delivered preview, play or watch it, and follow the exercise in `game-cg-suite.json`. Record the input sequence or timecode and the observed result. Negative controls describe defects to look for. Blind questions are for separate human review.
+- Record `pass` only after verifying the required behavior, `fail` for a reproduced defect, or `unverified` with the blocker. A missing review stays unverified. The summary exits nonzero unless all 12 pass. It does not launch a model or infer success from a screenshot.
+
+每题使用独立空目录，只发送打印出的题面。C05 要先保留暖光场景，再在同一会话发送 `followUp`。作品、工具版本和评审记录放在仓库外。按 `game-cg-suite.json` 的评审步骤试玩或播放，记录输入或时间码及实际结果。反例用于识别缺陷，盲评问题留给独立体验者。行为验证通过记 `pass`，复现缺陷记 `fail`，缺证记 `unverified` 并说明原因。漏评也计入未验证。只有 12 题全通过才返回零。汇总命令不会启动模型，也不会凭截图判定通过。
+
+Example review file / 评审文件格式示例
+
+```json
+[
+  { "id": "G01", "verdict": "unverified", "evidence": "No boundary replay available." }
+]
+```
