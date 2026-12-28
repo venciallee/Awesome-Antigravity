@@ -1243,6 +1243,7 @@ async function runCli() {
         '  node evals/run-eval.mjs --ref-eval  [--references-dir <dir>] [--workspace <dir>]',
         '  node evals/run-eval.mjs --smoke     [--workspace <dir>]',
         '  node evals/run-eval.mjs --game-cg [--prompt ID | --follow-up ID | --reviews FILE]',
+        '  node evals/run-eval.mjs --game-cg [--rubric | --template | --score FILE | --html FILE | --pairs | --calibrate FILE]',
         '  node evals/run-eval.mjs --full      [--workspace <dir>]',
         '  node evals/run-eval.mjs --arena <matches.json> [--out <report.json>]',
         '  node evals/run-eval.mjs --gate <baseline.json> <candidate.json>',

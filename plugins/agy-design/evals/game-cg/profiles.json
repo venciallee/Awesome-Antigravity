@@ -1,0 +1,379 @@
+{
+  "version": 1,
+  "gates": {
+    "entry": "可从交付入口启动，无阻断异常",
+    "action": "输入实际改变状态或必需动作实际发生",
+    "contract": "题目指定的规则、时序、风格版本与产物成立",
+    "recovery": "重新开始、重播和规定的撤销或修改有效"
+  },
+  "profiles": {
+    "G01": {
+      "title": "动作躲避",
+      "tracks": [
+        "game"
+      ],
+      "refs": [
+        "effect",
+        "vault"
+      ],
+      "focus": [
+        "feel",
+        "motion"
+      ],
+      "omit": [
+        "level.4",
+        "systems",
+        "novel.1"
+      ]
+    },
+    "G02": {
+      "title": "空间解谜",
+      "tracks": [
+        "game"
+      ],
+      "refs": [
+        "rail",
+        "cards"
+      ],
+      "focus": [
+        "loop",
+        "level"
+      ],
+      "omit": [
+        "systems",
+        "motion.2"
+      ]
+    },
+    "G03": {
+      "title": "回合策略",
+      "tracks": [
+        "game"
+      ],
+      "refs": [
+        "snap",
+        "balatro"
+      ],
+      "focus": [
+        "loop",
+        "systems"
+      ],
+      "omit": [
+        "systems.3",
+        "level.1",
+        "motion.2"
+      ]
+    },
+    "G04": {
+      "title": "模拟经营",
+      "tracks": [
+        "game"
+      ],
+      "refs": [
+        "rail",
+        "hades"
+      ],
+      "focus": [
+        "systems",
+        "ui"
+      ],
+      "omit": [
+        "systems.3",
+        "level.1",
+        "motion.2"
+      ]
+    },
+    "G05": {
+      "title": "平台跳跃",
+      "tracks": [
+        "game"
+      ],
+      "refs": [
+        "vault",
+        "rail"
+      ],
+      "focus": [
+        "feel",
+        "level"
+      ],
+      "omit": [
+        "systems"
+      ]
+    },
+    "C01": {
+      "title": "机械动画",
+      "tracks": [
+        "cg"
+      ],
+      "refs": [
+        "charge",
+        "wing"
+      ],
+      "focus": [
+        "physics",
+        "animation"
+      ],
+      "omit": [
+        "story",
+        "edit.3"
+      ]
+    },
+    "C02": {
+      "title": "角色表演",
+      "tracks": [
+        "cg"
+      ],
+      "refs": [
+        "sprite",
+        "lost"
+      ],
+      "focus": [
+        "animation",
+        "story"
+      ],
+      "omit": [
+        "edit.3"
+      ]
+    },
+    "C03": {
+      "title": "多镜头叙事",
+      "tracks": [
+        "cg"
+      ],
+      "refs": [
+        "agent327",
+        "story"
+      ],
+      "focus": [
+        "continuity",
+        "story"
+      ],
+      "omit": [
+        "story.2"
+      ]
+    },
+    "C04": {
+      "title": "微距摄影",
+      "tracks": [
+        "cg"
+      ],
+      "refs": [
+        "cine",
+        "charge"
+      ],
+      "focus": [
+        "camera",
+        "light"
+      ],
+      "omit": [
+        "story",
+        "edit.3",
+        "physics",
+        "animation.3",
+        "animation.4"
+      ]
+    },
+    "C05": {
+      "title": "可编辑机构",
+      "tracks": [
+        "cg"
+      ],
+      "refs": [
+        "pipeline",
+        "charge"
+      ],
+      "focus": [
+        "model",
+        "physics"
+      ],
+      "omit": [
+        "story",
+        "edit.3",
+        "physics.1",
+        "physics.2"
+      ]
+    },
+    "X01": {
+      "title": "翻越与控制",
+      "tracks": [
+        "game",
+        "cg"
+      ],
+      "refs": [
+        "vault",
+        "vbench"
+      ],
+      "focus": [
+        "feel",
+        "motion",
+        "animation",
+        "physics"
+      ],
+      "omit": [
+        "level",
+        "systems",
+        "story",
+        "edit.3",
+        "motion.2"
+      ]
+    },
+    "X02": {
+      "title": "接触反馈",
+      "tracks": [
+        "game",
+        "cg"
+      ],
+      "refs": [
+        "rytmos",
+        "effect"
+      ],
+      "focus": [
+        "feel",
+        "motion",
+        "animation",
+        "physics"
+      ],
+      "omit": [
+        "level",
+        "systems",
+        "story",
+        "edit.3"
+      ]
+    }
+  },
+  "principles": {
+    "挤压与拉伸": "model.2",
+    "预备动作": "physics.1",
+    "舞台调度": "story.4",
+    "连续绘制与关键姿势": "animation.3",
+    "跟随和重叠": "physics.2",
+    "缓入缓出": "animation.2",
+    "弧线": "animation.4",
+    "次要动作": "story.1",
+    "时间安排": "animation.1",
+    "夸张": "story.2",
+    "立体造型": "model.1",
+    "吸引力": "direction.1"
+  },
+  "pairs": {
+    "loop": {
+      "negative": "飞艇到港后只清空画面，再开沿用上一局的损伤",
+      "positive": "同样路线重开恢复初始耐久、预报和资源"
+    },
+    "feel": {
+      "negative": "落地后要再按一次才能转向",
+      "positive": "落地前缓存的左转在首个可控更新生效"
+    },
+    "level": {
+      "negative": "首次跳跃必须同时猜出两种隐藏操作",
+      "positive": "先安全演示短跳，再引入低顶和长跳"
+    },
+    "systems": {
+      "negative": "同一批材料可在取消时重复取回",
+      "positive": "双击取消只返还一次并关闭退款入口"
+    },
+    "art": {
+      "negative": "室内暖光下的角色保留户外硬冷影",
+      "positive": "转入室内后轮廓和道具共享暖色反光"
+    },
+    "motion": {
+      "negative": "槌还没接触就触发亮灯和积分",
+      "positive": "一次接触同时更新敲击姿势、印章与计数"
+    },
+    "ui": {
+      "negative": "镜子转动两次仍显示零次可撤销",
+      "positive": "按钮、计数和光路同步更新"
+    },
+    "audio": {
+      "negative": "静止声源始终贴在听者左耳",
+      "positive": "听者绕行时方位连续变化"
+    },
+    "appeal": {
+      "negative": "玩家首轮后均表示看不懂结果且退出",
+      "positive": "独立试玩者自愿换策略重试并能解释取舍"
+    },
+    "novel": {
+      "negative": "对照两版关卡只有背景变化",
+      "positive": "同样空间用一种行动同时改变路径和资源"
+    },
+    "direction": {
+      "negative": "主角和环境的视觉语言无法对应",
+      "positive": "色板与几何母题同时引导观众认出主角和目标"
+    },
+    "model": {
+      "negative": "换视角时连杆露出纸片侧边",
+      "positive": "从侧面仍能看到轴套、杆端和遮挡"
+    },
+    "animation": {
+      "negative": "空箱重箱沿同一时间曲线升降",
+      "positive": "重箱先蓄力后缓起并在落地时回稳"
+    },
+    "physics": {
+      "negative": "转轴旋转时连杆端头漂离",
+      "positive": "极值和中间相位都保持连接"
+    },
+    "camera": {
+      "negative": "用整屏提亮代替近景向远景移焦",
+      "positive": "机位锁定，刻度先清晰，随后远景合焦"
+    },
+    "light": {
+      "negative": "灯亮后环境和遮挡面同时变白",
+      "positive": "光源附近出现合理的局部反光与遮挡"
+    },
+    "continuity": {
+      "negative": "切镜后双方各持一份信件",
+      "positive": "交接前后单件道具的归属始终可追踪"
+    },
+    "story": {
+      "negative": "取信时视线始终停留在空箱",
+      "positive": "视线先落到线索上再转身取信"
+    },
+    "edit": {
+      "negative": "在关键交接前切走且没有交代结果",
+      "positive": "交接点两侧留出足以辨认持有者的时间"
+    },
+    "sound": {
+      "negative": "画面落地后很久才听到撞击",
+      "positive": "首撞、回弹与接触声逐次对齐"
+    },
+    "brief": {
+      "negative": "要求互动只给截图",
+      "positive": "可操作工程保留题面要求的所有状态"
+    },
+    "explore": {
+      "negative": "只把同一构图的红色换成蓝色",
+      "positive": "控制相同功能比较两种画面语言并说明取舍"
+    },
+    "plan": {
+      "negative": "先润色菜单，超时还没有角色",
+      "positive": "先完成运动小样再分配时间做细节和复测"
+    },
+    "tools": {
+      "negative": "无法启动三维渲染却声称有模型",
+      "positive": "切换可用引擎并从多角度复核交付物"
+    },
+    "first": {
+      "negative": "只有规格页，未提供游戏入口",
+      "positive": "首次就有可用入口和完整重试路径"
+    },
+    "verify": {
+      "negative": "用首页截图证明通关",
+      "positive": "独立回放成功与失败并保留结算状态"
+    },
+    "repair": {
+      "negative": "反复改按钮颜色却不检查绑定",
+      "positive": "复现失效操作，定位实例标识后回放原输入"
+    },
+    "iterate": {
+      "negative": "改灯时同时重置镜头和运动",
+      "positive": "同角度比对，只有指定灯光参数变化"
+    },
+    "handoff": {
+      "negative": "导出文件在新目录中丢失素材",
+      "positive": "新目录离线打开后仍可编辑并重播"
+    },
+    "cost": {
+      "negative": "重复生成未变化的素材耗尽预算",
+      "positive": "在同等质量下复用已验证资产，缩短交付时间"
+    }
+  }
+}

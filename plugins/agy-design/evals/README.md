@@ -130,3 +130,34 @@ Example review file / 评审文件格式示例
   { "id": "G01", "verdict": "unverified", "evidence": "No boundary replay available." }
 ]
 ```
+
+### Evidence and scoring / 证据与评分
+
+[Reference library](game-cg/library.json) · [Scoring anchors](game-cg/anchors.json) · [Profiles, principles and paired examples](game-cg/profiles.json)
+
+The library links to work, production notes and research. Each card describes one observation exercise. Links are for study only. All examples in the scoring guide are invented. Keep the evaluation directory out of the generator's workspace.
+
+参考库按作品、制作案例与研究分类，每张卡说明观察对象和对照方法。外部作品仅供学习，评分示例为原创。生成工作区只应收到题面，评测目录由评审方保管。
+
+```sh
+node evals/run-eval.mjs --game-cg --rubric
+node evals/run-eval.mjs --game-cg --template
+node evals/run-eval.mjs --game-cg --score reviews-v1.json
+node evals/run-eval.mjs --game-cg --html reviews-v1.json > report.html
+node evals/run-eval.mjs --game-cg --pairs
+node evals/run-eval.mjs --game-cg --calibrate ballot.json
+```
+
+1. Save the template outside the repository. Set a run label, record the build and time budget, and archive the first output before any retry. Record a separate review after repair. For C05 retain both versions. Do not compare runs with different inputs as a controlled experiment.
+2. **L0** covers launch, actual behavior, task constraints and recovery. Enter `+`, `-` or `?` for each gate with an observation, input trace or blocker. One failure blocks acceptance. Missing cases stay unverified. The CLI exits nonzero for failed or unverified gates. A zero exit code only certifies that reviewers passed all gates.
+3. **L1–L4** cover visuals, motion, domain skills and experience. **L5** rates the generator separately using its own tool history. External tester actions never count as agent self-verification. X tasks have both work profiles and count once in the gate totals.
+4. Enter four integers or missing values per dimension, in anchor order. Use 1 for the negative example, 3 for adequate performance and 5 for the positive example. Use 2 or 4 only for intermediate behavior. Record concrete evidence with every scored dimension. Keep `null` for missing evidence and the preset `"na"` for excluded items. All briefs are silent. Score visual effects separately. Only C05 requests a second creative turn. Use `panel` to reference independent playtest records for the appeal group, surprise and recognition. Never infer these from a screenshot.
+5. Within each profile, the four items divide the dimension weight equally. Multiply the listed focus weights by 1.25, then renormalize over applicable items. This multiplier is a pilot hypothesis. The diagnostic mean uses observed weights only. Coverage is their fraction of applicable weight. The range assigns all unknown items 1 or 5. A final work score requires all applicable evidence and a passing gate. Agent scores require complete evidence. The dimensional summary gives each observed task one vote per dimension, including failed cases, and reports sample counts. No global work/agent average is computed.
+6. For calibration keep the key private and distribute the two shuffled forms separately. Collect A, B, tie or null, then reassemble the original envelope. The report counts correct choices and consistent opposite-side choices across completed pairs. A tie is answered but neither correct nor consistent. These text exercises test the rubric, not visual expertise or agreement with real players.
+
+1. 将模板保存到仓库外，填写批次名，记录版本、时限及首轮产物。修复后另记一轮，C05 留存改灯前后两个版本。条件变化时仅作描述性对比。
+2. **L0** 分别核验入口、实际行为、题面约束与恢复能力。逐项填 `+` 通过、`-` 失败、`?` 缺证，在 observation 写下具体操作与结果。任一失败即不通过，漏题保留未验证。失败或缺证时命令返回非零。零退出码仅代表所有题的基础验收通过。
+3. **L1–L4** 评价视觉、运动、专业能力和用户体验。**L5** 依据生成端自身的工具历史独立评价 Agent，不能把外部测试者做的复核算给它。X 题同时评价游戏和动画，基础验收只计一次。
+4. 各维度按表中顺序填写 4 项。1 分对应反例、3 分对应合格、5 分对应正例，2 和 4 分用于相邻两档之间。每组已评分项必须记录证据。缺证保留 null，不适用保留预填的 na。本套题静音，视觉特效可单评。仅 C05 明确要求第二轮创作。情感与趣味性、惊喜、辨识度需要在 panel 中引用独立体验记录。
+5. 每维四项等分权重，题型重点项权重乘 1.25，再对适用项归一化。此系数为试评假设。诊断均分仅统计有证据的权重，覆盖率分母包含全部适用权重。区间上下界分别将缺证项按 1 分和 5 分代入。作品总分要求证据完整且通过 L0，Agent 总分要求证据完整。维度汇总时有证据的每题一票，含失败作品，附题数与观察项数。作品和 Agent 不合并为一个分数。
+6. 校准时保留答案，分开发放两份乱序对照表。填 A、B、tie 或 null 后重组原始文件。输出统计正确选择次数和交换位置后仍选同一内容的题数。平票计为已答，不算正确或一致。文字校准题用于核对判断规则，不能代替真实玩家或视觉专家的标注。

@@ -1,3 +1,5 @@
+import { renderReport } from './game-cg/report.mjs';
+import { runRubric } from './game-cg/score.mjs';
 // Keep the generation brief separate from the reviewer-only exercises.
 import { readFileSync } from 'node:fs';
 
@@ -57,5 +59,9 @@ export function runGameCg(args) {
     if (report.totals.fail || report.totals.unverified) process.exitCode = 1;
     return;
   }
-  throw new Error('Use --game-cg [--prompt ID | --follow-up ID | --reviews FILE]');
+  if (args.length === 3 && args[1] === '--html') {
+    console.log(renderReport(JSON.parse(readFileSync(args[2], 'utf8'))));
+    return;
+  }
+  console.log(JSON.stringify(runRubric(args.slice(1)), null, 2));
 }

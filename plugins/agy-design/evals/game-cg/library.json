@@ -1,0 +1,210 @@
+[
+  {
+    "id": "rail",
+    "title": "Railbound",
+    "type": "game",
+    "url": "https://developer.apple.com/news/?id=0x08hncy",
+    "focus": "有限轨道与车厢次序如何共同制造难题",
+    "exercise": "改变一处连接，记录玩家能否从后果推回规则。"
+  },
+  {
+    "id": "snap",
+    "title": "MARVEL SNAP",
+    "type": "game",
+    "url": "https://developer.apple.com/news/?id=sosm2p7q",
+    "focus": "风险加倍与短局决策",
+    "exercise": "比较领先和落后时同一动作的代价，找出有意义的取舍。"
+  },
+  {
+    "id": "cards",
+    "title": "Where Cards Fall",
+    "type": "game",
+    "url": "https://developer.apple.com/news/?id=fy6rx06s",
+    "focus": "通过搭建与收起路径组织空间谜题",
+    "exercise": "检查一次手势是否同时改变空间和下一步选择。"
+  },
+  {
+    "id": "lost",
+    "title": "Lost in Play",
+    "type": "game",
+    "url": "https://developer.apple.com/news/?id=n4w6zydm",
+    "focus": "卡通形体、非语言线索与互动叙事",
+    "exercise": "遮住提示文字，记录角色动作是否足以引导下一步。"
+  },
+  {
+    "id": "rytmos",
+    "title": "Rytmos",
+    "type": "game",
+    "url": "https://developer.apple.com/news/?id=34m9vbvv",
+    "focus": "路径触发反馈与逐层变化",
+    "exercise": "对齐输入时点、路径变化与反馈，另做静音对照。"
+  },
+  {
+    "id": "balatro",
+    "title": "Balatro",
+    "type": "game",
+    "url": "https://developer.apple.com/design/awards/2025/",
+    "focus": "同页游戏条目的牌组构建与规则变化",
+    "exercise": "同一牌组换一个限制条件，比较最优选择是否改变。"
+  },
+  {
+    "id": "hue",
+    "title": "Hue",
+    "type": "game",
+    "url": "https://gameaccessibilityguidelines.com/hue-colorblind-mode/",
+    "focus": "颜色之外的符号提示",
+    "exercise": "去色后让观察者区分两种功能状态。"
+  },
+  {
+    "id": "vault",
+    "title": "Game Animation Sample",
+    "type": "game",
+    "url": "https://dev.epicgames.com/documentation/en-us/unreal-engine/game-animation-sample-project-in-unreal-engine",
+    "focus": "移动、翻越和动作匹配",
+    "exercise": "记录最后一帧锁定、落地接触和恢复控制的先后。"
+  },
+  {
+    "id": "hades",
+    "title": "Hades",
+    "type": "game",
+    "url": "https://interfaceingame.com/games/hades/",
+    "focus": "地图、增益选择、资源与菜单层级",
+    "exercise": "对照不同状态，指出当前目标、代价和主要行动入口。"
+  },
+  {
+    "id": "effect",
+    "title": "Area of Effect · VFX Sketch 50",
+    "type": "study",
+    "url": "https://realtimevfx.com/t/official-vfx-sketch-50-area-of-effect/19417",
+    "focus": "同一持续作用区域的多种特效表达",
+    "exercise": "分别站到边界内外，验证视觉范围和判定。"
+  },
+  {
+    "id": "wing",
+    "title": "Wing It!",
+    "type": "film",
+    "url": "https://studio.blender.org/blog/shading-and-rendering-of-wing-it/",
+    "focus": "非写实材质和渲染设计",
+    "exercise": "对照表面高光、轮廓与阴影，检查能否同时保持造型与空间。"
+  },
+  {
+    "id": "sprite",
+    "title": "Sprite Fright",
+    "type": "film",
+    "url": "https://studio.blender.org/blog/sprite-fright-animation-tips-learned-hard-way/",
+    "focus": "角色表演与关键姿势",
+    "exercise": "抽取意图变化前后的姿势，检查动作轮廓。"
+  },
+  {
+    "id": "spring",
+    "title": "Spring",
+    "type": "film",
+    "url": "https://studio.blender.org/projects/spring/pages/about/",
+    "focus": "环境尺度与角色关系",
+    "exercise": "比较环境全景与主体动作，指出视线落点。"
+  },
+  {
+    "id": "agent327",
+    "title": "Agent 327 · Operation Barbershop",
+    "type": "film",
+    "url": "https://studio.blender.org/projects/agent-327/pages/about/",
+    "focus": "动作戏、角色位置与节奏",
+    "exercise": "标注切点前后的动作方向和道具持有者。"
+  },
+  {
+    "id": "charge",
+    "title": "Charge",
+    "type": "film",
+    "url": "https://studio.blender.org/projects/charge/production-log/206/",
+    "focus": "工厂环境制作与前后景合成",
+    "exercise": "对照前景和背景空间层次，检查材质和光向。"
+  },
+  {
+    "id": "pipeline",
+    "title": "Sprite Fright · Shot files",
+    "type": "study",
+    "url": "https://studio.blender.org/blog/exploring-production-files/",
+    "focus": "动画、特效、照明分开交付",
+    "exercise": "只改灯光，比较同帧的几何、相机与轨迹。"
+  },
+  {
+    "id": "acting",
+    "title": "11 Second Club",
+    "type": "study",
+    "url": "https://11secondclub.com/FAQ",
+    "focus": "固定表演条件对比多种演法",
+    "exercise": "统一时长和情境，隐藏作者，先复述再比较。"
+  },
+  {
+    "id": "story",
+    "title": "Storyboard",
+    "type": "study",
+    "url": "https://studio.blender.org/tools/artist-guide/pre-production/storyboard",
+    "focus": "把脚本转化为镜头顺序",
+    "exercise": "写出每个镜头必须交代的信息，试删一镜核对。"
+  },
+  {
+    "id": "jams",
+    "title": "GMTK Game Jam 2025",
+    "type": "study",
+    "url": "https://itch.io/jam/gmtk-2025/results",
+    "focus": "同题下分开评价美术、乐趣、创意和声音",
+    "exercise": "比较同一作品不同分榜的表现，不用热度推断质量。"
+  },
+  {
+    "id": "filmbench",
+    "title": "FilmBench",
+    "type": "method",
+    "url": "https://arxiv.org/abs/2607.24241",
+    "focus": "多镜头连续性与电影语言",
+    "exercise": "核对镜头表、主体状态与声画衔接。"
+  },
+  {
+    "id": "cine",
+    "title": "CineTechBench",
+    "type": "method",
+    "url": "https://arxiv.org/abs/2505.15145",
+    "focus": "景别、角度、构图、运镜、光线、色彩和焦距",
+    "exercise": "逐项描述画面中能观察到的摄影决策。"
+  },
+  {
+    "id": "vbench",
+    "title": "VBench 2.0",
+    "type": "method",
+    "url": "https://arxiv.org/abs/2503.21755",
+    "focus": "物理、解剖和常识一致性",
+    "exercise": "观察接触、受力和运动后的状态。"
+  },
+  {
+    "id": "craft",
+    "title": "GameCraft-Bench",
+    "type": "method",
+    "url": "https://arxiv.org/abs/2606.17861",
+    "focus": "工程和输入轨迹分离",
+    "exercise": "用交付物回放一次成功与一次失败。"
+  },
+  {
+    "id": "play",
+    "title": "PlaytestArena",
+    "type": "method",
+    "url": "https://arxiv.org/abs/2605.28258",
+    "focus": "独立试玩者和可观察行为",
+    "exercise": "重放输入路径，标注未到达的状态。"
+  },
+  {
+    "id": "expert",
+    "title": "GameXpert-Bench",
+    "type": "method",
+    "url": "https://arxiv.org/abs/2608.21833",
+    "focus": "初创、诊断修复和多轮优化",
+    "exercise": "保存前后版本，检查指定改动和保留项。"
+  },
+  {
+    "id": "dev",
+    "title": "GameDevBench",
+    "type": "method",
+    "url": "https://arxiv.org/abs/2602.11103",
+    "focus": "多模态资产和实现任务",
+    "exercise": "记录开发期间实际使用的图像与视频反馈。"
+  }
+]
