@@ -39,7 +39,9 @@ For example, ask “Show how the conversation turns into a summary, then compare
 
 For an architecture review, try “Follow one request through the source. Show where a rejection stops it, and explain what the trace proves.” All five skills look for the version, entry point, branch and result. Each figure is followed by the implication for the reader. A [sequence diagram](../../skills/write-and-draw/assets/templates/openai-sequence.svg) shows message order. A field map can show how a value changes hands. Custom SVG and optional standalone HTML are supported when the templates do not fit.
 
-The [blind evaluation kit](../../tools/writing-skills/evals/) compares paired drafts and rendered figures across five tasks. It keeps version labels out of the reader's copy.
+For a decision, ask “What could reverse the recommendation?” The skills check whether the result survives a change of assumptions, flag irreversible steps and explain when to stop or roll back. The figure should let a reader check the deciding comparison without hunting through the text.
+
+The [decision review](../../tools/writing-skills/evals/decision/) tests ten pairs of articles and rendered diagrams. It checks whether each draft supports a decision, records the evidence for each verdict and repeats the comparison in reverse order.
 
 Here is the same topic, Cursor's post on self-summarization, drawn in each style. The text inside these sample figures is in Chinese.
 
@@ -98,7 +100,9 @@ Agent 会选用 [`write-and-draw`](../../skills/write-and-draw/SKILL.md)，自�
 
 做架构评审时，可以说「沿源码跟踪一次请求，画出拒绝发生在哪一步，说明证据能证明什么」。五个 Skill 都会查版本、入口、关键分支和结果。每张图下面紧接一句对读者有用的判断。看消息顺序可以用[时序图](../../skills/write-and-draw/assets/templates/openai-sequence.svg)，看字段去向可以画映射图。现成图型不合适时，可以直接定制 SVG，按需附自包含 HTML。
 
-[盲评工具](../../tools/writing-skills/evals/)用五类题目对比正文和渲染后的配图，评审材料隐藏版本。
+写决策稿时，可以追问「什么情况下应该改变推荐？」五个 Skill 会检查假设变化后的结果，标出不可逆的步骤，说明何时停止或回退。只读图也应该能核对影响决策的关键差异。
+
+[决策盲评](../../tools/writing-skills/evals/decision/)用十组图文检查建议是否有足够依据。评审逐项写出证据，交换顺序再评一次。
 
 下面是同一个主题（Cursor 关于自摘要的博客）用四种风格画出来的样子：
 

@@ -1,5 +1,9 @@
 # Blind writing review · 写作盲评
 
+For harder cases and evidence-based scoring, see the [decision review](decision/). The original trial below is retained for comparison.
+
+[新版决策盲评](decision/)增加了反例、数值约束和逐项证据。下方保留首轮评测及原始分数。
+
 These five controlled tasks compare the same writing skill before and after a change. Each task uses an invented brief and produces real prose and a rendered SVG. This is a small diagnostic sample. Each style appears in only one task, so it cannot rank styles. The generator and reviewer are separate runs. The scripts use Python 3.10+ and rsvg-convert. They do not invoke models or upload data.
 
 五个入口各做一道题。同一道题在两个版本上使用相同的虚构材料、模型、推理设置、篇幅和画布。产物是完整短文和真实渲染图。题目和风格一一对应，结果只用来定位问题，不能比较风格优劣或推断总体胜率。

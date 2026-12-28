@@ -41,7 +41,7 @@ import xml.etree.ElementTree as ET
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 try:
-    from figkit import TOKENS
+    from figkit import TOKENS, text_w
 except Exception:  # pragma: no cover
     TOKENS = {}
 
@@ -182,9 +182,48 @@ def area_stats(png, tok):
     return {k: round(v * 100 / n, 2) for k, v in c.items()}
 
 
+def line_over_labels(root):
+    """Flag straight reference lines drawn over plain, untransformed SVG text."""
+    if not TOKENS:
+        return []
+    labels, issues = [], []
+
+    def visit(element, size, anchor):
+        if (element.tag in (NS + "defs", NS + "symbol") or "transform" in element.attrib
+                or element.get("display") == "none" or element.get("visibility") == "hidden"):
+            return
+        size = element.get("font-size", size)
+        anchor = element.get("text-anchor", anchor)
+        if element.tag == NS + "text" and not len(element) and element.text:
+            try:
+                x, y = float(element.get("x", 0)), float(element.get("y", 0))
+                px = float(size.removesuffix("px"))
+            except (ValueError, AttributeError):
+                return
+            width = text_w(element.text, px)
+            left = x - width * {"middle": .5, "end": 1}.get(anchor, 0)
+            labels.append((left + 2, left + width - 2, y - .75 * px, y - .1 * px, element.text))
+        if element.tag == NS + "line" and element.get("stroke") != "none":
+            try:
+                a, b, c, d = (float(element.get(k, 0)) for k in ("x1", "y1", "x2", "y2"))
+            except ValueError:
+                return
+            for left, right, top, bottom, label in labels:
+                vertical = a == c and left < a < right and min(b, d) < top and max(b, d) > bottom
+                horizontal = b == d and top < b < bottom and min(a, c) < left and max(a, c) > right
+                if vertical or horizontal:
+                    issues.append(f"直线可能压住「{label}」：请核对渲染图，把数字移到线外")
+        for child in element:
+            visit(child, size, anchor)
+
+    visit(root, "16", "start")
+    return issues
+
+
 def lint_svg(path, allow_legend=False):
     issues, info = [], {}
     root = ET.parse(path).getroot()
+    issues.extend(line_over_labels(root))
     sizes = set()
     for el in root.iter(NS + "text"):
         if el.get("font-size"):
