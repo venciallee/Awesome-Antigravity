@@ -1,0 +1,25 @@
+{
+  "agy-ship-ralph-loop": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ./scripts/stop_hook.py",
+        "timeout": 15
+      }
+    ]
+  },
+  "agy-ship-dual-observer": {
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./scripts/observer_hook.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

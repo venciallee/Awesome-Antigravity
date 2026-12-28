@@ -23,6 +23,7 @@ jobs:
       gemini-app: ${{ steps.areas.outputs.gemini-app }}
       mobile-use: ${{ steps.areas.outputs.mobile-use }}
       mobile-use-ios: ${{ steps.areas.outputs.mobile-use-ios }}
+      agy-ship: ${{ steps.areas.outputs.agy-ship }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,9 +84,14 @@ jobs:
       queue: max
     uses: ./.github/workflows/mobile-use-ios.yml
 
+  agy-ship:
+    needs: changes
+    if: needs.changes.outputs.agy-ship == 'true'
+    uses: ./.github/workflows/agy-ship.yml
+
   ci-ok:
     if: always()
-    needs: [changes, repository, gemini-app, mobile-use, mobile-use-ios]
+    needs: [changes, repository, gemini-app, mobile-use, mobile-use-ios, agy-ship]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

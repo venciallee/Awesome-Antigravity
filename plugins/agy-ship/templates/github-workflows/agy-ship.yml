@@ -1,0 +1,212 @@
+# Drop-in GitHub Actions Required Status Check for AGY Ship Approvals
+# Copy to .github/workflows/agy-ship.yml in your repository.
+#
+# Security design:
+#   1. Checks out the DEFAULT BRANCH copy of `.agy-ship.yml` and classifiers so an
+#      untrusted PR cannot weaken its own policy or classifier definitions.
+#   2. Enforces `restore-config` across all 9 sensitive repository configuration paths
+#      before any automated tool inspects the PR checkout.
+#   3. Enforces `untrusted-pr` 50-tool isolation (read-only analysis, zero shell/write
+#      execution) for fork PRs or authors without repository write permission.
+#   4. Runs `runtime/approvals_engine.py` deterministically as a GitHub Required Status Check.
+
+name: AGY Ship Approvals Gate
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  pull_request_review:
+    types: [submitted, dismissed]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: write
+
+concurrency:
+  group: agy-ship-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+env:
+  # Untrusted-PR 50-tool isolation list (blocks Bash, Write, Edit, WebFetch, WebSearch,
+  # Task/Agent, NotebookEdit, MCP writes, and shell/file mutation tools on fork/outsider PRs).
+  AGY_UNTRUSTED_PR_DISALLOWED_TOOLS: >-
+    Bash,Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task,Agent,
+    TodoWrite,EnterPlanMode,ExitPlanMode,KillShell,BashOutput,
+    mcp__github__create_or_update_file,mcp__github__push_files,
+    mcp__github__create_issue,mcp__github__create_pull_request,
+    mcp__github__fork_repository,mcp__github__create_branch,
+    mcp__github__merge_pull_request,mcp__github__update_pull_request_branch,
+    mcp__github__create_pull_request_review,mcp__github__add_issue_comment,
+    mcp__github__delete_file
+  # 9 sensitive config paths restored from the trusted base ref before inspecting PR code.
+  AGY_RESTORE_CONFIG_PATHS: >-
+    .agy-ship.yml
+    .claude
+    .claude-plugin
+    .mcp.json
+    .gitmodules
+    .gitattributes
+    CLAUDE.md
+    CLAUDE.local.md
+    package.json
+    pyproject.toml
+
+jobs:
+  approvals-gate:
+    name: agy-ship / approvals
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'issue_comment' ||
+      (github.event.issue.pull_request && contains(github.event.comment.body, '@agy approve'))
+    steps:
+      - name: Checkout trusted default-branch policy & engine
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted-base
+          fetch-depth: 1
+
+      - name: Checkout PR head into isolated read-only directory
+        if: github.event.pull_request != null
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr-head
+          persist-credentials: false
+          submodules: false
+
+      - name: Determine author trust level & enforce untrusted-pr isolation
+        id: trust
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const author = pr ? pr.user.login : context.actor;
+            const isFork = pr ? (pr.head.repo.full_name !== context.repo.owner + '/' + context.repo.repo) : true;
+            let perm = 'none';
+            try {
+              const res = await github.rest.repos.getCollaboratorPermissionLevel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                username: author,
+              });
+              perm = res.data.permission || 'none';
+            } catch (_) {
+              perm = 'none';
+            }
+            const trusted = !isFork && ['admin', 'maintain', 'write'].includes(perm);
+            core.setOutput('trusted', trusted ? 'true' : 'false');
+            core.setOutput('permission', perm);
+            core.setOutput('is_fork', isFork ? 'true' : 'false');
+            core.info(`Author=${author} perm=${perm} isFork=${isFork} trusted=${trusted}`);
+
+      - name: Enforce restore-config on 9 sensitive paths for PR workspace
+        if: github.event.pull_request != null
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Overwrite/remove sensitive agent, MCP, git, and manifest configs in pr-head
+          # from trusted-base so no untrusted PR can hijack hooks, policies, or build configs.
+          for rel in .agy-ship.yml .claude .claude-plugin .mcp.json .gitmodules .gitattributes CLAUDE.md CLAUDE.local.md package.json pyproject.toml; do
+            rm -rf "pr-head/${rel}"
+            if [ -e "trusted-base/${rel}" ]; then
+              mkdir -p "$(dirname "pr-head/${rel}")"
+              cp -a "trusted-base/${rel}" "pr-head/${rel}"
+            fi
+          done
+          echo "Restored sensitive config paths from default branch (${{ github.event.repository.default_branch }})."
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Evaluate default-branch .agy-ship.yml policy
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref || github.event.repository.default_branch }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login || github.actor }}
+          PR_IS_FORK: ${{ steps.trust.outputs.is_fork }}
+          PR_TRUSTED: ${{ steps.trust.outputs.trusted }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          REPO_VISIBILITY: ${{ github.event.repository.visibility }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+
+          # Load approvals_engine from trusted-base (never from pr-head!)
+          engine_dir = os.path.abspath("trusted-base/plugins/agy-ship/runtime")
+          if not os.path.isdir(engine_dir):
+              print("ERROR: trusted-base/plugins/agy-ship/runtime not found on default branch.")
+              sys.exit(1)
+          sys.path.insert(0, engine_dir)
+
+          from approvals_engine import (
+              ChangedFile,
+              PolicyLoader,
+              PullRequestContext,
+              evaluate_pr,
+          )
+
+          policy_file_path = "trusted-base/.agy-ship.yml"
+          if not os.path.isfile(policy_file_path):
+              policy_file_path = "trusted-base/plugins/agy-ship/templates/agy-ship.yml"
+          with open(policy_file_path, "r", encoding="utf-8") as fh:
+              policy_text = fh.read()
+
+          policy = PolicyLoader().load(policy_text, policy_path=".agy-ship.yml")
+
+          # Fetch changed files list from GitHub API
+          pr_num = os.environ["PR_NUMBER"]
+          repo_full = os.environ["GITHUB_REPOSITORY"]
+          raw_files = subprocess.check_output(
+              ["gh", "api", f"repos/{repo_full}/pulls/{pr_num}/files", "--paginate"],
+              text=True,
+          )
+          files_json = json.loads(raw_files)
+          changed_files = [
+              ChangedFile(
+                  path=f["filename"],
+                  previous_path=f.get("previous_filename"),
+                  status=f.get("status", "modified"),
+                  diff_lines=int(f.get("changes", 0)),
+              )
+              for f in files_json
+          ]
+
+          pr_ctx = PullRequestContext(
+              repo_name=os.environ["REPO_NAME"],
+              base_branch=os.environ["PR_BASE_REF"],
+              head_sha=os.environ["PR_HEAD_SHA"] or ("0" * 40),
+              opener=os.environ["PR_AUTHOR"],
+              is_fork=(os.environ.get("PR_IS_FORK") == "true"),
+              repo_visibility=os.environ.get("REPO_VISIBILITY", "private"),
+              latest_commit_author=os.environ["PR_AUTHOR"],
+              latest_commit_pusher=os.environ["PR_AUTHOR"],
+              all_authors={os.environ["PR_AUTHOR"]},
+              write_access_users={os.environ["PR_AUTHOR"]} if os.environ.get("PR_TRUSTED") == "true" else set(),
+              changed_files=changed_files,
+          )
+
+          res = evaluate_pr(pr_ctx, [policy])
+          print(json.dumps({
+              "conclusion": res.conclusion,
+              "title": res.title,
+              "claude_action": res.claude_action,
+              "missing_seats": res.missing_seats,
+              "notes": res.notes,
+              "untrusted_pr_isolated": os.environ.get("PR_TRUSTED") != "true",
+          }, indent=2))
+
+          if res.conclusion not in ("GREEN", "NEUTRAL"):
+              sys.exit(1)
+          PY

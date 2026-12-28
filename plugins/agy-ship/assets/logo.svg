@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="AGY Ship">
+  <rect width="128" height="128" rx="24" fill="#FAF9F5" stroke="#141413" stroke-width="4"/>
+  <path d="M64 20 L102 36 V66 C102 88 86 103 64 110 C42 103 26 88 26 66 V36 Z" fill="#141413"/>
+  <path d="M64 28 L94 41 V65 C94 82 81 94 64 100 C47 94 34 82 34 65 V41 Z" fill="#FAF9F5"/>
+  <path d="M48 64 L59 75 L82 51" fill="none" stroke="#D97757" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="64" cy="37" r="4" fill="#D97757"/>
+</svg>

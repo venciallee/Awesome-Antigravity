@@ -1,0 +1,83 @@
+{
+  "current_round": 0,
+  "reps": 3,
+  "goal": {
+    "target": "pass",
+    "direction": "higher",
+    "hold": ["cost_usd", "latency_s", "observer_precision"]
+  },
+  "approve_each_round": true,
+  "best": {
+    "round": 0,
+    "test_score": 0.0
+  },
+  "train_ids": [],
+  "test_ids": [],
+  "harness_paths": [
+    "eval/run_eval.py",
+    "eval/grade.py"
+  ],
+  "harness_sha": "",
+  "metrics": [
+    {
+      "id": "pass",
+      "label": "Pass Rate",
+      "kind": "binary",
+      "scale": 1,
+      "better": "higher"
+    },
+    {
+      "id": "quality",
+      "label": "Quality",
+      "kind": "judge",
+      "scale": 10,
+      "better": "higher"
+    },
+    {
+      "id": "observer_precision",
+      "label": "Obs Prec",
+      "kind": "float",
+      "scale": 1,
+      "better": "higher"
+    },
+    {
+      "id": "refusal_rate",
+      "label": "Refusals",
+      "kind": "binary",
+      "scale": 1,
+      "better": "lower"
+    }
+  ],
+  "perf_fields": [
+    {
+      "id": "cost_usd",
+      "label": "Cost",
+      "unit": "$"
+    },
+    {
+      "id": "latency_s",
+      "label": "Latency",
+      "unit": "s"
+    },
+    {
+      "id": "tool_calls",
+      "label": "Tool Calls",
+      "unit": ""
+    },
+    {
+      "id": "in_tokens",
+      "label": "In Tok",
+      "unit": "tok"
+    },
+    {
+      "id": "out_tokens",
+      "label": "Out Tok",
+      "unit": "tok"
+    }
+  ],
+  "prices": {
+    "claude-opus-4-6": { "in": 15.0, "out": 75.0 },
+    "claude-sonnet-4-6": { "in": 3.0, "out": 15.0 },
+    "claude-haiku-4-5": { "in": 0.8, "out": 4.0 }
+  }
+}

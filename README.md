@@ -76,6 +76,19 @@ It writes the text, draws the figures and checks the facts.
 
 </td>
 </tr>
+<tr>
+<td width="420"><a href="docs/guides/agy-ship.md#english"><img src="plugins/agy-ship/assets/logo.svg" width="140" alt="AGY Ship emblem"></a></td>
+<td>
+
+**[Review, autofix, ship and self-improve](docs/guides/agy-ship.md#english)**
+
+Multi-agent Code Review, Persistent Agent Autofix, fail-closed `.agy-ship.yml` approvals, and Eval/Hillclimb v2 self-improvement for Go, Android, iOS, Rust, TypeScript, and Agent harnesses.
+
+**Works in:** Antigravity<br>
+**Needs:** Python 3.9+ (plus `gh` for GitHub PRs)
+
+</td>
+</tr>
 </table>
 
 The mobile and article pictures show real output (the sample article is in Chinese). The others are illustrations.
@@ -120,6 +133,12 @@ bash skills/setup-codex-computer-use/scripts/setup.sh antigravity
 mkdir -p ~/.gemini/config/skills && cp -R skills/write-* ~/.gemini/config/skills/
 ```
 
+**Review, autofix, ship and self-improve (AGY Ship)**
+
+```sh
+mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-ship" ~/.gemini/config/plugins/agy-ship
+```
+
 ### Usage and how it works
 
 | | Usage | How it works |
@@ -129,6 +148,7 @@ mkdir -p ~/.gemini/config/skills && cp -R skills/write-* ~/.gemini/config/skills
 | Use Xcode and Instruments | [Examples](docs/guides/xcode.md#use-it) | [Read](docs/guides/xcode.md#how-it-works) |
 | Operate Mac apps | [Examples](docs/guides/codex-computer-use.md#use-it) | [Read](docs/guides/codex-computer-use.md#how-it-works) |
 | Write articles | [Examples](docs/guides/writing.md#use-it) | [Read](docs/guides/writing.md#how-it-works) |
+| Review, autofix, ship and self-improve | [Examples](docs/guides/agy-ship.md#use-it) | [Read](docs/guides/agy-ship.md#how-it-works) |
 
 ### Also useful
 
@@ -210,6 +230,19 @@ Gemini 写代码，你的 Agent 负责验收，没过就发回去返工。
 
 </td>
 </tr>
+<tr>
+<td width="420"><a href="docs/guides/agy-ship.md#中文"><img src="plugins/agy-ship/assets/logo.svg" width="140" alt="AGY Ship 图标"></a></td>
+<td>
+
+**[代码评审、自动修复、安全合入与自进化](docs/guides/agy-ship.md#中文)**
+
+覆盖 Go、Android、iOS、Rust、TypeScript 与 Agent Harness 的多智能体 Code Review、持久化 Autofix、`.agy-ship.yml` 审批门禁与 Eval/Hillclimb v2 自进化。
+
+**在哪里用**：Antigravity<br>
+**还需要**：Python 3.9+（操作 GitHub PR 需安装 `gh`）
+
+</td>
+</tr>
 </table>
 
 移动 App 和文章两张图是真实效果，其余是示意图。
@@ -254,6 +287,12 @@ bash skills/setup-codex-computer-use/scripts/setup.sh antigravity
 mkdir -p ~/.gemini/config/skills && cp -R skills/write-* ~/.gemini/config/skills/
 ```
 
+**代码评审、自动修复、安全合入与自进化（AGY Ship）**
+
+```sh
+mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-ship" ~/.gemini/config/plugins/agy-ship
+```
+
 ### 用法和原理
 
 | | 用法 | 原理 |
@@ -263,6 +302,7 @@ mkdir -p ~/.gemini/config/skills && cp -R skills/write-* ~/.gemini/config/skills
 | 接入 Xcode 和 Instruments | [看例子](docs/guides/xcode.md#使用) | [看原理](docs/guides/xcode.md#工作原理) |
 | 操作 Mac 上的 App | [看例子](docs/guides/codex-computer-use.md#使用) | [看原理](docs/guides/codex-computer-use.md#工作原理) |
 | 写文章 | [看例子](docs/guides/writing.md#使用) | [看原理](docs/guides/writing.md#工作原理) |
+| 代码评审、自动修复、安全合入与自进化 | [看例子](docs/guides/agy-ship.md#使用) | [看原理](docs/guides/agy-ship.md#工作原理) |
 
 ### 其他
 

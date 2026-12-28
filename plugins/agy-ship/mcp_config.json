@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "agy-ship": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "PATH=\"/opt/homebrew/bin:/usr/local/bin:$PATH\"; if [ -f \"${PLUGIN_ROOT}/runtime/mcp_server.py\" ]; then exec python3 \"${PLUGIN_ROOT}/runtime/mcp_server.py\"; elif [ -f runtime/mcp_server.py ]; then exec python3 runtime/mcp_server.py; else exec python3 \"$HOME/.gemini/config/plugins/agy-ship/runtime/mcp_server.py\"; fi"
+      ]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "agy-ship",
+  "displayName": "AGY Ship",
+  "version": "0.1.0",
+  "description": "End-to-end engineering delivery suite for Antigravity: multi-agent Code Review, Persistent Agent Autofix with Dual-Agent Observer, fail-closed .agy-ship.yml Ship & Approvals with GraphQL expectedHeadOid double-TOCTOU, and Eval/Hillclimb v2 self-improvement across Go, Android, iOS, Rust, TypeScript, and AI Agent harnesses.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Review this PR against REVIEW.md with multi-agent verification and buffered inline comments",
+    "Watch and autofix this PR's CI failures, review comments, and merge conflicts under the fail-closed fence",
+    "Evaluate .agy-ship.yml approvals or run a paired-delta hillclimb round on our agent harness or skill"
+  ]
+}

@@ -27,6 +27,7 @@ AREAS = {
     "gemini-app": ("plugins/gemini-app/", "skills/setup-gemini-app-mcp/"),
     "mobile-use": ("plugins/mobile-use/",),
     "mobile-use-ios": ("plugins/mobile-use/",),
+    "agy-ship": ("plugins/agy-ship/",),
 }
 MACOS_AREAS = ("gemini-app", "mobile-use-ios")
 # A change here can affect how any area is tested.

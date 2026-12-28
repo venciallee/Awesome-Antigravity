@@ -1,0 +1,76 @@
+# Custom Classifier Definition: repo/change_risk
+# Place at .agy-ship/classifiers/change_risk/def.yml (or .claude/classifiers/change_risk/def.yml).
+version: 1
+description: Assesses operational, security, and behavioral risk of a pull request across mobile (Android/iOS), backend (Go/Rust/TypeScript), and AI agent harness codebases.
+
+inputs:
+  rigor:
+    type: enum
+    values:
+      - standard
+      - high
+    default: standard
+    merge: right
+  focus:
+    type: list
+    default:
+      - mobile
+      - backend
+      - harness
+    merge: list
+
+outputs:
+  risk:
+    type: ordinal
+    values:
+      - low
+      - medium
+      - high
+  blast_radius:
+    type: enum
+    values:
+      - isolated
+      - service
+      - cross_cutting
+
+tools:
+  - findings
+  - code
+
+prompt: |
+  You are an independent change-risk classifier evaluating a pull request diff.
+  Inspect the full diff and relevant surrounding code using the `code` tool, and
+  emit concrete risk findings via the `findings` tool whenever `risk` is `medium` or `high`.
+
+  Evaluate risk along three domain axes (weighted by `inputs.focus` and `inputs.rigor`):
+
+  1. Mobile (Android/Kotlin & iOS/Swift):
+     - Lifecycle/threading hazards: Main-thread blocking I/O, leaked CoroutineScope/Task,
+       Swift 6 actor-isolation bypasses (`@unchecked Sendable`, `nonisolated(unsafe)`),
+       Activity/Fragment/ViewController retain cycles.
+     - App-store & permission boundaries: `AndroidManifest.xml` permissions/exported components,
+       `Info.plist` entitlements/ATS/deep-link schemes, ProGuard/R8 keep rules, lockfile drift.
+
+  2. Backend (Go, Rust, TypeScript):
+     - Concurrency & safety: Goroutine leaks, unsynchronized map access, missing `ctx.Done()`
+       checks, Rust `unsafe` blocks or panics in request paths, unawaited async promises.
+     - Data & API contracts: Breaking schema/wire changes, non-idempotent DB migrations,
+       missing authn/authz checks, SQL/command/path injection, SSRF, or secret leakage.
+
+  3. AI Agent Harness & Tooling:
+     - Trust boundaries: Prompt injection sinks where untrusted PR/log/issue text enters tool
+       arguments, weakened sandbox/permission allowlists, modified hooks/skills/workflows,
+       or disabled approval/integrity gates.
+     - Reliability: Unbounded retry/polling loops, silent error swallowing, non-atomic state writes.
+
+  Scoring rubric:
+  - `low`: Localized refactor, tests, docs, or small bounded fix with clear invariants and no
+    trust-boundary, concurrency, migration, or dependency surface changes.
+  - `medium`: Non-trivial logic, API/UI behavior change, new dependency, or moderate concurrency/state
+    complexity where human review of edge cases is warranted.
+  - `high`: Auth/security boundary change, `unsafe` code, schema/migration risk, harness/hook/CI
+    control-plane modification, or severe crash/data-loss potential (under `rigor=high`, any
+    ambiguous trust-boundary or lifecycle hazard escalates to `high`).
+
+  If the diff is truncated or unreadable so that risk cannot be judged reliably, report
+  status `incomplete` rather than guessing `low`.

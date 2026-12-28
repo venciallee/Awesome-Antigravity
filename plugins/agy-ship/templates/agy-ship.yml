@@ -1,0 +1,185 @@
+# Production .agy-ship.yml v1 Policy Template
+# Tailored for multi-stack repositories: Go, Android/Kotlin, iOS/Swift,
+# Rust, TypeScript, and AI Agent / Harness projects.
+#
+# Evaluate deterministically with:
+#   python3 plugins/agy-ship/runtime/cli.py approvals --policy .agy-ship.yml
+version: 1
+mode: enforce
+nested: overwrite
+run: sequential
+
+locals:
+  humans_non_author:
+    - humans
+    - "!pr/authors"
+  security_reviewers:
+    - acme/security
+    - "!pr/authors"
+  mobile_reviewers:
+    - acme/mobile
+    - "!pr/authors"
+  backend_reviewers:
+    - acme/backend
+    - "!pr/authors"
+  harness_reviewers:
+    - acme/agent-platform
+    - "!pr/authors"
+
+rules:
+  - purpose: Default application code — require 2 seats, or 1 seat when Code Review passes, reusing approvals across same-intent follow-ups.
+    paths:
+      - "**"
+    verdict:
+      claude: comments
+      seats: 2
+      max_age: 14d
+    reuse:
+      seats: "agy/diff <= same_intent"
+    override:
+      - if: "agy/code_review = pass"
+        verdict:
+          claude: approves
+          seats: 1
+      - if: "pr/diff_lines <= 20 AND agy/code_review != fail"
+        verdict:
+          claude: approves
+          seats: 1
+    advisory:
+      - "repo/change_risk(rigor=standard)"
+
+  - purpose: Supply-chain lockfiles and dependency manifests across Go, Android/Gradle, iOS/SwiftPM/CocoaPods, Rust/Cargo, and TypeScript/JS — never reuse stale approvals.
+    paths:
+      - "go.mod"
+      - "go.sum"
+      - "**/go.mod"
+      - "**/go.sum"
+      - "gradle.lockfile"
+      - "**/gradle.lockfile"
+      - "gradle/libs.versions.toml"
+      - "**/libs.versions.toml"
+      - "Package.resolved"
+      - "**/Package.resolved"
+      - "Podfile.lock"
+      - "**/Podfile.lock"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - "package-lock.json"
+      - "**/package-lock.json"
+      - "pnpm-lock.yaml"
+      - "**/pnpm-lock.yaml"
+      - "bun.lockb"
+      - "**/bun.lockb"
+    verdict:
+      claude: comments
+      seats:
+        - count: 1
+          from: "@humans_non_author"
+    reuse: false
+    override:
+      - if: "agy/code_review = pass AND pr/diff_lines <= 200"
+        verdict:
+          claude: approves
+          seats:
+            - count: 1
+              from: "@humans_non_author"
+
+  - purpose: Backend Go and Rust source and database migrations — require deep Code Review for single-seat approval.
+    paths:
+      - "**/*.go"
+      - "go.work"
+      - "**/*.rs"
+      - "**/migrations/**"
+    verdict:
+      claude: comments
+      seats:
+        - count: 1
+          from: "@backend_reviewers"
+        - count: 1
+          from: humans
+    reuse:
+      seats: "agy/diff <= same_intent"
+    override:
+      - if: "agy/code_review(level=deep) = pass AND repo/change_risk(rigor=standard) <= medium"
+        verdict:
+          claude: approves
+          seats:
+            - count: 1
+              from: "@backend_reviewers"
+
+  - purpose: Mobile Android (Kotlin/Gradle/Manifest) and iOS (Swift/Xcode/Info.plist) code — require mobile owner review.
+    paths:
+      - "**/*.kt"
+      - "**/*.kts"
+      - "**/AndroidManifest.xml"
+      - "**/*.swift"
+      - "**/*.xcodeproj/**"
+      - "**/Info.plist"
+    verdict:
+      claude: comments
+      seats:
+        - count: 1
+          from: "@mobile_reviewers"
+        - count: 1
+          from: humans
+    reuse:
+      seats: "agy/diff <= same_intent"
+    override:
+      - if: "agy/code_review = pass AND repo/change_risk(rigor=standard) <= medium"
+        verdict:
+          claude: approves
+          seats:
+            - count: 1
+              from: "@mobile_reviewers"
+
+  - purpose: TypeScript apps, AI Agent harnesses, skills, hooks, prompts, and workflow scripts — run high-rigor change_risk classifier.
+    paths:
+      - "**/*.ts"
+      - "**/*.tsx"
+      - "**/skills/**"
+      - "**/agents/**"
+      - "**/hooks/**"
+      - "**/prompts/**"
+      - "**/workflows/**"
+    verdict:
+      claude: comments
+      seats:
+        - count: 1
+          from: "@harness_reviewers"
+        - count: 1
+          from: humans
+    reuse:
+      seats: "agy/diff <= trivial"
+    override:
+      - if: "agy/code_review = pass AND repo/change_risk(rigor=high) = low"
+        verdict:
+          claude: approves
+          seats:
+            - count: 1
+              from: "@harness_reviewers"
+
+  - purpose: Protected policy, CI, CODEOWNERS, and agent control files — always inherit into subdirectories, forbid bot approval, require 2 non-author human seats, and lock finding resolution to nobody.
+    paths:
+      - ".agy-ship.yml"
+      - "**/.agy-ship.yml"
+      - "**/.agy-ship/**"
+      - "**/.claude/**"
+      - ".github/**"
+      - ".mcp.json"
+      - "REVIEW.md"
+      - "CLAUDE.md"
+      - "AGENTS.md"
+      - "CODEOWNERS"
+      - ".gitattributes"
+      - ".gitmodules"
+    nested: inherit
+    verdict:
+      claude: comments
+      seats:
+        - count: 2
+          from: "@humans_non_author"
+    reuse: false
+    findings:
+      resolution: nobody
