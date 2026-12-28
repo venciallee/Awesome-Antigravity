@@ -95,6 +95,12 @@
     font-feature-settings: "tnum" 1, "lnum" 1;
   }
 
+  /* A baseline for unstyled action buttons in the playable surface. */
+  :where(.ag-board-root) button[data-action] {
+    min-inline-size: 48px;
+    min-block-size: 48px;
+  }
+
   .game-tactile-btn,
   .game-plush-btn {
     display: inline-flex;

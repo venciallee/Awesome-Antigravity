@@ -1,3 +1,5 @@
+import { mountImages } from './preview-assets.ts';
+import { resolvePreviewSurfaceMode } from '../compiler/preview.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { findChromiumBinary, RawCdpClient } from '../export/cdp.ts';
@@ -103,6 +105,7 @@ function wrapBoardHtmlForProbe(
   packCss: string,
   tweaksCss: string,
 ): string {
+  const mode = resolvePreviewSurfaceMode(boardHtml, board.dominantBg);
   const cascadeStyle = `<style>
 @layer tokens, pack, starter, board, overrides, tweaks;
 ${tokensCss}
@@ -118,14 +121,14 @@ ${tweaksCss}
   }
 
   return `<!doctype html>
-<html lang="en" data-platform="${board.platform}" data-surface-mode="light">
+<html lang="en" data-platform="${board.platform}" data-surface-mode="${mode}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=${board.w}, initial-scale=1" />
 <style>html, body { margin: 0; padding: 0; width: ${board.w}px; min-height: ${board.h}px; }</style>
 ${cascadeStyle}
 </head>
-<body data-platform="${board.platform}" data-surface-mode="light">
+<body class="ag-board-root" data-platform="${board.platform}" data-surface-mode="${mode}">
 ${boardHtml}
 </body>
 </html>`;
@@ -246,6 +249,25 @@ const geometryChecks = (preview = false) => `
     }
 
     primitives.sort((a, b) => a.left - b.left);
+    // Ranges include rows outside a scrolling list. A sibling below the
+    // scrollport cannot share those pixels. Retain collisions within the
+    // list, including those revealed when the reader scrolls further.
+    const outsideScrollport = (text, other, left, top, right, bottom) => {
+      for (let p = text; p && p !== document.body && !p.contains(other); p = p.parentElement) {
+        const style = getComputedStyle(p);
+        if (style.overflowY === 'auto' || style.overflowY === 'scroll') {
+          const bounds = p.getBoundingClientRect();
+          if (top >= bounds.bottom || bottom <= bounds.top) return true;
+        }
+        if (style.overflowX === 'auto' || style.overflowX === 'scroll') {
+          const bounds = p.getBoundingClientRect();
+          if (left >= bounds.right || right <= bounds.left) return true;
+        }
+        // Out-of-flow descendants can escape their ancestor's clipping.
+        if (style.position === 'absolute' || style.position === 'fixed') break;
+      }
+      return false;
+    };
     const overlaps = [];
     for (let i = 0; i < primitives.length; i++) {
       const a = primitives[i];
@@ -259,6 +281,10 @@ const geometryChecks = (preview = false) => `
         if (inter <= 0) continue;
         const ratio = inter / Math.max(1, Math.min(a.area, b.area));
         if (ratio > 0.03) {
+          const left = Math.max(a.left, b.left), top = Math.max(a.top, b.top);
+          const right = Math.min(a.right, b.right), bottom = Math.min(a.bottom, b.bottom);
+          if (outsideScrollport(a.el, b.el, left, top, right, bottom) ||
+              outsideScrollport(b.el, a.el, left, top, right, bottom)) continue;
           overlaps.push({ aUeId: a.ueId, bUeId: b.ueId, ratio: Math.round(ratio * 1000) / 1000, kind: 'text-text' });
           if (overlaps.length >= 10) break;
         }
@@ -725,6 +751,56 @@ export function buildDomAuditScript(
         if (hierarchyFindings.some((f) => f.id === 'HIER-PROX-01')) break;
       }
 
+      // The scene is content for vertical coverage, but not a HUD control.
+      // Only a painted game canvas can count as a scene. Check DOM controls separately.
+      const sceneMedia = new Set();
+      if (cdpRules.some(rule => rule.id === 'GAME-TARGET-01')) {
+        for (const media of document.querySelectorAll('canvas')) {
+          if (!isVisible(media)) continue;
+          const r = media.getBoundingClientRect();
+          const w = Math.min(r.right, boardW) - Math.max(0, r.left);
+          const h = Math.min(r.bottom, boardH) - Math.max(0, r.top);
+          if (w < boardW * 0.8 || h < boardH * 0.8) continue;
+          if (media.closest('button, [role=button], [data-ue-chrome=true]')) continue;
+          try {
+            const sample = document.createElement('canvas');
+            sample.width = 24;
+            sample.height = 16;
+            const ctx = sample.getContext('2d');
+            const sx = Math.max(0, -r.left) * media.width / r.width;
+            const sy = Math.max(0, -r.top) * media.height / r.height;
+            ctx.drawImage(media, sx, sy, w * media.width / r.width, h * media.height / r.height,
+              0, 0, sample.width, sample.height);
+            const rgba = ctx.getImageData(0, 0, sample.width, sample.height).data;
+            const colors = new Set();
+            let painted = 0;
+            for (let i = 0; i < rgba.length; i += 4) {
+              if (rgba[i + 3] < 128) continue;
+              painted++;
+              colors.add((rgba[i] >> 3) * 1024 + (rgba[i+1] >> 3) * 32 + (rgba[i+2] >> 3));
+            }
+            if (painted >= sample.width * sample.height * 0.8 && colors.size >= 12) {
+              sceneMedia.add(media);
+              // A non-interactive backdrop under that same canvas has no
+              // additional HUD footprint. Never exempt an independent image.
+              for (const img of media.parentElement.querySelectorAll(':scope > img[aria-hidden="true"]')) {
+                if (!isVisible(img) || !img.naturalWidth || getComputedStyle(img).pointerEvents !== 'none') continue;
+                const box = img.getBoundingClientRect();
+                if (Math.abs(box.left - r.left) <= 1 && Math.abs(box.top - r.top) <= 1 &&
+                    Math.abs(box.width - r.width) <= 1 && Math.abs(box.height - r.height) <= 1) sceneMedia.add(img);
+              }
+            } else {
+              hierarchyFindings.push({
+                id: 'GAME-SCENE-REVIEW-01', severity: 'P2', layer: 1, category: 'assets',
+                ueId: getUeId(media), message: 'Large game surface is transparent or nearly uniform. Verify the playable scene and assets.',
+              });
+            }
+          } catch {
+            // Keep the original geometry checks if this surface cannot be sampled.
+          }
+        }
+      }
+
       // 8f. HIER-SPACE-01: negative space floor (16x16 rasterized occupancy union)
       const gridCols = 16;
       const gridRows = 16;
@@ -732,6 +808,7 @@ export function buildDomAuditScript(
       const cellW = Math.max(1, boardW / gridCols);
       const cellH = Math.max(1, boardH / gridRows);
       for (const p of primitives) {
+        if (sceneMedia.has(p.el)) continue;
         const x0 = Math.max(0, Math.min(gridCols - 1, Math.floor(p.left / cellW)));
         const x1 = Math.max(0, Math.min(gridCols - 1, Math.floor(p.right / cellW)));
         const y0 = Math.max(0, Math.min(gridRows - 1, Math.floor(p.top / cellH)));
@@ -741,8 +818,28 @@ export function buildDomAuditScript(
         }
       }
       for (const media of document.querySelectorAll('img, svg, canvas, video, button, input')) {
-        if (!isVisible(media) || media.closest('[data-ue-chrome="true"]')) continue;
+        if (sceneMedia.has(media) || !isVisible(media) || media.closest('[data-ue-chrome="true"]')) continue;
         const r = media.getBoundingClientRect();
+        // A texture atlas in a clipped preload container can have a large
+        // intrinsic box. Only its visible bounds occupy space in the HUD.
+        if (sceneMedia.size && media.tagName === 'IMG') {
+          for (let parent = media.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+            const style = getComputedStyle(parent);
+            if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+            const clip = parent.getBoundingClientRect();
+            if (style.overflowX !== 'visible') {
+              const right = Math.min(r.right, clip.right);
+              r.x = Math.max(r.left, clip.left);
+              r.width = Math.max(0, right - r.x);
+            }
+            if (style.overflowY !== 'visible') {
+              const bottom = Math.min(r.bottom, clip.bottom);
+              r.y = Math.max(r.top, clip.top);
+              r.height = Math.max(0, bottom - r.y);
+            }
+          }
+          if (r.width <= 0 || r.height <= 0) continue;
+        }
         if (r.top >= boardH || r.bottom <= 0) continue;
         const x0 = Math.max(0, Math.min(gridCols - 1, Math.floor(r.left / cellW)));
         const x1 = Math.max(0, Math.min(gridCols - 1, Math.floor(r.right / cellW)));
@@ -955,6 +1052,12 @@ export function buildDomAuditScript(
             const y1 = Math.max(safeTop, Math.min(safeBottom, bottom));
             if (y1 - y0 >= 2) intervals.push([y0, y1]);
           };
+          for (const scene of sceneMedia) {
+            if (scopeRoot.contains(scene)) {
+              const r = scene.getBoundingClientRect();
+              pushRect(r.top, r.bottom);
+            }
+          }
           for (const p of primitives) {
             if (!scopeRoot.contains(p.el) || isIgnored(p.el, 'hollow')) continue;
             pushRect(p.top, p.bottom);
@@ -2494,7 +2597,10 @@ export function buildContactSheetHtml(
 </html>`;
 }
 
-export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutcome> {
+export async function runCdpProbes(
+  opts: CdpProbeOptions,
+  controllerAssets = new Map<string, Map<string, import('./preview-assets.ts').PreviewImage>>(),
+): Promise<CdpProbeOutcome> {
   const start = Date.now();
   const chromePath = findChromiumBinary();
   if (!chromePath) {
@@ -2537,6 +2643,7 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
       const { board, html } = item;
       const boardFindings: EvalFinding[] = [];
       const jsErrors: string[] = [];
+      let mounted: Awaited<ReturnType<typeof mountImages>> | undefined;
 
       const offExc = client.on('Runtime.exceptionThrown', (params) => {
         const details = params['exceptionDetails'] as { text?: string; exception?: {description?: string} } | undefined;
@@ -2567,7 +2674,10 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
           boardPackCss,
           tweaksCss,
         );
-        await client.setContent(docHtml);
+        const images = controllerAssets.get(board.id);
+        if (images?.size) mounted = await mountImages(client, images);
+        const page = mounted ? docHtml.replace(/<head\b[^>]*>/i, tag => tag + mounted!.base) : docHtml;
+        await client.setContent(page);
 
         if (jsErrors.length > 0 && runLayer1) {
           boardFindings.push({
@@ -2916,6 +3026,7 @@ export async function runCdpProbes(opts: CdpProbeOptions): Promise<CdpProbeOutco
       } finally {
         offExc();
         offConsole();
+        await mounted?.dispose();
       }
     }
 

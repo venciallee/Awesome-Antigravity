@@ -1,5 +1,8 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, extname, join, relative, resolve } from 'node:path';
+import { controllerImages } from './preview-assets.ts';
+import { createHash } from 'node:crypto';
+import { boardControllerScript, collectReferencedStarterScripts } from '../compiler/preview.ts';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileStandaloneBoardPreviewHtml } from '../export/board-preview.ts';
 import { validatePlayback } from './playback.ts';
@@ -13,12 +16,36 @@ import { resolveActivePacks } from '../packs/index.ts';
 import type { BoardEntry, BoardPlatform, CanvasManifest, FlowEdge, PackRule, TweaksConfig } from '../types.ts';
 import { isWebFocus02Applicable, runCdpProbes } from './cdp-probes.ts';
 import type { CdpBoardInput } from './cdp-probes.ts';
-import { isPackRuleApplicableToPlatform, runStaticProbesForBoard } from './static-probes.ts';
+import { checkController, isPackRuleApplicableToPlatform, runStaticProbesForBoard } from './static-probes.ts';
 import type { EvalFinding, UeSpecData } from './static-probes.ts';
 
 export { sanitizeLogicJsForClassicScript };
 
 const PROBE_MAX_INLINE_ASSET_BYTES = 4 * 1024 * 1024; // 4 MiB local image inlining for about:blank CDP probes
+
+// Offscreen probes render on about:blank, including the fresh documents used
+// for clicks. Only literal local raster assignments can be resolved here.
+// Keep the saved source, exported preview and dynamic expressions untouched.
+export function inlineControllerArtForProbe(designDir: string, source: string): string {
+  if (!source.includes('.src')) return source;
+  const assignment = /^([ \t]*[\w$]+\.src\s*=\s*)(["'])(?:\.\.\/|\.\/|\.design\/)?(assets\/[\p{L}\p{N} _./-]+\.(?:png|jpe?g|webp|gif|avif))\2(?=[ \t]*;)/gmu;
+  let remaining = 24 * 1024 * 1024;
+  return source.replace(assignment, (match, prefix: string, quote: string, path: string) => {
+    if (path.split('/').includes('..')) return match;
+    try {
+      const root = realpathSync(designDir);
+      const file = realpathSync(join(root, path));
+      if (!file.startsWith(join(root, 'assets') + sep) || extname(path) !== extname(file)) return match;
+      const stat = statSync(file);
+      if (!stat.isFile() || stat.size > Math.min(remaining, PROBE_MAX_INLINE_ASSET_BYTES)) return match;
+      remaining -= stat.size;
+      return prefix + quote + 'data:' + inferProbeAssetMime(file) + ';base64,' +
+        readFileSync(file).toString('base64') + quote;
+    } catch {
+      return match;
+    }
+  });
+}
 
 function inferProbeAssetMime(filePath: string): string {
   switch (extname(filePath).toLowerCase()) {
@@ -423,6 +450,7 @@ export async function runDesignProbe(
   const allFindings: EvalFinding[] = [];
   const staticFindingsByBoard: Record<string, EvalFinding[]> = {};
   const htmlBoardsForCdp: CdpBoardInput[] = [];
+  const controllerAssets = new Map<string, ReturnType<typeof controllerImages>>();
   const perBoardMetrics: Record<string, unknown> = {};
   const perPlatformPackCache = new Map<
     string,
@@ -467,6 +495,9 @@ export async function runDesignProbe(
 
     // U5 Invariant: Route board HTML through compileBoard() so <ag-part> partials & <ag-icon> SVGs
     // (and scoped instId::childId data-ue-id anchors) are expanded prior to static & CDP probes.
+    let starterTag = '';
+    let logic = '';
+    let controllerTag = '';
     let compiledHtml = rawContent;
     let hasController = Boolean('logicFile' in board && board.logicFile);
     try {
@@ -487,12 +518,12 @@ export async function runDesignProbe(
         ? [compiled.layers.componentsCss, compiled.layers.boardCss].filter(Boolean).join('\n\n')
         : compiled.css;
       const styleBlock = boardCss.trim() ? `<style>\n${boardCss}\n</style>\n` : '';
-      const safeJs = sanitizeLogicJsForClassicScript(compiled.js).trim();
-      hasController ||= Boolean(safeJs);
-      const scriptBlock = safeJs
-        ? `\n<script>\n((boardRoot) => {\n  const onAction = (action, handler) => {\n    boardRoot.addEventListener('click', (event) => {\n      const target = event.target && event.target.closest ? event.target.closest('[data-action="' + action + '"]') : null;\n      if (target && boardRoot.contains(target)) handler(event, target);\n    });\n  };\n${safeJs}\n})(document.body || document.documentElement);\n</script>`
-        : '';
-      compiledHtml = `${styleBlock}${compiled.html}${scriptBlock}`;
+      compiledHtml = styleBlock + compiled.html;
+      logic = compiled.js;
+      controllerTag = boardControllerScript(logic);
+      const starterJs = collectReferencedStarterScripts(pluginRoot, compiled.html);
+      starterTag = starterJs ? '<script>' + starterJs + '</script>' : '';
+      hasController ||= Boolean(controllerTag);
     } catch {
       compiledHtml = rawContent;
     }
@@ -501,26 +532,31 @@ export async function runDesignProbe(
 
     const staticRes = runStaticProbesForBoard({
       board,
-      html: compiledHtml,
+      html: compiledHtml + controllerTag,
       rawSource: rawContent,
       tokensCss,
       tokenValues,
       activeRules: scopedPacks.rules,
       ueSpec,
     });
-    allFindings.push(...staticRes.findings);
-    staticFindingsByBoard[board.id] = [...staticRes.findings];
+    const controllerIssues = checkController(board.id, logic);
+    allFindings.push(...staticRes.findings, ...controllerIssues);
+    staticFindingsByBoard[board.id] = [...staticRes.findings, ...controllerIssues];
     perBoardMetrics[board.id] = staticRes.metrics;
     const boardChecks = checks.filter(c => c.boardId === board.id);
     const timeline = playbackChecks.filter(step => step.boardId === board.id);
     const testClicks = timeline.length > 0 || boardChecks.length > 0 ||
       (hasController && (board.platform === 'game' || board.platform === 'motion' || compiledHtml.includes('<canvas'))) ||
       (hasController && /\bdata-action\s*=|<button\b|\brole=["'](?:button|radio|tab)["']/i.test(compiledHtml));
+    controllerAssets.set(board.id, controllerImages(designDir, logic));
     htmlBoardsForCdp.push({
       ...(testClicks ? { checks: boardChecks, playbackChecks: timeline } : {}),
-      preview: () => compileStandaloneBoardPreviewHtml(workspaceRoot, board.id, { pluginRoot }).html,
+      preview: () => compileStandaloneBoardPreviewHtml(workspaceRoot, board.id, {
+        pluginRoot,
+        transformController: js => inlineControllerArtForProbe(designDir, js),
+      }).html,
       board,
-      html: inlineLocalAssetsForCdpProbe(designDir, compiledHtml),
+      html: inlineLocalAssetsForCdpProbe(designDir, compiledHtml) + starterTag + controllerTag,
       activeRules: scopedPacks.rules,
       mergedPackCss: scopedPacks.mergedPackCss,
     });
@@ -543,7 +579,7 @@ export async function runDesignProbe(
           outputDir: runDir,
           snapshotsDir: join(workspaceRoot, '.design', 'snapshots'),
           staticFindingsByBoard,
-        })
+        }, controllerAssets)
       : {
           chromiumAvailable: false,
           degradedReason: staticOnlyRequested ? undefined : 'no-html-boards',
@@ -633,7 +669,19 @@ export async function runDesignProbe(
   }
 
   const reportPath = join(runDir, 'report.json');
+  // Bind each shot to the input actually sent to the browser, not just the raw board fragment.
+  const shots: Record<string, string> = cdpRes.screenshots;
+  const evidence = Object.fromEntries(htmlBoardsForCdp.map(({ board, html, mergedPackCss }) => {
+    const png = shots[board.id];
+    const rasterDigests = Array.from(controllerAssets.get(board.id) ?? [], ([path, image]) => [path, image.digest]);
+    const input = JSON.stringify([board.w, board.h, board.platform, tokensCss, mergedPackCss, tweaks, html, rasterDigests]);
+    return [board.id, {
+      inputSha256: createHash('sha256').update(input).digest('hex'),
+      screenshotSha256: png ? createHash('sha256').update(readFileSync(png)).digest('hex') : null,
+    }];
+  }));
   const fullReport = {
+    evidence,
     runId,
     checkedAt: new Date().toISOString(),
     engine: {

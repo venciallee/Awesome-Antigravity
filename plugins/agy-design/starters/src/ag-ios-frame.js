@@ -187,6 +187,9 @@ export class AgIosFrame extends (typeof HTMLElement !== 'undefined' ? HTMLElemen
           box-sizing: border-box;
           container-type: inline-size;
         }
+        @media (max-width: ${m.width + 16}px) {
+          .shell { border: 0; border-radius: 0; box-shadow: none; }
+        }
         .viewport {
           position: relative;
           width: 100%;

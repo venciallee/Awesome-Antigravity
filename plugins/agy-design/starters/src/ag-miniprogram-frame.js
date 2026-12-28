@@ -148,6 +148,9 @@ export class AgMiniprogramFrame extends (typeof HTMLElement !== 'undefined' ? HT
           --rpx: calc(100cqw / 750);
           box-shadow: ${showBezel ? '0 24px 60px rgba(0,0,0,0.22)' : 'none'};
         }
+        @media (max-width: ${m.base.width + 16}px) {
+          .shell { border: 0; border-radius: 0; box-shadow: none; }
+        }
         .viewport {
           position: relative;
           width: 100%;

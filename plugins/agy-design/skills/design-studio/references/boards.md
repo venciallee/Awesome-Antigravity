@@ -8,6 +8,8 @@ Use the local `agy-design` MCP server. Keep each project's work in its own `<wor
 - Call `design_list_packs` and keep required platform constraints. For an open visual brief, follow [visual selection](./visual-selection.md) **before** committing to a visual system. Set explicit `activePacks` in `.design/canvas.json` and follow their `guidance.md` and `rules.json`. Keep existing choices for a small edit.
 - For complex new multi-screen products, follow the [Design RFC step](../SKILL.md#complex-new-products) once before drawing screens. Before new high-fidelity UI, check `ue-spec.json` and `DESIGN.md` under `.design/`. Index existing app code with `design_index_system`. If both spec and code tokens are absent, [agree on a project spec](../../design-system-sync/SKILL.md) and call `design_init_spec_from_template` with `customSpec`.
 
+For new visual work and explicit craft reviews, apply [art direction](./taste.md) and the matching platform workflow. For games use [interactive world direction](./game-direction.md).
+
 ## Build locally
 
 Use one `boards/<id>.html` (at most 500 lines) or `boards/<id>.scene.json` per board. Use the built-in `<ag-*>` frames and stages for device chrome, slides and playback. Keep assets in `assets/` and Tweaks in `tweaks.json` (`@layer tweaks`). No remote backends, external CDNs, `eval()` or `localStorage` in boards.
@@ -19,6 +21,8 @@ For new UI, read [visual direction](./ui-direction.md) when choosing a style or 
 For web and reading layouts, use flexible widths, semantic headers and grids that stack with `@container ag-board`. Use `data-doc-type="design-rfc"` on the root of a written RFC. For a fixed print layout use `<ag-doc-page>` or mark the outer poster with `data-doc-type="poster"`. Keep each device or slide at its intended dimensions. The standalone preview fits the stage to the available window.
 
 ### Wire and check interactions
+
+Board logic executes as a classic script with `boardRoot` and `onAction` already in scope. Register actions and perform the initial render at the top level, or explicitly call a named initializer once. Exporting a function alone does not mount the view. Inspect the live first render before comparing alternatives.
 
 The click callback is `onAction('choose', (event, target) => { /* read target.dataset */ })`. The first argument is the click event. Use the second argument for the matched control, including when a nested icon receives the click. Set the actual checked/selected state and update visible output. Give every actionable control an effect, a real flow edge or an honest disabled state.
 
@@ -33,14 +37,23 @@ For interactive work pass ordered `interactionChecks` on every acceptance run of
 
 Automatic clicks start from fresh previews. Explicit steps on the same board share state. Include the selected option and downstream total or receipt. Fix ACTION-* failures and verify that the interaction results cover each requested step. Missing browser evidence or zero tested clicks cannot establish that an interactive board works. Use the standalone preview to verify unsupported gestures or cross-board flows separately.
 
+### Controls and visual assets
+
+- On each board, test every visible action in its current state. Change a non-default selection, cross a board boundary, reload and undo. Verify the affected item IDs, amount, labels and keyboard focus. Invalidate old copy, error and completion states when inputs change. Test the longest translated option with actual hit regions.
+- For generated art, plan a pose sheet and separate movable parts before generation. Inspect seams, wrist orientation, occluded surfaces and contact shadows at the most extended pose. Verify the hand closes around the object and opens on release. Reject baked-in duplicates of moving parts.
+
+- Register top-level `onAction(name, (event, element) => { ... })` handlers in the logic layer. An exported initializer needs a call. Check interactionWarnings and test each transition. Rebuilding a table must keep keyboard focus on the selected object. Test hidden states, modal keys, late responses, duplicate submission and a real undo.
+- Generate original art through the host image generator when the brief requires it. Save distinct files for scenery, props and moving parts. Check asset references at runtime, including after changing state. If generation is unavailable, report the blocked asset. Never silently substitute stick figures or a static screenshot.
+- Use the project tokens before laying out content. Reserve system bars and keyboard insets. A full-screen background and the controls above it have different layout requirements. Put development toggles, simulated errors and joint markers outside the player view. Compare the normal, interrupted and recovery paths in the same build.
+
 ## Verify changed boards
 
 Check the four Layer 3 `viewports` results per HTML board, including noninteractive documents. Inspect failure screenshots relative to the report directory. Fix VIEWPORT-* findings in the source and rerun. Report missing browser evidence as unverified.
 
 1. Run `design_probe` on changed IDs. Fix P0/P1 issues and any `P9-RFC-01`, `FLOW-*`, `TASTE-*`, `ASSET-GAME-01` or `ARCH-UI-LOGIC-01` findings.
-2. For new boards, multi-screen flows or visual polish, ask `design-verifier` to review the individual 2× PNGs. If unavailable, inspect each yourself at high resolution. Skip offline suites during live design sessions. Report missing visual evidence. After any edit by you or the verifier, run `design_probe` again.
+2. For new boards, multi-screen flows or visual polish, ask `design-verifier` to review the individual 2× PNGs. For a formal review require the registered agent. A missing or excluded reviewer means INCOMPLETE. Document any supplemental inspection separately. For ordinary visual feedback without a required independent review, inspect each yourself at high resolution. Skip offline suites during live design sessions. Report missing visual evidence. After any edit by you or the verifier, run `design_probe` again.
 3. When a concept was selected, run the [implementation comparison](./visual-selection.md#check-the-implementation) before presenting the result.
-4. Refresh with `design_open_canvas`. Link `.design/previews/<id>.html` and available `.design/.eval/shots/<id>.png`. Never link raw board fragments.
+4. Refresh with `design_open_canvas`. Link `.design/previews/<id>.html` and the actual run-specific shots named in `.design/.eval/latest.json`. Never link raw board fragments.
 5. Before any export or external sharing, follow [export preflight](../../design-export-handoff/SKILL.md), including `design_privacy_scan`.
 
 ## Games and animation

@@ -891,7 +891,49 @@ function discoverDesignPacks(packsRoot) {
   return found.sort((a, b) => a.id.localeCompare(b.id));
 }
 
-function evaluateArenaReportParity(arenaReportPath) {
+/** Keep raw judgments so a later audit never trusts a supplied health flag or Elo. */
+export function evaluateArenaMatches(matches) {
+  if (!Array.isArray(matches)) throw new TypeError('Expected an array of matches');
+  const seen = new Set();
+  const prompts = new Set();
+  const decided = [];
+  let invalid = 0;
+  let conflicts = 0;
+  const usable = (value) => typeof value === 'string' && value.trim() === value && value.length > 0;
+  const vote = (v) => ['A', 'B', 'tie'].includes(v);
+  for (const row of matches) {
+    const { playerA, playerB, promptId, passAB, passBA, judgeId = 'default' } = row ?? {};
+    if (![playerA, playerB, promptId, judgeId].every(usable) || playerA === playerB ||
+        !vote(passAB) || !vote(passBA)) {
+      invalid++;
+      continue;
+    }
+    const key = JSON.stringify([promptId, judgeId, ...[playerA, playerB].sort()]);
+    if (seen.has(key)) {
+      invalid++;
+      continue;
+    }
+    seen.add(key);
+    const outcome = aggregateSwappedJudgment(passAB, passBA);
+    if (!outcome.consistent) {
+      conflicts++;
+      continue;
+    }
+    prompts.add(promptId);
+    decided.push({ playerA, playerB, promptId, scoreA: outcome.scoreA });
+  }
+  const swapConsistencyRate = seen.size ? decided.length / seen.size : null;
+  const ratings = bootstrapBradleyTerry(decided, { samples: 500, seed: 42 });
+  const judgeHealthOk = invalid === 0 && prompts.size >= 3 && swapConsistencyRate !== null &&
+    swapConsistencyRate >= 0.85;
+  return {
+    matches, matchesEvaluated: decided.length, distinctPrompts: prompts.size,
+    invalid, conflicts, swapConsistencyRate, judgeHealthOk, ratings,
+    nextSwissRound: scheduleSwissRound(ratings),
+  };
+}
+
+export function evaluateArenaReportParity(arenaReportPath) {
   if (!arenaReportPath || !existsSync(arenaReportPath)) {
     return {
       provided: false,
@@ -904,21 +946,21 @@ function evaluateArenaReportParity(arenaReportPath) {
   }
   try {
     const raw = JSON.parse(readFileSync(arenaReportPath, 'utf8'));
-    const ratings = raw.ratings && typeof raw.ratings === 'object' ? raw.ratings : {};
-    let refTop = null;
-    let candTop = null;
-    for (const [player, entry] of Object.entries(ratings)) {
-      const elo = typeof entry?.elo === 'number' ? entry.elo : null;
-      if (elo === null) continue;
-      if (/^reference/i.test(player)) {
-        refTop = refTop === null ? elo : Math.max(refTop, elo);
-      } else if (/^agy-gold/i.test(player) || (!/trap|baseline/i.test(player) && /^agy-/i.test(player))) {
-        candTop = candTop === null ? elo : Math.max(candTop, elo);
-      }
-    }
-    const judgeHealthOk = Boolean(raw.judgeHealthOk);
-    const gapToReferenceElo =
-      refTop !== null && candTop !== null ? Math.round((refTop - candTop) * 10) / 10 : null;
+    const audit = evaluateArenaMatches(raw.matches);
+    const players = Object.keys(audit.ratings);
+    const ref = players.find(p => /^reference/i.test(p));
+    const candidate = players.find(p => /^agy-/i.test(p) && !/trap|baseline/i.test(p));
+    // Parity requires a direct comparison. A leaderboard's two maxima can come
+    // from unrelated tasks or disconnected pools. Unresolved conflicts need review.
+    const paired = players.length === 2 && ref && candidate;
+    // Identical votes can yield a degenerate zero-width bootstrap interval.
+    const informative = raw.matches.some(m => m?.passAB === 'A' || m?.passAB === 'B');
+    const refTop = paired ? audit.ratings[ref].elo : null;
+    const candTop = paired ? audit.ratings[candidate].elo : null;
+    const judgeHealthOk = Boolean(paired && informative && audit.judgeHealthOk && audit.conflicts === 0 &&
+      players.every(p => audit.ratings[p].wins > 0));
+    const gapToReferenceElo = paired
+      ? Math.round((audit.ratings[ref].ciHigh - audit.ratings[candidate].ciLow) * 10) / 10 : null;
     const parityProven = judgeHealthOk && gapToReferenceElo !== null && gapToReferenceElo <= 50;
     return {
       provided: true,
@@ -1356,33 +1398,7 @@ async function runCli() {
       return;
     }
     const raw = JSON.parse(readFileSync(file, 'utf8'));
-    const debiased = [];
-    let consistentCount = 0;
-    for (const item of raw.matches ?? raw) {
-      if (item.passAB && item.passBA) {
-        const agg = aggregateSwappedJudgment(item.passAB, item.passBA);
-        if (agg.consistent) consistentCount += 1;
-        debiased.push({
-          playerA: item.playerA,
-          playerB: item.playerB,
-          scoreA: agg.scoreA,
-          promptId: item.promptId,
-        });
-      } else {
-        consistentCount += 1;
-        debiased.push(item);
-      }
-    }
-    const ratings = bootstrapBradleyTerry(debiased, { samples: 500, seed: 42 });
-    const swapConsistencyRate =
-      debiased.length > 0 ? Math.round((consistentCount / debiased.length) * 1000) / 1000 : 1;
-    const output = {
-      matchesEvaluated: debiased.length,
-      swapConsistencyRate,
-      judgeHealthOk: swapConsistencyRate >= 0.78,
-      ratings,
-      nextSwissRound: scheduleSwissRound(ratings),
-    };
+    const output = evaluateArenaMatches(raw.matches ?? raw);
     const outIdx = args.indexOf('--out');
     if (outIdx !== -1 && args[outIdx + 1]) {
       writeFileSync(args[outIdx + 1], `${JSON.stringify(output, null, 2)}\n`, 'utf8');

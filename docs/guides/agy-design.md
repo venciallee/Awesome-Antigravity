@@ -98,6 +98,22 @@ Antigravity's online image tool receives the visual brief and controls model ava
 
 **Privacy and Git hygiene.** The local project is stored in `<workspace>/.design/`. The plugin auto-scaffolds `.design/.gitignore` to keep local camera state in `.local/session.json` out of Git, shards Format v2 metadata per board to avoid merge conflicts, and runs `design_privacy_scan` to catch secrets, personal paths or PII before sharing.
 
+### Review a working design
+
+For an interactive board, ask for a normal run, an interruption and a recovery on the same preview. The verifier reports **BLOCKED** for a confirmed contradiction and **INCOMPLETE** for missing proof. For characters, animals and props, check actual contact, weight, release and what happens when the target moves. A static concept can only establish static qualities.
+
+For formal reviews, check that Desktop lists `design-verifier` for the active project. If excluded, the review is incomplete. If needed, copy the trusted plugin’s `agents/design-verifier.md` into an isolated review project under `.agents/agents/`, start a new conversation there and verify the named reviewer actually returned a verdict. Keep the source and frame set frozen for each run.
+
+The [Principal evaluation guide](../../plugins/agy-design/evals/principal/README.md) covers local preview replay and evidence review. Keep reports local as they can contain screen content and action details.
+
+#### Comparing design directions
+
+For a new product, ask for two compositions with identical data. AGY Design compares what users can understand first, notes the tradeoff and preserves the strongest feature from the alternative. For a formal P9 review, ask for the actual renders, an independent first read and a replay. Missing proof stays visible. A passing automated check does not award the design grade.
+
+- On mobile, ask to resume after an interruption with larger text and the keyboard visible.
+- On the web, change a filter, inspect the affected set and undo from the keyboard.
+- In games, compare a playable pose with its concept and watch the full transfer through cancellation and recovery.
+
 ### How it works
 
 AGY Design adds no global Rules. Antigravity still lists its Skills. The design steps live in those Skills and their references. After updating, reopen Antigravity and check the Rules breakdown. Rules from your workspace or other plugins can still appear.
@@ -197,6 +213,22 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 **自动化门禁、快路径审美验收、Claude Design 双向互操作与多格式导出。** `design_probe` 自动抓取 **2x Retina 无损 PNG** 截图（`shots/<id>.png` 与 `contact-sheet.png`），并自动校验 10 条布局/视觉层级/中英混排规则、9 条数据表规则（`TABLE-01`..`TABLE-08` 及变体感知 `TABLE-OPEN-01`）、反平庸/元数据泄漏/资产与动效门禁（`TASTE-CARDSOUP-01`、`TASTE-COLOR-MUD-01`、`ASSET-GAME-01`、`ASSET-DUP-01`、`COPY-META-LEAK-01`、`FLOW-MOTION-01`）、RFC/流程/架构图/文档/付费墙契约（`P9-RFC-01`、`FLOW-EMPTY-01`、`FLOW-STATE-01`、`FLOW-PAYWALL-01`、`DIAG-SVG-01`、`DOCS-WALL-01`）、实机 CDP 排版/底栏安全边距与交互状态机探针（`TYPE-KPI-WRAP-01`、`IOS-DOCK-MARGIN-01`、`FLOW-CDP-ESC-01`、`FLOW-CDP-SCROLL-01`、`FLOW-CDP-STATE-01`，检验数字 KPI 防折行、悬浮底栏边距、`Escape` 关闭、`<= 8px` 滚动保持、空/错态可点击恢复操作、非阻塞 Toast 与五态可达性）以及对比度和触控热区。新建画板或多屏交付物会交由独立的 `design-verifier` 子代理执行严苛的快路径 P9 美术总监评审（在 2x Retina 单屏 PNG 上执行 9 条硬否决门禁，含 `VETO-IA-META-DATA-01`、反虚高评分校准、对标 ADA 2026 / Mobbin 参考图的 3 项具体差距挑刺与 5 项 80→95 工艺跃升清单，最多 2 轮修复，绝不在交互设计时跑离线全量评测），且任何修改后必须补跑最终 `design_probe` 复检。可直接导出原生可编辑 PPTX、带备注的截图版 PPTX、可打印矢量 PDF、单文件离线 HTML、免服务器的评审包（支持 `design_import_review_feedback` 评论回流）、研发交付包（`.design/handoff/`）、分层 Figma SVG、本地 Figma Plugin Bridge IR（`figma-bridge/`，免费版 Figma 即可原地更新画板）、**Claude Design 互操作包**（`claude-bundle`、`claude-canvas-html`、`claude-design-system`，保留多页 `pages`/`data-page`、自动拍平 `<ag-*>`、转译 `/*EDITMODE-BEGIN*/` Tweaks、附带 `data-agy-sync-id` 往返追踪并默认启用 `privacyMode: "block"` 云端隐私硬闸；同时提供 `/import-from-claude-design` Skill 与 `design_import_claude` 自动同步 Claude Design 项目 `.zip`（`canvas.json` 全部 Page、坐标与 `.dc.html`）、`__bundler` 单页 HTML 与 PNG 参考图到 `.design/`），以及 3D Three.js / Blender 渲染图。
 
 **隐私保护与 Git 友好。** 项目文件保存在本机 `<workspace>/.design/`。插件会自动生成 `.design/.gitignore`，把画布缩放等本地视图状态隔离到 `.local/session.json`；Format v2 按画板拆分元数据避免合并冲突；分享或导出前可用 `design_privacy_scan` 扫描密钥、本机路径和敏感信息。
+
+### 验收可操作的设计
+
+对同一份预览分别完成正常操作、中途打断和恢复。确认关键行为与预期矛盾时，评审标记 **BLOCKED**。证据不足时标记 **INCOMPLETE**。人物、动物与道具要复核接触、受力、释放以及目标移开后的反应。静态图只能证明静态表现。
+
+正式评审前，检查 Desktop 在当前项目能否调用 `design-verifier`。显示 Excluded 时，评审仍缺证。必要时可把可信插件的 `agents/design-verifier.md` 原样复制到独立评审项目的 `.agents/agents/`，在该项目新开对话，确认具名评审器确实返回裁决。每次评审单独保存当时的源码和截图。
+
+[Principal 评测指南](../../plugins/agy-design/evals/principal/README.md) 介绍本地预览回放与证据核对。报告可能包含画面内容和操作细节，请保留在本地。
+
+#### 比较设计方向
+
+新产品可以要求使用同一组数据比较两种构图。AGY Design 会说明用户第一眼读到什么、取舍理由和落选方案中值得保留的部分。正式 P9 评审需要实际画面、独立评审者未经提示的第一印象和交互回放。自动检查通过后，仍会列出缺证项。
+
+- 移动端可在放大文字和弹出键盘后中断操作，再检查恢复位置。
+- Web 可切换筛选条件，核对受影响的对象，再用键盘撤销。
+- 游戏可将玩家实际操控的角色与概念图对照，查看交接、中断和恢复全过程。
 
 ### 工作原理
 

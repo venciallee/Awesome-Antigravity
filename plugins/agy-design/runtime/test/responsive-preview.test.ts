@@ -10,6 +10,27 @@ import { upsertBoard } from '../src/storage/workspace.ts';
 
 const pluginRoot = resolve(import.meta.dirname, '../..');
 const chromePath = findChromiumBinary();
+
+test('offscreen list rows cannot cover a sibling, visible and internal collisions still count', { skip: !chromePath }, async t => {
+  const ws = mkdtempSync(join(tmpdir(), 'agy-list-'));
+  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  for (const id of ['scrolling', 'visible', 'internal']) {
+    upsertBoard(ws, {
+      id, platform: 'web', w: 1200, h: 900,
+      html: '<section><div>First row</div><div data-ue-id="next">Second row</div>' +
+        (id === 'internal' ? '<div style="margin-top:-40px">Third row</div>' : '') +
+        '</section><aside data-ue-id="detail">Selected item</aside>',
+      css: 'section,aside {font:18px/40px sans-serif} section {height:40px;overflow-y:' +
+        (id === 'visible' ? 'visible' : 'auto') + '}',
+    });
+  }
+  const result = await runDesignProbe(ws, { pluginRoot, layers: [3] });
+  const report = JSON.parse(readFileSync(result.reportPath, 'utf8'));
+  assert.equal(report.viewports.length, 12);
+  for (const v of report.viewports) {
+    assert.equal(v.issues.includes('VIEWPORT-OVERLAP'), v.boardId !== 'scrolling', JSON.stringify(v));
+  }
+});
 const doc = {
   id: 'overview', platform: 'doc', w: 1200, h: 920,
   html: `<main data-doc-type="design-rfc"><header><div><h1>阅读计划 Reading list for this month</h1></div>
