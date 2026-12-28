@@ -1,0 +1,72 @@
+# Architecture and visual review · 架构与视觉盲测
+
+[Protocol / 事前判据](protocol.md) · [Briefs / 题面](cases.json) · [Author prompt / 命题要求](author.md)
+
+The previous trial gave both versions full credit for legibility. Here the text and art are assessed separately. The writer gets no answer key. A text reviewer gets the brief, criteria and prose without the illustration. A different review session sees three questions and only the rendered diagrams at 500 and 1000 pixels wide. It must locate each answer in the graphic. Preferences are compared in both orders across four design dimensions. Every score needs a reason.
+
+上轮两版可读性均为满分。本轮单独看分支推演是否成立、单位面积能核对几条关系，以及缩小后构图和文字是否仍然清楚。两轮交换的是同一对稿件，只计一个样本。架构按 8 项证据判定，前两项与重大错误有否决权。密度按每张图能独立回答的 3 个读图问题计数。视觉按构图留白、文字对齐、视觉编码和缩略阅读 4 项分别投票，净胜至少 2 票才算偏好。严重图面问题单独否决。分项不能互相抵分。
+
+## Evidence status / 验证状态
+
+[Completed comparison](archive/) · [Twenty drafts](archive/samples/) · [Reversed ballots](archive/results/) · [Follow-up briefs](cases.json)
+
+The first blind run did **not** meet the overall improvement rule. Its negative results are retained. Follow-up writing requests for the corrected skills hit HTTP 429 before a complete paired run. No score for the correction can be inferred from the first run. The examples below replay the completed comparison.
+
+第一次独立出题的盲测未达标。新版架构均分略高，但图上可独立核对的关系变少。修正版已经写入五个入口，新题也已生成。后续生成请求遇到 HTTP 429，未形成完整对照。下方复算和对照页均针对第一批，不把第一批的分数归到修正版上。
+
+## Isolation / 隔离方式
+
+Both trials use `559ac42` as their baseline. The [first run](archive/) tested `aa835aa`, and lost information density. We kept that result and revised the priorities before commissioning a second unseen set for `53b1ef8`. Comparisons are paired within each set. Differences between the sets cannot be attributed solely to the revision.
+
+For the first set, the skill and protocol were frozen before the cases were generated. Two fresh read-only model sessions received only [author.md](author.md) and these subject lists, without either skill, old briefs or project files. These cases are now public and count as regression fixtures for future runs.
+
+- 协同绘图，仓储自动化，流式转码，传感网络，文档检索
+- 实时排班，离线地图，科学计算任务，工业质检，数据湖
+
+For the second set the author was also told to exclude the first ten subjects. The brief topics, in order, were:
+
+- 电子书注释合并，剧场座位编排，视频帧渲染农场，多语言字幕识别，列式报表刷新
+- 棋谱分支同步，装配线换模，三维场景生成，遥感分类，异步账本汇总
+
+两轮都与 `559ac42` 同题比较。首轮 `aa835aa` 的[失败记录](archive/)保留。第二轮在 `53b1ef8` 固定修订后再生成新题，排除首轮主题。两批题不同，不能用两轮分数相减估计修订效果。命题时误用文章输出格式的一次启动未进入题库；使用题目数组格式的两个会话各交付五道题，全部纳入。每轮先冻结基线与新版，再用两次独立会话生成题目。命题端仅接收命题说明与领域清单，旧题只以排除主题出现。两批各五题，每个 Skill 覆盖两题。两版每题收到同样的虚构任务和版面限制。只看首次生成的稿件；限流而没有输出时仅重发原请求。题目和结果公开后，再次测试这些题只能算回归。
+
+The generator and reviewer use the same model in separate sessions with medium reasoning effort. Each arm must return the same five string fields (title, before, alt, svg, after). The benchmark tests short-form analysis and single-figure composition under a fixed budget. A model vote does not substitute for independent human review. The diagram control checks whether a judge detects overlapping labels. It cannot establish taste or validate all arithmetic.
+
+评分与生成使用相同模型的独立会话，推理强度相同。固定格式是约 500–700 字的短文和一张 1000 × 520 SVG。两版给同样的字段约束，不测开放式多图选材、人工精修或长篇写作。排版校准只测明显遮挡，不代表审美标准已经得到人工认可。关系题综合考查选材和表达，未画的关系不得分，即使正文另有解释。
+
+## Replay / 复算
+
+Use Python 3.10+ at the repository root. Scoring saved ballots is offline. Rebuilding the reader packets additionally requires rsvg-convert. A fresh packet gets a new randomized key. Keep it apart from previous results.
+
+在仓库根目录复算归档结果，或从原始图文重新生成独立匿名包。不能把旧映射表用于重新随机排序的材料。
+
+```sh
+d=tools/writing-skills/evals/stress
+python3 "$d/trial.py" score "$d/archive/results"
+python3 "$d/gallery.py" "$d/archive" "$(mktemp -d)/review.html"
+python3 "$d/trial.py" pair "$d/archive/samples" "$(mktemp -d)/packets"
+```
+
+The gallery bundles the PNGs and text for a personal side-by-side review. Toggle between half and full width, then reveal the prose. Use the separate packets above for scored trials to preserve modality isolation. The [warehouse reference](../../../../docs/writing-skills/takeover.svg) is a custom illustration made after the first trial and is excluded from all ballots.
+
+本地对照页只打包 PNG 和文字，可以在半宽和原宽间切换，并按需展开正文。正式评分只用独立匿名包，防止正文影响阅图。指南里的仓位接管示例为附加示意，未替换模型输出。
+
+For a new comparison, point BASE_SKILLS to an independently built skills folder. Submit each txt file separately to the same writer configuration, saving the JSON response beside it with the same stem. Keep the first delivery. Refuse malformed, incomplete or active SVG input. If a syntax-only repair is needed to make the content readable, archive the raw version and record the case and arm in failures.json. Missing text or images prevent a complete comparison.
+
+比较新版本时把 BASE_SKILLS 指向旧版已构建的目录。每个 txt 用独立会话生成一篇同名 json。需要修复包装才能阅读时，保留原始响应，在 failures.json 登记题号与版本名，如 `[["q03","base"]]`。缺正文、缺图或渲染失败不能当作通过。
+
+```sh
+r=$(mktemp -d)
+python3 "$d/trial.py" prepare "$BASE_SKILLS" "$r/base"
+python3 "$d/trial.py" prepare skills "$r/new"
+# Save each draft under base/ or new/ before pairing.
+python3 "$d/trial.py" pair "$r" "$r/packets"
+# Supply each batch of input.txt and sorted PNGs to a fresh reader.
+# Store answer.json in that batch. Only for zero delivery failures:
+printf '[]\n' > "$r/packets/failures.json"
+python3 "$d/trial.py" collect "$r/packets"
+```
+
+Each text or art batch goes to a separate session. Within an art batch sort filenames lexically to get A half, B half, A full, B full for each case. Hide paths, keys, raw SVG, previous answers and the other modality. The synthetic control is held out of the ten-case aggregate.
+
+每批只给 input.txt 和按文件名排序的 PNG，不给路径、映射或其他评审结论。图片顺序为每题 A 半宽、B 半宽、A 原宽、B 原宽。每批保存 answer.json，全部完成后统一核对、揭盲。校准图不计入十题。

@@ -1,5 +1,7 @@
 # Blind writing review · 写作盲评
 
+[Architecture and visual review](stress/) uses unseen cases and separates writing from two-scale visual evaluation. [架构与视觉盲测](stress/)使用新题，分开评审架构、视觉与信息密度。
+
 For harder cases and evidence-based scoring, see the [decision review](decision/). The original trial below is retained for comparison.
 
 [新版决策盲评](decision/)增加了反例、数值约束和逐项证据。下方保留首轮评测及原始分数。

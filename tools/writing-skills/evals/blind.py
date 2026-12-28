@@ -44,7 +44,7 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def render(svg, path):
+def render(svg, path, *, canvas=(820, 360), scale=1):
     # Never embed model-generated SVG as active HTML or let it fetch resources.
     allowed = {"svg", "title", "g", "rect", "path", "line", "polyline", "polygon",
                "circle", "ellipse", "text", "tspan"}
@@ -52,8 +52,9 @@ def render(svg, path):
         raise ValueError("Expected a plain inline SVG")
     root = ET.fromstring(svg)
     ns = "{http://www.w3.org/2000/svg}"
-    if root.tag != ns + "svg" or root.get("viewBox") != "0 0 820 360":
-        raise ValueError("Expected an 820 × 360 SVG")
+    width, height = canvas
+    if root.tag != ns + "svg" or root.get("viewBox", "").split() != ["0", "0", str(width), str(height)]:
+        raise ValueError(f"Expected a {width} × {height} SVG")
     for node in root.iter():
         if node.tag.removeprefix(ns) not in allowed:
             raise ValueError(f"Unsupported element {node.tag}")
@@ -61,7 +62,8 @@ def render(svg, path):
             if (key.startswith(("{", "on")) or key in {"style", "href"}
                     or re.search(r"url\s*\(|\\", value, re.I)):
                 raise ValueError(f"Unsupported SVG attribute {key}")
-    subprocess.run(["rsvg-convert", "-w", "820", "-h", "360", "-o", str(path)],
+    subprocess.run(["rsvg-convert", "-w", str(round(width * scale)), "-h", str(round(height * scale)),
+                    "-o", str(path)],
                    input=svg.encode(), check=True, timeout=15)
 
 
