@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { temporaryProfileArgs } from '../src/export/cdp.ts';
 import { createZipBuffer, parseZipBuffer } from '../src/export/zip.ts';
 import {
   buildPptxFromSlides,
@@ -35,6 +36,14 @@ import {
   writeSyncMap,
 } from '../src/export/index.ts';
 import { applyOps, ensureDesignWorkspace, migrateTopologyToV2, upsertBoard } from '../src/storage/workspace.ts';
+
+test('temporary Chrome profiles use the mock keychain only on macOS', () => {
+  const profile = '--user-data-dir=temporary profile';
+  assert.deepEqual(temporaryProfileArgs('temporary profile', 'darwin'), [profile, '--use-mock-keychain']);
+  for (const platform of ['linux', 'win32'] as const) {
+    assert.deepEqual(temporaryProfileArgs('temporary profile', platform), [profile]);
+  }
+});
 
 function makeTempWorkspace(): string {
   const dir = mkdtempSync(join(tmpdir(), 'agy-export-test-'));
