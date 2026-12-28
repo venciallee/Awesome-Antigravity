@@ -98,12 +98,14 @@ export class AgWindowFrame extends (typeof HTMLElement !== 'undefined' ? HTMLEle
       <style>
         :host {
           display: inline-block;
+          max-width: 100%;
           box-sizing: border-box;
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
           color: ${fg};
         }
         .window {
           width: ${width}px;
+          max-width: 100%;
           border-radius: 12px;
           border: 1px solid ${border};
           background: ${bg};

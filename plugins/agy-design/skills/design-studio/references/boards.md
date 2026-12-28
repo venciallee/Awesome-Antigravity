@@ -16,6 +16,8 @@ For UI, use `var(--*)` from `tokens.css`, extract shared markup with `design_ups
 
 For new UI, read [visual direction](./ui-direction.md) when choosing a style or sourcing game assets. Use `game-ui` for games. Keep private data, source code, local paths and unrequested images out of online tools. Declare `data-surface-mode` as `light` or `dark`. For core flows, cover ideal, actionable empty, calibrating, loading skeleton and recoverable error states (`data-flow-contract="5-state"`, one `data-state` per state using `ideal`, `empty`, `calibrating`, `loading` or `error`). Explain prerequisites, preserve layout while loading, and offer retry on errors. Preserve context with inline actions, side panels or undo. Only describe motion that works.
 
+For web and reading layouts, use flexible widths, semantic headers and grids that stack with `@container ag-board`. Use `data-doc-type="design-rfc"` on the root of a written RFC. For a fixed print layout use `<ag-doc-page>` or mark the outer poster with `data-doc-type="poster"`. Keep each device or slide at its intended dimensions. The standalone preview fits the stage to the available window.
+
 ### Wire and check interactions
 
 The click callback is `onAction('choose', (event, target) => { /* read target.dataset */ })`. The first argument is the click event. Use the second argument for the matched control, including when a nested icon receives the click. Set the actual checked/selected state and update visible output. Give every actionable control an effect, a real flow edge or an honest disabled state.
@@ -32,6 +34,8 @@ For interactive work pass ordered `interactionChecks` on every acceptance run of
 Automatic clicks start from fresh previews. Explicit steps on the same board share state. Include the selected option and downstream total or receipt. Fix ACTION-* failures and verify that the interaction results cover each requested step. Missing browser evidence or zero tested clicks cannot establish that an interactive board works. Use the standalone preview to verify unsupported gestures or cross-board flows separately.
 
 ## Verify changed boards
+
+Check the four Layer 3 `viewports` results per HTML board, including noninteractive documents. Inspect failure screenshots relative to the report directory. Fix VIEWPORT-* findings in the source and rerun. Report missing browser evidence as unverified.
 
 1. Run `design_probe` on changed IDs. Fix P0/P1 issues and any `P9-RFC-01`, `FLOW-*`, `TASTE-*`, `ASSET-GAME-01` or `ARCH-UI-LOGIC-01` findings.
 2. For new boards, multi-screen flows or visual polish, ask `design-verifier` to review the individual 2× PNGs. If unavailable, inspect each yourself at high resolution. Skip offline suites during live design sessions. Report missing visual evidence. After any edit by you or the verifier, run `design_probe` again.

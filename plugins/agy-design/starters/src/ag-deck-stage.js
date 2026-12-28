@@ -133,7 +133,8 @@ export class AgDeckStage extends (typeof HTMLElement !== 'undefined' ? HTMLEleme
     const stageWrap = this._root.querySelector('.stage-wrap');
     const scaler = this._root.querySelector('.scaler');
     if (!stageWrap || !scaler) return;
-    const rect = stageWrap.getBoundingClientRect();
+    // Layout dimensions exclude the outer canvas transform and preview zoom.
+    const rect = { width: stageWrap.clientWidth, height: stageWrap.clientHeight };
     if (rect.width <= 0 || rect.height <= 0) return;
     const scale = Math.min(rect.width / DECK_CANONICAL.width, rect.height / DECK_CANONICAL.height);
     scaler.style.transform = `scale(${scale})`;

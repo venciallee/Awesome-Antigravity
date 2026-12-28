@@ -4,6 +4,8 @@ import { findChromiumBinary, RawCdpClient } from '../export/cdp.js';
                                                                                 
 import { evaluateContrast, parseCssColor } from './contrast.js';
 import { isPackRuleApplicableToPlatform } from './static-probes.js';
+import { auditViewports } from './viewport-probes.js';
+                                                           
 import { auditActions } from './action-probes.js';
                                                                               
                                                                   
@@ -32,6 +34,7 @@ import { auditActions } from './action-probes.js';
  
 
                                   
+                                        
                                               
                                       
                                    
@@ -124,32 +127,7 @@ ${boardHtml}
 </html>`;
 }
 
-export function buildDomAuditScript(
-  board            ,
-  rules                     ,
-  edges                     ,
-  ueSpec                    ,
-)         {
-  const cdpRules = rules.filter((r) => {
-    if ((r                           )['disabled'] === true) return false;
-    const t = r.check?.['type'];
-    return typeof t === 'string' && t.startsWith('cdp-');
-  });
-  const boardEdges = edges.filter((e) => e.sourceBoardId === board.id && e.sourceUeId);
-  const guardrails = ueSpec?.layoutAndTypographyGuardrails ?? {};
-  const tableGuardrails = ueSpec?.tableGuardrails ?? {};
-  const isSpecSheet = board.id === '00-ue-spec-sheet' || board.file.endsWith('00-ue-spec-sheet.html');
-
-  return `(() => {
-    const boardW = ${JSON.stringify(board.w)};
-    const boardH = ${JSON.stringify(board.h)};
-    const platform = ${JSON.stringify(board.platform)};
-    const cdpRules = ${JSON.stringify(cdpRules)};
-    const boardEdges = ${JSON.stringify(boardEdges)};
-    const guardrails = ${JSON.stringify(guardrails)};
-    const tableGuardrails = ${JSON.stringify(tableGuardrails)};
-    const isSpecSheet = ${JSON.stringify(isSpecSheet)};
-
+const geometryChecks = (preview = false) => `
     const isVisible = (el) => {
       if (!el || !(el instanceof Element)) return false;
       const cs = getComputedStyle(el);
@@ -218,6 +196,9 @@ export function buildDomAuditScript(
       const overX = hidX && el.scrollWidth > el.clientWidth + 2;
       const overY = hidY && el.scrollHeight > el.clientHeight + 2;
       if (!overX && !overY) continue;
+      // Native text editing scrolls the value within a single-line field.
+      // Its outer box and vertical clipping still count in preview checks.
+      if (${preview} && overX && !overY && el.matches('input:is([type=text],[type=search],:not([type])):read-write')) continue;
       if (overX && !overY && cs.textOverflow === 'ellipsis' && cs.whiteSpace === 'nowrap') {
         const isHeadingOrCta = /^H[1-3]$|^BUTTON$/.test(el.tagName);
         if (!isHeadingOrCta && el.clientWidth / Math.max(1, el.scrollWidth) >= 0.55) continue;
@@ -281,6 +262,35 @@ export function buildDomAuditScript(
       if (overlaps.length >= 10) break;
     }
 
+`;
+
+export function buildDomAuditScript(
+  board            ,
+  rules                     ,
+  edges                     ,
+  ueSpec                    ,
+)         {
+  const cdpRules = rules.filter((r) => {
+    if ((r                           )['disabled'] === true) return false;
+    const t = r.check?.['type'];
+    return typeof t === 'string' && t.startsWith('cdp-');
+  });
+  const boardEdges = edges.filter((e) => e.sourceBoardId === board.id && e.sourceUeId);
+  const guardrails = ueSpec?.layoutAndTypographyGuardrails ?? {};
+  const tableGuardrails = ueSpec?.tableGuardrails ?? {};
+  const isSpecSheet = board.id === '00-ue-spec-sheet' || board.file.endsWith('00-ue-spec-sheet.html');
+
+  return `(() => {
+    const boardW = ${JSON.stringify(board.w)};
+    const boardH = ${JSON.stringify(board.h)};
+    const platform = ${JSON.stringify(board.platform)};
+    const cdpRules = ${JSON.stringify(cdpRules)};
+    const boardEdges = ${JSON.stringify(boardEdges)};
+    const guardrails = ${JSON.stringify(guardrails)};
+    const tableGuardrails = ${JSON.stringify(tableGuardrails)};
+    const isSpecSheet = ${JSON.stringify(isSpecSheet)};
+
+    ${geometryChecks()}
     // 5. Text color + true back-to-front ancestor-chain alpha compositing for WCAG/APCA contrast
     const parseRgba = (cssColor) => {
       const m = /rgba?\\(\\s*([0-9.]+)[,\\s]+([0-9.]+)[,\\s]+([0-9.]+)(?:[,/\\s]+([0-9.]+%?))?\\s*\\)/.exec(cssColor || '');
@@ -2499,6 +2509,7 @@ export async function runCdpProbes(opts                 )                       
   const screenshots                         = {};
   const snapshots                         = {};
   const interactions                      = [];
+  const viewports                   = [];
   const webFocus02ClearedBoardIds           = [];
   const contactItems                                                                                         = [];
 
@@ -2850,17 +2861,25 @@ export async function runCdpProbes(opts                 )                       
           const flowIds = new Set(opts.edges
             .filter(e => e.sourceBoardId === board.id && e.sourceUeId)
             .map(e => e.sourceUeId ));
+          let phase = 'viewport';
           try {
             await client.send('Network.enable');
             await client.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'file://*'] });
-            await auditActions(
-              client, board.id, item.preview(), item.checks ?? [], flowIds, jsErrors,
-              boardFindings, interactions, opts.outputDir,
-            );
+            const preview = item.preview();
+            await auditViewports(client, board, preview, geometryChecks(true), boardFindings, viewports, opts.outputDir);
+            if (item.checks) {
+              phase = 'click';
+              await client.setViewport(board.w, board.h, 2, isMobile);
+              await auditActions(
+                client, board.id, preview, item.checks, flowIds, jsErrors,
+                boardFindings, interactions, opts.outputDir,
+              );
+            }
           } catch (err) {
             boardFindings.push({
-              id: 'ACTION-UNVERIFIED', severity: 'P0', boardId: board.id, layer: 3, category: 'interaction',
-              message: 'Could not finish preview clicks: ' + String(err).slice(0, 240),
+              id: phase === 'click' ? 'ACTION-UNVERIFIED' : 'VIEWPORT-UNVERIFIED',
+              severity: 'P0', boardId: board.id, layer: 3, category: phase === 'click' ? 'interaction' : 'layout',
+              message: 'Could not finish preview ' + phase + ' checks: ' + String(err).slice(0, 240),
             });
           } finally {
             await client.send('Network.disable');
@@ -2909,6 +2928,7 @@ export async function runCdpProbes(opts                 )                       
       snapshots,
       contactSheetPath,
       interactions,
+      viewports,
       webFocus02ClearedBoardIds,
       durationMs: Date.now() - start,
     };
