@@ -325,6 +325,7 @@ function loadDesignWorkspace(workspaceRoot: string, filterBoardIds?: readonly st
   const explicitFilter = filterBoardIds && filterBoardIds.length > 0 ? new Set(filterBoardIds) : null;
   const boards: InternalLoadedBoard[] = [];
   const retiredBoards: RetiredBoardInfo[] = [];
+  let skippedConcepts = false;
 
   for (const [id, entry] of boardRecords.entries()) {
     const status = String(entry['status'] ?? 'draft');
@@ -361,6 +362,12 @@ function loadDesignWorkspace(workspaceRoot: string, filterBoardIds?: readonly st
       existsSync(fullPath) && !relFile.endsWith('.scene.json')
         ? readFileSync(fullPath, 'utf8')
         : `<!DOCTYPE html><html><body><h1 data-ue-id="ue-title-${id}">${String(entry['label'] ?? entry['title'] ?? id)}</h1></body></html>`;
+
+    // Concept images stay visible on the canvas but require explicit selection for export.
+    if (!explicitFilter && id.startsWith('banana-concept-') && /<img\b[^>]*\sdata-banana-concept\s*=/i.test(html)) {
+      skippedConcepts = true;
+      continue;
+    }
 
     const cssRel = typeof entry['cssFile'] === 'string' ? entry['cssFile'] : `boards/${id}.css`;
     const cssPath = join(designDir, cssRel);
@@ -399,6 +406,10 @@ function loadDesignWorkspace(workspaceRoot: string, filterBoardIds?: readonly st
       relFile,
       renderMode,
     });
+  }
+
+  if (skippedConcepts && boards.length === 0) {
+    throw new Error('Only Banana concepts are available. Build an editable board or select concept boardIds explicitly.');
   }
 
   // 2.5. Load reusable UI components from `.design/components/` (`*.html` + optional `*.css`)

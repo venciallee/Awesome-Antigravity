@@ -1029,6 +1029,73 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
       return `borderTopWidth=0px; global->design_app_prompt_agent OK; standalone fallback preserves prompt+copy OK; aux_pane->ui/message OK`;
     });
 
+    await runCheck('B3b', 'Banana Design from New Project and Ask, with one-request scope', async () => {
+      await cdp.navigate(`${baseUrl}/?mode=global&theme=dark`);
+      await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        doc.getElementById('btn-open-hub').click();
+        doc.getElementById('hub-btn-new-project').click();
+        const name = doc.getElementById('hub-new-proj-name');
+        name.value = 'Example shop';
+        name.dispatchEvent(new Event('input', { bubbles: true }));
+        doc.getElementById('hub-new-banana').click();
+        doc.querySelector('[data-new-plat="web"]').click();
+      })()`);
+      await sleep(270);
+      await maybeShot('studio-banana-project.png');
+      await cdp.evaluate(`document.getElementById('studio').contentDocument.getElementById('hub-modal-submit').click()`);
+      await sleep(360);
+      const started = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        return !doc.getElementById('ask-popover').hidden && doc.getElementById('ask-banana').checked &&
+          !window.__E2E_LOG__.some(e => e.method === 'ui/message' || e.params?.name === 'design_app_prompt_agent');
+      })()`);
+      if (!started) throw new Error('New Project should open Banana Ask without submitting anything');
+      await maybeShot('studio-banana-ask.png');
+      const submit = async (text, toggle = false) => {
+        await cdp.evaluate(`(() => {
+          const doc = document.getElementById('studio').contentDocument;
+          if (doc.getElementById('ask-popover').hidden) doc.getElementById('btn-ask-agent').click();
+          if (${toggle}) doc.getElementById('ask-banana').click();
+          doc.getElementById('ask-agent-input').value = ${JSON.stringify(text)};
+          doc.getElementById('ask-agent-submit').click();
+        })()`);
+        await sleep(200);
+      };
+      await submit('Tea shop');
+      await submit('Change spacing');
+      const sent = await cdp.evaluate(`window.__E2E_LOG__.filter(e => e.params?.name === 'design_app_prompt_agent')
+        .map(e => e.params.arguments.prompt)`);
+      if (sent.length !== 2 || sent[0] !== '/design banana Tea shop' || sent[1] !== 'Change spacing') {
+        throw new Error('Unexpected Studio prompts: ' + JSON.stringify(sent));
+      }
+      await cdp.navigate(`${baseUrl}/?mode=aux_pane&theme=light`);
+      await submit('/design Mobile shop', true);
+      await submit('/design banana 茶饮首页', true);
+      const live = await cdp.evaluate(`window.__E2E_LOG__.filter(e => e.method === 'ui/message')
+        .map(e => e.params.content[0].text)`);
+      if (live.length !== 2 || live[0] !== '/design banana Mobile shop' || live[1] !== '/design banana 茶饮首页') {
+        throw new Error('Unexpected live prompts: ' + JSON.stringify(live));
+      }
+      await cdp.evaluate(`document.getElementById('studio').contentDocument.querySelector('.artboard-preset-card[data-preset="desktop"]').click()`);
+      await sleep(300);
+      await submit('Explore this board', true);
+      const selected = await cdp.evaluate(`window.__E2E_LOG__.filter(e => e.method === 'ui/message').at(-1).params.content`);
+      if (selected.length !== 1 || selected[0].type !== 'text' ||
+          !selected[0].text.startsWith('/design banana Explore this board') || !selected[0].text.includes('desktop-1')) {
+        throw new Error('Expected selected board metadata in a text-only message');
+      }
+      await cdp.navigate(`${baseUrl}/?mode=global&theme=light&promptFallback=1`);
+      await submit('Tea shop', true);
+      const fallback = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        return !doc.getElementById('ask-copy-btn').hidden && doc.getElementById('ask-banana').checked &&
+          window.__E2E_LOG__.some(e => e.params?.arguments?.prompt === '/design banana Tea shop');
+      })()`);
+      if (!fallback) throw new Error('Banana mode missing from standalone copy fallback');
+      return 'New project, global, live, prefix deduplication, reset and copy fallback OK';
+    });
+
     // B4: Instant Artboard Creation + Light/Dark Theme Toggle via More Popover
     await runCheck('B4', 'Instant Desktop Artboard Creation (design_upsert_board) & Dark<->Light Appearance Toggle', async () => {
       await cdp.navigate(`${baseUrl}/?mode=global&theme=dark`);

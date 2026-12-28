@@ -13,7 +13,7 @@ Reuse the selected project's `workspaceRoot` for every call. Read `design_get_ma
 ## 1. Pre-Export Preflight & Privacy Gate
 
 1. Run `design_doctor` once if Chromium/Blender availability is unknown so you can set accurate expectations (every exporter degrades gracefully if Chromium or Blender is absent).
-2. Run `design_probe` on the target `boardIds` to ensure zero clipping, zero broken assets, and clean contrast before compiling.
+2. Run `design_probe` on the target `boardIds` to ensure zero clipping, zero broken assets, and clean contrast before compiling. When Banana concepts are present, pass explicit `boardIds` to `design_export`, excluding `banana-concept-` references unless requested. If only concepts exist, ask whether to export static references or build an editable board first.
 3. Before every export or external share, run `design_privacy_scan` on the same project and board selection. Resolve sensitive findings before proceeding. Use `privacyMode: "block"` for `design_export`.
 4. **Release & Staleness Tracking**: Call `design_release({ tag, pinned: true })` to stamp a committed `.design/releases/<tag>/release.json` (`sourceHashes`, protected from `design_gc`), and call `design_check_staleness` before re-sharing deliverables (`fresh` / `stale` / `missing-output` / `output-modified` / `upgradeable-engine`).
 

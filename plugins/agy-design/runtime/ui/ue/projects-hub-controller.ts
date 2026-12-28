@@ -126,6 +126,7 @@ export interface ProjectsHubHost {
   onOpenProjectCanvas: (project: HubProjectItem, focusBoardId?: string) => Promise<void>;
   onBindProjectToChat: (project: HubProjectItem) => Promise<void>;
   onStartChatForProject: (project: HubProjectItem) => Promise<void>;
+  onOpenBananaDesign: () => void;
   onCreateProject: (params: {
     name: string;
     storage: 'standalone' | 'repo';
@@ -150,7 +151,7 @@ export interface ProjectsHubHost {
 
 type ActiveModalState =
   | null
-  | { kind: 'new-project'; name: string; storage: 'standalone' | 'repo'; platform: string; busy?: boolean }
+  | { kind: 'new-project'; name: string; storage: 'standalone' | 'repo'; platform: string; banana: boolean; busy?: boolean }
   | { kind: 'rename-project'; project: HubProjectItem; title: string; busy?: boolean }
   | { kind: 'delete-project'; project: HubProjectItem; busy?: boolean }
   | { kind: 'move-drafts'; items: HubDraftItem[]; targetProjectRoot: string; busy?: boolean }
@@ -455,6 +456,7 @@ export class ProjectsHubController {
     }
     this.modal = {
       kind: 'new-project',
+      banana: false,
       name: '',
       storage: 'standalone',
       platform: '',
@@ -1335,6 +1337,13 @@ export class ProjectsHubController {
               <button type="button" class="hub-chip" data-new-plat="deck" data-active="${state.platform === 'deck'}">Slide</button>
             </div>
           </div>
+          <div class="hub-modal-field">
+            <label class="banana-mode">
+              <input type="checkbox" id="hub-new-banana" aria-describedby="hub-banana-hint" ${state.banana ? 'checked' : ''} ${state.busy ? 'disabled' : ''} />
+              Banana Design
+            </label>
+            <span id="hub-banana-hint">Open Ask to describe your first two concepts. Online generation starts only when you send a brief.</span>
+          </div>
           <div class="hub-modal-footer">
             <button type="button" class="hub-ghost-btn" id="hub-modal-cancel">Cancel</button>
             <button type="button" class="hub-primary-btn" id="hub-modal-submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Creating…' : 'Create &amp; Open'}</button>
@@ -1343,6 +1352,10 @@ export class ProjectsHubController {
       `;
 
       const nameInput = backdrop.querySelector<HTMLInputElement>('#hub-new-proj-name');
+      const banana = backdrop.querySelector<HTMLInputElement>('#hub-new-banana');
+      banana?.addEventListener('change', () => {
+        state.banana = banana.checked;
+      });
       nameInput?.focus();
       nameInput?.addEventListener('input', () => {
         if (this.modal?.kind === 'new-project') this.modal.name = nameInput.value;
@@ -1563,6 +1576,7 @@ export class ProjectsHubController {
       this.root.querySelector<HTMLInputElement>('#hub-new-proj-name')?.focus();
       return;
     }
+    const creating = this.modal;
     this.modal.busy = true;
     this.renderModal();
     const res = await this.host.onCreateProject({
@@ -1571,8 +1585,10 @@ export class ProjectsHubController {
       ...(this.modal.platform ? { platform: this.modal.platform } : {}),
     });
     if (res.ok) {
+      if (this.modal !== creating) return;
       this.modal = null;
       this.close();
+      if (creating.banana) this.host.onOpenBananaDesign();
     } else {
       if (this.modal?.kind === 'new-project') {
         this.modal.busy = false;

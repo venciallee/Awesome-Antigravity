@@ -174,7 +174,7 @@ export class ChromeController {
             : 'Retry');
   }
 
-  public toggleAskPopover(forceOpen?: boolean): void {
+  public toggleAskPopover(forceOpen?: boolean, startBanana = false): void {
     const popover = document.getElementById('ask-popover') as HTMLDivElement | null;
     if (!popover) return;
     const nextOpen = forceOpen !== undefined ? forceOpen : popover.hidden;
@@ -185,8 +185,11 @@ export class ChromeController {
       this.setAskBusy(false);
     }
     popover.hidden = !nextOpen;
+    const banana = document.getElementById('ask-banana') as HTMLInputElement | null;
+    if (banana && (!nextOpen || startBanana)) banana.checked = nextOpen && startBanana;
     if (nextOpen) {
       const input = document.getElementById('ask-agent-input') as HTMLInputElement | null;
+      if (startBanana && input) input.value = '';
       input?.focus();
     }
   }
@@ -195,6 +198,8 @@ export class ChromeController {
     this.askBusy = busy;
     const btn = document.getElementById('ask-agent-submit') as HTMLButtonElement | null;
     if (btn) btn.disabled = busy;
+    const banana = document.getElementById('ask-banana') as HTMLInputElement | null;
+    if (banana) banana.disabled = busy;
   }
 
   public setAskStatus(
@@ -235,8 +240,12 @@ export class ChromeController {
   private async submitAskPopover(): Promise<void> {
     if (this.askBusy) return;
     const input = document.getElementById('ask-agent-input') as HTMLInputElement | null;
-    const text = input?.value.trim() ?? '';
-    if (!text) return;
+    const brief = input?.value.trim() ?? '';
+    if (!brief) return;
+    const banana = document.getElementById('ask-banana') as HTMLInputElement | null;
+    const text = banana?.checked && !/^\/design\s+banana(?:\s|$)/i.test(brief)
+      ? '/design banana ' + brief.replace(/^\/design(?:\s+|$)/i, '')
+      : brief;
     this.setAskStatus(null);
     this.setAskBusy(true);
     try {
@@ -310,6 +319,11 @@ export class ChromeController {
     byId('btn-new-design')?.addEventListener('click', () => this.toggleAskPopover(true), { signal });
     byId('btn-ask-agent')?.addEventListener('click', () => this.toggleAskPopover(), { signal });
     byId('ask-agent-submit')?.addEventListener('click', () => void this.submitAskPopover(), { signal });
+    byId('ask-banana')?.addEventListener('change', () => {
+      this.setAskStatus(null);
+      byId('ask-agent-input')?.focus();
+    }, { signal });
+    byId('ask-agent-input')?.addEventListener('input', () => this.setAskStatus(null), { signal });
     byId('ask-copy-btn')?.addEventListener(
       'click',
       () => {
@@ -321,9 +335,17 @@ export class ChromeController {
           if (btn) btn.textContent = ok ? 'Copied ✓' : 'Select & ⌘C';
           if (ok) {
             this.showToast('Prompt copied — paste into Antigravity chat', 3200);
-          } else if (input) {
-            input.focus();
-            input.select();
+          } else {
+            // Keep the editable brief intact, including when the payload adds board context.
+            const message = byId('ask-status-text');
+            if (message) {
+              message.textContent = payload;
+              const range = document.createRange();
+              range.selectNodeContents(message);
+              const selection = window.getSelection();
+              selection?.removeAllRanges();
+              selection?.addRange(range);
+            }
           }
         });
       },

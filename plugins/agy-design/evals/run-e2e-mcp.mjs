@@ -7,7 +7,7 @@
  *
  * Spawns the compiled MCP server (`runtime/dist/mcp-server.js`) over newline-delimited
  * JSON-RPC 2.0 stdio against an isolated `os.tmpdir()` workspace (never mutating repo root),
- * runs 11 real end-to-end functional scenarios, prints a structured report, and exits 0 iff 11/11 pass.
+ * runs the end-to-end scenarios, prints a structured report, and exits 0 when all pass.
  */
 
 import assert from 'node:assert/strict';
@@ -758,6 +758,48 @@ async function main() {
       assert.equal(/cdn\.example\.com|\beval\s*\(|\blocalStorage\b/i.test(updatedOpenHtml), false);
 
       return `exported canvas+bundle, blocked temp-leak (ERR_PRIVACY_BLOCKED), re-imported open-table (updated) + ios-home -> ${iosBranchEntry.boardId} (branched)`;
+    });
+
+    await runScenario('S12', 'Banana concept previews and editable follow-up (offline fixture)', async () => {
+      const playbook = readFileSync(join(PLUGIN_ROOT, 'skills/design/references/banana-design.md'), 'utf8');
+      const snippet = playbook.match(/```html\s*([\s\S]*?)```/)?.[1]?.trim();
+      assert.ok(snippet, 'Expected a reference board example in the Banana playbook');
+      const root = join(ws, 'banana-demo');
+      mkdirSync(root, { recursive: true });
+      await client.callTool('design_open_canvas', { workspaceRoot: root });
+      const dir = join(root, '.design/assets/banana/tea-01');
+      mkdirSync(dir, { recursive: true });
+      // A tiny PNG stands in for the host image tool. No model or network required.
+      const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      const preview = (id) => readFileSync(join(root, '.design/previews', id + '.html'), 'utf8');
+      for (const [i, key] of ['a', 'b'].entries()) {
+        writeFileSync(join(dir, key + '.png'), Buffer.from(png, 'base64'));
+        const id = 'banana-concept-tea-01-' + key;
+        const html = snippet.replaceAll('tea-01-a', 'tea-01-' + key).replace('/a.png', '/' + key + '.png');
+        await client.callTool('design_upsert_board', {
+          workspaceRoot: root, id, label: 'Concept ' + key.toUpperCase(), platform: 'ios',
+          w: 390, h: 844, x: i * 454, y: 4000, html,
+        });
+        assert.ok(preview(id).includes('data:image/png;base64,' + png));
+      }
+      const source = preview('banana-concept-tea-01-a');
+      const exportOptions = { workspaceRoot: root, format: 'standalone-html' };
+      await assert.rejects(client.callTool('design_export', exportOptions), /Only Banana concepts/);
+      const { data: concepts } = await client.callTool('design_export', {
+        ...exportOptions, boardIds: ['banana-concept-tea-01-a'],
+      });
+      assert.ok(readFileSync(concepts.outputPath, 'utf8').includes('data-banana-concept'));
+      await client.callTool('design_upsert_board', {
+        workspaceRoot: root, id: 'tea-home', platform: 'ios', w: 390, h: 844, x: 908, y: 4000,
+        html: '<main data-ue-id="tea-home"><button data-ue-id="order">Order tea</button></main>',
+      });
+      assert.equal(preview('banana-concept-tea-01-a'), source);
+      assert.ok(preview('tea-home').includes('Order tea'));
+      assert.ok(!preview('tea-home').includes(png));
+      const { data: final } = await client.callTool('design_export', exportOptions);
+      const output = readFileSync(final.outputPath, 'utf8');
+      assert.ok(output.includes('Order tea') && !output.includes('data-banana-concept'));
+      return 'Two embedded image references preserved alongside a separate HTML board';
     });
   } finally {
     client.close();

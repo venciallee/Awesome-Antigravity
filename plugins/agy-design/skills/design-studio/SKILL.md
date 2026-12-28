@@ -7,7 +7,7 @@ description: >-
 
 # Design Studio
 
-If invoked through `/design`, call `design_open_canvas` first unless the command already opened it. With no brief, invite the user to choose a starter and stop.
+If invoked through `/design`, call `design_open_canvas` first unless the command already opened it. For `/design banana` or an explicit follow-up on concepts, follow [Banana Design](../design/references/banana-design.md) before standard authoring. With bare `/design`, invite the user to choose a starter and stop.
 
 - For a comment, selected element or small fix, follow [board editing and verification](./references/boards.md) only. Use the board and `ue-id` from the selection. Preserve the style and scope. Use `design_copy_board` for a draft alternative.
 - For new designs, follow the [board workflow](./references/boards.md) from project selection through final verification. Ask only about missing decisions that affect the result, such as platform, target viewport, content or output format.
