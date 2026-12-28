@@ -1,18 +1,14 @@
 ---
 name: design-deck-doc
 description: >-
-  Design fixed-aspect 1280x720 HTML slide decks, paginated print-ready
-  documents, one-page fliers/posters, responsive table-safe HTML emails, and
-  clean geographic/data-map visuals inside AGY Design. Use for pitch
-  decks, technical talks, whitepapers, brochures, newsletters, or map-driven
-  visuals. Do NOT use for interactive web apps (use design-web-proto), mobile UE
-  screens (use design-mobile-ue), or PPTX/PDF export execution alone (use
-  design-export-handoff).
+  Create AGY Design slide decks, print documents, posters, fliers, HTML emails or maps. For exporting existing boards use design-export-handoff.
 ---
 
 # Slide Decks, Documents, Emails & Maps Workflow
 
 Author high-craft editorial deliverables with crisp typography, zero overflow, and deterministic export fidelity to PowerPoint and PDF.
+
+Follow the [shared board workflow](../design-studio/references/boards.md) for project selection, safe edits, verification and handoff. If already loaded, continue from the current step.
 
 ## 1. Pick the Right Starter & Reference
 
@@ -31,4 +27,4 @@ Author high-craft editorial deliverables with crisp typography, zero overflow, a
 - **Print Hygiene**: On `<ag-doc-page>`, enforce `>= 12pt` body type, explicit margins (`0.65–0.85in`), and zero orphan headings or clipped tables.
 - **Zero External CDNs / Zero `localStorage`**: Inline all SVG/data and keep playback state in MCP App view state rather than `localStorage`.
 
-Run `design_probe` to verify zero text clipping, `>= 4.5:1` contrast, and clean slide/page bounds before presenting or calling `design_export`.
+Run `design_probe` to verify zero text clipping, `>= 4.5:1` contrast, and clean slide/page bounds before presenting. For export, follow [export preflight](../design-export-handoff/SKILL.md) including `design_privacy_scan`.

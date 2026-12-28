@@ -1,18 +1,14 @@
 ---
 name: design-mobile-ue
 description: >-
-  Design high-fidelity mobile UE screens, multi-screen user flows, and clickable
-  native-feeling prototypes for iOS (HIG / Liquid Glass), Android (Material 3
-  Expressive), and WeChat/Alipay MiniPrograms inside AGY Design. Use
-  when designing phone or tablet screens, mobile tab bars, navigation bars,
-  bottom sheets, onboarding/checkout flows, or mobile micro-interactions. Do NOT
-  use for desktop web pages (use design-web-proto), slide decks (use
-  design-deck-doc), or codebase token extraction (use design-system-sync).
+  Design mobile UI and UE flows, phone and tablet screens, native prototypes, navigation and gestures for iOS, Android and WeChat or Alipay MiniPrograms.
 ---
 
 # Mobile UE Design Workflow
 
 Build authentic, platform-idiomatic mobile UE screens that feel like real native apps—never shrunken desktop websites placed inside a phone bezel.
+
+Follow the [shared board workflow](../design-studio/references/boards.md) for project selection, safe edits, verification and handoff. If already loaded, continue from the current step.
 
 ## 1. Bind Platform Pack & Starter Frame First
 
@@ -29,14 +25,10 @@ Read the active pack's `packs/<id>/guidance.md` for current era rules before aut
 
 ## 2. Multi-Screen Flow Architecture
 
-1. **4-Layer Modular Mobile Architecture (One Screen = One Pure View)**:
-   - **Layer 1 (Tokens)**: bind all colors, typography, spacing, radii, and motion to `var(--*)` from `.design/tokens.css` + `ue-spec.json`.
-   - **Layer 2 (Reusable Pure Components)**: extract repeated nav bars, tab bars, list cells, and cards into `.design/components/<name>.html` + `<name>.css` via `design_upsert_component` / `<ag-part>`.
-   - **Layer 3 (Pure Declarative Screen Views)**: store each screen in `.design/boards/<screen-id>.html` (`<= 500` lines) + optional `boards/<screen-id>.css`, wrapped in its `<ag-*-frame>` starter with `appearance="light|dark"` (mirrored to `[data-surface-mode]`). **Never embed inline `<script>` or `onclick=`/`oninput=`/`onchange=`/`onsubmit=` handlers** inside screen HTML — declare interactive hooks with `data-action="..."` and stable `data-ue-id="..."` (`ARCH-UI-LOGIC-01`).
-   - **Layer 4 (Separated Logic & Flows)**: place interactive state/gesture/sheet controllers in `.design/logic/<screen-id>.js` (`design_upsert_board({ ..., logicJs })`) and screen transitions in `.design/flows/*.edges.json`.
-2. **Complete State Coverage**: For core flows (onboarding, search, detail, checkout), model realistic happy-path plus key edge states (`empty`, `loading`, `error`, `sheet/modal`) either as sibling boards or interactive toggles.
-3. **Flow Wiring**: Annotate interactive hotspots with `data-flow-to="<target-board-id>"`, `data-flow-trigger="tap|swipe|submit"`, and declare corresponding `FlowEdge` objects (with `branches[]` for conditional paths like authenticated vs guest) in `.design/canvas.json`.
-4. **Hard Mobile Guardrails**:
+1. Wrap each screen in its platform frame with the intended appearance. Keep interactive state, gesture and sheet controllers in `logicJs`. Use the shared five states for core flows and model sheets or modals as needed.
+2. **Flow Wiring**: Annotate interactive hotspots with `data-flow-to="<target-board-id>"`, `data-flow-trigger="tap|swipe|submit"`, and declare corresponding `FlowEdge` objects (with `branches[]` for conditional paths like authenticated vs guest) in `.design/canvas.json`.
+3. **Hard Mobile Guardrails**:
+   - Leave the 87×32px MiniProgram capsule clear and avoid stacking iOS glass layers. Keep floating docks at least 16px from the sides and 28px from the bottom.
    - Respect `--safe-top` / `--safe-bottom` (`--ag-safe-*`) and exclusion rects (`getExclusionRects()`).
    - Enforce `>= 44×44pt` touch targets on iOS/MiniProgram and `>= 48×48dp` on Android.
    - Start from Mobile Archetypes #1–#4 in `templates/ue-spec/layout-archetypes-12.json` (Inset Grouped, Floating Glass Dock, Hero + 2-Col Glance + 80% Peek Shelf, Sheet Detent `scale(0.94)`) and obey `layoutAndTypographyGuardrails` (nested bordered cards `<= 1`, `<= 1` badge and `<= 4` data points per list row, `30–40%` negative space). For stationery/editorial mobile flows (`aesthetics/editorial-paper`), separate Inset Grouped `#FFFFFF` switch lists from chromeless open task lists, use **Middle Truncation** on long filenames, `└/╰` tree connectors for nested doc thumbnails, **Dashed Quiet Box** empty states, and `editorial-open` borderless tables (`templates/ue-spec/tables-3-archetypes.css`).
