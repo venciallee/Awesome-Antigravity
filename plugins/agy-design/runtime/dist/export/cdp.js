@@ -173,6 +173,13 @@ function sleep(ms        )                {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Keep disposable profiles off the login keychain, even when tests override HOME.
+export function temporaryProfileArgs(userDataDir        , platform = process.platform)           {
+  const args = [`--user-data-dir=${userDataDir}`];
+  if (platform === 'darwin') args.push('--use-mock-keychain');
+  return args;
+}
+
 /**
  * Zero-dependency Node 22+ Chrome DevTools Protocol client using global WebSocket.
  * Shared across export/ and eval/ pipelines.
@@ -221,7 +228,7 @@ export class RawCdpClient {
     const args = [
       '--headless=new',
       '--remote-debugging-port=0',
-      `--user-data-dir=${this.userDataDir}`,
+      ...temporaryProfileArgs(this.userDataDir),
       '--hide-scrollbars',
       '--disable-background-networking',
       '--disable-default-apps',

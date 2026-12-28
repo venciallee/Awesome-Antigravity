@@ -483,6 +483,7 @@ class MinimalCdpSession {
     if (typeof WebSocket === 'undefined') {
       throw new Error('Node 22+ global WebSocket is required');
     }
+    const { temporaryProfileArgs } = await import('../runtime/dist/export/cdp.js');
     this.userDataDir = mkdtempSync(join(tmpdir(), 'agy-e2e-browser-'));
     const args = [
       '--headless=new',
@@ -490,7 +491,7 @@ class MinimalCdpSession {
       '--disable-gpu',
       '--disable-dev-shm-usage',
       '--remote-debugging-port=0',
-      `--user-data-dir=${this.userDataDir}`,
+      ...temporaryProfileArgs(this.userDataDir),
       '--disable-background-networking',
       '--disable-default-apps',
       '--disable-extensions',
