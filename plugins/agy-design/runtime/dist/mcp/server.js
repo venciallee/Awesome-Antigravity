@@ -634,7 +634,7 @@ export function createDesignMcpServer(opts
             : agContext
               ? ` Linked to Antigravity project "${agContext.projectName}".`
               : '';
-      const summary = `Opened "${manifest.title}" (rev ${manifest.rev}, ${boardCount} boards, packs: ${manifest.activePacks.join(', ') || 'none'}).${linkedNote}`;
+      const summary = `Canvas ready for "${manifest.title}" (rev ${manifest.rev}, ${boardCount} boards, packs: ${manifest.activePacks.join(', ') || 'none'}). Host auto-open policy decides whether the Design Canvas side pane pops open; if it stays collapsed, the user can open it via the [↗] button on design_open_canvas or Design Canvas in the side pane.${linkedNote}`;
       return okResult(summary, compact);
     },
   );

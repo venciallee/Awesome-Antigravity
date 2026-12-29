@@ -61,6 +61,8 @@ For Principal evaluations, inspect every submitted board even if probe counts ar
 ### 3. P9 craft review and 9 Hard Auto-Fail Veto Gates
 Run visual inspection for new boards, major rewrites, Game UI, craft warnings, motion or 3D stages and directed reviews. For UI, record the unaided first read, then use [the nine craft questions](../skills/design-studio/references/ui-craft.md). Apply them within the existing five pillars. Report concrete effects on recognition, reading order, task success and recovery. Preserve all required checks, vetoes and score thresholds. A familiar style, a technique or a token match alone earns no points.
 
+For web reviews, record the unaided first read before consulting the applicable guide. On a [dashboard](../skills/design-web-proto/references/dashboard.md#review-at-use-size), reconcile one visible total with its records and check the unit after a scope change. On a [landing page](../skills/design-web-proto/references/landing-page.md#review-at-use-size), check what the subject proves and whether the narrow crop preserves that proof and the action. Report missing states separately. Respect the brief’s style and fidelity.
+
 #### Harsh P9 Calibration Scale (Zero Rubber-Stamp 96/100 Inflation)
 - **`95–100` (`P9_BENCHMARK`)** Distinctive composition and purposeful treatment of the subject, a clear first read at actual use size, consistent identity across states, natural interaction and proven outcomes. Typography and density must fit the task.
 - **`88–94` (`STRONG_P7`)** Clear hierarchy, distinctive treatment grounded in the task, coherent relationships and convincing feedback across required states.

@@ -461,6 +461,8 @@ export class ProjectsHubController {
   private openCardMenuRoot: string | null = null;
   private modal: ActiveModalState = null;
   private startingChatRoot: string | null = null;
+  private loadingProjects = false;
+  private hasLoadedProjects = false;
   private loadingDrafts = false;
   private hasLoadedDrafts = false;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -527,6 +529,8 @@ export class ProjectsHubController {
 
   public setProjectsSnapshot(projects: HubProjectItem[], activeProjectRoot?: string): void {
     this.projects = projects;
+    this.hasLoadedProjects = true;
+    this.loadingProjects = false;
     if (activeProjectRoot) this.activeProjectRoot = activeProjectRoot;
     this.projectsSnapshotDigest = computeProjectsSnapshotDigest(
       this.projects,
@@ -577,6 +581,12 @@ export class ProjectsHubController {
     this.openState = true;
     this.activeTab = tab;
     this.openCardMenuRoot = null;
+    if (!this.hasLoadedProjects && this.projects.length === 0) {
+      this.loadingProjects = true;
+    }
+    if (tab === 'drafts' && !this.hasLoadedDrafts && this.draftsPayload.drafts.length === 0) {
+      this.loadingDrafts = true;
+    }
     this.root.dataset.open = 'true';
     this.root.dataset.tab = tab;
     this.syncThemeButton();
@@ -660,6 +670,10 @@ export class ProjectsHubController {
         this.failedPreviewKeys.clear();
         if (refreshBtn) refreshBtn.dataset.loading = 'true';
       }
+      if (!this.hasLoadedProjects && this.projects.length === 0) {
+        this.loadingProjects = true;
+        if (this.openState && this.activeTab === 'projects') this.renderBody();
+      }
       let projectsChanged = false;
       try {
         const projRes = await this.host.onRefreshProjects(true);
@@ -689,6 +703,9 @@ export class ProjectsHubController {
         }
       } catch {
         // Keep last known project list on transient error
+      } finally {
+        this.hasLoadedProjects = true;
+        this.loadingProjects = false;
       }
 
       this.syncHeaderCounts();
@@ -745,6 +762,9 @@ export class ProjectsHubController {
     this.activeTab = tab;
     this.openCardMenuRoot = null;
     this.root.dataset.tab = tab;
+    if (tab === 'drafts' && !this.hasLoadedDrafts && this.draftsPayload.drafts.length === 0) {
+      this.loadingDrafts = true;
+    }
     this.syncTabButtons();
     this.updateSegmentedThumb();
     this.renderBody();
@@ -1192,37 +1212,39 @@ export class ProjectsHubController {
 
     const hasSelection = this.selectedProjectRoots.size > 0;
     const cardsHtml =
-      filtered.length === 0
-        ? `
-          <div class="hub-empty-state">
-            <div class="hub-empty-title">${
-              this.sourceFilter === 'archived'
-                ? 'No archived projects'
-                : q || this.projectPlatformFilter !== 'all' || this.agProjectFilter !== 'all'
-                  ? 'No matching projects'
-                  : 'No design projects yet'
-            }</div>
-            <div class="hub-empty-sub">${
-              this.sourceFilter === 'archived'
-                ? 'Archived workspaces will appear here and can be restored anytime.'
-                : q || this.projectPlatformFilter !== 'all' || this.agProjectFilter !== 'all'
-                  ? 'Try clearing your search, platform, or Antigravity project filter to view all workspaces.'
-                  : 'Create your first workspace to organize artboards, tokens, and drafts across conversations.'
-            }</div>
-            ${
-              this.sourceFilter === 'archived' || this.agProjectFilter !== 'all'
-                ? `<button type="button" class="hub-ghost-btn" data-empty-reset-filter="true">Back to All Projects</button>`
-                : `<button type="button" class="hub-primary-btn" data-empty-new-project="true">+ New Project</button>`
-            }
-          </div>
-        `
-        : this.projectViewMode === 'list'
-          ? `<section class="projects-list" data-selecting="${hasSelection}" aria-label="Projects list">${filtered
-              .map((p) => this.renderProjectRowHtml(p, Boolean(activeRoot && p.rootPath === activeRoot)))
-              .join('')}</section>`
-          : `<section class="projects-grid" data-selecting="${hasSelection}" aria-label="Projects grid">${filtered
-              .map((p) => this.renderProjectCardHtml(p, Boolean(activeRoot && p.rootPath === activeRoot)))
-              .join('')}</section>`;
+      this.loadingProjects && this.projects.length === 0
+        ? this.renderProjectsSkeletonGrid()
+        : filtered.length === 0
+          ? `
+            <div class="hub-empty-state">
+              <div class="hub-empty-title">${
+                this.sourceFilter === 'archived'
+                  ? 'No archived projects'
+                  : q || this.projectPlatformFilter !== 'all' || this.agProjectFilter !== 'all'
+                    ? 'No matching projects'
+                    : 'No design projects yet'
+              }</div>
+              <div class="hub-empty-sub">${
+                this.sourceFilter === 'archived'
+                  ? 'Archived workspaces will appear here and can be restored anytime.'
+                  : q || this.projectPlatformFilter !== 'all' || this.agProjectFilter !== 'all'
+                    ? 'Try clearing your search, platform, or Antigravity project filter to view all workspaces.'
+                    : 'Create your first workspace to organize artboards, tokens, and drafts across conversations.'
+              }</div>
+              ${
+                this.sourceFilter === 'archived' || this.agProjectFilter !== 'all'
+                  ? `<button type="button" class="hub-ghost-btn" data-empty-reset-filter="true">Back to All Projects</button>`
+                  : `<button type="button" class="hub-primary-btn" data-empty-new-project="true">+ New Project</button>`
+              }
+            </div>
+          `
+          : this.projectViewMode === 'list'
+            ? `<section class="projects-list" data-selecting="${hasSelection}" aria-label="Projects list">${filtered
+                .map((p) => this.renderProjectRowHtml(p, Boolean(activeRoot && p.rootPath === activeRoot)))
+                .join('')}</section>`
+            : `<section class="projects-grid" data-selecting="${hasSelection}" aria-label="Projects grid">${filtered
+                .map((p) => this.renderProjectCardHtml(p, Boolean(activeRoot && p.rootPath === activeRoot)))
+                .join('')}</section>`;
 
     main.innerHTML = `
       ${boundStripHtml}
@@ -1443,6 +1465,45 @@ export class ProjectsHubController {
         });
       });
     });
+  }
+
+  private renderProjectsSkeletonGrid(): string {
+    const cards = Array.from({ length: 3 }, () => `
+      <article class="proj-card proj-card--skeleton" aria-hidden="true">
+        <div class="proj-stage">
+          <div class="hub-skel-stage ag-shimmer"></div>
+        </div>
+        <div class="proj-meta">
+          <div class="proj-meta-top">
+            <span class="hub-skel-line hub-skel-line--title ag-shimmer"></span>
+            <span class="hub-skel-line hub-skel-line--time ag-shimmer"></span>
+          </div>
+          <div class="proj-meta-sub">
+            <span class="hub-skel-line hub-skel-line--sub ag-shimmer"></span>
+            <span class="hub-skel-line hub-skel-line--plat ag-shimmer"></span>
+          </div>
+        </div>
+      </article>
+    `).join('');
+    return `<section class="projects-grid" role="status" aria-busy="true" aria-label="Loading design projects">${cards}</section>`;
+  }
+
+  private renderDraftsSkeletonGrid(): string {
+    const cards = Array.from({ length: 6 }, () => `
+      <article class="draft-card draft-card--skeleton" aria-hidden="true">
+        <div class="draft-thumb">
+          <div class="hub-skel-stage ag-shimmer"></div>
+        </div>
+        <div class="draft-body">
+          <span class="hub-skel-line hub-skel-line--title ag-shimmer"></span>
+          <div class="draft-foot">
+            <span class="hub-skel-line hub-skel-line--sub ag-shimmer"></span>
+            <span class="hub-skel-line hub-skel-line--time ag-shimmer"></span>
+          </div>
+        </div>
+      </article>
+    `).join('');
+    return `<section class="drafts-grid" role="status" aria-busy="true" aria-label="Loading drafts">${cards}</section>`;
   }
 
   private renderProjectStatusSummary(proj: HubProjectItem): string {
@@ -1732,16 +1793,18 @@ export class ProjectsHubController {
     ].join('');
 
     const gridHtml =
-      rawDrafts.length === 0
-        ? `
-          <div class="hub-empty-state">
-            <div class="hub-empty-title">${this.loadingDrafts ? 'Loading drafts…' : 'No matching drafts or boards'}</div>
-            <div class="hub-empty-sub">Adjust your status, project, platform, or search filters to view boards across all workspaces.</div>
-          </div>
-        `
-        : `<section class="drafts-grid" aria-label="Cross-project drafts grid">${rawDrafts
-            .map((d) => this.renderDraftCardHtml(d))
-            .join('')}</section>`;
+      this.loadingDrafts && rawDrafts.length === 0
+        ? this.renderDraftsSkeletonGrid()
+        : rawDrafts.length === 0
+          ? `
+            <div class="hub-empty-state">
+              <div class="hub-empty-title">No matching drafts or boards</div>
+              <div class="hub-empty-sub">Adjust your status, project, platform, or search filters to view boards across all workspaces.</div>
+            </div>
+          `
+          : `<section class="drafts-grid" aria-label="Cross-project drafts grid">${rawDrafts
+              .map((d) => this.renderDraftCardHtml(d))
+              .join('')}</section>`;
 
     main.innerHTML = `
       <div>

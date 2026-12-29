@@ -1222,8 +1222,23 @@ export class MobileUiController {
     const cached = this.host.getCachedBoardHtml(board.id);
     if (!cached) {
       const loading = document.createElement('div');
-      loading.style.cssText = 'padding:32px;text-align:center;color:#52525B;font-size:14px;';
-      loading.textContent = `Loading ${board.label}…`;
+      loading.className = 'pager-skeleton';
+      loading.setAttribute('role', 'status');
+      loading.setAttribute('aria-busy', 'true');
+      loading.innerHTML = `
+        <div class="pager-skeleton-head" aria-hidden="true">
+          <div class="pager-skeleton-bar ag-shimmer" style="width: 42%;"></div>
+          <div class="pager-skeleton-bar ag-shimmer" style="width: 18%;"></div>
+        </div>
+        <div class="pager-skeleton-hero ag-shimmer" aria-hidden="true"></div>
+        <div class="pager-skeleton-cols" aria-hidden="true">
+          <div class="pager-skeleton-block ag-shimmer"></div>
+          <div class="pager-skeleton-block ag-shimmer"></div>
+        </div>
+        <div class="pager-skeleton-caption"></div>
+      `;
+      const captionEl = loading.querySelector<HTMLElement>('.pager-skeleton-caption');
+      if (captionEl) captionEl.textContent = `Loading ${board.label}…`;
       shell.appendChild(loading);
       void this.host.fetchBoardHtml(board.id).then(() => {
         if (this.pagerOpen && this.pagerBoardId === board.id) {
