@@ -1,3 +1,4 @@
+import { layerHashes, type SourceEdit } from '../storage/source-edit.ts';
 import { checkController } from '../eval/static-probes.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -60,6 +61,7 @@ import {
   setBoardStatus,
   setProjectDefaultDesign,
   unlinkDesignProject,
+  editBoardLayer,
   upsertBoard,
 } from '../storage/workspace.ts';
 import { runDesignGc } from '../storage/gc.ts';
@@ -462,6 +464,8 @@ function loadCanvasHtml(pluginRoot: string): string {
 }
 
 export function createDesignMcpServer(opts?: {
+  probeSignal?: AbortSignal;
+  createOnly?: boolean;
   pluginRoot?: string;
   defaultWorkspaceRoot?: string;
 }): DesignMcpServer {
@@ -915,7 +919,7 @@ export function createDesignMcpServer(opts?: {
       description: 'Read current .design/canvas.json manifest, tweaks summary, and unresolved comment count.',
       inputSchema: {
         type: 'object',
-        properties: { workspaceRoot: { type: 'string' } },
+        properties: { workspaceRoot: { type: 'string' }, boardId: { type: 'string', description: 'Include source layer hashes for this HTML board.' } },
       },
     },
     async (args) => {
@@ -924,9 +928,12 @@ export function createDesignMcpServer(opts?: {
       const tweaks = readTweaks(workspaceRoot);
       const comments = readComments(workspaceRoot);
       const openComments = Object.values(comments.threads).filter((t) => !t.resolved).length;
+      const target = typeof args.boardId === 'string' ? manifest.boards[args.boardId] : undefined;
+      if (args.boardId !== undefined && !target?.id) throw new Error('Unknown board');
+      const hashes = target ? layerHashes(workspaceRoot, target) : undefined;
       return okResult(
-        `Manifest "${manifest.title}" rev=${manifest.rev}, boards=${Object.keys(manifest.boards).length}, edges=${Object.keys(manifest.edges).length}, openComments=${openComments}`,
-        { manifest, tweaksCount: tweaks.controls.length, openComments },
+        `Manifest "${manifest.title}" rev=${manifest.rev}, boards=${Object.keys(manifest.boards).length}, edges=${Object.keys(manifest.edges).length}, openComments=${openComments}` + (hashes ? ` layerHashes=${JSON.stringify(hashes)}` : ''),
+        { manifest, ...(hashes ? { layerHashes: hashes } : {}), tweaksCount: tweaks.controls.length, openComments },
       );
     },
   );
@@ -944,6 +951,18 @@ export function createDesignMcpServer(opts?: {
         properties: {
           workspaceRoot: { type: 'string' },
           id: { type: 'string' },
+          sourceEdit: {
+            type: 'object', additionalProperties: false, required: ['layer', 'expectedHash', 'replacements'],
+            description: 'Edit one existing HTML board layer instead of resending the board. Pass only id, workspaceRoot and sourceEdit. Match unique literal text against the last saved layer hash.',
+            properties: {
+              layer: { type: 'string', enum: ['html', 'css', 'logicJs'] },
+              expectedHash: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+              replacements: { type: 'array', minItems: 1, maxItems: 32, items: {
+                type: 'object', additionalProperties: false, required: ['find', 'replace'],
+                properties: { find: { type: 'string', minLength: 1 }, replace: { type: 'string' } },
+              }},
+            },
+          },
           label: { type: 'string' },
           title: { type: 'string' },
           platform: { type: 'string' },
@@ -998,7 +1017,14 @@ export function createDesignMcpServer(opts?: {
           : typeof args.height === 'number'
             ? args.height
             : undefined;
-      const { manifest, board, cssFile, logicFile } = upsertBoard(workspaceRoot, {
+      if (args.sourceEdit !== undefined &&
+          Object.keys(args).some(k => !['id', 'workspaceRoot', 'sourceEdit'].includes(k))) {
+        throw new Error('Do not mix sourceEdit with a full save or metadata changes');
+      }
+      const { manifest, board, cssFile, logicFile } = args.sourceEdit !== undefined
+        ? editBoardLayer(workspaceRoot, id, args.sourceEdit as SourceEdit)
+        : upsertBoard(workspaceRoot, {
+        createOnly: opts?.createOnly,
         id,
         label: resolvedLabel,
         platform: typeof args.platform === 'string' ? (args.platform as BoardPlatform) : undefined,
@@ -1023,19 +1049,21 @@ export function createDesignMcpServer(opts?: {
       const interactionWarnings = checkController(board.id, compiled.logicJs);
       const preview = writeStandaloneBoardPreview(workspaceRoot, board.id, { pluginRoot });
       recordRecentProject(workspaceRoot);
+      const hashes = layerHashes(workspaceRoot, board);
       const extraFiles = [
         ...(cssFile ? [`css=${cssFile}`] : []),
         ...(logicFile ? [`logic=${logicFile}`] : []),
         `preview=${preview.previewFile}`,
       ];
       return okResult(
-        `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, ${extraFiles.join(', ')}).`,
+        `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, ${extraFiles.join(', ')}). layerHashes=${JSON.stringify(hashes)}`,
         {
           rev: manifest.rev,
           board,
           ...(cssFile ? { cssFile } : {}),
           ...(logicFile ? { logicFile } : {}),
           previewFile: preview.previewFile,
+          layerHashes: hashes,
           interactionWarnings,
           ueIdCount: compiled.ueIdIndex.length,
           diagnostics: compiled.diagnostics,
@@ -1166,6 +1194,19 @@ export function createDesignMcpServer(opts?: {
             items: { type: 'object', required: ['boardId'], additionalProperties: false, properties: {
               boardId: { type: 'string' }, keyDown: { type: 'string' }, keyUp: { type: 'string' },
               click: { type: 'string' }, advanceMs: { type: 'integer', minimum: 0, maximum: 30000 },
+              route: {
+                type: 'object', additionalProperties: false, required: ['reset','choices','depth','goal'],
+                description: 'Standalone step for synchronous decisions. Reset each candidate, replay choices of visible button IDs and require an exact visible goal. Up to 128 candidates and 1024 inputs.',
+                properties: {
+                  reset: { type: 'string' }, depth: { type: 'integer', minimum: 1, maximum: 12 },
+                  choices: { type: 'array', minItems: 1, maxItems: 8, items: {
+                    type: 'array', minItems: 1, maxItems: 5, items: { type: 'string' },
+                  }},
+                  goal: { type: 'object', required: ['ueId', 'text'], properties: {
+                    ueId: { type: 'string' }, text: { type: 'string' },
+                  }},
+                },
+              },
               changed: { type: 'string' },
               expect: { type: 'object', required: ['ueId', 'text'], properties: {
                 ueId: { type: 'string' }, text: { type: 'string' },
@@ -1191,6 +1232,7 @@ export function createDesignMcpServer(opts?: {
       const manifest = readManifest(workspaceRoot);
       const mod = await import('../eval/index.ts');
       const res = await mod.runDesignProbe(workspaceRoot, {
+        signal: opts?.probeSignal,
         playbackChecks: args.playbackChecks as import('../eval/playback.ts').PlaybackCheck[] | undefined,
         interactionChecks: args.interactionChecks as import('../eval/action-probes.ts').InteractionCheck[] | undefined,
         boardIds: Array.isArray(args.boardIds)

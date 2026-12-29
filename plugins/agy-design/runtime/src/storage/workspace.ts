@@ -1,3 +1,4 @@
+import { editSource, layerSource, type SourceEdit } from './source-edit.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { deviceFrame } from '../../../starters/src/device-frame.js';
@@ -272,9 +273,34 @@ export function readBoardBundle(workspaceRoot: string, boardId: string): BoardBu
   };
 }
 
+export function editBoardLayer(root: string, id: string, edit: SourceEdit) {
+  if (!edit || !['html', 'css', 'logicJs'].includes(edit.layer)) throw new Error('Invalid source layer');
+  const prior = readManifest(root).boards[id];
+  if (!prior || prior.id !== id) throw new Error('Board not found: ' + id);
+  return withBoardLock(root, prior.uid ?? id, () => {
+    const manifest = readManifest(root);
+    const board = manifest.boards[id] as ModularBoardEntry | undefined;
+    if (!board || board.uid !== prior.uid || board.renderMode === 'webgl-3d' || !board.file.endsWith('.html')) {
+      throw new Error('Expected the same HTML board');
+    }
+    assertBoardMutable(board);
+    const source = layerSource(root, board, edit.layer);
+    if (!source) throw new Error('Missing source layer: ' + edit.layer);
+    const next = editSource(source.text, edit);
+    if (next !== source.text) {
+      atomicWriteFile(source.file, next);
+      if (edit.layer === 'html') board.contentHash = shortHash(next);
+      manifest.rev++;
+      writeManifestBack(root, manifest, { touchedBoardIds: [id] });
+    }
+    return { manifest, board, cssFile: board.cssFile, logicFile: board.logicFile };
+  });
+}
+
 export function upsertBoard(
   workspaceRoot: string,
   input: {
+    createOnly?: boolean;
     id: string;
     label?: string;
     platform?: BoardPlatform;
@@ -301,6 +327,9 @@ export function upsertBoard(
   assertBoardMutable(existing, { forceReopen: input.forceReopen });
 
   return withBoardLock(workspaceRoot, existing?.uid ?? input.id, () => {
+    if (input.createOnly && Object.hasOwn(readManifest(workspaceRoot).boards, input.id)) {
+      throw new Error('Board already exists. Use edit mode.');
+    }
     const device = rootDevice(input.html);
     const platform: BoardPlatform = input.platform ?? device?.platform ?? existing?.platform ?? 'ios';
     const renderMode: BoardRenderMode =
