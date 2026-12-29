@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "gates": {
     "entry": "可从交付入口启动，无阻断异常",
     "action": "输入实际改变状态或必需动作实际发生",
@@ -237,6 +237,119 @@
         "systems",
         "story",
         "edit.3"
+      ]
+    },
+    "G06": {
+      "title": "步态与停步",
+      "tracks": [
+        "game"
+      ],
+      "refs": [
+        "gait",
+        "vault"
+      ],
+      "focus": [
+        "feel",
+        "motion"
+      ],
+      "omit": [
+        "systems",
+        "level.3",
+        "level.4",
+        "motion.2"
+      ]
+    },
+    "G07": {
+      "title": "视线引导选择",
+      "tracks": [
+        "game"
+      ],
+      "refs": [
+        "attention",
+        "lids"
+      ],
+      "focus": [
+        "loop",
+        "feel",
+        "art"
+      ],
+      "omit": [
+        "systems",
+        "level.3",
+        "level.4",
+        "motion.2"
+      ]
+    },
+    "C06": {
+      "title": "克制与放松",
+      "tracks": [
+        "cg"
+      ],
+      "refs": [
+        "lids",
+        "acting"
+      ],
+      "focus": [
+        "story",
+        "animation"
+      ],
+      "omit": [
+        "physics",
+        "edit.3",
+        "camera.3",
+        "camera.4",
+        "sound.3"
+      ]
+    },
+    "C07": {
+      "title": "布光与材质",
+      "tracks": [
+        "cg"
+      ],
+      "refs": [
+        "keylight",
+        "charge"
+      ],
+      "focus": [
+        "light",
+        "model"
+      ],
+      "omit": [
+        "story",
+        "edit.3",
+        "camera.3",
+        "camera.4",
+        "physics.1",
+        "physics.2",
+        "physics.4",
+        "animation.3",
+        "sound.3"
+      ]
+    },
+    "X03": {
+      "title": "抓取中断与复位",
+      "tracks": [
+        "game",
+        "cg"
+      ],
+      "refs": [
+        "grasp",
+        "charge"
+      ],
+      "focus": [
+        "feel",
+        "motion",
+        "physics",
+        "animation"
+      ],
+      "omit": [
+        "level",
+        "systems",
+        "story",
+        "edit.3",
+        "motion.2",
+        "camera.3",
+        "camera.4"
       ]
     }
   },

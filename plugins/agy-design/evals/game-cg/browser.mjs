@@ -99,6 +99,7 @@ async function runScene(rt, client, id, folder, output, errors, mutate) {
     const file = id + '-' + label + '.png';
     writeFileSync(join(output, file), png);
     frames.push({ file, png });
+    return png;
   });
   await replays[id](browser);
   assert.ok(frames.length >= 2, 'No before/after frame pair');
@@ -108,7 +109,7 @@ async function runScene(rt, client, id, folder, output, errors, mutate) {
   if (errors.length) throw new Error(errors.join(' | '));
   const files = [overview, ...frames.map(frame => frame.file)];
   if (id === 'C05') files.push('C05-front.png', 'C05-side.png');
-  return { delta, frames: files };
+  return { delta, frames: files, samples: browser.samples };
 }
 
 export async function runBoards(pluginRoot, output, ids, { mutations = {}, reference } = {}) {

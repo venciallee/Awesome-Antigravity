@@ -139,15 +139,50 @@ node evals/run-eval.mjs --game-cg --reviews reviews.json
 
 - Use one clean workspace per task. Send only the printed brief. For C05, save the warm scene before sending the separate `followUp` in the same session. Keep outputs, tool versions and reviews outside the repository.
 - Open each delivered preview, play or watch it, and follow the exercise in `game-cg-suite.json`. Record the input sequence or timecode and the observed result. Negative controls describe defects to look for. Blind questions are for separate human review.
-- Record `pass` only after verifying the required behavior, `fail` for a reproduced defect, or `unverified` with the blocker. A missing review stays unverified. The summary exits nonzero unless all 12 pass. It does not launch a model or infer success from a screenshot.
+- Record `pass` only after verifying the required behavior, `fail` for a reproduced defect, or `unverified` with the blocker. A missing review stays unverified. The summary exits nonzero unless all 17 pass. It does not launch a model or infer success from a screenshot.
 
-每题使用独立空目录，只发送打印出的题面。C05 要先保留暖光场景，再在同一会话发送 `followUp`。作品、工具版本和评审记录放在仓库外。按 `game-cg-suite.json` 的评审步骤试玩或播放，记录输入或时间码及实际结果。反例用于识别缺陷，盲评问题留给独立体验者。行为验证通过记 `pass`，复现缺陷记 `fail`，缺证记 `unverified` 并说明原因。漏评也计入未验证。只有 12 题全通过才返回零。汇总命令不会启动模型，也不会凭截图判定通过。
+每题使用独立空目录，只发送打印出的题面。C05 要先保留暖光场景，再在同一会话发送 `followUp`。作品、工具版本和评审记录放在仓库外。按 `game-cg-suite.json` 的评审步骤试玩或播放，记录输入或时间码及实际结果。反例用于识别缺陷，盲评问题留给独立体验者。行为验证通过记 `pass`，复现缺陷记 `fail`，缺证记 `unverified` 并说明原因。漏评也计入未验证。只有 17 题全通过才返回零。汇总命令不会启动模型，也不会凭截图判定通过。
 
 Example review file / 评审文件格式示例
 
 ```json
 [
   { "id": "G01", "verdict": "unverified", "evidence": "No boundary replay available." }
+]
+```
+
+### Acting and lighting in v2 / 第二版角色表演与布光
+
+The original twelve briefs keep their IDs. Five new briefs bring the totals to seven games, seven CG shots and three interactive animation tasks. Import a version 1 score file directly. The report identifies the input version and leaves all five additions unverified. Compare matching IDs across versions, since the denominators differ.
+
+原有十二题的题面与编号不变。新版共七道游戏、七道 CG、三道交互动画。可直接导入第一版评分文件，报告会标明来源版本，新增五题均保留未验证。跨版本比较请只选共同题号，避免混用分母。
+
+| ID | Review exercise / 评审重点 | Injected fault in the browser fixture / 自动回放反例 |
+|---|---|---|
+| G06 | Check stance, toe roll and stopping against a seam · 观察承重、抬跟、停步 | Mid-step slide · 中途滑步 |
+| G07 | Mirror the target before the head turns and retry both doors · 换向注视与双门重试 | Frozen pupils · 瞳孔不动 |
+| C06 | Compare matched expressions and record an independent first read · 同拍表情对照与独立首看 | Mouth-only variation · 两版只改嘴 |
+| C07 | Move and block one light at a fixed camera · 固定镜头移灯和遮光 | Fixed shadows · 阴影不动 |
+| X03 | Cancel before contact and during lift, then try a distant object · 合拢前、悬空时取消和超距重试 | Lift before grip · 未夹稳先离座 |
+
+For each new case, copy its `checks` object from `--template` into the quick review row or fill it in place for `--score`. Each of the three checks takes a `result` (`+`, `-`, `?`) and an `evidence` string. Cite a frame, interaction trace or observation for each pass or failure. A negative overrides a pass, a missing check prevents a pass, and an unknown key is rejected. For C06, hide take names, change playback order and cite an independent viewer's account under `reading`. Leave it unknown without one. The CLI validates the record structure. The reviewer is responsible for evidence quality.
+
+新题用 `--template` 生成的 `checks`。简评把对应对象复制到单题记录里，细评直接填写。每项填 `result`（`+`、`-`、`?`）和 `evidence`。通过或失败均须提供时间码、操作记录或可定位的观察。失败优先，漏项不能通过，未知键会报错。C06 隐去版本名、交换播放顺序，把独立观察者的首次解读记在 `reading`，无人观察时保留问号。命令检查记录格式，证据质量由评审者核实。
+
+Example of a partial G06 review / G06 缺证示例
+
+```json
+[
+  {
+    "id": "G06",
+    "verdict": "unverified",
+    "evidence": "Foot detail available. No input replay.",
+    "checks": {
+      "plant": { "result": "+", "evidence": "Frames 8–11 show the toe at the same seam." },
+      "roll": { "result": "+", "evidence": "Heel rises on frame 10. Toe clears on frame 12." },
+      "stop": { "result": "?", "evidence": "Missing stop and reverse inputs." }
+    }
+  }
 ]
 ```
 
@@ -162,8 +197,8 @@ The library links to work, production notes and research. Each card describes on
 ```sh
 node evals/run-eval.mjs --game-cg --rubric
 node evals/run-eval.mjs --game-cg --template
-node evals/run-eval.mjs --game-cg --score reviews-v1.json
-node evals/run-eval.mjs --game-cg --html reviews-v1.json > report.html
+node evals/run-eval.mjs --game-cg --score reviews-v2.json
+node evals/run-eval.mjs --game-cg --html reviews-v2.json > report.html
 node evals/run-eval.mjs --game-cg --pairs
 node evals/run-eval.mjs --game-cg --calibrate ballot.json
 ```
@@ -193,12 +228,16 @@ node evals/game-cg/ci.mjs --output "${TMPDIR:-/tmp}/game-cg"
 node evals/game-cg/ci.mjs --base /path/to/previous/plugins/agy-design --output "${TMPDIR:-/tmp}/game-cg-compare"
 ```
 
-- The job builds small, controlled boards for all twelve IDs through the runtime and drives keyboard, pointer and timeline events in Chrome. Each case checks a specific part of the pilot brief. It checks visible state, detects covered stages and compares rendered frames. The C05 test also checks scene data through a lighting update and renders front and side views through the offline fallback.
-- Missing Chrome, runtime errors, a failed current replay, missing cases, or failure to detect any of four deliberately broken boards fails the job. A previous version that cannot play a particular case is identified in the report. That case still has to pass on the current runtime.
+- The job builds small, controlled boards for all seventeen IDs through the runtime and drives keyboard, pointer and timeline events in Chrome. Each case checks a specific part of the pilot brief. It checks visible state, detects covered stages and compares rendered frames. The C05 test also checks scene data through a lighting update and renders front and side views through the offline fallback.
+- Missing Chrome, runtime errors, a failed current replay, missing cases, or failure to detect any of nine deliberately broken boards fails the job. A previous version that cannot play a particular case is identified in the report. That case still has to pass on the current runtime.
 - Compare the same fixtures on the previous and current runtimes. The summary shows the largest fraction of changed pixels per case. A pixel counts when any channel differs by more than 16 on a 0–255 scale. Visual change alone calls for inspection. Download the `game-cg` artifact within seven days for PNGs, JSON and Markdown. Keep the output directory separate from the repository.
 - The offline job uses the checked-in build, starters and game pack. It does not sign into a generator, use model credits or grade aesthetics. For changes to instructions or model behavior, use the separate generation and review protocol above. An unchanged image cannot establish unchanged model output.
 
-- 12 个题号各有精简的固定画板，经过插件编译后用浏览器发送键盘、点击和时间轴事件。每题覆盖原题中的一个专项，检查可见状态、画布遮挡和关键帧变化。C05 还核对改灯后的场景数据，并通过离线回退引擎输出正面与侧面图。
-- 缺少浏览器、运行异常、当前版本回放失败、漏题或未按预期识别任一故障反例，任务都会失败。基线个别题无法运行时会单独报告，当前版本仍须通过。
+- 17 个题号各有精简的固定画板，经过插件编译后用浏览器发送键盘、点击和时间轴事件。每题覆盖原题中的一个专项，检查可见状态、画布遮挡和关键帧变化。C05 还核对改灯后的场景数据，并通过离线回退引擎输出正面与侧面图。
+- 缺少浏览器、运行异常、当前版本回放失败、漏题或未按预期识别九个故障反例中的任意一个，任务都会失败。基线个别题无法运行时会单独报告，当前版本仍须通过。
 - 用相同输入对比前后版本，摘要列出每题变化最大的画面差异比例。任一颜色或透明度通道差值超过 16（满量程 255）就计为变化像素。纯画面变化留给人工核对。在七天内下载 `game-cg` 产物查看 PNG、JSON 和 Markdown。输出目录放在仓库外。
 - CI 使用仓库内的运行时、组件和游戏设计包，不登录生成服务、不消耗模型额度、不评价审美。涉及指令和模型行为的变更仍需按前文的生成流程另行评测，固定画面未变无法证明模型输出未变。
+
+Open `frames.html` inside the downloaded artifact for five normal and fault pairs. The new probes measure color regions on decoded stage screenshots and save their pixel bounds and counts under `results[].samples` in `report.json`. These masks are specific to the fixed 320 × 180 scenes. Apply the human review exercises to generated works. For example, a complete blink in the fixture tests eyelid clipping. Other performances may deliberately avoid blinking.
+
+下载产物后打开 `frames.html` 查看五组正常与故障画面。新用例对浏览器舞台截图解码，按颜色区域测量边界与像素数，结果见 `report.json` 的 `results[].samples`。这些区域只适用于固定的 320 × 180 测试场景。生成作品另按题面和评审步骤验收。例如固定样例用完整眨眼检查眼睑遮挡，表演中有理由保持睁眼的作品无需照搬。

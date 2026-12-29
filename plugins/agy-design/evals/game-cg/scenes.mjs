@@ -1,3 +1,5 @@
+import { actingScenes } from './acting-scenes.mjs';
+
 // Small original test scenes. Only the public board API and starter events are
 // available inside each controller. Expected results live in replay.mjs.
 const css = `
@@ -6,8 +8,7 @@ const css = `
   .study h2 { margin: 0 0 12px; font-size: 18px; }
   .study output { display: block; margin: 12px 0; font: 18px monospace; }
   .study nav { display: flex; flex-wrap: wrap; gap: 10px; }
-  .study [data-action="cool"] { min-height: 48px; }
-  .study button { transition: none; min-width: 48px; padding: 0 12px; }
+  .study button { transition: none; min-height: 48px; min-width: 48px; padding: 0 12px; }
   .study .scene { position: relative; width: 320px; height: 180px; overflow: hidden;
     background: #182438; color: #f4f1ea; }
   .scene i, .scene ag-sprite { display: block; position: absolute; box-sizing: border-box;
@@ -22,6 +23,7 @@ const sprite = (name, x, y, end, toX, toY, start = 0) =>
     easing="linear" from-x="0" from-y="0" to-x="${toX}" to-y="${toY}"></ag-sprite>`;
 
 const scenes = {
+  ...actingScenes,
   G01: {
     duration: 3000, actions: ['retry'],
     body: '<i style="left:100px;top:30px;width:120px;height:120px;border-radius:50%;background:#a43e48"></i><i class="foot"></i>',

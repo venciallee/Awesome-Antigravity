@@ -1,5 +1,5 @@
 import { renderReport } from './game-cg/report.mjs';
-import { runRubric } from './game-cg/score.mjs';
+import { checkedVerdict, reviewChecks, runRubric } from './game-cg/score.mjs';
 // Keep the generation brief separate from the reviewer-only exercises.
 import { readFileSync } from 'node:fs';
 
@@ -34,12 +34,15 @@ export function gameCgReport(rows) {
   }
   const totals = { pass: 0, fail: 0, unverified: 0 };
   const byModality = {};
-  const cases = suite.cases.map(({ id, modality, category }) => {
-    const { verdict, evidence } = reviewed.get(id) ?? { verdict: 'unverified', evidence: 'No review' };
+  const cases = suite.cases.map(task => {
+    const { id, modality, category } = task;
+    const checks = reviewChecks(task, reviewed.get(id)?.checks);
+    const { verdict: declared, evidence } = reviewed.get(id) ?? { verdict: 'unverified', evidence: 'No review' };
     const counts = byModality[modality] ??= { pass: 0, fail: 0, unverified: 0 };
+    const verdict = checkedVerdict(declared, checks);
     counts[verdict]++;
     totals[verdict]++;
-    return { id, modality, category, verdict, evidence };
+    return { id, modality, category, verdict, evidence, checks };
   });
   return { suiteName: suite.suiteName, totals, byModality, cases };
 }

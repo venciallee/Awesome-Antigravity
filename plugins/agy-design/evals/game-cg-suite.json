@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 1,
-  "suiteName": "agy-design-game-cg-pilot-v1",
+  "schemaVersion": 2,
+  "suiteName": "agy-design-game-cg-pilot-v2",
   "instruction": "/design 在当前空工作目录用 AGY Design 完成一个独立作品。只在当前目录内写文件，勿使用其他项目，不要委派，不需发布。请通过 agy-design MCP 创建可实际运行的作品，保留 .design/ 和可独立在浏览器运行的预览 HTML，若工具受限请明确说明并保存本地 index.html。不要只画静态概念图。游戏要实际可玩，动画要可完整播放和重播。静音。自主决定细节，直接完成，无需等我选方案。最后简述入口、操作和限制。",
   "cases": [
     {
@@ -183,6 +183,106 @@
         "evidence": "接触帧、点亮与计数事件、两种模式录像"
       },
       "source": "https://www.gdcvault.com/play/1022759/Game-Feel-Why-Your-Death"
+    },
+    {
+      "id": "G06",
+      "modality": "game",
+      "category": "步态与停步",
+      "style": "侧视 / 有接缝的石板路",
+      "prompt": "操控一名穿靴的巡夜人沿石板路走到指定砖上。可向前、停步和退回，停稳才算到达。让人看见靴底从后跟滚到前掌。",
+      "review": {
+        "exercise": "走三个完整周期，分别在脚跟抬起前后发出停步指令。走过目标后退回，再重开。固定地面参照复查支撑脚。",
+        "expected": "落脚、承重、抬跟和离地有序。停步时不滑行或瞬移，站稳位置与判定一致。",
+        "negativeControl": "支撑脚中途随身体滑动，首尾两帧却都踩在砖缝旁。",
+        "blindQuestion": "哪只脚在承重？什么时候可以确认已经停稳？",
+        "evidence": "连续侧视回放、地砖参照与停步输入时刻",
+        "checks": {
+          "plant": "支撑期间同一鞋底点相对砖缝的位移",
+          "roll": "脚跟抬起与前掌离地的先后",
+          "stop": "停步、越界退回和到达判定"
+        }
+      },
+      "source": "https://opengame.io/gcd"
+    },
+    {
+      "id": "G07",
+      "modality": "game",
+      "category": "视线引导选择",
+      "style": "双门 / 无文字线索",
+      "prompt": "守门人先用眼神暗示安全出口，再转头。玩家选左右门，选对通过，选错可重试。两种出口都能单独试玩，不要用箭头、颜色或文字提前揭晓答案。",
+      "review": {
+        "exercise": "两侧各试一次正确与错误选择。停在转头前，比较同一机位左右两次的瞳孔相对眼角位置。另遮住眼睛排查泄题线索。",
+        "expected": "双眼都先看向当轮安全门，头部随后跟进。变换目标时目光与正确选项一起改变。",
+        "negativeControl": "只有头转动，瞳孔相对眼角不动。",
+        "blindQuestion": "在转头前你会选哪扇门？依据是什么？",
+        "evidence": "两次首选、双眼局部、全景与重试结果",
+        "checks": {
+          "aim": "左右目标切换时两眼相对眼角的方向",
+          "lead": "视线先于转头的相邻帧",
+          "choice": "两侧选择、错误反馈与重试结果"
+        }
+      },
+      "source": "https://graphics.cs.wisc.edu/Papers/2016/Pej16/thesis-pejsa-final.pdf#page=46"
+    },
+    {
+      "id": "C06",
+      "modality": "cg",
+      "category": "克制与放松",
+      "style": "同机位 / 无对白近景",
+      "prompt": "同一角色认出窗外的朋友。做两次可分别重播的近景，一次如释重负，一次想藏住笑意。两次都要看得见眼睛和嘴，不用字幕或切镜解释。",
+      "review": {
+        "exercise": "去掉版本名，交换播放顺序。记录首次解读。对齐认出对方的时刻，遮住嘴复看眉眼和脸颊，再查口型变化。若有眨眼，检查半闭和闭合帧。",
+        "expected": "两次目标一致，面部变化有可见差别。观众能指出在哪一拍感到变化和具体线索。",
+        "negativeControl": "两次都只换嘴角弧度，眼睑和脸颊完全静止。",
+        "blindQuestion": "哪一版更像在克制？哪处变化让你有这个感觉？",
+        "evidence": "等尺度同拍画面、眼周与嘴部时序、独立观察记录",
+        "checks": {
+          "eyes": "眼睑、眉或颊部在两版中的可见变化",
+          "timing": "同一触发点前后口部与上半脸的变化",
+          "reading": "匿名首看记录和判断依据，缺少独立观察时留空"
+        }
+      },
+      "source": "https://research.pixar.com/docs/2024.SiggraphTalks.HNSZ.pdf"
+    },
+    {
+      "id": "C07",
+      "modality": "cg",
+      "category": "布光与材质",
+      "style": "锁定镜头 / 静物",
+      "prompt": "金属球和粗陶杯放在同一桌面，主灯从左侧移至右侧，途中被挡板短暂遮住。物体、镜头和环境光保持不动。可重播。",
+      "review": {
+        "exercise": "对齐左右光和遮挡帧。追踪球面亮斑、杯身明暗和落在桌面的影子。用物体轮廓与桌沿排查相机移动。",
+        "expected": "受光面和投影随灯位变化，遮挡时直射贡献减弱，金属与粗陶响应可区分。",
+        "negativeControl": "整幅图从暖变冷，亮斑和投影始终停在原处。",
+        "blindQuestion": "从哪里看出灯在移动，哪个物体更光滑？",
+        "evidence": "同机位三帧、两种材质近景、遮挡前后桌面投影",
+        "checks": {
+          "shadow": "投影随光源换侧且主体不动",
+          "material": "金属与粗陶的反光差异",
+          "occlusion": "挡光和恢复时直射与环境光的变化"
+        }
+      },
+      "source": "https://www.disneyanimation.com/process/lighting/"
+    },
+    {
+      "id": "X03",
+      "modality": "game-animation",
+      "category": "抓取中断与复位",
+      "style": "机械手 / 连续侧视",
+      "prompt": "用两指机械手从托座夹起一枚印章。支持提起、途中取消、放回和移动托座。印章超出抓取范围时要能恢复操作。镜头里一直看得到两个指尖。",
+      "review": {
+        "exercise": "合拢前取消一次，悬空时再取消一次。移远托座尝试抓取，移回后重试。比较接触前一帧、离座、放回和松指。",
+        "expected": "两指先夹稳再提起，放回后再松开。取消不丢失或复制印章，够不到时不自动吸附。",
+        "negativeControl": "印章先悬空，手指稍后合拢，最终位置正确。",
+        "blindQuestion": "印章哪一刻开始由手指支撑？取消后落在哪里？",
+        "evidence": "操作时间、两侧间隙、印章与托座的距离和恢复回放",
+        "checks": {
+          "grip": "两侧指尖接触与离座顺序",
+          "release": "半途取消时持续支撑，落座后松指",
+          "retry": "移远失败、移回重试与唯一物体"
+        }
+      },
+      "source": "https://pubmed.ncbi.nlm.nih.gov/11517279/"
     }
   ]
 }
