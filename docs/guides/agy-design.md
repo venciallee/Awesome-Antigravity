@@ -87,6 +87,8 @@ Start by typing `/design` to open the side-pane canvas immediately, or send a fu
 
 #### Games and animation
 
+For a character, ask for a silent replay and a close look at the important frames. Try “Have the lookout recognize someone and hide a smile. Move the cue to the other side and replay.” For a game, try “Cancel a pickup midway and stop on the next tile. Show when the fingers take the weight and when the toe leaves the ground.” If the rig only turns the head, independent eye movement remains unverified.
+
 Ask to play an actual route, check the result at contact and replay the final scene. For example, a generator can use the following checks on an HTML board with a score and a visible stage.
 
 ```json
@@ -247,6 +249,8 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 <a id="banana-design-zh"></a>
 
 #### 游戏与动画
+
+角色表演可以先静音回放，再细看关键帧。例如「让守望者认出来人，忍住笑意。把线索换到另一侧再演一次」。游戏可以试「中途取消拾取，走到下一块地砖停下。指出手指何时承重、前脚掌何时离地」。如果模型只能转头，眼球是否独立转动仍需另验。
 
 可以要求 Agent 实际走完关卡，检查接触前后计分、结束与重播。上方英文部分的 JSON 示例让 design_probe 在临时预览中按下空格，推进 64 毫秒确认分数为 0，再松开、推进 16 毫秒确认画面变化且分数为 1。记录保存在本次检查的 playback 目录。帧时钟只推进 requestAnimationFrame 和 performance.now，音视频、CSS 动画、定时器和真实速度需另验。没有浏览器时会标为未验证。已有命名灯光的场景可单独改灯。离线三维预览近似展示支持的基本形体，不能渲染外部网格。
 

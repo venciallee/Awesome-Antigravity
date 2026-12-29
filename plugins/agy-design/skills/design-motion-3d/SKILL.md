@@ -1,7 +1,7 @@
 ---
 name: design-motion-3d
 description: >-
-  Create AGY Design motion graphics, UI animations, explainer videos, 3D product scenes and GLB turntables with Three.js or Blender.
+  Create AGY Design character animation, CG shots, motion graphics, UI animations, explainer videos, 3D product scenes and GLB turntables with Three.js or Blender.
 ---
 
 # Motion Graphics & 3D Design Workflow
@@ -11,6 +11,8 @@ Build deterministic, offline CSP-safe motion pieces and 3D product showcases ins
 Follow the [shared board workflow](../design-studio/references/boards.md) for project selection, safe edits, verification and handoff. If already loaded, continue from the current step.
 
 ## Direct the action
+
+For character shots, follow [character performance](../design-studio/references/character-performance.md) when blocking and checking the final render. Let the action set the timing of the face and body. Reserve title and UI timings for graphics.
 
 For game work use [interactive world direction](../design-studio/references/game-direction.md). For other motion work compare the intended first read with a silent pass at normal speed. Preserve the subject through cuts and recompose narrow crops around the action. Each transition should show causality, focus or a change of scale. Compare the start, maximum extension, contact and release with the same camera before testing an alternate angle. Inspect the entire sequence for flicker or discontinuities.
 
