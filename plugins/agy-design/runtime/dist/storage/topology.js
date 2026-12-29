@@ -999,6 +999,61 @@ function getLatestBoardMtimeIso(workspaceRoot        , board            , fallba
   return latestMs > 0 ? new Date(latestMs).toISOString() : fallbackIso;
 }
 
+const PLATFORM_DISPLAY_RANK                         = {
+  ios: 0,
+  android: 1,
+  miniprogram: 2,
+  web: 3,
+  macos: 4,
+  deck: 5,
+  '3d': 6,
+  motion: 7,
+  doc: 90,
+};
+
+function isSpecDocumentBoard(board                                               )          {
+  const id = (board.id ?? '').toLowerCase();
+  const label = (board.label ?? '').toLowerCase();
+  return (
+    /^(?:00-)?ue-spec\b|spec-sheet|design-rfc/.test(id) ||
+    /ue specification|design rfc/.test(label)
+  );
+}
+
+function getPreviewBoardPriority(board                                               )         {
+  if (isSpecDocumentBoard(board)) return 2;
+  if ((board.platform ?? '').toLowerCase() === 'doc') return 1;
+  return 0;
+}
+
+export function sortPlatformsForDisplay(platforms                   )           {
+  return [...new Set(platforms.filter(Boolean))].sort((a, b) => {
+    const ra = PLATFORM_DISPLAY_RANK[a.toLowerCase()] ?? 20;
+    const rb = PLATFORM_DISPLAY_RANK[b.toLowerCase()] ?? 20;
+    if (ra !== rb) return ra - rb;
+    return a.localeCompare(b);
+  });
+}
+
+export function selectPreviewBoards(boards                       , limit = 2)                        {
+  const visibleBoards = boards.filter((b) => !b.hidden && b.status !== 'archived');
+  const pool = visibleBoards.length > 0 ? visibleBoards : boards;
+  const prioritized = pool
+    .map((board, index) => ({ board, index, prio: getPreviewBoardPriority(board) }))
+    .sort((a, b) => a.prio - b.prio || a.index - b.index)
+    .slice(0, limit);
+  return prioritized.map(({ board: b }) => ({
+    id: b.id,
+    label: b.label,
+    platform: b.platform,
+    w: b.w,
+    h: b.h,
+    ...(b.contentHash ? { contentHash: b.contentHash } : {}),
+    ...(b.dominantBg ? { dominantBg: b.dominantBg } : {}),
+    status: b.status ?? 'draft',
+  }));
+}
+
 function summarizeDesignRoot(
   slug        ,
   designDir        ,
@@ -1015,7 +1070,7 @@ function summarizeDesignRoot(
     ? readManifestV2(fakeWorkspaceRoot)
     : (JSON.parse(readFileSync(canvasJson, 'utf8'))                  );
   const boards = Object.values(manifest.boards ?? {});
-  const platforms = [...new Set(boards.map((b) => b.platform))].sort();
+  const platforms = sortPlatformsForDisplay(boards.map((b) => b.platform));
   let updatedAtMs = 0;
   try {
     updatedAtMs = Math.max(updatedAtMs, statSync(isV2 ? projectJson : canvasJson).mtimeMs);
@@ -1031,18 +1086,12 @@ function summarizeDesignRoot(
   }
   const updatedAt = updatedAtMs > 0 ? new Date(updatedAtMs).toISOString() : undefined;
 
-  const visibleBoards = boards.filter((b) => !b.hidden && b.status !== 'archived');
-  const previewSource = visibleBoards.length > 0 ? visibleBoards : boards;
-  const previewBoards                        = previewSource.slice(0, 2).map((b) => ({
-    id: b.id,
-    label: b.label,
-    platform: b.platform,
-    w: b.w,
-    h: b.h,
-    ...(b.contentHash ? { contentHash: b.contentHash } : {}),
-    ...(b.dominantBg ? { dominantBg: b.dominantBg } : {}),
-    status: b.status ?? 'draft',
-  }));
+  const previewBoards = selectPreviewBoards(boards, 2);
+  const boardLabels = boards
+    .filter((b) => !b.hidden && b.status !== 'archived')
+    .map((b) => b.label)
+    .filter((l)              => typeof l === 'string' && l.length > 0)
+    .slice(0, 40);
 
   const source                = meta?.source ?? detectProjectSource(fakeWorkspaceRoot);
   const archived = Boolean(meta?.archived);
@@ -1063,6 +1112,7 @@ function summarizeDesignRoot(
     activePacks: manifest.activePacks ?? [],
     ...(updatedAt ? { updatedAt } : {}),
     previewBoards,
+    ...(boardLabels.length > 0 ? { boardLabels } : {}),
   };
 }
 
