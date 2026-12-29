@@ -617,16 +617,27 @@ export function buildDomAuditScript(
       }
 
       // 8b. HIER-HERO-01: focal hero count per above-the-fold viewport
-      const fontSizes = textColorSamples.map((s) => s.fontSize).filter((n) => n > 0).sort((a, b) => a - b);
-      const bodyPx = fontSizes.length > 0 ? fontSizes[Math.floor(fontSizes.length / 2)] : 16;
+      // Do not let display headings inflate their own comparison baseline.
+      const prose = (root, selector) => Array.from(root.querySelectorAll(selector))
+        .filter(el => isVisible(el) && !el.closest('h1, header, nav, [data-ue-chrome="true"]') && el.textContent.trim())
+        .slice(0, 20).map(el => ({el, size: parseFloat(getComputedStyle(el).fontSize)}))
+        .filter(s => s.size >= 12 && s.size <= 20)
+        .sort((a,b) => a.size - b.size);
+      const bodySamples = prose(document, 'p, li, td');
+      const bodyPx = bodySamples[Math.floor(bodySamples.length / 2)]?.size || parseFloat(getComputedStyle(document.body).fontSize) || 16;
       const heroEls = new Set();
       for (const h of document.querySelectorAll('h1, h2, [data-role="hero"], .hero, .kpi-figure')) {
         if (!isVisible(h) || h.closest('[data-ue-chrome="true"]')) continue;
         const r = h.getBoundingClientRect();
-        if (r.top >= boardH) continue;
+        if (r.top >= boardH || r.bottom <= 0 || r.right <= 0 || r.left >= boardW) continue;
         const fs = parseFloat(getComputedStyle(h).fontSize) || 0;
         const areaRatio = (r.width * r.height) / Math.max(1, boardW * boardH);
         if (fs >= bodyPx * 2.0 || (h.matches('[data-role="hero"], .hero') && areaRatio >= 0.25)) {
+          // A framed subject and its title describe a single focal group.
+          if (!h.matches('[data-role="hero"], .hero')) {
+            // Replace the wrapper, retaining independent sibling headlines.
+            heroEls.delete(h.closest('[data-role="hero"], .hero'));
+          }
           heroEls.add(h);
         }
       }
@@ -643,34 +654,70 @@ export function buildDomAuditScript(
         });
       }
 
-      // 8c. HIER-CTA-01: primary solid accent CTA <= 1 above the fold
-      let primaryCtaCount = 0;
-      let extraCtaUeId = undefined;
-      for (const btn of document.querySelectorAll('button, a[role="button"], [data-role="cta"]')) {
-        if (!isVisible(btn) || btn.closest('[data-ue-chrome="true"]') || isIgnored(btn, 'cta')) continue;
-        const r = btn.getBoundingClientRect();
-        if (r.top >= boardH || r.width * r.height < 2400) continue;
-        const bg = parseRgbSat(getComputedStyle(btn).backgroundColor);
-        if (bg.alpha >= 0.85 && bg.sat >= 45) {
-          primaryCtaCount += 1;
-          if (primaryCtaCount > maxCtas && !extraCtaUeId) extraCtaUeId = getUeId(btn);
+      // Compare the fill to its surroundings. A neutral primary can carry
+      // as much emphasis as an accent. Ignore navigation within a widget.
+      const luminance = ({r,g,b}) => {
+        const channel = v => v <= 10.31475 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4;
+        return .2126 * channel(r) + .7152 * channel(g) + .0722 * channel(b);
+      };
+      const prominentAction = (btn, minAlpha) => {
+        if (btn.matches(':disabled, [aria-disabled="true"], [role="tab"], [role="radio"], [role="option"], [role="switch"], [aria-pressed]') ||
+            btn.closest('[role="tablist"], [role="radiogroup"], [inert]')) return false;
+        const style = getComputedStyle(btn);
+        const fill = parseRgba(style.backgroundColor);
+        if (!fill || fill.a < minAlpha) return false;
+        const surface = effectiveBg(btn.parentElement);
+        const behind = parseRgba(surface.bg);
+        if (!behind || surface.dynamicBg) return btn.matches('[data-role="cta"], [data-primary="true"]');
+        const a = luminance(parseRgba(effectiveBg(btn).bg));
+        const b = luminance(behind);
+        return (Math.max(a,b) + .05) / (Math.min(a,b) + .05) >= 3;
+      };
+      // Mutually exclusive states can be shown side by side for review.
+      // Check every state against shared actions, never against its alternatives.
+      const actionGroups = (selector, ignore, minAlpha, matchesSize) => {
+        const groups = new Map();
+        for (const btn of document.querySelectorAll(selector)) {
+          if (!isVisible(btn) || btn.closest('[data-ue-chrome="true"]') || isIgnored(btn, ignore)) continue;
+          const r = btn.getBoundingClientRect();
+          if (r.top >= boardH || r.bottom <= 0 || r.right <= 0 || r.left >= boardW ||
+              !matchesSize(r) || !prominentAction(btn, minAlpha)) continue;
+          const state = btn.closest('[data-flow-contract="5-state"] [data-state]');
+          const scope = state?.dataset.state || '';
+          if (!groups.has(scope)) groups.set(scope, new Map());
+          const href = btn.getAttribute('href')?.trim();
+          const plainLink = btn.tagName === 'A' && href && href !== '#' &&
+            !btn.matches('[data-action], [data-flow-to], [download]');
+          const key = plainLink ? JSON.stringify([btn.href, btn.target, btn.getAttribute('aria-label') || btn.innerText.trim()]) : btn;
+          groups.get(scope).set(key, btn);
         }
-      }
-      if (primaryCtaCount > maxCtas) {
+        const shared = groups.get('') || new Map();
+        let largest = shared;
+        for (const [scope, group] of groups) {
+          if (!scope) continue;
+          const combined = new Map([...shared, ...group]);
+          if (combined.size > largest.size) largest = combined;
+        }
+        return Array.from(largest.values());
+      };
+      const primaryActions = actionGroups('button, a[href], a[role="button"], [data-role="cta"]', 'cta', .85,
+        r => r.width * r.height >= 2400);
+      if (primaryActions.length > maxCtas) {
         hierarchyFindings.push({
           id: 'HIER-CTA-01',
           severity: 'P1',
-          ueId: extraCtaUeId,
+          ueId: getUeId(primaryActions[maxCtas]),
           layer: 1,
           category: 'hierarchy',
-          message: 'Found ' + primaryCtaCount + ' high-emphasis solid accent CTAs above the fold (max ' + maxCtas + ').',
-          fixHint: 'Demote secondary actions to subtle hairline/ghost buttons so one primary CTA leads.',
+          message: 'Found ' + primaryActions.length + ' competing high-emphasis actions above the fold (max ' + maxCtas + ').',
+          fixHint: 'Check the intended decision and reduce the emphasis of unrelated or secondary actions.',
         });
       }
 
       // 8d. HIER-BADGE-01: badges/card <= 2, badges/list-row <= 1, data points/list-row <= 4
       const isPillBadge = (el) => {
-        if (!isVisible(el) || /^(?:BUTTON|INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return false;
+        if (!isVisible(el) || el.closest('button, input, select, textarea, a[href], [role="tablist"], [role="button"], [role="radio"]')) return false;
+        if (!el.textContent.trim() && !el.hasAttribute('aria-label')) return false;
         const r = el.getBoundingClientRect();
         if (r.height <= 0 || r.height > 30 || r.width > 220) return false;
         const br = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
@@ -724,30 +771,39 @@ export function buildDomAuditScript(
         }
       }
 
-      // 8e. HIER-PROX-01: Gestalt proximity ladder (outer section gap >= 1.5x intra-card gap)
+      // Compare only axes occupied by actual peers. A single flex row
+      // can declare a row gap that contributes no vertical separation.
+      const occupiedGaps = (el) => {
+        const cs = getComputedStyle(el);
+        if (!['flex','inline-flex','grid','inline-grid'].includes(cs.display)) return [];
+        const rects = Array.from(el.children)
+          .filter(child => isVisible(child) && !['fixed','absolute'].includes(getComputedStyle(child).position))
+          .map(child => child.getBoundingClientRect());
+        if (rects.length < 2) return [];
+        const first = rects[0];
+        const rows = rects.some(r => r.top >= first.bottom || r.bottom <= first.top);
+        const columns = rects.some(r => r.left >= first.right || r.right <= first.left);
+        const vertical = cs.writingMode.startsWith('vertical');
+        return [
+          rows ? parseFloat(vertical ? cs.columnGap : cs.rowGap) : 0,
+          columns ? parseFloat(vertical ? cs.rowGap : cs.columnGap) : 0,
+        ];
+      };
       for (const parent of document.querySelectorAll('main, section, .grid, .bento-grid, .stack')) {
         if (!isVisible(parent)) continue;
-        const pcs = getComputedStyle(parent);
-        if (pcs.display !== 'flex' && pcs.display !== 'grid') continue;
-        const outerGap = Math.max(parseFloat(pcs.rowGap) || 0, parseFloat(pcs.columnGap) || 0);
-        if (outerGap <= 0) continue;
+        const outer = occupiedGaps(parent);
+        if (!outer.some(gap => gap > 0)) continue;
         for (const child of parent.children) {
           if (!isVisible(child)) continue;
-          const ccs = getComputedStyle(child);
-          if (ccs.display !== 'flex' && ccs.display !== 'grid') continue;
-          const innerGap = Math.max(parseFloat(ccs.rowGap) || 0, parseFloat(ccs.columnGap) || 0);
-          if (innerGap >= 8 && outerGap < innerGap * minProxRatio && outerGap <= innerGap) {
-            hierarchyFindings.push({
-              id: 'HIER-PROX-01',
-              severity: 'P1',
-              ueId: getUeId(parent),
-              layer: 1,
-              category: 'layout',
-              message: 'Gestalt proximity inversion: outer section gap (' + outerGap + 'px) < ' + minProxRatio + 'x inner group gap (' + innerGap + 'px).',
-              fixHint: 'Increase outer section/grid gap so parent separation clearly exceeds internal card gaps.',
-            });
-            break;
-          }
+          const inner = occupiedGaps(child);
+          const axis = outer.findIndex((gap,i) => gap > 0 && inner[i] >= 8 && gap < inner[i] * minProxRatio && gap <= inner[i]);
+          if (axis < 0) continue;
+          hierarchyFindings.push({
+            id: 'HIER-PROX-01', severity: 'P1', ueId: getUeId(parent), layer: 1, category: 'layout',
+            message: 'Group separation on the ' + (axis ? 'horizontal' : 'vertical') + ' axis (' + outer[axis] + 'px) does not exceed its internal gap (' + inner[axis] + 'px).',
+            fixHint: 'Compare spacing between peers and within each group along the same axis.',
+          });
+          break;
         }
         if (hierarchyFindings.some((f) => f.id === 'HIER-PROX-01')) break;
       }
@@ -809,7 +865,7 @@ export function buildDomAuditScript(
       const cellW = Math.max(1, boardW / gridCols);
       const cellH = Math.max(1, boardH / gridRows);
       for (const p of primitives) {
-        if (sceneMedia.has(p.el)) continue;
+        if (sceneMedia.has(p.el) || p.bottom <= 0 || p.top >= boardH || p.right <= 0 || p.left >= boardW) continue;
         const x0 = Math.max(0, Math.min(gridCols - 1, Math.floor(p.left / cellW)));
         const x1 = Math.max(0, Math.min(gridCols - 1, Math.floor(p.right / cellW)));
         const y0 = Math.max(0, Math.min(gridRows - 1, Math.floor(p.top / cellH)));
@@ -818,6 +874,11 @@ export function buildDomAuditScript(
           for (let gx = x0; gx <= x1; gx++) occupied[gy * gridCols + gx] = 1;
         }
       }
+      // Track content imagery separately. Its bounding box says nothing
+      // about the negative space within the image. Text and controls on
+      // top of that image still count, as do interactive media and HUDs.
+      const uiCells = occupied.slice();
+      const game = cdpRules.some(rule => rule.id === 'GAME-TARGET-01');
       for (const media of document.querySelectorAll('img, svg, canvas, video, button, input')) {
         if (sceneMedia.has(media) || !isVisible(media) || media.closest('[data-ue-chrome="true"]')) continue;
         const r = media.getBoundingClientRect();
@@ -841,13 +902,20 @@ export function buildDomAuditScript(
           }
           if (r.width <= 0 || r.height <= 0) continue;
         }
-        if (r.top >= boardH || r.bottom <= 0) continue;
+        if (r.top >= boardH || r.bottom <= 0 || r.left >= boardW || r.right <= 0) continue;
+        const contentImage = !game && media.tagName === 'IMG' && media.naturalWidth > 0 &&
+          media.closest('figure, picture, [data-role="hero-stage"]') &&
+          !media.closest('a, button, [role="button"], [data-action], [tabindex]');
         const x0 = Math.max(0, Math.min(gridCols - 1, Math.floor(r.left / cellW)));
         const x1 = Math.max(0, Math.min(gridCols - 1, Math.floor(r.right / cellW)));
         const y0 = Math.max(0, Math.min(gridRows - 1, Math.floor(r.top / cellH)));
         const y1 = Math.max(0, Math.min(gridRows - 1, Math.floor(r.bottom / cellH)));
         for (let gy = y0; gy <= y1; gy++) {
-          for (let gx = x0; gx <= x1; gx++) occupied[gy * gridCols + gx] = 1;
+          for (let gx = x0; gx <= x1; gx++) {
+            const index = gy * gridCols + gx;
+            occupied[index] = 1;
+            if (!contentImage) uiCells[index] = 1;
+          }
         }
       }
       let filledCells = 0;
@@ -862,7 +930,8 @@ export function buildDomAuditScript(
             : (minSpaceMap.saasBento ?? 24);
       if (filledCells > 0 && negSpacePct < minSpaceFloor) {
         const severeFloor = Math.round(minSpaceFloor * 0.6);
-        const severe = negSpacePct < severeFloor;
+        const uiSpacePct = Math.round((1 - uiCells.reduce((sum, n) => sum + n, 0) / uiCells.length) * 100);
+        const severe = uiSpacePct < severeFloor;
         hierarchyFindings.push({
           id: 'HIER-SPACE-01',
           severity: severe ? 'P1' : 'P2',
@@ -878,7 +947,9 @@ export function buildDomAuditScript(
             '% for ' +
             platform +
             ').',
-          fixHint: 'Increase outer page margins, card padding, or trim excess rows/widgets to restore breathing room.',
+          fixHint: uiSpacePct > negSpacePct
+            ? 'Inspect the composition inside the image. Check legibility of the surrounding controls separately.'
+            : 'Check separation between groups and the visibility of the main action.',
         });
       }
 
@@ -1244,25 +1315,30 @@ export function buildDomAuditScript(
       if (!isSpecOrDoc && (platform === 'ios' || platform === 'android' || platform === 'miniprogram' || platform === 'web')) {
         const h1 = document.querySelector('h1');
         if (h1 && isVisible(h1) && !h1.closest('[data-ue-chrome="true"]') && !isIgnored(h1, 'typography')) {
-          const h1Size = parseFloat(getComputedStyle(h1).fontSize || '0');
-          const bodySamples = [];
-          for (const el of document.querySelectorAll('p, li, td, button span')) {
-            if (!isVisible(el) || el.closest('h1, header, nav, [data-ue-chrome="true"]')) continue;
-            const fs = parseFloat(getComputedStyle(el).fontSize || '0');
-            if (fs >= 12 && fs <= 20) bodySamples.push(fs);
-            if (bodySamples.length >= 20) break;
-          }
-          bodySamples.sort((a, b) => a - b);
-          const medianBody = bodySamples.length > 0 ? bodySamples[Math.floor(bodySamples.length / 2)] : 15;
-          if (h1Size > 0 && h1Size < 21 && h1Size / Math.max(12, medianBody) < 1.35) {
+          const titleStyle = getComputedStyle(h1);
+          const h1Size = parseFloat(titleStyle.fontSize);
+          // Nearby prose is a better reference than controls or unrelated panels.
+          const nearby = prose(h1.parentElement, 'p');
+          const samples = nearby.length ? nearby : bodySamples;
+          const sample = samples[Math.floor(samples.length / 2)];
+          const medianBody = sample?.size || parseFloat(getComputedStyle(document.body).fontSize);
+          const ratio = h1Size / medianBody;
+          const neighbor = sample && getComputedStyle(sample.el);
+          const heavier = neighbor && parseFloat(titleStyle.fontWeight) >= parseFloat(neighbor.fontWeight) + 150;
+          const separated = neighbor && sample.el.parentElement === h1.parentElement &&
+            sample.el.getBoundingClientRect().top - h1.getBoundingClientRect().bottom >= medianBody;
+          const isolated = separated || (neighbor && neighbor.textAlign !== titleStyle.textAlign);
+          const distinct = ratio >= 1.2 || (ratio > 1.1 && (heavier || isolated)) ||
+            (ratio >= 1 && isolated && (heavier || (neighbor && neighbor.color !== titleStyle.color)));
+          if (h1Size > 0 && !distinct && (sample || h1Size < medianBody)) {
             hierarchyFindings.push({
               id: 'TYPE-COLLAPSE-01',
               severity: 'P1',
               ueId: getUeId(h1),
               layer: 1,
               category: 'typography',
-              message: 'Primary <h1> heading collapsed to ' + Math.round(h1Size) + 'px (ratio ' + (h1Size / Math.max(12, medianBody)).toFixed(2) + 'x vs ' + Math.round(medianBody) + 'px body).',
-              fixHint: 'Ensure --text-large-title / --text-title1 resolve to a pure px/rem length (>= 24-34px for screen titles) rather than a CSS font shorthand.',
+              message: 'Primary heading may have collapsed (' + h1Size + 'px vs ' + medianBody + 'px body). Check its rendered hierarchy.',
+              fixHint: 'Inspect the resolved heading token for invalid font shorthand. Compare placement, weight and scale with nearby prose.',
             });
           }
         }
@@ -1339,29 +1415,20 @@ export function buildDomAuditScript(
         }
       }
 
-      // 8f-6. CRAFT-CTA-SPAM-01: prevent repeating heavy solid-accent CTA buttons across mobile list cards (95/5 restraint)
+      // 8f-6. CRAFT-CTA-SPAM-01: repeated high-emphasis actions on mobile
       const isSpecSheetBoard = Boolean(document.querySelector('[data-ue-id="spec-root"], [data-screen-label*="Spec Sheet"]'));
       if ((platform === 'ios' || platform === 'android' || platform === 'miniprogram' || boardW <= 500) && !isSpecSheetBoard) {
-        const heavyAccentCtas = [];
-        for (const btn of document.querySelectorAll('button, a[role="button"], .btn')) {
-          if (!isVisible(btn) || btn.closest('[data-ue-chrome="true"]') || btn.closest('nav, [role="tablist"]') || isIgnored(btn, 'cta-spam')) continue;
-          const r = btn.getBoundingClientRect();
-          if (r.top < 0 || r.top > boardH || r.width < 88 || r.height < 30) continue;
-          const cs = getComputedStyle(btn);
-          const bg = parseRgbSat(cs.backgroundColor);
-          if (bg.alpha >= 0.65 && bg.sat >= 28) {
-            heavyAccentCtas.push({ el: btn, r, ueId: getUeId(btn) });
-          }
-        }
+        const heavyAccentCtas = actionGroups('button, a[href], a[role="button"], .btn', 'cta-spam', .65,
+          r => r.width >= 88 && r.height >= 30);
         if (heavyAccentCtas.length >= 3) {
           hierarchyFindings.push({
             id: 'CRAFT-CTA-SPAM-01',
             severity: 'P1',
-            ueId: heavyAccentCtas[0].ueId,
+            ueId: getUeId(heavyAccentCtas[0]),
             layer: 1,
             category: 'hierarchy',
-            message: 'Mobile viewport stacks ' + heavyAccentCtas.length + ' saturated solid-accent CTA buttons (ceiling <= 2; ideal <= 1).',
-            fixHint: 'Keep at most 1 primary solid-accent CTA per mobile screen. Inside list items, replace repeated solid color buttons with hairline rows, swipe/tap-to-detail, or quiet ghost actions.',
+            message: 'Mobile viewport stacks ' + heavyAccentCtas.length + ' high-emphasis actions. Check for competing decisions.',
+            fixHint: 'Keep the main action clear and make secondary row operations accessible without giving them equal emphasis.',
           });
         }
       }
