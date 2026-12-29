@@ -574,4 +574,99 @@ describe('Fix 2B & Fix 3: Auto-Compiled Standalone Previews & Neutral Default Ac
     assert.match(probeInlined, /src="data:image\/png;base64,/);
     assert.match(probeInlined, /url\("data:image\/png;base64,/);
   });
+
+  it('maps :host and :host(...) selectors onto Light DOM .ag-board-root in compiler, standalone previews, and standalone-html exports', async () => {
+    const { rewriteCssForShadowDom, expandHostSelectorsForLightDom } = await import('../src/compiler/index.ts');
+    const { scopeBoardCssForStandalone } = await import('../src/export/standalone-html.ts');
+
+    // 1. Unit checks on rewriteCssForShadowDom
+    const bareHost = rewriteCssForShadowDom(':host { --ds-bg: #111112; --ds-ink: #F4F4F5; }');
+    assert.equal(bareHost, ':host, .ag-board-root { --ds-bg: #111112; --ds-ink: #F4F4F5; }');
+
+    // Idempotent when already paired or combined with :root
+    assert.equal(
+      rewriteCssForShadowDom(':host, .ag-board-root { --a: 1; }'),
+      ':host, .ag-board-root { --a: 1; }',
+    );
+    assert.equal(
+      rewriteCssForShadowDom(':host, :root { --a: 1; }'),
+      ':host, .ag-board-root { --a: 1; }',
+    );
+
+    // Functional :host(...) and single-line @layer blocks
+    const scopedHost = rewriteCssForShadowDom(
+      '@layer board { :host([data-board-id="hero"]) { --accent: #3B82F6; } :host(.dark) .title { color: #fff; } }',
+    );
+    assert.match(scopedHost, /:host\(\[data-board-id="hero"\]\), \.ag-board-root\[data-board-id="hero"\]/);
+    assert.match(scopedHost, /:host\(\.dark\) \.title, \.ag-board-root\.dark \.title/);
+
+    // Preserves :host-context(...) and string literals inside declarations
+    const untouched = rewriteCssForShadowDom(':host-context(.dark) .x { content: ":host"; }');
+    assert.equal(untouched, ':host-context(.dark) .x { content: ":host"; }');
+
+    // Light DOM expander handles tweaks.css :host([data-board-id="..."]) cleanly
+    const expandedTweaks = expandHostSelectorsForLightDom(
+      '@layer tweaks {\n  :host([data-board-id="03-host-only"]) {\n    --gap: 20px;\n  }\n}\n',
+    );
+    assert.match(expandedTweaks, /\.ag-board-root\[data-board-id="03-host-only"\]/);
+
+    // 2. End-to-end standalone preview (.design/previews/<id>.html) for a :host-only dark board + board-scoped tweak
+    const ws = makeTmp('ag-host-preview-');
+    const server = createDesignMcpServer({
+      pluginRoot: PLUGIN_ROOT,
+      defaultWorkspaceRoot: ws,
+    });
+
+    await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 21,
+      method: 'tools/call',
+      params: {
+        name: 'design_upsert_board',
+        arguments: {
+          id: '03-host-only',
+          label: 'Host-Only Dark Board',
+          platform: 'web',
+          dominantBg: '#111112',
+          html: '<main class="panel" data-surface-mode="dark" data-ue-id="panel"><h1>Hello Dark</h1></main>',
+          css: ':host { --ds-bg: #111112; --ds-ink: #F4F4F5; } .panel { background: var(--ds-bg); color: var(--ds-ink); }',
+        },
+      },
+    });
+
+    // Write a board-scoped tweak and recompile preview via writeStandaloneBoardPreview
+    writeFileSync(
+      join(ws, '.design', 'tweaks.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        rev: 2,
+        controls: [
+          {
+            id: 'accent',
+            label: 'Accent',
+            type: 'color',
+            cssVar: '--ds-accent',
+            value: '#3B82F6',
+            boardScope: '03-host-only',
+          },
+        ],
+      }),
+    );
+
+    const { compileStandaloneBoardPreviewHtml } = await import('../src/export/board-preview.ts');
+    const { html: previewHtml } = compileStandaloneBoardPreviewHtml(ws, '03-host-only', {
+      pluginRoot: PLUGIN_ROOT,
+    });
+    assert.match(previewHtml, /:host,\s*\.ag-board-root\s*\{\s*--ds-bg:\s*#111112;/);
+    assert.match(previewHtml, /\.ag-board-root\[data-board-id="03-host-only"\]/);
+
+    // 3. Multi-board standalone-html CSS scoping maps :host, :host(...), and .ag-board-root onto .agy-board[data-board-id="..."]
+    const scopedStandalone = scopeBoardCssForStandalone(
+      ':host { --ds-bg: #111; } :host([data-surface-mode="dark"]) .panel { color: #fff; } .ag-board-root { padding: 8px; }',
+      '03-host-only',
+    );
+    assert.match(scopedStandalone, /\.agy-board\[data-board-id="03-host-only"\]\s*\{\s*--ds-bg:\s*#111;/);
+    assert.match(scopedStandalone, /\.agy-board\[data-board-id="03-host-only"\]\[data-surface-mode="dark"\] \.panel/);
+    assert.doesNotMatch(scopedStandalone, /\.agy-board\[data-board-id="03-host-only"\]\s+:host/);
+  });
 });
