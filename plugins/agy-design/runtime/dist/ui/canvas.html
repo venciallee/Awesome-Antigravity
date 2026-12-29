@@ -3369,6 +3369,87 @@ html, body {
   }
 }
 
+/* --- Antigravity Project Linking Badges & Picker Modal --- */
+.proj-link-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: rgba(59, 130, 246, 0.16);
+  border: 1px solid rgba(96, 165, 250, 0.30);
+  color: var(--ag-ink);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.hub-ag-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.hub-ag-picker-row {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--ag-hairline);
+  background: var(--ag-bg-panel);
+  color: var(--ag-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+
+.hub-ag-picker-row[data-active="true"] {
+  border-color: var(--ag-accent);
+  background: rgba(59, 130, 246, 0.14);
+}
+
+.hub-ag-picker-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hub-ag-picker-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ag-ink);
+}
+
+.hub-ag-picker-path {
+  font-size: 11px;
+  color: var(--ag-ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hub-ag-picker-count {
+  font-size: 11px;
+  color: var(--ag-ink-secondary);
+  flex-shrink: 0;
+}
+
+.hub-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ag-ink);
+  cursor: pointer;
+}
+
 /* === 40-library-diff.css === */
 /* ============================================================================
  * 40-library-diff.css — On-Demand Library Overlay & Visual/Structural Diff View
@@ -9567,6 +9648,8 @@ class AntigravityCanvasApp {
           flowMode                  = 'all';
           showRawDom = false;
           activeWorkspaceRoot                     = undefined;
+          currentAntigravityWorkspace                     = undefined;
+          antigravityProjects                              = [];
           availableProjects                       = [];
           hubProjects                   = [];
           projectsDigest = '';
@@ -9965,7 +10048,56 @@ class AntigravityCanvasApp {
       onAddPage: () => this.addPage(),
       onRenamePage: (pageId, name) => this.renamePage(pageId, name),
       onDeletePage: (pageId) => this.deletePage(pageId),
-      getProjects: () => this.availableProjects,
+      getProjects: () =>
+        this.hubProjects
+          .filter((p) => !p.archived)
+          .map((p) => ({
+            id: p.slug,
+            title: p.title,
+            rootPath: p.rootPath,
+            boardCount: p.boardCount,
+            updatedAt: p.updatedAt,
+            linkedWorkspacePath: p.linkedWorkspacePath,
+            linkedProjectName: p.linkedProjectName,
+            isProjectDefault: p.isProjectDefault,
+          })),
+      getCurrentAntigravityProject: () => {
+        if (!this.currentAntigravityWorkspace) return undefined;
+        const match = this.antigravityProjects.find(
+          (ag) => ag.workspacePath === this.currentAntigravityWorkspace,
+        );
+        const fallbackName =
+          this.currentAntigravityWorkspace.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() ||
+          this.currentAntigravityWorkspace;
+        return {
+          workspacePath: this.currentAntigravityWorkspace,
+          name: match?.name || fallbackName,
+        };
+      },
+      onLinkProjectToCurrentWorkspace: async (designProjectRoot) => {
+        if (!this.currentAntigravityWorkspace) return;
+        const res = await this.linkDesignProject({
+          action: 'link',
+          designProjectRoot,
+          workspacePath: this.currentAntigravityWorkspace,
+          setAsDefault: false,
+        });
+        if (res.ok) {
+          this.chrome.showToast('Linked board set to current Antigravity project', 2600);
+          await this.refreshProjectsList();
+        }
+      },
+      onSetProjectDefault: async (workspacePath, designProjectRoot) => {
+        const res = await this.linkDesignProject({
+          action: 'set-default',
+          designProjectRoot,
+          workspacePath,
+        });
+        if (res.ok) {
+          this.chrome.showToast('Updated default /design canvas for this project', 2600);
+          await this.refreshProjectsList();
+        }
+      },
       getActiveWorkspaceRoot: () => this.activeWorkspaceRoot,
       onRefreshProjects: () => void this.refreshProjectsList(),
       onSelectProject: (p) => void this.switchToProject(p),
@@ -10081,6 +10213,7 @@ class AntigravityCanvasApp {
         onStartChatForProject: (proj) => this.startChatForProject(proj),
         onOpenBananaDesign: () => this.chrome.toggleAskPopover(true, true),
         onCreateProject: (params) => this.createDesignProject(params),
+        onLinkProject: (params) => this.linkDesignProject(params),
         onManageProject: (params) => this.manageDesignProject(params),
         onBulkUpdateBoards: (params) => this.bulkUpdateCrossProjectBoards(params),
         onFetchHubPreviews: (params) => this.fetchHubPreviews(params),
@@ -11399,12 +11532,20 @@ class AntigravityCanvasApp {
                                                 
                              
                                  
+                                                        
+                                           
      ;
     const rawList = Array.isArray(sc.projects) ? sc.projects : [];
     const hubList = rawList.map(normalizeHubProject);
     const summaryList = rawList.map(normalizeServerProjectSummary);
     this.hubProjects = hubList;
     this.availableProjects = summaryList;
+    if (Array.isArray(sc.antigravityProjects)) {
+      this.antigravityProjects = sc.antigravityProjects;
+    }
+    if (typeof sc.currentAntigravityWorkspace === 'string' && sc.currentAntigravityWorkspace) {
+      this.currentAntigravityWorkspace = sc.currentAntigravityWorkspace;
+    }
     this.libraryView?.setProjects(summaryList, sc.activeProject);
     if (typeof sc.activeProjectRoot === 'string' && sc.activeProjectRoot) {
       this.activeWorkspaceRoot = sc.activeProjectRoot;
@@ -11414,6 +11555,8 @@ class AntigravityCanvasApp {
       activeProjectRoot:
         typeof sc.activeProjectRoot === 'string' ? sc.activeProjectRoot : this.activeWorkspaceRoot,
       projects: hubList,
+      antigravityProjects: this.antigravityProjects,
+      currentAntigravityWorkspace: this.currentAntigravityWorkspace,
     };
   }
 
@@ -11690,16 +11833,24 @@ class AntigravityCanvasApp {
                  
                                    
                       
+                                 
+                           
    )                                           {
     if (!this.bridge.isConnected()) {
       return { ok: false, error: 'Offline preview cannot create workspace directories' };
     }
     try {
+      const targetRepoRoot =
+        params.storage === 'repo'
+          ? params.linkedWorkspacePath || this.currentAntigravityWorkspace || this.activeWorkspaceRoot
+          : undefined;
       const res = await this.scheduler.schedule('write', () =>
         this.bridge.callServerTool('design_create_project', {
           name: params.name,
           storage: params.storage,
-          ...(params.storage === 'repo' && this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+          ...(targetRepoRoot ? { workspaceRoot: targetRepoRoot } : {}),
+          ...(params.linkedWorkspacePath ? { linkedWorkspacePath: params.linkedWorkspacePath } : {}),
+          ...(params.setAsDefault !== undefined ? { setAsDefault: params.setAsDefault } : {}),
           ...(params.platform ? { platform: params.platform } : {}),
         }),
       );
@@ -11738,6 +11889,26 @@ class AntigravityCanvasApp {
       });
       void this.refreshProjectsList();
       this.chrome.showToast(`Created project: ${params.name}`, 3000);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+          async linkDesignProject(params   
+                                              
+                              
+                           
+                           
+   )                                           {
+    if (!this.bridge.isConnected()) return { ok: false, error: 'Not connected to workspace' };
+    try {
+      const res = await this.scheduler.schedule('write', () =>
+        this.bridge.callServerTool('design_link_project', params),
+      );
+      if (res.isError) {
+        return { ok: false, error: String(res.content?.[0]?.text ?? 'Project link action failed') };
+      }
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -19352,16 +19523,27 @@ class MobileUiController {
       const allBoards = this.host.getVisibleBoards();
       if (titleEl) titleEl.textContent = projects.length > 1 ? `Projects & Pages` : `Pages (${pages.length})`;
 
-      // Cross-Conversation Projects Switcher (`Projects (N)` + `+ New` + `All Projects & Drafts →`)
-      if (projects.length >= 1 || this.host.onOpenProjectsHub) {
+      // Cross-Conversation Projects Switcher (pinned `THIS PROJECT` when inside an Antigravity workspace)
+      const currentAg = this.host.getCurrentAntigravityProject?.();
+      const linkedForCurrent = currentAg
+        ? projects.filter((p) => p.linkedWorkspacePath === currentAg.workspacePath)
+        : [];
+      const unlinkedCandidates = currentAg
+        ? projects.filter((p) => !p.linkedWorkspacePath)
+        : [];
+      const displayedProjects = currentAg ? linkedForCurrent : projects;
+
+      if (projects.length >= 1 || currentAg || this.host.onOpenProjectsHub) {
         const projSection = document.createElement('div');
         projSection.className = 'sheet-projects-section';
         projSection.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding-bottom:8px;border-bottom:0.5px solid var(--ag-hairline);';
         const projHdr = document.createElement('div');
-        projHdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:0 2px 2px;';
+        projHdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 2px 2px;';
         const projLabel = document.createElement('span');
-        projLabel.style.cssText = 'font-size:10.5px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--ag-ink-muted);';
-        projLabel.textContent = `Projects (${projects.length})`;
+        projLabel.style.cssText = 'font-size:10.5px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--ag-ink-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        projLabel.textContent = currentAg
+          ? `This Project · ${currentAg.name} (${linkedForCurrent.length})`
+          : `Projects (${projects.length})`;
         projHdr.appendChild(projLabel);
 
         if (this.host.onOpenNewProject) {
@@ -19369,7 +19551,7 @@ class MobileUiController {
           newProjBtn.type = 'button';
           newProjBtn.id = 'btn-pages-new-project';
           newProjBtn.className = 'comment-note-btn';
-          newProjBtn.style.cssText = 'height:22px;padding:0 8px;font-size:11px;font-weight:600;';
+          newProjBtn.style.cssText = 'height:22px;padding:0 8px;font-size:11px;font-weight:600;flex-shrink:0;';
           newProjBtn.textContent = '+ New';
           newProjBtn.addEventListener('click', () => {
             this.closeHalfSheet();
@@ -19379,11 +19561,11 @@ class MobileUiController {
         }
         projSection.appendChild(projHdr);
 
-        if (projects.length > 0) {
+        if (displayedProjects.length > 0) {
           const projList = document.createElement('div');
           projList.style.cssText = 'display:flex;flex-direction:column;gap:4px;max-height:132px;overflow-y:auto;';
-          for (let idx = 0; idx < projects.length; idx++) {
-            const proj = projects[idx] ;
+          for (let idx = 0; idx < displayedProjects.length; idx++) {
+            const proj = displayedProjects[idx] ;
             const isCurrentProj = activeRoot
               ? proj.rootPath === activeRoot
               : idx === 0;
@@ -19415,12 +19597,21 @@ class MobileUiController {
             titleSpan.textContent = proj.title || proj.id;
             leftWrap.appendChild(titleSpan);
 
+            const rightWrap = document.createElement('span');
+            rightWrap.style.cssText = 'display:inline-flex;align-items:center;gap:5px;flex-shrink:0;';
+            if (currentAg && proj.isProjectDefault) {
+              const defTag = document.createElement('span');
+              defTag.style.cssText = 'font-size:10px;font-weight:600;color:var(--ag-ok);';
+              defTag.textContent = 'Default';
+              rightWrap.appendChild(defTag);
+            }
             const countBadge = document.createElement('span');
             countBadge.style.cssText =
               'font-family:var(--ag-mono);font-size:10.5px;color:var(--ag-ink-secondary);padding:1px 6px;border-radius:999px;background:var(--ag-surface-2);flex-shrink:0;';
             countBadge.textContent = `${proj.boardCount}`;
+            rightWrap.appendChild(countBadge);
 
-            projBtn.append(leftWrap, countBadge);
+            projBtn.append(leftWrap, rightWrap);
             projBtn.addEventListener('click', () => {
               if (!isCurrentProj) {
                 this.host.onSelectProject?.(proj);
@@ -19430,6 +19621,59 @@ class MobileUiController {
             projList.appendChild(projBtn);
           }
           projSection.appendChild(projList);
+        } else if (currentAg) {
+          const emptyNote = document.createElement('div');
+          emptyNote.style.cssText = 'font-size:11.5px;color:var(--ag-ink-secondary);padding:4px 6px;';
+          emptyNote.textContent = `No design boards linked to ${currentAg.name} yet.`;
+          projSection.appendChild(emptyNote);
+        }
+
+        if (currentAg) {
+          const activeLinked = linkedForCurrent.find((p) => activeRoot && p.rootPath === activeRoot);
+          if (activeLinked && !activeLinked.isProjectDefault && this.host.onSetProjectDefault) {
+            const setDefBtn = document.createElement('button');
+            setDefBtn.type = 'button';
+            setDefBtn.id = 'btn-pages-set-default';
+            setDefBtn.style.cssText =
+              'display:flex;align-items:center;justify-content:space-between;width:100%;padding:5px 8px;min-height:26px;border-radius:7px;border:none;background:transparent;color:var(--ag-ok);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;text-align:left;';
+            setDefBtn.textContent = `Set "${activeLinked.title}" as /design Default`;
+            setDefBtn.addEventListener('click', () => {
+              void this.host.onSetProjectDefault?.(currentAg.workspacePath, activeLinked.rootPath);
+              this.closeHalfSheet();
+            });
+            projSection.appendChild(setDefBtn);
+          }
+
+          if (unlinkedCandidates.length > 0 && this.host.onLinkProjectToCurrentWorkspace) {
+            const claimWrap = document.createElement('div');
+            claimWrap.style.cssText = 'display:flex;flex-direction:column;gap:3px;margin-top:2px;';
+            const claimToggle = document.createElement('button');
+            claimToggle.type = 'button';
+            claimToggle.id = 'btn-pages-link-existing';
+            claimToggle.style.cssText =
+              'display:flex;align-items:center;justify-content:space-between;width:100%;padding:5px 8px;min-height:26px;border-radius:7px;border:none;background:var(--ag-surface-2);color:var(--ag-ink);font:inherit;font-size:11.5px;font-weight:500;cursor:pointer;text-align:left;';
+            claimToggle.textContent = `+ Link Existing Standalone (${unlinkedCandidates.length})`;
+            const claimList = document.createElement('div');
+            claimList.hidden = true;
+            claimList.style.cssText = 'display:flex;flex-direction:column;gap:2px;max-height:110px;overflow-y:auto;padding-left:6px;';
+            for (const cand of unlinkedCandidates.slice(0, 12)) {
+              const row = document.createElement('button');
+              row.type = 'button';
+              row.style.cssText =
+                'display:flex;align-items:center;justify-content:space-between;width:100%;padding:5px 8px;border-radius:7px;border:none;background:transparent;color:var(--ag-ink-secondary);font:inherit;font-size:11.5px;cursor:pointer;text-align:left;';
+              row.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(cand.title)}</span><span style="color:var(--ag-accent);font-weight:600;flex-shrink:0;">+ Link</span>`;
+              row.addEventListener('click', () => {
+                void this.host.onLinkProjectToCurrentWorkspace?.(cand.rootPath);
+                this.closeHalfSheet();
+              });
+              claimList.appendChild(row);
+            }
+            claimToggle.addEventListener('click', () => {
+              claimList.hidden = !claimList.hidden;
+            });
+            claimWrap.append(claimToggle, claimList);
+            projSection.appendChild(claimWrap);
+          }
         }
 
         if (this.host.onOpenProjectsHub) {
@@ -19438,7 +19682,7 @@ class MobileUiController {
           hubLinkBtn.id = 'btn-pages-open-hub';
           hubLinkBtn.style.cssText =
             'display:flex;align-items:center;justify-content:space-between;width:100%;padding:6px 8px;margin-top:2px;min-height:28px;border-radius:8px;border:none;background:transparent;color:var(--ag-ink);font:inherit;font-size:12px;font-weight:500;cursor:pointer;text-align:left;';
-          hubLinkBtn.innerHTML = `<span>All Projects &amp; Drafts</span><span aria-hidden="true" style="color:var(--ag-ink-secondary);">→</span>`;
+          hubLinkBtn.innerHTML = `<span>All Projects &amp; Drafts (${projects.length})</span><span aria-hidden="true" style="color:var(--ag-ink-secondary);">→</span>`;
           hubLinkBtn.addEventListener('click', () => {
             this.closeHalfSheet();
             this.host.onOpenProjectsHub?.();
@@ -23737,9 +23981,19 @@ const { CSS_CASCADE_LAYER_ORDER } = __agReq("./engine/constants.js");
 const { resolveBoardSurfaceMode } = __agReq("./engine/board-mounter.js");
 
                                            
-                                                            
+                                                                                    
                                                                               
                                                               
+
+                                            
+                        
+               
+                     
+                                    
+                            
+                             
+                      
+ 
 
                                   
              
@@ -23788,6 +24042,10 @@ const { resolveBoardSurfaceMode } = __agReq("./engine/board-mounter.js");
                    
                                 
                      
+                               
+                             
+                           
+                             
                      
                      
                         
@@ -23843,6 +24101,8 @@ const { resolveBoardSurfaceMode } = __agReq("./engine/board-mounter.js");
                                                             
                                
                                
+                                                      
+                                         
      
                               
                     
@@ -23858,6 +24118,14 @@ const { resolveBoardSurfaceMode } = __agReq("./engine/board-mounter.js");
                  
                                    
                       
+                                 
+                           
+                                                 
+                            
+                                              
+                              
+                           
+                           
                                                  
                              
                           
@@ -23878,7 +24146,23 @@ const { resolveBoardSurfaceMode } = __agReq("./engine/board-mounter.js");
 
                        
         
-                                                                                                                            
+     
+                          
+                   
+                                     
+                                  
+                       
+                      
+                     
+     
+     
+                           
+                              
+                            
+                         
+                            
+                     
+     
                                                                                       
                                                                        
                                                                                              
@@ -24036,12 +24320,28 @@ function normalizeHubProject(raw                         )                 {
           status: typeof b.status === 'string' ? b.status : undefined,
         }))
     : [];
+  const linkedWorkspacePath =
+    typeof raw.linkedWorkspacePath === 'string' && raw.linkedWorkspacePath.trim()
+      ? raw.linkedWorkspacePath.trim()
+      : undefined;
+  const linkedProjectName =
+    typeof raw.linkedProjectName === 'string' && raw.linkedProjectName.trim()
+      ? raw.linkedProjectName.trim()
+      : undefined;
+  const linkedProjectId =
+    typeof raw.linkedProjectId === 'string' && raw.linkedProjectId.trim()
+      ? raw.linkedProjectId.trim()
+      : undefined;
   return {
     slug,
     title,
     rootPath,
     source,
     archived: Boolean(raw.archived),
+    ...(linkedWorkspacePath ? { linkedWorkspacePath } : {}),
+    ...(linkedProjectName ? { linkedProjectName } : {}),
+    ...(linkedProjectId ? { linkedProjectId } : {}),
+    ...(raw.isProjectDefault === true ? { isProjectDefault: true } : {}),
     boardCount,
     draftCount,
     inReviewCount,
@@ -24059,6 +24359,7 @@ class ProjectsHubController {
           openState = false;
           activeTab         = 'projects';
           sourceFilter                  = 'all';
+          agProjectFilter = 'all';
           includeArchived = false;
           draftStatusFilter                       = 'all';
           draftProjectFilter = 'all';
@@ -24067,6 +24368,8 @@ class ProjectsHubController {
           searchQuery = '';
 
           activeProjectRoot                    ;
+          currentAntigravityWorkspace                    ;
+          antigravityProjects                              = [];
           projects                   = [];
           draftsPayload                   = {
     totalCount: 0,
@@ -24185,6 +24488,7 @@ class ProjectsHubController {
       banana: false,
       name: '',
       storage: 'standalone',
+      linkedWorkspacePath: this.currentAntigravityWorkspace ?? '',
       platform: '',
     };
     this.renderModal();
@@ -24225,6 +24529,12 @@ class ProjectsHubController {
       const projRes = await this.host.onRefreshProjects(this.includeArchived);
       this.projects = projRes.projects;
       if (projRes.activeProjectRoot) this.activeProjectRoot = projRes.activeProjectRoot;
+      if (Array.isArray(projRes.antigravityProjects)) {
+        this.antigravityProjects = projRes.antigravityProjects;
+      }
+      if (projRes.currentAntigravityWorkspace !== undefined) {
+        this.currentAntigravityWorkspace = projRes.currentAntigravityWorkspace;
+      }
     } catch {
       // Keep last known project list on transient error
     }
@@ -24529,19 +24839,28 @@ class ProjectsHubController {
           renderProjectsView(main             )       {
     const q = this.searchQuery.trim().toLowerCase();
     const nonArchived = this.projects.filter((p) => !p.archived);
-    const repoCount = nonArchived.filter((p) => p.source === 'repo').length;
-    const standaloneCount = nonArchived.filter((p) => p.source === 'standalone').length;
+    const linkedCount = nonArchived.filter((p) => Boolean(p.linkedWorkspacePath)).length;
+    const unlinkedCount = nonArchived.length - linkedCount;
     const totalBoards = nonArchived.reduce((acc, p) => acc + p.boardCount, 0);
     const totalDrafts = nonArchived.reduce((acc, p) => acc + p.draftCount, 0);
 
     const filtered = this.projects.filter((p) => {
       if (!this.includeArchived && p.archived) return false;
-      if (this.sourceFilter !== 'all' && p.source !== this.sourceFilter) return false;
+      if (this.sourceFilter === 'linked' && !p.linkedWorkspacePath) return false;
+      if (this.sourceFilter === 'unlinked' && Boolean(p.linkedWorkspacePath)) return false;
+      if ((this.sourceFilter === 'repo' || this.sourceFilter === 'standalone') && p.source !== this.sourceFilter) {
+        return false;
+      }
+      if (this.agProjectFilter !== 'all' && p.linkedWorkspacePath !== this.agProjectFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         p.title.toLowerCase().includes(q) ||
         p.slug.toLowerCase().includes(q) ||
         p.rootPath.toLowerCase().includes(q) ||
+        (p.linkedProjectName ?? '').toLowerCase().includes(q) ||
+        (p.linkedWorkspacePath ?? '').toLowerCase().includes(q) ||
         p.platforms.some((pl) => pl.toLowerCase().includes(q)) ||
         p.previewBoards.some((b) => b.label.toLowerCase().includes(q))
       );
@@ -24555,26 +24874,42 @@ class ProjectsHubController {
         <section class="bound-strip" aria-label="Active chat project">
           <div class="bound-strip-left">
             <span class="hub-live-dot" aria-hidden="true"></span>
-            <span class="bound-tag">Active in Chat</span>
+            <span class="bound-tag">${activeProj.isProjectDefault ? 'Default for /design' : 'Active in Chat'}</span>
             <span class="bound-name">${escapeHtml(activeProj.title)}</span>
-            <span class="bound-path" title="${escapeHtmlAttr(activeProj.rootPath)}">${escapeHtml(formatCompactPath(activeProj.rootPath))}</span>
+            ${
+              activeProj.linkedProjectName
+                ? `<span class="proj-link-badge" title="${escapeHtmlAttr(activeProj.linkedWorkspacePath ?? '')}">⎇ ${escapeHtml(activeProj.linkedProjectName)}</span>`
+                : `<span class="bound-path" title="${escapeHtmlAttr(activeProj.rootPath)}">${escapeHtml(formatCompactPath(activeProj.rootPath))}</span>`
+            }
           </div>
           <div class="bound-strip-actions">
-            <button type="button" class="hub-ghost-btn" id="hub-bound-start-chat" ${this.startingChatRoot === activeProj.rootPath ? 'disabled' : ''}>${this.startingChatRoot === activeProj.rootPath ? 'Starting…' : 'Start Chat'}</button>
+            <button type="button" class="hub-ghost-btn" id="hub-bound-start-chat" ${this.startingChatRoot === activeProj.rootPath ? 'disabled' : ''}>${this.startingChatRoot === activeProj.rootPath ? 'Starting…' : activeProj.linkedProjectName ? `Open in ${activeProj.linkedProjectName}` : 'Start Chat'}</button>
             <button type="button" class="hub-primary-btn" id="hub-bound-open-canvas">Open Canvas →</button>
           </div>
         </section>
       `
       : '';
 
+    const agSelectOptions = [
+      `<option value="all"${this.agProjectFilter === 'all' ? ' selected' : ''}>All AGY Projects</option>`,
+      ...this.antigravityProjects.map(
+        (ag) =>
+          `<option value="${escapeHtmlAttr(ag.workspacePath)}"${this.agProjectFilter === ag.workspacePath ? ' selected' : ''}>⎇ ${escapeHtml(ag.name)} (${ag.linkedDesignCount})</option>`,
+      ),
+    ].join('');
+    const agFilterSelectHtml =
+      this.antigravityProjects.length > 0
+        ? `<select id="hub-ag-project-filter" class="hub-select" aria-label="Filter by Antigravity project">${agSelectOptions}</select>`
+        : '';
+
     const cardsHtml =
       filtered.length === 0
         ? `
           <div class="hub-empty-state">
-            <div class="hub-empty-title">${q ? 'No matching projects' : 'No design projects yet'}</div>
+            <div class="hub-empty-title">${q || this.agProjectFilter !== 'all' ? 'No matching projects' : 'No design projects yet'}</div>
             <div class="hub-empty-sub">${
-              q
-                ? 'Try clearing your search filter or switching between Code Repo and Standalone workspaces.'
+              q || this.agProjectFilter !== 'all'
+                ? 'Try clearing your search or Antigravity project filter to see all workspaces.'
                 : 'Create your first workspace to organize artboards, tokens, and drafts across conversations.'
             }</div>
             <button type="button" class="hub-primary-btn" data-empty-new-project="true">+ New Project</button>
@@ -24588,25 +24923,31 @@ class ProjectsHubController {
       <div class="hub-head-row">
         <div>
           <h1 class="hub-title">Design Projects</h1>
-          <p class="hub-subtitle">${nonArchived.length} ${nonArchived.length === 1 ? 'project' : 'projects'} · ${totalBoards} ${totalBoards === 1 ? 'board' : 'boards'} · ${totalDrafts} active ${totalDrafts === 1 ? 'draft' : 'drafts'} across repositories &amp; standalone workspaces</p>
+          <p class="hub-subtitle">${nonArchived.length} ${nonArchived.length === 1 ? 'project' : 'projects'} · ${linkedCount} linked · ${totalBoards} ${totalBoards === 1 ? 'board' : 'boards'} · ${totalDrafts} active ${totalDrafts === 1 ? 'draft' : 'drafts'}</p>
         </div>
         <div class="hub-filters" role="group" aria-label="Filter projects">
           <button type="button" class="hub-chip" data-source-filter="all" data-active="${this.sourceFilter === 'all'}">All (${nonArchived.length})</button>
-          <button type="button" class="hub-chip" data-source-filter="repo" data-active="${this.sourceFilter === 'repo'}">Code Repo (${repoCount})</button>
-          <button type="button" class="hub-chip" data-source-filter="standalone" data-active="${this.sourceFilter === 'standalone'}">Standalone (${standaloneCount})</button>
+          <button type="button" class="hub-chip" data-source-filter="linked" data-active="${this.sourceFilter === 'linked'}">Linked (${linkedCount})</button>
+          <button type="button" class="hub-chip" data-source-filter="unlinked" data-active="${this.sourceFilter === 'unlinked'}">Unlinked (${unlinkedCount})</button>
           <button type="button" class="hub-chip" data-toggle-archived="true" data-active="${this.includeArchived}">${this.includeArchived ? 'Showing Archived' : 'Archived'}</button>
+          ${agFilterSelectHtml}
         </div>
       </div>
       ${boundStripHtml}
       ${cardsHtml}
     `;
 
-    // Wire source filter pills
+    // Wire source filter pills & Antigravity project dropdown
     main.querySelectorAll                   ('[data-source-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.sourceFilter = (btn.dataset.sourceFilter                   ) ?? 'all';
         this.renderBody();
       });
+    });
+
+    main.querySelector                   ('#hub-ag-project-filter')?.addEventListener('change', (ev) => {
+      this.agProjectFilter = (ev.target                     ).value || 'all';
+      this.renderBody();
     });
 
     main.querySelector                   ('[data-toggle-archived]')?.addEventListener('click', () => {
@@ -24666,6 +25007,31 @@ class ProjectsHubController {
             void this.openProjectAndClose(proj);
           } else if (action === 'bind') {
             void this.bindProject(proj);
+          } else if (action === 'link-project') {
+            const initialWs =
+              proj.linkedWorkspacePath ||
+              this.currentAntigravityWorkspace ||
+              this.antigravityProjects[0]?.workspacePath ||
+              '';
+            this.modal = {
+              kind: 'link-project',
+              project: proj,
+              workspacePath: initialWs,
+              customPath: '',
+              setAsDefault: true,
+            };
+            this.renderModal();
+          } else if (action === 'set-default' && proj.linkedWorkspacePath) {
+            void this.runLinkProject({
+              action: 'set-default',
+              designProjectRoot: proj.rootPath,
+              workspacePath: proj.linkedWorkspacePath,
+            });
+          } else if (action === 'unlink-project') {
+            void this.runLinkProject({
+              action: 'unlink',
+              designProjectRoot: proj.rootPath,
+            });
           } else if (action === 'rename') {
             this.modal = { kind: 'rename-project', project: proj, title: proj.title };
             this.renderModal();
@@ -24685,9 +25051,11 @@ class ProjectsHubController {
     const stageIsLight = firstBoard ? isLightHexOrRgb(firstBoard.dominantBg) : false;
     const sourceLabel = proj.archived
       ? 'Archived'
-      : proj.source === 'repo'
-        ? 'Code Repo'
-        : 'Standalone';
+      : proj.linkedProjectName
+        ? `⎇ ${proj.linkedProjectName}${proj.isProjectDefault ? ' · Default' : ''}`
+        : proj.source === 'repo'
+          ? 'Code Repo'
+          : 'Unlinked';
     const platSummary =
       proj.platforms.length > 0
         ? proj.platforms
@@ -24707,12 +25075,23 @@ class ProjectsHubController {
             ? `<span><span class="hub-dot hub-dot--approved"></span>${proj.approvedCount} approved</span>`
             : `<span>Ready</span>`;
 
+    const canLink = Boolean(this.host.onLinkProject);
+    const linkMenuHtml = canLink
+      ? `
+          <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="link-project"><span>${proj.linkedWorkspacePath ? 'Change Linked Project…' : 'Link to Project…'}</span></button>
+          ${proj.linkedWorkspacePath && !proj.isProjectDefault ? `<button type="button" class="proj-menu-item" role="menuitem" data-proj-action="set-default"><span>Set as Project Default</span></button>` : ''}
+          ${proj.linkedWorkspacePath && proj.source !== 'repo' ? `<button type="button" class="proj-menu-item" role="menuitem" data-proj-action="unlink-project"><span>Unlink from Project</span></button>` : ''}
+          <div class="proj-menu-sep"></div>
+        `
+      : '';
+
     const menuOpen = this.openCardMenuRoot === proj.rootPath;
     const menuHtml = menuOpen
       ? `
         <div class="proj-card-menu" role="menu" aria-label="Project actions">
           <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="open"><span>Open Canvas</span><span>→</span></button>
           <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="bind"><span>Use in Chat</span></button>
+          ${linkMenuHtml}
           <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="rename"><span>Rename…</span></button>
           <div class="proj-menu-sep"></div>
           <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="${proj.archived ? 'unarchive' : 'archive'}"><span>${proj.archived ? 'Unarchive' : 'Archive'}</span></button>
@@ -25051,6 +25430,14 @@ class ProjectsHubController {
     const state = this.modal;
 
     if (state.kind === 'new-project') {
+      const agOptionsHtml = [
+        `<option value=""${!state.linkedWorkspacePath ? ' selected' : ''}>None (Unlinked Draft)</option>`,
+        ...this.antigravityProjects.map(
+          (ag) =>
+            `<option value="${escapeHtmlAttr(ag.workspacePath)}"${state.linkedWorkspacePath === ag.workspacePath ? ' selected' : ''}>⎇ ${escapeHtml(ag.name)}${ag.workspacePath === this.currentAntigravityWorkspace ? ' (Current Project)' : ''}</option>`,
+        ),
+      ].join('');
+
       backdrop.innerHTML = `
         <div class="hub-modal-card" role="dialog" aria-modal="true" aria-label="Create Design Project">
           <h2 class="hub-modal-title">New Design Project</h2>
@@ -25058,11 +25445,19 @@ class ProjectsHubController {
             <span>Project name</span>
             <input id="hub-new-proj-name" class="hub-modal-input" type="text" placeholder="e.g. Billing Console Redesign" value="${escapeHtmlAttr(state.name)}" />
           </label>
+          ${
+            this.antigravityProjects.length > 0
+              ? `<label class="hub-modal-field">
+                  <span>Bind to Antigravity project</span>
+                  <select id="hub-new-proj-ag" class="hub-modal-input">${agOptionsHtml}</select>
+                </label>`
+              : ''
+          }
           <div class="hub-modal-field">
             <span>Storage location</span>
             <div class="hub-filters" role="group" aria-label="Storage location">
-              <button type="button" class="hub-chip" data-new-storage="standalone" data-active="${state.storage === 'standalone'}">Standalone</button>
-              <button type="button" class="hub-chip" data-new-storage="repo" data-active="${state.storage === 'repo'}">Link Current Repo</button>
+              <button type="button" class="hub-chip" data-new-storage="standalone" data-active="${state.storage === 'standalone'}">Local Managed (Zero Git Noise)</button>
+              <button type="button" class="hub-chip" data-new-storage="repo" data-active="${state.storage === 'repo'}">Store in Repo .design/</button>
             </div>
           </div>
           <div class="hub-modal-field">
@@ -25090,6 +25485,12 @@ class ProjectsHubController {
       `;
 
       const nameInput = backdrop.querySelector                  ('#hub-new-proj-name');
+      const agSelect = backdrop.querySelector                   ('#hub-new-proj-ag');
+      agSelect?.addEventListener('change', () => {
+        if (this.modal?.kind === 'new-project') {
+          this.modal.linkedWorkspacePath = agSelect.value;
+        }
+      });
       const banana = backdrop.querySelector                  ('#hub-new-banana');
       banana?.addEventListener('change', () => {
         state.banana = banana.checked;
@@ -25128,6 +25529,92 @@ class ProjectsHubController {
       });
       backdrop.querySelector('#hub-modal-submit')?.addEventListener('click', () => {
         void this.submitNewProjectModal();
+      });
+      return;
+    }
+
+    if (state.kind === 'link-project') {
+      const listHtml =
+        this.antigravityProjects.length > 0
+          ? `<div class="hub-ag-picker-list">${this.antigravityProjects
+              .map(
+                (ag) => `
+                  <button type="button" class="hub-ag-picker-row" data-ag-ws="${escapeHtmlAttr(ag.workspacePath)}" data-active="${state.workspacePath === ag.workspacePath && !state.customPath.trim()}">
+                    <span class="hub-ag-picker-main">
+                      <span class="hub-ag-picker-name">⎇ ${escapeHtml(ag.name)}</span>
+                      <span class="hub-ag-picker-path" title="${escapeHtmlAttr(ag.workspacePath)}">${escapeHtml(formatCompactPath(ag.workspacePath))}</span>
+                    </span>
+                    <span class="hub-ag-picker-count">${ag.linkedDesignCount} ${ag.linkedDesignCount === 1 ? 'board set' : 'board sets'}</span>
+                  </button>
+                `,
+              )
+              .join('')}</div>`
+          : `<p class="hub-modal-desc">Open a conversation in any Antigravity project once to auto-discover it here, or paste a local project folder path below.</p>`;
+
+      const effectiveTarget = state.customPath.trim() || state.workspacePath.trim();
+      backdrop.innerHTML = `
+        <div class="hub-modal-card" role="dialog" aria-modal="true" aria-label="Link to Antigravity Project">
+          <h2 class="hub-modal-title">Link "${escapeHtml(state.project.title)}"</h2>
+          <p class="hub-modal-desc">In-place binding — your files stay where they are without writing <code>.design/</code> into Git.</p>
+          ${listHtml}
+          <label class="hub-modal-field">
+            <span>Or enter workspace folder path</span>
+            <input id="hub-link-custom-path" class="hub-modal-input" type="text" placeholder="/path/to/your-project" value="${escapeHtmlAttr(state.customPath)}" />
+          </label>
+          <label class="hub-toggle-row">
+            <input type="checkbox" id="hub-link-set-default" ${state.setAsDefault ? 'checked' : ''} ${state.busy ? 'disabled' : ''} />
+            <span>Set as default canvas for <code>/design</code> in this project</span>
+          </label>
+          <div class="hub-modal-footer">
+            <button type="button" class="hub-ghost-btn" id="hub-modal-cancel">Cancel</button>
+            <button type="button" class="hub-primary-btn" id="hub-modal-submit" ${state.busy || !effectiveTarget ? 'disabled' : ''}>${state.busy ? 'Linking…' : 'Save Link'}</button>
+          </div>
+        </div>
+      `;
+
+      backdrop.querySelectorAll                   ('[data-ag-ws]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (this.modal?.kind !== 'link-project') return;
+          this.modal.workspacePath = btn.dataset.agWs ?? '';
+          this.modal.customPath = '';
+          this.renderModal();
+        });
+      });
+      const customInput = backdrop.querySelector                  ('#hub-link-custom-path');
+      customInput?.addEventListener('input', () => {
+        if (this.modal?.kind === 'link-project') {
+          this.modal.customPath = customInput.value;
+          const submitBtn = backdrop.querySelector                   ('#hub-modal-submit');
+          if (submitBtn) submitBtn.disabled = Boolean(this.modal.busy || !(this.modal.customPath.trim() || this.modal.workspacePath.trim()));
+        }
+      });
+      const defToggle = backdrop.querySelector                  ('#hub-link-set-default');
+      defToggle?.addEventListener('change', () => {
+        if (this.modal?.kind === 'link-project') this.modal.setAsDefault = defToggle.checked;
+      });
+      backdrop.querySelector('#hub-modal-cancel')?.addEventListener('click', () => {
+        this.modal = null;
+        this.renderModal();
+      });
+      backdrop.querySelector('#hub-modal-submit')?.addEventListener('click', async () => {
+        if (this.modal?.kind !== 'link-project' || this.modal.busy) return;
+        const targetWs = this.modal.customPath.trim() || this.modal.workspacePath.trim();
+        if (!targetWs) return;
+        this.modal.busy = true;
+        this.renderModal();
+        const ok = await this.runLinkProject({
+          action: 'link',
+          designProjectRoot: this.modal.project.rootPath,
+          workspacePath: targetWs,
+          setAsDefault: this.modal.setAsDefault,
+        });
+        if (ok) {
+          this.modal = null;
+          this.renderModal();
+        } else if (this.modal?.kind === 'link-project') {
+          this.modal.busy = false;
+          this.renderModal();
+        }
       });
       return;
     }
@@ -25402,6 +25889,7 @@ class ProjectsHubController {
     const res = await this.host.onCreateProject({
       name,
       storage: this.modal.storage,
+      ...(this.modal.linkedWorkspacePath ? { linkedWorkspacePath: this.modal.linkedWorkspacePath, setAsDefault: true } : {}),
       ...(this.modal.platform ? { platform: this.modal.platform } : {}),
     });
     if (res.ok) {
@@ -25416,6 +25904,29 @@ class ProjectsHubController {
       }
       this.host.onShowToast(res.error || 'Could not create project');
     }
+  }
+
+          async runLinkProject(params   
+                                              
+                              
+                           
+                           
+   )                   {
+    if (!this.host.onLinkProject) return false;
+    const res = await this.host.onLinkProject(params);
+    if (!res.ok) {
+      this.host.onShowToast(res.error || 'Could not update project link');
+      return false;
+    }
+    const msg =
+      params.action === 'unlink'
+        ? 'Unlinked from Antigravity project'
+        : params.action === 'set-default'
+          ? 'Updated default /design project'
+          : 'Linked to Antigravity project';
+    this.host.onShowToast(msg, 2600);
+    await this.refreshData();
+    return true;
   }
 
           async runManageProject(

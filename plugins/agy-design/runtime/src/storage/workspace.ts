@@ -30,6 +30,9 @@ export {
   readBoardSource, migrateTopologyToV2, listProjects, recordRecentProject, relativeFromDesign,
   isEphemeralTempPath, hasExplicitRegistryOverride, getStandaloneProjectsDir, detectProjectSource,
   readActiveProjectRoot, createDesignProject, setActiveProject, manageDesignProject, listAllDrafts,
+  readCurrentAntigravityWorkspace, registerAntigravityProject, resolveDesignProjectForWorkspace,
+  resolveCodeWorkspaceRoot, resolveLinkedAntigravityProjectId, listAntigravityProjects,
+  linkDesignProject, unlinkDesignProject, setProjectDefaultDesign, listLinkedDesignProjectsForWorkspace,
 } from './topology.ts';
 export {
   computeStructuralDiff, getDiffPair, patchElementStylesInHtml, patchElementTextInHtml,

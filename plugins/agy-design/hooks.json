@@ -1,0 +1,11 @@
+{
+  "agy-design-project-context": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./scripts/session-start-hook.mjs",
+        "timeout": 5
+      }
+    ]
+  }
+}

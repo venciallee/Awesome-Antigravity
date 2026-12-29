@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { scanWorkspaceDesignSystem } from './scanners.ts';
 import type { ScannedComponent, ScannedToken, TokenCategory } from './scanners.ts';
 import { computeFiveVectorDrift, linkBoardToCode, scanCodeDesignRefs } from './traceability.ts';
@@ -217,9 +217,10 @@ function buildTokenSnapshotMap(tokens: readonly ScannedToken[]): Record<string, 
 
 export async function indexDesignSystem(
   workspaceRoot: string,
-  opts?: { maxComponents?: number },
+  opts?: { maxComponents?: number; codeRoot?: string },
 ): Promise<IndexDesignSystemResult> {
-  const scan = scanWorkspaceDesignSystem(workspaceRoot, opts);
+  const sourceRoot = opts?.codeRoot ? resolve(opts.codeRoot) : workspaceRoot;
+  const scan = scanWorkspaceDesignSystem(sourceRoot, opts);
   const designDir = join(workspaceRoot, '.design');
   mkdirSync(designDir, { recursive: true });
 
@@ -250,7 +251,7 @@ export async function indexDesignSystem(
 
   const sourceFileHashes: Record<string, string> = {};
   for (const relPath of scan.scannedFiles) {
-    const full = join(workspaceRoot, relPath);
+    const full = join(sourceRoot, relPath);
     try {
       sourceFileHashes[relPath] = sha256(readFileSync(full, 'utf8'));
     } catch {
@@ -279,7 +280,11 @@ export async function indexDesignSystem(
   };
 }
 
-export async function checkDesignDrift(workspaceRoot: string): Promise<CheckDesignDriftResult> {
+export async function checkDesignDrift(
+  workspaceRoot: string,
+  opts?: { codeRoot?: string },
+): Promise<CheckDesignDriftResult> {
+  const sourceRoot = opts?.codeRoot ? resolve(opts.codeRoot) : workspaceRoot;
   const designDir = join(workspaceRoot, '.design');
   mkdirSync(designDir, { recursive: true });
   const syncStatePath = join(designDir, 'sync-state.json');
@@ -287,7 +292,10 @@ export async function checkDesignDrift(workspaceRoot: string): Promise<CheckDesi
   const driftReportPath = join(designDir, 'DESIGN-SYNC.md');
 
   if (!existsSync(syncStatePath)) {
-    const fiveVec = await computeFiveVectorDrift(workspaceRoot, { tokenDriftCount: 0 });
+    const fiveVec = await computeFiveVectorDrift(workspaceRoot, {
+      tokenDriftCount: 0,
+      codeRoot: sourceRoot,
+    });
     const summary = fiveVec.hasDrift
       ? `No sync baseline found; 5-vector traceability detected drift (${Object.entries(fiveVec.counts)
           .filter(([, c]) => c > 0)
@@ -320,14 +328,14 @@ export async function checkDesignDrift(workspaceRoot: string): Promise<CheckDesi
   }
 
   const baseline = JSON.parse(readFileSync(syncStatePath, 'utf8')) as SyncState;
-  const currentScan = scanWorkspaceDesignSystem(workspaceRoot);
+  const currentScan = scanWorkspaceDesignSystem(sourceRoot);
   const currentTokenMap = buildTokenSnapshotMap(currentScan.tokens);
   const currentBoards = hashBoardFiles(designDir);
 
   // Leg 1: Codebase source drift (code changed since last index)
   const codeChangedFiles: string[] = [];
   for (const relPath of Object.keys(baseline.sourceFileHashes)) {
-    const full = join(workspaceRoot, relPath);
+    const full = join(sourceRoot, relPath);
     if (!existsSync(full)) {
       codeChangedFiles.push(`${relPath} (deleted)`);
       continue;
@@ -381,6 +389,7 @@ export async function checkDesignDrift(workspaceRoot: string): Promise<CheckDesi
   const changedTokens = tokenDiffs.length + (designTokensModified && tokenDiffs.length === 0 ? 1 : 0);
   const fiveVec = await computeFiveVectorDrift(workspaceRoot, {
     tokenDriftCount: changedTokens,
+    codeRoot: sourceRoot,
     tokenDriftSummary:
       changedTokens > 0
         ? `${changedTokens} token delta(s) between codebase and .design/tokens.json.`

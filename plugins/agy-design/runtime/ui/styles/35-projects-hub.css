@@ -1561,3 +1561,84 @@
     transition: none !important;
   }
 }
+
+/* --- Antigravity Project Linking Badges & Picker Modal --- */
+.proj-link-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: rgba(59, 130, 246, 0.16);
+  border: 1px solid rgba(96, 165, 250, 0.30);
+  color: var(--ag-ink);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.hub-ag-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.hub-ag-picker-row {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--ag-hairline);
+  background: var(--ag-bg-panel);
+  color: var(--ag-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+
+.hub-ag-picker-row[data-active="true"] {
+  border-color: var(--ag-accent);
+  background: rgba(59, 130, 246, 0.14);
+}
+
+.hub-ag-picker-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hub-ag-picker-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ag-ink);
+}
+
+.hub-ag-picker-path {
+  font-size: 11px;
+  color: var(--ag-ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hub-ag-picker-count {
+  font-size: 11px;
+  color: var(--ag-ink-secondary);
+  flex-shrink: 0;
+}
+
+.hub-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ag-ink);
+  cursor: pointer;
+}

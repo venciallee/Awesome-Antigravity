@@ -256,17 +256,34 @@ export interface HubBoardPreviewsResult {
   remainingItems: HubPreviewRequestItem[];
 }
 
+export interface AntigravityProjectEntry {
+  workspacePath: string;
+  name: string;
+  projectId?: string;
+  defaultDesignProjectRoot?: string;
+  lastSeenAt: string;
+}
+
+export interface AntigravityProjectSummary extends AntigravityProjectEntry {
+  linkedDesignCount: number;
+  hasRepoDesignDir: boolean;
+}
+
 export interface ProjectRegistryRecord {
   rootPath: string;
   title?: string;
   source?: ProjectSource;
   archived?: boolean;
+  linkedWorkspacePath?: string;
+  linkedProjectId?: string;
   updatedAt: string;
 }
 
 export interface ProjectRegistryFile {
-  schemaVersion: 1 | 2;
+  schemaVersion: 1 | 2 | 3;
   activeProjectRoot?: string;
+  currentAntigravityWorkspace?: string;
+  antigravityProjects?: AntigravityProjectEntry[];
   projects: ProjectRegistryRecord[];
 }
 
@@ -277,6 +294,10 @@ export interface ProjectSummary {
   rootPath?: string;
   source?: ProjectSource;
   archived?: boolean;
+  linkedWorkspacePath?: string;
+  linkedProjectName?: string;
+  linkedProjectId?: string;
+  isProjectDefault?: boolean;
   formatVersion: 1 | 2;
   boardCount: number;
   approvedCount: number;

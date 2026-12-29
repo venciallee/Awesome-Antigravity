@@ -33,7 +33,10 @@ import {
   hasExplicitRegistryOverride,
   isEphemeralTempPath,
   isWorkspaceInitialized,
+  linkDesignProject,
   listAllDrafts,
+  listAntigravityProjects,
+  listLinkedDesignProjectsForWorkspace,
   listProjects,
   listSnapshots,
   manageDesignProject,
@@ -43,13 +46,20 @@ import {
   readActiveProjectRoot,
   readAssetChunk,
   readComments,
+  readCurrentAntigravityWorkspace,
   readManifest,
   readTokensCss,
   readTweaks,
   recordRecentProject,
+  registerAntigravityProject,
+  resolveCodeWorkspaceRoot,
   resolveDesignPath,
+  resolveDesignProjectForWorkspace,
+  resolveLinkedAntigravityProjectId,
   setActiveProject,
   setBoardStatus,
+  setProjectDefaultDesign,
+  unlinkDesignProject,
   upsertBoard,
 } from '../storage/workspace.js';
 import { runDesignGc } from '../storage/gc.js';
@@ -288,11 +298,22 @@ function resolveWorkspaceRoot(
   fallbackRoot        ,
   opts                             ,
 )         {
-  if (typeof args.workspaceRoot === 'string' && args.workspaceRoot.trim()) {
-    return resolve(args.workspaceRoot);
-  }
-  if (typeof args.projectDir === 'string' && args.projectDir.trim()) {
-    return resolve(args.projectDir);
+  const explicitRaw =
+    typeof args.workspaceRoot === 'string' && args.workspaceRoot.trim()
+      ? args.workspaceRoot.trim()
+      : typeof args.projectDir === 'string' && args.projectDir.trim()
+        ? args.projectDir.trim()
+        : undefined;
+  if (explicitRaw) {
+    const absExplicit = resolve(explicitRaw);
+    if (!isWorkspaceInitialized(absExplicit)) {
+      const allowBindLookup = !isEphemeralTempPath(absExplicit) || hasExplicitRegistryOverride();
+      if (allowBindLookup) {
+        const bound = resolveDesignProjectForWorkspace(absExplicit);
+        if (bound) return bound.designProjectRoot;
+      }
+    }
+    return absExplicit;
   }
   if (process.env.AGY_DESIGN_WORKSPACE) {
     return resolve(process.env.AGY_DESIGN_WORKSPACE);
@@ -300,6 +321,16 @@ function resolveWorkspaceRoot(
   const absFallback = resolve(fallbackRoot);
   const allowActiveResolution = !isEphemeralTempPath(absFallback) || hasExplicitRegistryOverride();
   if (allowActiveResolution) {
+    const agWs =
+      typeof args.antigravityWorkspace === 'string' && args.antigravityWorkspace.trim()
+        ? resolve(args.antigravityWorkspace.trim())
+        : readCurrentAntigravityWorkspace();
+    if (agWs) {
+      const bound = resolveDesignProjectForWorkspace(agWs);
+      if (bound) {
+        return bound.designProjectRoot;
+      }
+    }
     const activeRoot = readActiveProjectRoot();
     if (activeRoot) {
       if (opts?.isOpenCanvas) {
@@ -468,6 +499,11 @@ export function createDesignMcpServer(opts
         type: 'object',
         properties: {
           workspaceRoot: { type: 'string', description: 'Workspace directory containing .design/' },
+          antigravityWorkspace: {
+            type: 'string',
+            description:
+              'Optional current Antigravity project workspace path. Resolves its linked default design project without creating .design/ inside the git repository when unlinked.',
+          },
           focusBoardId: { type: 'string', description: 'Optional board ID to focus in viewport' },
           title: { type: 'string', description: 'Optional project title if initializing .design/' },
           platform: {
@@ -484,7 +520,32 @@ export function createDesignMcpServer(opts
       _meta: OPEN_CANVAS_META,
     },
     async (args) => {
-      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot, { isOpenCanvas: true });
+      const agWsRaw =
+        typeof args.antigravityWorkspace === 'string' && args.antigravityWorkspace.trim()
+          ? resolve(args.antigravityWorkspace.trim())
+          : undefined;
+      const explicitDesignRoot =
+        typeof args.workspaceRoot === 'string' && args.workspaceRoot.trim()
+          ? resolve(args.workspaceRoot.trim())
+          : undefined;
+
+      let agContext                                                                     ;
+      let needsProjectLinkChoice = false;
+      if (agWsRaw) {
+        registerAntigravityProject({ workspacePath: agWsRaw, setCurrent: true });
+        agContext = listLinkedDesignProjectsForWorkspace(agWsRaw);
+        if (agContext.linkedProjects.length === 0 && (!explicitDesignRoot || explicitDesignRoot === agWsRaw)) {
+          needsProjectLinkChoice = true;
+        }
+      }
+
+      const workspaceRoot =
+        agContext?.defaultDesignProjectRoot && (!explicitDesignRoot || explicitDesignRoot === agWsRaw)
+          ? agContext.defaultDesignProjectRoot
+          : needsProjectLinkChoice
+            ? readActiveProjectRoot() ?? defaultWorkspaceRoot
+            : resolveWorkspaceRoot(args, defaultWorkspaceRoot, { isOpenCanvas: true });
+
       const explicitPacks = Array.isArray(args.activePacks)
         ? args.activePacks.filter((x)              => typeof x === 'string' && x.trim().length > 0)
         : undefined;
@@ -492,13 +553,36 @@ export function createDesignMcpServer(opts
         explicitPacks !== undefined
           ? explicitPacks
           : inferDefaultPacksForPlatform(typeof args.platform === 'string' ? args.platform : undefined);
-      const manifest = ensureDesignWorkspace(workspaceRoot, {
-        title: typeof args.title === 'string' ? args.title : undefined,
-        activePacks: initialPacks,
-      });
-      recordRecentProject(workspaceRoot);
+
+      // Avoid silently creating .design/ inside an unlinked git repo when first-use link choice is pending
+      const manifest =
+        needsProjectLinkChoice && !isWorkspaceInitialized(workspaceRoot)
+          ? {
+              schemaVersion: 1         ,
+              formatVersion: 2         ,
+              projectId: 'unlinked',
+              title: agContext?.projectName ?? 'Untitled Design',
+              rev: 0,
+              tokensHash: '',
+              tweaksHash: '',
+              activePacks: initialPacks,
+              defaultCamera: { tx: 64, ty: 64, z: 0.75 },
+              sections: {},
+              boards: {},
+              edges: {},
+            }
+          : ensureDesignWorkspace(workspaceRoot, {
+              title: typeof args.title === 'string' ? args.title : undefined,
+              activePacks: initialPacks,
+            });
+      if (!needsProjectLinkChoice) {
+        recordRecentProject(workspaceRoot);
+      }
       const allowActive = !isEphemeralTempPath(workspaceRoot) || hasExplicitRegistryOverride();
-      const activeProjectRoot = (allowActive ? readActiveProjectRoot() : undefined) ?? workspaceRoot;
+      const activeProjectRoot =
+        agContext?.defaultDesignProjectRoot ??
+        (allowActive ? readActiveProjectRoot() : undefined) ??
+        workspaceRoot;
       const focusBoardId = typeof args.focusBoardId === 'string' ? args.focusBoardId : undefined;
       const availablePackIds = listAvailablePacks(pluginRoot, workspaceRoot).map((p) => p.id);
       const compact = buildCompactOpenManifest(
@@ -508,8 +592,36 @@ export function createDesignMcpServer(opts
         focusBoardId,
         activeProjectRoot,
       );
+      if (agContext) {
+        compact.antigravityProject = {
+          workspacePath: agContext.workspacePath,
+          projectName: agContext.projectName,
+          ...(agContext.projectId ? { projectId: agContext.projectId } : {}),
+          ...(agContext.defaultDesignProjectRoot
+            ? { defaultDesignProjectRoot: agContext.defaultDesignProjectRoot }
+            : {}),
+          linkedCount: agContext.linkedProjects.length,
+          linkedProjects: agContext.linkedProjects.map((p) => ({
+            title: p.title,
+            rootPath: p.rootPath,
+            source: p.source,
+            boardCount: p.boardCount,
+            platforms: p.platforms,
+            isProjectDefault: Boolean(p.isProjectDefault),
+          })),
+          needsProjectLinkChoice,
+        };
+      }
       const boardCount = Object.keys(manifest.boards).length;
-      const summary = `Opened "${manifest.title}" (rev ${manifest.rev}, ${boardCount} boards, packs: ${manifest.activePacks.join(', ') || 'none'}).`;
+      const linkedNote =
+        agContext && needsProjectLinkChoice
+          ? ` Antigravity project "${agContext.projectName}" has no linked design project yet — offer the user to create a local managed design project linked to it, link an existing standalone board, or keep unlinked.`
+          : agContext && agContext.linkedProjects.length > 1
+            ? ` Linked to Antigravity project "${agContext.projectName}" (${agContext.linkedProjects.length} design projects: ${agContext.linkedProjects.map((p) => p.title).join(', ')}).`
+            : agContext
+              ? ` Linked to Antigravity project "${agContext.projectName}".`
+              : '';
+      const summary = `Opened "${manifest.title}" (rev ${manifest.rev}, ${boardCount} boards, packs: ${manifest.activePacks.join(', ') || 'none'}).${linkedNote}`;
       return okResult(summary, compact);
     },
   );
@@ -520,7 +632,7 @@ export function createDesignMcpServer(opts
       name: 'design_create_project',
       title: 'Create Design Project',
       description:
-        'Create and register a new standalone or repo-linked AGY Design project, bind it as the active project, and return its manifest and summary.',
+        'Create and register a new Local Managed (standalone, zero Git noise) or repo-stored AGY Design project, optionally link it to an Antigravity project workspace, bind it as active, and return its manifest and summary.',
       inputSchema: {
         type: 'object',
         required: ['name'],
@@ -528,12 +640,24 @@ export function createDesignMcpServer(opts
           name: { type: 'string', description: 'Human-readable project name' },
           workspaceRoot: {
             type: 'string',
-            description: 'Optional target directory (used when linking a repo or choosing a custom root)',
+            description: 'Optional target directory (used when storage is "repo" or choosing a custom root)',
           },
           storage: {
             type: 'string',
             enum: ['standalone', 'repo'],
-            description: 'Storage mode: standalone (default) or repo',
+            description: 'Storage mode: standalone (default, local managed outside Git) or repo (.design/ inside repo)',
+          },
+          linkedWorkspacePath: {
+            type: 'string',
+            description: 'Optional Antigravity project workspace path to bind this design project to (in-place metadata link)',
+          },
+          linkedProjectId: {
+            type: 'string',
+            description: 'Optional Antigravity projectId to associate with this design project for Open in Chat',
+          },
+          setAsDefault: {
+            type: 'boolean',
+            description: 'Set this design project as the default /design canvas for linkedWorkspacePath (default true when linked)',
           },
           platform: {
             type: 'string',
@@ -555,16 +679,112 @@ export function createDesignMcpServer(opts
         name: String(args.name ?? ''),
         workspaceRoot: typeof args.workspaceRoot === 'string' ? args.workspaceRoot : undefined,
         storage,
+        linkedWorkspacePath:
+          typeof args.linkedWorkspacePath === 'string' ? args.linkedWorkspacePath : undefined,
+        linkedProjectId: typeof args.linkedProjectId === 'string' ? args.linkedProjectId : undefined,
+        setAsDefault: typeof args.setAsDefault === 'boolean' ? args.setAsDefault : undefined,
         platform: typeof args.platform === 'string' ? (args.platform                 ) : undefined,
         activePacks: Array.isArray(args.activePacks)
           ? args.activePacks.filter((x)              => typeof x === 'string')
           : undefined,
         defaultWorkspaceRoot,
       });
+      const linkMsg = res.project.linkedWorkspacePath
+        ? `, linked to Antigravity project "${res.project.linkedProjectName ?? res.project.linkedWorkspacePath}"`
+        : '';
       return okResult(
-        `Created project "${res.project.title}" at ${res.workspaceRoot} (${res.project.source}).`,
+        `Created project "${res.project.title}" at ${res.workspaceRoot} (${res.project.source}${linkMsg}).`,
         res                                      ,
       );
+    },
+  );
+
+  // 1c. Link / Unlink / Set Default Design Project for an Antigravity Workspace (visible to model + app)
+  server.registerTool(
+    {
+      name: 'design_link_project',
+      title: 'Link Design Project to Antigravity Project',
+      description:
+        'Bind, unbind, or set the default AGY Design project for an Antigravity workspace in-place (without moving files or writing .design/ into Git).',
+      inputSchema: {
+        type: 'object',
+        required: ['action'],
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['link', 'unlink', 'set-default', 'list-antigravity-projects'],
+            description: 'Binding operation to perform',
+          },
+          designProjectRoot: {
+            type: 'string',
+            description: 'Design project rootPath containing .design/ (required for link, unlink, set-default)',
+          },
+          workspacePath: {
+            type: 'string',
+            description: 'Antigravity project workspace path (required for link and set-default)',
+          },
+          projectId: {
+            type: 'string',
+            description: 'Optional Antigravity projectId',
+          },
+          projectName: {
+            type: 'string',
+            description: 'Optional display name for the Antigravity project',
+          },
+          setAsDefault: {
+            type: 'boolean',
+            description: 'When linking, also make this design project the default for /design in workspacePath',
+          },
+        },
+      },
+      _meta: { ui: { visibility: ['model', 'app'] } },
+    },
+    async (args) => {
+      const action = String(args.action ?? '');
+      if (action === 'list-antigravity-projects') {
+        const projects = listAntigravityProjects();
+        const currentAntigravityWorkspace = readCurrentAntigravityWorkspace();
+        return okResult(
+          `Found ${projects.length} known Antigravity project(s).`,
+          {
+            antigravityProjects: projects,
+            ...(currentAntigravityWorkspace ? { currentAntigravityWorkspace } : {}),
+          },
+        );
+      }
+      if (action === 'unlink') {
+        const res = unlinkDesignProject({
+          designProjectRoot: String(args.designProjectRoot ?? ''),
+        });
+        return okResult(
+          `Unlinked design project ${res.designProjectRoot}.`,
+          res                                      ,
+        );
+      }
+      if (action === 'set-default') {
+        const res = setProjectDefaultDesign({
+          workspacePath: String(args.workspacePath ?? ''),
+          designProjectRoot: String(args.designProjectRoot ?? ''),
+        });
+        return okResult(
+          `Set "${res.project.title}" as default /design project for ${res.workspacePath}.`,
+          res                                      ,
+        );
+      }
+      if (action === 'link') {
+        const res = linkDesignProject({
+          designProjectRoot: String(args.designProjectRoot ?? ''),
+          workspacePath: String(args.workspacePath ?? ''),
+          projectId: typeof args.projectId === 'string' ? args.projectId : undefined,
+          projectName: typeof args.projectName === 'string' ? args.projectName : undefined,
+          setAsDefault: typeof args.setAsDefault === 'boolean' ? args.setAsDefault : undefined,
+        });
+        return okResult(
+          `Linked "${res.project.title}" to Antigravity project ${res.linkedWorkspacePath}${res.isProjectDefault ? ' (default)' : ''}.`,
+          res                                      ,
+        );
+      }
+      throw new Error(`Unsupported design_link_project action: ${action}`);
     },
   );
 
@@ -623,15 +843,24 @@ export function createDesignMcpServer(opts
         type: 'object',
         properties: {
           workspaceRoot: { type: 'string' },
+          codeRoot: {
+            type: 'string',
+            description: 'Optional source code directory to scan (defaults to linked Antigravity workspace when design project is local-managed)',
+          },
           maxComponents: { type: 'number' },
         },
       },
     },
     async (args) => {
       const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const codeRoot = resolveCodeWorkspaceRoot(
+        workspaceRoot,
+        typeof args.codeRoot === 'string' ? args.codeRoot : undefined,
+      );
       const mod = await import('../indexer/index.js');
       const res = await mod.indexDesignSystem(workspaceRoot, {
         maxComponents: typeof args.maxComponents === 'number' ? args.maxComponents : undefined,
+        codeRoot,
       });
       return okResult(
         `Indexed ${res.tokenCount} tokens and ${res.componentCount} components (${res.stacksDetected.join(', ') || 'none'}) -> ${res.designMdPath}`,
@@ -648,13 +877,23 @@ export function createDesignMcpServer(opts
       description: 'Run 3-way SHA-256 drift detection between local codebase and .design/ artifacts.',
       inputSchema: {
         type: 'object',
-        properties: { workspaceRoot: { type: 'string' } },
+        properties: {
+          workspaceRoot: { type: 'string' },
+          codeRoot: {
+            type: 'string',
+            description: 'Optional source code directory (defaults to linked Antigravity workspace when design project is local-managed)',
+          },
+        },
       },
     },
     async (args) => {
       const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const codeRoot = resolveCodeWorkspaceRoot(
+        workspaceRoot,
+        typeof args.codeRoot === 'string' ? args.codeRoot : undefined,
+      );
       const mod = await import('../indexer/index.js');
-      const res = await mod.checkDesignDrift(workspaceRoot);
+      const res = await mod.checkDesignDrift(workspaceRoot, { codeRoot });
       return okResult(res.summary, res                                      );
     },
   );
@@ -1502,6 +1741,10 @@ export function createDesignMcpServer(opts
         required: ['boardId', 'path'],
         properties: {
           workspaceRoot: { type: 'string' },
+          codeRoot: {
+            type: 'string',
+            description: 'Optional source code directory (defaults to linked Antigravity workspace when design project is local-managed)',
+          },
           boardId: { type: 'string' },
           path: { type: 'string' },
           symbol: { type: 'string' },
@@ -1512,6 +1755,10 @@ export function createDesignMcpServer(opts
     },
     async (args) => {
       const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const codeRoot = resolveCodeWorkspaceRoot(
+        workspaceRoot,
+        typeof args.codeRoot === 'string' ? args.codeRoot : undefined,
+      );
       const mod = await import('../indexer/traceability.js');
       const res = await mod.linkBoardToCode(workspaceRoot, {
         boardId: String(args.boardId ?? ''),
@@ -1519,6 +1766,7 @@ export function createDesignMcpServer(opts
         symbol: typeof args.symbol === 'string' ? args.symbol : undefined,
         platform: typeof args.platform === 'string' ? args.platform : undefined,
         ticketRef: typeof args.ticketRef === 'string' ? args.ticketRef : undefined,
+        codeRoot,
       });
       return okResult(
         `Linked board "${res.boardId}" -> ${String(args.path)} (${res.codeRefsCount} refs in ${res.metaPath}).`,
@@ -2152,11 +2400,14 @@ export function createDesignMcpServer(opts
       }
 
       const url = `http://${lsAddress}/product.v1.ConversationService/CreateConversation`;
+      const projectDir = typeof args.projectDir === 'string' && args.projectDir.trim() ? args.projectDir.trim() : undefined;
+      const targetProjectId =
+        (projectDir ? resolveLinkedAntigravityProjectId(projectDir) : undefined) ??
+        process.env.ANTIGRAVITY_PROJECT_ID?.trim() ??
+        undefined;
       const body                          = {
         title,
-        ...(process.env.ANTIGRAVITY_PROJECT_ID
-          ? { projectId: process.env.ANTIGRAVITY_PROJECT_ID }
-          : {}),
+        ...(targetProjectId ? { projectId: targetProjectId } : {}),
         tags: ['agy-design'],
         prompt: [{ text: prompt }],
       };

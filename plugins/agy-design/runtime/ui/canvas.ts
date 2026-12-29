@@ -85,6 +85,7 @@ import { copyTextToClipboard, formatElementDisplayName } from './ue/dom-utils.ts
 import { InspectorPanelController } from './ue/inspector-panel.ts';
 import { detectPreferredTheme, EMPTY_ARTBOARD_PRESETS } from './ue/presets.ts';
 import type {
+  HubAntigravityProjectItem,
   HubBoardPreviewsPayload,
   HubDraftItem,
   HubDraftsPayload,
@@ -168,6 +169,8 @@ export class AntigravityCanvasApp {
   private flowMode: FlowDisplayMode = 'all';
   private showRawDom = false;
   private activeWorkspaceRoot: string | undefined = undefined;
+  private currentAntigravityWorkspace: string | undefined = undefined;
+  private antigravityProjects: HubAntigravityProjectItem[] = [];
   private availableProjects: ProjectSummaryItem[] = [];
   private hubProjects: HubProjectItem[] = [];
   private projectsDigest = '';
@@ -566,7 +569,56 @@ export class AntigravityCanvasApp {
       onAddPage: () => this.addPage(),
       onRenamePage: (pageId, name) => this.renamePage(pageId, name),
       onDeletePage: (pageId) => this.deletePage(pageId),
-      getProjects: () => this.availableProjects,
+      getProjects: () =>
+        this.hubProjects
+          .filter((p) => !p.archived)
+          .map((p) => ({
+            id: p.slug,
+            title: p.title,
+            rootPath: p.rootPath,
+            boardCount: p.boardCount,
+            updatedAt: p.updatedAt,
+            linkedWorkspacePath: p.linkedWorkspacePath,
+            linkedProjectName: p.linkedProjectName,
+            isProjectDefault: p.isProjectDefault,
+          })),
+      getCurrentAntigravityProject: () => {
+        if (!this.currentAntigravityWorkspace) return undefined;
+        const match = this.antigravityProjects.find(
+          (ag) => ag.workspacePath === this.currentAntigravityWorkspace,
+        );
+        const fallbackName =
+          this.currentAntigravityWorkspace.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() ||
+          this.currentAntigravityWorkspace;
+        return {
+          workspacePath: this.currentAntigravityWorkspace,
+          name: match?.name || fallbackName,
+        };
+      },
+      onLinkProjectToCurrentWorkspace: async (designProjectRoot) => {
+        if (!this.currentAntigravityWorkspace) return;
+        const res = await this.linkDesignProject({
+          action: 'link',
+          designProjectRoot,
+          workspacePath: this.currentAntigravityWorkspace,
+          setAsDefault: false,
+        });
+        if (res.ok) {
+          this.chrome.showToast('Linked board set to current Antigravity project', 2600);
+          await this.refreshProjectsList();
+        }
+      },
+      onSetProjectDefault: async (workspacePath, designProjectRoot) => {
+        const res = await this.linkDesignProject({
+          action: 'set-default',
+          designProjectRoot,
+          workspacePath,
+        });
+        if (res.ok) {
+          this.chrome.showToast('Updated default /design canvas for this project', 2600);
+          await this.refreshProjectsList();
+        }
+      },
       getActiveWorkspaceRoot: () => this.activeWorkspaceRoot,
       onRefreshProjects: () => void this.refreshProjectsList(),
       onSelectProject: (p) => void this.switchToProject(p),
@@ -682,6 +734,7 @@ export class AntigravityCanvasApp {
         onStartChatForProject: (proj) => this.startChatForProject(proj),
         onOpenBananaDesign: () => this.chrome.toggleAskPopover(true, true),
         onCreateProject: (params) => this.createDesignProject(params),
+        onLinkProject: (params) => this.linkDesignProject(params),
         onManageProject: (params) => this.manageDesignProject(params),
         onBulkUpdateBoards: (params) => this.bulkUpdateCrossProjectBoards(params),
         onFetchHubPreviews: (params) => this.fetchHubPreviews(params),
@@ -2000,12 +2053,20 @@ export class AntigravityCanvasApp {
       projects?: Array<Record<string, unknown>>;
       activeProject?: string;
       activeProjectRoot?: string;
+      antigravityProjects?: HubAntigravityProjectItem[];
+      currentAntigravityWorkspace?: string;
     };
     const rawList = Array.isArray(sc.projects) ? sc.projects : [];
     const hubList = rawList.map(normalizeHubProject);
     const summaryList = rawList.map(normalizeServerProjectSummary);
     this.hubProjects = hubList;
     this.availableProjects = summaryList;
+    if (Array.isArray(sc.antigravityProjects)) {
+      this.antigravityProjects = sc.antigravityProjects;
+    }
+    if (typeof sc.currentAntigravityWorkspace === 'string' && sc.currentAntigravityWorkspace) {
+      this.currentAntigravityWorkspace = sc.currentAntigravityWorkspace;
+    }
     this.libraryView?.setProjects(summaryList, sc.activeProject);
     if (typeof sc.activeProjectRoot === 'string' && sc.activeProjectRoot) {
       this.activeWorkspaceRoot = sc.activeProjectRoot;
@@ -2015,6 +2076,8 @@ export class AntigravityCanvasApp {
       activeProjectRoot:
         typeof sc.activeProjectRoot === 'string' ? sc.activeProjectRoot : this.activeWorkspaceRoot,
       projects: hubList,
+      antigravityProjects: this.antigravityProjects,
+      currentAntigravityWorkspace: this.currentAntigravityWorkspace,
     };
   }
 
@@ -2291,16 +2354,24 @@ export class AntigravityCanvasApp {
     name: string;
     storage: 'standalone' | 'repo';
     platform?: string;
+    linkedWorkspacePath?: string;
+    setAsDefault?: boolean;
   }): Promise<{ ok: boolean; error?: string }> {
     if (!this.bridge.isConnected()) {
       return { ok: false, error: 'Offline preview cannot create workspace directories' };
     }
     try {
+      const targetRepoRoot =
+        params.storage === 'repo'
+          ? params.linkedWorkspacePath || this.currentAntigravityWorkspace || this.activeWorkspaceRoot
+          : undefined;
       const res = await this.scheduler.schedule('write', () =>
         this.bridge.callServerTool('design_create_project', {
           name: params.name,
           storage: params.storage,
-          ...(params.storage === 'repo' && this.activeWorkspaceRoot ? { workspaceRoot: this.activeWorkspaceRoot } : {}),
+          ...(targetRepoRoot ? { workspaceRoot: targetRepoRoot } : {}),
+          ...(params.linkedWorkspacePath ? { linkedWorkspacePath: params.linkedWorkspacePath } : {}),
+          ...(params.setAsDefault !== undefined ? { setAsDefault: params.setAsDefault } : {}),
           ...(params.platform ? { platform: params.platform } : {}),
         }),
       );
@@ -2339,6 +2410,26 @@ export class AntigravityCanvasApp {
       });
       void this.refreshProjectsList();
       this.chrome.showToast(`Created project: ${params.name}`, 3000);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  private async linkDesignProject(params: {
+    action: 'link' | 'unlink' | 'set-default';
+    designProjectRoot: string;
+    workspacePath?: string;
+    setAsDefault?: boolean;
+  }): Promise<{ ok: boolean; error?: string }> {
+    if (!this.bridge.isConnected()) return { ok: false, error: 'Not connected to workspace' };
+    try {
+      const res = await this.scheduler.schedule('write', () =>
+        this.bridge.callServerTool('design_link_project', params),
+      );
+      if (res.isError) {
+        return { ok: false, error: String(res.content?.[0]?.text ?? 'Project link action failed') };
+      }
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };

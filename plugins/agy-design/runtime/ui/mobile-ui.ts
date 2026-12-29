@@ -99,7 +99,19 @@ export interface MobileUiHost {
   onAddPage?: () => void;
   onRenamePage?: (pageId: string, name: string) => void;
   onDeletePage?: (pageId: string) => void;
-  getProjects?: () => Array<{ id: string; title: string; rootPath: string; boardCount: number; updatedAt?: string }>;
+  getProjects?: () => Array<{
+    id: string;
+    title: string;
+    rootPath: string;
+    boardCount: number;
+    updatedAt?: string;
+    linkedWorkspacePath?: string;
+    linkedProjectName?: string;
+    isProjectDefault?: boolean;
+  }>;
+  getCurrentAntigravityProject?: () => { workspacePath: string; name: string } | undefined;
+  onLinkProjectToCurrentWorkspace?: (designProjectRoot: string) => Promise<void>;
+  onSetProjectDefault?: (workspacePath: string, designProjectRoot: string) => Promise<void>;
   getActiveWorkspaceRoot?: () => string | undefined;
   onRefreshProjects?: () => void;
   onSelectProject?: (project: { id: string; title: string; rootPath: string; boardCount: number; updatedAt?: string }) => void;
@@ -515,16 +527,27 @@ export class MobileUiController {
       const allBoards = this.host.getVisibleBoards();
       if (titleEl) titleEl.textContent = projects.length > 1 ? `Projects & Pages` : `Pages (${pages.length})`;
 
-      // Cross-Conversation Projects Switcher (`Projects (N)` + `+ New` + `All Projects & Drafts →`)
-      if (projects.length >= 1 || this.host.onOpenProjectsHub) {
+      // Cross-Conversation Projects Switcher (pinned `THIS PROJECT` when inside an Antigravity workspace)
+      const currentAg = this.host.getCurrentAntigravityProject?.();
+      const linkedForCurrent = currentAg
+        ? projects.filter((p) => p.linkedWorkspacePath === currentAg.workspacePath)
+        : [];
+      const unlinkedCandidates = currentAg
+        ? projects.filter((p) => !p.linkedWorkspacePath)
+        : [];
+      const displayedProjects = currentAg ? linkedForCurrent : projects;
+
+      if (projects.length >= 1 || currentAg || this.host.onOpenProjectsHub) {
         const projSection = document.createElement('div');
         projSection.className = 'sheet-projects-section';
         projSection.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding-bottom:8px;border-bottom:0.5px solid var(--ag-hairline);';
         const projHdr = document.createElement('div');
-        projHdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:0 2px 2px;';
+        projHdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 2px 2px;';
         const projLabel = document.createElement('span');
-        projLabel.style.cssText = 'font-size:10.5px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--ag-ink-muted);';
-        projLabel.textContent = `Projects (${projects.length})`;
+        projLabel.style.cssText = 'font-size:10.5px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--ag-ink-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        projLabel.textContent = currentAg
+          ? `This Project · ${currentAg.name} (${linkedForCurrent.length})`
+          : `Projects (${projects.length})`;
         projHdr.appendChild(projLabel);
 
         if (this.host.onOpenNewProject) {
@@ -532,7 +555,7 @@ export class MobileUiController {
           newProjBtn.type = 'button';
           newProjBtn.id = 'btn-pages-new-project';
           newProjBtn.className = 'comment-note-btn';
-          newProjBtn.style.cssText = 'height:22px;padding:0 8px;font-size:11px;font-weight:600;';
+          newProjBtn.style.cssText = 'height:22px;padding:0 8px;font-size:11px;font-weight:600;flex-shrink:0;';
           newProjBtn.textContent = '+ New';
           newProjBtn.addEventListener('click', () => {
             this.closeHalfSheet();
@@ -542,11 +565,11 @@ export class MobileUiController {
         }
         projSection.appendChild(projHdr);
 
-        if (projects.length > 0) {
+        if (displayedProjects.length > 0) {
           const projList = document.createElement('div');
           projList.style.cssText = 'display:flex;flex-direction:column;gap:4px;max-height:132px;overflow-y:auto;';
-          for (let idx = 0; idx < projects.length; idx++) {
-            const proj = projects[idx]!;
+          for (let idx = 0; idx < displayedProjects.length; idx++) {
+            const proj = displayedProjects[idx]!;
             const isCurrentProj = activeRoot
               ? proj.rootPath === activeRoot
               : idx === 0;
@@ -578,12 +601,21 @@ export class MobileUiController {
             titleSpan.textContent = proj.title || proj.id;
             leftWrap.appendChild(titleSpan);
 
+            const rightWrap = document.createElement('span');
+            rightWrap.style.cssText = 'display:inline-flex;align-items:center;gap:5px;flex-shrink:0;';
+            if (currentAg && proj.isProjectDefault) {
+              const defTag = document.createElement('span');
+              defTag.style.cssText = 'font-size:10px;font-weight:600;color:var(--ag-ok);';
+              defTag.textContent = 'Default';
+              rightWrap.appendChild(defTag);
+            }
             const countBadge = document.createElement('span');
             countBadge.style.cssText =
               'font-family:var(--ag-mono);font-size:10.5px;color:var(--ag-ink-secondary);padding:1px 6px;border-radius:999px;background:var(--ag-surface-2);flex-shrink:0;';
             countBadge.textContent = `${proj.boardCount}`;
+            rightWrap.appendChild(countBadge);
 
-            projBtn.append(leftWrap, countBadge);
+            projBtn.append(leftWrap, rightWrap);
             projBtn.addEventListener('click', () => {
               if (!isCurrentProj) {
                 this.host.onSelectProject?.(proj);
@@ -593,6 +625,59 @@ export class MobileUiController {
             projList.appendChild(projBtn);
           }
           projSection.appendChild(projList);
+        } else if (currentAg) {
+          const emptyNote = document.createElement('div');
+          emptyNote.style.cssText = 'font-size:11.5px;color:var(--ag-ink-secondary);padding:4px 6px;';
+          emptyNote.textContent = `No design boards linked to ${currentAg.name} yet.`;
+          projSection.appendChild(emptyNote);
+        }
+
+        if (currentAg) {
+          const activeLinked = linkedForCurrent.find((p) => activeRoot && p.rootPath === activeRoot);
+          if (activeLinked && !activeLinked.isProjectDefault && this.host.onSetProjectDefault) {
+            const setDefBtn = document.createElement('button');
+            setDefBtn.type = 'button';
+            setDefBtn.id = 'btn-pages-set-default';
+            setDefBtn.style.cssText =
+              'display:flex;align-items:center;justify-content:space-between;width:100%;padding:5px 8px;min-height:26px;border-radius:7px;border:none;background:transparent;color:var(--ag-ok);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;text-align:left;';
+            setDefBtn.textContent = `Set "${activeLinked.title}" as /design Default`;
+            setDefBtn.addEventListener('click', () => {
+              void this.host.onSetProjectDefault?.(currentAg.workspacePath, activeLinked.rootPath);
+              this.closeHalfSheet();
+            });
+            projSection.appendChild(setDefBtn);
+          }
+
+          if (unlinkedCandidates.length > 0 && this.host.onLinkProjectToCurrentWorkspace) {
+            const claimWrap = document.createElement('div');
+            claimWrap.style.cssText = 'display:flex;flex-direction:column;gap:3px;margin-top:2px;';
+            const claimToggle = document.createElement('button');
+            claimToggle.type = 'button';
+            claimToggle.id = 'btn-pages-link-existing';
+            claimToggle.style.cssText =
+              'display:flex;align-items:center;justify-content:space-between;width:100%;padding:5px 8px;min-height:26px;border-radius:7px;border:none;background:var(--ag-surface-2);color:var(--ag-ink);font:inherit;font-size:11.5px;font-weight:500;cursor:pointer;text-align:left;';
+            claimToggle.textContent = `+ Link Existing Standalone (${unlinkedCandidates.length})`;
+            const claimList = document.createElement('div');
+            claimList.hidden = true;
+            claimList.style.cssText = 'display:flex;flex-direction:column;gap:2px;max-height:110px;overflow-y:auto;padding-left:6px;';
+            for (const cand of unlinkedCandidates.slice(0, 12)) {
+              const row = document.createElement('button');
+              row.type = 'button';
+              row.style.cssText =
+                'display:flex;align-items:center;justify-content:space-between;width:100%;padding:5px 8px;border-radius:7px;border:none;background:transparent;color:var(--ag-ink-secondary);font:inherit;font-size:11.5px;cursor:pointer;text-align:left;';
+              row.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(cand.title)}</span><span style="color:var(--ag-accent);font-weight:600;flex-shrink:0;">+ Link</span>`;
+              row.addEventListener('click', () => {
+                void this.host.onLinkProjectToCurrentWorkspace?.(cand.rootPath);
+                this.closeHalfSheet();
+              });
+              claimList.appendChild(row);
+            }
+            claimToggle.addEventListener('click', () => {
+              claimList.hidden = !claimList.hidden;
+            });
+            claimWrap.append(claimToggle, claimList);
+            projSection.appendChild(claimWrap);
+          }
         }
 
         if (this.host.onOpenProjectsHub) {
@@ -601,7 +686,7 @@ export class MobileUiController {
           hubLinkBtn.id = 'btn-pages-open-hub';
           hubLinkBtn.style.cssText =
             'display:flex;align-items:center;justify-content:space-between;width:100%;padding:6px 8px;margin-top:2px;min-height:28px;border-radius:8px;border:none;background:transparent;color:var(--ag-ink);font:inherit;font-size:12px;font-weight:500;cursor:pointer;text-align:left;';
-          hubLinkBtn.innerHTML = `<span>All Projects &amp; Drafts</span><span aria-hidden="true" style="color:var(--ag-ink-secondary);">→</span>`;
+          hubLinkBtn.innerHTML = `<span>All Projects &amp; Drafts (${projects.length})</span><span aria-hidden="true" style="color:var(--ag-ink-secondary);">→</span>`;
           hubLinkBtn.addEventListener('click', () => {
             this.closeHalfSheet();
             this.host.onOpenProjectsHub?.();
