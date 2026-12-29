@@ -152,6 +152,10 @@ For a new UI or a craft review, the [nine questions](../../plugins/agy-design/sk
 
 A surface treatment can prompt a visual check. Read the finding together with the actual render, especially for gradients, inherited backgrounds, fallback fonts and adaptive layouts. A P2 observation alone does not block the probe. Project tokens, selected pack rules, contrast, clipping and working controls still matter.
 
+### Compare two versions of a design skill
+
+The [paired study guide](../../plugins/agy-design/evals/ui-study/README.md) includes 24 tasks, frozen briefs, local replay and opposite-order ballots. The CLI works with saved responses. Running a model separately consumes its normal quota. Review only trusted local pages and keep generated drafts, ballots and results outside the repository.
+
 ### Review a working design
 
 For an interactive board, ask for a normal run, an interruption and a recovery on the same preview. The verifier reports **BLOCKED** for a confirmed contradiction and **INCOMPLETE** for missing proof. For characters, animals and props, check actual contact, weight, release and what happens when the target moves. A static concept can only establish static qualities.
@@ -321,6 +325,10 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 `design_probe` 会分别检查每段 CSS 过渡或动画的持续时间，区分时长和启动延迟。检查小标题时会参考附近的正文、位置和字重。重复出现的同名同目标链接、不同生命周期状态中的操作会分别判断。分类控件和纯展示图片也会按用途检查。
 
 如果提示涉及渐变、继承的背景、字体回退或响应式布局，请对照实际画面确认。单独的 P2 提示不会阻止检查通过。项目设计变量、选定风格包的规则、对比度、裁切和操作结果仍需检查。
+
+### 对比两版设计 Skill
+
+[界面对照评测指南](../../plugins/agy-design/evals/ui-study/README.md)提供 24 道题，支持冻结题面、本地回放和换序盲评。工具处理已保存的生成结果。另行调用模型会消耗相应额度。只回放可信的本地页面，作品、原始选票和报告请保存在仓库外。
 
 ### 验收可操作的设计
 

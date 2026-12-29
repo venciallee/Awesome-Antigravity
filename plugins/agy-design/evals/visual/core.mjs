@@ -23,6 +23,7 @@ function key(s) {
 export function png(path) {
   const stat = lstatSync(path);
   check(stat.isFile() && stat.size <= 16 * 1024 * 1024, 'Expected local PNG up to 16 MiB');
+  check(stat.size >= 45, 'Invalid or oversized PNG');
   const bytes = readFileSync(path);
   const w = bytes.readUInt32BE(16),
     h = bytes.readUInt32BE(20);

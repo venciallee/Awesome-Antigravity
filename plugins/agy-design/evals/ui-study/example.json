@@ -1,0 +1,11 @@
+{
+  "model": "use-the-same-model-for-both-arms",
+  "versions": [
+    "baseline-revision",
+    "candidate-revision"
+  ],
+  "stage": "first",
+  "budgetSeconds": 180,
+  "repetitions": 3,
+  "contract": "只生成一件完成度高的中文交互网页，离线单个 HTML，原生 CSS 和 JS 可内联，图形用 CSS 或内联 SVG。全部数据虚构，严格沿用题面，不编造事实。以阅读和实际使用为目标，控制主次和密度，使用真实动作。恰好两个原生 button，依次用 id=\"a\"、id=\"b\" 以及 aria-pressed 标识当前选择。只有一个 id=\"result\" 的可见区域，必须包含所选状态全部关键文字、数字和单位，数值用阿拉伯数字。初始选 a，切换 b，再切回 a，视觉与摘要同步更新。主要操作及结果在要求视口可见。禁止外链、请求、表单、存储、弹窗、外部素材和额外入口。不要调用工具或代理，宿主负责渲染与复核。直接返回原始 HTML，无解释，代码尽量精炼到 3500 字符内。"
+}
