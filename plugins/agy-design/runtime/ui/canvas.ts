@@ -162,6 +162,7 @@ export class AntigravityCanvasApp {
   private readonly arrivalPulseTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   private viewportSize: ViewportSize = { w: 1200, h: 800 };
+  private wasViewportHidden = false;
   private isMobileLayout = false;
   private isMobileDeviceBudget = false;
   private surfaceMode: 'light' | 'dark' = 'dark';
@@ -218,6 +219,8 @@ export class AntigravityCanvasApp {
         onBoardMounted: (boardId, mounted) => {
           this.sessionSync.hydrateImages(mounted.shadow, this.boardMounter.getHtmlCache(boardId)?.externalAssets);
           if (boardId === this.selectedBoardId) {
+            const b = this.manifest.boards[boardId];
+            if (b) this.boardMounter.ensureLayersExtracted(b);
             this.inspector.renderLayersTree();
             this.inspector.renderDesignInspector();
             this.mobileUi.syncContextPropertyBarContent();
@@ -334,7 +337,13 @@ export class AntigravityCanvasApp {
       inspectorTweaksEl: document.getElementById('inspector-tweaks-body') as HTMLElement,
       getBoards: () => Object.values(this.manifest.boards),
       getBoard: (id) => this.manifest.boards[id],
-      getMountedLayers: (id) => this.boardMounter.getMounted(id)?.layers ?? [],
+      getMountedLayers: (id) => {
+        const b = this.manifest.boards[id];
+        if (b && id === this.selectedBoardId) {
+          this.boardMounter.ensureLayersExtracted(b);
+        }
+        return this.boardMounter.getMounted(id)?.layers ?? [];
+      },
       getSelectedBoardId: () => this.selectedBoardId,
       getSelectedUeId: () => this.selectedUeId,
       getElementComputedStyle: (bid, uid) => {
@@ -644,7 +653,7 @@ export class AntigravityCanvasApp {
       getMountedBoard: (id) => this.boardMounter.getMounted(id),
       getSelectedBoardId: () => this.selectedBoardId,
       queryBoardsAtPoint: (wx, wy) => this.boardTree.queryPoint(wx, wy),
-      hitTestShadowElement: (bid, cx, cy, deep) => this.hitTestShadowElement(bid, cx, cy, deep),
+      hitTestShadowElement: (bid, cx, cy, deep, isHover) => this.hitTestShadowElement(bid, cx, cy, deep, isHover),
       onSelectBoard: (bid, uid) => this.selectBoard(bid, uid),
       onFocusPager: (bid) => this.mobileUi.openFocusPager(bid, false),
       onInsertElement: (bid, kind) => this.insertElementOnBoard(bid, kind),
@@ -802,6 +811,15 @@ export class AntigravityCanvasApp {
       this.resizeObserver.observe(this.viewportEl);
     }
     window.addEventListener('resize', () => this.handleResize(), { signal });
+    window.addEventListener(
+      'focus',
+      () => {
+        if (this.projectsHub?.isOpen()) {
+          void this.projectsHub.refreshIfStale(1000);
+        }
+      },
+      { signal },
+    );
     window.addEventListener('pagehide', () => this.dispose(), { once: true, signal });
     document.addEventListener(
       'visibilitychange',
@@ -811,6 +829,11 @@ export class AntigravityCanvasApp {
           this.rafId = null;
         } else if (!document.hidden) {
           this.scheduleRender(true);
+          if (this.projectsHub?.isOpen()) {
+            void this.projectsHub.refreshIfStale(1000);
+          } else {
+            void this.refreshProjectsList();
+          }
         }
       },
       { signal },
@@ -855,6 +878,12 @@ export class AntigravityCanvasApp {
 
   private handleResize(): void {
     const rect = this.viewportEl.getBoundingClientRect();
+    const isHiddenNow = rect.width === 0 || rect.height === 0;
+    const revealedFromHidden = this.wasViewportHidden && !isHiddenNow;
+    this.wasViewportHidden = isHiddenNow;
+    if (revealedFromHidden && this.projectsHub?.isOpen()) {
+      void this.projectsHub.refreshIfStale(1000);
+    }
     this.viewportSize = { w: Math.max(1, rect.width), h: Math.max(1, rect.height) };
     this.gestures.updateViewportRect({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -948,7 +977,7 @@ export class AntigravityCanvasApp {
       surfaceMode: this.surfaceMode,
       totalBoardCount: Object.keys(this.manifest.boards).length,
       visibleBoards: this.visibleBoards,
-      mountedBoardIds: new Set(this.boardMounter.getMountedIds()),
+      mountedBoardIds: this.boardMounter.getMountedIdSet(),
       boardsById: this.manifest.boards,
       fastFlows: useCanvasFlows ? this.visibleFlows : [],
     });
@@ -1049,17 +1078,26 @@ export class AntigravityCanvasApp {
       boardCenters,
       viewportCenter: frustums.viewportCenterWorld,
       nowMs,
+      deferCandidateEvictions: this.camera.isGesturing,
     });
 
-    for (const id of plan.toUnmount) this.boardMounter.unmountBoard(id);
-    for (const id of plan.toDemoteToLod1) this.boardMounter.unmountBoard(id);
+    for (const id of plan.toUnmount) {
+      this.boardMounter.unmountBoard(id);
+      this.boardTiers.set(id, 'culled');
+    }
+    for (const id of plan.toDemoteToLod1) {
+      this.boardMounter.unmountBoard(id);
+      this.boardTiers.set(id, 'lod1');
+    }
     for (const id of plan.toHydrate) {
       if (this.boardMounter.hasHtmlCache(id)) this.boardMounter.enqueueHydrate(id);
       else if (!missingHtml.includes(id)) missingHtml.push(id);
     }
 
-    if (missingHtml.length > 0) void this.sessionSync.fetchBoardsBatch(missingHtml);
-    if (missingSnaps.length > 0) void this.sessionSync.fetchSnapshotsBatch(missingSnaps);
+    if (!this.camera.isGesturing) {
+      if (missingHtml.length > 0) void this.sessionSync.fetchBoardsBatch(missingHtml);
+      if (missingSnaps.length > 0) void this.sessionSync.fetchSnapshotsBatch(missingSnaps);
+    }
 
     const journeyEdgeIds =
       this.flowMode === 'journey' && this.selectedBoardId
@@ -1176,11 +1214,24 @@ export class AntigravityCanvasApp {
     m.localRectsByUeId = res.localRectsByUeId;
     m.domNodeCount = res.domNodeCount;
     m.lockedUeIds = res.lockedUeIds;
+    m.layersExtracted = true;
   }
 
-  private hitTestShadowElement(boardId: string, clientX: number, clientY: number, deepSelect: boolean): string | null {
-    const mounted = this.boardMounter.getMounted(boardId);
+  private hitTestShadowElement(
+    boardId: string,
+    clientX: number,
+    clientY: number,
+    deepSelect: boolean,
+    isHover = false,
+  ): string | null {
     const board = this.manifest.boards[boardId];
+    const mounted =
+      board && !isHover
+        ? this.boardMounter.ensureLayersExtracted(board)
+        : this.boardMounter.getMounted(boardId);
+    if (isHover && (!mounted || !mounted.layersExtracted)) {
+      return null;
+    }
     const shadow = mounted?.shadow;
     const SVG_CHILD_RE = /^(?:path|circle|rect|line|polyline|polygon|ellipse|g|use|defs|stop)$/i;
 
@@ -1509,9 +1560,15 @@ export class AntigravityCanvasApp {
     this.selectedBoardId = boardId;
     this.selectedUeId = ueId;
     this.threePlane.setFocusedBoard(boardId);
-    if (boardId && !this.boardMounter.hasMounted(boardId)) {
-      if (this.boardMounter.hasHtmlCache(boardId)) this.boardMounter.enqueueHydrate(boardId);
-      else void this.sessionSync.fetchBoardsBatch([boardId]);
+    if (boardId) {
+      const targetBoard = this.manifest.boards[boardId];
+      if (this.boardMounter.hasMounted(boardId)) {
+        if (targetBoard) this.boardMounter.ensureLayersExtracted(targetBoard);
+      } else if (this.boardMounter.hasHtmlCache(boardId)) {
+        this.boardMounter.enqueueHydrate(boardId);
+      } else {
+        void this.sessionSync.fetchBoardsBatch([boardId]);
+      }
     }
     this.inspector.renderLayersTree();
     this.inspector.renderDesignInspector();

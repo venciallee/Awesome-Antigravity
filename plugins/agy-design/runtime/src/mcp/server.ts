@@ -371,6 +371,11 @@ function buildCompactOpenManifest(
       label: b.label,
       platform: b.platform,
       renderMode: b.renderMode,
+      ...(b.file ? { file: b.file } : {}),
+      ...(b.pageId ? { pageId: b.pageId } : {}),
+      ...(b.sectionId ? { sectionId: b.sectionId } : {}),
+      ...(b.status ? { status: b.status } : {}),
+      ...(b.hidden ? { hidden: true } : {}),
       x: b.x,
       y: b.y,
       w: b.w,
@@ -392,6 +397,10 @@ function buildCompactOpenManifest(
       tweaksHash: manifest.tweaksHash,
       activePacks: manifest.activePacks,
       defaultCamera: manifest.defaultCamera,
+      ...(manifest.pages && manifest.pages.length > 0 ? { pages: manifest.pages } : {}),
+      ...(manifest.sections && Object.keys(manifest.sections).length > 0
+        ? { sections: manifest.sections }
+        : {}),
       boards: compactBoards,
       edgeCount: Object.keys(manifest.edges).length,
     },
@@ -1381,6 +1390,9 @@ export function createDesignMcpServer(opts?: {
           ? { fetchRemoteAssets: args.fetchRemoteAssets }
           : {}),
       });
+      if (!report.dryRun) {
+        recordRecentProject(workspaceRoot);
+      }
       const created = report.boards.filter((b) => b.action === 'created').length;
       const updated = report.boards.filter((b) => b.action === 'updated').length;
       const branched = report.boards.filter((b) => b.action === 'branched').length;

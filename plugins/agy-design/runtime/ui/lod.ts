@@ -34,7 +34,7 @@ export interface HydrationBudget {
 
 export const DEFAULT_HYDRATION_BUDGET: HydrationBudget = {
   maxLiveBoards: 16,
-  maxTotalDomNodes: 6000,
+  maxTotalDomNodes: 12000,
   maxBitmapBytes: 128 * 1024 * 1024,
   hydrateFrameBudgetMs: 4.0,
 };
@@ -206,11 +206,13 @@ export interface PoolReconcilePlan {
 export class HydrationPool {
   private budget: HydrationBudget;
   private readonly liveEntries: Map<string, HydratedEntry>;
+  private readonly knownNodeCounts: Map<string, number>;
   private totalDomNodes = 0;
 
   constructor(budget: Partial<HydrationBudget> = {}) {
     this.budget = { ...DEFAULT_HYDRATION_BUDGET, ...budget };
     this.liveEntries = new Map<string, HydratedEntry>();
+    this.knownNodeCounts = new Map<string, number>();
   }
 
   public getBudget(): HydrationBudget {
@@ -249,6 +251,7 @@ export class HydrationPool {
       lastAccessedAt: nowMs,
       contentHash,
     });
+    this.knownNodeCounts.set(boardId, safeNodes);
     this.totalDomNodes += safeNodes;
   }
 
@@ -279,6 +282,7 @@ export class HydrationPool {
     viewportCenter: Point2D;
     nowMs: number;
     estimatedNodesPerNewBoard?: number;
+    deferCandidateEvictions?: boolean;
   }): PoolReconcilePlan {
     const {
       desiredLod2Ids,
@@ -288,6 +292,7 @@ export class HydrationPool {
       viewportCenter,
       nowMs,
       estimatedNodesPerNewBoard = 250,
+      deferCandidateEvictions = false,
     } = params;
 
     const toUnmount: string[] = [];
@@ -348,13 +353,22 @@ export class HydrationPool {
     let projectedBoards = this.liveEntries.size;
     let projectedNodes = this.totalDomNodes;
 
-    // First enforce caps on currently live boards
+    // First enforce caps on currently live boards (never evict the sole remaining desired board
+    // just because a single heavy artboard exceeds maxTotalDomNodes — prevents infinite strobe flicker)
     while (
       evictable.length > 0 &&
       (projectedBoards > this.budget.maxLiveBoards || projectedNodes > this.budget.maxTotalDomNodes)
     ) {
-      const victim = evictable.shift();
+      const victim = evictable[0];
       if (!victim) break;
+      if (
+        projectedBoards <= this.budget.maxLiveBoards &&
+        projectedBoards <= 1 &&
+        desiredLod2Ids.has(victim.boardId)
+      ) {
+        break;
+      }
+      evictable.shift();
       toDemoteToLod1.push(victim.boardId);
       projectedBoards--;
       projectedNodes -= victim.domNodeCount;
@@ -366,16 +380,32 @@ export class HydrationPool {
       const candidateId = candidates[i];
       if (!candidateId) continue;
       const candidatePinned = pinnedIds.has(candidateId);
+      if (deferCandidateEvictions && !candidatePinned) continue;
+      const candidateNodes = this.knownNodeCounts.get(candidateId) ?? estimatedNodesPerNewBoard;
 
       while (
         evictable.length > 0 &&
         (projectedBoards + 1 > this.budget.maxLiveBoards ||
-          projectedNodes + estimatedNodesPerNewBoard > this.budget.maxTotalDomNodes)
+          projectedNodes + candidateNodes > this.budget.maxTotalDomNodes)
       ) {
         const victim = evictable[0];
         if (!victim) break;
-        // Only evict a desired board if candidate is pinned or strictly closer to center
-        if (!candidatePinned && desiredLod2Ids.has(victim.boardId) && distSq(victim.boardId) <= distSq(candidateId)) {
+        // Require a 1.35x center-distance margin before evicting an already-live desired board
+        // for a non-pinned candidate so scrolling doesn't ping-pong adjacent boards.
+        if (
+          !candidatePinned &&
+          desiredLod2Ids.has(victim.boardId) &&
+          distSq(victim.boardId) <= distSq(candidateId) * 1.35
+        ) {
+          break;
+        }
+        // Avoid evicting the last live desired board for a non-pinned oversized candidate
+        if (
+          !candidatePinned &&
+          candidateNodes > this.budget.maxTotalDomNodes &&
+          projectedBoards <= 1 &&
+          desiredLod2Ids.has(victim.boardId)
+        ) {
           break;
         }
         evictable.shift();
@@ -387,12 +417,14 @@ export class HydrationPool {
 
       const fitsBoardCap = projectedBoards + 1 <= this.budget.maxLiveBoards || candidatePinned;
       const fitsNodeCap =
-        projectedNodes + estimatedNodesPerNewBoard <= this.budget.maxTotalDomNodes || candidatePinned;
+        projectedNodes + candidateNodes <= this.budget.maxTotalDomNodes ||
+        projectedBoards === 0 ||
+        candidatePinned;
 
       if (fitsBoardCap && fitsNodeCap && projectedBoards < targetNeededCount + (candidatePinned ? 1 : 0)) {
         toHydrate.push(candidateId);
         projectedBoards++;
-        projectedNodes += estimatedNodesPerNewBoard;
+        projectedNodes += candidateNodes;
       }
     }
 

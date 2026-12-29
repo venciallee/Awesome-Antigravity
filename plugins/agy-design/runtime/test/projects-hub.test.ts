@@ -848,4 +848,148 @@ describe('Projects Hub & Cross-Project Drafts Backend', () => {
       );
     });
   });
+
+  it('records non-dry-run Claude Design imports in project registry and discovers > 60 standalone projects', async () => {
+    await withIsolatedRegistryEnv(async ({ registryPath, projectsDir }) => {
+      for (let i = 1; i <= 65; i += 1) {
+        const dir = join(projectsDir, `proj-${String(i).padStart(3, '0')}`);
+        ensureDesignWorkspace(dir, { title: `Standalone ${i}` });
+      }
+      const neutralWs = makeTmp('ag-hub-many-neutral-');
+      const listedMany = await listProjects(neutralWs);
+      assert.equal(listedMany.projects.length, 65, 'All 65 standalone projects must be discovered (not truncated at 60)');
+
+      const importWs = makeTmp('ag-hub-claude-import-ws-');
+      const srcHtml = join(makeTmp('ag-hub-claude-src-'), 'landing.html');
+      writeFileSync(
+        srcHtml,
+        '<!doctype html><html><head><title>Imported Hero</title></head><body><main data-screen-label="Hero"><h1>Hello</h1></main></body></html>',
+        'utf8',
+      );
+      const server = createDesignMcpServer({
+        pluginRoot: PLUGIN_ROOT,
+        defaultWorkspaceRoot: neutralWs,
+      });
+
+      const dryRes = (await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 101,
+        method: 'tools/call',
+        params: {
+          name: 'design_import_claude',
+          arguments: {
+            workspaceRoot: importWs,
+            sourcePath: srcHtml,
+            dryRun: true,
+          },
+        },
+      })) as { result: { isError?: boolean } };
+      assert.notEqual(dryRes.result.isError, true);
+      assert.equal(existsSync(registryPath), false, 'dryRun import must not write to project registry');
+
+      const realRes = (await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 102,
+        method: 'tools/call',
+        params: {
+          name: 'design_import_claude',
+          arguments: {
+            workspaceRoot: importWs,
+            sourcePath: srcHtml,
+          },
+        },
+      })) as { result: { isError?: boolean } };
+      assert.notEqual(realRes.result.isError, true);
+
+      const listedAfter = await listProjects(neutralWs);
+      assert.ok(
+        listedAfter.projects.some((p) => p.rootPath === resolve(importWs)),
+        'Non-dry-run Claude import must register workspace for Design Studio discovery',
+      );
+    });
+  });
+
+  it('wires Projects Hub auto-refresh on visibility/focus/reveal, background polling, and manual refresh button', () => {
+    const hubSrc = readFileSync(join(PLUGIN_ROOT, 'runtime', 'ui', 'ue', 'projects-hub-controller.ts'), 'utf8');
+    const canvasSrc = readFileSync(join(PLUGIN_ROOT, 'runtime', 'ui', 'canvas.ts'), 'utf8');
+    assert.match(hubSrc, /public refreshIfStale\(/);
+    assert.match(hubSrc, /id="hub-btn-refresh"/);
+    assert.match(hubSrc, /startHubPoller\(/);
+    assert.match(hubSrc, /computeProjectsSnapshotDigest\(/);
+    assert.match(canvasSrc, /window\.addEventListener\(\s*'focus'/);
+    assert.match(canvasSrc, /this\.projectsHub\?\.isOpen\(\)/);
+    assert.match(canvasSrc, /revealedFromHidden/);
+  });
+
+  it('preserves pages, pageId, file, and sections in design_open_canvas compact manifest (>32 KiB)', async () => {
+    await withIsolatedRegistryEnv(async () => {
+      const ws = makeTmp('ag-compact-pages-');
+      ensureDesignWorkspace(ws, { title: 'Large Multi-Page App' });
+      const manifest = readManifest(ws);
+      manifest.pages = [
+        { id: 'overview', name: 'Overview', order: 0 },
+        { id: 'flows', name: 'Flows', order: 1 },
+        { id: 'popups', name: 'Popups', order: 2 },
+      ];
+      manifest.sections = {
+        'sec-popups': { id: 'sec-popups', title: 'Popups Section', x: 0, y: 0, w: 2000, h: 1200, pageId: 'popups' },
+      };
+      for (let i = 0; i < 160; i += 1) {
+        const pageId = i < 20 ? 'overview' : i < 90 ? 'flows' : 'popups';
+        const id = `screen-${String(i).padStart(3, '0')}`;
+        manifest.boards[id] = {
+          id,
+          label: `Long Descriptive Screen Title Number ${i} (${pageId})`,
+          platform: 'ios',
+          renderMode: 'shadow-static',
+          file: `boards/${id}.html`,
+          pageId,
+          status: i % 10 === 0 ? 'approved' : 'draft',
+          ...(pageId === 'popups' ? { sectionId: 'sec-popups' } : {}),
+          x: (i % 10) * 440,
+          y: Math.floor(i / 10) * 920,
+          w: 393,
+          h: 852,
+          contentHash: `hash_${i}_abcdef123456`,
+          dominantBg: '#141413',
+        };
+      }
+      writeFileSync(join(ws, '.design', 'canvas.json'), JSON.stringify(manifest, null, 2), 'utf8');
+
+      const server = createDesignMcpServer({ pluginRoot: PLUGIN_ROOT, defaultWorkspaceRoot: ws });
+      const reply = (await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 201,
+        method: 'tools/call',
+        params: { name: 'design_open_canvas', arguments: { workspaceRoot: ws } },
+      })) as {
+        result: {
+          isError?: boolean;
+          structuredContent?: {
+            truncatedManifest?: boolean;
+            manifest?: {
+              pages?: Array<{ id: string; name: string }>;
+              sections?: Record<string, unknown>;
+              boards?: Record<string, { pageId?: string; file?: string; status?: string; sectionId?: string }>;
+            };
+          };
+        };
+      };
+
+      assert.notEqual(reply.result.isError, true);
+      const sc = reply.result.structuredContent;
+      assert.equal(sc?.truncatedManifest, true, '160-board manifest must exercise compact fallback path');
+      assert.deepEqual(
+        sc?.manifest?.pages?.map((p) => p.id),
+        ['overview', 'flows', 'popups'],
+        'Compact fallback must preserve all pages',
+      );
+      assert.ok(sc?.manifest?.sections?.['sec-popups'], 'Compact fallback must preserve sections');
+      assert.equal(sc?.manifest?.boards?.['screen-000']?.pageId, 'overview');
+      assert.equal(sc?.manifest?.boards?.['screen-000']?.file, 'boards/screen-000.html');
+      assert.equal(sc?.manifest?.boards?.['screen-000']?.status, 'approved');
+      assert.equal(sc?.manifest?.boards?.['screen-120']?.pageId, 'popups');
+      assert.equal(sc?.manifest?.boards?.['screen-120']?.sectionId, 'sec-popups');
+    });
+  });
 });

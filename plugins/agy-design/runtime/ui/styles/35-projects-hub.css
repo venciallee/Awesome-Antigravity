@@ -350,6 +350,21 @@
     color 150ms var(--ag-ease-out),
     transform 150ms var(--ag-ease-spring);
 }
+
+@keyframes hub-icon-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+#hub-btn-refresh[data-loading="true"] svg {
+  animation: hub-icon-spin 700ms linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #hub-btn-refresh[data-loading="true"] svg {
+    animation: none;
+  }
+}
 .hub-icon-btn:hover {
   background: var(--ag-surface-2);
   color: var(--ag-ink);

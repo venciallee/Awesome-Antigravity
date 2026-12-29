@@ -29,6 +29,7 @@ export interface BoardMounterMountedRecord extends MountedBoardState {
   boardSheet?: CSSStyleSheet;
   overrideSheet?: CSSStyleSheet;
   lockedUeIds: Set<string>;
+  layersExtracted: boolean;
   /** The board's own intended surface mode (independent of dark/light IDE shell). */
   naturalSurfaceMode: 'light' | 'dark';
   /** Currently active surface mode (naturalSurfaceMode unless user clicked preview override). */
@@ -177,6 +178,7 @@ export class BoardMounter {
   private readonly host: BoardMounterHost;
   private readonly hydrationPool: HydrationPool;
   private readonly mountedBoards = new Map<string, BoardMounterMountedRecord>();
+  private readonly mountedIdSet = new Set<string>();
   private readonly htmlCache = new Map<string, CachedBoardHtml>();
   private readonly pendingHydrateQueue: string[] = [];
 
@@ -309,6 +311,10 @@ export class BoardMounter {
     return Array.from(this.mountedBoards.keys());
   }
 
+  public getMountedIdSet(): ReadonlySet<string> {
+    return this.mountedIdSet;
+  }
+
   public getMountedCount(): number {
     return this.mountedBoards.size;
   }
@@ -382,6 +388,7 @@ export class BoardMounter {
     if (existing) {
       existing.hostEl.remove();
       this.mountedBoards.delete(board.id);
+      this.mountedIdSet.delete(board.id);
     }
 
     const hostEl = document.createElement('div');
@@ -471,11 +478,12 @@ export class BoardMounter {
 
     this.host.worldLayerEl.appendChild(hostEl);
 
-    const { layers, localRectsByUeId, domNodeCount, lockedUeIds } = this.extractLayersTwoPass(
-      board,
-      hostEl,
-      shadow,
-    );
+    // Defer expensive getComputedStyle/getBoundingClientRect layer extraction until the user
+    // actually interacts with or inspects this board (eliminates 80–250ms scroll mount jank).
+    const domNodeCount =
+      typeof contentWrap.getElementsByTagName === 'function'
+        ? Math.max(1, contentWrap.getElementsByTagName('*').length)
+        : 1;
 
     const record: BoardMounterMountedRecord = {
       boardId: board.id,
@@ -486,9 +494,10 @@ export class BoardMounter {
       overrideSheet,
       contentHash: cached.contentHash,
       domNodeCount,
-      layers,
-      localRectsByUeId,
-      lockedUeIds,
+      layers: [],
+      localRectsByUeId: new Map(),
+      lockedUeIds: new Set(),
+      layersExtracted: false,
       naturalSurfaceMode,
       resolvedSurfaceMode,
       dominantBg: board.dominantBg,
@@ -496,9 +505,29 @@ export class BoardMounter {
     };
 
     this.mountedBoards.set(board.id, record);
+    this.mountedIdSet.add(board.id);
     this.hydrationPool.recordMounted(board.id, domNodeCount, cached.contentHash, nowMs);
     this.host.onBoardMounted?.(board.id, record);
     return record;
+  }
+
+  public ensureLayersExtracted(board: BoardManifestItem): BoardMounterMountedRecord | undefined {
+    const mounted = this.mountedBoards.get(board.id);
+    if (!mounted) return undefined;
+    if (mounted.layersExtracted) return mounted;
+    const res = this.extractLayersTwoPass(board, mounted.hostEl, mounted.shadow);
+    mounted.layers = res.layers;
+    mounted.localRectsByUeId = res.localRectsByUeId;
+    mounted.domNodeCount = res.domNodeCount;
+    mounted.lockedUeIds = res.lockedUeIds;
+    mounted.layersExtracted = true;
+    this.hydrationPool.recordMounted(
+      board.id,
+      res.domNodeCount,
+      mounted.contentHash,
+      typeof performance !== 'undefined' ? performance.now() : Date.now(),
+    );
+    return mounted;
   }
 
   public unmountBoard(boardId: string): void {
@@ -506,6 +535,7 @@ export class BoardMounter {
     if (!mounted) return;
     mounted.hostEl.remove();
     this.mountedBoards.delete(boardId);
+    this.mountedIdSet.delete(boardId);
     this.hydrationPool.recordUnmounted(boardId);
     this.host.onBoardUnmounted?.(boardId);
   }

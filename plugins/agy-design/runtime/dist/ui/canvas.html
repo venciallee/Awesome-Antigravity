@@ -2157,6 +2157,21 @@ html, body {
     color 150ms var(--ag-ease-out),
     transform 150ms var(--ag-ease-spring);
 }
+
+@keyframes hub-icon-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+#hub-btn-refresh[data-loading="true"] svg {
+  animation: hub-icon-spin 700ms linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #hub-btn-refresh[data-loading="true"] svg {
+    animation: none;
+  }
+}
 .hub-icon-btn:hover {
   background: var(--ag-surface-2);
   color: var(--ag-ink);
@@ -9986,6 +10001,7 @@ class AntigravityCanvasApp {
                    arrivalPulseTimers = new Map                                       ();
 
           viewportSize               = { w: 1200, h: 800 };
+          wasViewportHidden = false;
           isMobileLayout = false;
           isMobileDeviceBudget = false;
           surfaceMode                   = 'dark';
@@ -10042,6 +10058,8 @@ class AntigravityCanvasApp {
         onBoardMounted: (boardId, mounted) => {
           this.sessionSync.hydrateImages(mounted.shadow, this.boardMounter.getHtmlCache(boardId)?.externalAssets);
           if (boardId === this.selectedBoardId) {
+            const b = this.manifest.boards[boardId];
+            if (b) this.boardMounter.ensureLayersExtracted(b);
             this.inspector.renderLayersTree();
             this.inspector.renderDesignInspector();
             this.mobileUi.syncContextPropertyBarContent();
@@ -10158,7 +10176,13 @@ class AntigravityCanvasApp {
       inspectorTweaksEl: document.getElementById('inspector-tweaks-body')               ,
       getBoards: () => Object.values(this.manifest.boards),
       getBoard: (id) => this.manifest.boards[id],
-      getMountedLayers: (id) => this.boardMounter.getMounted(id)?.layers ?? [],
+      getMountedLayers: (id) => {
+        const b = this.manifest.boards[id];
+        if (b && id === this.selectedBoardId) {
+          this.boardMounter.ensureLayersExtracted(b);
+        }
+        return this.boardMounter.getMounted(id)?.layers ?? [];
+      },
       getSelectedBoardId: () => this.selectedBoardId,
       getSelectedUeId: () => this.selectedUeId,
       getElementComputedStyle: (bid, uid) => {
@@ -10468,7 +10492,7 @@ class AntigravityCanvasApp {
       getMountedBoard: (id) => this.boardMounter.getMounted(id),
       getSelectedBoardId: () => this.selectedBoardId,
       queryBoardsAtPoint: (wx, wy) => this.boardTree.queryPoint(wx, wy),
-      hitTestShadowElement: (bid, cx, cy, deep) => this.hitTestShadowElement(bid, cx, cy, deep),
+      hitTestShadowElement: (bid, cx, cy, deep, isHover) => this.hitTestShadowElement(bid, cx, cy, deep, isHover),
       onSelectBoard: (bid, uid) => this.selectBoard(bid, uid),
       onFocusPager: (bid) => this.mobileUi.openFocusPager(bid, false),
       onInsertElement: (bid, kind) => this.insertElementOnBoard(bid, kind),
@@ -10626,6 +10650,15 @@ class AntigravityCanvasApp {
       this.resizeObserver.observe(this.viewportEl);
     }
     window.addEventListener('resize', () => this.handleResize(), { signal });
+    window.addEventListener(
+      'focus',
+      () => {
+        if (this.projectsHub?.isOpen()) {
+          void this.projectsHub.refreshIfStale(1000);
+        }
+      },
+      { signal },
+    );
     window.addEventListener('pagehide', () => this.dispose(), { once: true, signal });
     document.addEventListener(
       'visibilitychange',
@@ -10635,6 +10668,11 @@ class AntigravityCanvasApp {
           this.rafId = null;
         } else if (!document.hidden) {
           this.scheduleRender(true);
+          if (this.projectsHub?.isOpen()) {
+            void this.projectsHub.refreshIfStale(1000);
+          } else {
+            void this.refreshProjectsList();
+          }
         }
       },
       { signal },
@@ -10679,6 +10717,12 @@ class AntigravityCanvasApp {
 
           handleResize()       {
     const rect = this.viewportEl.getBoundingClientRect();
+    const isHiddenNow = rect.width === 0 || rect.height === 0;
+    const revealedFromHidden = this.wasViewportHidden && !isHiddenNow;
+    this.wasViewportHidden = isHiddenNow;
+    if (revealedFromHidden && this.projectsHub?.isOpen()) {
+      void this.projectsHub.refreshIfStale(1000);
+    }
     this.viewportSize = { w: Math.max(1, rect.width), h: Math.max(1, rect.height) };
     this.gestures.updateViewportRect({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -10772,7 +10816,7 @@ class AntigravityCanvasApp {
       surfaceMode: this.surfaceMode,
       totalBoardCount: Object.keys(this.manifest.boards).length,
       visibleBoards: this.visibleBoards,
-      mountedBoardIds: new Set(this.boardMounter.getMountedIds()),
+      mountedBoardIds: this.boardMounter.getMountedIdSet(),
       boardsById: this.manifest.boards,
       fastFlows: useCanvasFlows ? this.visibleFlows : [],
     });
@@ -10873,17 +10917,26 @@ class AntigravityCanvasApp {
       boardCenters,
       viewportCenter: frustums.viewportCenterWorld,
       nowMs,
+      deferCandidateEvictions: this.camera.isGesturing,
     });
 
-    for (const id of plan.toUnmount) this.boardMounter.unmountBoard(id);
-    for (const id of plan.toDemoteToLod1) this.boardMounter.unmountBoard(id);
+    for (const id of plan.toUnmount) {
+      this.boardMounter.unmountBoard(id);
+      this.boardTiers.set(id, 'culled');
+    }
+    for (const id of plan.toDemoteToLod1) {
+      this.boardMounter.unmountBoard(id);
+      this.boardTiers.set(id, 'lod1');
+    }
     for (const id of plan.toHydrate) {
       if (this.boardMounter.hasHtmlCache(id)) this.boardMounter.enqueueHydrate(id);
       else if (!missingHtml.includes(id)) missingHtml.push(id);
     }
 
-    if (missingHtml.length > 0) void this.sessionSync.fetchBoardsBatch(missingHtml);
-    if (missingSnaps.length > 0) void this.sessionSync.fetchSnapshotsBatch(missingSnaps);
+    if (!this.camera.isGesturing) {
+      if (missingHtml.length > 0) void this.sessionSync.fetchBoardsBatch(missingHtml);
+      if (missingSnaps.length > 0) void this.sessionSync.fetchSnapshotsBatch(missingSnaps);
+    }
 
     const journeyEdgeIds =
       this.flowMode === 'journey' && this.selectedBoardId
@@ -11000,11 +11053,24 @@ class AntigravityCanvasApp {
     m.localRectsByUeId = res.localRectsByUeId;
     m.domNodeCount = res.domNodeCount;
     m.lockedUeIds = res.lockedUeIds;
+    m.layersExtracted = true;
   }
 
-          hitTestShadowElement(boardId        , clientX        , clientY        , deepSelect         )                {
-    const mounted = this.boardMounter.getMounted(boardId);
+          hitTestShadowElement(
+    boardId        ,
+    clientX        ,
+    clientY        ,
+    deepSelect         ,
+    isHover = false,
+  )                {
     const board = this.manifest.boards[boardId];
+    const mounted =
+      board && !isHover
+        ? this.boardMounter.ensureLayersExtracted(board)
+        : this.boardMounter.getMounted(boardId);
+    if (isHover && (!mounted || !mounted.layersExtracted)) {
+      return null;
+    }
     const shadow = mounted?.shadow;
     const SVG_CHILD_RE = /^(?:path|circle|rect|line|polyline|polygon|ellipse|g|use|defs|stop)$/i;
 
@@ -11333,9 +11399,15 @@ class AntigravityCanvasApp {
     this.selectedBoardId = boardId;
     this.selectedUeId = ueId;
     this.threePlane.setFocusedBoard(boardId);
-    if (boardId && !this.boardMounter.hasMounted(boardId)) {
-      if (this.boardMounter.hasHtmlCache(boardId)) this.boardMounter.enqueueHydrate(boardId);
-      else void this.sessionSync.fetchBoardsBatch([boardId]);
+    if (boardId) {
+      const targetBoard = this.manifest.boards[boardId];
+      if (this.boardMounter.hasMounted(boardId)) {
+        if (targetBoard) this.boardMounter.ensureLayersExtracted(targetBoard);
+      } else if (this.boardMounter.hasHtmlCache(boardId)) {
+        this.boardMounter.enqueueHydrate(boardId);
+      } else {
+        void this.sessionSync.fetchBoardsBatch([boardId]);
+      }
     }
     this.inspector.renderLayersTree();
     this.inspector.renderDesignInspector();
@@ -13490,6 +13562,7 @@ const {
                              
                                 
                            
+                           
                                                                                      
                                        
                                                                                                  
@@ -13637,6 +13710,7 @@ class BoardMounter {
                    host                  ;
                    hydrationPool               ;
                    mountedBoards = new Map                                   ();
+                   mountedIdSet = new Set        ();
                    htmlCache = new Map                         ();
                    pendingHydrateQueue           = [];
 
@@ -13769,6 +13843,10 @@ class BoardMounter {
     return Array.from(this.mountedBoards.keys());
   }
 
+         getMountedIdSet()                      {
+    return this.mountedIdSet;
+  }
+
          getMountedCount()         {
     return this.mountedBoards.size;
   }
@@ -13842,6 +13920,7 @@ class BoardMounter {
     if (existing) {
       existing.hostEl.remove();
       this.mountedBoards.delete(board.id);
+      this.mountedIdSet.delete(board.id);
     }
 
     const hostEl = document.createElement('div');
@@ -13931,11 +14010,12 @@ class BoardMounter {
 
     this.host.worldLayerEl.appendChild(hostEl);
 
-    const { layers, localRectsByUeId, domNodeCount, lockedUeIds } = this.extractLayersTwoPass(
-      board,
-      hostEl,
-      shadow,
-    );
+    // Defer expensive getComputedStyle/getBoundingClientRect layer extraction until the user
+    // actually interacts with or inspects this board (eliminates 80–250ms scroll mount jank).
+    const domNodeCount =
+      typeof contentWrap.getElementsByTagName === 'function'
+        ? Math.max(1, contentWrap.getElementsByTagName('*').length)
+        : 1;
 
     const record                            = {
       boardId: board.id,
@@ -13946,9 +14026,10 @@ class BoardMounter {
       overrideSheet,
       contentHash: cached.contentHash,
       domNodeCount,
-      layers,
-      localRectsByUeId,
-      lockedUeIds,
+      layers: [],
+      localRectsByUeId: new Map(),
+      lockedUeIds: new Set(),
+      layersExtracted: false,
       naturalSurfaceMode,
       resolvedSurfaceMode,
       dominantBg: board.dominantBg,
@@ -13956,9 +14037,29 @@ class BoardMounter {
     };
 
     this.mountedBoards.set(board.id, record);
+    this.mountedIdSet.add(board.id);
     this.hydrationPool.recordMounted(board.id, domNodeCount, cached.contentHash, nowMs);
     this.host.onBoardMounted?.(board.id, record);
     return record;
+  }
+
+         ensureLayersExtracted(board                   )                                        {
+    const mounted = this.mountedBoards.get(board.id);
+    if (!mounted) return undefined;
+    if (mounted.layersExtracted) return mounted;
+    const res = this.extractLayersTwoPass(board, mounted.hostEl, mounted.shadow);
+    mounted.layers = res.layers;
+    mounted.localRectsByUeId = res.localRectsByUeId;
+    mounted.domNodeCount = res.domNodeCount;
+    mounted.lockedUeIds = res.lockedUeIds;
+    mounted.layersExtracted = true;
+    this.hydrationPool.recordMounted(
+      board.id,
+      res.domNodeCount,
+      mounted.contentHash,
+      typeof performance !== 'undefined' ? performance.now() : Date.now(),
+    );
+    return mounted;
   }
 
          unmountBoard(boardId        )       {
@@ -13966,6 +14067,7 @@ class BoardMounter {
     if (!mounted) return;
     mounted.hostEl.remove();
     this.mountedBoards.delete(boardId);
+    this.mountedIdSet.delete(boardId);
     this.hydrationPool.recordUnmounted(boardId);
     this.host.onBoardUnmounted?.(boardId);
   }
@@ -14283,7 +14385,13 @@ const {
                                                                       
                                           
                                                                       
-                                                                                                                  
+                         
+                    
+                    
+                    
+                        
+                      
+                     
                                                                        
                                           
                                                                                          
@@ -14670,6 +14778,13 @@ class GestureController {
     }
 
     if (!this.dragSession) {
+      if (this.host.camera.isGesturing) {
+        if (this.lastHoverKey) {
+          this.lastHoverKey = '';
+          this.host.onSetHoveredUeRectWorld(null);
+        }
+        return;
+      }
       const targetEl = e.target                      ;
       const tool = this.host.getTool();
       if (
@@ -14684,7 +14799,13 @@ class GestureController {
         if (topBoard) {
           const mounted = this.host.getMountedBoard(topBoard.id);
           const hId = mounted
-            ? this.host.hitTestShadowElement(topBoard.id, e.clientX, e.clientY, this.altKeyHeld || e.metaKey || e.ctrlKey)
+            ? this.host.hitTestShadowElement(
+                topBoard.id,
+                e.clientX,
+                e.clientY,
+                this.altKeyHeld || e.metaKey || e.ctrlKey,
+                true,
+              )
             : null;
           const local = hId && mounted ? mounted.localRectsByUeId.get(hId) : undefined;
           const nextKey = local ? `${topBoard.id}:${hId}` : '';
@@ -16097,6 +16218,7 @@ class Plane0Renderer
           cachedCssH = 0;
           cachedDpr = 0;
           cachedDotPattern                          = null;
+                   labelTruncCache = new Map                ();
           patternRebuildCount = 0;
           lastGridDrawCalls = 0;
 
@@ -16318,7 +16440,13 @@ class Plane0Renderer
         ctx.font = '600 11px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
         const labelMaxW = Math.max(20, s.w - (s.w >= 64 ? 30 : 16));
         const labelStr = status === 'approved' ? `${b.label} 🔒` : b.label;
-        const displayLabel = truncateCanvasText(ctx, labelStr, labelMaxW);
+        const truncKey = `${labelStr}\0${Math.floor(labelMaxW / 6)}`;
+        let displayLabel = this.labelTruncCache.get(truncKey);
+        if (displayLabel === undefined) {
+          displayLabel = truncateCanvasText(ctx, labelStr, labelMaxW);
+          if (this.labelTruncCache.size >= 512) this.labelTruncCache.clear();
+          this.labelTruncCache.set(truncKey, displayLabel);
+        }
         if (displayLabel) {
           ctx.fillText(displayLabel, s.x + 11, s.y - 6);
         }
@@ -16341,6 +16469,7 @@ class Plane0Renderer
          dispose()       {
     this.clearThumbnails();
     this.cachedDotPattern = null;
+    this.labelTruncCache.clear();
   }
 
           drawDotGridPattern(
@@ -18957,7 +19086,7 @@ exports["LIBRARY_STARTER_TEMPLATES"] = LIBRARY_STARTER_TEMPLATES;
 const { clampNumber } = __agReq("./camera.js");
 const DEFAULT_HYDRATION_BUDGET                  = {
   maxLiveBoards: 16,
-  maxTotalDomNodes: 6000,
+  maxTotalDomNodes: 12000,
   maxBitmapBytes: 128 * 1024 * 1024,
   hydrateFrameBudgetMs: 4.0,
 };
@@ -19128,11 +19257,13 @@ function evaluateBoardLodTier(
 class HydrationPool {
           budget                 ;
                    liveEntries                            ;
+                   knownNodeCounts                     ;
           totalDomNodes = 0;
 
   constructor(budget                           = {}) {
     this.budget = { ...DEFAULT_HYDRATION_BUDGET, ...budget };
     this.liveEntries = new Map                       ();
+    this.knownNodeCounts = new Map                ();
   }
 
          getBudget()                  {
@@ -19171,6 +19302,7 @@ class HydrationPool {
       lastAccessedAt: nowMs,
       contentHash,
     });
+    this.knownNodeCounts.set(boardId, safeNodes);
     this.totalDomNodes += safeNodes;
   }
 
@@ -19201,6 +19333,7 @@ class HydrationPool {
                             
                   
                                        
+                                      
    )                    {
     const {
       desiredLod2Ids,
@@ -19210,6 +19343,7 @@ class HydrationPool {
       viewportCenter,
       nowMs,
       estimatedNodesPerNewBoard = 250,
+      deferCandidateEvictions = false,
     } = params;
 
     const toUnmount           = [];
@@ -19270,13 +19404,22 @@ class HydrationPool {
     let projectedBoards = this.liveEntries.size;
     let projectedNodes = this.totalDomNodes;
 
-    // First enforce caps on currently live boards
+    // First enforce caps on currently live boards (never evict the sole remaining desired board
+    // just because a single heavy artboard exceeds maxTotalDomNodes — prevents infinite strobe flicker)
     while (
       evictable.length > 0 &&
       (projectedBoards > this.budget.maxLiveBoards || projectedNodes > this.budget.maxTotalDomNodes)
     ) {
-      const victim = evictable.shift();
+      const victim = evictable[0];
       if (!victim) break;
+      if (
+        projectedBoards <= this.budget.maxLiveBoards &&
+        projectedBoards <= 1 &&
+        desiredLod2Ids.has(victim.boardId)
+      ) {
+        break;
+      }
+      evictable.shift();
       toDemoteToLod1.push(victim.boardId);
       projectedBoards--;
       projectedNodes -= victim.domNodeCount;
@@ -19288,16 +19431,32 @@ class HydrationPool {
       const candidateId = candidates[i];
       if (!candidateId) continue;
       const candidatePinned = pinnedIds.has(candidateId);
+      if (deferCandidateEvictions && !candidatePinned) continue;
+      const candidateNodes = this.knownNodeCounts.get(candidateId) ?? estimatedNodesPerNewBoard;
 
       while (
         evictable.length > 0 &&
         (projectedBoards + 1 > this.budget.maxLiveBoards ||
-          projectedNodes + estimatedNodesPerNewBoard > this.budget.maxTotalDomNodes)
+          projectedNodes + candidateNodes > this.budget.maxTotalDomNodes)
       ) {
         const victim = evictable[0];
         if (!victim) break;
-        // Only evict a desired board if candidate is pinned or strictly closer to center
-        if (!candidatePinned && desiredLod2Ids.has(victim.boardId) && distSq(victim.boardId) <= distSq(candidateId)) {
+        // Require a 1.35x center-distance margin before evicting an already-live desired board
+        // for a non-pinned candidate so scrolling doesn't ping-pong adjacent boards.
+        if (
+          !candidatePinned &&
+          desiredLod2Ids.has(victim.boardId) &&
+          distSq(victim.boardId) <= distSq(candidateId) * 1.35
+        ) {
+          break;
+        }
+        // Avoid evicting the last live desired board for a non-pinned oversized candidate
+        if (
+          !candidatePinned &&
+          candidateNodes > this.budget.maxTotalDomNodes &&
+          projectedBoards <= 1 &&
+          desiredLod2Ids.has(victim.boardId)
+        ) {
           break;
         }
         evictable.shift();
@@ -19309,12 +19468,14 @@ class HydrationPool {
 
       const fitsBoardCap = projectedBoards + 1 <= this.budget.maxLiveBoards || candidatePinned;
       const fitsNodeCap =
-        projectedNodes + estimatedNodesPerNewBoard <= this.budget.maxTotalDomNodes || candidatePinned;
+        projectedNodes + candidateNodes <= this.budget.maxTotalDomNodes ||
+        projectedBoards === 0 ||
+        candidatePinned;
 
       if (fitsBoardCap && fitsNodeCap && projectedBoards < targetNeededCount + (candidatePinned ? 1 : 0)) {
         toHydrate.push(candidateId);
         projectedBoards++;
-        projectedNodes += estimatedNodesPerNewBoard;
+        projectedNodes += candidateNodes;
       }
     }
 
@@ -24718,6 +24879,24 @@ function normalizeHubProject(raw                         )                 {
     ...(boardLabels && boardLabels.length > 0 ? { boardLabels } : {}),
   };
 }
+
+const HUB_POLL_INTERVAL_MS = 8000;
+const HUB_STALE_REFRESH_COOLDOWN_MS = 1500;
+
+function computeProjectsSnapshotDigest(
+  projects                           ,
+  activeProjectRoot         ,
+  currentAntigravityWorkspace         ,
+)         {
+  return `${activeProjectRoot ?? ''}::${currentAntigravityWorkspace ?? ''}||${projects
+    .map(
+      (p) =>
+        `${p.rootPath}|${p.title}|${p.source}|${p.archived ? 1 : 0}|${p.boardCount}|${p.draftCount}|${p.inReviewCount}|${p.approvedCount}|${p.updatedAt ?? ''}|${p.linkedWorkspacePath ?? ''}|${p.previewBoards
+          .map((b) => `${b.id}:${b.contentHash ?? ''}:${b.status}`)
+          .join(',')}`,
+    )
+    .join(';')}`;
+}
 class ProjectsHubController {
                    root             ;
                    host                 ;
@@ -24751,7 +24930,12 @@ class ProjectsHubController {
           modal                   = null;
           startingChatRoot                = null;
           loadingDrafts = false;
+          hasLoadedDrafts = false;
           searchTimer                                       = null;
+          refreshInFlight                       = null;
+          lastRefreshAt = 0;
+          projectsSnapshotDigest = '';
+          hubPollTimer                                        = null;
 
   // Real UI cover preview state (bounded LRU caches + IntersectionObserver lazy batching)
                    previewCache = new Map                              ();
@@ -24779,6 +24963,7 @@ class ProjectsHubController {
 
          dispose()       {
     this.ac.abort();
+    this.stopHubPoller();
     if (this.searchTimer) {
       clearTimeout(this.searchTimer);
       this.searchTimer = null;
@@ -24811,10 +24996,38 @@ class ProjectsHubController {
          setProjectsSnapshot(projects                  , activeProjectRoot         )       {
     this.projects = projects;
     if (activeProjectRoot) this.activeProjectRoot = activeProjectRoot;
+    this.projectsSnapshotDigest = computeProjectsSnapshotDigest(
+      this.projects,
+      this.activeProjectRoot,
+      this.currentAntigravityWorkspace,
+    );
     this.syncHeaderCounts();
     if (this.openState && this.activeTab === 'projects') {
       this.renderBody();
     }
+  }
+
+          startHubPoller()       {
+    if (this.hubPollTimer) return;
+    this.hubPollTimer = setInterval(() => {
+      if (!this.openState || this.modal !== null) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void this.refreshIfStale(HUB_POLL_INTERVAL_MS - 1000);
+    }, HUB_POLL_INTERVAL_MS);
+  }
+
+          stopHubPoller()       {
+    if (this.hubPollTimer) {
+      clearInterval(this.hubPollTimer);
+      this.hubPollTimer = null;
+    }
+  }
+
+         refreshIfStale(minIntervalMs = HUB_STALE_REFRESH_COOLDOWN_MS)                {
+    if (!this.openState) return Promise.resolve();
+    if (this.refreshInFlight) return this.refreshInFlight;
+    if (Date.now() - this.lastRefreshAt < minIntervalMs) return Promise.resolve();
+    return this.refreshData({ silent: true });
   }
 
          syncThemeButton()       {
@@ -24838,6 +25051,7 @@ class ProjectsHubController {
     this.syncTabButtons();
     this.renderBody();
     requestAnimationFrame(() => this.updateSegmentedThumb());
+    this.startHubPoller();
 
     await this.refreshData();
   }
@@ -24851,6 +25065,7 @@ class ProjectsHubController {
       this.syncTabButtons();
       this.renderBody();
       requestAnimationFrame(() => this.updateSegmentedThumb());
+      this.startHubPoller();
       void this.refreshData();
     }
     this.modal = {
@@ -24867,6 +25082,7 @@ class ProjectsHubController {
          close()       {
     if (!this.openState) return;
     this.openState = false;
+    this.stopHubPoller();
     this.openCardMenuRoot = null;
     this.modal = null;
     this.previewRenderEpoch += 1;
@@ -24903,38 +25119,70 @@ class ProjectsHubController {
     return true;
   }
 
-         async refreshData()                {
-    this.failedPreviewKeys.clear();
-    try {
-      const projRes = await this.host.onRefreshProjects(true);
-      this.projects = projRes.projects;
-      if (projRes.activeProjectRoot) this.activeProjectRoot = projRes.activeProjectRoot;
-      if (Array.isArray(projRes.antigravityProjects)) {
-        this.antigravityProjects = projRes.antigravityProjects;
+         async refreshData(opts                       )                {
+    if (this.refreshInFlight) return this.refreshInFlight;
+    const silent = opts?.silent === true;
+    const run = async ()                => {
+      const refreshBtn = this.root.querySelector                   ('#hub-btn-refresh');
+      if (!silent) {
+        this.failedPreviewKeys.clear();
+        if (refreshBtn) refreshBtn.dataset.loading = 'true';
       }
-      if (projRes.currentAntigravityWorkspace !== undefined) {
-        this.currentAntigravityWorkspace = projRes.currentAntigravityWorkspace;
+      let projectsChanged = false;
+      try {
+        const projRes = await this.host.onRefreshProjects(true);
+        const nextActiveRoot = projRes.activeProjectRoot || this.activeProjectRoot;
+        const nextAgWs =
+          projRes.currentAntigravityWorkspace !== undefined
+            ? projRes.currentAntigravityWorkspace
+            : this.currentAntigravityWorkspace;
+        const nextDigest = computeProjectsSnapshotDigest(projRes.projects, nextActiveRoot, nextAgWs);
+        projectsChanged = nextDigest !== this.projectsSnapshotDigest;
+        this.projects = projRes.projects;
+        if (projRes.activeProjectRoot) this.activeProjectRoot = projRes.activeProjectRoot;
+        if (Array.isArray(projRes.antigravityProjects)) {
+          this.antigravityProjects = projRes.antigravityProjects;
+        }
+        if (projRes.currentAntigravityWorkspace !== undefined) {
+          this.currentAntigravityWorkspace = projRes.currentAntigravityWorkspace;
+        }
+        this.projectsSnapshotDigest = nextDigest;
+        this.lastRefreshAt = Date.now();
+        const validRoots = new Set(this.projects.map((p) => p.rootPath));
+        for (const r of Array.from(this.selectedProjectRoots)) {
+          if (!validRoots.has(r)) this.selectedProjectRoots.delete(r);
+        }
+        if (this.openCardMenuRoot && !validRoots.has(this.openCardMenuRoot)) {
+          this.openCardMenuRoot = null;
+        }
+      } catch {
+        // Keep last known project list on transient error
       }
-      const validRoots = new Set(this.projects.map((p) => p.rootPath));
-      for (const r of Array.from(this.selectedProjectRoots)) {
-        if (!validRoots.has(r)) this.selectedProjectRoots.delete(r);
-      }
-    } catch {
-      // Keep last known project list on transient error
-    }
 
-    this.syncHeaderCounts();
-    if (this.openState && this.activeTab === 'projects') {
-      this.renderBody();
-      requestAnimationFrame(() => this.updateSegmentedThumb());
-    }
+      this.syncHeaderCounts();
+      if (this.openState && this.activeTab === 'projects' && (!silent || projectsChanged)) {
+        this.renderBody();
+        requestAnimationFrame(() => this.updateSegmentedThumb());
+      }
 
-    await this.refreshDraftsOnly();
-    this.syncHeaderCounts();
-    if (this.openState) {
-      this.renderBody();
-      requestAnimationFrame(() => this.updateSegmentedThumb());
-    }
+      const shouldRefreshDrafts =
+        !silent || this.activeTab === 'drafts' || projectsChanged || !this.hasLoadedDrafts;
+      if (shouldRefreshDrafts) {
+        await this.refreshDraftsOnly();
+        this.syncHeaderCounts();
+        if (this.openState && (!silent || this.activeTab === 'drafts' || projectsChanged)) {
+          this.renderBody();
+          requestAnimationFrame(() => this.updateSegmentedThumb());
+        }
+      }
+      if (refreshBtn) delete refreshBtn.dataset.loading;
+    };
+
+    const p = run().finally(() => {
+      if (this.refreshInFlight === p) this.refreshInFlight = null;
+    });
+    this.refreshInFlight = p;
+    return p;
   }
 
           async refreshDraftsOnly()                {
@@ -24955,6 +25203,7 @@ class ProjectsHubController {
     } catch {
       // Keep previous drafts snapshot
     } finally {
+      this.hasLoadedDrafts = true;
       this.loadingDrafts = false;
     }
   }
@@ -24972,6 +25221,8 @@ class ProjectsHubController {
         this.syncHeaderCounts();
         if (this.openState && this.activeTab === 'drafts') this.renderBody();
       });
+    } else {
+      void this.refreshIfStale(HUB_STALE_REFRESH_COOLDOWN_MS);
     }
   }
 
@@ -25009,6 +25260,12 @@ class ProjectsHubController {
         </label>
 
         <div class="hub-topbar-right">
+          <button type="button" class="hub-icon-btn" id="hub-btn-refresh" aria-label="Refresh projects" title="Refresh projects">
+            <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M16.25 10a6.25 6.25 0 1 1-1.6-4.18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              <path d="M16.25 3.75v2.75h-2.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
           <button type="button" class="hub-icon-btn" id="hub-btn-theme" aria-label="Toggle theme" title="Toggle Dark / Light"></button>
           <button type="button" class="hub-primary-btn" id="hub-btn-new-project">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -25036,6 +25293,9 @@ class ProjectsHubController {
     this.root.querySelector('#hub-tab-projects')?.addEventListener('click', () => this.switchTab('projects'), { signal });
     this.root.querySelector('#hub-tab-drafts')?.addEventListener('click', () => this.switchTab('drafts'), { signal });
     this.root.querySelector('#hub-btn-back-canvas')?.addEventListener('click', () => this.close(), { signal });
+    this.root.querySelector('#hub-btn-refresh')?.addEventListener('click', () => {
+      void this.refreshData();
+    }, { signal });
     this.root.querySelector('#hub-btn-theme')?.addEventListener('click', () => {
       this.host.onToggleTheme();
       this.syncThemeButton();
