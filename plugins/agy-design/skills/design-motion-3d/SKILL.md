@@ -12,6 +12,8 @@ Follow the [shared board workflow](../design-studio/references/boards.md) for pr
 
 ## Direct the action
 
+In a wide shot, keep the face, hands and soles clear of the set at the turning point. Keep a patch of ground below the character. On a close-up, let the viewer see what triggered the reaction. Compare the two strongest expressions with labels covered. Use one intention across brows, upper and lower lids, cheeks, mouth, neck and shoulders. Give the audience time to see the change.
+
 Keep the eyes on the established target while the head follows and the expression changes. Preserve the support, grip and handoff poses. For an expressive performance, stage the impulse, the attempt to control it and what remains. Check the silent face with the take name hidden, then recheck the whole body. For a time limit follow the [deadline workflow](../design-studio/references/boards.md#finish-within-a-timed-run).
 
 For a control or transition in a working UI, use [motion and touch](../design-studio/references/ui-craft.md#motion-and-touch-in-a-working-preview) with the matching web or mobile workflow. Test actual input and interruption. Reserve timeline stages for timed deliverables.
@@ -42,3 +44,5 @@ For game work use [interactive world direction](../design-studio/references/game
 
 - Timeline choreography, pacing & `<ag-motion-stage>`: [animated-video.md](./references/animated-video.md)
 - Declarative Three.js `.scene.json` & Blender headless pipeline: [three-blender-3d.md](./references/three-blender-3d.md)
+
+At final size verify the direction of gaze from pupil travel before the head turn and from the silhouette after it. Preserve the grip and support poses in that framing. A body may compress on landing while input is already active. Show enough space for a released hand or claw to open before it leaves the shot.

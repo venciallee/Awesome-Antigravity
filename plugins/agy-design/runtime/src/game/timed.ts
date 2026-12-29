@@ -1,11 +1,12 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { createDesignMcpServer } from '../mcp/server.ts';
+import { createDesignMcpServer, getDefaultPluginRoot, writeStandaloneBoardPreview } from '../mcp/server.ts';
 import type { RunDesignProbeResult } from '../eval/index.ts';
 import type { PlaybackCheck } from '../eval/playback.ts';
 import type { InteractionCheck } from '../eval/action-probes.ts';
-import type { SourceEdit } from '../storage/source-edit.ts';
+import { upsertBoard } from '../storage/workspace.ts';
+import { layerHashes, validateController, type SourceEdit } from '../storage/source-edit.ts';
 
 type Hashes = Partial<Record<SourceEdit['layer'], string>>;
 export interface TurnContext {
@@ -28,6 +29,8 @@ export interface TimedBoardOptions {
   edit?: boolean;
   generate: (ctx: TurnContext & { checkpoint: (scene: Scene) => void }) => Promise<BoardDraft>;
   checks?: Checks;
+  // Run once after the playable pass, even if its checks passed. Prefer this over repair.
+  refine?: (ctx: TurnContext, report: RunDesignProbeResult) => Promise<SourceEdit | null>;
   repair?: (ctx: TurnContext, report: RunDesignProbeResult) => Promise<SourceEdit | null>;
 }
 
@@ -37,6 +40,7 @@ interface TurnResult {
   previewFile?: string;
   layerHashes?: Hashes;
   savedAtMs?: number;
+  saves: { atMs: number; kind: 'checkpoint' | 'draft' | 'edit'; hashes: Hashes }[];
   elapsedMs: number;
   timedOut: boolean;
   usedCheckpoint?: boolean;
@@ -55,7 +59,7 @@ export async function runTimedBoard(opts: TimedBoardOptions): Promise<TurnResult
   const controller = new AbortController();
   const server = createDesignMcpServer({ pluginRoot: opts.pluginRoot, defaultWorkspaceRoot: workspaceRoot,
     createOnly: true, probeSignal: controller.signal });
-  const out: TurnResult = { status: 'unverified', stage: 'open', timedOut: false, elapsedMs: 0, reports: [] };
+  const out: TurnResult = { status: 'unverified', stage: 'open', timedOut: false, elapsedMs: 0, saves: [], reports: [] };
   const timeout = (target = controller) => {
     out.timedOut = true;
     const error = new Error('Budget exhausted during ' + out.stage);
@@ -88,6 +92,33 @@ export async function runTimedBoard(opts: TimedBoardOptions): Promise<TurnResult
     if (result?.isError || !result?.structuredContent) throw new Error(result?.content?.[0]?.text ?? 'No tool result');
     return result.structuredContent;
   }
+  let checkpoint: { uid: string; hashes: Hashes; scene: Scene } | undefined;
+  function saved(kind: 'checkpoint' | 'draft' | 'edit', preview: string, hashes: Hashes) {
+    const atMs = Math.ceil(performance.now() - start);
+    out.saves.push({ atMs, kind, hashes });
+    out.previewFile = preview;
+    out.layerHashes = hashes;
+    out.savedAtMs ??= atMs;
+    out.status = 'unverified';
+  }
+
+  // Complete snapshots are committed before returning to the provider. No stream fragments.
+  function persist(scene: Scene, kind: 'checkpoint' | 'draft') {
+    const { html, css, logicJs } = scene;
+    if (![html, css, logicJs].every(v => typeof v === 'string') || !html.trim()) {
+      throw new Error('Expected a complete checkpoint');
+    }
+    validateController(logicJs);
+    const { board } = upsertBoard(workspaceRoot, {
+      id, platform: opts.platform, w: opts.w, h: opts.h, html, css, logicJs,
+      createOnly: !checkpoint, checkpoint,
+    });
+    const preview = writeStandaloneBoardPreview(workspaceRoot, id, { pluginRoot: opts.pluginRoot ?? getDefaultPluginRoot() });
+    const hashes = layerHashes(workspaceRoot, board);
+    checkpoint = { uid: board.uid!, hashes, scene: { html, css, logicJs } };
+    saved(kind, preview.previewFile, hashes);
+  }
+
   async function save(draft: BoardDraft) {
     out.stage = 'save';
     if (remaining() <= 0) throw timeout();
@@ -96,16 +127,28 @@ export async function runTimedBoard(opts: TimedBoardOptions): Promise<TurnResult
       if (!draft.sourceEdit || draft.sourceEdit.expectedHash !== out.layerHashes?.[draft.sourceEdit.layer]) {
         throw new Error('Expected a patch against the saved source');
       }
-    } else if (![draft.html, draft.css, draft.logicJs].every(v => typeof v === 'string') || !draft.html.trim()) {
-      throw new Error('Expected HTML, CSS and controller source');
-    }
-    const result = await invoke<{ previewFile: string; layerHashes: Hashes }>('design_upsert_board',
-      patch ? { id, sourceEdit: draft.sourceEdit } :
+      const result = await invoke<{ previewFile: string; layerHashes: Hashes }>(
+        'design_upsert_board', { id, sourceEdit: draft.sourceEdit });
+      saved('edit', result.previewFile, result.layerHashes);
+    } else if (checkpoint) {
+      const prev = checkpoint.scene;
+      if (draft.html !== prev.html || draft.css !== prev.css || draft.logicJs !== prev.logicJs) {
+        persist(draft, 'draft');
+      } else {
+        const latest = await invoke<{ manifest: { boards: Record<string, { uid?: string }> }; layerHashes: Hashes }>(
+          'design_get_manifest', { boardId: id });
+        if (latest.manifest.boards[id]?.uid !== checkpoint.uid ||
+            JSON.stringify(latest.layerHashes) !== JSON.stringify(checkpoint.hashes)) throw new Error('Checkpoint changed');
+      }
+    } else {
+      if (![draft.html, draft.css, draft.logicJs].every(v => typeof v === 'string') || !draft.html.trim()) {
+        throw new Error('Expected HTML, CSS and controller source');
+      }
+      validateController(draft.logicJs);
+      const result = await invoke<{ previewFile: string; layerHashes: Hashes }>('design_upsert_board',
         { id, platform: opts.platform, w: opts.w, h: opts.h, html: draft.html, css: draft.css, logicJs: draft.logicJs });
-    out.previewFile = result.previewFile;
-    out.layerHashes = result.layerHashes;
-    out.savedAtMs ??= Math.ceil(performance.now() - start);
-    out.status = 'unverified';
+      saved('draft', result.previewFile, result.layerHashes);
+    }
     out.stage = 'probe';
     const report = await within(0, () => invoke<RunDesignProbeResult>('design_probe', {
       boardIds: [id], layers: [1, 3], playbackChecks: opts.checks?.playbackChecks,
@@ -126,35 +169,34 @@ export async function runTimedBoard(opts: TimedBoardOptions): Promise<TurnResult
     if (opts.edit && existsSync(join(workspaceRoot, previous))) out.previewFile = previous;
     out.stage = 'generate';
     let draft: BoardDraft;
-    let checkpoint: Scene | undefined;
+    let accepting = true;
     try {
       draft = await within(reserveMs, ctx => opts.generate({ ...ctx, checkpoint(scene) {
         if (opts.edit) throw new Error('Checkpoints are for new boards only');
-        if (ctx.signal.aborted || out.stage !== 'generate' || remaining() <= reserveMs) return;
-        const { html, css, logicJs } = scene;
-        if (![html, css, logicJs].every(v => typeof v === 'string') || !html.trim()) {
-          throw new Error('Expected a complete checkpoint');
-        }
-        checkpoint = { html, css, logicJs };
+        if (!accepting || ctx.signal.aborted || remaining() <= reserveMs) return;
+        persist(scene, 'checkpoint');
       }}));
     } catch (err) {
-      if (!out.timedOut || !checkpoint) throw err;
-      draft = checkpoint;
+      if (!checkpoint) throw err;
+      draft = checkpoint.scene;
       out.usedCheckpoint = true;
-      out.issue = 'Generation deadline reached. Only the last complete checkpoint was verified.';
+      out.issue = 'Kept the last complete checkpoint. ' + (err instanceof Error ? err.message : String(err));
+    } finally {
+      accepting = false;
     }
     if (Boolean(opts.edit) !== ('sourceEdit' in draft)) throw new Error('Edit mode requires a source edit; creation requires a board');
     const report = await save(draft);
-    if (!out.timedOut && opts.repair && !report.passed && remaining() > reserveMs) {
+    const improve = opts.refine ?? (!report.passed ? opts.repair : undefined);
+    if (!out.usedCheckpoint && improve && remaining() > reserveMs) {
       out.stage = 'repair';
-      const edit = await within(reserveMs, ctx => opts.repair!(ctx, report));
+      const edit = await within(reserveMs, ctx => improve(ctx, report));
       if (edit) await save({ sourceEdit: edit });
     }
     out.stage = 'done';
   } catch (err) {
     out.issue = err instanceof Error ? err.message : String(err);
   } finally {
-    if (out.timedOut && out.status === 'passed') out.status = 'unverified';
+    if ((out.timedOut || out.issue) && out.status === 'passed') out.status = 'unverified';
     out.elapsedMs = Math.ceil(performance.now() - start);
   }
   return out;

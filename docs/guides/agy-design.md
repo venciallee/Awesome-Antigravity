@@ -87,11 +87,11 @@ Start by typing `/design` to open the side-pane canvas immediately, or send a fu
 
 #### Games and animation
 
-Ask for a change such as “Keep the camera and poses fixed. Change only the light, then replay the same movement.” An HTML board can update one source layer at a time. If another edit changed that layer, reload it before applying the change. With a short button puzzle, ask for the exact controls that reach the winning message from reset. A search that runs out of moves leaves longer solutions open. A timed Node host can reserve time for verification and keep a complete checkpoint if generation expires. This requires [host integration](../../plugins/agy-design/runtime/game.md).
+Ask for a change such as “Keep the camera and poses fixed. Change only the light, then replay the same movement.” An HTML board can update one source layer at a time. If another edit changed that layer, reload it before applying the change. With a short button puzzle, ask for the exact controls that reach the winning message from reset. A search that runs out of moves leaves longer solutions open. Ask to see the planted heel and toe against the same floor seam, and try jumping two frames early and late. A timed Node host can save a playable pass before refinement and reserve time to verify it. If interrupted, reopen the last saved preview. A generator that never returned a complete pass leaves nothing to recover. This requires [host integration](../../plugins/agy-design/runtime/game.md).
 
 For two expressions, ask to see the first reaction before the character tries to hide it. For a game, try “Play through each level with the normal controls. Show me a near miss and what happens after a loss.” A saved preview can still have an unreachable goal. Under a time limit, ask for the last working preview and a list of checks still open.
 
-Ask for an early playable preview with the complete action and a restart. Try “Show the full body as the character steps up and passes a lantern. Keep the receiving palm visible, then show the same moment in close-up.” Ask for a change such as “Keep the camera and poses fixed. Change only the light, then replay the same movement.” An HTML board can update one source layer at a time. If another edit changed that layer, reload it before applying the change. With a short button puzzle, ask for the exact controls that reach the winning message from reset. A search that runs out of moves leaves longer solutions open. A timed Node host can reserve time for verification and keep a complete checkpoint if generation expires. This requires [host integration](../../plugins/agy-design/runtime/game.md).
+Ask for an early playable preview with the complete action and a restart. Try “Show the full body as the character steps up and passes a lantern. Keep the receiving palm visible, then show the same moment in close-up.” Ask for a change such as “Keep the camera and poses fixed. Change only the light, then replay the same movement.” An HTML board can update one source layer at a time. If another edit changed that layer, reload it before applying the change. With a short button puzzle, ask for the exact controls that reach the winning message from reset. A search that runs out of moves leaves longer solutions open. Ask to see the planted heel and toe against the same floor seam, and try jumping two frames early and late. A timed Node host can save a playable pass before refinement and reserve time to verify it. If interrupted, reopen the last saved preview. A generator that never returned a complete pass leaves nothing to recover. This requires [host integration](../../plugins/agy-design/runtime/game.md).
 
 For two expressions, hide the take names and watch which reaction comes first. If generation stops early, open the saved preview and check which actions actually work.
 
@@ -274,7 +274,7 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 #### 游戏与动画
 
-可以说「固定镜头和姿势，只改灯光，按原动作再播一次」。HTML 画板支持一次只改一层源码。该层有并发改动时，先重新读取再修改。按钮解谜关卡可以要求列出从重置到出现胜利提示的按键顺序。搜完指定步数仍未通关，可能还有更长的解法。接入[限时接口](../../plugins/agy-design/runtime/game.md)的 Node 宿主可以预留验收时间，并在生成超时时保留已提交的完整草稿。
+可以说「固定镜头和姿势，只改灯光，按原动作再播一次」。HTML 画板支持一次只改一层源码。该层有并发改动时，先重新读取再修改。按钮解谜关卡可以要求列出从重置到出现胜利提示的按键顺序。搜完指定步数仍未通关，可能还有更长的解法。可以要求对着同一条地缝检查后跟和前脚掌，再把起跳提前或推迟两帧。接入[限时接口](../../plugins/agy-design/runtime/game.md)的 Node 宿主可以先保存能玩的版本，再精修并留出验收时间。中断后可重开最后一次保存的预览。生成器一直未返回完整稿时仍无稿可恢复。
 
 对比表情时，可以要求先看角色流露的第一反应，再看角色怎样掩饰。做游戏时可以说「用正常操作打通每一关，演示一次擦边落空和失败重试」。能打开的预览也可能存在无法到达的终点。有时间限制时，可以要求保留最后能玩的版本并列出未完成的检查。
 

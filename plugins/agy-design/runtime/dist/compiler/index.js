@@ -20,7 +20,7 @@ import {
 import { resolveAssetById, sanitizeSvgIcon } from '../storage/assets.js';
 import { computeReferencedComponentHashes, expandPartialsInHtml } from './parts.js';
 
-export const COMPILER_VERSION = '2.3.2';
+export const COMPILER_VERSION = '2.4.1';
 
                                                                              
                                                                                                               

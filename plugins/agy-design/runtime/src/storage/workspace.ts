@@ -1,4 +1,4 @@
-import { editSource, layerSource, type SourceEdit } from './source-edit.ts';
+import { editSource, layerHashes, layerSource, type SourceEdit } from './source-edit.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { deviceFrame } from '../../../starters/src/device-frame.js';
@@ -301,6 +301,7 @@ export function upsertBoard(
   workspaceRoot: string,
   input: {
     createOnly?: boolean;
+    checkpoint?: { uid: string; hashes: ReturnType<typeof layerHashes> };
     id: string;
     label?: string;
     platform?: BoardPlatform;
@@ -329,6 +330,14 @@ export function upsertBoard(
   return withBoardLock(workspaceRoot, existing?.uid ?? input.id, () => {
     if (input.createOnly && Object.hasOwn(readManifest(workspaceRoot).boards, input.id)) {
       throw new Error('Board already exists. Use edit mode.');
+    }
+    if (input.checkpoint) {
+      const current = readManifest(workspaceRoot).boards[input.id];
+      if (!current || current.uid !== input.checkpoint.uid ||
+          JSON.stringify(layerHashes(workspaceRoot, current)) !== JSON.stringify(input.checkpoint.hashes)) {
+        throw new Error('Checkpoint changed. Reload before continuing.');
+      }
+      assertBoardMutable(current);
     }
     const device = rootDevice(input.html);
     const platform: BoardPlatform = input.platform ?? device?.platform ?? existing?.platform ?? 'ios';

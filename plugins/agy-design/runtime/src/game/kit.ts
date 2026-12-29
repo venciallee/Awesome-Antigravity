@@ -2,7 +2,7 @@
 type Point = { x: number; y: number };
 type Disc = Point & { radius: number; id: string; end?: Point };
 
-export function createGameKit(record?: (kind: 'solve' | 'replay', won: boolean) => void) {
+export function createGameKit(record?: (kind: 'solve' | 'replay' | 'jumpWindow', won: boolean) => void) {
   function finite(...xs: number[]) {
     if (!xs.every(Number.isFinite)) throw new Error('Expected finite coordinates');
   }
@@ -90,5 +90,71 @@ export function createGameKit(record?: (kind: 'solve' | 'replay', won: boolean) 
     const end = { x: root.x + ux * reach, y: root.y + uy * reach };
     return { joint, end, gap: Math.abs(distance - reach) };
   }
-  return { sweep, solve, replay, gaze, limb };
+
+  // Resting heel is a world-space anchor. Positive roll raises the heel about the fixed toe.
+  // In screen coordinates y grows down. The returned sole can be drawn directly.
+  function foot(rest: Point, length: number, roll: number, facing: 1 | -1 = 1) {
+    finite(rest.x, rest.y, length, roll, facing);
+    if (length <= 0 || Math.abs(roll) > Math.PI / 2 || Math.abs(facing) !== 1) {
+      throw new Error('Invalid foot');
+    }
+    const cos = Math.cos(roll), sin = Math.sin(roll);
+    const dx = facing * length * cos, dy = length * sin;
+    const heel = roll > 0 ? { x: rest.x + facing * length - dx, y: rest.y - dy } : { ...rest };
+    const toe = roll > 0 ? { x: rest.x + facing * length, y: rest.y } : { x: heel.x + dx, y: heel.y + dy };
+    const ankle = {
+      x: heel.x + dx * .28 + facing * dy * .26,
+      y: heel.y + dy * .28 - length * cos * .26,
+    };
+    return { heel, toe, ankle, pivot: roll > 0 ? toe : heel };
+  }
+
+  // Call at the start of a fixed tick. Serialisable state belongs to the actor, including on replay.
+  function jump(prev: { down: boolean; grace: number; buffer: number } | null,
+    grounded: boolean, down: boolean, dtMs: number, graceMs = 90, bufferMs = 115) {
+    finite(dtMs, graceMs, bufferMs);
+    if (dtMs <= 0 || graceMs < 0 || bufferMs < 0) throw new Error('Invalid jump timing');
+    const edge = down && !prev?.down;
+    const grace = grounded ? graceMs : Math.max(0, (prev?.grace ?? 0) - dtMs);
+    const buffer = edge ? bufferMs : Math.max(0, (prev?.buffer ?? 0) - dtMs);
+    const launch = (grounded || grace > 0) && (edge || buffer > 0);
+    return { down, launch, released: !down && (!!prev?.down || launch),
+      grace: launch ? 0 : grace, buffer: launch ? 0 : buffer };
+  }
+
+  // The same simulation and inputs are used for each attempt. Require a contiguous window at zero.
+  function jumpWindow(attempt: (offsetTicks: number) => boolean, radius = 2) {
+    if (!Number.isInteger(radius) || radius < 1 || radius > 12) throw new Error('Invalid timing window');
+    const misses: number[] = [];
+    for (let offset = -radius; offset <= radius; offset++) {
+      if (attempt(offset) !== true) misses.push(offset);
+    }
+    const passed = !misses.length;
+    record?.('jumpWindow', passed);
+    return { passed, misses, tried: 2 * radius + 1 };
+  }
+
+  // Turn eyes first. Interpolate along the short arc, with the same target for both sockets.
+  function look(from: Point, to: Point, elapsedMs: number, travel: Point) {
+    finite(elapsedMs);
+    const ease = (t: number) => {
+      const f = Math.max(0, Math.min(1, t));
+      return f * f * (3 - 2 * f);
+    };
+    const arc = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+    const at = (f: number) => ({ x: from.x + arc(to.x - from.x) * f, y: from.y + arc(to.y - from.y) * f });
+    const head = at(.78 * ease((elapsedMs - 170) / 420));
+    const target = at(ease(elapsedMs / 105));
+    return { head, target, iris: gaze(target, head, travel) };
+  }
+  // Explicit endpoints avoid rounding a completed swing back into the active interval.
+  function phase(elapsed: number, duration: number, from = 0, to = 1) {
+    finite(elapsed, duration, from, to);
+    if (duration <= 0) throw new Error('Expected positive duration');
+    if (elapsed <= 0) return from;
+    if (elapsed >= duration) return to;
+    return from + (to - from) * (elapsed / duration);
+  }
+
+  return { sweep, solve, replay, gaze, limb, foot, jump, jumpWindow, look, phase };
 }
