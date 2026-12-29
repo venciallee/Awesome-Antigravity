@@ -21,8 +21,15 @@ Start with the hardest action in the actual scene. Keep the actor, target, suppo
 Check which controls actually render. A head track proves only head direction. If the eyes are hidden, use shoulder direction, a hand pause or a change of stride to carry intent. For required facial detail use articulated controls or authored poses and disclose anything missing.
 
 - Set a specific target. Shift the eyes, hold, then decide how much the head and chest follow. Counter-rotate in the sockets to maintain fixation as the head turns. Track a moving target smoothly. Reverse the cue. Inspect both pupils relative to the eye corners, especially the far eye at three-quarter view. Keep the iris scale stable while lids cover it. Place a blink where the thought changes, away from the only visible clue.
-- Keep identity, lens and trigger fixed between takes. Change the **order** of reactions. For relief try a released breath, lowering shoulders, soft lids and a smile that lasts. For concealed delight let cheeks lift before the mouth, briefly press the lips, then let a small smile escape while the eyes stay engaged. A pinched inner brow, dropping chin and lowered corners together can read as distress. Try removing one cue. Keep the listener active through pauses and preserve the expression under speech.
-- Watch at normal speed without take names, subtitles, effects or explanatory labels. Mask the mouth, then freeze the eyes in a comparison. Record the viewer's first reading only if supplied. Check that face polish preserved the steps and handoff.
+
+### Show the feeling before the character controls it
+
+Choose one visible event and the exact instant the character understands it. Keep that cause in the eyeline. Hold the lens, framing, face proportions and starting activity constant across takes. Check three poses out of order with all labels hidden. An observer should be able to arrange them by what the character has just learned.
+
+- **First impulse.** Let the eyes find the target. Show the spontaneous reaction clearly at playback size before introducing restraint. For pleasure, let the cheeks rise with the outer corners of the mouth. The lower lids gather below the irises. Give the emerging smile a readable beat. A polite smile that appears only at the end can erase the initial feeling.
+- **Counteraction.** Give the character a reason to suppress the reaction. Hold warmth in the eyes and cheeks while the lips gently close and one corner briefly resists. Let the smile return in a smaller, uneven shape. Keep the gaze connected. Pinched inner brows, a falling chin and downturned corners together suggest distress. Check that restraint does not turn delight into grief.
+- **Release.** For a genuine release of tension, establish the original tension in shoulders, jaw and breath. On recognition let the jaw unclench, the shoulders settle and the breath escape. Delay the softer smile. Preserve a different rhythm from suppression. During speech shape the syllables inside the expression.
+- **Read it twice.** Watch once silently in the full composition. Then compare the impulse, interruption and residue at equal scale. Mask the mouth, then cover the eyes. If both takes read alike, change the timing or the conflicting muscle group. Preserve eye direction, head volume and the support poses already working. Keep these exercises out of the delivered scene.
 
 ## Evidence
 

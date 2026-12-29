@@ -4,7 +4,14 @@ For a game, make the player's verb legible in the scene before adding instructio
 
 For a playable character or cutscene, use [character performance](./character-performance.md) to plan attention, expression, grip and foot placement. Keep the same actor and support points when control changes hands.
 
-Run a complete route with live input before expanding the world. Verify that each required challenge is solvable within its resources. Check one losing route and recovery. At the decisive moment compare the rendered object, its contact surface and the game state in a single frame. Repeat after changing direction or cancelling. Keep a path to the target and the next action visible without scrolling away from play.
+## Prove a playable route before polishing
+
+Build the smallest complete ruleset and prove one winning input sequence for **every** offered level before spending time on decoration. Keep a losing sequence and a restart. Derive the challenge from what the actual simulation permits. Optional levels need the same proof, so omit unrequested variants when time is tight.
+
+- For a short decision game, enumerate legal actions from the starting state with the same transition function used by play. Apply caps, costs, damage, rewards and terminal checks in the actual order. Stop expanding a branch on death or victory. Keep one winning sequence and show why a tempting alternative fails. A level requiring repair must be winnable with repair and unwinnable without it. Reject an empty set of wins. Replay the chosen inputs through the real controls and verify the final scene agrees with the counters.
+- For movement, integrate the same fixed update as the game, including press duration, release, acceleration, rounding and collision order. Measure the feet at the horizontal crossing of the obstacle. An apex alone cannot establish clearance. Leave a usable window of consecutive takeoff times, horizontal overlap on descent and headroom under the ceiling. Check short and held inputs, a late press, an obstructed jump and a restart from the checkpoint. Adjust the level or motion constants if the route needs a perfect frame. Test the revised route from the ordinary start.
+- For a strike, transform the actual contact face into world space including pivot, reach and tool width. During the active arc find the earliest swept intersection with a valid surface. Use that contact for the response location, score and current-target mark. Resolve at most once per swing and reset on a new swing. Keep collected marks visually distinct from the active hit.
+- Prove a miss geometrically. Sweep the entire striking volume along the intended empty path. Check positive clearance from **all** targets across the arc, including lateral overshoot. If the gap is too narrow, change spacing, swing plane or reach. Never force a miss by checking the button name. Test both edges of a target, repeat input, a frame hitch and reduced motion. A miss must leave score and activation unchanged. Inspect the frames bracketing first contact and the first visible response.
 
 ## Compare the playable object to the concept
 

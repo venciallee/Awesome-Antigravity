@@ -22,7 +22,7 @@ For web and reading layouts, use flexible widths, semantic headers and grids tha
 
 ### First playable save
 
-For games and CG, spend the first part of the available budget on **one complete, replayable action**. Save it early with the requested art direction, working initial render, essential poses, real controls, outcome and restart. Prefer a single time source and reusable drawing functions. Defer optional modes, commentary, extra settings and ornamental scenery. During a short timed run aim to save by the first third. Keep that first tool payload compact (roughly 3,000–5,000 generated tokens when feasible). Prefer compact pose tables and shared geometry over verbose comments or duplicated markup. Reserve time to check the saved result and finish the handoff.
+For a timed game or CG brief, use the [deadline workflow](#finish-within-a-timed-run). Preserve the requested art direction, working initial render, essential poses, outcome and restart. Prefer a single time source and shared geometry.
 
 - For a new HTML board call `design_upsert_board` with `workspaceRoot`, **`id`**, `label`, `platform`, `w`, `h`, `html`, `css` and `logicJs`. Use the active root exactly. Use `boardIds` for the probe and `boardId` inside each check. Confirm the returned preview path and board identity. A rejected request is unsaved. Correct the rejected field before adding more content.
 - Keep the scene and required controls together at use size. Put optional tools outside the stage. For a fixed camera reserve the same frame across state changes. Keep the main action visible when text wraps. Draw the initial frame immediately. Reset simulation, queued input and pending callbacks together.
@@ -90,3 +90,11 @@ Combine a wait with an input, a visible change or a text check. A wait alone is 
 - Verify a real loss, reset and win with normal controls. Drive any demo from a successful recorded input sequence on the same simulation and seed. Assert the terminal state and retry count independently. Replay must never directly set the outcome.
 - Check startup, meaningful frame changes, the actual end and replay. Fix any exceptions, canvas sizing problems and foreground occlusion. A moving progress bar does not prove that the scene moves.
 - For a lighting-only edit on an existing named scene light, use design_patch_board with lightingPatch and expectedContentHash. Compare the camera, objects, material settings, available controls and trajectory at identical angles. For custom HTML change only the light values, preserving the original presets and controls.
+
+### Finish within a timed run
+
+Under a deadline, plan backwards from a working preview, one verification pass and a short final answer. Keep the full requested action and visual character. Drop unrequested dashboards, demo selectors, telemetry, lengthy code comments and alternate levels. A single well-composed stage with essential controls usually needs less repair. Keep controls reachable at the actual viewport.
+
+1. Start with the playable state, transitions and drawing functions. Use compact data for poses and geometry. Write the complete board early in one call. Use the exact workspace root and required `id`. Verify the preview exists before any optional refinement.
+2. Test the most consequential action first with the real controls. Group independent checks on that version. Reuse the returned report and screenshot. On invalid arguments, fix the request only. On a confirmed defect, preserve working layers, repair the cause and rerun the affected path and required checks. Avoid resending unchanged art or regenerating the entire board to tune cosmetics.
+3. Reserve enough time to finish. Use elapsed time and the cost of the last write and probe when available. If another rewrite and verification cannot both fit, stop editing, return the saved preview and name outstanding defects. If a repair repeats the same failure, report the blocker instead of looping. Never waive a failed check or claim success because a file exists. Once required checks pass, finish immediately with the entry, controls and limitations.
