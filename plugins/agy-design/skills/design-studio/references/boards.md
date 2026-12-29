@@ -20,6 +20,15 @@ For new UI or a craft review, read [visual direction](./ui-direction.md) when ch
 
 For web and reading layouts, use flexible widths, semantic headers and grids that stack with `@container ag-board`. Use `data-doc-type="design-rfc"` on the root of a written RFC. For a fixed print layout use `<ag-doc-page>` or mark the outer poster with `data-doc-type="poster"`. Keep each device or slide at its intended dimensions. The standalone preview fits the stage to the available window.
 
+### First playable save
+
+For games and CG, spend the first part of the available budget on **one complete, replayable action**. Save it early with the requested art direction, working initial render, essential poses, real controls, outcome and restart. Prefer a single time source and reusable drawing functions. Defer optional modes, commentary, extra settings and ornamental scenery. During a short timed run aim to save by the first third. Keep that first tool payload compact (roughly 3,000–5,000 generated tokens when feasible). Prefer compact pose tables and shared geometry over verbose comments or duplicated markup. Reserve time to check the saved result and finish the handoff.
+
+- For a new HTML board call `design_upsert_board` with `workspaceRoot`, **`id`**, `label`, `platform`, `w`, `h`, `html`, `css` and `logicJs`. Use the active root exactly. Use `boardIds` for the probe and `boardId` inside each check. Confirm the returned preview path and board identity. A rejected request is unsaved. Correct the rejected field before adding more content.
+- Keep the scene and required controls together at use size. Put optional tools outside the stage. For a fixed camera reserve the same frame across state changes. Keep the main action visible when text wraps. Draw the initial frame immediately. Reset simulation, queued input and pending callbacks together.
+- Probe the saved board promptly. For a silent visual change without a text result, use a timed `changed` check on the visible stage. Use text assertions only for visible outcomes. Inspect the captured subject. If a probe argument is invalid, repair the check and rerun against the same board. For a confirmed defect make the smallest authorized source change. Preserve the last working preview and avoid full rewrites for incidental polish.
+- After the required checks, stop and report the playable entry, controls and remaining limitations. If time or tools run out, distinguish the last saved version from any unverified change. Never count a tool status as proof of a usable deliverable.
+
 ### Wire and check interactions
 
 Board logic executes as a classic script with `boardRoot` and `onAction` already in scope. Register actions and perform the initial render at the top level, or explicitly call a named initializer once. Exporting a function alone does not mount the view. Inspect the live first render before comparing alternatives.

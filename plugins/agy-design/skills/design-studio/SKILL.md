@@ -15,6 +15,8 @@ If invoked through `/design`, call `design_open_canvas` first unless the command
 
 ## Choose the deliverable
 
+For games and CG, follow the [first playable save](./references/boards.md#first-playable-save) before adding optional layers. Build the full physical action before facial polish. Keep the player view free of debugging panels, lesson text and labels that reveal the outcome.
+
 Read only the matching skill. Keep the same project and run the shared board steps once per task.
 
 - [Phone, tablet or MiniProgram](../design-mobile-ue/SKILL.md)

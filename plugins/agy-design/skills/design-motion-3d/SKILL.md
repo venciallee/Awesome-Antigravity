@@ -16,6 +16,8 @@ For a control or transition in a working UI, use [motion and touch](../design-st
 
 For character shots, follow [character performance](../design-studio/references/character-performance.md) when blocking and checking the final render. Let the action set the timing of the face and body. Reserve title and UI timings for graphics.
 
+For action shots, block the full body and its supports in the first saved take. Scrub backward to contact and forward through release. Compare world and screen positions across cuts. For a lighting-only revision, keep the camera, pose tracks, materials, controls and UI styling fixed. Change the light, compare matched frames and check the saved scene diff.
+
 For game work use [interactive world direction](../design-studio/references/game-direction.md). For other motion work compare the intended first read with a silent pass at normal speed. Preserve the subject through cuts and recompose narrow crops around the action. Each transition should show causality, focus or a change of scale. Compare the start, maximum extension, contact and release with the same camera before testing an alternate angle. Inspect the entire sequence for flicker or discontinuities.
 
 ## 1. Choose the Right Stage & Format
