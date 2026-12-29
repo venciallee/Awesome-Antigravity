@@ -323,15 +323,16 @@ function discoverKnownBoards(workspaceRoot: string): Map<string, KnownBoardInfo>
 
 export async function linkBoardToCode(
   workspaceRoot: string,
-  opts: LinkBoardToCodeOptions,
+  opts: LinkBoardToCodeOptions & { codeRoot?: string },
 ): Promise<LinkBoardToCodeResult> {
+  const sourceRoot = opts.codeRoot ? resolve(opts.codeRoot) : workspaceRoot;
   const designDir = join(workspaceRoot, '.design');
   mkdirSync(designDir, { recursive: true });
 
-  const absCodePath = isAbsolute(opts.path) ? opts.path : resolve(workspaceRoot, opts.path);
-  const relCodePath = relative(workspaceRoot, absCodePath).replace(/\\/g, '/');
+  const absCodePath = isAbsolute(opts.path) ? opts.path : resolve(sourceRoot, opts.path);
+  const relCodePath = relative(sourceRoot, absCodePath).replace(/\\/g, '/');
   const contentSha256 = existsSync(absCodePath) ? sha256(readFileSync(absCodePath, 'utf8')) : undefined;
-  const verifiedCommit = tryReadGitShortHead(workspaceRoot);
+  const verifiedCommit = tryReadGitShortHead(sourceRoot);
 
   const known = discoverKnownBoards(workspaceRoot);
   const boardInfo = known.get(opts.boardId);
@@ -484,8 +485,9 @@ export async function scanCodeDesignRefs(workspaceRoot: string): Promise<Passive
 
 export async function computeFiveVectorDrift(
   workspaceRoot: string,
-  opts?: { tokenDriftCount?: number; tokenDriftSummary?: string },
+  opts?: { tokenDriftCount?: number; tokenDriftSummary?: string; codeRoot?: string },
 ): Promise<FiveVectorDriftReport> {
+  const sourceRoot = opts?.codeRoot ? resolve(opts.codeRoot) : workspaceRoot;
   const designDir = join(workspaceRoot, '.design');
   const items: DriftVectorItem[] = [];
   const counts: Record<DriftVectorKind, number> = {
@@ -526,7 +528,7 @@ export async function computeFiveVectorDrift(
     if (board.codeRefs.length > 0) linkedBoardsCount += 1;
 
     for (const ref of board.codeRefs) {
-      const absCode = resolve(workspaceRoot, ref.path);
+      const absCode = resolve(sourceRoot, ref.path);
 
       // Vector 5a: BROKEN_REF (linked source file removed)
       if (!existsSync(absCode)) {
@@ -568,7 +570,7 @@ export async function computeFiveVectorDrift(
   }
 
   // Vector 5b: BROKEN_REF from passive @design-ref comments pointing to unknown boards
-  const passiveRefs = await scanCodeDesignRefs(workspaceRoot);
+  const passiveRefs = await scanCodeDesignRefs(sourceRoot);
   for (const pref of passiveRefs) {
     if (!knownBoards.has(pref.boardId)) {
       counts.BROKEN_REF += 1;

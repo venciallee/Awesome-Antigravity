@@ -17,6 +17,8 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type {
+  AntigravityProjectEntry,
+  AntigravityProjectSummary,
   BoardEntry,
   BoardMetaSidecar,
   BoardPlatform,
@@ -859,7 +861,7 @@ export function detectProjectSource(rootPath: string): ProjectSource {
 function readProjectRegistry(): ProjectRegistryFile {
   const registryPath = getRecentProjectsRegistryPath();
   if (!registryPath || !existsSync(registryPath)) {
-    return { schemaVersion: 2, projects: [] };
+    return { schemaVersion: 3, antigravityProjects: [], projects: [] };
   }
   try {
     const raw = JSON.parse(readFileSync(registryPath, 'utf8')) as Partial<ProjectRegistryFile>;
@@ -871,38 +873,579 @@ function readProjectRegistry(): ProjectRegistryFile {
         const abs = resolve(item.rootPath);
         if (seen.has(abs)) continue;
         seen.add(abs);
+        const linkedWorkspacePath =
+          typeof item.linkedWorkspacePath === 'string' && item.linkedWorkspacePath.trim()
+            ? resolve(item.linkedWorkspacePath.trim())
+            : undefined;
+        const linkedProjectId =
+          typeof item.linkedProjectId === 'string' && item.linkedProjectId.trim()
+            ? item.linkedProjectId.trim()
+            : undefined;
         projects.push({
           rootPath: abs,
           ...(typeof item.title === 'string' && item.title.trim() ? { title: item.title.trim() } : {}),
           ...(item.source === 'repo' || item.source === 'standalone' ? { source: item.source } : {}),
           ...(typeof item.archived === 'boolean' ? { archived: item.archived } : {}),
+          ...(linkedWorkspacePath ? { linkedWorkspacePath } : {}),
+          ...(linkedProjectId ? { linkedProjectId } : {}),
           updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : new Date(0).toISOString(),
         });
       }
     }
+
+    const seenAg = new Set<string>();
+    const antigravityProjects: AntigravityProjectEntry[] = [];
+    if (Array.isArray(raw?.antigravityProjects)) {
+      for (const entry of raw.antigravityProjects) {
+        if (!entry || typeof entry.workspacePath !== 'string' || !entry.workspacePath.trim()) continue;
+        const absWs = resolve(entry.workspacePath.trim());
+        if (seenAg.has(absWs)) continue;
+        seenAg.add(absWs);
+        const name =
+          typeof entry.name === 'string' && entry.name.trim()
+            ? entry.name.trim()
+            : basename(absWs) || absWs;
+        const projectId =
+          typeof entry.projectId === 'string' && entry.projectId.trim()
+            ? entry.projectId.trim()
+            : undefined;
+        const defaultDesignProjectRoot =
+          typeof entry.defaultDesignProjectRoot === 'string' && entry.defaultDesignProjectRoot.trim()
+            ? resolve(entry.defaultDesignProjectRoot.trim())
+            : undefined;
+        antigravityProjects.push({
+          workspacePath: absWs,
+          name,
+          ...(projectId ? { projectId } : {}),
+          ...(defaultDesignProjectRoot ? { defaultDesignProjectRoot } : {}),
+          lastSeenAt: typeof entry.lastSeenAt === 'string' ? entry.lastSeenAt : new Date(0).toISOString(),
+        });
+      }
+    }
+
     const activeProjectRoot =
       typeof raw?.activeProjectRoot === 'string' && raw.activeProjectRoot.trim()
         ? resolve(raw.activeProjectRoot)
         : undefined;
+    const currentAntigravityWorkspace =
+      typeof raw?.currentAntigravityWorkspace === 'string' && raw.currentAntigravityWorkspace.trim()
+        ? resolve(raw.currentAntigravityWorkspace.trim())
+        : undefined;
     return {
-      schemaVersion: 2,
+      schemaVersion: 3,
       ...(activeProjectRoot ? { activeProjectRoot } : {}),
+      ...(currentAntigravityWorkspace ? { currentAntigravityWorkspace } : {}),
+      antigravityProjects,
       projects,
     };
   } catch {
-    return { schemaVersion: 2, projects: [] };
+    return { schemaVersion: 3, antigravityProjects: [], projects: [] };
   }
 }
 
 function writeProjectRegistry(registry: ProjectRegistryFile): void {
   const registryPath = getRecentProjectsRegistryPath();
   if (!registryPath) return;
+  const agProjects = (registry.antigravityProjects ?? []).slice(0, 60).map((entry) => ({
+    workspacePath: resolve(entry.workspacePath),
+    name: entry.name.trim() || basename(resolve(entry.workspacePath)) || 'Project',
+    ...(entry.projectId?.trim() ? { projectId: entry.projectId.trim() } : {}),
+    ...(entry.defaultDesignProjectRoot?.trim()
+      ? { defaultDesignProjectRoot: resolve(entry.defaultDesignProjectRoot.trim()) }
+      : {}),
+    lastSeenAt: entry.lastSeenAt || new Date().toISOString(),
+  }));
   const payload: ProjectRegistryFile = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     ...(registry.activeProjectRoot ? { activeProjectRoot: resolve(registry.activeProjectRoot) } : {}),
+    ...(registry.currentAntigravityWorkspace
+      ? { currentAntigravityWorkspace: resolve(registry.currentAntigravityWorkspace) }
+      : {}),
+    ...(agProjects.length > 0 ? { antigravityProjects: agProjects } : {}),
     projects: registry.projects.slice(0, 60),
   };
   atomicWriteJson(registryPath, payload);
+}
+
+export function readCurrentAntigravityWorkspace(): string | undefined {
+  const registryPath = getRecentProjectsRegistryPath();
+  if (!registryPath) return undefined;
+  const registry = readProjectRegistry();
+  if (!registry.currentAntigravityWorkspace) return undefined;
+  const abs = resolve(registry.currentAntigravityWorkspace);
+  if (!hasExplicitRegistryOverride() && isEphemeralTempPath(abs)) return undefined;
+  return abs;
+}
+
+export function registerAntigravityProject(input: {
+  workspacePath: string;
+  projectId?: string;
+  name?: string;
+  setCurrent?: boolean;
+}): {
+  ok: true;
+  project: AntigravityProjectEntry;
+  defaultDesignProjectRoot?: string;
+  linkedDesignRoots: string[];
+} {
+  const absWs = resolve(String(input.workspacePath ?? '').trim());
+  const now = new Date().toISOString();
+  const cleanProjectId =
+    typeof input.projectId === 'string' && input.projectId.trim() ? input.projectId.trim() : undefined;
+  const cleanName =
+    typeof input.name === 'string' && input.name.trim() ? input.name.trim() : basename(absWs) || absWs;
+
+  const registry = readProjectRegistry();
+  const agList = [...(registry.antigravityProjects ?? [])];
+  const existingIdx = agList.findIndex((e) => resolve(e.workspacePath) === absWs);
+  const existing = existingIdx >= 0 ? agList[existingIdx] : undefined;
+
+  // Resolve any existing linked or repo-native default without creating files on disk
+  let defaultRoot = existing?.defaultDesignProjectRoot
+    ? resolve(existing.defaultDesignProjectRoot)
+    : undefined;
+  if (defaultRoot && !isWorkspaceInitialized(defaultRoot)) {
+    defaultRoot = undefined;
+  }
+
+  const linkedRecs = registry.projects.filter(
+    (p) => !p.archived && p.linkedWorkspacePath && resolve(p.linkedWorkspacePath) === absWs && isWorkspaceInitialized(p.rootPath),
+  );
+  if (!defaultRoot) {
+    if (linkedRecs[0]) {
+      defaultRoot = resolve(linkedRecs[0].rootPath);
+    } else if (isWorkspaceInitialized(absWs)) {
+      defaultRoot = absWs;
+    }
+  }
+
+  const nextEntry: AntigravityProjectEntry = {
+    workspacePath: absWs,
+    name: existing?.name && !input.name?.trim() ? existing.name : cleanName,
+    ...(cleanProjectId || existing?.projectId ? { projectId: cleanProjectId ?? existing?.projectId } : {}),
+    ...(defaultRoot ? { defaultDesignProjectRoot: defaultRoot } : {}),
+    lastSeenAt: now,
+  };
+
+  const nextAgList = [nextEntry, ...agList.filter((e) => resolve(e.workspacePath) !== absWs)].slice(0, 60);
+
+  // Backfill linkedProjectId onto records already linked to this workspace
+  const nextProjects = cleanProjectId
+    ? registry.projects.map((p) => {
+        const effLink = p.linkedWorkspacePath
+          ? resolve(p.linkedWorkspacePath)
+          : p.source === 'repo'
+            ? resolve(p.rootPath)
+            : undefined;
+        if (effLink === absWs && p.linkedProjectId !== cleanProjectId) {
+          return { ...p, linkedProjectId: cleanProjectId };
+        }
+        return p;
+      })
+    : registry.projects;
+
+  const shouldPersist = hasExplicitRegistryOverride() || !isEphemeralTempPath(absWs);
+  if (shouldPersist) {
+    writeProjectRegistry({
+      ...registry,
+      ...(input.setCurrent ? { currentAntigravityWorkspace: absWs } : {}),
+      // Sync activeProjectRoot ONLY when this Antigravity workspace already has a linked default design project
+      ...(input.setCurrent && defaultRoot ? { activeProjectRoot: defaultRoot } : {}),
+      antigravityProjects: nextAgList,
+      projects: nextProjects,
+    });
+  }
+
+  const linkedRootsSet = new Set<string>(linkedRecs.map((r) => resolve(r.rootPath)));
+  if (isWorkspaceInitialized(absWs)) linkedRootsSet.add(absWs);
+  if (defaultRoot) linkedRootsSet.add(defaultRoot);
+
+  return {
+    ok: true,
+    project: nextEntry,
+    ...(defaultRoot ? { defaultDesignProjectRoot: defaultRoot } : {}),
+    linkedDesignRoots: [...linkedRootsSet],
+  };
+}
+
+export function resolveDesignProjectForWorkspace(workspacePath: string): {
+  designProjectRoot: string;
+  matchedBy: 'binding-default' | 'linked-project' | 'repo-design-dir';
+} | null {
+  const absWs = resolve(workspacePath);
+  const registry = readProjectRegistry();
+  const agEntry = (registry.antigravityProjects ?? []).find((e) => resolve(e.workspacePath) === absWs);
+  if (agEntry?.defaultDesignProjectRoot) {
+    const defRoot = resolve(agEntry.defaultDesignProjectRoot);
+    const defRec = registry.projects.find((p) => resolve(p.rootPath) === defRoot);
+    if (!defRec?.archived && isWorkspaceInitialized(defRoot)) {
+      return { designProjectRoot: defRoot, matchedBy: 'binding-default' };
+    }
+  }
+
+  const linked = registry.projects
+    .filter(
+      (p) =>
+        !p.archived &&
+        p.linkedWorkspacePath &&
+        resolve(p.linkedWorkspacePath) === absWs &&
+        isWorkspaceInitialized(p.rootPath),
+    )
+    .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+  if (linked[0]) {
+    return { designProjectRoot: resolve(linked[0].rootPath), matchedBy: 'linked-project' };
+  }
+
+  if (isWorkspaceInitialized(absWs)) {
+    const selfRec = registry.projects.find((p) => resolve(p.rootPath) === absWs);
+    if (!selfRec?.archived) {
+      return { designProjectRoot: absWs, matchedBy: 'repo-design-dir' };
+    }
+  }
+
+  return null;
+}
+
+export function resolveCodeWorkspaceRoot(designProjectRoot: string, explicitCodeRoot?: string): string {
+  if (explicitCodeRoot && explicitCodeRoot.trim()) {
+    return resolve(explicitCodeRoot.trim());
+  }
+  const absDesign = resolve(designProjectRoot);
+  const registry = readProjectRegistry();
+  const rec = registry.projects.find((p) => resolve(p.rootPath) === absDesign);
+  if (rec?.linkedWorkspacePath) {
+    const linked = resolve(rec.linkedWorkspacePath);
+    if (existsSync(linked)) return linked;
+  }
+  return absDesign;
+}
+
+export function resolveLinkedAntigravityProjectId(designProjectRoot: string): string | undefined {
+  const absDesign = resolve(designProjectRoot);
+  const registry = readProjectRegistry();
+  const rec = registry.projects.find((p) => resolve(p.rootPath) === absDesign);
+  if (rec?.linkedProjectId?.trim()) return rec.linkedProjectId.trim();
+  const wsPath = rec?.linkedWorkspacePath
+    ? resolve(rec.linkedWorkspacePath)
+    : rec?.source === 'repo' || detectProjectSource(absDesign) === 'repo'
+      ? absDesign
+      : undefined;
+  if (!wsPath) return undefined;
+  const ag = (registry.antigravityProjects ?? []).find((e) => resolve(e.workspacePath) === wsPath);
+  return ag?.projectId?.trim() || undefined;
+}
+
+export function listAntigravityProjects(): AntigravityProjectSummary[] {
+  const registry = readProjectRegistry();
+  const byWs = new Map<string, AntigravityProjectEntry>();
+
+  for (const ag of registry.antigravityProjects ?? []) {
+    byWs.set(resolve(ag.workspacePath), ag);
+  }
+  for (const rec of registry.projects) {
+    if (rec.archived) continue;
+    const effWs = rec.linkedWorkspacePath
+      ? resolve(rec.linkedWorkspacePath)
+      : rec.source === 'repo'
+        ? resolve(rec.rootPath)
+        : undefined;
+    if (!effWs) continue;
+    if (!byWs.has(effWs)) {
+      byWs.set(effWs, {
+        workspacePath: effWs,
+        name: basename(effWs) || effWs,
+        ...(rec.linkedProjectId ? { projectId: rec.linkedProjectId } : {}),
+        ...(isWorkspaceInitialized(rec.rootPath) ? { defaultDesignProjectRoot: resolve(rec.rootPath) } : {}),
+        lastSeenAt: rec.updatedAt || new Date(0).toISOString(),
+      });
+    }
+  }
+
+  const summaries: AntigravityProjectSummary[] = [];
+  for (const [absWs, entry] of byWs.entries()) {
+    const linkedRoots = new Set<string>();
+    for (const rec of registry.projects) {
+      if (rec.archived) continue;
+      const effWs = rec.linkedWorkspacePath
+        ? resolve(rec.linkedWorkspacePath)
+        : rec.source === 'repo'
+          ? resolve(rec.rootPath)
+          : undefined;
+      if (effWs === absWs && isWorkspaceInitialized(rec.rootPath)) {
+        linkedRoots.add(resolve(rec.rootPath));
+      }
+    }
+    const hasRepoDesignDir = isWorkspaceInitialized(absWs);
+    if (hasRepoDesignDir) linkedRoots.add(absWs);
+    const validDefault =
+      entry.defaultDesignProjectRoot && isWorkspaceInitialized(entry.defaultDesignProjectRoot)
+        ? resolve(entry.defaultDesignProjectRoot)
+        : linkedRoots.size > 0
+          ? [...linkedRoots][0]
+          : undefined;
+    summaries.push({
+      workspacePath: absWs,
+      name: entry.name,
+      ...(entry.projectId ? { projectId: entry.projectId } : {}),
+      ...(validDefault ? { defaultDesignProjectRoot: validDefault } : {}),
+      lastSeenAt: entry.lastSeenAt,
+      linkedDesignCount: linkedRoots.size,
+      hasRepoDesignDir,
+    });
+  }
+
+  summaries.sort((a, b) => (b.lastSeenAt ?? '').localeCompare(a.lastSeenAt ?? ''));
+  return summaries;
+}
+
+export function linkDesignProject(input: {
+  designProjectRoot: string;
+  workspacePath: string;
+  projectId?: string;
+  projectName?: string;
+  setAsDefault?: boolean;
+}): {
+  ok: true;
+  designProjectRoot: string;
+  linkedWorkspacePath: string;
+  isProjectDefault: boolean;
+  project: ProjectSummary;
+} {
+  const absDesign = resolve(String(input.designProjectRoot ?? '').trim());
+  const absWs = resolve(String(input.workspacePath ?? '').trim());
+  if (!isWorkspaceInitialized(absDesign)) {
+    throw new Error(`Design project not found at ${absDesign}`);
+  }
+  const now = new Date().toISOString();
+  const registry = readProjectRegistry();
+  const manifest = readManifest(absDesign);
+  const existingRec = registry.projects.find((p) => resolve(p.rootPath) === absDesign);
+  const agList = [...(registry.antigravityProjects ?? [])];
+  const existingAg = agList.find((e) => resolve(e.workspacePath) === absWs);
+
+  const resolvedProjectId =
+    (typeof input.projectId === 'string' && input.projectId.trim() ? input.projectId.trim() : undefined) ??
+    existingAg?.projectId ??
+    existingRec?.linkedProjectId;
+  const resolvedName =
+    (typeof input.projectName === 'string' && input.projectName.trim() ? input.projectName.trim() : undefined) ??
+    existingAg?.name ??
+    (basename(absWs) || absWs);
+
+  const shouldBeDefault =
+    input.setAsDefault === true ||
+    !existingAg?.defaultDesignProjectRoot ||
+    !isWorkspaceInitialized(existingAg.defaultDesignProjectRoot);
+
+  // If moving link away from a previous workspace where this board was default, clear/reassign old default
+  const prevLinkedWs = existingRec?.linkedWorkspacePath ? resolve(existingRec.linkedWorkspacePath) : undefined;
+
+  const updatedRec: ProjectRegistryRecord = {
+    rootPath: absDesign,
+    title: existingRec?.title ?? manifest.title,
+    source: existingRec?.source ?? detectProjectSource(absDesign),
+    ...(existingRec?.archived !== undefined ? { archived: existingRec.archived } : {}),
+    linkedWorkspacePath: absWs,
+    ...(resolvedProjectId ? { linkedProjectId: resolvedProjectId } : {}),
+    updatedAt: now,
+  };
+  const nextProjects = [
+    updatedRec,
+    ...registry.projects.filter((p) => resolve(p.rootPath) !== absDesign),
+  ].slice(0, 60);
+
+  const nextAgList: AntigravityProjectEntry[] = [];
+  for (const ag of agList) {
+    const wsKey = resolve(ag.workspacePath);
+    if (wsKey === absWs) continue;
+    if (prevLinkedWs && wsKey === prevLinkedWs && ag.defaultDesignProjectRoot && resolve(ag.defaultDesignProjectRoot) === absDesign) {
+      const replacement = nextProjects.find(
+        (p) => !p.archived && p.linkedWorkspacePath && resolve(p.linkedWorkspacePath) === prevLinkedWs && isWorkspaceInitialized(p.rootPath),
+      );
+      nextAgList.push({
+        ...ag,
+        ...(replacement ? { defaultDesignProjectRoot: resolve(replacement.rootPath) } : { defaultDesignProjectRoot: undefined }),
+      });
+    } else {
+      nextAgList.push(ag);
+    }
+  }
+
+  const nextAgEntry: AntigravityProjectEntry = {
+    workspacePath: absWs,
+    name: resolvedName,
+    ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}),
+    defaultDesignProjectRoot: shouldBeDefault ? absDesign : resolve(existingAg!.defaultDesignProjectRoot!),
+    lastSeenAt: now,
+  };
+  nextAgList.unshift(nextAgEntry);
+
+  writeProjectRegistry({
+    ...registry,
+    activeProjectRoot: registry.activeProjectRoot ?? absDesign,
+    antigravityProjects: nextAgList,
+    projects: nextProjects,
+  });
+
+  const project = summarizeDesignRoot(basename(absDesign) || 'project', getDesignDir(absDesign), {
+    source: updatedRec.source,
+    archived: Boolean(updatedRec.archived),
+    linkedWorkspacePath: absWs,
+    linkedProjectName: resolvedName,
+    linkedProjectId: resolvedProjectId,
+    isProjectDefault: resolve(nextAgEntry.defaultDesignProjectRoot!) === absDesign,
+  });
+  if (!project) {
+    throw new Error(`Failed to summarize design project at ${absDesign}`);
+  }
+  return {
+    ok: true,
+    designProjectRoot: absDesign,
+    linkedWorkspacePath: absWs,
+    isProjectDefault: resolve(nextAgEntry.defaultDesignProjectRoot!) === absDesign,
+    project,
+  };
+}
+
+export function unlinkDesignProject(input: {
+  designProjectRoot: string;
+}): {
+  ok: true;
+  designProjectRoot: string;
+  previousWorkspacePath?: string;
+} {
+  const absDesign = resolve(String(input.designProjectRoot ?? '').trim());
+  const registry = readProjectRegistry();
+  const existing = registry.projects.find((p) => resolve(p.rootPath) === absDesign);
+  const prevWs = existing?.linkedWorkspacePath ? resolve(existing.linkedWorkspacePath) : undefined;
+
+  const nextProjects = registry.projects.map((p) => {
+    if (resolve(p.rootPath) !== absDesign) return p;
+    const { linkedWorkspacePath: _w, linkedProjectId: _id, ...rest } = p;
+    return { ...rest, updatedAt: new Date().toISOString() };
+  });
+
+  const nextAgList = (registry.antigravityProjects ?? []).map((ag) => {
+    if (ag.defaultDesignProjectRoot && resolve(ag.defaultDesignProjectRoot) === absDesign) {
+      const wsKey = resolve(ag.workspacePath);
+      const fallback = nextProjects.find(
+        (p) =>
+          !p.archived &&
+          resolve(p.rootPath) !== absDesign &&
+          ((p.linkedWorkspacePath && resolve(p.linkedWorkspacePath) === wsKey) ||
+            (p.source === 'repo' && resolve(p.rootPath) === wsKey)) &&
+          isWorkspaceInitialized(p.rootPath),
+      );
+      const { defaultDesignProjectRoot: _d, ...restAg } = ag;
+      return fallback
+        ? { ...restAg, defaultDesignProjectRoot: resolve(fallback.rootPath) }
+        : restAg;
+    }
+    return ag;
+  });
+
+  writeProjectRegistry({
+    ...registry,
+    antigravityProjects: nextAgList,
+    projects: nextProjects,
+  });
+
+  return {
+    ok: true,
+    designProjectRoot: absDesign,
+    ...(prevWs ? { previousWorkspacePath: prevWs } : {}),
+  };
+}
+
+export function setProjectDefaultDesign(input: {
+  workspacePath: string;
+  designProjectRoot: string;
+}): {
+  ok: true;
+  workspacePath: string;
+  defaultDesignProjectRoot: string;
+  project: ProjectSummary;
+} {
+  const linked = linkDesignProject({
+    designProjectRoot: input.designProjectRoot,
+    workspacePath: input.workspacePath,
+    setAsDefault: true,
+  });
+  return {
+    ok: true,
+    workspacePath: linked.linkedWorkspacePath,
+    defaultDesignProjectRoot: linked.designProjectRoot,
+    project: linked.project,
+  };
+}
+
+export function listLinkedDesignProjectsForWorkspace(workspacePath: string): {
+  workspacePath: string;
+  projectName: string;
+  projectId?: string;
+  defaultDesignProjectRoot?: string;
+  linkedProjects: ProjectSummary[];
+} {
+  const absWs = resolve(workspacePath);
+  const registry = readProjectRegistry();
+  const ag = (registry.antigravityProjects ?? []).find((e) => resolve(e.workspacePath) === absWs);
+  const projectName = ag?.name || basename(absWs) || absWs;
+  const projectId = ag?.projectId;
+  const defaultRoot =
+    ag?.defaultDesignProjectRoot && isWorkspaceInitialized(ag.defaultDesignProjectRoot)
+      ? resolve(ag.defaultDesignProjectRoot)
+      : undefined;
+
+  const seen = new Set<string>();
+  const linkedProjects: ProjectSummary[] = [];
+
+  const pushRoot = (root: string, rec?: ProjectRegistryRecord): void => {
+    const abs = resolve(root);
+    if (seen.has(abs) || !isWorkspaceInitialized(abs)) return;
+    if (rec?.archived) return;
+    seen.add(abs);
+    const summary = summarizeDesignRoot(basename(abs) || 'project', getDesignDir(abs), {
+      source: rec?.source ?? detectProjectSource(abs),
+      archived: false,
+      linkedWorkspacePath: absWs,
+      linkedProjectName: projectName,
+      linkedProjectId: rec?.linkedProjectId ?? projectId,
+      isProjectDefault: Boolean(defaultRoot && abs === defaultRoot),
+    });
+    if (summary) linkedProjects.push(summary);
+  };
+
+  for (const rec of registry.projects) {
+    if (rec.archived) continue;
+    const effWs = rec.linkedWorkspacePath
+      ? resolve(rec.linkedWorkspacePath)
+      : rec.source === 'repo'
+        ? resolve(rec.rootPath)
+        : undefined;
+    if (effWs === absWs) {
+      pushRoot(rec.rootPath, rec);
+    }
+  }
+  if (isWorkspaceInitialized(absWs)) {
+    const selfRec = registry.projects.find((p) => resolve(p.rootPath) === absWs);
+    pushRoot(absWs, selfRec);
+  }
+
+  // Ensure exactly one default if defaultRoot was unset and linked projects exist
+  const effectiveDefault = defaultRoot ?? linkedProjects[0]?.rootPath;
+  if (effectiveDefault) {
+    for (const p of linkedProjects) {
+      p.isProjectDefault = Boolean(p.rootPath && resolve(p.rootPath) === resolve(effectiveDefault));
+    }
+  }
+
+  return {
+    workspacePath: absWs,
+    projectName,
+    ...(projectId ? { projectId } : {}),
+    ...(effectiveDefault ? { defaultDesignProjectRoot: effectiveDefault } : {}),
+    linkedProjects,
+  };
 }
 
 export function readActiveProjectRoot(): string | undefined {
@@ -923,6 +1466,8 @@ export function recordRecentProject(
     source?: ProjectSource;
     archived?: boolean;
     setActive?: boolean;
+    linkedWorkspacePath?: string;
+    linkedProjectId?: string;
   },
 ): void {
   const registryPath = getRecentProjectsRegistryPath();
@@ -945,6 +1490,16 @@ export function recordRecentProject(
       }
     }
     const now = new Date().toISOString();
+    const linkedWorkspacePath =
+      opts?.linkedWorkspacePath !== undefined
+        ? opts.linkedWorkspacePath
+          ? resolve(opts.linkedWorkspacePath)
+          : undefined
+        : existing?.linkedWorkspacePath;
+    const linkedProjectId =
+      opts?.linkedProjectId !== undefined
+        ? opts.linkedProjectId || undefined
+        : existing?.linkedProjectId;
     const nextRecord: ProjectRegistryRecord = {
       rootPath: absRoot,
       ...(manifestTitle ? { title: manifestTitle } : {}),
@@ -954,6 +1509,8 @@ export function recordRecentProject(
         : existing?.archived !== undefined
           ? { archived: existing.archived }
           : {}),
+      ...(linkedWorkspacePath ? { linkedWorkspacePath } : {}),
+      ...(linkedProjectId ? { linkedProjectId } : {}),
       updatedAt: now,
     };
     const nextProjects: ProjectRegistryRecord[] = [
@@ -961,7 +1518,7 @@ export function recordRecentProject(
       ...registry.projects.filter((e) => resolve(e.rootPath) !== absRoot),
     ].slice(0, 60);
     writeProjectRegistry({
-      schemaVersion: 2,
+      ...registry,
       ...(opts?.setActive
         ? { activeProjectRoot: absRoot }
         : registry.activeProjectRoot
@@ -1057,7 +1614,14 @@ export function selectPreviewBoards(boards: readonly BoardEntry[], limit = 2): P
 function summarizeDesignRoot(
   slug: string,
   designDir: string,
-  meta?: { source?: ProjectSource; archived?: boolean },
+  meta?: {
+    source?: ProjectSource;
+    archived?: boolean;
+    linkedWorkspacePath?: string;
+    linkedProjectName?: string;
+    linkedProjectId?: string;
+    isProjectDefault?: boolean;
+  },
 ): ProjectSummary | null {
   const projectJson = join(designDir, 'project.json');
   const canvasJson = join(designDir, 'canvas.json');
@@ -1095,6 +1659,10 @@ function summarizeDesignRoot(
 
   const source: ProjectSource = meta?.source ?? detectProjectSource(fakeWorkspaceRoot);
   const archived = Boolean(meta?.archived);
+  const effectiveLinkedWs =
+    meta?.linkedWorkspacePath ?? (source === 'repo' ? resolve(fakeWorkspaceRoot) : undefined);
+  const effectiveLinkedName =
+    meta?.linkedProjectName ?? (effectiveLinkedWs ? basename(effectiveLinkedWs) || effectiveLinkedWs : undefined);
 
   return {
     slug,
@@ -1103,6 +1671,10 @@ function summarizeDesignRoot(
     rootPath: fakeWorkspaceRoot,
     source,
     archived,
+    ...(effectiveLinkedWs ? { linkedWorkspacePath: effectiveLinkedWs } : {}),
+    ...(effectiveLinkedName ? { linkedProjectName: effectiveLinkedName } : {}),
+    ...(meta?.linkedProjectId ? { linkedProjectId: meta.linkedProjectId } : {}),
+    ...(meta?.isProjectDefault ? { isProjectDefault: true } : {}),
     formatVersion: isV2 ? 2 : 1,
     boardCount: boards.length,
     approvedCount: boards.filter((b) => b.status === 'approved').length,
@@ -1151,6 +1723,9 @@ export function createDesignProject(input: {
   platform?: BoardPlatform;
   activePacks?: string[];
   defaultWorkspaceRoot?: string;
+  linkedWorkspacePath?: string;
+  linkedProjectId?: string;
+  setAsDefault?: boolean;
 }): {
   ok: true;
   workspaceRoot: string;
@@ -1224,17 +1799,40 @@ export function createDesignProject(input: {
   }
 
   const finalSource: ProjectSource = requestedStorage === 'repo' ? 'repo' : detectProjectSource(targetRoot);
+  const effectiveLinkWs =
+    typeof input.linkedWorkspacePath === 'string' && input.linkedWorkspacePath.trim()
+      ? resolve(input.linkedWorkspacePath.trim())
+      : finalSource === 'repo'
+        ? targetRoot
+        : undefined;
   recordRecentProject(targetRoot, {
     title: trimmedName,
     source: finalSource,
     archived: false,
     setActive: true,
+    ...(effectiveLinkWs ? { linkedWorkspacePath: effectiveLinkWs } : {}),
+    ...(input.linkedProjectId?.trim() ? { linkedProjectId: input.linkedProjectId.trim() } : {}),
   });
 
+  if (effectiveLinkWs) {
+    linkDesignProject({
+      designProjectRoot: targetRoot,
+      workspacePath: effectiveLinkWs,
+      projectId: input.linkedProjectId,
+      setAsDefault: input.setAsDefault ?? true,
+    });
+  }
+
   const finalManifest = readManifest(targetRoot);
+  const linkedList = effectiveLinkWs ? listLinkedDesignProjectsForWorkspace(effectiveLinkWs) : null;
   const project = summarizeDesignRoot(basename(targetRoot) || slug, getDesignDir(targetRoot), {
     source: finalSource,
     archived: false,
+    ...(effectiveLinkWs ? { linkedWorkspacePath: effectiveLinkWs } : {}),
+    ...(linkedList ? { linkedProjectName: linkedList.projectName, linkedProjectId: linkedList.projectId } : {}),
+    ...(linkedList?.defaultDesignProjectRoot && resolve(linkedList.defaultDesignProjectRoot) === targetRoot
+      ? { isProjectDefault: true }
+      : {}),
   });
   if (!project) {
     throw new Error(`Failed to initialize design project at ${targetRoot}`);
@@ -1348,6 +1946,8 @@ export function manageDesignProject(input: {
       rootPath: absRoot,
       ...(title ? { title } : {}),
       source: existing?.source ?? detectProjectSource(absRoot),
+      ...(existing?.linkedWorkspacePath ? { linkedWorkspacePath: existing.linkedWorkspacePath } : {}),
+      ...(existing?.linkedProjectId ? { linkedProjectId: existing.linkedProjectId } : {}),
       archived,
       updatedAt: now,
     };
@@ -1359,9 +1959,26 @@ export function manageDesignProject(input: {
     if (archived && nextActive === absRoot) {
       nextActive = pickNextActiveProjectRoot(nextProjects, absRoot);
     }
+    const nextAgList = (registry.antigravityProjects ?? []).map((ag) => {
+      if (archived && ag.defaultDesignProjectRoot && resolve(ag.defaultDesignProjectRoot) === absRoot) {
+        const wsKey = resolve(ag.workspacePath);
+        const replacement = nextProjects.find(
+          (p) =>
+            !p.archived &&
+            resolve(p.rootPath) !== absRoot &&
+            ((p.linkedWorkspacePath && resolve(p.linkedWorkspacePath) === wsKey) ||
+              (p.source === 'repo' && resolve(p.rootPath) === wsKey)) &&
+            isWorkspaceInitialized(p.rootPath),
+        );
+        const { defaultDesignProjectRoot: _d, ...restAg } = ag;
+        return replacement ? { ...restAg, defaultDesignProjectRoot: resolve(replacement.rootPath) } : restAg;
+      }
+      return ag;
+    });
     writeProjectRegistry({
-      schemaVersion: 2,
+      ...registry,
       ...(nextActive ? { activeProjectRoot: nextActive } : {}),
+      antigravityProjects: nextAgList,
       projects: nextProjects,
     });
     return {
@@ -1378,9 +1995,25 @@ export function manageDesignProject(input: {
     if (nextActive === absRoot) {
       nextActive = pickNextActiveProjectRoot(remaining, absRoot);
     }
+    const nextAgList = (registry.antigravityProjects ?? []).map((ag) => {
+      if (ag.defaultDesignProjectRoot && resolve(ag.defaultDesignProjectRoot) === absRoot) {
+        const wsKey = resolve(ag.workspacePath);
+        const replacement = remaining.find(
+          (p) =>
+            !p.archived &&
+            ((p.linkedWorkspacePath && resolve(p.linkedWorkspacePath) === wsKey) ||
+              (p.source === 'repo' && resolve(p.rootPath) === wsKey)) &&
+            isWorkspaceInitialized(p.rootPath),
+        );
+        const { defaultDesignProjectRoot: _d, ...restAg } = ag;
+        return replacement ? { ...restAg, defaultDesignProjectRoot: resolve(replacement.rootPath) } : restAg;
+      }
+      return ag;
+    });
     writeProjectRegistry({
-      schemaVersion: 2,
+      ...registry,
       ...(nextActive ? { activeProjectRoot: nextActive } : {}),
+      antigravityProjects: nextAgList,
       projects: remaining,
     });
 
@@ -1415,6 +2048,8 @@ export async function listProjects(
   projects: Array<Record<string, unknown>>;
   activeProject?: string;
   activeProjectRoot?: string;
+  antigravityProjects?: AntigravityProjectSummary[];
+  currentAntigravityWorkspace?: string;
 }> {
   const absWorkspaceRoot = resolve(workspaceRoot);
   const designDir = getDesignDir(absWorkspaceRoot);
@@ -1426,11 +2061,42 @@ export async function listProjects(
   // Skip global host discovery when inspecting isolated ephemeral temp workspaces in unit tests
   // unless an explicit registry/projects/scratch override is configured.
   const allowGlobalDiscovery = !isEphemeralTempPath(absWorkspaceRoot) || hasExplicitRegistryOverride();
-  const registry = allowGlobalDiscovery ? readProjectRegistry() : { schemaVersion: 2 as const, projects: [] };
+  const registry = allowGlobalDiscovery
+    ? readProjectRegistry()
+    : { schemaVersion: 3 as const, antigravityProjects: [], projects: [] };
   const registryByRoot = new Map<string, ProjectRegistryRecord>();
   for (const rec of registry.projects) {
     registryByRoot.set(resolve(rec.rootPath), rec);
   }
+  const agByWs = new Map<string, AntigravityProjectEntry>();
+  for (const ag of registry.antigravityProjects ?? []) {
+    agByWs.set(resolve(ag.workspacePath), ag);
+  }
+
+  const enrichLinkMeta = (absRoot: string, rec?: ProjectRegistryRecord, forcedSource?: ProjectSource) => {
+    const source: ProjectSource = rec?.source ?? forcedSource ?? detectProjectSource(absRoot);
+    const linkedWs = rec?.linkedWorkspacePath
+      ? resolve(rec.linkedWorkspacePath)
+      : source === 'repo'
+        ? absRoot
+        : undefined;
+    const agEntry = linkedWs ? agByWs.get(linkedWs) : undefined;
+    const linkedProjectName = linkedWs ? agEntry?.name || basename(linkedWs) || linkedWs : undefined;
+    const linkedProjectId = rec?.linkedProjectId ?? agEntry?.projectId;
+    const isProjectDefault = Boolean(
+      linkedWs &&
+        agEntry?.defaultDesignProjectRoot &&
+        resolve(agEntry.defaultDesignProjectRoot) === absRoot,
+    );
+    return {
+      source,
+      archived: rec?.archived,
+      ...(linkedWs ? { linkedWorkspacePath: linkedWs } : {}),
+      ...(linkedProjectName ? { linkedProjectName } : {}),
+      ...(linkedProjectId ? { linkedProjectId } : {}),
+      ...(isProjectDefault ? { isProjectDefault } : {}),
+    };
+  };
 
   const pushUnique = (summary: ProjectSummary | null): boolean => {
     if (!summary) return false;
@@ -1442,10 +2108,7 @@ export async function listProjects(
   };
 
   const rootMeta = registryByRoot.get(absWorkspaceRoot);
-  const rootSummary = summarizeDesignRoot('default', designDir, {
-    source: rootMeta?.source,
-    archived: rootMeta?.archived,
-  });
+  const rootSummary = summarizeDesignRoot('default', designDir, enrichLinkMeta(absWorkspaceRoot, rootMeta));
   if (pushUnique(rootSummary)) {
     activeProject = rootSummary!.slug;
   }
@@ -1489,10 +2152,7 @@ export async function listProjects(
       if (seenDesignDirs.has(resolve(candDesignDir))) return;
       const slug = basename(absCandidate) || 'project';
       const rec = registryByRoot.get(absCandidate);
-      const summary = summarizeDesignRoot(slug, candDesignDir, {
-        source: rec?.source ?? forcedSource,
-        archived: rec?.archived,
-      });
+      const summary = summarizeDesignRoot(slug, candDesignDir, enrichLinkMeta(absCandidate, rec, forcedSource));
       if (summary) {
         seenDesignDirs.add(resolve(summary.designDir));
         externalProjects.push(summary);
@@ -1547,15 +2207,33 @@ export async function listProjects(
   projects.push(...externalProjects);
 
   const visibleProjects = opts?.includeArchived ? projects : projects.filter((p) => !p.archived);
+  // If a linked Antigravity workspace has linked projects but no explicit default recorded yet, mark the first linked project as default
+  const defaultsSeen = new Set<string>();
+  for (const p of visibleProjects) {
+    if (p.linkedWorkspacePath && p.isProjectDefault) {
+      defaultsSeen.add(resolve(p.linkedWorkspacePath));
+    }
+  }
+  for (const p of visibleProjects) {
+    if (p.linkedWorkspacePath && !p.archived && !defaultsSeen.has(resolve(p.linkedWorkspacePath))) {
+      p.isProjectDefault = true;
+      defaultsSeen.add(resolve(p.linkedWorkspacePath));
+    }
+  }
+
   const globalActive = allowGlobalDiscovery ? readActiveProjectRoot() : undefined;
   const activeProjectRoot =
     globalActive ??
     (rootSummary && !rootSummary.archived ? absWorkspaceRoot : visibleProjects[0]?.rootPath);
+  const antigravityProjects = allowGlobalDiscovery ? listAntigravityProjects() : [];
+  const currentAntigravityWorkspace = allowGlobalDiscovery ? readCurrentAntigravityWorkspace() : undefined;
 
   return {
     projects: visibleProjects as unknown as Array<Record<string, unknown>>,
     ...(activeProject ? { activeProject } : {}),
     ...(activeProjectRoot ? { activeProjectRoot } : {}),
+    ...(allowGlobalDiscovery ? { antigravityProjects } : {}),
+    ...(currentAntigravityWorkspace ? { currentAntigravityWorkspace } : {}),
   };
 }
 
