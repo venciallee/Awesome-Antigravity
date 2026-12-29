@@ -38,7 +38,7 @@ It taps through your app on a simulator while you watch live.
 </td>
 </tr>
 <tr>
-<td width="420"><a href="docs/guides/agy-design.md#english"><img src="docs/showcase/agy-design.en.png" width="400" alt="Illustration: Antigravity opens a local multi-board canvas with connected iOS screens, live Tweaks sliders, passing WCAG checks, and PPTX, Figma and Handoff exports"></a></td>
+<td width="420"><a href="docs/guides/agy-design.md#english"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/showcase/agy-design.en.png"><img src="docs/showcase/agy-design.en.webp" width="400" alt="AGY Design canvas showing an iPhone 16 Pro, Apple Watch Ultra 3 and 16:9 keynote slide morphing live via zero-token Tweaks, passing WCAG checks and exporting to PPTX"></picture></a></td>
 <td>
 
 **[Design UI, mobile UE and decks locally (AGY Design)](docs/guides/agy-design.md#english)**
@@ -91,7 +91,7 @@ It writes the text, draws the figures and checks the facts.
 </tr>
 </table>
 
-The mobile and article pictures show real output (the sample article is in Chinese). The others are illustrations.
+The mobile, AGY Design and article pictures show real output (the sample article is in Chinese). The others are illustrations.
 
 ### Set up with one command
 
@@ -198,7 +198,7 @@ Gemini 写代码，你的 Agent 负责验收，没过就发回去返工。
 </td>
 </tr>
 <tr>
-<td width="420"><a href="docs/guides/agy-design.md#中文"><img src="docs/showcase/agy-design.zh.png" width="400" alt="示意图：Antigravity 打开本地多画板画布，展示连线的 iOS 界面、实时 Tweaks 滑块、通过的 WCAG 检查以及 PPTX、Figma 和 Handoff 导出"></a></td>
+<td width="420"><a href="docs/guides/agy-design.md#中文"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/showcase/agy-design.zh.png"><img src="docs/showcase/agy-design.zh.webp" width="400" alt="AGY Design 本地画布动图：iPhone 16 Pro、Apple Watch Ultra 3 与 16:9 演示文稿三屏同步零 Token 调参、通过 WCAG 检查并一键导出 PPTX"></picture></a></td>
 <td>
 
 **[本地画移动端 UE、前端与 PPT 设计稿（AGY Design）](docs/guides/agy-design.md#中文)**
@@ -251,7 +251,7 @@ Gemini 写代码，你的 Agent 负责验收，没过就发回去返工。
 </tr>
 </table>
 
-移动 App 和文章两张图是真实效果，其余是示意图。
+移动 App、AGY Design 和文章三张图是真实效果，其余是示意图。
 
 ### 一条命令接入
 
