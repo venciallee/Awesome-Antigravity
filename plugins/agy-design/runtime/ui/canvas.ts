@@ -2058,7 +2058,9 @@ export class AntigravityCanvasApp {
     };
     const rawList = Array.isArray(sc.projects) ? sc.projects : [];
     const hubList = rawList.map(normalizeHubProject);
-    const summaryList = rawList.map(normalizeServerProjectSummary);
+    const summaryList = rawList
+      .filter((p) => !Boolean(p.archived))
+      .map(normalizeServerProjectSummary);
     this.hubProjects = hubList;
     this.availableProjects = summaryList;
     if (Array.isArray(sc.antigravityProjects)) {

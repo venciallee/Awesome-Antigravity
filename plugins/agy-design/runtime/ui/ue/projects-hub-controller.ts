@@ -18,7 +18,9 @@ import { CSS_CASCADE_LAYER_ORDER } from '../engine/constants.ts';
 import { resolveBoardSurfaceMode } from '../engine/board-mounter.ts';
 
 export type HubTab = 'projects' | 'drafts';
-export type HubSourceFilter = 'all' | 'linked' | 'unlinked' | 'repo' | 'standalone';
+export type HubSourceFilter = 'all' | 'linked' | 'unlinked' | 'repo' | 'standalone' | 'archived';
+export type HubProjectSortMode = 'updated' | 'name' | 'boards';
+export type HubProjectViewMode = 'grid' | 'list';
 export type HubDraftStatusFilter = 'all' | 'draft' | 'in-review' | 'approved';
 export type HubDraftSortMode = 'updated' | 'name' | 'project';
 
@@ -90,6 +92,7 @@ export interface HubProjectItem {
   platforms: string[];
   updatedAt?: string;
   previewBoards: HubPreviewBoard[];
+  boardLabels?: string[];
 }
 
 export interface HubDraftItem {
@@ -202,6 +205,7 @@ type ActiveModalState =
     }
   | { kind: 'rename-project'; project: HubProjectItem; title: string; busy?: boolean }
   | { kind: 'delete-project'; project: HubProjectItem; busy?: boolean }
+  | { kind: 'delete-projects'; projects: HubProjectItem[]; busy?: boolean }
   | { kind: 'move-drafts'; items: HubDraftItem[]; targetProjectRoot: string; busy?: boolean }
   | { kind: 'delete-drafts'; items: HubDraftItem[]; busy?: boolean }
   | { kind: 'start-chat-fallback'; project: HubProjectItem; prompt: string; copied: boolean; reason?: string };
@@ -286,11 +290,23 @@ export function formatRelativeTime(iso?: string): string {
   return `${months}mo ago`;
 }
 
-function formatCompactPath(fullPath: string): string {
+function formatRepoBasename(fullPath: string): string {
   const clean = (fullPath || '').replace(/\\/g, '/').replace(/\/+$/, '');
   const parts = clean.split('/').filter(Boolean);
-  if (parts.length <= 2) return clean || '.';
-  return parts.slice(-2).join('/');
+  return parts[parts.length - 1] || clean || 'Repository';
+}
+
+function formatProjectPlatforms(platforms: readonly string[], fallbackPlatform?: string): string {
+  const list = platforms.length > 0 ? platforms : fallbackPlatform ? [fallbackPlatform] : [];
+  if (list.length === 0) return 'Canvas';
+  const hasNonDoc = list.some((p) => p.toLowerCase() !== 'doc');
+  return list
+    .slice(0, 2)
+    .map((p) => {
+      if (hasNonDoc && p.toLowerCase() === 'doc') return 'Spec';
+      return formatPlatformLabel(p, false);
+    })
+    .join(' · ');
 }
 
 function normalizeDraftStatus(raw?: string): 'draft' | 'in-review' | 'approved' | 'archived' {
@@ -371,6 +387,9 @@ export function normalizeHubProject(raw: Record<string, unknown>): HubProjectIte
     typeof raw.linkedProjectId === 'string' && raw.linkedProjectId.trim()
       ? raw.linkedProjectId.trim()
       : undefined;
+  const boardLabels = Array.isArray(raw.boardLabels)
+    ? raw.boardLabels.filter((l): l is string => typeof l === 'string' && l.length > 0)
+    : undefined;
   return {
     slug,
     title,
@@ -388,6 +407,7 @@ export function normalizeHubProject(raw: Record<string, unknown>): HubProjectIte
     platforms,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
     previewBoards,
+    ...(boardLabels && boardLabels.length > 0 ? { boardLabels } : {}),
   };
 }
 
@@ -400,7 +420,9 @@ export class ProjectsHubController {
   private activeTab: HubTab = 'projects';
   private sourceFilter: HubSourceFilter = 'all';
   private agProjectFilter = 'all';
-  private includeArchived = false;
+  private projectPlatformFilter = 'all';
+  private projectSort: HubProjectSortMode = 'updated';
+  private projectViewMode: HubProjectViewMode = 'grid';
   private draftStatusFilter: HubDraftStatusFilter = 'all';
   private draftProjectFilter = 'all';
   private draftPlatformFilter = 'all';
@@ -416,6 +438,7 @@ export class ProjectsHubController {
     statusCounts: { all: 0, draft: 0, 'in-review': 0, approved: 0, archived: 0 },
     drafts: [],
   };
+  private readonly selectedProjectRoots = new Set<string>();
   private readonly selectedDraftKeys = new Set<string>();
   private openCardMenuRoot: string | null = null;
   private modal: ActiveModalState = null;
@@ -559,6 +582,16 @@ export class ProjectsHubController {
       this.renderBody();
       return true;
     }
+    if (this.activeTab === 'projects' && this.selectedProjectRoots.size > 0) {
+      this.selectedProjectRoots.clear();
+      this.renderBody();
+      return true;
+    }
+    if (this.activeTab === 'drafts' && this.selectedDraftKeys.size > 0) {
+      this.selectedDraftKeys.clear();
+      this.renderBody();
+      return true;
+    }
     this.close();
     return true;
   }
@@ -566,7 +599,7 @@ export class ProjectsHubController {
   public async refreshData(): Promise<void> {
     this.failedPreviewKeys.clear();
     try {
-      const projRes = await this.host.onRefreshProjects(this.includeArchived);
+      const projRes = await this.host.onRefreshProjects(true);
       this.projects = projRes.projects;
       if (projRes.activeProjectRoot) this.activeProjectRoot = projRes.activeProjectRoot;
       if (Array.isArray(projRes.antigravityProjects)) {
@@ -575,8 +608,18 @@ export class ProjectsHubController {
       if (projRes.currentAntigravityWorkspace !== undefined) {
         this.currentAntigravityWorkspace = projRes.currentAntigravityWorkspace;
       }
+      const validRoots = new Set(this.projects.map((p) => p.rootPath));
+      for (const r of Array.from(this.selectedProjectRoots)) {
+        if (!validRoots.has(r)) this.selectedProjectRoots.delete(r);
+      }
     } catch {
       // Keep last known project list on transient error
+    }
+
+    this.syncHeaderCounts();
+    if (this.openState && this.activeTab === 'projects') {
+      this.renderBody();
+      requestAnimationFrame(() => this.updateSegmentedThumb());
     }
 
     await this.refreshDraftsOnly();
@@ -629,15 +672,11 @@ export class ProjectsHubController {
     this.root.innerHTML = `
       <header class="hub-topbar">
         <div class="hub-topbar-left">
-          <div class="hub-brand">
-            <span class="hub-brand-mark" aria-hidden="true">
-              <svg width="14" height="14" viewBox="0 0 20 20" fill="none">
-                <rect x="3" y="3" width="14" height="14" rx="4" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.5"/>
-                <circle cx="10" cy="10" r="2.75" fill="currentColor"/>
-              </svg>
-            </span>
-            <span>Design Studio</span>
-          </div>
+          <button type="button" class="hub-icon-btn hub-back-icon-btn" id="hub-btn-back-canvas" aria-label="Return to Canvas" title="Return to Canvas (Esc)">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M10.25 3.25L5.5 8l4.75 4.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
           <span class="hub-divider-v" aria-hidden="true"></span>
           <nav class="hub-seg" id="hub-nav-seg" aria-label="Studio Sections">
             <span class="hub-seg-thumb" id="hub-seg-thumb" aria-hidden="true"></span>
@@ -657,13 +696,12 @@ export class ProjectsHubController {
             <circle cx="9" cy="9" r="5.5" fill="currentColor" fill-opacity="0.10" stroke="currentColor" stroke-width="1.5"/>
             <path d="M13.2 13.2L16.8 16.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
           </svg>
-          <input id="hub-search-input" class="hub-search-input" type="search" placeholder="Search projects &amp; drafts…" autocomplete="off" />
+          <input id="hub-search-input" class="hub-search-input" type="search" placeholder="Search projects &amp; boards…" autocomplete="off" />
           <button type="button" id="hub-search-clear" class="hub-search-clear" hidden aria-label="Clear search">×</button>
           <span class="hub-kbd" aria-hidden="true">⌘K</span>
         </label>
 
         <div class="hub-topbar-right">
-          <button type="button" class="hub-ghost-btn" id="hub-btn-back-canvas" title="Return to Canvas">Canvas →</button>
           <button type="button" class="hub-icon-btn" id="hub-btn-theme" aria-label="Toggle theme" title="Toggle Dark / Light"></button>
           <button type="button" class="hub-primary-btn" id="hub-btn-new-project">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -678,15 +716,7 @@ export class ProjectsHubController {
         <main class="hub-main" id="hub-main"></main>
       </div>
 
-      <aside class="hub-bulk-dock" id="hub-bulk-dock" data-open="false" aria-label="Bulk draft actions">
-        <span class="bulk-count" id="hub-bulk-count">0 selected</span>
-        <button type="button" class="bulk-btn bulk-btn--primary" data-bulk-action="open">Open in Canvas</button>
-        <button type="button" class="bulk-btn" data-bulk-action="move">Move to Project…</button>
-        <button type="button" class="bulk-btn" data-bulk-action="approve">Approve</button>
-        <button type="button" class="bulk-btn" data-bulk-action="archive">Archive</button>
-        <button type="button" class="bulk-btn bulk-btn--danger" data-bulk-action="delete">Delete</button>
-        <button type="button" class="bulk-btn" data-bulk-action="clear">Clear</button>
-      </aside>
+      <aside class="hub-bulk-dock" id="hub-bulk-dock" data-open="false" aria-label="Bulk actions"></aside>
 
       <div class="hub-modal-backdrop" id="hub-modal-backdrop" data-open="false"></div>
     `;
@@ -747,12 +777,18 @@ export class ProjectsHubController {
       { signal },
     );
 
-    // Bulk Action Dock bindings
+    // Bulk Action Dock bindings (Projects & Drafts)
     const dock = this.root.querySelector<HTMLElement>('#hub-bulk-dock');
     dock?.addEventListener(
       'click',
       (ev) => {
-        const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-bulk-action]');
+        const target = ev.target as HTMLElement | null;
+        const projBtn = target?.closest<HTMLButtonElement>('[data-proj-bulk-action]');
+        if (projBtn?.dataset.projBulkAction) {
+          void this.handleProjectBulkAction(projBtn.dataset.projBulkAction);
+          return;
+        }
+        const btn = target?.closest<HTMLButtonElement>('[data-bulk-action]');
         if (!btn) return;
         const action = btn.dataset.bulkAction;
         if (action) void this.handleBulkAction(action);
@@ -839,13 +875,101 @@ export class ProjectsHubController {
     thumb.style.transform = `translateX(${left}px)`;
   }
 
+  private getFilteredSortedProjects(): HubProjectItem[] {
+    const q = this.searchQuery.trim().toLowerCase();
+    const filtered = this.projects.filter((p) => {
+      if (this.sourceFilter === 'archived') {
+        if (!p.archived) return false;
+      } else {
+        if (p.archived) return false;
+        if (this.sourceFilter === 'linked' && !p.linkedWorkspacePath) return false;
+        if (this.sourceFilter === 'unlinked' && Boolean(p.linkedWorkspacePath)) return false;
+        if ((this.sourceFilter === 'repo' || this.sourceFilter === 'standalone') && p.source !== this.sourceFilter) {
+          return false;
+        }
+      }
+      if (this.agProjectFilter !== 'all' && p.linkedWorkspacePath !== this.agProjectFilter) {
+        return false;
+      }
+      if (this.projectPlatformFilter !== 'all') {
+        const pf = this.projectPlatformFilter.toLowerCase();
+        const hasPlat =
+          p.platforms.some((pl) => pl.toLowerCase() === pf) ||
+          p.previewBoards.some((b) => b.platform.toLowerCase() === pf);
+        if (!hasPlat) return false;
+      }
+      if (!q) return true;
+      return (
+        p.title.toLowerCase().includes(q) ||
+        p.slug.toLowerCase().includes(q) ||
+        p.rootPath.toLowerCase().includes(q) ||
+        (p.linkedProjectName ?? '').toLowerCase().includes(q) ||
+        (p.linkedWorkspacePath ?? '').toLowerCase().includes(q) ||
+        p.platforms.some((pl) => pl.toLowerCase().includes(q)) ||
+        p.previewBoards.some((b) => b.label.toLowerCase().includes(q)) ||
+        (p.boardLabels?.some((lbl) => lbl.toLowerCase().includes(q)) ?? false)
+      );
+    });
+
+    const sorted = filtered.slice();
+    if (this.projectSort === 'name') {
+      sorted.sort((a, b) => a.title.localeCompare(b.title));
+    } else if (this.projectSort === 'boards') {
+      sorted.sort(
+        (a, b) =>
+          b.boardCount - a.boardCount ||
+          (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0),
+      );
+    } else {
+      sorted.sort((a, b) => (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0));
+    }
+    return sorted;
+  }
+
   private syncBulkDock(): void {
     const dock = this.root.querySelector<HTMLElement>('#hub-bulk-dock');
-    const countEl = this.root.querySelector<HTMLElement>('#hub-bulk-count');
-    if (!dock || !countEl) return;
-    const count = this.activeTab === 'drafts' ? this.selectedDraftKeys.size : 0;
-    countEl.textContent = `${count} selected`;
+    if (!dock) return;
+
+    if (this.activeTab === 'projects') {
+      const count = this.selectedProjectRoots.size;
+      dock.dataset.open = String(count > 0);
+      if (count === 0) {
+        dock.replaceChildren();
+        return;
+      }
+      const visible = this.getFilteredSortedProjects();
+      const allVisibleSelected =
+        visible.length > 0 && visible.every((p) => this.selectedProjectRoots.has(p.rootPath));
+      const inArchived = this.sourceFilter === 'archived';
+      dock.innerHTML = `
+        <span class="bulk-count" id="hub-bulk-count">${count} selected</span>
+        ${
+          visible.length > 1 && !allVisibleSelected
+            ? `<button type="button" class="bulk-btn" data-proj-bulk-action="select-all">Select all (${visible.length})</button>`
+            : ''
+        }
+        <button type="button" class="bulk-btn" data-proj-bulk-action="${inArchived ? 'unarchive' : 'archive'}">${inArchived ? 'Restore' : 'Archive'}</button>
+        <button type="button" class="bulk-btn bulk-btn--danger" data-proj-bulk-action="delete">Delete</button>
+        <button type="button" class="bulk-btn" data-proj-bulk-action="clear">Clear</button>
+      `;
+      return;
+    }
+
+    const count = this.selectedDraftKeys.size;
     dock.dataset.open = String(count > 0);
+    if (count === 0) {
+      dock.replaceChildren();
+      return;
+    }
+    dock.innerHTML = `
+      <span class="bulk-count" id="hub-bulk-count">${count} selected</span>
+      <button type="button" class="bulk-btn bulk-btn--primary" data-bulk-action="open">Open in Canvas</button>
+      <button type="button" class="bulk-btn" data-bulk-action="move">Move to Project…</button>
+      <button type="button" class="bulk-btn" data-bulk-action="approve">Approve</button>
+      <button type="button" class="bulk-btn" data-bulk-action="archive">Archive</button>
+      <button type="button" class="bulk-btn bulk-btn--danger" data-bulk-action="delete">Delete</button>
+      <button type="button" class="bulk-btn" data-bulk-action="clear">Clear</button>
+    `;
   }
 
   private getActiveProject(): HubProjectItem | undefined {
@@ -876,38 +1000,67 @@ export class ProjectsHubController {
   // Projects View
   // --------------------------------------------------------------------------
 
+  private getStartChatButtonLabel(): string {
+    return this.host.isLiveChat() ? 'Continue in Chat' : 'Open in Chat';
+  }
+
   private renderProjectsView(main: HTMLElement): void {
     const q = this.searchQuery.trim().toLowerCase();
     const nonArchived = this.projects.filter((p) => !p.archived);
+    const archivedList = this.projects.filter((p) => p.archived);
     const linkedCount = nonArchived.filter((p) => Boolean(p.linkedWorkspacePath)).length;
     const unlinkedCount = nonArchived.length - linkedCount;
+    const archivedCount = archivedList.length;
     const totalBoards = nonArchived.reduce((acc, p) => acc + p.boardCount, 0);
-    const totalDrafts = nonArchived.reduce((acc, p) => acc + p.draftCount, 0);
+    const totalInReview = nonArchived.reduce((acc, p) => acc + p.inReviewCount, 0);
+    const totalApproved = nonArchived.reduce((acc, p) => acc + p.approvedCount, 0);
 
-    const filtered = this.projects.filter((p) => {
-      if (!this.includeArchived && p.archived) return false;
-      if (this.sourceFilter === 'linked' && !p.linkedWorkspacePath) return false;
-      if (this.sourceFilter === 'unlinked' && Boolean(p.linkedWorkspacePath)) return false;
-      if ((this.sourceFilter === 'repo' || this.sourceFilter === 'standalone') && p.source !== this.sourceFilter) {
-        return false;
-      }
-      if (this.agProjectFilter !== 'all' && p.linkedWorkspacePath !== this.agProjectFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        p.title.toLowerCase().includes(q) ||
-        p.slug.toLowerCase().includes(q) ||
-        p.rootPath.toLowerCase().includes(q) ||
-        (p.linkedProjectName ?? '').toLowerCase().includes(q) ||
-        (p.linkedWorkspacePath ?? '').toLowerCase().includes(q) ||
-        p.platforms.some((pl) => pl.toLowerCase().includes(q)) ||
-        p.previewBoards.some((b) => b.label.toLowerCase().includes(q))
-      );
-    });
-
+    const filtered = this.getFilteredSortedProjects();
     const activeProj = this.getActiveProject();
     const activeRoot = activeProj?.rootPath;
+
+    const platformOptions = Array.from(
+      new Set(
+        this.projects
+          .flatMap((p) => p.platforms)
+          .filter(Boolean),
+      ),
+    );
+    const platformOptionsHtml = [
+      `<option value="all"${this.projectPlatformFilter === 'all' ? ' selected' : ''}>All Platforms</option>`,
+      ...platformOptions.map(
+        (pl) =>
+          `<option value="${escapeHtmlAttr(pl)}"${this.projectPlatformFilter === pl ? ' selected' : ''}>${escapeHtml(formatPlatformLabel(pl, false))}</option>`,
+      ),
+    ].join('');
+
+    const subtitleParts = [
+      `${nonArchived.length} ${nonArchived.length === 1 ? 'project' : 'projects'}`,
+      `${totalBoards} ${totalBoards === 1 ? 'board' : 'boards'}`,
+    ];
+    if (totalInReview > 0) subtitleParts.push(`${totalInReview} in review`);
+    if (totalApproved > 0) subtitleParts.push(`${totalApproved} approved`);
+
+    const matchingDraftCount = q
+      ? this.draftsPayload.drafts.filter(
+          (d) =>
+            d.label.toLowerCase().includes(q) ||
+            d.boardId.toLowerCase().includes(q) ||
+            d.projectTitle.toLowerCase().includes(q),
+        ).length
+      : 0;
+    const crossSearchHintHtml =
+      q && matchingDraftCount > 0
+        ? `<button type="button" class="hub-cross-search-btn" id="hub-view-matching-drafts">View ${matchingDraftCount} matching ${matchingDraftCount === 1 ? 'board' : 'boards'} in Drafts →</button>`
+        : '';
+
+    const activeContextPill = activeProj
+      ? activeProj.linkedProjectName
+        ? `<span class="bound-context-pill" title="${escapeHtmlAttr(activeProj.linkedWorkspacePath ?? activeProj.rootPath)}"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="4.5" cy="4" r="1.75" stroke="currentColor" stroke-width="1.4"/><circle cx="11.5" cy="4" r="1.75" stroke="currentColor" stroke-width="1.4"/><circle cx="4.5" cy="12" r="1.75" stroke="currentColor" stroke-width="1.4"/><path d="M4.5 5.75v4.5M11.5 5.75c0 2.5-7 1.75-7 4.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>${escapeHtml(activeProj.linkedProjectName)}</span>`
+        : activeProj.source === 'repo'
+          ? `<span class="bound-context-pill" title="${escapeHtmlAttr(activeProj.rootPath)}"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="4.5" cy="4" r="1.75" stroke="currentColor" stroke-width="1.4"/><circle cx="11.5" cy="4" r="1.75" stroke="currentColor" stroke-width="1.4"/><circle cx="4.5" cy="12" r="1.75" stroke="currentColor" stroke-width="1.4"/><path d="M4.5 5.75v4.5M11.5 5.75c0 2.5-7 1.75-7 4.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>${escapeHtml(formatRepoBasename(activeProj.rootPath))}</span>`
+          : `<span class="bound-context-pill" title="${escapeHtmlAttr(activeProj.rootPath)}">Standalone${activeProj.platforms[0] ? ` · ${escapeHtml(formatPlatformLabel(activeProj.platforms[0], false))}` : ''}</span>`
+      : '';
 
     const boundStripHtml = activeProj
       ? `
@@ -916,15 +1069,11 @@ export class ProjectsHubController {
             <span class="hub-live-dot" aria-hidden="true"></span>
             <span class="bound-tag">${activeProj.isProjectDefault ? 'Default for /design' : 'Active in Chat'}</span>
             <span class="bound-name">${escapeHtml(activeProj.title)}</span>
-            ${
-              activeProj.linkedProjectName
-                ? `<span class="proj-link-badge" title="${escapeHtmlAttr(activeProj.linkedWorkspacePath ?? '')}">⎇ ${escapeHtml(activeProj.linkedProjectName)}</span>`
-                : `<span class="bound-path" title="${escapeHtmlAttr(activeProj.rootPath)}">${escapeHtml(formatCompactPath(activeProj.rootPath))}</span>`
-            }
+            ${activeContextPill}
           </div>
           <div class="bound-strip-actions">
-            <button type="button" class="hub-ghost-btn" id="hub-bound-start-chat" ${this.startingChatRoot === activeProj.rootPath ? 'disabled' : ''}>${this.startingChatRoot === activeProj.rootPath ? 'Starting…' : activeProj.linkedProjectName ? `Open in ${activeProj.linkedProjectName}` : 'Start Chat'}</button>
-            <button type="button" class="hub-primary-btn" id="hub-bound-open-canvas">Open Canvas →</button>
+            <button type="button" class="hub-ghost-btn" id="hub-bound-start-chat" ${this.startingChatRoot === activeProj.rootPath ? 'disabled' : ''}>${this.startingChatRoot === activeProj.rootPath ? 'Opening…' : activeProj.linkedProjectName && !this.host.isLiveChat() ? `Open in ${activeProj.linkedProjectName}` : this.getStartChatButtonLabel()}</button>
+            <button type="button" class="hub-primary-btn" id="hub-bound-open-canvas">Resume Canvas →</button>
           </div>
         </section>
       `
@@ -942,57 +1091,127 @@ export class ProjectsHubController {
         ? `<select id="hub-ag-project-filter" class="hub-select" aria-label="Filter by Antigravity project">${agSelectOptions}</select>`
         : '';
 
+    const hasSelection = this.selectedProjectRoots.size > 0;
     const cardsHtml =
       filtered.length === 0
         ? `
           <div class="hub-empty-state">
-            <div class="hub-empty-title">${q || this.agProjectFilter !== 'all' ? 'No matching projects' : 'No design projects yet'}</div>
-            <div class="hub-empty-sub">${
-              q || this.agProjectFilter !== 'all'
-                ? 'Try clearing your search or Antigravity project filter to see all workspaces.'
-                : 'Create your first workspace to organize artboards, tokens, and drafts across conversations.'
+            <div class="hub-empty-title">${
+              this.sourceFilter === 'archived'
+                ? 'No archived projects'
+                : q || this.projectPlatformFilter !== 'all' || this.agProjectFilter !== 'all'
+                  ? 'No matching projects'
+                  : 'No design projects yet'
             }</div>
-            <button type="button" class="hub-primary-btn" data-empty-new-project="true">+ New Project</button>
+            <div class="hub-empty-sub">${
+              this.sourceFilter === 'archived'
+                ? 'Archived workspaces will appear here and can be restored anytime.'
+                : q || this.projectPlatformFilter !== 'all' || this.agProjectFilter !== 'all'
+                  ? 'Try clearing your search, platform, or Antigravity project filter to view all workspaces.'
+                  : 'Create your first workspace to organize artboards, tokens, and drafts across conversations.'
+            }</div>
+            ${
+              this.sourceFilter === 'archived' || this.agProjectFilter !== 'all'
+                ? `<button type="button" class="hub-ghost-btn" data-empty-reset-filter="true">Back to All Projects</button>`
+                : `<button type="button" class="hub-primary-btn" data-empty-new-project="true">+ New Project</button>`
+            }
           </div>
         `
-        : `<section class="projects-grid" aria-label="Projects grid">${filtered
-            .map((p) => this.renderProjectCardHtml(p, Boolean(activeRoot && p.rootPath === activeRoot)))
-            .join('')}</section>`;
+        : this.projectViewMode === 'list'
+          ? `<section class="projects-list" data-selecting="${hasSelection}" aria-label="Projects list">${filtered
+              .map((p) => this.renderProjectRowHtml(p, Boolean(activeRoot && p.rootPath === activeRoot)))
+              .join('')}</section>`
+          : `<section class="projects-grid" data-selecting="${hasSelection}" aria-label="Projects grid">${filtered
+              .map((p) => this.renderProjectCardHtml(p, Boolean(activeRoot && p.rootPath === activeRoot)))
+              .join('')}</section>`;
 
     main.innerHTML = `
+      ${boundStripHtml}
       <div class="hub-head-row">
-        <div>
-          <h1 class="hub-title">Design Projects</h1>
-          <p class="hub-subtitle">${nonArchived.length} ${nonArchived.length === 1 ? 'project' : 'projects'} · ${linkedCount} linked · ${totalBoards} ${totalBoards === 1 ? 'board' : 'boards'} · ${totalDrafts} active ${totalDrafts === 1 ? 'draft' : 'drafts'}</p>
-        </div>
-        <div class="hub-filters" role="group" aria-label="Filter projects">
-          <button type="button" class="hub-chip" data-source-filter="all" data-active="${this.sourceFilter === 'all'}">All (${nonArchived.length})</button>
-          <button type="button" class="hub-chip" data-source-filter="linked" data-active="${this.sourceFilter === 'linked'}">Linked (${linkedCount})</button>
-          <button type="button" class="hub-chip" data-source-filter="unlinked" data-active="${this.sourceFilter === 'unlinked'}">Unlinked (${unlinkedCount})</button>
-          <button type="button" class="hub-chip" data-toggle-archived="true" data-active="${this.includeArchived}">${this.includeArchived ? 'Showing Archived' : 'Archived'}</button>
-          ${agFilterSelectHtml}
+        <div class="hub-head-title-group">
+          <h1 class="hub-title">Projects</h1>
+          <p class="hub-subtitle">${escapeHtml(subtitleParts.join(' · '))}</p>
+          ${crossSearchHintHtml}
         </div>
       </div>
-      ${boundStripHtml}
+      <div class="projects-toolbar">
+        <div class="hub-filters" role="group" aria-label="Filter projects by link status">
+          <button type="button" class="hub-chip" data-source-filter="all" data-active="${this.sourceFilter === 'all'}">All <span class="chip-count">${nonArchived.length}</span></button>
+          <button type="button" class="hub-chip" data-source-filter="linked" data-active="${this.sourceFilter === 'linked'}">Linked <span class="chip-count">${linkedCount}</span></button>
+          <button type="button" class="hub-chip" data-source-filter="unlinked" data-active="${this.sourceFilter === 'unlinked'}">Unlinked <span class="chip-count">${unlinkedCount}</span></button>
+          <button type="button" class="hub-chip" data-source-filter="archived" data-active="${this.sourceFilter === 'archived'}">Archived <span class="chip-count">${archivedCount}</span></button>
+        </div>
+        <div class="projects-controls-right">
+          ${agFilterSelectHtml}
+          <select id="hub-projects-platform-filter" class="hub-select" aria-label="Filter projects by platform">${platformOptionsHtml}</select>
+          <select id="hub-projects-sort" class="hub-select" aria-label="Sort projects">
+            <option value="updated"${this.projectSort === 'updated' ? ' selected' : ''}>Sort: Last edited</option>
+            <option value="name"${this.projectSort === 'name' ? ' selected' : ''}>Sort: Name A–Z</option>
+            <option value="boards"${this.projectSort === 'boards' ? ' selected' : ''}>Sort: Most boards</option>
+          </select>
+          <div class="hub-view-toggle" role="group" aria-label="Project layout">
+            <button type="button" class="hub-view-btn" data-project-view="grid" data-active="${this.projectViewMode === 'grid'}" title="Grid view" aria-label="Grid view">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.35"/><rect x="9" y="2" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.35"/><rect x="2" y="9" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.35"/><rect x="9" y="9" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.35"/></svg>
+            </button>
+            <button type="button" class="hub-view-btn" data-project-view="list" data-active="${this.projectViewMode === 'list'}" title="List view" aria-label="List view">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
       ${cardsHtml}
     `;
 
     // Wire source filter pills & Antigravity project dropdown
     main.querySelectorAll<HTMLButtonElement>('[data-source-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.sourceFilter = (btn.dataset.sourceFilter as HubSourceFilter) ?? 'all';
-        this.renderBody();
+        const next = (btn.dataset.sourceFilter as HubSourceFilter) ?? 'all';
+        if (next !== this.sourceFilter) {
+          this.sourceFilter = next;
+          this.selectedProjectRoots.clear();
+          this.openCardMenuRoot = null;
+          this.renderBody();
+        }
       });
     });
 
     main.querySelector<HTMLSelectElement>('#hub-ag-project-filter')?.addEventListener('change', (ev) => {
       this.agProjectFilter = (ev.target as HTMLSelectElement).value || 'all';
+      this.selectedProjectRoots.clear();
       this.renderBody();
     });
 
-    main.querySelector<HTMLButtonElement>('[data-toggle-archived]')?.addEventListener('click', () => {
-      this.includeArchived = !this.includeArchived;
-      void this.refreshData();
+    main.querySelector<HTMLSelectElement>('#hub-projects-platform-filter')?.addEventListener('change', (ev) => {
+      this.projectPlatformFilter = (ev.target as HTMLSelectElement).value;
+      this.selectedProjectRoots.clear();
+      this.renderBody();
+    });
+
+    main.querySelector<HTMLSelectElement>('#hub-projects-sort')?.addEventListener('change', (ev) => {
+      this.projectSort = (ev.target as HTMLSelectElement).value as HubProjectSortMode;
+      this.renderBody();
+    });
+
+    main.querySelectorAll<HTMLButtonElement>('[data-project-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.projectView === 'list' ? 'list' : 'grid';
+        if (mode !== this.projectViewMode) {
+          this.projectViewMode = mode;
+          this.openCardMenuRoot = null;
+          this.renderBody();
+        }
+      });
+    });
+
+    main.querySelector<HTMLButtonElement>('#hub-view-matching-drafts')?.addEventListener('click', () => {
+      this.switchTab('drafts');
+    });
+
+    main.querySelector<HTMLButtonElement>('[data-empty-reset-filter]')?.addEventListener('click', () => {
+      this.sourceFilter = 'all';
+      this.agProjectFilter = 'all';
+      this.projectPlatformFilter = 'all';
+      this.renderBody();
     });
 
     main.querySelector<HTMLButtonElement>('[data-empty-new-project]')?.addEventListener('click', () => {
@@ -1008,13 +1227,54 @@ export class ProjectsHubController {
       });
     }
 
-    // Wire project cards & menus
-    main.querySelectorAll<HTMLElement>('.proj-card').forEach((card) => {
+    // Wire project cards & rows (grid & list)
+    main.querySelectorAll<HTMLElement>('.proj-card, .proj-row').forEach((card) => {
       const rootPath = card.dataset.projectRoot ?? '';
       const proj = this.projects.find((p) => p.rootPath === rootPath);
       if (!proj) return;
 
+      const toggleProjectSelect = () => {
+        if (this.selectedProjectRoots.has(proj.rootPath)) {
+          this.selectedProjectRoots.delete(proj.rootPath);
+        } else {
+          this.selectedProjectRoots.add(proj.rootPath);
+        }
+        card.dataset.selected = String(this.selectedProjectRoots.has(proj.rootPath));
+        const check = card.querySelector<HTMLElement>('.proj-check');
+        if (check) check.setAttribute('aria-checked', String(this.selectedProjectRoots.has(proj.rootPath)));
+        const container = card.closest<HTMLElement>('.projects-grid, .projects-list');
+        if (container) container.dataset.selecting = String(this.selectedProjectRoots.size > 0);
+        this.syncBulkDock();
+      };
+
+      card.querySelector<HTMLElement>('.proj-check')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        toggleProjectSelect();
+      });
+
+      card.querySelector<HTMLButtonElement>('.proj-quick-bind')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        void this.bindProject(proj);
+      });
+
       card.addEventListener('click', (ev) => {
+        const target = ev.target as HTMLElement | null;
+        if (
+          target?.closest('.proj-more-btn') ||
+          target?.closest('.proj-card-menu') ||
+          target?.closest('.proj-check') ||
+          target?.closest('.proj-quick-bind')
+        ) {
+          return;
+        }
+        if (ev.metaKey || ev.ctrlKey || this.selectedProjectRoots.size > 0) {
+          toggleProjectSelect();
+          return;
+        }
+        void this.openProjectAndClose(proj);
+      });
+
+      card.addEventListener('dblclick', (ev) => {
         const target = ev.target as HTMLElement | null;
         if (target?.closest('.proj-more-btn') || target?.closest('.proj-card-menu')) return;
         void this.openProjectAndClose(proj);
@@ -1025,7 +1285,7 @@ export class ProjectsHubController {
         this.openCardMenuRoot = this.openCardMenuRoot === proj.rootPath ? null : proj.rootPath;
         this.renderBody();
         if (this.openCardMenuRoot) {
-          const openCard = main.querySelector<HTMLElement>('.proj-card[data-menu-open="true"]');
+          const openCard = main.querySelector<HTMLElement>('[data-menu-open="true"]');
           const menuEl = openCard?.querySelector<HTMLElement>('.proj-card-menu');
           const scrollEl = this.root.querySelector<HTMLElement>('.hub-scroll');
           if (openCard && menuEl && scrollEl) {
@@ -1086,35 +1346,36 @@ export class ProjectsHubController {
     });
   }
 
-  private renderProjectCardHtml(proj: HubProjectItem, isBound: boolean): string {
-    const firstBoard = proj.previewBoards[0];
-    const stageIsLight = firstBoard ? isLightHexOrRgb(firstBoard.dominantBg) : false;
-    const sourceLabel = proj.archived
-      ? 'Archived'
-      : proj.linkedProjectName
-        ? `⎇ ${proj.linkedProjectName}${proj.isProjectDefault ? ' · Default' : ''}`
-        : proj.source === 'repo'
-          ? 'Code Repo'
-          : 'Unlinked';
-    const platSummary =
-      proj.platforms.length > 0
-        ? proj.platforms
-            .slice(0, 2)
-            .map((p) => formatPlatformLabel(p, false))
-            .join(' · ')
-        : firstBoard
-          ? formatPlatformLabel(firstBoard.platform, false)
-          : 'Canvas';
+  private renderProjectStatusSummary(proj: HubProjectItem): string {
+    if (proj.inReviewCount > 0) {
+      return `<span><span class="hub-dot hub-dot--review"></span>${proj.inReviewCount} in review</span>`;
+    }
+    if (proj.approvedCount > 0) {
+      return proj.approvedCount === proj.boardCount
+        ? `<span><span class="hub-dot hub-dot--approved"></span>Approved</span>`
+        : `<span><span class="hub-dot hub-dot--approved"></span>${proj.approvedCount} approved</span>`;
+    }
+    if (proj.boardCount === 0) {
+      return `<span>Empty</span>`;
+    }
+    return '';
+  }
 
-    const statusLine =
-      proj.draftCount > 0
-        ? `<span><span class="hub-dot hub-dot--draft"></span>${proj.draftCount} ${proj.draftCount === 1 ? 'draft' : 'drafts'}</span>`
-        : proj.inReviewCount > 0
-          ? `<span><span class="hub-dot hub-dot--review"></span>${proj.inReviewCount} in review</span>`
-          : proj.approvedCount > 0
-            ? `<span><span class="hub-dot hub-dot--approved"></span>${proj.approvedCount} approved</span>`
-            : `<span>Ready</span>`;
+  private renderProjectSourceInline(proj: HubProjectItem): string {
+    if (proj.archived) {
+      return `<span class="proj-source-inline">Archived</span>`;
+    }
+    const repoIcon = `<svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="4.5" cy="4" r="1.65" stroke="currentColor" stroke-width="1.35"/><circle cx="11.5" cy="4" r="1.65" stroke="currentColor" stroke-width="1.35"/><circle cx="4.5" cy="12" r="1.65" stroke="currentColor" stroke-width="1.35"/><path d="M4.5 5.65v4.7M11.5 5.65c0 2.5-7 1.75-7 4.7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
+    if (proj.linkedProjectName) {
+      return `<span class="proj-source-inline proj-source-inline--linked" title="${escapeHtmlAttr(proj.linkedWorkspacePath ?? proj.rootPath)}">${repoIcon}${escapeHtml(proj.linkedProjectName)}${proj.isProjectDefault ? ' · Default' : ''}</span>`;
+    }
+    if (proj.source === 'repo') {
+      return `<span class="proj-source-inline" title="${escapeHtmlAttr(proj.rootPath)}">${repoIcon}Repo</span>`;
+    }
+    return `<span class="proj-source-inline">Unlinked</span>`;
+  }
 
+  private renderProjectMenuHtml(proj: HubProjectItem): string {
     const canLink = Boolean(this.host.onLinkProject);
     const linkMenuHtml = canLink
       ? `
@@ -1124,32 +1385,48 @@ export class ProjectsHubController {
           <div class="proj-menu-sep"></div>
         `
       : '';
+    return `
+      <div class="proj-card-menu" role="menu" aria-label="Project actions">
+        <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="open"><span>Open Canvas</span><span>→</span></button>
+        ${!proj.archived ? `<button type="button" class="proj-menu-item" role="menuitem" data-proj-action="bind"><span>Use in Chat</span></button>` : ''}
+        ${linkMenuHtml}
+        <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="rename"><span>Rename…</span></button>
+        <div class="proj-menu-sep"></div>
+        <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="${proj.archived ? 'unarchive' : 'archive'}"><span>${proj.archived ? 'Restore' : 'Archive'}</span></button>
+        <button type="button" class="proj-menu-item proj-menu-item--danger" role="menuitem" data-proj-action="delete"><span>Delete…</span></button>
+      </div>
+    `;
+  }
 
+  private renderProjectCardHtml(proj: HubProjectItem, isBound: boolean): string {
+    const firstBoard = proj.previewBoards[0];
+    const stageIsLight = firstBoard ? isLightHexOrRgb(firstBoard.dominantBg) : false;
+    const selected = this.selectedProjectRoots.has(proj.rootPath);
+    const platSummary = formatProjectPlatforms(proj.platforms, firstBoard?.platform);
+    const statusLine = this.renderProjectStatusSummary(proj);
     const menuOpen = this.openCardMenuRoot === proj.rootPath;
-    const menuHtml = menuOpen
-      ? `
-        <div class="proj-card-menu" role="menu" aria-label="Project actions">
-          <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="open"><span>Open Canvas</span><span>→</span></button>
-          <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="bind"><span>Use in Chat</span></button>
-          ${linkMenuHtml}
-          <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="rename"><span>Rename…</span></button>
-          <div class="proj-menu-sep"></div>
-          <button type="button" class="proj-menu-item" role="menuitem" data-proj-action="${proj.archived ? 'unarchive' : 'archive'}"><span>${proj.archived ? 'Unarchive' : 'Archive'}</span></button>
-          <button type="button" class="proj-menu-item proj-menu-item--danger" role="menuitem" data-proj-action="delete"><span>Delete…</span></button>
-        </div>
-      `
-      : '';
 
     return `
-      <article class="proj-card" data-project-root="${escapeHtmlAttr(proj.rootPath)}" data-source="${proj.source}" data-bound="${isBound}" data-archived="${Boolean(proj.archived)}" data-menu-open="${menuOpen}">
+      <article class="proj-card" data-project-root="${escapeHtmlAttr(proj.rootPath)}" data-source="${proj.source}" data-bound="${isBound}" data-archived="${Boolean(proj.archived)}" data-selected="${selected}" data-menu-open="${menuOpen}">
         <div class="proj-stage ${stageIsLight ? 'proj-stage--light' : ''}">
-          ${isBound ? `<span class="proj-stage-label"><span class="hub-live-dot" aria-hidden="true"></span>Bound to Chat</span>` : ''}
-          <span class="proj-source-text">${escapeHtml(sourceLabel)}</span>
+          <span class="proj-check" role="checkbox" aria-checked="${selected}" aria-label="Select ${escapeHtmlAttr(proj.title)}">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <path d="M2.5 6.2L5 8.7L9.5 3.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          ${
+            !isBound && !proj.archived
+              ? `<button type="button" class="proj-quick-bind" title="Bind ${escapeHtmlAttr(proj.title)} to Chat">Use in Chat</button>`
+              : ''
+          }
           ${this.renderProjectMiniatures(proj.rootPath, proj.previewBoards, stageIsLight)}
         </div>
         <div class="proj-meta">
           <div class="proj-meta-top">
-            <span class="proj-name" title="${escapeHtmlAttr(proj.title)}">${escapeHtml(proj.title)}</span>
+            <span class="proj-name-wrap">
+              <span class="proj-name" title="${escapeHtmlAttr(proj.title)}">${escapeHtml(proj.title)}</span>
+              ${isBound ? `<span class="proj-active-badge">Active</span>` : ''}
+            </span>
             <span class="proj-top-right">
               <span class="proj-time">${escapeHtml(formatRelativeTime(proj.updatedAt))}</span>
               <button type="button" class="proj-more-btn" aria-label="Project options" aria-expanded="${menuOpen}" title="More actions">
@@ -1161,11 +1438,71 @@ export class ProjectsHubController {
             <span class="proj-counts">
               <span>${proj.boardCount} ${proj.boardCount === 1 ? 'board' : 'boards'}</span>
               ${statusLine}
+              ${this.renderProjectSourceInline(proj)}
             </span>
             <span class="plat-text">${escapeHtml(platSummary)}</span>
           </div>
         </div>
-        ${menuHtml}
+        ${menuOpen ? this.renderProjectMenuHtml(proj) : ''}
+      </article>
+    `;
+  }
+
+  private renderProjectRowHtml(proj: HubProjectItem, isBound: boolean): string {
+    const firstBoard = proj.previewBoards[0];
+    const light = firstBoard ? isLightHexOrRgb(firstBoard.dominantBg) : false;
+    const selected = this.selectedProjectRoots.has(proj.rootPath);
+    const platSummary = formatProjectPlatforms(proj.platforms, firstBoard?.platform);
+    const statusLine = this.renderProjectStatusSummary(proj);
+    const menuOpen = this.openCardMenuRoot === proj.rootPath;
+
+    const thumbHtml = firstBoard
+      ? `<div class="hub-preview-slot hub-preview-slot--row ${light ? 'hub-preview-slot--light' : ''}"
+              data-preview-slot="true"
+              data-preview-variant="${isPhoneGeometry(firstBoard.platform, firstBoard.w, firstBoard.h) ? 'phone' : 'desktop'}"
+              data-preview-root="${escapeHtmlAttr(proj.rootPath)}"
+              data-preview-board="${escapeHtmlAttr(firstBoard.id)}"
+              data-preview-hash="${escapeHtmlAttr(firstBoard.contentHash ?? '')}"
+              data-preview-w="${firstBoard.w}"
+              data-preview-h="${firstBoard.h}"
+              data-preview-platform="${escapeHtmlAttr(firstBoard.platform)}"
+              aria-hidden="true">
+           <span class="proj-row-thumb-fallback"></span>
+         </div>`
+      : `<div class="proj-row-thumb-empty" aria-hidden="true"></div>`;
+
+    return `
+      <article class="proj-row" data-project-root="${escapeHtmlAttr(proj.rootPath)}" data-source="${proj.source}" data-bound="${isBound}" data-archived="${Boolean(proj.archived)}" data-selected="${selected}" data-menu-open="${menuOpen}">
+        <span class="proj-check proj-check--row" role="checkbox" aria-checked="${selected}" aria-label="Select ${escapeHtmlAttr(proj.title)}">
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            <path d="M2.5 6.2L5 8.7L9.5 3.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <div class="proj-row-thumb">${thumbHtml}</div>
+        <div class="proj-row-main">
+          <div class="proj-name-wrap">
+            <span class="proj-name" title="${escapeHtmlAttr(proj.title)}">${escapeHtml(proj.title)}</span>
+            ${isBound ? `<span class="proj-active-badge">Active</span>` : ''}
+          </div>
+          <div class="proj-row-sub">
+            <span>${proj.boardCount} ${proj.boardCount === 1 ? 'board' : 'boards'}</span>
+            ${statusLine}
+            ${this.renderProjectSourceInline(proj)}
+          </div>
+        </div>
+        <span class="proj-row-plat">${escapeHtml(platSummary)}</span>
+        <span class="proj-row-time">${escapeHtml(formatRelativeTime(proj.updatedAt))}</span>
+        <div class="proj-row-actions">
+          ${
+            !isBound && !proj.archived
+              ? `<button type="button" class="proj-quick-bind proj-quick-bind--row" title="Bind ${escapeHtmlAttr(proj.title)} to Chat">Use in Chat</button>`
+              : ''
+          }
+          <button type="button" class="proj-more-btn" aria-label="Project options" aria-expanded="${menuOpen}" title="More actions">
+            <svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4.75" cy="10" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="15.25" cy="10" r="1.4"/></svg>
+          </button>
+        </div>
+        ${menuOpen ? this.renderProjectMenuHtml(proj) : ''}
       </article>
     `;
   }
@@ -1183,7 +1520,8 @@ export class ProjectsHubController {
       `;
     }
     const phones = boards.filter((b) => isPhoneGeometry(b.platform, b.w, b.h));
-    if (phones.length > 0 && phones.length >= Math.min(boards.length, 2) - 0.5) {
+    const hasDocCompanion = boards.some((b) => (b.platform || '').toLowerCase() === 'doc');
+    if (phones.length >= 2 || (phones.length === 1 && (boards.length === 1 || hasDocCompanion))) {
       return phones
         .slice(0, 2)
         .map((b, idx) => {
@@ -1705,10 +2043,14 @@ export class ProjectsHubController {
     }
 
     if (state.kind === 'delete-project') {
+      const desc =
+        state.project.source === 'repo'
+          ? `This removes "${escapeHtml(state.project.title)}" from Design Studio. Your repository files and <code>.design</code> directory stay untouched on disk.`
+          : `This permanently deletes the standalone workspace and its ${state.project.boardCount} ${state.project.boardCount === 1 ? 'board' : 'boards'}. This action cannot be undone.`;
       backdrop.innerHTML = `
         <div class="hub-modal-card" role="dialog" aria-modal="true" aria-label="Delete Project">
           <h2 class="hub-modal-title">Delete "${escapeHtml(state.project.title)}"?</h2>
-          <p class="hub-modal-desc">This removes the project's <code>.design</code> workspace and its ${state.project.boardCount} ${state.project.boardCount === 1 ? 'board' : 'boards'}. This action cannot be undone.</p>
+          <p class="hub-modal-desc">${desc}</p>
           <div class="hub-modal-footer">
             <button type="button" class="hub-ghost-btn" id="hub-modal-cancel">Cancel</button>
             <button type="button" class="hub-ghost-btn hub-ghost-btn--danger" id="hub-modal-submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Deleting…' : 'Delete Project'}</button>
@@ -1724,6 +2066,40 @@ export class ProjectsHubController {
         this.modal.busy = true;
         this.renderModal();
         await this.runManageProject(this.modal.project.rootPath, 'delete');
+        this.modal = null;
+        this.renderModal();
+      });
+      return;
+    }
+
+    if (state.kind === 'delete-projects') {
+      const repoCount = state.projects.filter((p) => p.source === 'repo').length;
+      const standaloneCount = state.projects.length - repoCount;
+      const detail =
+        repoCount > 0 && standaloneCount > 0
+          ? `${standaloneCount} standalone ${standaloneCount === 1 ? 'workspace' : 'workspaces'} will be deleted from disk. ${repoCount} Code Repo ${repoCount === 1 ? 'project' : 'projects'} will only be removed from Design Studio (repository files stay untouched).`
+          : repoCount > 0
+            ? `These Code Repo projects will be removed from Design Studio only. Your repository files stay untouched.`
+            : `These ${standaloneCount} standalone ${standaloneCount === 1 ? 'workspace' : 'workspaces'} and their artboards will be permanently deleted.`;
+      backdrop.innerHTML = `
+        <div class="hub-modal-card" role="dialog" aria-modal="true" aria-label="Delete Selected Projects">
+          <h2 class="hub-modal-title">Delete ${state.projects.length} selected ${state.projects.length === 1 ? 'project' : 'projects'}?</h2>
+          <p class="hub-modal-desc">${detail}</p>
+          <div class="hub-modal-footer">
+            <button type="button" class="hub-ghost-btn" id="hub-modal-cancel">Cancel</button>
+            <button type="button" class="hub-ghost-btn hub-ghost-btn--danger" id="hub-modal-submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Deleting…' : 'Delete Projects'}</button>
+          </div>
+        </div>
+      `;
+      backdrop.querySelector('#hub-modal-cancel')?.addEventListener('click', () => {
+        this.modal = null;
+        this.renderModal();
+      });
+      backdrop.querySelector('#hub-modal-submit')?.addEventListener('click', async () => {
+        if (this.modal?.kind !== 'delete-projects' || this.modal.busy) return;
+        this.modal.busy = true;
+        this.renderModal();
+        await this.executeBulkProjectAction('delete', this.modal.projects);
         this.modal = null;
         this.renderModal();
       });
@@ -1858,7 +2234,7 @@ export class ProjectsHubController {
     const btn = this.root.querySelector<HTMLButtonElement>('#hub-bound-start-chat');
     if (btn) {
       btn.disabled = true;
-      btn.textContent = 'Starting…';
+      btn.textContent = 'Opening…';
     }
     try {
       const res = await this.host.onStartChatForProject(proj);
@@ -1881,7 +2257,7 @@ export class ProjectsHubController {
       const curBtn = this.root.querySelector<HTMLButtonElement>('#hub-bound-start-chat');
       if (curBtn) {
         curBtn.disabled = false;
-        curBtn.textContent = 'Start Chat';
+        curBtn.textContent = this.getStartChatButtonLabel();
       }
     }
   }
@@ -1988,6 +2364,64 @@ export class ProjectsHubController {
             ? 'Project restored'
             : 'Project deleted';
     this.host.onShowToast(label);
+    await this.refreshData();
+  }
+
+  private getSelectedProjects(): HubProjectItem[] {
+    return this.projects.filter((p) => this.selectedProjectRoots.has(p.rootPath));
+  }
+
+  private async handleProjectBulkAction(action: string): Promise<void> {
+    if (action === 'clear') {
+      this.selectedProjectRoots.clear();
+      this.renderBody();
+      return;
+    }
+    if (action === 'select-all') {
+      for (const p of this.getFilteredSortedProjects()) {
+        this.selectedProjectRoots.add(p.rootPath);
+      }
+      this.renderBody();
+      return;
+    }
+    const items = this.getSelectedProjects();
+    if (items.length === 0) return;
+
+    if (action === 'delete') {
+      this.modal = { kind: 'delete-projects', projects: items };
+      this.renderModal();
+      return;
+    }
+    if (action === 'archive' || action === 'unarchive') {
+      await this.executeBulkProjectAction(action, items);
+    }
+  }
+
+  private async executeBulkProjectAction(
+    action: 'archive' | 'unarchive' | 'delete',
+    items: HubProjectItem[],
+  ): Promise<void> {
+    let okCount = 0;
+    let firstError: string | undefined;
+    for (const proj of items) {
+      const res = await this.host.onManageProject({
+        workspaceRoot: proj.rootPath,
+        action,
+      });
+      if (res.ok) {
+        okCount += 1;
+        this.selectedProjectRoots.delete(proj.rootPath);
+      } else if (!firstError) {
+        firstError = res.error;
+      }
+    }
+    if (okCount === 0) {
+      this.host.onShowToast(firstError || `Failed to ${action} projects`);
+      return;
+    }
+    const verb =
+      action === 'archive' ? 'Archived' : action === 'unarchive' ? 'Restored' : 'Deleted';
+    this.host.onShowToast(`${verb} ${okCount} ${okCount === 1 ? 'project' : 'projects'}`);
     await this.refreshData();
   }
 

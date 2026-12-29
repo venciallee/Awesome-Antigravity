@@ -10,18 +10,54 @@ AGY Design turns Antigravity into a local multi-board design studio. You co-auth
 
 ### Set up
 
-You need Node.js 22 or later (for building and full runtime support). Run this from the root of this repository:
+You need **Node.js 22 or later**. No `npm install` or build step is needed because the plugin ships a zero-dependency prebuilt runtime in `runtime/dist/`.
+
+#### Option 1: One-command setup script (recommended)
+
+Run this from the root of this repository:
+
+```sh
+node skills/setup-agy-design/scripts/setup.mjs
+```
+
+The script links `~/.gemini/config/plugins/agy-design` to this repository, checks required plugin files, runs `doctor.js`, and runs a local stdio MCP smoke test (verifying tool discovery, the `ui://agy-design/canvas.html` canvas resource, and `design_doctor`).
+
+- Pass `--copy` to copy the plugin into `~/.gemini/config/plugins/agy-design` if you plan to move or delete the repository folder later.
+- Pass `--check` at any time to verify an existing installation without modifying files.
+- Existing conflicting files or symlinks are preserved unless you pass `--force`.
+
+#### Option 2: Install with the `/setup-agy-design` skill
+
+To have Antigravity install and verify AGY Design for you, copy the [`setup-agy-design`](../../skills/setup-agy-design) folder to `~/.gemini/config/skills/`, reopen Antigravity, and run `/setup-agy-design`.
+
+When run standalone outside a repository checkout, the skill fetches `plugins/agy-design` from GitHub into `~/.gemini/config/awesome-antigravity/agy-design` and links it automatically. Re-run with `--update` to refresh that managed copy.
+
+<details>
+<summary>Manual symlink without the setup script</summary>
+
+From the root of this repository:
 
 ```sh
 mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemini/config/plugins/agy-design
 ```
 
-Reopen Antigravity and ask it to run `design_doctor`. The plugin runs from this folder, so keep the folder where it is.
+The plugin runs directly from this folder when symlinked, so keep the folder where it is.
 
-**Optional local engines.** Core design, canvas editing, static checks and native editable PPTX work with Node.js alone. Two optional tools unlock extra capabilities if installed on your machine:
+</details>
 
-- **Chrome or Chromium** (or set `CHROME_PATH`): unlocks full headless CDP visual probes (real layout overlap, rendered contrast, accessibility tree), screenshot PPTX, vector PDF and contact sheets.
-- **Blender (`blender` in `PATH`)**: unlocks procedural `.glb` meshes and Cycles/EEVEE studio renders. Without Blender, 3D scenes fall back automatically to pure Three.js previews inside the canvas.
+#### Finish in Antigravity
+
+1. Reopen Antigravity so it loads `~/.gemini/config/plugins/agy-design`.
+2. Confirm **AGY Design** (`agy-design`) appears under **Customizations → Installed → Plugins** (or **MCP Servers**).
+3. Type `/design` in chat to open the side-pane canvas, or ask Antigravity to run `design_doctor`.
+
+**Optional local engines.** Core design, canvas editing, static checks and native editable PPTX work with Node.js alone. Three optional tools unlock extra capabilities if installed on your machine:
+
+- **Chrome or Chromium** (or set `CHROME_PATH` / `CHROMIUM_PATH`): unlocks full headless CDP visual probes (real layout overlap, rendered contrast, accessibility tree), screenshot PPTX, vector PDF and contact sheets.
+- **Blender** (`blender` in `PATH`, or set `BLENDER_PATH`): unlocks procedural `.glb` meshes and Cycles/EEVEE studio renders. Without Blender, 3D scenes fall back automatically to pure Three.js previews inside the canvas.
+- **ffmpeg** (`ffmpeg` in `PATH`, or set `FFMPEG_PATH`): unlocks encoding motion-stage frame sequences into MP4/WebM videos.
+
+**Update or uninstall.** For a repository symlink, run `git pull` in the repository and reopen Antigravity (for a standalone skill install, run `node ~/.gemini/config/skills/setup-agy-design/scripts/setup.mjs --update`). To uninstall, remove `~/.gemini/config/plugins/agy-design` (and `~/.gemini/config/awesome-antigravity/agy-design` if created by standalone mode) and reopen Antigravity.
 
 ### Compare real designs
 
@@ -86,7 +122,7 @@ Antigravity's online image tool receives the visual brief and controls model ava
 
 **Edit without spending model tokens.** Use the canvas **Tweaks** panel to adjust spacing, radius, contrast or layout density live on the artboard. Shared `<ag-part>` partials and `<ag-icon>` SVGs expand at compile time across the canvas, probes and exports, so one component edit propagates cleanly across every screen.
 
-**Antigravity project linking, Projects & Drafts Hub, and in-chat switching.** Link one or more local-managed AGY Design projects (`~/.gemini/antigravity/design-projects/`) to any Antigravity workspace without writing `.design/` into your Git repository (or store `.design/` inside the repo when you want design files committed with code). On the first `/design` in an unlinked project, AGY Design prompts you to create a linked local-managed canvas, claim an existing standalone canvas in-place, or keep it unlinked; once linked, new conversations reuse that project's default canvas automatically (a lightweight read-only `SessionStart` hook catalogs visited workspaces and injects a one-line pointer only for already-linked projects). Code-token indexing (`design_index_system`), traceability (`design_link_code`), and drift checks (`design_sync_check`) automatically read from the linked code repo while writing artifacts to your local-managed design folder. From the Studio Hub (`←`), filter by **All / Linked / Unlinked** or by Antigravity project, link/unlink or set per-project defaults from each card's `⋯` menu, or switch and claim boards directly in the side-pane switcher (`This Project`) with live `Project: <name>` chat context pill sync.
+**Antigravity project linking, Projects & Drafts Hub, and in-chat switching.** Link one or more local-managed AGY Design projects (`~/.gemini/antigravity/design-projects/`) to any Antigravity workspace without writing `.design/` into your Git repository (or store `.design/` inside the repo when you want design files committed with code). On the first `/design` in an unlinked project, AGY Design prompts you to create a linked local-managed canvas, claim an existing standalone canvas in-place, or keep it unlinked; once linked, new conversations reuse that project's default canvas automatically (a lightweight read-only `SessionStart` hook catalogs visited workspaces and injects a one-line pointer only for already-linked projects). Code-token indexing (`design_index_system`), traceability (`design_link_code`), and drift checks (`design_sync_check`) automatically read from the linked code repo while writing artifacts to your local-managed design folder. From the Studio Hub (`←`, auto-opened in global view when 2+ projects exist), covers prioritize product UI screens over spec docs on a unified studio stage with **All / Linked / Unlinked / Archived** filters, an Antigravity project filter, platform filtering, sorting, Grid/List views, hover quick-bind (`Use in Chat`), per-card `⋯` linking and default actions, and multi-select bulk actions—plus a side-pane switcher (`This Project`) with live `Project: <name>` chat context pill sync.
 
 **Canvas-first Apple × Linear Studio & `/design` instant open.** Type `/design` in chat to immediately open the side-pane canvas (`aux_pane`), or launch the full-page **Library** view (`global` entrypoint). The studio matches Antigravity's native light (`#F5F5F7`) or dark (`#111112`) chrome with floating glass top pills, a floating bottom tool dock, and a 1×4 empty-canvas artboard picker (`Desktop`, `Phone`, `Slide 16:9`, `Doc`) that creates a persisted `.design/boards/` file in one click. Click **Ask Antigravity** on the dock to message your active chat or start a new session (`design_app_prompt_agent`) with zero extra CLI setup. Open the on-demand **Library** overlay (`Page 1 ▾`) to search across projects, compare screens in 4 diff modes (Side-by-Side, Split Curtain, Onion-Skin, Pixel Heatmap plus `data-ue-id` structural diff), pin inline comments, freeze `approved` boards, and branch in one click.
 
@@ -123,7 +159,7 @@ AGY Design adds no global Rules. Antigravity still lists its Skills. The design 
 3. **You design on an offline canvas.** The bundled MCP App (`ui://agy-design/canvas.html`) renders Shadow DOM artboards with 11 zero-CDN starter components (iOS, Android, MiniProgram, responsive web, flow canvas, deck, print doc, motion, 3D and Tweaks), spatial culling and flow arrows.
 4. **Four-layer automated E2E and P9 v3 Eval CI gate.** Every change is verified locally and in GitHub Actions across 4 deterministic layers: runtime unit tests + byte-identical `dist/` builds, a live stdio MCP E2E suite (`evals/run-e2e-mcp.mjs`, including Claude Design round-trip, privacy and offline Banana concept tests), headless Chrome CDP UI E2E checks (`evals/run-e2e-browser.mjs`), and an executable **42-fixture Craft, Flow & Anti-Slop benchmark gate** (`evals/run-eval.mjs --benchmark-ci`: 18 Gold positive fixtures + 24 Adversarial Traps verifying exact rule recall and Anti-Dribbblisation dual-score caps) backed by the **10-dimension v3 rubric (`evals/rubric-p9-v3.json`)**, 100 golden prompts, 44 structured ADA/Dribbble/Mobbin/Game reference benchmarks, 70 calibration pairs, and an **honest two-axis `--audit-self`** separating deterministic `harnessReadinessScore` from empirical `visualCraftEvidenceScore` (hard-capping `overallP9Score <= 78` until `>= 80%` real reference PNGs and a verified blind Arena report prove `<= 50 Elo` gap).
 
-[All tools, workspace layout and troubleshooting](../../plugins/agy-design/README.md#english)
+[Setup skill](../../skills/setup-agy-design/SKILL.md) · [All tools, workspace layout and troubleshooting](../../plugins/agy-design/README.md#english)
 
 ## 中文
 
@@ -133,18 +169,54 @@ AGY Design 把 Antigravity 变成一个本地多画板设计工作室。你可�
 
 ### 安装
 
-需要 Node.js 22 或更高版本。在本仓库根目录运行：
+需要 **Node.js 22 或更高版本**。插件运行时零外部 npm 依赖，仓库已自带预构建产物 `runtime/dist/`，无需 `npm install` 或手动编译。
+
+#### 方式一：一条命令安装（推荐）
+
+在本仓库根目录运行：
+
+```sh
+node skills/setup-agy-design/scripts/setup.mjs
+```
+
+脚本会自动完成以下工作：把 `~/.gemini/config/plugins/agy-design` 链接到当前仓库，校验核心文件完整，运行 `doctor.js` 检测运行环境，并执行一次本地 stdio MCP 冒烟检查（验证工具列表、`ui://agy-design/canvas.html` 画布资源和 `design_doctor` 调用）。
+
+- 如果后续想移动或删除本仓库目录，可加 `--copy` 参数，改为复制安装。
+- 随时可运行 `node skills/setup-agy-design/scripts/setup.mjs --check` 只做体检不改文件。
+- 如果目标路径已存在冲突目录或不同软链，脚本默认保留原样不会覆盖；确认需要替换时再加 `--force`。
+
+#### 方式二：通过 `/setup-agy-design` Skill 让 Agent 安装
+
+把 [`setup-agy-design`](../../skills/setup-agy-design) 整个目录复制到 `~/.gemini/config/skills/`，重开 Antigravity，然后在对话里输入 `/setup-agy-design` 即可。
+
+即使本机没有完整克隆 `Awesome-Antigravity`，独立运行的 Skill 也会从 GitHub 拉取 `plugins/agy-design` 到 `~/.gemini/config/awesome-antigravity/agy-design` 并自动完成链接；后续加 `--update` 可拉取最新版本。
+
+<details>
+<summary>不使用安装脚本时的手动软链步骤</summary>
+
+在本仓库根目录运行：
 
 ```sh
 mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemini/config/plugins/agy-design
 ```
 
-重开 Antigravity，让它运行 `design_doctor`。插件直接从这个目录运行，装好后不要移动它。
+软链方式下插件直接从仓库目录运行，装好后不要移动该目录。
 
-**可选的本地引擎。** 只装 Node.js 就能用核心画板、实时编辑、静态检查和原生可编辑 PPTX 导出。如果本机装了下面两个工具，会自动解锁更多能力：
+</details>
 
-- **Chrome 或 Chromium**（或设置 `CHROME_PATH`）：解锁完整的无头 CDP 视觉检查（真实重叠、渲染对比度、无障碍树）、截图版 PPTX、矢量 PDF 和拼图预览。
-- **Blender（`PATH` 中有 `blender`）**：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；未安装时 3D 场景会自动降级为画布内纯 Three.js 预览。
+#### 在 Antigravity 中启用与验证
+
+1. 重开 Antigravity，加载 `~/.gemini/config/plugins/agy-design`。
+2. 在 **Customizations → Installed → Plugins**（或 **MCP Servers**）中确认 **AGY Design**（`agy-design`）已启用。
+3. 在对话中输入 `/design` 打开侧栏画布，或让 Antigravity 运行 `design_doctor`。
+
+**可选的本地引擎。** 只装 Node.js 就能用核心画板、实时编辑、静态检查和原生可编辑 PPTX 导出。如果本机装了下面三个工具，会自动解锁更多能力：
+
+- **Chrome 或 Chromium**（或设置 `CHROME_PATH` / `CHROMIUM_PATH`）：解锁完整的无头 CDP 视觉检查（真实重叠、渲染对比度、无障碍树）、截图版 PPTX、矢量 PDF 和拼图预览。
+- **Blender**（`PATH` 中有 `blender`，或设置 `BLENDER_PATH`）：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；未安装时 3D 场景会自动降级为画布内纯 Three.js 预览。
+- **ffmpeg**（`PATH` 中有 `ffmpeg`，或设置 `FFMPEG_PATH`）：解锁将动效画板帧序列编码为 MP4/WebM 视频。
+
+**更新与卸载。** 仓库软链方式直接在仓库根目录执行 `git pull` 并重开 Antigravity 即可（独立 Skill 安装方式执行 `node ~/.gemini/config/skills/setup-agy-design/scripts/setup.mjs --update`）。卸载时删除 `~/.gemini/config/plugins/agy-design`（独立安装方式一并删除 `~/.gemini/config/awesome-antigravity/agy-design`），再重开 Antigravity。
 
 ### 比较真实设计稿
 
@@ -202,7 +274,7 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 
 **零 Token 实时调参和组件复用。** 在画布的 **Tweaks** 面板里直接拖滑块改圆角、间距、密度，不消耗模型 Token。公共 `<ag-part>` 片段和 `<ag-icon>` SVG 图标会在画布、检查和导出时统一展开，改一处即可同步更新所有页面。
 
-**Antigravity 项目关联、管理中心与对话内切换。** 可将一个或多个本地托管设计项目（`~/.gemini/antigravity/design-projects/`）原地关联到任意 Antigravity 项目工作区，默认零 Git 污染（需要随代码提交时也可在新建时选择存入仓库 `.design/`）。在尚未关联过看板的项目里首次使用 `/design` 时，会提示你手动选择新建本地托管看板并关联、认领已有独立看板，或保持独立；关联后，后续新建会话将自动复用该项目的默认看板（轻量只读 `SessionStart` Hook 仅自动收录访问过的项目，并只对已关联项目静默注入一行上下文提示，对未关联项目完全静默）。代码令牌索引（`design_index_system`）、源码关联（`design_link_code`）与漂移检查（`design_sync_check`）自动读取关联代码仓库、写回本地托管设计目录。在设计中心（左上角 `←`）可按 **All / Linked / Unlinked** 与 Antigravity 项目筛选，通过卡片 `⋯` 菜单关联/更换/设为默认/解绑；在对话侧边栏画布顶部的 `This Project` 切换器也可一键切换、设默认或原地认领已有看板，并实时同步输入框 `Project: <name>` 上下文胶囊。
+**Antigravity 项目关联、管理中心与对话内切换。** 可将一个或多个本地托管设计项目（`~/.gemini/antigravity/design-projects/`）原地关联到任意 Antigravity 项目工作区，默认零 Git 污染（需要随代码提交时也可在新建时选择存入仓库 `.design/`）。在尚未关联过看板的项目里首次使用 `/design` 时，会提示你手动选择新建本地托管看板并关联、认领已有独立看板，或保持独立；关联后，后续新建会话将自动复用该项目的默认看板（轻量只读 `SessionStart` Hook 仅自动收录访问过的项目，并只对已关联项目静默注入一行上下文提示，对未关联项目完全静默）。代码令牌索引（`design_index_system`）、源码关联（`design_link_code`）与漂移检查（`design_sync_check`）自动读取关联代码仓库、写回本地托管设计目录。在设计中心（左上角 `←`，全局视图存在 2 个及以上项目时自动进入），封面优先展示真实产品界面并统一到沉静画廊舞台，支持 **All / Linked / Unlinked / Archived** 与 Antigravity 项目筛选、按平台筛选、排序、网格/列表视图、悬停一键绑定对话（`Use in Chat`）、卡片 `⋯` 关联/设默认/解绑以及多选批量归档/恢复/删除；在对话侧边栏画布顶部的 `This Project` 切换器也可一键切换、设默认或原地认领已有看板，并实时同步输入框 `Project: <name>` 上下文胶囊。
 
 **Apple × Linear 画布优先工作室与 `/design` 秒开。** 在对话中输入 `/design` 即可第一时间打开右侧 `aux_pane` 画布，也可以从全局入口打开全屏 **Library**。工作室自动贴合 Antigravity 原生浅色（`#F5F5F7`）与深色（`#111112`）外观，提供悬浮玻璃顶栏胶囊、底部悬浮工具栏，以及空画布 1×4 一键起手画板选择器（`Desktop`、`Phone`、`Slide 16:9`、`Doc`，点一下即生成落盘画板）。点击底栏 **Ask Antigravity** 可在单层无嵌套输入框中直接向当前对话或新会话发送设计指令（`design_app_prompt_agent`，无需额外 CLI）。需要跨项目检索、4 种 Diff 对比（并排、分屏卷帘、洋葱皮、像素热力图 + `data-ue-id` 结构化对比）、元素评论、`approved` 冻结或一键分支时，随时点左上角 `Page 1 ▾` 切入资产库。
 
@@ -239,4 +311,4 @@ AGY Design 不添加全局 Rules。Antigravity 仍会列出可用的 Skills，�
 3. **离线画布即时渲染。** 打包好的 MCP App（`ui://agy-design/canvas.html`）在 Shadow DOM 中渲染画板，内置 11 套零 CDN Starter 组件（iOS、Android、小程序、响应式 Web、流程图、PPT 舞台、打印页、动效、3D 和 Tweaks），支持空间裁剪与流程连线。
 4. **四层自动化 E2E 与 42 题 P9 v3 Eval CI 门禁。** 每次变更都在本机与 GitHub Actions 跑通四层确定性校验：运行时单元测试与字节一致的 `dist/` 构建校验、实时 Stdio MCP 端到端套件（`evals/run-e2e-mcp.mjs`，含 Claude Design 双向往返、隐私阻断与 Banana 概念图离线测试）、无头 Chrome CDP 工作室 UI 端到端校验（`evals/run-e2e-browser.mjs`），以及 **42 题可执行审美、交互流与反 AI 敷衍基准门禁**（`evals/run-eval.mjs --benchmark-ci`：18 套 Gold 正向样板 + 24 套对抗陷阱，校验 100% 规则命中与反 Dribbblisation 双分上限），并配套 **10 维 v3 审美量表（`evals/rubric-p9-v3.json`）**、100 题黄金提示集、44 项 ADA/Dribbble/Mobbin/Game 参考基准、70 对校准样本与**诚实双轴 `--audit-self` 自评**（严格分离确定性工程完备度 `harnessReadinessScore` 与实证视觉工艺分 `visualCraftEvidenceScore`，未达成 `>= 80%` 真实参考图覆盖与盲测 Arena `<= 50 Elo` 差距前硬封顶 `<= 78`，杜绝虚高打分）。
 
-[全部工具、目录结构和排查方法](../../plugins/agy-design/README.md#简体中文)
+[安装 Skill](../../skills/setup-agy-design/SKILL.md) · [全部工具、目录结构和排查方法](../../plugins/agy-design/README.md#简体中文)

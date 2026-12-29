@@ -61,6 +61,8 @@ The integration has to solve two problems: reaching the OpenAI runtime that is a
 2. **LCU forwards the request.** Antigravity and LCU exchange MCP messages over standard input and output on your Mac. LCU passes the call to the OpenAI runtime that the ChatGPT desktop app supplies. LCU's Antigravity hooks also tell the runtime when the turn ends, so it can clean up.
 3. **OpenAI Computer Use handles the desktop.** It runs the `cua` code, checks that the app is approved, then reads the UI or performs the action. The result, such as UI state or a screenshot, comes back through LCU to Antigravity. [LCU Antigravity adapter](https://github.com/amontlabs/lcu/blob/v0.17.0/docs/ADAPTERS.md#antigravity)
 
+> **Terms & compatibility:** This integration calls an undocumented local runtime bundled with the ChatGPT desktop app through third-party [`amontlabs/lcu`](https://github.com/amontlabs/lcu). Make sure your use complies with OpenAI's terms of service and your organization's policies, and note that upstream ChatGPT app updates may break it.
+
 [Setup skill](../../skills/setup-codex-computer-use/SKILL.md) · [Invocation skill](../../skills/codex-computer-use/SKILL.md)
 
 ## 中文
@@ -121,5 +123,7 @@ LCU 会在连续 60 秒没有运行中的工具调用后，清理当前这一轮
 1. **Antigravity 决定怎么做。** `/Codex-Computer-Use` 会加载 Skill，告诉代理使用 `lcu` 的 `js` 工具。比如要读取计算器，代理会把 `await cua.getApp("com.apple.calculator")` 作为待执行的代码传过去。
 2. **LCU 负责转接。** Antigravity 和 LCU 在本机通过标准输入输出交换 MCP 消息。LCU 把调用交给 ChatGPT 桌面 App 提供的 OpenAI 运行时，并在一轮任务结束时通知它清理。
 3. **OpenAI Computer Use 操作桌面。** 它执行 `cua` 代码，检查目标 App 是否已授权，再读取界面或执行操作。界面状态、截图等结果经过 LCU 回到 Antigravity。[LCU 的 Antigravity 适配器](https://github.com/amontlabs/lcu/blob/v0.17.0/docs/ADAPTERS.md#antigravity)
+
+> **条款与兼容性提示**：此集成通过第三方 [`amontlabs/lcu`](https://github.com/amontlabs/lcu) 调用 ChatGPT 桌面 App 内置的非公开本地运行时。使用前请自行确认符合 OpenAI 服务条款与所在组织策略；该集成依赖上游客户端内部运行时，可能随 ChatGPT App 更新失效。
 
 [安装 Skill](../../skills/setup-codex-computer-use/SKILL.md) · [调用 Skill](../../skills/codex-computer-use/SKILL.md)

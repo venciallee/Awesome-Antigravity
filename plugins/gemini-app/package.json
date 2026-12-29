@@ -1,6 +1,7 @@
 {
   "name": "gemini-app-mcp",
   "version": "0.9.0",
+  "license": "MIT",
   "description": "Zero-dependency Node.js stdio MCP server and native Swift macOS AX helper for delegating isolated coding tasks to Gemini Mac Task.",
   "type": "module",
   "engines": {
