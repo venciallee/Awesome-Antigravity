@@ -43,15 +43,27 @@ Use [Banana Design](../../docs/guides/agy-design.md#banana-design) with `/design
 
 ### Setup & Verification
 
-1. **Prerequisites**: Node.js `>= 22.13` (for rebuilding `dist/`) or Node.js `>= 20` (to run prebuilt `dist/`).
-2. **Optional External Engines** (gracefully degraded if absent):
-   - Local Chrome / Chromium: enables CDP visual probes, high-fidelity editable/screenshot PPTX, vector PDF, and contact sheets.
-   - Blender CLI (`blender`): enables procedural Blender `.glb` mesh generation and Cycles/EEVEE studio renders.
-3. **Check Environment (`design_doctor`)**:
+1. **Prerequisites**: Node.js `>= 22` (prebuilt `runtime/dist/` has zero external npm dependencies; no `npm install` or build step is needed).
+2. **Install into Antigravity**:
+   - **Recommended (one-command installer & MCP smoke check)** from the repository root:
+     ```sh
+     node skills/setup-agy-design/scripts/setup.mjs
+     ```
+     Pass `--copy` to copy instead of symlinking, `--check` to verify an existing install without modifying files, or install the [`setup-agy-design`](../../skills/setup-agy-design/SKILL.md) skill into `~/.gemini/config/skills/` and invoke `/setup-agy-design` in Antigravity.
+   - **Manual symlink**:
+     ```sh
+     mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemini/config/plugins/agy-design
+     ```
+   Reopen Antigravity, then run `design_doctor` or type `/design`. See the [installation guide](../../docs/guides/agy-design.md#set-up) for update, uninstall, and standalone skill details.
+3. **Optional External Engines** (gracefully degraded if absent):
+   - Local Chrome / Chromium (`CHROME_PATH` / `CHROMIUM_PATH`): enables CDP visual probes, high-fidelity editable/screenshot PPTX, vector PDF, and contact sheets.
+   - Blender CLI (`blender` / `BLENDER_PATH`): enables procedural Blender `.glb` mesh generation and Cycles/EEVEE studio renders.
+   - ffmpeg (`ffmpeg` / `FFMPEG_PATH`): enables MP4/WebM motion video encoding.
+4. **Check Environment (`design_doctor`)**:
    ```sh
    node plugins/agy-design/runtime/dist/doctor.js
    ```
-4. **Build, Test & 4-Layer Automated E2E / Eval Gate (contributors & CI)**:
+5. **Build, Test & 4-Layer Automated E2E / Eval Gate (contributors & CI)**:
    Every PR and push to `main` runs a 4-layer zero-external-API verification pipeline (`.github/workflows/agy-design.yml`):
    - **Layer 1 — Unit Tests & Deterministic Build**:
      ```sh
@@ -128,17 +140,29 @@ Use [Banana Design](../../docs/guides/agy-design.md#banana-design) with `/design
   - **五维代码溯源、版本过期检测、安全 GC 与隐私闸门**：`design_link_code` 与代码 `@design-ref` 注释驱动五维漂移检查；`design_release` / `design_check_staleness` 自动识别过期交付物；`design_gc` 默认 `dryRun` 并将孤立文件移入 14 天 `.trash/`（严格保护 `.local/` 与已固定 Release）；`design_privacy_scan` 在导出分享前拦截或脱敏密钥、PII、银行卡号与本机路径。
 - **10 种确定性导出与 Claude Design 双向互操作**：原生可编辑 PPTX（纯 TS OOXML，`9525 EMU/px`）、截图版 PPTX、矢量可打印 PDF、单文件离线 HTML、零服务端评审包（`review-bundle` + `design_import_review_feedback` 评论回流）、工程级研发交付包（`.design/handoff/`：含单真源 `specs/ue/ue-spec.json` 语义规范与 `scripts/render-ue-spec.mjs --check` 防漂移门禁、Swift/Kotlin/TS 规格与对齐单测、`verification/verify-ui-standard.mjs` 只降不升棘轮检查器与基线、四层模块化 `tokens/` / `components/` / `views/` / `logic/`、按 PR 拆分的 `prompts/` Agent 施工剧本、`.design-delta/` SHA-256 增量清单、`RETIRED.md` 废弃板墓碑与离线 `index.html` 图册）、分层 Figma SVG、幂等更新本地 Figma Plugin Bridge IR（`sync-map.json`，免费账号可用）、**Claude Design 双向互操作**（`/import-from-claude-design` Skill 与 `design_import_claude` 支持 `https://claude.ai/...` 链接经内置浏览器导出同步、项目 `.zip` `canvas.json` 全量多页同步、单页 `__bundler` HTML 自解压、`.dc.html` 解包与零 CDN 净化导入并对 `approved` 画板自动安全分支；`design_export` 支持 `claude-bundle`、`claude-canvas-html` 与 5 样本卡 `claude-design-system`，保留多页 `pages`/`data-page`、自动拍平 `<ag-*>`、转译 `/*EDITMODE-BEGIN*/` Tweaks、附带 `data-agy-sync-id` 往返追踪并默认开启 `privacyMode: "block"` 云端隐私硬闸），以及 Blender 无头渲染 / Pure-Three.js 3D 导出链路。
 
-### 环境检查与使用
+### 安装、环境检查与使用
 
-1. **运行环境**：Node.js `>= 20`（运行预构建 `dist/`）或 `>= 22.13`（重新构建）。
-2. **可选外部引擎**（未安装时自动优雅降级）：
-   - 本机 Chrome / Chromium：解锁完整 CDP 视觉探针、高保真 PPTX/PDF 导出与拼图截屏。
-   - Blender CLI（`blender`）：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；缺失时自动降级至纯 Three.js 预览。
-3. **体检命令（`design_doctor`）**：
+1. **运行环境**：Node.js `>= 22`（预构建 `runtime/dist/` 零外部 npm 依赖，无需 `npm install` 或手动构建）。
+2. **安装到 Antigravity**：
+   - **推荐（一条命令安装 + 本地 MCP 冒烟检查）**，在仓库根目录运行：
+     ```sh
+     node skills/setup-agy-design/scripts/setup.mjs
+     ```
+     可加 `--copy` 改为复制安装、加 `--check` 只体检不改文件；也可把 [`setup-agy-design`](../../skills/setup-agy-design/SKILL.md) 复制到 `~/.gemini/config/skills/`，在 Antigravity 中直接用 `/setup-agy-design` 安装。
+   - **手动软链**：
+     ```sh
+     mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemini/config/plugins/agy-design
+     ```
+   完成后重开 Antigravity，输入 `/design` 或运行 `design_doctor`。完整安装、更新与卸载说明见[安装指南](../../docs/guides/agy-design.md#安装)。
+3. **可选外部引擎**（未安装时自动优雅降级）：
+   - 本机 Chrome / Chromium（`CHROME_PATH` / `CHROMIUM_PATH`）：解锁完整 CDP 视觉探针、高保真 PPTX/PDF 导出与拼图截屏。
+   - Blender CLI（`blender` / `BLENDER_PATH`）：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；缺失时自动降级至纯 Three.js 预览。
+   - ffmpeg（`ffmpeg` / `FFMPEG_PATH`）：解锁动效画板导出 MP4/WebM 视频。
+4. **体检命令（`design_doctor`）**：
    ```sh
    node plugins/agy-design/runtime/dist/doctor.js
    ```
-4. **构建、测试与四层自动化 E2E / Eval CI 门禁**：
+5. **构建、测试与四层自动化 E2E / Eval CI 门禁**：
    每次 PR 与 `main` 推送都会自动跑完四层免外部 LLM API 的确定性验收（`.github/workflows/agy-design.yml`）：
    - **第 1 层 — 单元测试与确定性构建校验**：
      ```sh
