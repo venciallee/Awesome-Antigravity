@@ -9,16 +9,16 @@
       "nameZh": "色彩纯净度、光影与空间层次",
       "weight": 0.12,
       "scoringAnchors": {
-        "95-100": "Luminous atmospheric palette with layered physical depth (ambient + directional key shadow + 1px inner specular rim highlight or subtle micro-grain); zero muddy transitions or clashing accents.",
-        "85-94": "Clean harmonious surface ladder with crisp contrast and purposeful single accent; cohesive light/dark temperature.",
-        "70-84": "Technically WCAG-passing yet flat, dull, or generic neutral gray/white or dead #0B0D10 surfaces lacking directional light or atmospheric depth.",
-        "55-69": "Muddy dark olive/brown gradients, clashing cyan+amber programmer bars, or dim gray H1 headlines (<85% lightness on dark canvases).",
+        "95-100": "Color and tonal relationships guide attention through changing content and states. Flat or layered surfaces remain distinct, legible and coherent with the chosen direction.",
+        "85-94": "Clear contrast, meaningful color roles and consistent treatment across themes.",
+        "70-84": "Individual labels pass contrast checks but competing emphasis weakens the reading order.",
+        "55-69": "Conflicting accents obscure categories or make the main action hard to find.",
         "<55": "Broken contrast, garish rainbow AI-slop gradients, or dark-IDE theme inversion."
       },
       "autoFailSignals": [
         "Muddy olive/amber-brown dark gradients colliding with electric cyan bars (TASTE-COLOR-MUD-01)",
-        "Dim gray H1 title (<85% lightness) on a dark canvas",
-        "Flat dead #0B0D10 backdrop filled with 1px gray wire boxes"
+        "Insufficient heading contrast against the actual background",
+        "Indistinguishable control, background or selected states"
       ]
     },
     {
@@ -27,14 +27,14 @@
       "nameZh": "无边框极简减法与留白呼吸感",
       "weight": 0.11,
       "scoringAnchors": {
-        "95-100": "Radical subtraction: >=35-45% open breathing space on consumer/ADA screens, borderless open typography, razor-straight 2-4 vertical guide rails, zero redundant box borders.",
-        "85-94": "Clean visual grouping with generous outer section gutters and disciplined card restraint.",
+        "95-100": "Placement, grouping and pauses sustain the intended reading order through density changes, localized text and narrow reflow. Boundaries clarify relationships.",
+        "85-94": "Groups are easy to scan and adjacent content remains visually distinct.",
         "70-84": "Over-boxed layout wrapping routine text/metrics inside repetitive 1px rounded rectangles without clear breathing zones.",
         "55-69": "Card-Soup / Bento-Boxitis (>=6 stacked bordered cards on mobile) or >5 competing Excel-form data groups crammed into one viewport.",
         "<55": "Severe crowding, overlapping containers, or hollow dead-void structural breakage."
       },
       "autoFailSignals": [
-        "Card-Soup / Boxitis: >=6 stacked 1px bordered rounded cards without an open hero (TASTE-CARDSOUP-01)",
+        "Card-Soup / Boxitis obscures the task with repeated competing containers (TASTE-CARDSOUP-01)",
         "Info-Overload / Excel-Form: >5 competing data groups crammed onto one mobile screen"
       ]
     },
@@ -44,10 +44,10 @@
       "nameZh": "字体戏剧张力与焦点主次",
       "weight": 0.11,
       "scoringAnchors": {
-        "95-100": "Unmistakable 35-50% single hero focal anchor with dramatic scale contrast (56-104px tight-tracking display hero metrics/titles vs restrained 12-13px captions), crisp tabular-nums, and effortless <200ms squint scan.",
-        "85-94": "Strong display-to-body ratio (>=2.2x), clean Latin-first CJK harmony, and at most 1 solid primary CTA.",
-        "70-84": "Timid heading hierarchy where titles barely stand out from body copy or multiple equal-weight modules compete for attention.",
-        "55-69": "Collapsed H1 near body size, fragile hairline 100/200 weights, or widow-wrapped CJK columns.",
+        "95-100": "The unaided first read finds the subject and action. Placement, measure, scale and contrast preserve that order across widths, scripts and fallback fonts.",
+        "85-94": "Headings, values and actions are readily distinguished. Text fits at the intended size and enlarged settings.",
+        "70-84": "Multiple equal-weight groups compete, or oversized display type hides the result.",
+        "55-69": "Headings lose their role, fine strokes disappear or columns strand single characters.",
         "<55": "Sub-12px unreadable micro-text or clipped headlines."
       },
       "autoFailSignals": [
@@ -61,15 +61,15 @@
       "nameZh": "高级感与第一眼辨识度",
       "weight": 0.11,
       "scoringAnchors": {
-        "95-100": "Unmistakable gallery-worthy character (ADA 2026 grug, Moonlitt, Tide Guide, Primary, Linear, or Notion caliber) that could never be mistaken for a generic AI template.",
-        "85-94": "Clear domain-authentic identity with bespoke iconography and cohesive materiality.",
-        "70-84": "Tidy 0-defect screen that still looks like an interchangeable gray-and-white boilerplate clone (Mediocre AI Default).",
-        "55-69": "Sterile wireframe-like chrome (text-only tab bars, raw monochrome status text) or generic AI slop aesthetics.",
+        "95-100": "A distinctive cue derived from the subject or task carries meaning across states. It survives a change in content and removal of the brand name.",
+        "85-94": "Recognizable domain identity with consistent visual and interaction choices.",
+        "70-84": "Polished but interchangeable composition with few links to the actual task.",
+        "55-69": "Decorative cues conflict with the domain or disguise familiar controls.",
         "<55": "Lorem ipsum filler, emoji badge clutter, or incoherent visual styling."
       },
       "autoFailSignals": [
         "Interchangeable generic gray-and-white boilerplate clone scored as P9_BENCHMARK",
-        "Text-only bottom tab bars or bare unstyled monochrome status cells"
+        "Controls or statuses whose meaning cannot be identified in context"
       ]
     },
     {
@@ -78,8 +78,8 @@
       "nameZh": "人物/道具/插画美术资产细腻度",
       "weight": 0.10,
       "scoringAnchors": {
-        "95-100": "High-craft illustrated portraits, pictorial game sprites, photography, or 3D stages seamlessly integrated with framing, feathered edges, and calibrated lighting.",
-        "85-94": "Crisp bespoke inline geometric SVG micro-icons paired with genuine image assets or purposeful data instruments.",
+        "95-100": "Required imagery, type, marks or data carry the intended meaning at every crop. Framing, edge treatment and any lighting support the chosen direction.",
+        "85-94": "Clear, relevant material integrated at actual use size, including purposeful data instruments.",
         "70-84": "Adequate placeholders or bare geometric charts missing axes, focal markers, or domain-native visual richness.",
         "55-69": "Crude hand-coded wireframe inline SVGs attempting to fake game characters, RPG weapons, or rich hero illustrations.",
         "<55": "Broken images, blank 3D canvases, or external CDN hotlink failures."
@@ -108,13 +108,13 @@
     },
     {
       "id": "tactile_feel_and_living_motion",
-      "name": "Tactile Feel, Spring Physics & Honest Motion",
-      "nameZh": "触感反馈、弹簧动效与动作真实度",
+      "name": "Tactile Feedback & Motion",
+      "nameZh": "触感反馈与动效",
       "weight": 0.09,
       "scoringAnchors": {
-        "95-100": "Spring-physics transitions (cubic-bezier(0.22, 1, 0.36, 1)), tangible press feedback (scale(0.97) + specular rim), staggered entrance reveals or real 3D/motion stage, strict prefers-reduced-motion support, and 100% honest copy.",
-        "85-94": "Crisp interactive affordances and honest motion cues matching actual implemented behavior.",
-        "70-84": "Static flat buttons with weak press/hover feedback and minimal tactile craft.",
+        "95-100": "Input is acknowledged locally, with commitment distinct from preview. Timing or immediate feedback suits the task. Reversal, cancellation and reduced motion preserve the correct outcome. Claims match observed behavior.",
+        "85-94": "Clear affordances and feedback tied to the action and its result.",
+        "70-84": "Input is accepted but acknowledgment is ambiguous, delayed or lost on a different input path.",
         "55-69": "Dishonest copy claiming entrance animations, particle effects, or 360-degree spin on a completely static board.",
         "<55": "Dead controls with zero listeners or distracting unguarded motion ignoring prefers-reduced-motion."
       },
@@ -131,7 +131,7 @@
       "scoringAnchors": {
         "95-100": "Complete 5-state lifecycle (Ideal, Living Pre-Data Actionable Empty, Ambient Calibrating, Layout-Preserving Loading, Recoverable Error), persisted FlowEdges, Side Peek / non-blocking undo preserving scroll <=8px on Escape, and transparent ethical paywalls.",
         "85-94": "Solid multi-screen flow continuity and actionable empty/error states with clear recovery CTAs.",
-        "70-84": "Happy-path-only screens or wireframe dashed empty boxes lacking living pre-data previews.",
+        "70-84": "Happy-path-only screens or empty states that leave the next step unclear.",
         "55-69": "Dead-end 'No Data' / 'Error 500' stubs, jarring scroll-losing redirects, or blocking toasts overlapping primary CTAs.",
         "<55": "Dark-pattern paywall hiding close button or microscopic billing terms (FLOW-PAYWALL-01)."
       },
@@ -182,21 +182,21 @@
       "name": "Card-Soup / Boxitis Veto",
       "ruleIds": ["TASTE-CARDSOUP-01"],
       "maxScoreWhenTriggered": 65,
-      "description": "Stacking >=6 identical 1px bordered rounded cards on mobile/app screens instead of borderless open typography and a dominant 35-50% hero focal anchor."
+      "description": "Stacked identical containers erase the distinction between secondary information and the main task."
     },
     {
       "id": "VETO-OVERLOAD-01",
       "name": "Info-Overload / Excel-Form Veto",
       "ruleIds": ["HIER-DENSE-01"],
       "maxScoreWhenTriggered": 65,
-      "description": "Cramming >5 competing data groups onto one mobile screen without radical subtraction and >=35-45% open breathing room."
+      "description": "Competing data groups crowd out the decision or make key comparisons unreadable."
     },
     {
       "id": "VETO-COLOR-MUD-01",
       "name": "Muddy Dark / Programmer-Dashboard Color Veto",
       "ruleIds": ["TASTE-COLOR-MUD-01"],
       "maxScoreWhenTriggered": 65,
-      "description": "Near-black #070C12 paired with muddy olive/amber-brown gradients and clashing electric cyan bars, or dim gray H1 headlines (<85% lightness on dark)."
+      "description": "Clashing accents or inadequate tonal separation obscure content, status or primary actions."
     },
     {
       "id": "VETO-CRUDE-SVG-01",
@@ -231,14 +231,14 @@
       "name": "2025-2026 Era Purity, Unified Lighting, PBR Materiality & Asset-Crop Veto",
       "ruleIds": ["VLM-GAME-03", "VLM-GAME-05"],
       "maxScoreWhenTriggered": 65,
-      "description": "Dated 2012-2018 UI chrome (glossy top-highlight gradient bevel pills, white bordered web cards inside cozy games, Android kebab menus in games), inconsistent scene-vs-subject lighting or missing atmospheric haze/wet reflections, clipped weapon/prop thumbnails (missing stock/barrel), or flat matte-gray plastic metallic renders."
+      "description": "Chrome contradicts the required platform or world, lighting contradicts the scene, required prop framing is clipped or depicted materials fail the brief."
     },
     {
       "id": "VETO-IA-META-DATA-01",
       "name": "IA Hygiene, Meta/Prompt Leakage, Broken KPI Wrap, Arithmetic/Data Duplication & Missing Native Chrome Veto",
       "ruleIds": ["COPY-META-LEAK-01", "ASSET-DUP-01", "TYPE-KPI-WRAP-01", "IOS-DOCK-MARGIN-01", "MP-CAPSULE-01"],
       "maxScoreWhenTriggered": 65,
-      "description": "Broken Web Marketing Title Bar IA (version badges glued to brand, fake SLA nav dots, missing Sign in + primary CTA, duplicate Docs buttons, landing home active underlines), leaked internal/debug/prompt copy (viewport dimensions, design-system jargon, literal 'Materials' tab), vertically wrapped KPI numerals (94/.2/%), 2-4x duplicated metrics/charts/item sprites or mismatched hero breakdown totals, missing WeChat MiniProgram Capsule chrome, or floating mobile dock pills bleeding into viewport edges."
+      "description": "Navigation lacks required destinations or presents misleading duplicate actions, fabricated claims, internal instructions, broken KPI wrapping, contradictory or duplicated data, repeated item sprites, missing native chrome or unsafe dock placement."
     }
   ],
   "honestAuditCaps": {

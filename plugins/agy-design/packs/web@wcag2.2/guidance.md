@@ -11,18 +11,15 @@ Use `<ag-web-shell>` (`1440×900px` Desktop / `834px` Tablet / `390px` Mobile) w
 5. **Keyboard, Semantics & Focus Visibility:** Use native `<a href>` (preserving Cmd/Ctrl+Click & URL state) and `<button type="button">`; never use positive `tabindex > 0`. Always style `:focus-visible` (`>= 2px` outline, `>= 3:1` contrast), set `scroll-padding-top` (`SC 2.4.11` Focus Not Obscured), and satisfy `SC 2.5.8` target size (`>= 24×24px` AA; `>= 44×44px` on touch/coarse pointers).
 6. **Web Authenticity:** Gate hover-only reveals with `@media (hover: hover) and (pointer: fine)` and never hide essential actions behind hover. Never render fake iOS status bars, Home Indicators, or mobile bottom tab bars inside a desktop browser viewport.
 
-## 2025–2026 Web Marketing Title Bar IA, Focal Narrative & Anti-Duplication
+## Navigation and hierarchy
 
-- **Canonical 3-Zone Marketing Title Bar (Stripe / Linear Standard):**
-  - **Left:** Brand mark + Brand name ONLY — **strictly ban** API version pills (`API 2026.12`, `v2.4`) or status tags glued beside the logo.
-  - **Middle:** `3–5` crisp single-line non-overlapping navigation links — **ban** floating red/colored active underlines on a landing home page nav bar.
-  - **Right:** Quiet `Sign in` link + **1 high-contrast solid Primary CTA** — **strictly ban** fake marketing SLA green dots (`● 99.998% SLA`) in the nav and duplicate `Docs` / `Sandbox Docs` buttons competing with hero links.
-- **Single-Hero Focal Narrative & Data Integrity:** Cap competing above-the-fold CTAs at `<= 2` (1 primary + 1 quiet secondary). Never repeat the exact same KPI, version number, SLA, or compliance string `2–3×` across nav, hero, stat strip, and footer. Never let a massive dark `#141413` code slab crush the visual weight of a thin serif H1. Always lock short KPI numerals and deltas with `white-space: nowrap` (`TYPE-KPI-WRAP-01`) so values like `94.2%` never wrap vertically, and never leak internal/debug copy (`状态编码:`, `1440×900`, `Style-Agnostic Scaffold`) into visible UI.
-- **Hard Domain-Era Purity:** Never let `editorial-paper` warm-beige literary serif styling leak onto hard-tech Developer APIs, payment infrastructure, or cloud compute consoles (route those to `minimal-workbench` or `swiss-technical` with crisp geometric sans). Ban dated 2014–2019 chrome (boxed action buttons inside every table row, floating active home underlines, multi-badge nav bars).
+- Match the navigation to real destinations and the reading order. Include sign-in only for an actual account flow. Preserve the route to secondary destinations on narrow screens. Test the last item with the keyboard and any sticky controls present.
+- Give the main decision priority. If a repeated entry saves a long return scroll, keep its label, destination and selected state consistent. Avoid competing solid actions and duplicate navigation clutter. Respect configured CTA limits.
+- Keep promises verifiable. Reject fake status indicators, duplicated claims, conflicting totals, prompt text and debugging labels. Keep short KPI numerals and units together (`TYPE-KPI-WRAP-01`).
+- Use the project's brand, content and access needs to choose emphasis. A dominant image, an isolated text group or a live result can each lead. Check that secondary material still reads at actual size.
 
-## 80 -> 95 Craft Elevation (ADA 2026 & Mobbin Benchmarks)
+## State and feedback
 
-- **Semantic Status Glyphs & Micro-Iconography:** Upgrade raw monochrome status cells (`Paid`, `Pending`, `In Progress`) and iconless property/inspector rows to calm desaturated tinted status indicators with leading colored dots or crisp `14px` partial-circle SVG glyphs (`>= 4.5:1` ink, `>= 3:1` non-text `SC 1.4.11`).
-- **Dual-Channel Accessibility (`SC 1.4.1` Use of Color):** Never communicate state, category, or workflow progress by color alone — pair color cues with explicit text, numerals, distinct glyph geometry, or inline action/audio affordances.
-- **Calibrated Data Viz & Cohesive Web Materiality:** Replace unlabeled toy polylines and sterile generic card grids with calibrated axes, focal value markers, `tabular-nums` tables, and purposeful tonal surface ladders grounded in the product's domain.
-- **Living Pre-Data Previews & Inline Onboarding Checklists:** Replace dead-end dashed wireframe empty boxes with accessible pre-data spatial previews (shaded chart preview + range indicators + primary recovery CTA) and inline collapsible setup checklists (native `<details>` or `aria-expanded` disclosures) that preserve page context.
+- Pair color with an explicit label, numeral, distinct shape or other accessible cue. Test contrast across states. Preserve axes, units and focal values in data views.
+- Show what a control affects. Keep the pointer target stable, provide keyboard and touch access, and verify selection after rapid reversal. Preserve the same information when motion is reduced.
+- Explain empty and error states with an accurate cause and an available next step. Distinguish sample data from real results. Keep recovery in context.

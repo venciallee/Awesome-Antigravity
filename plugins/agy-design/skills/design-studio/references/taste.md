@@ -11,6 +11,8 @@ Use this for new visual work or an explicit craft review. Keep small edits scope
 
 ## Direct the work
 
+For UI use [the nine craft questions](./ui-craft.md) during this comparison and the render review. Judge identity by what the experience communicates and aesthetics by how the parts work together. Keep these observations separate from task success.
+
 Choose one recurring element that carries meaning across states. Keep its identity, vary its role. Check the composition as a silhouette, at use size and at the closest intended crop. Give details a cause, such as wear near a grip or a measurement mark aligned with a changing quantity. Remove anything that competes without clarifying the next decision. Keep typography, amounts and controls editable.
 
 For image-led briefs, generate the needed original assets through the host image generator or use assets the user supplied for that purpose. Keep the reference, generation output, production layer and in-context render distinct. Check silhouettes on light and dark backgrounds. If generation fails, retain the failure and label any earlier art. A placeholder cannot meet a required asset. Change a generic premise before increasing resolution or adding effects.

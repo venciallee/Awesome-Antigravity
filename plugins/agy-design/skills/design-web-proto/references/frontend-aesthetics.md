@@ -1,24 +1,25 @@
-# Frontend Aesthetics & Art Direction Playbook
+# Web art direction
 
-Use this playbook when designing net-new web pages, marketing sites, or product concepts **outside** an existing brand system.
+Use for new sites and product concepts. For an established system start with [the actual components](./hi-fi-design.md). Apply [UI craft](../../design-studio/references/ui-craft.md) within the existing exploration and review.
 
-## 1. Commit to One Clear Aesthetic Thesis
+## Compose with real content
 
-Before writing CSS, declare a 3-line visual system (palette, typography pairing, spatial rhythm):
-- **One Focal Moment per Viewport**: Every hero or screen earns attention through a single unmistakable focal anchor (oversized editorial headline, sharp product interactive preview, or high-contrast metric table)—never five competing gradients and badges.
-- **60–30–10 Color Restraint**:
-  - `60%` calm primary neutral canvas (e.g., warm paper `#FAF9F5`, crisp alabaster `#F8F9FA`, or deep ink `#141413`).
-  - `30%` subtle stepped neutral surfaces and `1px` hairlines (`rgba(...)` borders, inner top highlights).
-  - `10%` single purposeful accent color (`#D97757`, cobalt, emerald, etc.) reserved for primary actions and active state—derive tints/shades in `oklch()` so chroma stays harmonious.
+Choose what a visitor should notice, understand and do. In each direction describe the relationship that makes it work and a condition that would break it. Use real headings, controls and representative inputs from the beginning.
 
-## 2. Typographic Craft & Scale Contrast
+- **Type leads.** When the words carry the promise, compose the phrase around meaning. Compare line breaks with the actual subject in view. A single family can establish the hierarchy through scale, rhythm or placement. Test fallback glyphs and localized copy.
+- **Space leads.** When a short statement needs a pause, isolate the group by measure, alignment and surrounding space. Check that a quieter heading is still identifiable and the next action remains visible.
+- **Content leads.** When the point is a result, give the proof the most useful area. Try the least flattering example. Show what changes with input and preserve the evidence on smaller screens.
 
-- **Intentional Pairings (Offline-Safe Stacks)**: Avoid generic `Inter`/`Roboto`/`Arial` defaults on editorial or brand web pages. Pair distinct voices (e.g., Serif Display `"Georgia", "Iowan Old Style", serif` + clean geometric sans + `"SF Mono", ui-monospace` for tabular numbers and metadata).
-- **Scale Tension**: Establish clear hierarchy via size, weight, and tracking (`clamp()` fluid display titles with tight `-0.025em` tracking vs crisp `15–16px` body at `1.5–1.6` line-height and `60–75ch` max reading measure).
-- **CSS Typography Polish**: Use `text-wrap: balance` on headings, `text-wrap: pretty` on paragraphs, and `font-variant-numeric: tabular-nums` on every KPI, price, and table column.
+Use these as options. Across the page change scale, density or alignment as the reader moves between tasks. Check the seam between sections and the last item under any sticky controls. Preserve reading and keyboard order.
 
-## 3. Anti-AI-Slop & Anti-Dribbblisation Guardrails
+## Give color and surfaces a job
 
-- **Reject**: Unprompted purple-to-cyan gradients, neon dark glow cards, rounded cards with thick colored `border-left` stripes, nested cards-inside-cards, fake SVG illustrations of people, and unrequested KPI stat badges.
-- **Reject Dribbblisation Traps**: Ultra-low contrast gray-on-gray captions (`< 4.5:1`), `9–10px` decorative micro-labels, unscrollable fixed-height mockups that break with real localized strings, or heavy muddy drop-shadows (`0 20px 50px rgba(0,0,0,0.3)`).
-- **Prefer**: Asymmetric bento or 12-column editorial grids, generous intentional negative space, crisp `1px` borders, realistic domain copy, and `<ag-image-slot>` placeholders when real photography is absent.
+Separate interface colors from colors in the content. Decide where a strong accent will help and what competes with it. If several categories require distinct colors, pair each with text or a shape and keep selection distinct from success or danger. Check contrast in every state against the actual background, including gradients, images and overlays.
+
+Use a flat surface when grouping and contrast already explain the hierarchy. If a material helps identify the object or distinguish a control, test it at use size with and without texture, edges or depth. Remove details that obscure type or suggest false affordances. Match existing tokens and local assets.
+
+## Check the handoff from looking to doing
+
+Compare pointer, keyboard and touch routes. A preview should add information without moving the target or hiding the only explanation. A temporary toolbar belongs to its content. Verify that it appears when useful, clears the last item and releases space on exit. When switching views, check which position should persist and where focus lands.
+
+Use [web accessibility checks](./web-wcag.md) and the shared preview replay. Reject invented metrics, inaccessible text, clipped controls and unresolved placeholder assets. Preserve the user's chosen style through repairs.

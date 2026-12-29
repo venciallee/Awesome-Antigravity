@@ -20,7 +20,7 @@ This gate is **NOT** about forcing built-in presets onto a project—it guides t
    - This emits `.design/ue-spec.json`, `.design/tokens.json`, `.design/tokens.css` (with Latin-first CJK typography utilities and `1.35×` Dynamic Type resilience), `.design/DESIGN.md` (with the explicit CSS/Code variable mapping table & guardrail summary), `.design/tweaks.json`, and live board `.design/boards/00-ue-spec-sheet.html`.
 3. **Sign Off & Enforce**:
    - Call `design_open_canvas` so the user visually signs off on `00-ue-spec-sheet.html` (and can live-tune via `<ag-tweaks-panel>` at zero tokens) before authoring product screens (`01-*.html`, ...).
-   - Subsequent `design_probe` runs automatically enforce `SPEC-TYPE-SCALE`, `SPEC-SPACING-GRID`, `SPEC-COLOR-TOKEN`, `SPEC-MOTION-TOKEN`, and the 10 `layoutAndTypographyGuardrails` (`HIER-*`, `TYPE-CJK-*`, `TYPE-CLAMP-01`) so both UE boards and generated code stay 100% consistent.
+   - Subsequent `design_probe` runs automatically enforce `SPEC-TYPE-SCALE`, `SPEC-SPACING-GRID`, `SPEC-COLOR-TOKEN`, `SPEC-MOTION-TOKEN`, and the 10 `layoutAndTypographyGuardrails` (`HIER-*`, `TYPE-CJK-*`, `TYPE-CLAMP-01`) where supported. Compare rendered states with [UI craft](../design-studio/references/ui-craft.md). Check that the same token still means the same thing across themes, controls and destinations. Test selection and recovery independently of token compliance.
 
 ## 1. Indexing an Existing Codebase (`design_index_system`)
 
