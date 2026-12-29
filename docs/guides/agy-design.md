@@ -87,6 +87,8 @@ Start by typing `/design` to open the side-pane canvas immediately, or send a fu
 
 #### Games and animation
 
+For two expressions, ask to see the first reaction before the character tries to hide it. For a game, try “Play through each level with the normal controls. Show me a near miss and what happens after a loss.” A saved preview can still have an unreachable goal. Under a time limit, ask for the last working preview and a list of checks still open.
+
 Ask for an early playable preview with the complete action and a restart. Try “Show the full body as the character steps up and passes a lantern. Keep the receiving palm visible, then show the same moment in close-up.” For two expressions, hide the take names and watch which reaction comes first. If generation stops early, open the saved preview and check which actions actually work.
 
 For a character, ask for a silent replay and a close look at the important frames. Try “Have the lookout recognize someone and hide a smile. Move the cue to the other side and replay.” For a game, try “Cancel a pickup midway and stop on the next tile. Show when the fingers take the weight and when the toe leaves the ground.” If the rig only turns the head, independent eye movement remains unverified.
@@ -263,6 +265,8 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 <a id="banana-design-zh"></a>
 
 #### 游戏与动画
+
+对比表情时，可以要求先看角色流露的第一反应，再看角色怎样掩饰。做游戏时可以说「用正常操作打通每一关，演示一次擦边落空和失败重试」。能打开的预览也可能存在无法到达的终点。有时间限制时，可以要求保留最后能玩的版本并列出未完成的检查。
 
 可以要求先保存一版能完整播放或操作、能重来的预览。试试「用全身镜头拍角色迈上台阶、把提灯交给同伴。看清同伴的手掌托住提灯，再给同一刻的特写」。对比两种表情时，先遮住版本名，看哪个部位先有反应。如果生成中途停止，打开已保存的预览，确认哪些操作实际可用。
 

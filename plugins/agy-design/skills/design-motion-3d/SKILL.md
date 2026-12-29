@@ -12,6 +12,8 @@ Follow the [shared board workflow](../design-studio/references/boards.md) for pr
 
 ## Direct the action
 
+For an expressive performance, stage the impulse, the attempt to control it and what remains. Check the silent face with the take name hidden, then recheck the whole body. For a time limit follow the [deadline workflow](../design-studio/references/boards.md#finish-within-a-timed-run).
+
 For a control or transition in a working UI, use [motion and touch](../design-studio/references/ui-craft.md#motion-and-touch-in-a-working-preview) with the matching web or mobile workflow. Test actual input and interruption. Reserve timeline stages for timed deliverables.
 
 For character shots, follow [character performance](../design-studio/references/character-performance.md) when blocking and checking the final render. Let the action set the timing of the face and body. Reserve title and UI timings for graphics.
