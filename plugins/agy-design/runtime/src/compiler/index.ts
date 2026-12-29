@@ -409,6 +409,292 @@ export function generateUtilityCss(html: string): string {
   return rules.length > 0 ? `@layer board {\n${rules.join('\n')}\n}` : '';
 }
 
+const GROUPING_AT_RULES = new Set([
+  'layer',
+  'media',
+  'container',
+  'supports',
+  'scope',
+  'starting-style',
+  'document',
+  '-moz-document',
+]);
+
+function splitTopLevelSelectors(selectorList: string): string[] {
+  const parts: string[] = [];
+  let cur = '';
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let quote: string | null = null;
+
+  for (let i = 0; i < selectorList.length; i += 1) {
+    const ch = selectorList[i]!;
+    if (quote) {
+      cur += ch;
+      if (ch === '\\' && i + 1 < selectorList.length) {
+        cur += selectorList[++i]!;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      cur += ch;
+    } else if (ch === '(') {
+      parenDepth += 1;
+      cur += ch;
+    } else if (ch === ')') {
+      parenDepth = Math.max(0, parenDepth - 1);
+      cur += ch;
+    } else if (ch === '[') {
+      bracketDepth += 1;
+      cur += ch;
+    } else if (ch === ']') {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+      cur += ch;
+    } else if (ch === ',' && parenDepth === 0 && bracketDepth === 0) {
+      parts.push(cur);
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim() || parts.length > 0) parts.push(cur);
+  return parts;
+}
+
+function findMatchingBrace(input: string, openIndex: number): number {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = openIndex; i < input.length; i += 1) {
+    const ch = input[i]!;
+    if (quote) {
+      if (ch === '\\') {
+        i += 1;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '/' && input[i + 1] === '*') {
+      const end = input.indexOf('*/', i + 2);
+      if (end < 0) return input.length - 1;
+      i = end + 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return input.length - 1;
+}
+
+function findMatchingParen(input: string, openIndex: number): number {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = openIndex; i < input.length; i += 1) {
+    const ch = input[i]!;
+    if (quote) {
+      if (ch === '\\') {
+        i += 1;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '(') {
+      depth += 1;
+    } else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function rewriteCssRuleSelectors(css: string, rewriteOne: (sel: string) => string[]): string {
+  const walk = (input: string): string => {
+    let out = '';
+    let i = 0;
+    const len = input.length;
+
+    while (i < len) {
+      const wsStart = i;
+      while (i < len && /\s/.test(input[i]!)) i += 1;
+      out += input.slice(wsStart, i);
+      if (i >= len) break;
+
+      if (input[i] === '/' && input[i + 1] === '*') {
+        const end = input.indexOf('*/', i + 2);
+        if (end < 0) {
+          out += input.slice(i);
+          break;
+        }
+        out += input.slice(i, end + 2);
+        i = end + 2;
+        continue;
+      }
+
+      if (input[i] === '@') {
+        const atStart = i;
+        let quote: string | null = null;
+        while (i < len) {
+          const ch = input[i]!;
+          if (quote) {
+            if (ch === '\\') i += 1;
+            else if (ch === quote) quote = null;
+          } else if (ch === '"' || ch === "'") {
+            quote = ch;
+          } else if (ch === ';' || ch === '{') {
+            break;
+          }
+          i += 1;
+        }
+        if (i >= len) {
+          out += input.slice(atStart);
+          break;
+        }
+        if (input[i] === ';') {
+          out += input.slice(atStart, i + 1);
+          i += 1;
+          continue;
+        }
+        const header = input.slice(atStart, i);
+        const nameMatch = header.match(/^@([a-zA-Z0-9_-]+)/);
+        const atName = (nameMatch?.[1] ?? '').toLowerCase();
+        const closeIdx = findMatchingBrace(input, i);
+        const inner = input.slice(i + 1, closeIdx);
+        if (GROUPING_AT_RULES.has(atName)) {
+          out += `${header}{${walk(inner)}}`;
+        } else {
+          out += input.slice(atStart, closeIdx + 1);
+        }
+        i = closeIdx + 1;
+        continue;
+      }
+
+      const selStart = i;
+      let quote: string | null = null;
+      while (i < len) {
+        const ch = input[i]!;
+        if (quote) {
+          if (ch === '\\') i += 1;
+          else if (ch === quote) quote = null;
+        } else if (ch === '/' && input[i + 1] === '*') {
+          const end = input.indexOf('*/', i + 2);
+          if (end < 0) {
+            i = len;
+            break;
+          }
+          i = end + 1;
+        } else if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === '{' || ch === ';') {
+          break;
+        }
+        i += 1;
+      }
+
+      if (i >= len || input[i] === ';') {
+        out += input.slice(selStart, i < len ? i + 1 : len);
+        if (i < len) i += 1;
+        continue;
+      }
+
+      const rawSelectorList = input.slice(selStart, i);
+      const trailingSpaceMatch = rawSelectorList.match(/\s+$/);
+      const trailingSpace = trailingSpaceMatch ? trailingSpaceMatch[0] : '';
+      const trimmedList = rawSelectorList.trim();
+      const closeIdx = findMatchingBrace(input, i);
+      const body = input.slice(i, closeIdx + 1);
+
+      const rewritten: string[] = [];
+      const seen = new Set<string>();
+      for (const rawPart of splitTopLevelSelectors(trimmedList)) {
+        const part = rawPart.trim();
+        if (!part) continue;
+        for (const nextSel of rewriteOne(part)) {
+          const normalized = nextSel.trim();
+          if (normalized && !seen.has(normalized)) {
+            seen.add(normalized);
+            rewritten.push(normalized);
+          }
+        }
+      }
+
+      out += `${rewritten.join(', ')}${trailingSpace}${body}`;
+      i = closeIdx + 1;
+    }
+
+    return out;
+  };
+
+  return walk(css);
+}
+
+function expandDualRootSelector(sel: string, includeDocRoots: boolean): string[] {
+  // :host(...) functional pseudo-class -> keep Shadow DOM :host(...) and emit Light DOM .ag-board-root...
+  if (/^:host\(/i.test(sel)) {
+    const openIdx = sel.indexOf('(');
+    const closeIdx = findMatchingParen(sel, openIdx);
+    if (closeIdx > openIdx) {
+      const inner = sel.slice(openIdx + 1, closeIdx);
+      const after = sel.slice(closeIdx + 1);
+      const expanded = [sel];
+      for (const rawInner of splitTopLevelSelectors(inner)) {
+        const part = rawInner.trim();
+        if (part) expanded.push(`.ag-board-root${part}${after}`);
+      }
+      return expanded;
+    }
+    return [sel];
+  }
+
+  // Bare :host or :host with combinator/pseudo (never :host-context)
+  const hostMatch = sel.match(/^:host(?=$|[\s>+~.:[#])([\s\S]*)$/i);
+  if (hostMatch) {
+    const rest = hostMatch[1] ?? '';
+    return [sel, `.ag-board-root${rest}`];
+  }
+
+  if (includeDocRoots) {
+    const docRootMatch = sel.match(/^(?:html\s*(?:>\s*)?body|:root|html|body)(?=$|[\s>+~.:[#])([\s\S]*)$/i);
+    if (docRootMatch) {
+      const rest = docRootMatch[1] ?? '';
+      if (!rest) {
+        return [':host', '.ag-board-root'];
+      }
+      if (/^[.:[#]/.test(rest)) {
+        const combIdx = rest.search(/[\s>+~]/);
+        const compound = combIdx >= 0 ? rest.slice(0, combIdx) : rest;
+        const tail = combIdx >= 0 ? rest.slice(combIdx) : '';
+        return [`:host(${compound})${tail}`, `.ag-board-root${rest}`];
+      }
+      return [`:host${rest}`, `.ag-board-root${rest}`];
+    }
+  }
+
+  return [sel];
+}
+
+/**
+ * Ensures any `:host` / `:host(...)` selectors also target `.ag-board-root` so
+ * Light DOM standalone previews and CDP probes render identical tokens and rules
+ * to the Shadow DOM Design Canvas. Idempotent when `.ag-board-root` is already present.
+ */
+export function expandHostSelectorsForLightDom(css: string): string {
+  if (!css.trim() || !/:host\b/i.test(css)) return css;
+  return rewriteCssRuleSelectors(css, (sel) => expandDualRootSelector(sel, false));
+}
+
 export function rewriteCssForShadowDom(css: string): string {
   if (!css.trim()) return '';
   let out = css;
@@ -421,7 +707,7 @@ export function rewriteCssForShadowDom(css: string): string {
   out = out.replace(/(-?\d*\.?\d+)(?:d|s|l)?vh\b/gi, '$1cqh');
   out = out.replace(/(-?\d*\.?\d+)(?:d|s|l)?vw\b/gi, '$1cqw');
 
-  out = out.replace(/(^|[}\n;]\s*)(?::root|html|body)(?=\s*[{,])/gim, '$1:host, .ag-board-root');
+  out = rewriteCssRuleSelectors(out, (sel) => expandDualRootSelector(sel, true));
 
   return out;
 }
