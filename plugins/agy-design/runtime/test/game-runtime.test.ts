@@ -193,3 +193,129 @@ test('approved boards cannot be reopened with an incremental edit', async t => {
   assert.throws(() => editBoardLayer(root, board.id, edit), /frozen/);
   assert.match(readFileSync(join(root, '.design/boards/fixed.html'), 'utf8'), /ready/);
 });
+
+test('the planted end of the sole stays pinned through heel strike, roll and push-off in either direction', () => {
+  const rest = { x: 125, y: 210 };
+  for (const facing of [-1, 1]) {
+    for (let i = -30; i <= 50; i++) {
+      const { heel, toe, ankle, pivot } = kit.foot(rest, 40, i / 100, facing);
+      assert.ok(Math.abs(Math.hypot(toe.x - heel.x, toe.y - heel.y) - 40) < 1e-8);
+      assert.ok(heel.y <= rest.y && toe.y <= rest.y && ankle.y < rest.y);
+      assert.deepEqual(pivot, i <= 0 ? rest : { x: rest.x + 40 * facing, y: rest.y });
+    }
+  }
+  assert.throws(() => kit.foot(start, 30, Math.PI, 1));
+  assert.throws(() => kit.foot(start, 30, 0, 0));
+});
+
+test('jump grace is consumed once, held keys do not auto-repeat and landing presses expire', () => {
+  const tick = (s, grounded, jump) => kit.jump(s, grounded, jump, 20);
+  let s = tick(null, true, false);
+  for (let i = 0; i < 3; i++) s = tick(s, false, false);
+  assert.equal(tick(tick(s, false, false), false, true).launch, false);
+  s = tick(s, false, true);
+  assert.ok(s.launch);
+  assert.equal(tick(s, true, true).launch, false);
+  s = tick(s, false, false);
+  assert.ok(s.released);
+  s = tick(s, false, true);
+  assert.equal(s.launch, false);
+  for (let i = 0; i < 4; i++) s = tick(s, false, false);
+  const buffered = tick(s, true, false);
+  assert.ok(buffered.launch && buffered.released);
+  assert.equal(tick(tick(s, false, false), true, false).launch, false);
+  assert.equal(kit.jump(null, true, true, 16, 0, 0).launch, true);
+  assert.throws(() => kit.jump(null, false, false, -1));
+});
+
+test('a route that wins only on its nominal frame fails the timing window', () => {
+  const events = [];
+  const game = createGameKit((kind, passed) => events.push([kind, passed]));
+  assert.deepEqual(game.jumpWindow(offset => offset === 0), { passed: false, misses: [-2, -1, 1, 2], tried: 5 });
+  assert.deepEqual(game.jumpWindow(offset => Math.abs(offset) <= 3, 3), { passed: true, tried: 7, misses: [] });
+  assert.deepEqual(events, [['jumpWindow', false], ['jumpWindow', true]]);
+  assert.throws(() => game.jumpWindow(() => true, 10000));
+});
+
+test('the gaze leads the head, holds fixation through the turn and mirrors correctly', () => {
+  for (const x of [-.5, .5]) {
+    const target = { x, y: .15 }, travel = { x: 6, y: 3 };
+    const initial = kit.look(start, target, 110, travel);
+    assert.equal(initial.head.x, 0);
+    assert.equal(Math.sign(initial.iris.x), Math.sign(x));
+    for (const ms of [170, 300, 450, 600, 1000]) {
+      const pose = kit.look(start, target, ms, travel);
+      assert.ok(Math.abs(pose.head.x + pose.iris.x * .65 / travel.x - x) < 1e-8);
+      assert.ok(Math.abs(pose.head.y + pose.iris.y * .45 / travel.y - target.y) < 1e-8);
+    }
+  }
+});
+
+test('an interrupted host leaves the latest parseable checkpoint and a reopenable preview on disk', async t => {
+  const workspaceRoot = workspace(t);
+  const { spawnSync } = await import('node:child_process');
+  const module = new URL('../src/game/timed.ts', import.meta.url).href;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { runTimedBoard } from ${JSON.stringify(module)}
+    await runTimedBoard({ ...${JSON.stringify(options)}, workspaceRoot: process.argv[1],
+      async generate({ checkpoint }) {
+        const draft = { html: '<main>early</main>', css: '', logicJs: 'const ready = true' }
+        checkpoint(draft)
+        checkpoint({ ...draft, html: '<main>playable</main>' })
+        try { checkpoint({ ...draft, logicJs: 'const broken =' }) } catch { process.exit(23) }
+        process.exit(24)
+      }
+    })
+  `, workspaceRoot], { encoding: 'utf8', timeout: 15000 });
+  assert.equal(result.status, 23, result.stderr);
+  assert.equal(readFileSync(join(workspaceRoot, '.design/boards/game.html'), 'utf8'), '<main>playable</main>');
+  assert.match(readFileSync(join(workspaceRoot, '.design/previews/game.html'), 'utf8'), /playable/);
+  assert.match(readFileSync(join(workspaceRoot, '.design/logic/game.js'), 'utf8'), /ready/);
+});
+
+test('a checkpoint refuses to overwrite a conflicting change or write after the turn', async t => {
+  const workspaceRoot = workspace(t);
+  const file = join(workspaceRoot, '.design/boards/game.html');
+  const scene = { html: '<main>early</main>', css: '', logicJs: '' };
+  let late;
+  const r = await runTimedBoard({ ...options, workspaceRoot, generate: async ({ checkpoint }) => {
+    late = checkpoint;
+    checkpoint(scene);
+    writeFileSync(file, '<main>another edit</main>');
+    return { ...scene, html: '<main>replacement</main>' };
+  } });
+  assert.match(r.issue, /Checkpoint changed/);
+  assert.equal(r.saves.length, 1);
+  late(scene);
+  assert.equal(readFileSync(file, 'utf8'), '<main>another edit</main>');
+});
+
+test('the second stage uses a guarded edit and reports weak timing despite successful nominal playback',
+  { skip: !findChromiumBinary() }, async t => {
+    const workspaceRoot = workspace(t);
+    const r = await runTimedBoard({ ...options, workspaceRoot, generate: async ({ checkpoint }) => {
+      const scene = { html: '<main>route</main>', css: '',
+        logicJs: '/* @agy-game */ agyGame.jumpWindow(offset => Math.abs(offset) <= 0);' };
+      checkpoint(scene);
+      return scene;
+    }, refine: async ({ layerHashes }, report) => {
+      assert.ok(report.findings.some(f => f.id === 'GAME-JUMP-WINDOW'));
+      return { layer: 'logicJs', expectedHash: layerHashes.logicJs,
+        replacements: [{ find: '<= 0', replace: '<= 2' }] };
+    } });
+    assert.equal(r.issue, undefined);
+    assert.deepEqual(r.saves.map(s => s.kind), ['checkpoint', 'edit']);
+    assert.equal(r.saves[0].hashes.html, r.saves[1].hashes.html);
+    assert.notEqual(r.saves[0].hashes.logicJs, r.saves[1].hashes.logicJs);
+    assert.deepEqual(r.reports[1].viewports[0].gamePlans.jumpWindow, { tried: 1, won: 1 });
+    assert.ok(!r.reports[1].findings.some(f => f.id === 'GAME-JUMP-WINDOW'));
+  });
+
+test('motion phases reach both endpoints exactly so misses can return and rearm', () => {
+  assert.ok(-.16 + 1.16 < 1);
+  assert.equal(kit.phase(7, 7, -.16, 1), 1);
+  assert.equal(kit.phase(8, 7, -.16, 1), 1);
+  assert.equal(kit.phase(-1, 7, -.16, 1), -.16);
+  assert.equal(kit.phase(1, 4, 5, 1), 4);
+  assert.throws(() => kit.phase(0, 0));
+});

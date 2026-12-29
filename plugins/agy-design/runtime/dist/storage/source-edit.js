@@ -59,10 +59,14 @@ export function editSource(text        , edit            )         {
   }
   next += text.slice(cursor);
   if (edit.layer === 'logicJs') {
-    // Parse only. Never run an authored controller in the Node host.
-    if (/\beval\s*\(|\bnew\s+Function\s*\(/.test(next)) throw new Error('Controller violates preview CSP');
-    const binding = next.trimStart().startsWith('/* @agy-game */') ? 'const agyGame = {};' : '';
-    new Script(`(function(boardRoot, onAction) {\n${binding}\n${sanitizeLogicJsForClassicScript(next)}\n})`);
+    validateController(next);
   }
   return next;
+}
+
+export function validateController(next        ) {
+  // Parse only. Never run an authored controller in the Node host.
+  if (/\beval\s*\(|\bnew\s+Function\s*\(/.test(next)) throw new Error('Controller violates preview CSP');
+  const binding = next.trimStart().startsWith('/* @agy-game */') ? 'const agyGame = {};' : '';
+  new Script(`(function(boardRoot, onAction) {\n${binding}\n${sanitizeLogicJsForClassicScript(next)}\n})`);
 }

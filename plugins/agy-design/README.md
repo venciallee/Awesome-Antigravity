@@ -12,7 +12,7 @@ Use [Banana Design](../../docs/guides/agy-design.md#banana-design) with `/design
 
 ### Capabilities
 
-For [games and animation](runtime/game.md), replay a winning route, inspect contact and gaze, or revise a single source layer. A Node host can reserve verification time and keep one complete draft on timeout.
+For [games and animation](runtime/game.md), replay a winning route, inspect contact and gaze, or revise a single source layer. A Node host can save a playable pass to disk before refinement. Test planted feet and early or late jumps with the offline helpers.
 
 - **Multi-Modal UE & Design Studio**: High-fidelity mobile UE (iOS HIG / Liquid Glass, Android Material 3 Expressive, WeChat/Alipay MiniProgram), responsive web frontends, wireframes & multi-screen flow storyboards, interactive prototypes, `1280×720` slide decks, print-ready documents & fliers, HTML emails, maps, timeline animations, and Three.js / Blender 3D scenes.
 - **Canvas-First Local Design Studio (`ui://agy-design/canvas.html`) & `/design` Instant Open**: Apple × Linear neutral precision studio adapting to Antigravity's host theme (`#111112` dark / `#F5F5F7` light subtle dot-grid drafting surface), with floating glass top pills, floating bottom dock, 1×4 instant artboard picker (`Desktop`, `Phone`, `Slide 16:9`, `Doc`), single-layer `Ask Antigravity` prompt popover (`design_app_prompt_agent` / `ui/message`), and `/design` slash command that opens the side-pane canvas as the very first action. Powered by a 4-plane infinite canvas with STR R-Tree spatial culling, 4-tier LOD hysteresis, demand-driven idle-gated `rAF`, Open Shadow DOM isolation (`adoptedStyleSheets`), screen-space SVG flow connectors, Layer Inspector, inline review comments, and zero-token Tweaks controls.
@@ -122,7 +122,7 @@ For [games and animation](runtime/game.md), replay a winning route, inspect cont
 
 ### 核心能力
 
-[游戏与动画](runtime/game.md)可以回放获胜路径、检查接触和视线，或只改一层源码。Node 宿主可预留验收时间，并在生成超时时保留一份完整草稿。
+[游戏与动画](runtime/game.md)可以回放获胜路径、检查接触和视线，或只改一层源码。Node 宿主可在精修前先将可玩首稿保存到本地。离线辅助函数支持脚底支撑和起跳时机检查。
 
 - **全模态 UE 与设计创作**：支持移动端高保真 UE（iOS HIG / Liquid Glass、Android Material 3 Expressive、微信/支付宝小程序）、响应式 Web 前端、线框图与多屏交互流、可点击原型、`1280×720` 演示文稿、可打印文档与传单、HTML 邮件、地理地图、时间轴动效以及 Three.js / Blender 3D 场景。
 - **画布优先本地设计工作室（`ui://agy-design/canvas.html`）与 `/design` 秒开入口**：采用 Apple × Linear 极简中性精度风格并自动贴合 Antigravity 宿主主题（深色 `#111112` / 浅色 `#F5F5F7` 微点阵制图画布），配悬浮玻璃顶栏胶囊、底部悬浮画布工具栏、1×4 一键起手画板选择器（`Desktop`、`Phone`、`Slide 16:9`、`Doc`）、免 CLI 的单层 `Ask Antigravity` 提示词浮窗（`design_app_prompt_agent` / `ui/message`），以及在对话中输入 `/design` 即可作为首个动作秒开右侧 `aux_pane` 画布的快捷指令；底层搭载四平面无限画布、STR R-Tree 空间裁剪、四级 LOD 滞后切换、按需休眠 `rAF`、Open Shadow DOM 隔离、SVG 流程连线、图层检查器与零 Token 实时 Tweaks 调参面板。

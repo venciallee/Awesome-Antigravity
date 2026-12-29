@@ -20,7 +20,7 @@ import {
 import { resolveAssetById, sanitizeSvgIcon } from '../storage/assets.ts';
 import { computeReferencedComponentHashes, expandPartialsInHtml } from './parts.ts';
 
-export const COMPILER_VERSION = '2.3.2';
+export const COMPILER_VERSION = '2.4.1';
 
 export interface ModularCompiledBoardArtifact extends CompiledBoardArtifact {
   /** Separated controller JS composed from `.design/logic/<id>.js` (+ any sanitized legacy inline script). */

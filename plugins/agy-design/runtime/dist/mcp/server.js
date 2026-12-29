@@ -290,7 +290,7 @@ export class DesignMcpServer {
   }
 }
 
-function getDefaultPluginRoot()         {
+export function getDefaultPluginRoot()         {
   const here = dirname(fileURLToPath(import.meta.url));
   return resolve(here, '..', '..', '..');
 }

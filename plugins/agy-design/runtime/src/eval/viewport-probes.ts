@@ -80,7 +80,7 @@ export async function auditViewports(
     if (index === 0) {
       const isolated = isolatePreview(html);
       await client.setContent(isolated.replace('</head>', () => `<script>
-        window.__agyPlans = { solve: { tried: 0, won: 0 }, replay: { tried: 0, won: 0 } };
+        window.__agyPlans = { solve: { tried: 0, won: 0 }, replay: { tried: 0, won: 0 }, jumpWindow: { tried: 0, won: 0 } };
         window.__agyRecordPlan = (kind, won) => {
           const entry = window.__agyPlans[kind];
           entry.tried++;
@@ -97,12 +97,17 @@ export async function auditViewports(
     // Keep these diagnostics separate from observed victories through public controls.
     if (index === 0 && html.includes('globalThis.__agyRecordPlan')) {
       const plans = await client.evaluate<NonNullable<ViewportResult['gamePlans']>>('window.__agyPlans');
-      for (const kind of ['solve', 'replay']) {
+      for (const kind of ['solve', 'replay', 'jumpWindow']) {
         const plan = plans[kind];
         if (!plan?.tried) continue;
         result.gamePlans ??= {};
         result.gamePlans[kind] = { tried: plan.tried, won: plan.won };
-        if (!plan.won) findings.push({
+        if (kind === 'jumpWindow') {
+          if (plan.won < plan.tried) findings.push({
+            id: 'GAME-JUMP-WINDOW', boardId: board.id, severity: 'P1', category: 'interaction', layer: 3,
+            message: plan.won + '/' + plan.tried + ' jump timing windows cleared. Adjust clearance and replay neighboring inputs.',
+          });
+        } else if (!plan.won) findings.push({
           id: 'GAME-PLAN-UNVERIFIED', boardId: board.id, severity: 'P1', category: 'interaction', layer: 3,
           message: 'No winning ' + kind + ' result in ' + plan.tried + ' startup checks. Verify the level through visible controls.',
         });
