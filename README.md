@@ -41,12 +41,12 @@ It taps through your app on a simulator while you watch live.
 <td width="420"><a href="docs/guides/agy-design.md#english"><img src="docs/showcase/agy-design.en.png" width="400" alt="Illustration: Antigravity opens a local multi-board canvas with connected iOS screens, live Tweaks sliders, passing WCAG checks, and PPTX, Figma and Handoff exports"></a></td>
 <td>
 
-**[Design UI, mobile UE and decks locally](docs/guides/agy-design.md#english)**
+**[Design UI, mobile UE and decks locally (AGY Design)](docs/guides/agy-design.md#english)**
 
 Design on a local canvas, check accessibility and export to PPTX, PDF or Figma. Optional [Banana Design](docs/guides/agy-design.md#banana-design) lets you compare online image concepts before building editable screens.
 
 **Works in:** Antigravity<br>
-**Needs:** Node.js 22+. Chrome and Blender are optional.
+**Needs:** Node.js 22+. Chrome, Blender and ffmpeg are optional.
 
 </td>
 </tr>
@@ -115,10 +115,10 @@ node skills/setup-gemini-app-mcp/scripts/setup.mjs claude /path/to/your-repo
 mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/mobile-use" ~/.gemini/config/plugins/mobile-use
 ```
 
-**Design UI, mobile UE and decks locally.** Needs Node.js 22 or later.
+**Design UI, mobile UE and decks locally (AGY Design).** Needs Node.js 22 or later. Links the plugin, checks Node and optional engines, and runs a local MCP smoke check. See [the install guide](docs/guides/agy-design.md#set-up) for `/setup-agy-design` skill setup, `--copy` and manual steps.
 
 ```sh
-mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemini/config/plugins/agy-design
+node skills/setup-agy-design/scripts/setup.mjs
 ```
 
 **Use Xcode and Instruments.** Afterwards, [allow external agents in Xcode](docs/guides/xcode.md#set-up).
@@ -201,12 +201,12 @@ Gemini 写代码，你的 Agent 负责验收，没过就发回去返工。
 <td width="420"><a href="docs/guides/agy-design.md#中文"><img src="docs/showcase/agy-design.zh.png" width="400" alt="示意图：Antigravity 打开本地多画板画布，展示连线的 iOS 界面、实时 Tweaks 滑块、通过的 WCAG 检查以及 PPTX、Figma 和 Handoff 导出"></a></td>
 <td>
 
-**[本地画移动端 UE、前端与 PPT 设计稿](docs/guides/agy-design.md#中文)**
+**[本地画移动端 UE、前端与 PPT 设计稿（AGY Design）](docs/guides/agy-design.md#中文)**
 
 在本地画布设计界面与演示文稿，检查可访问性并导出 PPTX、PDF 或 Figma。也可用 [Banana Design](docs/guides/agy-design.md#banana-design-zh) 在线生成概念图，选定后再制作可编辑画板。
 
 **在哪里用**：Antigravity<br>
-**还需要**：Node.js 22 及以上；Chrome 和 Blender 可选
+**还需要**：Node.js 22 及以上；Chrome、Blender 和 ffmpeg 可选
 
 </td>
 </tr>
@@ -275,10 +275,10 @@ node skills/setup-gemini-app-mcp/scripts/setup.mjs claude /path/to/your-repo
 mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/mobile-use" ~/.gemini/config/plugins/mobile-use
 ```
 
-**本地画移动端 UE、前端与 PPT 设计稿。** 需要 Node.js 22 或更高版本。
+**本地画移动端 UE、前端与 PPT 设计稿（AGY Design）。** 需要 Node.js 22 或更高版本。脚本会自动链接插件、检查 Node 与可选引擎并跑通本地 MCP 探针；使用 `/setup-agy-design` Skill、`--copy` 或手动安装见[安装说明](docs/guides/agy-design.md#安装)。
 
 ```sh
-mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemini/config/plugins/agy-design
+node skills/setup-agy-design/scripts/setup.mjs
 ```
 
 **接入 Xcode 和 Instruments。** 运行后还要[在 Xcode 里允许外部 Agent](docs/guides/xcode.md#安装)。
