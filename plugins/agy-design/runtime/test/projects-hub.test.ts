@@ -773,4 +773,79 @@ describe('Projects Hub & Cross-Project Drafts Backend', () => {
       assert.equal(rpcReply.result.structuredContent?.previews?.length, 1);
     });
   });
+
+  it('prioritizes product UI boards over UE Spec docs for cover previews, orders platforms product-first, and indexes all boardLabels', async () => {
+    await withIsolatedRegistryEnv(async () => {
+      const iosApp = createDesignProject({ name: 'Flashcard iOS', storage: 'standalone', platform: 'ios' });
+      upsertBoard(iosApp.workspaceRoot, {
+        id: '00-ue-spec-sheet',
+        label: 'Flashcard · UE Specification',
+        platform: 'doc',
+        w: 1440,
+        h: 1200,
+        html: '<main data-ue-id="spec">Spec</main>',
+      });
+      upsertBoard(iosApp.workspaceRoot, {
+        id: '01-home',
+        label: 'Today Deck',
+        platform: 'ios',
+        w: 393,
+        h: 852,
+        html: '<main data-ue-id="home">Home</main>',
+      });
+      upsertBoard(iosApp.workspaceRoot, {
+        id: '02-review',
+        label: 'Card Review',
+        platform: 'ios',
+        w: 393,
+        h: 852,
+        html: '<main data-ue-id="rev">Review</main>',
+      });
+      upsertBoard(iosApp.workspaceRoot, {
+        id: '03-stats',
+        label: 'Streak Insights',
+        platform: 'ios',
+        w: 393,
+        h: 852,
+        html: '<main data-ue-id="stats">Stats</main>',
+      });
+
+      const docOnly = createDesignProject({ name: 'Spec Only Project', storage: 'standalone', platform: 'doc' });
+      upsertBoard(docOnly.workspaceRoot, {
+        id: '00-ue-spec-sheet',
+        label: 'Design System Spec',
+        platform: 'doc',
+        w: 1440,
+        h: 1200,
+        html: '<main data-ue-id="spec-only">Spec Only</main>',
+      });
+
+      const listed = await listProjects(iosApp.workspaceRoot);
+      const iosSummary = listed.projects.find((p) => p.rootPath === iosApp.workspaceRoot);
+      assert.ok(iosSummary, 'Expected Flashcard iOS summary');
+
+      const iosPreviews = iosSummary.previewBoards as Array<{ id: string; platform: string }>;
+      assert.deepEqual(
+        iosPreviews.map((b) => b.id),
+        ['01-home', '02-review'],
+        'Product iOS screens must take precedence over 00-ue-spec-sheet',
+      );
+      assert.deepEqual(
+        iosSummary.platforms,
+        ['ios', 'doc'],
+        'Primary UI platform must appear before doc',
+      );
+      const labels = iosSummary.boardLabels as string[];
+      assert.ok(labels.includes('Streak Insights'), 'All visible board labels must be indexed for search');
+
+      const docSummary = listed.projects.find((p) => p.rootPath === docOnly.workspaceRoot);
+      assert.ok(docSummary, 'Expected Spec Only Project summary');
+      const docPreviews = docSummary.previewBoards as Array<{ id: string }>;
+      assert.deepEqual(
+        docPreviews.map((b) => b.id),
+        ['00-ue-spec-sheet'],
+        'Doc-only project must still fall back to its spec board preview',
+      );
+    });
+  });
 });

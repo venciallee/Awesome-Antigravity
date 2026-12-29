@@ -286,6 +286,7 @@ export interface ProjectSummary {
   activePacks: string[];
   updatedAt?: string;
   previewBoards?: ProjectPreviewBoard[];
+  boardLabels?: string[];
 }
 
 export interface CrossProjectDraftItem {

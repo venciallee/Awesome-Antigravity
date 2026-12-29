@@ -86,7 +86,7 @@ Antigravity's online image tool receives the visual brief and controls model ava
 
 **Edit without spending model tokens.** Use the canvas **Tweaks** panel to adjust spacing, radius, contrast or layout density live on the artboard. Shared `<ag-part>` partials and `<ag-icon>` SVGs expand at compile time across the canvas, probes and exports, so one component edit propagates cleanly across every screen.
 
-**Projects & Drafts Hub and active chat binding.** Manage both code-repo and standalone design projects from the Studio Hub (`←` in the top-left pill, auto-opened in global view when 2+ projects exist), browse and bulk-approve/move/archive drafts across all workspaces, and bind any project to your active Antigravity chat (`Project: <name>` context pill).
+**Projects & Drafts Hub and active chat binding.** Manage both code-repo and standalone design projects from the Studio Hub (`←` in the top-left pill, auto-opened in global view when 2+ projects exist): covers prioritize product UI screens over spec docs on a unified studio stage, with platform filtering, sorting (last edited, name, board count), Grid/List views, an exclusive Archived filter, hover quick-bind (`Use in Chat`), multi-select bulk archive/restore/delete for projects, cross-workspace Drafts bulk actions, and active Antigravity chat binding (`Project: <name>` context pill).
 
 **Canvas-first Apple × Linear Studio & `/design` instant open.** Type `/design` in chat to immediately open the side-pane canvas (`aux_pane`), or launch the full-page **Library** view (`global` entrypoint). The studio matches Antigravity's native light (`#F5F5F7`) or dark (`#111112`) chrome with floating glass top pills, a floating bottom tool dock, and a 1×4 empty-canvas artboard picker (`Desktop`, `Phone`, `Slide 16:9`, `Doc`) that creates a persisted `.design/boards/` file in one click. Click **Ask Antigravity** on the dock to message your active chat or start a new session (`design_app_prompt_agent`) with zero extra CLI setup. Open the on-demand **Library** overlay (`Page 1 ▾`) to search across projects, compare screens in 4 diff modes (Side-by-Side, Split Curtain, Onion-Skin, Pixel Heatmap plus `data-ue-id` structural diff), pin inline comments, freeze `approved` boards, and branch in one click.
 
@@ -202,7 +202,7 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 
 **零 Token 实时调参和组件复用。** 在画布的 **Tweaks** 面板里直接拖滑块改圆角、间距、密度，不消耗模型 Token。公共 `<ag-part>` 片段和 `<ag-icon>` SVG 图标会在画布、检查和导出时统一展开，改一处即可同步更新所有页面。
 
-**项目与草稿管理中心及对话绑定。** 在设计中心（左上角 `←` 入口，全局视图存在 2 个及以上项目时自动进入）统一管理代码仓库与独立设计项目，跨工作区检索并批量通过、移动或归档草稿，并一键将当前活跃项目绑定到 Antigravity 对话上下文（`Project: <name>` 上下文胶囊）。
+**项目与草稿管理中心及对话绑定。** 在设计中心（左上角 `←` 入口，全局视图存在 2 个及以上项目时自动进入）统一管理代码仓库与独立设计项目：项目封面优先展示真实产品界面（自动跳过规范文档）并统一到沉静画廊舞台，支持按平台筛选、排序（最近编辑 / 名称 / 画板数）、网格与列表视图切换、独立的已归档视图、悬停一键绑定对话（`Use in Chat`）以及项目多选批量归档/恢复/删除，同时支持跨工作区草稿检索与批量操作，并将活跃项目绑定到 Antigravity 对话上下文（`Project: <name>` 上下文胶囊）。
 
 **Apple × Linear 画布优先工作室与 `/design` 秒开。** 在对话中输入 `/design` 即可第一时间打开右侧 `aux_pane` 画布，也可以从全局入口打开全屏 **Library**。工作室自动贴合 Antigravity 原生浅色（`#F5F5F7`）与深色（`#111112`）外观，提供悬浮玻璃顶栏胶囊、底部悬浮工具栏，以及空画布 1×4 一键起手画板选择器（`Desktop`、`Phone`、`Slide 16:9`、`Doc`，点一下即生成落盘画板）。点击底栏 **Ask Antigravity** 可在单层无嵌套输入框中直接向当前对话或新会话发送设计指令（`design_app_prompt_agent`，无需额外 CLI）。需要跨项目检索、4 种 Diff 对比（并排、分屏卷帘、洋葱皮、像素热力图 + `data-ue-id` 结构化对比）、元素评论、`approved` 冻结或一键分支时，随时点左上角 `Page 1 ▾` 切入资产库。
 
