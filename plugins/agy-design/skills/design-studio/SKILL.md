@@ -1,8 +1,8 @@
 ---
 name: design-studio
 description: >-
-  Create or revise AGY Design boards, explore visual directions, design game UI
-  or coordinate multi-screen flows. Use for open briefs and canvas edits.
+  Create or revise AGY Design boards, explore visual directions, design game UI,
+  direct game characters or coordinate multi-screen flows. Use for open briefs and canvas edits.
 ---
 
 # Design Studio
@@ -20,9 +20,9 @@ Read only the matching skill. Keep the same project and run the shared board ste
 - [Phone, tablet or MiniProgram](../design-mobile-ue/SKILL.md)
 - [Website, desktop UI, wireframe or interactive prototype](../design-web-proto/SKILL.md)
 - [Slides, print, email or maps](../design-deck-doc/SKILL.md)
-- [Motion and 3D](../design-motion-3d/SKILL.md)
+- [CG, motion and 3D](../design-motion-3d/SKILL.md)
 
-For original UI or game work, use [art direction and review](./references/taste.md) during the RFC and final review. For games also follow [interactive world direction](./references/game-direction.md).
+For original UI or game work, use [art direction and review](./references/taste.md) during the RFC and final review. For character acting in games or CG, follow [character performance](./references/character-performance.md) before posing and during review. For games also follow [interactive world direction](./references/game-direction.md).
 
 For UI, use [visual direction and craft](./references/ui-direction.md) when choosing a style or refining the result. Preserve a supplied reference or established system. For Game UI, select `game-ui` and follow the asset instructions there.
 

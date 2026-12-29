@@ -2,6 +2,8 @@
 
 For a game, make the player's verb legible in the scene before adding instructions. Compare two camera positions using the same live pose. Keep the object, obstacle and consequence in the frame. Put diagnostics and test controls outside the player view. Preserve playability under reduced motion.
 
+For a playable character or cutscene, use [character performance](./character-performance.md) to plan attention, expression, grip and foot placement. Keep the same actor and support points when control changes hands.
+
 ## Compare the playable object to the concept
 
 Before building more scenes, capture one real playable pose with the controls and reference sidebar hidden. Place it beside the selected concept at equal subject size. Trace each required character and prop from its source to the rendered part that responds to input. An illustration used only in a portrait, loading screen, debug panel or background cannot qualify the playable object. Reject a polished scenic plate with a lower-fidelity stand-in. Check at rest and at maximum reach. Keep the gameplay silhouette, face, joints, grip surfaces, construction and material response as legible as the chosen direction requires. For intentionally abstract art use the same visual vocabulary throughout.

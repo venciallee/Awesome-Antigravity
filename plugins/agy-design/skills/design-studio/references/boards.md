@@ -58,6 +58,8 @@ Check the four Layer 3 `viewports` results per HTML board, including noninteract
 
 ## Games and animation
 
+For new or revised character acting, use the relevant [performance checks](./character-performance.md) on the affected beats. Keep targeted edits within the requested scope.
+
 Deliver the playable or moving core early. Reserve time for preview validation before extra variations. Use a component-scoped data-role or data-action for repeated parts. A short literal data-ue-id selector is valid only for a unique child. Use the explicit instance-qualified ID when repeated.
 
 For a timed sequence, supply design_probe with playbackChecks on layer 3 in addition to ordinary interactionChecks. Each step optionally sends one keyDown, keyUp or click, then advances animation frames by advanceMs. Use expect for exact visible text and changed for a visible region's data-ue-id. Inspect the saved frames. The clock advances requestAnimationFrame and performance.now only. Check timers, media, physics and real-time pacing separately in the unmodified preview.
