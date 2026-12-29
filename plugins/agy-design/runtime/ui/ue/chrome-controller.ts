@@ -88,6 +88,17 @@ export class ChromeController {
     }
   }
 
+  public setCanvasLoading(loading: boolean, label?: string): void {
+    const appEl = document.getElementById('app');
+    if (appEl) appEl.dataset.loading = String(loading);
+    const stageEl = document.getElementById('canvas-loading-stage');
+    if (stageEl) stageEl.setAttribute('aria-busy', String(loading));
+    if (label !== undefined) {
+      const labelEl = document.getElementById('canvas-loading-label');
+      if (labelEl) labelEl.textContent = label;
+    }
+  }
+
   public syncBridgeStatus(isLiveChat: boolean, _canUpdateContext: boolean): void {
     const appEl = document.getElementById('app');
     if (appEl) appEl.dataset.liveChat = String(isLiveChat);

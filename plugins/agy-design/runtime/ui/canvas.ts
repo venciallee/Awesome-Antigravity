@@ -187,6 +187,8 @@ export class AntigravityCanvasApp {
   private visibleBoards: BoardSpatialEntry[] = [];
   private visibleFlows: VisibleFlowEdge[] = [];
   private needsSpatialSync = true;
+  private hasReceivedManifest = false;
+  private bootLoadingTimer: ReturnType<typeof setTimeout> | null = null;
   private needsRender = true;
   private rafId: number | null = null;
   private lastFrameTime = performance.now();
@@ -798,6 +800,7 @@ export class AntigravityCanvasApp {
     this.threePlane.dispose();
     for (const timer of this.arrivalPulseTimers.values()) clearTimeout(timer);
     this.arrivalPulseTimers.clear();
+    this.clearBootLoadingTimer();
     this.libraryView?.dispose();
     this.projectsHub?.dispose();
     this.diffView?.dispose();
@@ -943,8 +946,14 @@ export class AntigravityCanvasApp {
     if (hydrated > 0) this.needsRender = true;
 
     const has3dAnim = this.threePlane.hasActiveRotatingSlots();
-    if (this.needsRender || has3dAnim) {
-      this.renderFrame(dtSec);
+    const hasBoardLoadingShimmer =
+      !this.camera.isGesturing &&
+      this.hasUnmountedVisibleBoards() &&
+      (this.sessionSync.hasActiveFetches() || this.boardMounter.hasPendingHydrations()) &&
+      !this.prefersReducedMotion();
+    if (this.needsRender || has3dAnim || hasBoardLoadingShimmer) {
+      const shimmerPhase = hasBoardLoadingShimmer ? (now % 1600) / 1600 : undefined;
+      this.renderFrame(dtSec, shimmerPhase);
       this.needsRender = false;
     }
 
@@ -954,14 +963,31 @@ export class AntigravityCanvasApp {
       moved ||
       this.camera.isGesturing ||
       this.boardMounter.hasPendingHydrations() ||
-      has3dAnim
+      has3dAnim ||
+      hasBoardLoadingShimmer
     ) {
       this.rafId = requestAnimationFrame((t) => this.onAnimationFrame(t));
     }
   }
 
+  private hasUnmountedVisibleBoards(): boolean {
+    for (let i = 0; i < this.visibleBoards.length; i++) {
+      const b = this.visibleBoards[i];
+      if (b && !this.boardMounter.hasMounted(b.id)) return true;
+    }
+    return false;
+  }
+
+  private prefersReducedMotion(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  }
+
   // P0-2: Zero-reflow 4-plane frame pass
-  private renderFrame(dtSec: number): void {
+  private renderFrame(dtSec: number, shimmerPhase?: number): void {
     const cam = this.camera.state;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const tf = formatWorldLayerTransform(cam, this.camera.isGesturing);
@@ -980,6 +1006,7 @@ export class AntigravityCanvasApp {
       mountedBoardIds: this.boardMounter.getMountedIdSet(),
       boardsById: this.manifest.boards,
       fastFlows: useCanvasFlows ? this.visibleFlows : [],
+      shimmerPhase,
     });
 
     this.threePlane.renderFrame(cam, dtSec);
@@ -1287,8 +1314,40 @@ export class AntigravityCanvasApp {
     return null;
   }
 
+  private clearBootLoadingTimer(): void {
+    if (this.bootLoadingTimer !== null) {
+      clearTimeout(this.bootLoadingTimer);
+      this.bootLoadingTimer = null;
+    }
+  }
+
+  private finishCanvasLoading(): void {
+    this.clearBootLoadingTimer();
+    this.chrome.setCanvasLoading(false);
+    this.chrome.syncEmptyCanvasState();
+  }
+
+  private scheduleMcpBootFallback(delayMs: number): void {
+    this.clearBootLoadingTimer();
+    if (this.disposed || this.hasReceivedManifest) return;
+    this.bootLoadingTimer = setTimeout(() => {
+      this.bootLoadingTimer = null;
+      if (this.disposed || this.hasReceivedManifest) return;
+      void this.reloadWorkspaceManifest().finally(() => {
+        if (!this.disposed) this.finishCanvasLoading();
+      });
+    }, delayMs);
+  }
+
   private async bootBridge(): Promise<void> {
-    this.bridge.ontoolinput = () => this.chrome.updateSyncPill('saving', 'Loading workspace…');
+    this.chrome.setCanvasLoading(true, 'Loading workspace…');
+    this.bridge.ontoolinput = () => {
+      this.chrome.updateSyncPill('saving', 'Loading workspace…');
+      if (!this.hasReceivedManifest) {
+        this.chrome.setCanvasLoading(true, 'Loading workspace…');
+        this.scheduleMcpBootFallback(4000);
+      }
+    };
     this.bridge.ontoolresult = (result) => this.ingestToolResult(result);
     this.bridge.onhostcontextchanged = (ctx) => {
       if (ctx.theme === 'dark' || ctx.theme === 'light') this.applyTheme(ctx.theme);
@@ -1307,15 +1366,24 @@ export class AntigravityCanvasApp {
       this.mobileUi.syncPagerCounterBadge();
       this.sessionSync.startRevisionPoller();
       void this.refreshProjectsList();
-      if (this.bridge.getTransportKind() === 'native') {
-        await this.sessionSync.loadNativeManifest();
+      const transportKind = this.bridge.getTransportKind();
+      if (transportKind === 'native') {
+        try {
+          await this.sessionSync.loadNativeManifest();
+        } finally {
+          this.finishCanvasLoading();
+        }
+      } else if (transportKind === 'standalone' || !this.bridge.isConnected()) {
+        this.finishCanvasLoading();
+      } else if (!this.hasReceivedManifest) {
+        this.scheduleMcpBootFallback(1200);
       }
     } catch (err) {
       this.applyTheme(detectPreferredTheme());
       this.chrome.syncBridgeStatus(false, false);
       this.libraryView?.setCanMessageHost(false);
       this.toggleLibraryView(false);
-      this.chrome.syncEmptyCanvasState();
+      this.finishCanvasLoading();
       this.chrome.updateSyncPill('saved', 'Offline Preview');
       if (this.bridge.getTransportKind() === 'native') {
         this.mobileUi.showErrorBanner(err instanceof Error ? err.message : 'Native host connection lost.');
@@ -1481,6 +1549,8 @@ export class AntigravityCanvasApp {
       hudStatsEl.textContent = `${visibleCount} ${visibleCount === 1 ? 'board' : 'boards'}`;
     }
 
+    this.hasReceivedManifest = true;
+    this.finishCanvasLoading();
     this.inspector.renderLayersTree();
     this.inspector.renderDesignInspector();
     this.mobileUi.syncContextPropertyBarContent();
@@ -2581,34 +2651,39 @@ export class AntigravityCanvasApp {
 
   private async switchToProject(project: ProjectSummaryItem, focusBoardId?: string): Promise<void> {
     if (!this.bridge.isConnected()) return;
-    await this.bindActiveProjectToChat(project);
-    this.manifest = { schemaVersion: 1, rev: 0, boards: {}, edges: {} };
-    this.activePageId = 'page-1';
-    this.selectedBoardId = null;
-    this.selectedUeId = null;
-    this.comments.clear();
-    this.localOverrides.clear();
-    this.boardMounter.reset();
-    this.plane0.clearThumbnails();
-    await this.reloadWorkspaceManifest();
-    if (focusBoardId && this.manifest.boards[focusBoardId]) {
-      const targetBoard = this.manifest.boards[focusBoardId]!;
-      const defaultPageId = this.getPagesList()[0]?.id ?? 'page-1';
-      if (targetBoard.pageId && targetBoard.pageId !== this.activePageId) {
-        this.selectPage(targetBoard.pageId);
-      } else if (!targetBoard.pageId && this.activePageId !== defaultPageId) {
-        this.selectPage(defaultPageId);
+    this.chrome.setCanvasLoading(true, `Loading ${project.title}…`);
+    try {
+      await this.bindActiveProjectToChat(project);
+      this.manifest = { schemaVersion: 1, rev: 0, boards: {}, edges: {} };
+      this.activePageId = 'page-1';
+      this.selectedBoardId = null;
+      this.selectedUeId = null;
+      this.comments.clear();
+      this.localOverrides.clear();
+      this.boardMounter.reset();
+      this.plane0.clearThumbnails();
+      this.chrome.syncEmptyCanvasState();
+      await this.reloadWorkspaceManifest();
+      if (focusBoardId && this.manifest.boards[focusBoardId]) {
+        const targetBoard = this.manifest.boards[focusBoardId]!;
+        const defaultPageId = this.getPagesList()[0]?.id ?? 'page-1';
+        if (targetBoard.pageId && targetBoard.pageId !== this.activePageId) {
+          this.selectPage(targetBoard.pageId);
+        } else if (!targetBoard.pageId && this.activePageId !== defaultPageId) {
+          this.selectPage(defaultPageId);
+        }
+        this.selectBoard(focusBoardId, null);
+        this.panToBoard(targetBoard);
+        this.triggerBoardArrivalPulse(focusBoardId);
+      } else {
+        this.fitAllBoards();
       }
-      this.selectBoard(focusBoardId, null);
-      this.panToBoard(targetBoard);
-      this.triggerBoardArrivalPulse(focusBoardId);
-    } else {
-      this.fitAllBoards();
+      this.syncTopbarProjectLabel();
+      this.chrome.showToast(`Switched project: ${project.title}`);
+      void this.refreshProjectsList();
+    } finally {
+      this.finishCanvasLoading();
     }
-    this.chrome.syncEmptyCanvasState();
-    this.syncTopbarProjectLabel();
-    this.chrome.showToast(`Switched project: ${project.title}`);
-    void this.refreshProjectsList();
   }
 
   private async openDiffModal(params: { mode: 'git' | 'boards' | 'live'; boardId: string; compareBoardId?: string; gitRef?: string }): Promise<void> {

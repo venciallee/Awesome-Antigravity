@@ -488,7 +488,8 @@ describe('Build Bundler, Doctor & MCP JSON-RPC Server', () => {
       id: 4,
       method: 'tools/call',
       params: { name: 'design_open_canvas', arguments: {} },
-    })) as { result: { structuredContent: Record<string, unknown> } };
+    })) as { result: { content: Array<{ text: string }>; structuredContent: Record<string, unknown> } };
+    assert.match(opened.result.content[0]?.text ?? '', /^Canvas ready for /);
     assert.ok(Buffer.byteLength(JSON.stringify(opened.result.structuredContent), 'utf8') < 32 * 1024);
 
     // Upsert board -> hydrate via app-only tool -> apply op -> poll revision

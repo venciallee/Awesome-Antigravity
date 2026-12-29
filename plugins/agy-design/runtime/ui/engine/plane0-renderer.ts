@@ -37,6 +37,7 @@ export interface Plane0RenderParams {
   mountedBoardIds: ReadonlySet<string>;
   boardsById: Readonly<Record<string, BoardManifestItem>>;
   fastFlows: readonly VisibleFlowEdge[];
+  shimmerPhase?: number;
 }
 
 export interface Plane0RendererOptions {
@@ -273,7 +274,7 @@ export class Plane0Renderer<
     const ctx = this.ctx;
     if (!ctx) return;
 
-    const { viewport, dpr, camera: cam, surfaceMode, totalBoardCount, visibleBoards, mountedBoardIds, boardsById, fastFlows } = params;
+    const { viewport, dpr, camera: cam, surfaceMode, totalBoardCount, visibleBoards, mountedBoardIds, boardsById, fastFlows, shimmerPhase } = params;
     const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
     this.syncCanvasSize(viewport, safeDpr);
 
@@ -334,6 +335,20 @@ export class Plane0Renderer<
           ctx.fillRect(s.x + s.w * 0.08, s.y + s.h * 0.15, s.w * 0.84, Math.max(3, s.h * 0.16));
           ctx.fillRect(s.x + s.w * 0.08, s.y + s.h * 0.36, s.w * 0.4, Math.max(3, s.h * 0.14));
           ctx.fillRect(s.x + s.w * 0.52, s.y + s.h * 0.36, s.w * 0.4, Math.max(3, s.h * 0.14));
+          if (
+            typeof shimmerPhase === 'number' &&
+            Number.isFinite(shimmerPhase) &&
+            typeof ctx.createLinearGradient === 'function'
+          ) {
+            const sweepStart = s.x - s.w * 0.6 + shimmerPhase * s.w * 2.2;
+            const grad = ctx.createLinearGradient(sweepStart, s.y, sweepStart + s.w * 0.6, s.y + s.h * 0.15);
+            const sheen = isDark ? 'rgba(255,255,255,0.085)' : 'rgba(24,24,27,0.065)';
+            grad.addColorStop(0, 'rgba(0,0,0,0)');
+            grad.addColorStop(0.5, sheen);
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(s.x, s.y, s.w, s.h);
+          }
         }
       }
 

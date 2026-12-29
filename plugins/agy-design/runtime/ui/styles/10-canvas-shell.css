@@ -227,8 +227,9 @@
   background-color: var(--ag-bg);
   cursor: default;
 }
-/* Only render CSS dot grid when the canvas is empty; populated canvases paint the dot grid once on Plane 0 Canvas2D */
-#app[data-empty-canvas="true"] #viewport {
+/* Render CSS dot grid when the canvas is empty or loading; populated canvases paint the dot grid once on Plane 0 Canvas2D */
+#app[data-empty-canvas="true"] #viewport,
+#app[data-loading="true"] #viewport {
   background-image: radial-gradient(circle, var(--ag-dot-color) 1px, transparent 1px);
   background-size: 24px 24px;
 }
@@ -343,8 +344,234 @@
   z-index: var(--z-empty-stage);
 }
 
-#app[data-view="canvas"][data-empty-canvas="true"] #empty-canvas-stage {
+#app[data-view="canvas"][data-empty-canvas="true"]:not([data-loading="true"]) #empty-canvas-stage {
   display: flex;
+}
+
+/* ============================================================================
+ * Centered Canvas Loading Skeleton Stage (Shown while workspace manifest loads)
+ * ========================================================================== */
+#canvas-loading-stage {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 64px 24px 92px;
+  pointer-events: none;
+  z-index: var(--z-loading-stage);
+}
+
+#app[data-view="canvas"][data-loading="true"] #canvas-loading-stage {
+  display: flex;
+}
+
+.canvas-loading-inner {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+.canvas-loading-boards {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 22px;
+  width: 100%;
+}
+
+.canvas-skel-board {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.canvas-skel-board--desktop {
+  width: min(360px, 66vw);
+}
+
+.canvas-skel-board--phone {
+  width: 138px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 560px) {
+  .canvas-skel-board--desktop {
+    width: min(296px, 84vw);
+  }
+  .canvas-skel-board--phone {
+    display: none;
+  }
+}
+
+.canvas-skel-board-label {
+  width: 92px;
+  height: 10px;
+  border-radius: 5px;
+}
+
+.canvas-skel-board--phone .canvas-skel-board-label {
+  width: 64px;
+}
+
+.canvas-skel-frame {
+  border-radius: 12px;
+  border: 1px solid var(--ag-hairline);
+  background: var(--ag-skeleton-surface);
+  box-shadow: var(--ag-card-shadow);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.canvas-skel-board--desktop .canvas-skel-frame {
+  height: 224px;
+}
+
+.canvas-skel-board--phone .canvas-skel-frame {
+  height: 248px;
+  border-radius: 22px;
+  padding: 12px;
+  gap: 10px;
+}
+
+.canvas-skel-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.canvas-skel-island {
+  width: 38px;
+  height: 6px;
+  border-radius: 999px;
+  margin: 0 auto 2px;
+}
+
+.canvas-skel-line {
+  height: 10px;
+  border-radius: 5px;
+}
+
+.canvas-skel-line--sm {
+  height: 8px;
+  border-radius: 4px;
+}
+
+.canvas-skel-hero {
+  height: 68px;
+  border-radius: 8px;
+}
+
+.canvas-skel-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  flex: 1;
+}
+
+.canvas-skel-card {
+  border-radius: 8px;
+  min-height: 54px;
+}
+
+.canvas-skel-cta {
+  margin-top: auto;
+  height: 26px;
+  border-radius: 8px;
+}
+
+.canvas-loading-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--ag-surface-1);
+  backdrop-filter: var(--ag-glass-blur);
+  -webkit-backdrop-filter: var(--ag-glass-blur);
+  border: 1px solid var(--ag-hairline);
+  box-shadow: var(--ag-card-shadow);
+  color: var(--ag-ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.canvas-loading-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ag-accent);
+  animation: ag-loading-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes ag-loading-pulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+/* Focus Pager Board Loading Skeleton */
+.pager-skeleton {
+  width: 100%;
+  height: 100%;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  background: var(--ag-bg-panel);
+  color: var(--ag-ink-secondary);
+}
+
+.pager-skeleton-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.pager-skeleton-bar {
+  height: 16px;
+  border-radius: 6px;
+}
+
+.pager-skeleton-hero {
+  height: 30%;
+  min-height: 96px;
+  border-radius: 12px;
+}
+
+.pager-skeleton-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  flex: 1;
+}
+
+.pager-skeleton-block {
+  border-radius: 12px;
+  min-height: 84px;
+}
+
+.pager-skeleton-caption {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ag-ink-muted);
+  text-align: center;
+  margin-top: auto;
 }
 
 .empty-stage-inner {
