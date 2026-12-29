@@ -142,6 +142,12 @@ Try “Compare these two references. How does each guide the first decision? Sho
 
 For a new UI or a craft review, the [nine questions](../../plugins/agy-design/skills/design-studio/references/ui-craft.md) cover color, typography, layout, spacing, motion, tactile feedback, consistency, identity and aesthetics. Your brand and platform still apply. A screenshot can show an apparent button surface. Ask for a working preview to check press, cancellation and completion. Device vibration needs its own evidence.
 
+#### Reading design warnings
+
+`design_probe` checks each CSS transition or animation duration separately from its delay. A compact heading is compared with nearby text, placement and weight. Shared links to the same destination and controls in alternate lifecycle states are distinguished from competing actions. Category controls and noninteractive images can have different roles even when they take up the same space.
+
+A surface treatment can prompt a visual check. Read the finding together with the actual render, especially for gradients, inherited backgrounds, fallback fonts and adaptive layouts. A P2 observation alone does not block the probe. Project tokens, selected pack rules, contrast, clipping and working controls still matter.
+
 ### Review a working design
 
 For an interactive board, ask for a normal run, an interruption and a recovery on the same preview. The verifier reports **BLOCKED** for a confirmed contradiction and **INCOMPLETE** for missing proof. For characters, animals and props, check actual contact, weight, release and what happens when the target moves. A static concept can only establish static qualities.
@@ -301,6 +307,12 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 可以说「比较这两个参考设计，看看它们怎么引导用户做第一个决定，哪些做法适合手机」。AGY Design 会区分观察到的现象、可能的原因，以及换成你的内容后如何验证。只要求研究时，返回分析，不新建画板。
 
 新界面和设计评审会结合现有品牌与平台规范，从[九个角度](../../plugins/agy-design/skills/design-studio/references/ui-craft.md)检查颜色、字体、布局、间距、动画、触感、一致性、设计感和美感。截图能看出按钮的表面质感。要检查按住、取消和完成时的反馈，请看可操作的预览。设备振动需要另行验证。
+
+#### 如何理解设计检查结果
+
+`design_probe` 会分别检查每段 CSS 过渡或动画的持续时间，区分时长和启动延迟。检查小标题时会参考附近的正文、位置和字重。重复出现的同名同目标链接、不同生命周期状态中的操作会分别判断。分类控件和纯展示图片也会按用途检查。
+
+如果提示涉及渐变、继承的背景、字体回退或响应式布局，请对照实际画面确认。单独的 P2 提示不会阻止检查通过。项目设计变量、选定风格包的规则、对比度、裁切和操作结果仍需检查。
 
 ### 验收可操作的设计
 

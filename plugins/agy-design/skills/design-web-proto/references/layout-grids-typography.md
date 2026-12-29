@@ -38,7 +38,7 @@ Use the project scale or choose a 4px-grid-snapped modular scale (`data-type-sca
 - **Keynote / Deck (`deck-1333`, `1.333`, base `18px`)**: KPI `72–76/76`, Cover `56/62`, Title `40–42/48`, Sub `32/40`, Card H `24/32`, Body `18–20/28` (CJK `32px`), Caption `14/20` (hard slide floor).
 
 ### CJK + Latin Mixed Typography (`中英混排`) Rules
-1. **Latin Font FIRST, CJK SECOND**: Always place `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI"` before `"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei"` so digits and Latin words use crisp Latin metrics.
+1. **Mixed-script order**. Respect the project’s mixed-script policy. Under the default Latin-first policy place `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI"` before `"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei"` so digits and Latin words use crisp Latin metrics.
 2. **Optical Compensation**: Because Hanzi fills `85–92%` of the em-box, set `:lang(zh)` body `line-height: 1.65–1.80` (`1.72` target), `letter-spacing: +0.01–0.02em`, display tracking `>= -0.015em`, small-text (`<=14px`) weight ceiling **`500–600`** (never `700–900` clotting), and prose measure **`30–40 汉字/行` (`max-width: 38em`)**.
 3. **Punctuation & Line Breaking**: Apply `line-break: strict`, `word-break: normal`, `overflow-wrap: anywhere` (never `word-break: break-all`), `hanging-punctuation: allow-end`, `text-spacing-trim: trim-start`, `text-autospace: normal`, `font-feature-settings: "halt" 1`, `text-wrap: balance` on headings, and `text-wrap: pretty` on paragraphs.
 4. **Micro-Typography & `1.35×` Dynamic Type**: Lock KPI currency (`0.52em`, `translateY(-0.28em)`) and units (`0.42em`) on `align-items: baseline` with `tabular-nums lining-nums`; separate metadata with `·` (`U+00B7`, `opacity: 0.45`); avoid fixed `height` on `.clamp-2` (`line-height >= 1.5`, `padding-bottom: 0.08em`); use `rem` + unitless `line-height` + `min-height` + `flex-wrap: wrap` so `1.35×` zoom never clips.
@@ -80,12 +80,12 @@ The component examples below illustrate possible treatments.
 
 All 10 rules map directly to `layoutAndTypographyGuardrails` in `.design/ue-spec.json` and `design_probe`:
 1. `HIER-NEST-01` (P0): Nested bordered card depth `<= 1` (no card-in-card).
-2. `HIER-HERO-01` (P1): Exactly `1` dominant focal hero per viewport.
-3. `HIER-CTA-01` (P1): `<= 1` high-emphasis solid accent CTA per viewport.
+2. `HIER-HERO-01` (P1) checks competing focal groups. A containing stage and its headline count together.
+3. `HIER-CTA-01` (P1) compares prominent actions in the same state. Check that repeated links preserve the name, destination and outcome.
 4. `HIER-SCALE-01` (P1): `<= 6` distinct `font-size` tiers and `<= 3` font families per screen.
 5. `HIER-BADGE-01` (P1): `<= 2` badges per card, `<= 1` badge and `<= 4` text data points per mobile list row.
-6. `HIER-PROX-01` (P1): `outer_section_gap >= 1.5 × intra_group_gap`.
-7. `HIER-SPACE-01` (P2): Negative-space floors — Editorial `>=38%`, Mobile `>=30%`, SaaS Bento `>=24%`, Pro Telemetry `>=18%`.
+6. `HIER-PROX-01` (P1) compares outer and inner gaps on the same occupied axis. Inspect wrapped groups at their actual width.
+7. `HIER-SPACE-01` asks for a visual review when a figure fills the viewport. Check the space inside the image and the density of controls separately. Severe crowding of controls can still trigger P1.
 8. `HIER-TABLE-01` & `HIER-DENSE-01` (P1): 100% numeric table cells right-aligned + `tabular-nums`; `grid-auto-flow: dense` forbidden.
 9. `TYPE-CJK-01/02` (P1): Latin font precedes CJK font; CJK body `line-height >= 1.55`, small CJK (`<=14px`) `font-weight < 700`, no `word-break: break-all`.
 10. `TYPE-CLAMP-01` (P0): Zero text clipping or overlap at `1.35×` root font scale (`rem` + unitless `line-height` + `min-height`).

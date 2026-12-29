@@ -1,5 +1,6 @@
                                                         
-import { parseCssColor } from './contrast.js';
+import { evaluateContrast, parseCssColor, wcagRelativeLuminance } from './contrast.js';
+import { motionChecker } from './motion-values.js';
 
                               
                       
@@ -349,7 +350,6 @@ function computeDtar(
 
 function checkAntiSlop(
   boardId        ,
-  platform        ,
   html        ,
   css        ,
   allowEmoji          ,
@@ -357,49 +357,40 @@ function checkAntiSlop(
   const findings                = [];
   let slopFlags = 0;
 
-  // 1. SLOP-GRADIENT-CARD: >=2 unprompted high-saturation gradients (especially purple/indigo/cyan AI defaults)
-  const gradientMatches = css.match(/linear-gradient\([^)]*\)/gi) ?? [];
-  const neonPurpleGradients = gradientMatches.filter((g) =>
-    /(#(?:6366f1|8b5cf6|a855f7|7c3aed|4f46e5|ec4899|06b6d4)|purple|violet|fuchsia|indigo)/i.test(g),
-  );
-  if (gradientMatches.length >= 2 && neonPurpleGradients.length >= 1) {
-    slopFlags += 1;
+  // Distinct decorative treatments on peer surfaces are a review cue.
+  // Multiple stops, palette values and artwork are not evidence by themselves.
+  const blocks = parseSimpleCssRuleBlocks(css);
+  const surfaces = blocks.filter(b => /(?:^|[.#\s_-])(?:hero|card|panel|tile)(?:$|[.#\s,_-])/i.test(b.selector));
+  const gradients = new Set        ();
+  for (const { body } of surfaces) {
+    const gradient = /(?:^|;)\s*background(?:-image)?\s*:\s*(linear-gradient\([^;]+)/i.exec(body)?.[1];
+    if (gradient) gradients.add(gradient.replace(/\s+/g, '').toLowerCase());
+  }
+  if (gradients.size >= 2) {
+    slopFlags++;
     findings.push({
-      id: 'SLOP-GRADIENT-CARD',
-      severity: 'P1',
-      boardId,
-      layer: 0,
-      category: 'anti-slop',
-      message: `Detected ${gradientMatches.length} linear-gradient backgrounds including generic purple/indigo/neon AI-slop stops.`,
-      fixHint: 'Use grounded surface tokens from the active pack/brand instead of decorative purple/neon gradients.',
+      id: 'SLOP-GRADIENT-CARD', severity: 'P2', boardId, layer: 0, category: 'anti-slop',
+      message: 'Multiple distinct gradients on content surfaces. Check emphasis in the rendered view.',
+      fixHint: 'Check the text at both ends of each gradient and whether peer surfaces compete with the main action.',
     });
   }
 
-  // 2. SLOP-LEFT-ACCENT: rounded card with thick left accent border
-  if (
-    /border-radius\s*:\s*(?:[6-9]|[1-9]\d)px[\s\S]{0,220}border-left(?:-width)?\s*:\s*(?:[3-9]|[1-9]\d)px/i.test(
-      css,
-    ) ||
-    /border-left(?:-width)?\s*:\s*(?:[3-9]|[1-9]\d)px[\s\S]{0,220}border-radius\s*:\s*(?:[6-9]|[1-9]\d)px/i.test(
-      css,
-    )
-  ) {
-    slopFlags += 1;
+  if (blocks.some(({body}) =>
+    /(?:^|;)\s*border-radius\s*:\s*(?:[6-9]|[1-9]\d)px/i.test(body) &&
+    /(?:^|;)\s*border-left(?:-width)?\s*:\s*(?:[3-9]|[1-9]\d)px/i.test(body))) {
+    slopFlags++;
     findings.push({
-      id: 'SLOP-LEFT-ACCENT',
-      severity: 'P2',
-      boardId,
-      layer: 0,
-      category: 'anti-slop',
-      message: 'Rounded container with thick left-border accent bar detected (common AI-slop callout trope).',
-      fixHint: 'Use clean typographic hierarchy, inset surfaces, or subtle full perimeter borders instead of left accent bars.',
+      id: 'SLOP-LEFT-ACCENT', severity: 'P2', boardId, layer: 0, category: 'anti-slop',
+      message: 'A rounded surface uses a prominent leading edge.',
+      fixHint: 'If the edge communicates status, verify that text or shape conveys the same information without color.',
     });
   }
 
   // 3. SLOP-EMOJI: raw Unicode emoji in UI chrome when not explicitly opted-in
   if (!allowEmoji) {
     const visibleText = stripScriptAndStyle(html).replace(/<[^>]+>/g, ' ');
-    const emojiMatches = visibleText.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu) ?? [];
+    // Count pictographs, not checkmarks, arrows or repeated text symbols.
+    const emojiMatches = visibleText.match(/\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/gu) ?? [];
     if (emojiMatches.length >= 3) {
       slopFlags += 1;
       findings.push({
@@ -414,36 +405,31 @@ function checkAntiSlop(
     }
   }
 
-  // 4. SLOP-GENERIC-FONT: bare generic stack outside Android M3
-  if (platform !== 'android') {
-    const genericFontRegex = /font-family\s*:\s*["']?(?:Inter|Roboto|Arial)["']?\s*(?:,\s*sans-serif)?\s*(?:;|(?=\s*\}))/i;
-    if (genericFontRegex.test(css) && !/var\(--font/.test(css)) {
-      slopFlags += 1;
-      findings.push({
-        id: 'SLOP-GENERIC-FONT',
-        severity: 'P2',
-        boardId,
-        layer: 0,
-        category: 'anti-slop',
-        message: 'Bare generic font-family (Inter/Roboto/Arial) declared without design-system font tokens.',
-        fixHint: 'Bind typography to var(--font-display) / var(--font-sans) from the active design pack or brand tokens.',
-      });
-    }
+  // A single named face without a fallback is fragile on another device.
+  const missingFallback = blocks.some(({body}) => {
+    const family = /(?:^|;)\s*font-family\s*:\s*([^;]+)/i.exec(body)?.[1]?.trim();
+    return family && !/[,()]|^(?:inherit|initial|unset|revert(?:-layer)?|sans-serif|serif|monospace|cursive|fantasy|system-ui|ui-[\w-]+|emoji|math|fangsong)$/i.test(family);
+  });
+  if (missingFallback) {
+    slopFlags++;
+    findings.push({
+      id: 'SLOP-GENERIC-FONT', severity: 'P2', boardId, layer: 0, category: 'typography',
+      message: 'A font family has no explicit fallback.',
+      fixHint: 'Add a compatible fallback and compare line breaks when the preferred face is unavailable.',
+    });
   }
 
-  // 5. SLOP-PILL-OVERLOAD: excessive border-radius: 999px pills
-  const pillCssCount = (css.match(/border-radius\s*:\s*(?:999|9999)px/gi) ?? []).length;
-  const badgeMarkupCount = (html.match(/class\s*=\s*["'][^"']*\b(?:badge|pill|chip|tag)\b[^"']*["']/gi) ?? []).length;
-  if (badgeMarkupCount >= 8 || (pillCssCount >= 5 && badgeMarkupCount >= 5)) {
-    slopFlags += 1;
+  // Compare passive badges within a group. A toolbar full of toggles
+  // and independent tags across unrelated sections are different cases.
+  const badgeCounts = stripScriptAndStyle(html).split(/<\/?(?:main|section|article|li|tr)\b[^>]*>/i).map(group =>
+    (group.match(/<(?:span|div|small)\b(?![^>]*\b(?:role|data-action|tabindex)\s*=)[^>]*\bclass\s*=\s*["'][^"']*\b(?:badge|pill|chip|tag)\b[^"']*["']/gi) ?? []).length);
+  const badgeCount = badgeCounts.reduce((max, n) => Math.max(max, n), 0);
+  if (badgeCount >= 8) {
+    slopFlags++;
     findings.push({
-      id: 'SLOP-PILL-OVERLOAD',
-      severity: 'P2',
-      boardId,
-      layer: 0,
-      category: 'anti-slop',
-      message: `Excessive pill/badge density (${badgeMarkupCount} badge/pill elements) increases visual clutter.`,
-      fixHint: 'Limit pills to high-signal status indicators; convert metadata chips to plain secondary text.',
+      id: 'SLOP-PILL-OVERLOAD', severity: 'P2', boardId, layer: 0, category: 'anti-slop',
+      message: 'Found ' + badgeCount + ' candidate badges in one group.',
+      fixHint: 'Verify that the important status remains easy to identify among its peers.',
     });
   }
 
@@ -520,6 +506,28 @@ export function isPackRuleApplicableToPlatform(rule          , platform        )
   return true;
 }
 
+// A no-preference media query opts into movement. Exclude only the
+// declarations it actually guards when checking for missing fallbacks.
+function unguardedMotion(css        )         {
+  const source = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const query = /@media\s*\(\s*prefers-reduced-motion\s*:\s*no-preference\s*\)\s*\{/gi;
+  let result = '';
+  let start = 0;
+  let match                        ;
+  while ((match = query.exec(source))) {
+    let depth = 1;
+    let pos = query.lastIndex;
+    for (; pos < source.length && depth; pos++) {
+      if (source[pos] === '{') depth++;
+      if (source[pos] === '}') depth--;
+    }
+    if (depth) break;
+    result += source.slice(start, match.index);
+    start = query.lastIndex = pos;
+  }
+  return result + source.slice(start);
+}
+
 function evaluateSinglePackStaticRule(
   boardId        ,
   html        ,
@@ -568,11 +576,12 @@ function evaluateSinglePackStaticRule(
     if (typeof pattern !== 'string') return null;
     const flags = typeof check['flags'] === 'string' ? check['flags'] : 'i';
     const whenPattern = check['whenPattern'];
+    const checked = rule.id === 'WEB-MOTION-01' || rule.id === 'IOS-MOTION-01' ? unguardedMotion(css) : css;
     try {
-      if (typeof whenPattern === 'string' && !new RegExp(whenPattern, flags).test(css)) {
+      if (typeof whenPattern === 'string' && !new RegExp(whenPattern, flags).test(checked)) {
         return null;
       }
-      if (!new RegExp(pattern, flags).test(css)) {
+      if (!new RegExp(pattern, flags).test(checked)) {
         return makeFinding();
       }
     } catch {
@@ -727,6 +736,8 @@ function checkUeSpecCompliance(
     'margin-bottom',
     'margin-left',
     'margin-inline',
+    'margin-inline-start',
+    'margin-inline-end',
     'margin-block',
     'gap',
     'row-gap',
@@ -737,12 +748,7 @@ function checkUeSpecCompliance(
   const allowedDurationsMs = Object.values(ueSpec.motion?.durationsMs ?? {}).filter(
     (n)              => typeof n === 'number' && Number.isFinite(n),
   );
-  const normalizeEasing = (s        )         => s.replace(/\s+/g, '').toLowerCase();
-  const allowedEasings = new Set(
-    Object.values(ueSpec.motion?.easings ?? {})
-      .filter((s)              => typeof s === 'string')
-      .map(normalizeEasing),
-  );
+  const checkMotion = motionChecker(allowedDurationsMs, Object.values(ueSpec.motion?.easings ?? {}));
   const motionProps = new Set([
     'transition',
     'transition-duration',
@@ -775,17 +781,26 @@ function checkUeSpecCompliance(
       }
     }
 
-    // 2. Spacing grid check
-    if (spacingProps.has(prop) && !/\bvar\(\s*--space-/.test(val)) {
-      const pxRegex = /(-?[0-9]+(?:\.[0-9]+)?)px\b/gi;
+    // A display glyph may overhang its rail. Only consider a small negative
+    // leading inset on a heading with a known size in the same rule.
+    if (spacingProps.has(prop)) {
+      const literal = val.replace(/var\(\s*--space-[^)]*\)/gi, '');
+      const pxRegex = /(-?(?:\d*\.)?\d+)px\b/gi;
       let pm                        ;
-      while ((pm = pxRegex.exec(val)) !== null) {
+      while ((pm = pxRegex.exec(literal)) !== null) {
         const px = Math.abs(Number(pm[1]));
         if (px === 0) continue;
         const onGrid = Math.abs(px % baseUnitPx) < 0.01 || Math.abs(baseUnitPx - (px % baseUnitPx)) < 0.01;
-        if (!onGrid && !allowedSpacingSet.has(px)) {
-          badSpacings.push(px);
+        if (onGrid || allowedSpacingSet.has(px)) continue;
+        if ((prop === 'margin-left' || prop === 'margin-inline-start') && Number(pm[1]) < 0) {
+          const open = cleaned.lastIndexOf('{', m.index);
+          const previous = Math.max(cleaned.lastIndexOf('}', open), cleaned.lastIndexOf('{', open - 1));
+          const selector = cleaned.slice(previous + 1, open).trim();
+          const rule = cleaned.slice(open + 1, cleaned.indexOf('}', m.index));
+          const size = /(?:^|;)\s*font-size\s*:\s*([\d.]+)px\b/i.exec(rule);
+          if (/^h[1-6](?:[.#][\w-]+)*$/i.test(selector) && px <= Number(size?.[1]) * 0.075) continue;
         }
+        badSpacings.push(px);
       }
     }
 
@@ -797,30 +812,7 @@ function checkUeSpecCompliance(
       rawHexColors.push(hm[0]);
     }
 
-    // 4. Motion token check
-    if (motionProps.has(prop)) {
-      if (!/\bvar\(\s*--dur-/.test(val) && allowedDurationsMs.length > 0) {
-        const durRegex = /\b([0-9]+(?:\.[0-9]+)?)(m?s)\b/gi;
-        let dm                        ;
-        while ((dm = durRegex.exec(val)) !== null) {
-          const num = Number(dm[1]);
-          const unit = dm[2]?.toLowerCase();
-          const ms = unit === 's' ? num * 1000 : num;
-          if (ms === 0) continue;
-          const matchesSpec = allowedDurationsMs.some((d) => Math.abs(d - ms) <= 5);
-          if (!matchesSpec) badMotions.push(`${dm[1]}${unit}`);
-        }
-      }
-      if (!/\bvar\(\s*--ease-/.test(val)) {
-        const bezRegex = /cubic-bezier\([^)]+\)/gi;
-        let bm                        ;
-        while ((bm = bezRegex.exec(val)) !== null) {
-          if (!allowedEasings.has(normalizeEasing(bm[0]))) {
-            badMotions.push(bm[0]);
-          }
-        }
-      }
-    }
+    if (motionProps.has(prop)) badMotions.push(...checkMotion(prop, val));
   }
 
   if (badTypeSizes.length > 0) {
@@ -1032,7 +1024,7 @@ function checkLayoutAndTypographyStatic(
   const maxNestedBorderedCards = guard?.maxNestedBorderedCards ?? 1;
   const forbidDense = guard?.forbidGridAutoFlowDense ?? true;
   const latinFirst = guard?.cjkMixedRules?.latinFirstFontStack ?? true;
-  const minCjkLineHeight = Math.min(guard?.cjkMixedRules?.minBodyLineHeight ?? 1.55, 1.55);
+  const minCjkLineHeight = guard?.cjkMixedRules?.minBodyLineHeight ?? 1.55;
   const maxSmallWeight = guard?.cjkMixedRules?.maxSmallTextWeightPx14 ?? 600;
 
   const cleanedCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -1068,8 +1060,10 @@ function checkLayoutAndTypographyStatic(
     }
   }
 
-  // 3. TYPE-CJK-01: Latin fonts MUST precede CJK fonts in font-family / --font-* stacks
-  if (latinFirst) {
+  // A CJK-first stack only affects this check when both scripts share the UI.
+  const visibleText = stripScriptAndStyle(html).replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, '').replace(/<[^>]+>/g, ' ');
+  const cjkCharCount = (visibleText.match(/[\u4E00-\u9FFF]/g) ?? []).length;
+  if (latinFirst && cjkCharCount && /[a-z0-9]/i.test(visibleText)) {
     const fontDeclRe = /(?:font-family|--font-[a-zA-Z0-9_-]+)\s*:\s*([^;{}]+?)(?:;|(?=\s*\}))/gi;
     let fm                        ;
     while ((fm = fontDeclRe.exec(cleanedCss)) !== null) {
@@ -1079,15 +1073,15 @@ function checkLayoutAndTypographyStatic(
       const firstCjkIdx = parts.findIndex((p) => CJK_FONT_RE.test(p));
       if (firstCjkIdx === -1) continue;
       const firstLatinIdx = parts.findIndex((p) => LATIN_FONT_RE.test(p));
-      if (firstLatinIdx === -1 || firstCjkIdx < firstLatinIdx) {
+      if (firstCjkIdx === 0 || (firstLatinIdx !== -1 && firstCjkIdx < firstLatinIdx)) {
         findings.push({
           id: 'TYPE-CJK-01',
           severity: 'P1',
           boardId: board.id,
           layer: 0,
           category: 'typography',
-          message: `CJK font '${parts[firstCjkIdx]}' appears before Latin sans/serif fonts in font stack (causes clunky wide ASCII/numerals).`,
-          fixHint: 'List Latin fonts (-apple-system, "SF Pro Text", "Segoe UI", Georgia) BEFORE CJK fonts ("PingFang SC", "Microsoft YaHei").',
+          message: `Mixed text uses a CJK-first stack (${parts[firstCjkIdx]}) under the Latin-first policy.`,
+          fixHint: 'Check fallback glyphs and digit alignment against the project’s mixed-script font policy.',
         });
         break;
       }
@@ -1095,8 +1089,6 @@ function checkLayoutAndTypographyStatic(
   }
 
   // 4. TYPE-CJK-02: CJK/mixed typography anti-patterns (break-all, cramped line-height, bold <=14px)
-  const visibleText = stripScriptAndStyle(html).replace(/<[^>]+>/g, ' ');
-  const cjkCharCount = (visibleText.match(/[\u4E00-\u9FFF]/g) ?? []).length;
   const hasCjkContext = cjkCharCount > 0 || /:lang\(\s*zh|class\s*=\s*["'][^"']*cjk/i.test(html) || /:lang\(\s*zh|\.cjk-/i.test(cleanedCss);
 
   if (hasCjkContext) {
@@ -1127,7 +1119,7 @@ function checkLayoutAndTypographyStatic(
       if (fsMatch?.[1] && fwMatch?.[1]) {
         const fsPx = Number(fsMatch[1]);
         const fw = fwMatch[1].toLowerCase() === 'bold' ? 700 : Number(fwMatch[1]);
-        if (fsPx <= 14 && fw > maxSmallWeight) {
+        if (fsPx <= 14 && fw > maxSmallWeight && (isCjkProseRule || /\bcjk[-_]/.test(selLower))) {
           cjkReasons.push(`small CJK/mixed text ${fsPx}px uses heavy weight ${fw} (> ${maxSmallWeight})`);
         }
       }
@@ -2092,34 +2084,32 @@ function checkFlowEdgeStatesStatic(board            , html        , css        )
   return findings;
 }
 
-function rgbToHslAndLum(r        , g        , b        )                                                   {
-  const rn = r / 255;
-  const gn = g / 255;
-  const bn = b / 255;
-  const max = Math.max(rn, gn, bn);
-  const min = Math.min(rn, gn, bn);
-  const l = (max + min) / 2;
-  const d = max - min;
-  let h = 0;
-  let s = 0;
-  if (d !== 0) {
-    s = d / (1 - Math.abs(2 * l - 1));
-    if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
-    else if (max === gn) h = ((bn - rn) / d + 2) * 60;
-    else h = ((rn - gn) / d + 4) * 60;
-  }
-  const lin = (c        )         => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-  const lum = 0.2126 * lin(rn) + 0.7152 * lin(gn) + 0.0722 * lin(bn);
-  return { h, s: s * 100, l: l * 100, lum };
+// Limit static contrast estimates to simple literal declarations. The browser
+// audit owns the cascade, inherited surfaces and the final WCAG verdict.
+function darkHeadingContrast(markup        , blocks                ) {
+  const attrs = /<h1\b([^>]*)>/i.exec(markup)?.[1];
+  if (attrs === undefined) return null;
+  const classes = new Set(/\bclass\s*=\s*["']([^"']*)/i.exec(attrs)?.[1]?.split(/\s+/));
+  const matchesHeading = (selector        ) => {
+    if (/^h1$/i.test(selector)) return true;
+    const cls = /^(?:h1)?\.([\w-]+)$/i.exec(selector)?.[1];
+    return cls !== undefined && classes.has(cls);
+  };
+  const declarations = (matches                               ) => blocks
+    .filter(b => b.selector.split(',').some(s => matches(s.trim())))
+    .map(b => b.body).join(';');
+  const root = declarations(s => /^(html|body|:root|:host|\.ag-board-root)$/i.test(s));
+  const title = declarations(matchesHeading) + ';' + (/\bstyle\s*=\s*["']([^"']*)/i.exec(attrs)?.[1] ?? '');
+  const value = (source        , property        ) => source.split(';').reverse()
+    .map(d => property.exec(d)?.[1]?.trim()).find(v => v !== undefined);
+  const backdrop = value(root + ';' + title, /^\s*background(?:-color|-image)?\s*:\s*(.+)/i);
+  const ink = value(title, /^\s*color\s*:\s*(.+)/i);
+  const bg = parseCssColor(backdrop ?? '');
+  const fg = parseCssColor(ink ?? '');
+  if (!fg || !bg || bg.a !== 1 || wcagRelativeLuminance(bg) >= 0.12) return null;
+  return evaluateContrast(fg, bg);
 }
 
-/**
- * Round 4 Anti-Mediocrity, Taste & Asset Static Probes:
- * - TASTE-CARDSOUP-01 (P1): Mobile/app card-soup (>= 6 stacked 1px-bordered rounded cards without an open borderless hero)
- * - TASTE-COLOR-MUD-01 (P1): Muddy dark programmer-dashboard palette (dim gray H1 on dark canvas, or muddy amber-brown + high-sat cyan clash)
- * - ASSET-GAME-01 (P1): Game UI faking character portraits / inventory item art with crude hand-coded inline SVG wireframes
- * - FLOW-MOTION-01 (P1): Visible copy promising live animation / 360° spin with zero @keyframes, <video>, <ag-motion-stage>, or <ag-three-stage>
- */
 export function checkAntiMediocrityAndAssetProbes(
   board            ,
   html        ,
@@ -2136,7 +2126,7 @@ export function checkAntiMediocrityAndAssetProbes(
   const cleanedCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const cssBlocks = parseSimpleCssRuleBlocks(cleanedCss);
 
-  // 1. TASTE-CARDSOUP-01 (P1): Mobile/app stacked 1px-bordered card soup (>= 6 cards without dominant borderless hero)
+  // Repeated peer sections can flatten the hierarchy. List entries and controls serve a different purpose.
   const isMobileOrApp =
     board.platform === 'ios' ||
     board.platform === 'android' ||
@@ -2144,167 +2134,69 @@ export function checkAntiMediocrityAndAssetProbes(
     board.w <= 480;
   if (isMobileOrApp) {
     const borderedCardClasses = new Set        ();
-    const borderlessHeroClasses = new Set        ();
+    const hasPanelBorder = (body        ) =>
+      /(?:^|;)\s*border\s*:\s*(?!0(?:px)?\b)(?=[^;]*\b(?:solid|dashed|dotted|double)\b)[^;]+/i.test(body);
     const nonCardClassRe = /(?:^|[-_])(?:btn|button|input|tab|nav|pill|badge|chip|shell|frame|phone|modal|toast|sheet|dock|bar|fab)(?:$|[-_])/i;
 
     for (const blk of cssBlocks) {
-      const hasBoxBorder = /(?:^|;)\s*border(?:-width)?\s*:\s*(?!0(?:\s|;|$)|none\b)(?:[0-9.]+px\s+solid|[0-9.]+px\b|solid\b)/i.test(
-        blk.body,
-      );
-      const radiusM = /border-radius\s*:\s*([0-9.]+)px\b/i.exec(blk.body);
-      const radiusPx = radiusM?.[1] ? Number(radiusM[1]) : 0;
-      const clsMatches = blk.selector.match(/\.([a-zA-Z0-9_-]+)/g) ?? [];
-
-      if (hasBoxBorder && radiusPx >= 8 && radiusPx <= 48) {
-        for (const rawCls of clsMatches) {
-          const cls = rawCls.slice(1);
-          if (!nonCardClassRe.test(cls)) borderedCardClasses.add(cls);
-        }
-      }
-      if (!hasBoxBorder && /(?:^|[-_])hero(?:$|[-_])/i.test(blk.selector)) {
-        for (const rawCls of clsMatches) {
-          borderlessHeroClasses.add(rawCls.slice(1));
-        }
+      const hasBoxBorder = hasPanelBorder(blk.body);
+      if (!hasBoxBorder) continue;
+      // .grid .card styles the card, not every node with class grid.
+      for (const selector of blk.selector.split(',')) {
+        const subject = selector.trim().split(/[\s>+~]+/).at(-1) ?? '';
+        const cls = /^\.([\w-]+)$/.exec(subject)?.[1];
+        if (cls && !nonCardClassRe.test(cls)) borderedCardClasses.add(cls);
       }
     }
 
+    // Count sibling panels per parent, resetting at real section boundaries.
+    // A heading elsewhere on the board cannot exempt a different group.
+    const parents = [{ tag: '', peers: 0, ignored: false }];
     let borderedCardCount = 0;
-    let hasOpenBorderlessHero =
-      /\bdata-role\s*=\s*["'](?:hero|hero-stage)["']|\bdata-layout\s*=\s*["']minimal-hero["']/i.test(markup);
-
-    const elemRe = /<(section|article|div|li)\b([^>]*)>/gi;
-    let em                        ;
-    while ((em = elemRe.exec(markup)) !== null) {
-      const attrs = em[2] ?? '';
-      if (/\bdata-ue-chrome\s*=\s*["']true["']|\bdata-eval-ignore\s*=/i.test(attrs)) continue;
+    for (const tag of markup.matchAll(/<(\/?)([a-z][\w-]*)\b([^>]*)>/gi)) {
+      const name = tag[2] .toLowerCase();
+      const attrs = tag[3] ?? '';
+      if (tag[1]) {
+        if (parents.length > 1 && parents.at(-1)?.tag === name) parents.pop();
+        continue;
+      }
+      const parent = parents.at(-1) ;
+      const ignored = parent.ignored || /\b(?:data-ue-chrome|aria-hidden)\s*=\s*["']true["']|\bdata-eval-ignore\s*=/i.test(attrs);
+      if (!STATIC_VOID_TAGS.has(name) && !attrs.endsWith('/')) parents.push({tag: name, peers: 0, ignored});
+      if (ignored) continue;
+      if (/^h[1-6]$/.test(name) || /\brole=["']heading["']/i.test(attrs)) parent.peers = 0;
+      if (!/^(section|article|div)$/.test(name)) continue;
       const clsAttr = /\bclass\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1] ?? '';
       const classes = clsAttr.split(/\s+/).filter(Boolean);
       const styleAttr = /\bstyle\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1] ?? '';
 
-      if (!hasOpenBorderlessHero && classes.some((c) => borderlessHeroClasses.has(c))) {
-        hasOpenBorderlessHero = true;
-      }
-
-      const inlineHasBorder = /(?:^|;)\s*border\s*:\s*(?!0(?:\s|;|$)|none\b)[0-9.]+px\s+solid/i.test(styleAttr);
-      const inlineRadM = /border-radius\s*:\s*([0-9.]+)px\b/i.exec(styleAttr);
-      const inlineRad = inlineRadM?.[1] ? Number(inlineRadM[1]) : 0;
-
-      if (
-        classes.some((c) => borderedCardClasses.has(c)) ||
-        (inlineHasBorder && inlineRad >= 8 && inlineRad <= 48)
-      ) {
-        borderedCardCount += 1;
+      if (/\brole\s*=\s*["'](?:listitem|option|row|tab|button)["']/i.test(attrs)) continue;
+      const inlineHasBorder = hasPanelBorder(styleAttr);
+      if (classes.some(c => borderedCardClasses.has(c)) || inlineHasBorder) {
+        borderedCardCount = Math.max(borderedCardCount, ++parent.peers);
       }
     }
 
-    if (borderedCardCount >= 6 && !hasOpenBorderlessHero) {
+    if (borderedCardCount >= 6) {
       findings.push({
         id: 'TASTE-CARDSOUP-01',
         severity: 'P1',
         boardId: board.id,
         layer: 0,
         category: 'taste',
-        message: `Mobile card-soup detected: ${borderedCardCount} separate 1px-bordered rounded cards stacked without an open borderless focal hero.`,
-        fixHint:
-          'Lead with one open borderless hero anchor (35-50% viewport) and collapse secondary fields into borderless typographic sections or hairline lists (<= 3 grouped containers).',
+        message: `Found ${borderedCardCount} sibling panels without intervening section headings. Check which decision leads.`,
+        fixHint: 'Group related panels by task and preserve real list semantics. Check hierarchy at use size.',
       });
     }
   }
 
-  // 2. TASTE-COLOR-MUD-01 (P1): Muddy dark programmer-dashboard palette
-  let isDarkSurface = /\bdata-surface-mode\s*=\s*["']dark["']/i.test(html);
-  if (!isDarkSurface) {
-    for (const blk of cssBlocks) {
-      if (!/(?:^|,|\s)(?:html|body|:root|:host|\.ag-board-root|\.screen|\.page|\.shell|\.app|\.dashboard)(?:$|[\s,{:])/i.test(blk.selector)) {
-        continue;
-      }
-      const bgMatch = /background(?:-color)?\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]+\))/i.exec(blk.body);
-      if (!bgMatch?.[1]) continue;
-      const rgba = parseCssColor(bgMatch[1]);
-      if (rgba && rgbToHslAndLum(rgba.r, rgba.g, rgba.b).lum < 0.12) {
-        isDarkSurface = true;
-        break;
-      }
-    }
-  }
-
-  if (isDarkSurface) {
-    const mudReasons           = [];
-
-    // 2a. Dim low-contrast gray H1 headline on dark canvas
-    const h1TagM = /<h1\b([^>]*)>/i.exec(markup);
-    const h1Classes = new Set        ();
-    let h1ColorRaw                = null;
-    if (h1TagM) {
-      const h1Attrs = h1TagM[1] ?? '';
-      const clsStr = /\bclass\s*=\s*["']([^"']+)["']/i.exec(h1Attrs)?.[1] ?? '';
-      for (const c of clsStr.split(/\s+/).filter(Boolean)) h1Classes.add(c);
-      const inlineStyle = /\bstyle\s*=\s*["']([^"']+)["']/i.exec(h1Attrs)?.[1] ?? '';
-      const inlineColM = /(?:^|;)\s*color\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]+\))/i.exec(inlineStyle);
-      if (inlineColM?.[1]) h1ColorRaw = inlineColM[1];
-    }
-    if (!h1ColorRaw) {
-      for (const blk of cssBlocks) {
-        const targetsH1 =
-          /(?:^|,|\s)h1(?:$|[\s.:#[])/i.test(blk.selector) ||
-          Array.from(h1Classes).some((c) => new RegExp(`\\.${c}(?:$|[\\s,:[])`).test(blk.selector));
-        if (!targetsH1) continue;
-        const colM = /(?:^|;)\s*color\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]+\))/i.exec(blk.body);
-        if (colM?.[1]) h1ColorRaw = colM[1];
-      }
-    }
-    if (h1ColorRaw) {
-      const rgba = parseCssColor(h1ColorRaw);
-      if (rgba) {
-        const hsl = rgbToHslAndLum(rgba.r, rgba.g, rgba.b);
-        if (hsl.l < 62 && hsl.s < 28) {
-          mudReasons.push(
-            `dim low-contrast gray <h1> headline (${h1ColorRaw}, lightness ${Math.round(hsl.l)}%) on dark canvas`,
-          );
-        }
-      }
-    }
-
-    // 2b. Muddy olive/amber-brown gradient/surface clashing with high-saturation cyan chart bars
-    let hasMuddyAmberBrown = false;
-    let hasHighSatCyan = false;
-    const colorScanSource = `${cleanedCss}\n${markup}`;
-    const colorTokenRe = /#[0-9a-f]{3,8}\b|rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(?:\s*,\s*[0-9.]+)?\s*\)/gi;
-    const gradientOrChartRe =
-      /(?:linear-gradient|radial-gradient|stop-color|\.bar|\.chart|chart-bar|data-chart|<rect\b)/i;
-    if (gradientOrChartRe.test(colorScanSource)) {
-      let cm                        ;
-      while ((cm = colorTokenRe.exec(colorScanSource)) !== null) {
-        const rgba = parseCssColor(cm[0]);
-        if (!rgba || rgba.a < 0.25) continue;
-        const hsl = rgbToHslAndLum(rgba.r, rgba.g, rgba.b);
-        if (hsl.h >= 24 && hsl.h <= 68 && hsl.s >= 22 && hsl.s <= 78 && hsl.l >= 14 && hsl.l <= 44) {
-          hasMuddyAmberBrown = true;
-        }
-        if (hsl.h >= 172 && hsl.h <= 205 && hsl.s >= 70 && hsl.l >= 38 && hsl.l <= 72) {
-          hasHighSatCyan = true;
-        }
-        if (hasMuddyAmberBrown && hasHighSatCyan) break;
-      }
-    }
-    if (hasMuddyAmberBrown && hasHighSatCyan) {
-      mudReasons.push(
-        'clashing muddy olive/amber-brown tones paired with high-saturation neon cyan bars on dark surface',
-      );
-    }
-
-    if (mudReasons.length > 0) {
-      findings.push({
-        id: 'TASTE-COLOR-MUD-01',
-        severity: 'P1',
-        boardId: board.id,
-        layer: 0,
-        category: 'taste',
-        message: `Muddy dark programmer-dashboard palette detected: ${mudReasons.join('; ')}.`,
-        fixHint:
-          'Use crisp luminous H1 ink (>= 88% lightness on dark canvas) and replace muddy amber-brown + neon-cyan clashes with one disciplined atmospheric palette.',
-      });
-    }
+  const titleContrast = darkHeadingContrast(markup, cssBlocks);
+  if (titleContrast && (!titleContrast.passesAALarge || !titleContrast.passesApcaLarge)) {
+    findings.push({
+      id: 'TASTE-COLOR-MUD-01', severity: 'P1', boardId: board.id, layer: 0, category: 'taste',
+      message: `Dark heading contrast estimate: ${titleContrast.wcagRatio}:1, APCA Lc ${titleContrast.apcaLc}. Check the rendered surface.`,
+      fixHint: 'Verify the actual backdrop and increase text separation where needed. Check WCAG and APCA separately.',
+    });
   }
 
   // 3. ASSET-GAME-01 (P1): Game UI faking character portraits / inventory item art with crude hand-coded SVG wireframes
@@ -2516,7 +2408,7 @@ export function runStaticProbesForBoard(ctx                    )                
   const dtarRes = computeDtar(board.id, css, tokenValues, isWireframe);
   findings.push(...dtarRes.findings);
 
-  const slop = checkAntiSlop(board.id, board.platform, html, css, allowEmoji);
+  const slop = checkAntiSlop(board.id, html, css, allowEmoji);
   findings.push(...slop.findings);
 
   findings.push(...checkDeckCanonicalRules(board, css));
@@ -2533,6 +2425,8 @@ export function runStaticProbesForBoard(ctx                    )                
   if (activeRules && activeRules.length > 0) {
     for (const rule of activeRules) {
       if (!isPackRuleApplicableToPlatform(rule, board.platform)) continue;
+      // The web pack's regex alone cannot see mixed text or project overrides.
+      if (rule.id === 'WEB-CJK-STACK-01' && !emittedRuleIds.has('TYPE-CJK-01')) continue;
       const finding = evaluateSinglePackStaticRule(board.id, html, css, rule);
       if (finding) {
         findings.push(finding);
