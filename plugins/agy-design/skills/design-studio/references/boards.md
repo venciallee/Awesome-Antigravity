@@ -75,6 +75,17 @@ Deliver the playable or moving core early. Reserve time for preview validation b
 
 For a timed sequence, supply design_probe with playbackChecks on layer 3 in addition to ordinary interactionChecks. Each step optionally sends one keyDown, keyUp or click, then advances animation frames by advanceMs. Use expect for exact visible text and changed for a visible region's data-ue-id. Inspect the saved frames. The clock advances requestAnimationFrame and performance.now only. Check timers, media, physics and real-time pacing separately in the unmodified preview.
 
+For timed actions use the flat `playbackChecks` list below. Replace the example IDs with existing `data-ue-id` values. Each step takes at most one input. `changed` is one visible element ID string. A timed `expect` is one object with exact visible text. Only `interactionChecks` uses an array of expectations.
+
+```json
+{"boardIds":["gate"],"layers":[1,3],"playbackChecks":[
+  {"boardId":"gate","click":"raise","advanceMs":120,"changed":"gate-scene"},
+  {"boardId":"gate","advanceMs":600,"expect":{"ueId":"gate-state","text":"Open"}}
+]}
+```
+
+Combine a wait with an input, a visible change or a text check. A wait alone is invalid. Use at most 64 steps and 30,000 ms total. If validation fails, isolate one valid step, then restore the sequence. Report a remaining blocker instead of guessing argument shapes. Keep the full acceptance criteria intact.
+
 - Check before contact, at contact, on release, on a miss and after repeated input. Apply visible contact and score together. Restore controls at landing and verify early, buffered and late input separately.
 - Verify a real loss, reset and win with normal controls. Drive any demo from a successful recorded input sequence on the same simulation and seed. Assert the terminal state and retry count independently. Replay must never directly set the outcome.
 - Check startup, meaningful frame changes, the actual end and replay. Fix any exceptions, canvas sizing problems and foreground occlusion. A moving progress bar does not prove that the scene moves.
