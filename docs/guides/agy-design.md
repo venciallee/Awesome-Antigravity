@@ -156,6 +156,10 @@ For a new UI or a craft review, the [nine questions](../../plugins/agy-design/sk
 
 A surface treatment can prompt a visual check. Read the finding together with the actual render, especially for gradients, inherited backgrounds, fallback fonts and adaptive layouts. A P2 observation alone does not block the probe. Project tokens, selected pack rules, contrast, clipping and working controls still matter.
 
+#### Check an interaction in progress
+
+Ask “Hold the control, cancel, then switch back halfway through. Show which values are current and which are targets.” For a data graphic, ask for a count from the visible marks and compare it with the source. For a new design, ask what still identifies the product with its name covered. These checks use the working preview. A still can only show the states it contains.
+
 ### Compare two versions of a design skill
 
 The [paired study guide](../../plugins/agy-design/evals/ui-study/README.md) includes 24 tasks, frozen briefs, local replay and opposite-order ballots. The CLI works with saved responses. Running a model separately consumes its normal quota. Review only trusted local pages and keep generated drafts, ballots and results outside the repository.
@@ -331,6 +335,10 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 `design_probe` 会分别检查每段 CSS 过渡或动画的持续时间，区分时长和启动延迟。检查小标题时会参考附近的正文、位置和字重。重复出现的同名同目标链接、不同生命周期状态中的操作会分别判断。分类控件和纯展示图片也会按用途检查。
 
 如果提示涉及渐变、继承的背景、字体回退或响应式布局，请对照实际画面确认。单独的 P2 提示不会阻止检查通过。项目设计变量、选定风格包的规则、对比度、裁切和操作结果仍需检查。
+
+#### 检查操作过程
+
+可以说「按住控件后取消，再切换到一半就反向。区分当前值和目标值，给我看最终是否回到原位」。检查图形时，让 Agent 从可见标记中独立计数，再对照原始数据。设计新界面时，可以要求遮住名称，看看还剩下什么产品特征。操作过程需要用可运行的预览验证，静态图只能说明画面中已有的状态。
 
 ### 对比两版设计 Skill
 

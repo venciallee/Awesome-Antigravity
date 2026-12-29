@@ -12,6 +12,10 @@ Follow the [shared board workflow](../design-studio/references/boards.md) for pr
 
 ## Direct the first glance and the return
 
+Design for the moment the finger covers the target. Show an immediate held state that remains perceptible around the contact point, then a distinct committed state on release. Cancel without committing when the gesture becomes scrolling or leaves the target. Use the platform pressed state. In an HTML preview include an explicit `:active` treatment even for the selected button. Keep the hit area and neighboring labels stable, and preserve feedback when motion is reduced.
+
+Keep a task-specific cue next to the value it explains. Recount visible items independently from the summary, trace direction from the user's point of view and verify the same cue after reversing or returning.
+
 Apply [UI craft](../design-studio/references/ui-craft.md) at device size. Trace a touch from acquisition through cancellation or commitment. Check the release target after reflow and the result after resuming. Separate visible feedback from device haptics.
 
 Use [art direction](../design-studio/references/taste.md) for new work. For an open direction compare two entry views with the same data at actual device size. Use one visual anchor the user needs in this moment, such as today's departure becoming a boarding credential. Choose the direction that preserves meaning during one-handed use. Keep photography specific to the selected variant. Check a non-default choice, an interruption, a stale response, undo and resumption. The same item and terms must survive. Show the consequence before a commitment and a clear receipt afterwards.

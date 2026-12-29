@@ -44,7 +44,7 @@ For interactive work pass ordered `interactionChecks` on every acceptance run of
 ]}
 ```
 
-For motion or tactile feedback, follow the [input and recovery checks](./ui-craft.md#motion-and-touch-in-a-working-preview) on the working preview. Capture the relevant intermediate state when available. A click assertion proves only its stated result.
+For motion or tactile feedback, follow the [input and recovery checks](./ui-craft.md#motion-and-touch-in-a-working-preview) on the working preview. Capture the held target before release. Check a cancelled path separately from activation. For movement, sample both sides of a mid-action reversal and the settled return. Independently trace or count the [visible marks](./ui-craft.md#make-the-picture-answerable-to-the-facts) against the source records. A click assertion proves only its stated result.
 
 Automatic clicks start from fresh previews. Explicit steps on the same board share state. Include the selected option and downstream total or receipt. Fix ACTION-* failures and verify that the interaction results cover each requested step. Missing browser evidence or zero tested clicks cannot establish that an interactive board works. Use the standalone preview to verify unsupported gestures or cross-board flows separately.
 
