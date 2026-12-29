@@ -16,7 +16,7 @@ Use one `boards/<id>.html` (at most 500 lines) or `boards/<id>.scene.json` per b
 
 For UI, use `var(--*)` from `tokens.css`, extract shared markup with `design_upsert_component` and `<ag-part>`, and keep views declarative. Use `data-action` and stable `data-ue-id` hooks. Pass CSS and controller code separately via `design_upsert_board` (`css` and `logicJs`). No inline scripts or event handlers. Save multi-screen transitions in `flows/*.edges.json`.
 
-For new UI, read [visual direction](./ui-direction.md) when choosing a style or sourcing game assets. Use `game-ui` for games. Keep private data, source code, local paths and unrequested images out of online tools. Declare `data-surface-mode` as `light` or `dark`. For core flows, cover ideal, actionable empty, calibrating, loading skeleton and recoverable error states (`data-flow-contract="5-state"`, one `data-state` per state using `ideal`, `empty`, `calibrating`, `loading` or `error`). Explain prerequisites, preserve layout while loading, and offer retry on errors. Preserve context with inline actions, side panels or undo. Only describe motion that works.
+For new UI or a craft review, read [visual direction](./ui-direction.md) when choosing a style or sourcing game assets. Use `game-ui` for games. Keep private data, source code, local paths and unrequested images out of online tools. Declare `data-surface-mode` as `light` or `dark`. For core flows, cover ideal, actionable empty, calibrating, loading skeleton and recoverable error states (`data-flow-contract="5-state"`, one `data-state` per state using `ideal`, `empty`, `calibrating`, `loading` or `error`). Explain prerequisites, preserve layout while loading, and offer retry on errors. Preserve context with inline actions, side panels or undo. Only describe motion that works.
 
 For web and reading layouts, use flexible widths, semantic headers and grids that stack with `@container ag-board`. Use `data-doc-type="design-rfc"` on the root of a written RFC. For a fixed print layout use `<ag-doc-page>` or mark the outer poster with `data-doc-type="poster"`. Keep each device or slide at its intended dimensions. The standalone preview fits the stage to the available window.
 
@@ -34,6 +34,8 @@ For interactive work pass ordered `interactionChecks` on every acceptance run of
   {"boardId":"order","click":"add","expect":[{"ueId":"receipt","text":"Large"},{"ueId":"receipt","text":"¥32"}]}
 ]}
 ```
+
+For motion or tactile feedback, follow the [input and recovery checks](./ui-craft.md#motion-and-touch-in-a-working-preview) on the working preview. Capture the relevant intermediate state when available. A click assertion proves only its stated result.
 
 Automatic clicks start from fresh previews. Explicit steps on the same board share state. Include the selected option and downstream total or receipt. Fix ACTION-* failures and verify that the interaction results cover each requested step. Missing browser evidence or zero tested clicks cannot establish that an interactive board works. Use the standalone preview to verify unsupported gestures or cross-board flows separately.
 

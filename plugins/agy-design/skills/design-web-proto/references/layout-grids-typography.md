@@ -6,8 +6,10 @@ Concise engineering reference for building high-craft responsive layouts, mixed 
 
 ## 1. Spatial Rhythm & 12 Production Layout Archetypes
 
-Enforce the **Gestalt Proximity Inequality** across every screen:
-`intra-group gap < card padding <= inter-section gap < page margin` (4px/8px grid progression).
+Choose spacing by relationship within each axis. A caption belongs closer to its image than to the next item. Vertical chapter pauses may exceed horizontal page margins. Keep spacing tokens and the configured proximity checks. At narrow widths preserve groups and adjust outer space or order before compressing controls.
+
+Treat the proportions, negative space estimates and type scales below as starting points. Respect the project's active guardrails and accessibility limits. Use the [render checks](../../design-studio/references/ui-craft.md) to decide between viable compositions.
+
 Always key responsive layouts off **`container-type: inline-size` + `@container`** (`<640px` 4-col · `640–1023px` 8-col · `>=1024px` 12-col), use `100dvh`/`100cqh` instead of raw `100vh`, enforce concentric nested radii `r_inner = max(r_floor, r_outer - pad)`, and **never use `grid-auto-flow: dense`** (breaks keyboard Tab and screen-reader order).
 
 | # | Archetype | Surface | Grid / Proportions | Margin / Gutter | Negative Space | Key Breakpoint & Rule |
@@ -29,7 +31,7 @@ Always key responsive layouts off **`container-type: inline-size` + `@container`
 
 ## 2. Four Modular Type Scales & CJK + Latin Golden CSS
 
-Pick one 4px-grid-snapped modular scale (`data-type-scale` in `templates/ue-spec/typography-scales-cjk.css`):
+Use the project scale or choose a 4px-grid-snapped modular scale (`data-type-scale` in `templates/ue-spec/typography-scales-cjk.css`):
 - **Dense Pro / Dev (`pro-1125`, `1.125`, base `14px`)**: Display `25/32`, H1 `22/28`, H2 `20/28`, H3 `16/24`, Body `14/20` (CJK `24px`), Sub `12/16`, Micro `11/16`.
 - **Balanced Mobile / SaaS (`balanced-1200`, `1.200`, base `16px`)**: Hero `40/44`, H1 `34/40`, H2 `28/36`, H3 `22/28`, Lead `18/26`, Body `16/24` (CJK `28px`), Meta `13/18`, XS `12/16` (`11px` mobile floor).
 - **Editorial / Landing (`editorial-1250`, `1.250`, base `16–17px`)**: Display `60/64` Serif `400–500`, H1 `48/52`, H2 `36/44`, H3 `28/36`, Quote `24/32`, Body `16–17/26` (CJK `28–30px`), Meta `13/20`, Eyebrow `12/16` (`+0.08em`).
@@ -62,13 +64,15 @@ body {
 
 ## 3. Five Component Craft Upgrades (Before → After)
 
-Pass the **3-Level Squint Test** (`filter: blur(5px)`): every screen and card separates into **Level 1** (1 focal anchor, `>=2.0–3.2×` scale), **Level 2** (1 solid accent CTA + scannable titles/values), and **Level 3** (muted metadata, `>=5.2:1` AA contrast) without rainbow colors or muddy drop shadows.
+Inspect the silhouette to locate the strongest group, then read the heading, evidence, action and context at use size. A quiet heading can lead through placement and contrast. A large heading can fail if it displaces the evidence. For `TYPE-COLLAPSE-01`, check the resolved font token and the rendered hierarchy. Fix genuine collapse. Report an unresolved probe conflict with the render, never hide it or shrink body text to change the ratio.
+
+The component examples below illustrate possible treatments.
 
 1. **KPI Card**: Remove decorative gradient icon circles; make the `32–40px tabular-nums` figure Level 1, put the label quietly above (`13px muted`), cap at **1 tonal delta pill**, keep `padding >= 20px`.
 2. **Mobile List Item**: Kill **card-in-card border soup**; use 1 inset grouped surface with `0.5–1px` text-aligned inset hairlines (`left: 60–68px`), `min-height: 52–56px`, max **3 data points** and `<=1` badge per row.
 3. **SaaS Data Table**: Left-align text/IDs; **right-align 100% of numeric columns + headers** with `tabular-nums`; use `1px` horizontal hairlines instead of zebra stripes; replace saturated pill walls with **`7px` semantic status dots + neutral text** (`36/44/56px` row density).
 4. **Form & Settings**: Single column (`max-width: 520–560px`) or `220px` left label + right field group; top-aligned labels with `6px` label/hint gap, `20px` field gap, `36px` section gap; mark rare `(optional)` fields instead of red asterisk walls; isolate destructive actions in a bottom Danger Zone.
-5. **Empty State & Hero**: Empty states (`max-width: 360px`, `44px` bordered icon well) adapt to Zero Data / Zero Search Results (echo query + clear filters) / Error (plain cause + retry) with **1 CTA**; Heroes pair a `<=8`-word balanced headline + `<=52ch` subhead + **1 solid CTA + 1 ghost/hairline action** + `40–50%` open space.
+5. **Empty State & Hero**: Empty states (`max-width: 360px`, `44px` bordered icon well) adapt to Zero Data / Zero Search Results (echo query + clear filters) / Error (plain cause + retry) with **1 CTA**; For a hero, pair an intelligible promise with evidence and a clear next step.
 
 ---
 
@@ -88,26 +92,28 @@ All 10 rules map directly to `layoutAndTypographyGuardrails` in `.design/ue-spec
 
 ---
 
-## 5. Dribbble Top-1% 10 Advanced Craft Levers & Anti-Dribbblisation Filter
+## 5. Optional composition techniques
+
+Select a technique for a specific reading or interaction problem. Keep it only if the comparison improves the task or intended feeling.
 
 1. **Swiss Asymmetric Hanging Rails**: Use `minmax(180px, 240px) minmax(0, 1fr)` sticky section index rails (`top: 64px`) or `2:3` / `5:7` / `1:1.618` directional splits instead of monotonous 50/50 stacks.
 2. **Cross-Column `subgrid` Lock**: Set `grid-row: span 4; grid-template-rows: subgrid;` on multi-column cards so eyebrows, titles, bodies, and footer CTAs align horizontally across columns with zero fixed heights.
 3. **Controlled Focal Breakouts**: When `85%+` of the page locks to strict vertical axes, let one hero stage right-bleed (`width: 118%` + `overflow-x: clip` + soft edge mask) or bottom-crop a mobile frame at `72%` for larger UI legibility.
-4. **6-Beat Density Choreography**: Alternate vertical density beats (`taut 48–56px nav → airy 45–50% hero → dense 22–28% metric strip → asymmetric 35% stage → tonal dark/warm break → focused 45% CTA`) rather than repeating equal card grids.
+4. **Reading rhythm**. Map each section to the next question. Alternate dense and quiet areas where the task changes. Keep repetitive tasks aligned for scanning.
 5. **3-Tempo Editorial × Technical Tension**: Pair compressed display type (`-0.035em ~ -0.045em`, `1.04–1.10`) with wide micro-eyebrows (`12px`, `+0.07em ~ +0.09em`, `600`) and tabular mono indices (`01 / 04`, `⌘K`).
 6. **`cap`-Height Icon Lockup & `text-box-trim`**: Size inline icons to `1.15cap` (`1em` fallback) with `translateY(-0.5px)` and use `text-box-trim: trim-both; text-box-edge: cap alphabetic;` on pills to prevent vertical drift.
 7. **Zero-Shift Weight Hover**: Animate variable-font `'GRAD'` (`0 → 120`) or reserve bold width via `display: inline-grid` + hidden `0px`-height `::after { content: attr(data-label); font-weight: 600; }` so tabs never jitter on hover.
 8. **Shadowless 4-Tier OKLCH Surface Ladder + Top Lip**: Step dark surfaces `+4.2–4.5% L` with `0 0 0 1px rgba(255,255,255,0.07–0.12)` rings + `inset 0 1px 0 rgba(255,255,255,0.08–0.14)` specular highlights; tint light-mode CTA ambient shadows with the CTA's own hue (`18–24%` alpha).
-9. **Border-less Grouping (`2–4` Shared Axes) + `0.5s → 2s → 5s` Contrast Budget**: Collapse stray X-coordinates onto `2–4` vertical guide rails; allocate `~15%` visual salience to `0.5s` focal anchor + 1 CTA (`16–18:1`), `~50%` to `2s` structure (`8–12:1`), and `~35%` to `5s` metadata (`5.2–6.5:1`).
+9. **Grouping**. Hide decorative borders to check alignment, proximity and reading order. Restore boundaries that identify controls or separate similar groups.
 10. **Touch-Safe Progressive Chrome**: Keep secondary row controls `opacity: 0; pointer-events: none` (preserving width) until `:hover`/`:focus-within`, and pin `opacity: 1; pointer-events: auto` under `@media (hover: none), (pointer: coarse)`.
 
-### 8-vs-8 Steal vs. Reject Filter
+### Compare possible treatments and failure modes
 
-| # | Steal (Top-1% Craft) | Reject (Dribbblisation Trap) |
+| # | Possible treatment | Reject (Dribbblisation Trap) |
 | :-: | :--- | :--- |
 | 1 | `60–80%` clean focal staging + `1px` ring | Tilted 3D floating mockups with tiny unreadable UI |
 | 2 | Tinted OKLCH surface ladder + `1px` top specular lip | Neon glow meshes & stacked double `backdrop-filter` glass |
-| 3 | 60-30-10 single accent & high-contrast ink | Low-contrast pale gray copy (`#A3A3A3` on `#FFF`, `<4.5:1`) |
+| 3 | Role-based accents and high-contrast text | Low-contrast pale gray copy (`#A3A3A3` on `#FFF`, `<4.5:1`) |
 | 4 | `±1px` optical nudges, `cap` icons, concentric radii | Pixel-locked fixed `height` clipping `+35%` copy / `1.35×` zoom |
 | 5 | `subgrid` alignment + `2–4` shared guide rails | 1-word happy-path dummy labels hiding real wrapping |
 | 6 | Tight display × wide eyebrow × `tabular-nums` mono | `9–11px` micro-text or hairline `100–200` weights |
