@@ -15,6 +15,7 @@ export interface ViewportResult {
   passed: boolean;
   issues: string[];
   screenshot?: string;
+  gamePlans?: Record<string, { tried: number; won: number }>;
 }
 
 interface Defect {
@@ -76,13 +77,37 @@ export async function auditViewports(
   for (const [index, [width, height]] of sizes.entries()) {
     await client.setViewport(width, height);
     // Resize the same preview, as when dragging the editor split.
-    if (index === 0) await client.setContent(isolatePreview(html));
-    else await client.waitReady();
+    if (index === 0) {
+      const isolated = isolatePreview(html);
+      await client.setContent(isolated.replace('</head>', () => `<script>
+        window.__agyPlans = { solve: { tried: 0, won: 0 }, replay: { tried: 0, won: 0 } };
+        window.__agyRecordPlan = (kind, won) => {
+          const entry = window.__agyPlans[kind];
+          entry.tried++;
+          if (won) entry.won++;
+        };
+      </script></head>`));
+    } else await client.waitReady();
     const { mode, defects } = await client.evaluate<{ mode: ViewportResult['mode']; defects: Defect[] }>(audit);
     const result: ViewportResult = {
       boardId: board.id, width, height, mode, passed: !defects.length,
       issues: defects.map(d => 'VIEWPORT-' + d.kind),
     };
+    // A generated controller can silently ignore the result of its own startup check.
+    // Keep these diagnostics separate from observed victories through public controls.
+    if (index === 0 && html.includes('globalThis.__agyRecordPlan')) {
+      const plans = await client.evaluate<NonNullable<ViewportResult['gamePlans']>>('window.__agyPlans');
+      for (const kind of ['solve', 'replay']) {
+        const plan = plans[kind];
+        if (!plan?.tried) continue;
+        result.gamePlans ??= {};
+        result.gamePlans[kind] = { tried: plan.tried, won: plan.won };
+        if (!plan.won) findings.push({
+          id: 'GAME-PLAN-UNVERIFIED', boardId: board.id, severity: 'P1', category: 'interaction', layer: 3,
+          message: 'No winning ' + kind + ' result in ' + plan.tried + ' startup checks. Verify the level through visible controls.',
+        });
+      }
+    }
     if (defects.length) {
       const id = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
       mkdirSync(join(outputDir, 'viewports'), { recursive: true });

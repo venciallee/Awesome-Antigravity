@@ -1,3 +1,4 @@
+import { createGameKit } from '../game/kit.ts';
 import { escapeHtmlAttr } from '../shared/escape.ts';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -19,7 +20,7 @@ import {
 import { resolveAssetById, sanitizeSvgIcon } from '../storage/assets.ts';
 import { computeReferencedComponentHashes, expandPartialsInHtml } from './parts.ts';
 
-export const COMPILER_VERSION = '2.2.0';
+export const COMPILER_VERSION = '2.3.2';
 
 export interface ModularCompiledBoardArtifact extends CompiledBoardArtifact {
   /** Separated controller JS composed from `.design/logic/<id>.js` (+ any sanitized legacy inline script). */
@@ -1125,9 +1126,13 @@ export function compileBoardSource(
 
   // Layer 4: Separated interaction/state controller JS (strictly isolated from HTML markup)
   const separatedLogic = sanitizeSeparatedLogicJs(opts.logicJs, diagnostics);
-  const combinedLogicJs = resolvePartSelectors(
+  const authoredLogic = resolvePartSelectors(
     [separatedLogic, inlineJs.trim()].filter(Boolean).join('\n\n'), assetResult.html, diagnostics,
   );
+
+  const combinedLogicJs = authoredLogic.startsWith('/* @agy-game */')
+    ? `const agyGame = (${createGameKit.toString()})(globalThis.__agyRecordPlan);\n${authoredLogic}`
+    : authoredLogic;
 
   return {
     boardId: opts.boardId,

@@ -15,7 +15,7 @@ If invoked through `/design`, call `design_open_canvas` first unless the command
 
 ## Choose the deliverable
 
-For playable challenges, [prove the route and physical boundaries](./references/game-direction.md#prove-a-playable-route-before-polishing) before optional polish. For a time limit reserve a verification and delivery window using the [deadline workflow](./references/boards.md#finish-within-a-timed-run).
+For a host-supervised draft follow the host output contract and [runtime handoff](./references/boards.md#host-supervised-runs). For playable challenges, [prove the route and physical boundaries](./references/game-direction.md#prove-a-playable-route-before-polishing) before optional polish. For a time limit reserve a verification and delivery window using the [deadline workflow](./references/boards.md#finish-within-a-timed-run).
 
 For games and CG, follow the [first playable save](./references/boards.md#first-playable-save) before adding optional layers. Build the full physical action before facial polish. Keep the player view free of debugging panels, lesson text and labels that reveal the outcome.
 

@@ -1,3 +1,4 @@
+import { searchControls, validateRoute, type RouteCheck } from './route.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RawCdpClient } from '../export/cdp.ts';
@@ -9,6 +10,7 @@ export interface PlaybackCheck {
   keyUp?: string;
   click?: string;
   advanceMs?: number;
+  route?: RouteCheck;
   expect?: { ueId: string; text: string };
   changed?: string;
 }
@@ -19,14 +21,21 @@ export interface PlaybackResult {
   passed: boolean;
   screenshot: string;
   detail: string;
+  route?: { path: string[] | null; attempts: number };
 }
 
 export function validatePlayback(checks: PlaybackCheck[], boards: Set<string>): void {
   const valid = (v: unknown) => typeof v === 'string' && v.length <= 256 && v.trim().length > 0;
   if (!Array.isArray(checks) || checks.length > 64) throw new Error('Expected at most 64 playbackChecks');
-  let duration = 0;
+  let duration = 0, routeInputs = 0;
   for (const step of checks) {
     if (!boards.has(step?.boardId)) throw new Error('playbackChecks must target a selected HTML board');
+    if (step.route !== undefined) {
+      if (Object.keys(step).some(key => !['boardId', 'route'].includes(key))) throw new Error('Use a separate step for route');
+      routeInputs += validateRoute(step.route);
+      if (routeInputs > 1024) throw new Error('Too many route inputs (maximum 1024)');
+      continue;
+    }
     if (step.advanceMs !== undefined && (!Number.isInteger(step.advanceMs) || step.advanceMs < 0)) {
       throw new Error('advanceMs must be a non-negative integer');
     }
@@ -37,11 +46,11 @@ export function validatePlayback(checks: PlaybackCheck[], boards: Set<string>): 
         (step.click !== undefined && !valid(step.click)) || (step.changed !== undefined && !valid(step.changed)) ||
         (step.expect !== undefined && (!valid(step.expect?.ueId) || !valid(step.expect?.text))) ||
         (!keys.length && !step.click && !step.changed && !step.expect)) {
-      throw new Error('Invalid playbackChecks step or total duration above 30000 ms');
+      throw new Error('Invalid playbackChecks step: one input at most, changed is one ID, expect is one {ueId,text} object. No wait-only steps. Total <= 30000 ms.');
     }
   }
   for (const id of new Set(checks.map(c => c.boardId))) {
-    if (!checks.some(c => c.boardId === id && (c.expect || c.changed))) {
+    if (!checks.some(c => c.boardId === id && (c.expect || c.changed || c.route))) {
       throw new Error('Each playback journey needs a visible expectation');
     }
   }
@@ -77,7 +86,7 @@ function observe(ueId: string) {
   if (matches.length !== 1 || !el || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return null;
   const { x, y, width, height } = el.getBoundingClientRect();
   if (!width || !height || !el.contains(document.elementFromPoint(x + width / 2, y + height / 2))) return null;
-  return { x, y, width, height, text: (el.innerText ?? el.textContent ?? '').trim() };
+  return { x, y, width, height, disabled: el.matches(':disabled,[aria-disabled=true]'), text: (el.innerText ?? el.textContent ?? '').trim() };
 }
 
 export async function auditPlayback(
@@ -99,6 +108,16 @@ export async function auditPlayback(
     if (!box) throw new Error('Missing, ambiguous or covered element: ' + id);
     return box;
   };
+  const press = async (id: string) => {
+    const box = await locate(id);
+    if (box.disabled) return false;
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await client.send('Input.dispatchMouseEvent', {
+        type, x: box.x + box.width / 2, y: box.y + box.height / 2, button: 'left', clickCount: 1,
+      });
+    }
+    return true;
+  };
   const frame = async (id: string) => {
     const { x, y, width, height } = await locate(id);
     return client.screenshot({ clip: { x, y, width, height } });
@@ -107,17 +126,15 @@ export async function auditPlayback(
   let timeMs = 0;
   for (const step of steps) {
     const screenshot = 'playback/frame-' + (results.length + 1) + '.png';
+    let route: PlaybackResult['route'];
     let detail = '';
     try {
       const before = step.changed ? await frame(step.changed) : null;
-      if (step.click) {
-        const box = await locate(step.click);
-        for (const type of ['mousePressed', 'mouseReleased']) {
-          await client.send('Input.dispatchMouseEvent', {
-            type, x: box.x + box.width / 2, y: box.y + box.height / 2, button: 'left', clickCount: 1,
-          });
-        }
+      if (step.route) {
+        route = await searchControls(step.route, press, async id => (await locate(id)).text);
+        if (!route.path) detail = 'No winning route in ' + route.attempts + ' bounded candidates';
       }
+      if (step.click) await press(step.click);
       const code = step.keyDown ?? step.keyUp;
       if (code) {
         const key = code === 'Space' ? ' ' : code.replace(/^Key|^Digit/, '').toLowerCase();
@@ -135,7 +152,7 @@ export async function auditPlayback(
     }
     if (errors.length) detail = errors.splice(0).join(' ').slice(0, 240);
     writeFileSync(join(outputDir, screenshot), await client.screenshot());
-    results.push({ boardId: step.boardId, timeMs, screenshot, passed: !detail, detail });
+    results.push({ boardId: step.boardId, timeMs, screenshot, passed: !detail, detail, ...(route ? { route } : {}) });
     if (detail) findings.push({
       id: 'PLAYBACK-FAILED', severity: 'P0', boardId: step.boardId, layer: 3, category: 'interaction',
       message: screenshot + ' at ' + timeMs + 'ms: ' + detail,

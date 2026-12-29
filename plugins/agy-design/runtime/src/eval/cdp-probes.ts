@@ -26,6 +26,7 @@ export interface CdpBoardInput {
 }
 
 export interface CdpProbeOptions {
+  readonly signal?: AbortSignal;
   readonly boards: readonly CdpBoardInput[];
   readonly edges: readonly FlowEdge[];
   readonly tokensCss?: string;
@@ -2700,6 +2701,9 @@ export async function runCdpProbes(
 
   const tweaksCss = buildTweaksLayerCss(opts.tweaks);
   const client = new RawCdpClient({ chromePath, width: 1280, height: 720, timeoutMs: 18000 });
+  const stop = () => { void client.close().catch(() => {}); };
+  opts.signal?.throwIfAborted();
+  opts.signal?.addEventListener('abort', stop, { once: true });
 
   try {
     await client.launch();
@@ -2708,6 +2712,7 @@ export async function runCdpProbes(
     }
 
     for (const item of opts.boards) {
+      opts.signal?.throwIfAborted();
       const { board, html } = item;
       const boardFindings: EvalFinding[] = [];
       const jsErrors: string[] = [];
@@ -3133,6 +3138,7 @@ export async function runCdpProbes(
       durationMs: Date.now() - start,
     };
   } finally {
+    opts.signal?.removeEventListener('abort', stop);
     await client.close();
   }
 }

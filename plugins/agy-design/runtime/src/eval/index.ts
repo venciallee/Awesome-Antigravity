@@ -145,6 +145,7 @@ export function filterPackIdsForBoardPlatform(
 }
 
 export interface RunDesignProbeOptions {
+  readonly signal?: AbortSignal;
   readonly interactionChecks?: InteractionCheck[];
   readonly playbackChecks?: PlaybackCheck[];
   readonly boardIds?: string[];
@@ -568,6 +569,7 @@ export async function runDesignProbe(
   const cdpRes =
     htmlBoardsForCdp.length > 0 && !staticOnlyRequested
       ? await runCdpProbes({
+          signal: opts?.signal,
           boards: htmlBoardsForCdp,
           edges,
           tokensCss,
@@ -588,6 +590,7 @@ export async function runDesignProbe(
           durationMs: 0,
         };
 
+  opts?.signal?.throwIfAborted();
   allFindings.push(...cdpRes.findings);
   const viewports = cdpRes.viewports ?? [];
   const interactions = cdpRes.interactions ?? [];
