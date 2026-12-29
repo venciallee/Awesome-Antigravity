@@ -4,7 +4,7 @@
 
 ## English
 
-<img src="../showcase/agy-design.en.png" width="400" alt="Illustration: Antigravity opens a local multi-board canvas with connected iOS screens, live Tweaks sliders, passing WCAG checks, and PPTX, Figma and Handoff exports">
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="../showcase/agy-design.en.png"><img src="../showcase/agy-design.en.webp" width="400" alt="AGY Design canvas showing an iPhone 16 Pro, Apple Watch Ultra 3 and 16:9 keynote slide morphing live via zero-token Tweaks, passing WCAG checks and exporting to PPTX"></picture>
 
 AGY Design turns Antigravity into a local multi-board design studio. You co-author your project's UE specification, draw mobile UE, web apps, decks, documents and 3D scenes on an interactive canvas in the side pane, run automated visual checks, and export to editable PPTX, PDF, Figma or developer handoff. The canvas stores project files in `<workspace>/.design/`. Optional Banana Design uses Antigravity’s online image generator.
 
@@ -193,7 +193,7 @@ AGY Design adds no global Rules. Antigravity still lists its Skills. The design 
 
 ## 中文
 
-<img src="../showcase/agy-design.zh.png" width="400" alt="示意图：Antigravity 打开本地多画板画布，展示连线的 iOS 界面、实时 Tweaks 滑块、通过的 WCAG 检查以及 PPTX、Figma 和 Handoff 导出">
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="../showcase/agy-design.zh.png"><img src="../showcase/agy-design.zh.webp" width="400" alt="AGY Design 本地画布动图：iPhone 16 Pro、Apple Watch Ultra 3 与 16:9 演示文稿三屏同步零 Token 调参、通过 WCAG 检查并一键导出 PPTX"></picture>
 
 AGY Design 把 Antigravity 变成一个本地多画板设计工作室。你可以和 Agent 共同制定项目的 UE 规范，在侧栏画布上画移动端 UE、Web 前端、PPT 演示文稿、打印文档和 3D 场景，跑自动视觉检查，再导出为可编辑 PPTX、PDF、Figma 或研发交付包。画布把项目保存在本机的 `<workspace>/.design/` 目录。可选的 Banana Design 模式使用 Antigravity 在线生图。
 
