@@ -18,6 +18,14 @@ For an interactive metaphor, test two inputs that produce meaningfully different
 
 For interactive flows, replay the applicable steps with a non-default object by keyboard. Change sort, filter to zero, clear, retry a partial failure and undo. Check identifiers, focus and stale async responses. After undo or revocation, recheck already open receipts, copied-status labels, exports and audit details. Retain the historical event while invalidating any current approval. Compare wide and narrow views with the same content. Preserve context, full values and access to code at 200% zoom. Avoid copying a desktop panel stack onto a narrow viewport.
 
+## Check the object and its controls
+
+Derive a recognizable interaction or visual structure from the object being changed. Keep its identity when the view reflows. Count or trace the rendered marks against the actual records, including the return state. Avoid separate hard-coded drawings for each answer.
+
+Provide immediate local press feedback on every enabled action. In HTML, explicitly style the native button's `:active` state, distinct from `:hover`, `:focus-visible` and persistent selection. Ensure it still wins while selected. Commit a standard button on native activation. Test dragging off and releasing, keyboard activation and reduced motion. Keep the response visible without requiring movement.
+
+For meaningful animated changes follow [motion and touch](../design-studio/references/ui-craft.md#motion-and-touch-in-a-working-preview). Keep live values with moving geometry and suppress stale completion on reversal.
+
 ## 1. Bind Platform & Aesthetic Packs
 
 - Always bind `web@wcag2.2` in `.design/canvas.json` (`activePacks`).

@@ -98,6 +98,10 @@ If ANY veto triggers, immediately cap `overallScore <= 65`, set `status: "NEEDS_
    - **Web / macOS / MiniProgram / Docs / Diagrams**: Desktop split-view density, MiniProgram `87×32px` capsule clearance, 60–75ch doc measure, 3-archetype table discipline, and orthogonal zero-crossing 80/20 diagrams.
 5. **Flow Continuity & Edge-State Dignity (`1–5`)** — High-frequency flows preserve context (`Side Peek` drawer, non-blocking undo toast, `Escape` preserves scroll `<= 8px`); empty/calibrating/loading/error states explain *what happened* with a clear recovery CTA; paywalls keep dismiss controls & renewal terms legible; Anti-Dribbblisation filter enforced.
 
+For UI, check the actual source facts against the picture without relying on its summary. Trace one quantity, order, direction or permission boundary through the action and back. Report contradictory visible marks even when text assertions pass. Distinguish a missing view from a demonstrated error. Check the identity cue with the title hidden and question its cost to the task.
+
+For interactions, distinguish held feedback from hover and the later selection. Inspect cancel as well as commit. When motion carries meaning compare the middle, reversal and settled frames with the same input. Verify that current labels follow the object and an earlier destination cannot publish a late success. A shortcut to the final state cannot certify the path.
+
 ### 3b. Principal Designer evidence gate
 
 For Principal v1.1 assessments use the domain rubrics under `evals/principal/`. They take precedence over legacy visual tiers. Treat aesthetic heuristics as review prompts when an alternative fits the brief. Check AC1 structure, AC2 reach and contact, AC3 reciprocal response, AC4 state, AC5 environment and AC6 control inputs. Record the run, exact preview digest, observations and evidence for each applicable check. Require separate normal, interrupted and recovery paths. Static concepts receive only static findings. Do not grant a Principal rating from a single verifier, a probe score or a self-reported boolean.

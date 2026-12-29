@@ -18,6 +18,8 @@ Keep the eyes on the established target while the head follows and the expressio
 
 For a control or transition in a working UI, use [motion and touch](../design-studio/references/ui-craft.md#motion-and-touch-in-a-working-preview) with the matching web or mobile workflow. Test actual input and interruption. Reserve timeline stages for timed deliverables.
 
+For stateful demonstrations, drive attached parts and live labels from the same current progress. Inspect an intermediate pose, reverse before arrival and compare both sides of the change. Check the settled pose and clear superseded completion cues. Keep a displayed goal distinct from a measured current value.
+
 For character shots, follow [character performance](../design-studio/references/character-performance.md) when blocking and checking the final render. Let the action set the timing of the face and body. Reserve title and UI timings for graphics.
 
 For action shots, block the full body and its supports in the first saved take. Scrub backward to contact and forward through release. Compare world and screen positions across cuts. For a lighting-only revision, keep the camera, pose tracks, materials, controls and UI styling fixed. Change the light, compare matched frames and check the saved scene diff.
