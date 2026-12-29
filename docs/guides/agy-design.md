@@ -87,6 +87,8 @@ Start by typing `/design` to open the side-pane canvas immediately, or send a fu
 
 #### Games and animation
 
+Ask for an early playable preview with the complete action and a restart. Try “Show the full body as the character steps up and passes a lantern. Keep the receiving palm visible, then show the same moment in close-up.” For two expressions, hide the take names and watch which reaction comes first. If generation stops early, open the saved preview and check which actions actually work.
+
 For a character, ask for a silent replay and a close look at the important frames. Try “Have the lookout recognize someone and hide a smile. Move the cue to the other side and replay.” For a game, try “Cancel a pickup midway and stop on the next tile. Show when the fingers take the weight and when the toe leaves the ground.” If the rig only turns the head, independent eye movement remains unverified.
 
 Ask to play an actual route, check the result at contact and replay the final scene. For example, a generator can use the following checks on an HTML board with a score and a visible stage.
@@ -261,6 +263,8 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 <a id="banana-design-zh"></a>
 
 #### 游戏与动画
+
+可以要求先保存一版能完整播放或操作、能重来的预览。试试「用全身镜头拍角色迈上台阶、把提灯交给同伴。看清同伴的手掌托住提灯，再给同一刻的特写」。对比两种表情时，先遮住版本名，看哪个部位先有反应。如果生成中途停止，打开已保存的预览，确认哪些操作实际可用。
 
 角色表演可以先静音回放，再细看关键帧。例如「让守望者认出来人，忍住笑意。把线索换到另一侧再演一次」。游戏可以试「中途取消拾取，走到下一块地砖停下。指出手指何时承重、前脚掌何时离地」。如果模型只能转头，眼球是否独立转动仍需另验。
 

@@ -20,6 +20,15 @@ For new UI or a craft review, read [visual direction](./ui-direction.md) when ch
 
 For web and reading layouts, use flexible widths, semantic headers and grids that stack with `@container ag-board`. Use `data-doc-type="design-rfc"` on the root of a written RFC. For a fixed print layout use `<ag-doc-page>` or mark the outer poster with `data-doc-type="poster"`. Keep each device or slide at its intended dimensions. The standalone preview fits the stage to the available window.
 
+### First playable save
+
+For games and CG, spend the first part of the available budget on **one complete, replayable action**. Save it early with the requested art direction, working initial render, essential poses, real controls, outcome and restart. Prefer a single time source and reusable drawing functions. Defer optional modes, commentary, extra settings and ornamental scenery. During a short timed run aim to save by the first third. Keep that first tool payload compact (roughly 3,000–5,000 generated tokens when feasible). Prefer compact pose tables and shared geometry over verbose comments or duplicated markup. Reserve time to check the saved result and finish the handoff.
+
+- For a new HTML board call `design_upsert_board` with `workspaceRoot`, **`id`**, `label`, `platform`, `w`, `h`, `html`, `css` and `logicJs`. Use the active root exactly. Use `boardIds` for the probe and `boardId` inside each check. Confirm the returned preview path and board identity. A rejected request is unsaved. Correct the rejected field before adding more content.
+- Keep the scene and required controls together at use size. Put optional tools outside the stage. For a fixed camera reserve the same frame across state changes. Keep the main action visible when text wraps. Draw the initial frame immediately. Reset simulation, queued input and pending callbacks together.
+- Probe the saved board promptly. For a silent visual change without a text result, use a timed `changed` check on the visible stage. Use text assertions only for visible outcomes. Inspect the captured subject. If a probe argument is invalid, repair the check and rerun against the same board. For a confirmed defect make the smallest authorized source change. Preserve the last working preview and avoid full rewrites for incidental polish.
+- After the required checks, stop and report the playable entry, controls and remaining limitations. If time or tools run out, distinguish the last saved version from any unverified change. Never count a tool status as proof of a usable deliverable.
+
 ### Wire and check interactions
 
 Board logic executes as a classic script with `boardRoot` and `onAction` already in scope. Register actions and perform the initial render at the top level, or explicitly call a named initializer once. Exporting a function alone does not mount the view. Inspect the live first render before comparing alternatives.
@@ -65,6 +74,17 @@ For new or revised character acting, use the relevant [performance checks](./cha
 Deliver the playable or moving core early. Reserve time for preview validation before extra variations. Use a component-scoped data-role or data-action for repeated parts. A short literal data-ue-id selector is valid only for a unique child. Use the explicit instance-qualified ID when repeated.
 
 For a timed sequence, supply design_probe with playbackChecks on layer 3 in addition to ordinary interactionChecks. Each step optionally sends one keyDown, keyUp or click, then advances animation frames by advanceMs. Use expect for exact visible text and changed for a visible region's data-ue-id. Inspect the saved frames. The clock advances requestAnimationFrame and performance.now only. Check timers, media, physics and real-time pacing separately in the unmodified preview.
+
+For timed actions use the flat `playbackChecks` list below. Replace the example IDs with existing `data-ue-id` values. Each step takes at most one input. `changed` is one visible element ID string. A timed `expect` is one object with exact visible text. Only `interactionChecks` uses an array of expectations.
+
+```json
+{"boardIds":["gate"],"layers":[1,3],"playbackChecks":[
+  {"boardId":"gate","click":"raise","advanceMs":120,"changed":"gate-scene"},
+  {"boardId":"gate","advanceMs":600,"expect":{"ueId":"gate-state","text":"Open"}}
+]}
+```
+
+Combine a wait with an input, a visible change or a text check. A wait alone is invalid. Use at most 64 steps and 30,000 ms total. If validation fails, isolate one valid step, then restore the sequence. Report a remaining blocker instead of guessing argument shapes. Keep the full acceptance criteria intact.
 
 - Check before contact, at contact, on release, on a miss and after repeated input. Apply visible contact and score together. Restore controls at landing and verify early, buffered and late input separately.
 - Verify a real loss, reset and win with normal controls. Drive any demo from a successful recorded input sequence on the same simulation and seed. Assert the terminal state and retry count independently. Replay must never directly set the outcome.
