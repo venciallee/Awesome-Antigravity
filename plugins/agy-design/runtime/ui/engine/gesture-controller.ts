@@ -47,7 +47,13 @@ export interface GestureControllerHost {
   getMountedBoard: (boardId: string) => MountedBoardState | undefined;
   getSelectedBoardId: () => string | null;
   queryBoardsAtPoint: (wx: number, wy: number) => BoardSpatialEntry[];
-  hitTestShadowElement: (boardId: string, clientX: number, clientY: number, deepSelect: boolean) => string | null;
+  hitTestShadowElement: (
+    boardId: string,
+    clientX: number,
+    clientY: number,
+    deepSelect: boolean,
+    isHover?: boolean,
+  ) => string | null;
   onSelectBoard: (boardId: string | null, ueId: string | null) => void;
   onFocusPager: (boardId: string) => void;
   onInsertElement: (boardId: string, kind: 'text' | 'frame' | 'rect' | 'sticky') => void;
@@ -435,6 +441,13 @@ export class GestureController {
     }
 
     if (!this.dragSession) {
+      if (this.host.camera.isGesturing) {
+        if (this.lastHoverKey) {
+          this.lastHoverKey = '';
+          this.host.onSetHoveredUeRectWorld(null);
+        }
+        return;
+      }
       const targetEl = e.target as HTMLElement | null;
       const tool = this.host.getTool();
       if (
@@ -449,7 +462,13 @@ export class GestureController {
         if (topBoard) {
           const mounted = this.host.getMountedBoard(topBoard.id);
           const hId = mounted
-            ? this.host.hitTestShadowElement(topBoard.id, e.clientX, e.clientY, this.altKeyHeld || e.metaKey || e.ctrlKey)
+            ? this.host.hitTestShadowElement(
+                topBoard.id,
+                e.clientX,
+                e.clientY,
+                this.altKeyHeld || e.metaKey || e.ctrlKey,
+                true,
+              )
             : null;
           const local = hId && mounted ? mounted.localRectsByUeId.get(hId) : undefined;
           const nextKey = local ? `${topBoard.id}:${hId}` : '';

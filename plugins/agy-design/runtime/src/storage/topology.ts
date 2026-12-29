@@ -943,10 +943,14 @@ function readProjectRegistry(): ProjectRegistryFile {
   }
 }
 
+const MAX_REGISTRY_PROJECTS = 200;
+const MAX_STANDALONE_SCAN = 200;
+const MAX_SCRATCH_SCAN = 100;
+
 function writeProjectRegistry(registry: ProjectRegistryFile): void {
   const registryPath = getRecentProjectsRegistryPath();
   if (!registryPath) return;
-  const agProjects = (registry.antigravityProjects ?? []).slice(0, 60).map((entry) => ({
+  const agProjects = (registry.antigravityProjects ?? []).slice(0, MAX_REGISTRY_PROJECTS).map((entry) => ({
     workspacePath: resolve(entry.workspacePath),
     name: entry.name.trim() || basename(resolve(entry.workspacePath)) || 'Project',
     ...(entry.projectId?.trim() ? { projectId: entry.projectId.trim() } : {}),
@@ -962,7 +966,7 @@ function writeProjectRegistry(registry: ProjectRegistryFile): void {
       ? { currentAntigravityWorkspace: resolve(registry.currentAntigravityWorkspace) }
       : {}),
     ...(agProjects.length > 0 ? { antigravityProjects: agProjects } : {}),
-    projects: registry.projects.slice(0, 60),
+    projects: registry.projects.slice(0, MAX_REGISTRY_PROJECTS),
   };
   atomicWriteJson(registryPath, payload);
 }
@@ -1516,7 +1520,7 @@ export function recordRecentProject(
     const nextProjects: ProjectRegistryRecord[] = [
       nextRecord,
       ...registry.projects.filter((e) => resolve(e.rootPath) !== absRoot),
-    ].slice(0, 60);
+    ].slice(0, MAX_REGISTRY_PROJECTS);
     writeProjectRegistry({
       ...registry,
       ...(opts?.setActive
@@ -2170,7 +2174,7 @@ export async function listProjects(
     const standaloneDir = getStandaloneProjectsDir();
     if (standaloneDir && existsSync(standaloneDir)) {
       try {
-        for (const name of readdirSync(standaloneDir).slice(0, 60)) {
+        for (const name of readdirSync(standaloneDir).slice(0, MAX_STANDALONE_SCAN)) {
           const sub = join(standaloneDir, name);
           try {
             if (!statSync(sub).isDirectory()) continue;
@@ -2187,7 +2191,7 @@ export async function listProjects(
     const scratchDir = getScratchProjectsDir();
     if (scratchDir && existsSync(scratchDir)) {
       try {
-        const entries = readdirSync(scratchDir).slice(0, 40);
+        const entries = readdirSync(scratchDir).slice(0, MAX_SCRATCH_SCAN);
         for (const name of entries) {
           const sub = join(scratchDir, name);
           try {

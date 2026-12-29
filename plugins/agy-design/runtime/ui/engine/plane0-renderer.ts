@@ -138,6 +138,7 @@ export class Plane0Renderer<
   private cachedCssH = 0;
   private cachedDpr = 0;
   private cachedDotPattern: CachedDotPattern | null = null;
+  private readonly labelTruncCache = new Map<string, string>();
   private patternRebuildCount = 0;
   private lastGridDrawCalls = 0;
 
@@ -359,7 +360,13 @@ export class Plane0Renderer<
         ctx.font = '600 11px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
         const labelMaxW = Math.max(20, s.w - (s.w >= 64 ? 30 : 16));
         const labelStr = status === 'approved' ? `${b.label} 🔒` : b.label;
-        const displayLabel = truncateCanvasText(ctx, labelStr, labelMaxW);
+        const truncKey = `${labelStr}\0${Math.floor(labelMaxW / 6)}`;
+        let displayLabel = this.labelTruncCache.get(truncKey);
+        if (displayLabel === undefined) {
+          displayLabel = truncateCanvasText(ctx, labelStr, labelMaxW);
+          if (this.labelTruncCache.size >= 512) this.labelTruncCache.clear();
+          this.labelTruncCache.set(truncKey, displayLabel);
+        }
         if (displayLabel) {
           ctx.fillText(displayLabel, s.x + 11, s.y - 6);
         }
@@ -382,6 +389,7 @@ export class Plane0Renderer<
   public dispose(): void {
     this.clearThumbnails();
     this.cachedDotPattern = null;
+    this.labelTruncCache.clear();
   }
 
   private drawDotGridPattern(

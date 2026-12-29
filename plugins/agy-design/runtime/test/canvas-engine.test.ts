@@ -181,6 +181,78 @@ describe('4-Tier LOD Hysteresis & Strict LRU HydrationPool', () => {
     assert.equal(plan.toHydrate[0], 'b_6', 'Closest board to x=2400 should hydrate first');
   });
 
+  it('prevents mount/unmount strobe flicker on oversized heavy boards, remembered node counts, and active scroll gestures', () => {
+    const heavyPool = new HydrationPool({ maxLiveBoards: 4, maxTotalDomNodes: 2000 });
+    const centers = new Map<string, { x: number; y: number }>([
+      ['heavy-overview', { x: 0, y: 0 }],
+      ['neighbor-a', { x: 1600, y: 0 }],
+      ['neighbor-b', { x: 3200, y: 0 }],
+    ]);
+    heavyPool.recordMounted('heavy-overview', 7406, 'h_heavy', 100);
+    const desiredHeavy = new Set(['heavy-overview']);
+    const planHeavy = heavyPool.reconcile({
+      desiredLod2Ids: desiredHeavy,
+      prefetchIds: desiredHeavy,
+      pinnedIds: new Set(),
+      boardCenters: centers,
+      viewportCenter: { x: 0, y: 0 },
+      nowMs: 116,
+    });
+    assert.deepEqual(planHeavy.toDemoteToLod1, [], 'Sole desired heavy board must not be evicted on next frame');
+    assert.equal(heavyPool.isHydrated('heavy-overview'), true);
+
+    const pairPool = new HydrationPool({ maxLiveBoards: 4, maxTotalDomNodes: 4000 });
+    pairPool.recordMounted('neighbor-a', 2900, 'h_a', 100);
+    pairPool.recordMounted('neighbor-b', 2900, 'h_b', 101);
+    const pairDesired = new Set(['neighbor-a', 'neighbor-b']);
+    const p1 = pairPool.reconcile({
+      desiredLod2Ids: pairDesired,
+      prefetchIds: pairDesired,
+      pinnedIds: new Set(),
+      boardCenters: centers,
+      viewportCenter: { x: 1600, y: 0 },
+      nowMs: 200,
+    });
+    assert.deepEqual(p1.toDemoteToLod1, ['neighbor-b'], 'Furthest heavy board demotes once to satisfy cap');
+    assert.deepEqual(p1.toHydrate, [], 'Demoted board must not immediately re-admit via 250-node estimate');
+    const p2 = pairPool.reconcile({
+      desiredLod2Ids: pairDesired,
+      prefetchIds: pairDesired,
+      pinnedIds: new Set(),
+      boardCenters: centers,
+      viewportCenter: { x: 1600, y: 0 },
+      nowMs: 216,
+    });
+    assert.deepEqual(p2.toDemoteToLod1, [], 'Steady state must have zero evictions');
+    assert.deepEqual(p2.toHydrate, [], 'Steady state must have zero strobe re-hydrations');
+
+    const scrollPool = new HydrationPool({ maxLiveBoards: 1, maxTotalDomNodes: 4000 });
+    scrollPool.recordMounted('neighbor-a', 500, 'h_a', 100);
+    const scrollPlan = scrollPool.reconcile({
+      desiredLod2Ids: new Set(['neighbor-a', 'neighbor-b']),
+      prefetchIds: new Set(['neighbor-a', 'neighbor-b']),
+      pinnedIds: new Set(),
+      boardCenters: centers,
+      viewportCenter: { x: 3100, y: 0 },
+      nowMs: 250,
+      deferCandidateEvictions: true,
+    });
+    assert.deepEqual(scrollPlan.toDemoteToLod1, [], 'Must not evict live board mid-scroll while hydration is paused');
+    assert.deepEqual(scrollPlan.toHydrate, [], 'Must not enqueue non-pinned evicting candidates mid-scroll');
+  });
+
+  it('keeps scroll hot path free of eager layer extraction, gesture hover hit-tests, and mid-scroll board fetches', () => {
+    const uiDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'ui');
+    const mounterSrc = readFileSync(resolve(uiDir, 'engine', 'board-mounter.ts'), 'utf8');
+    const gestureSrc = readFileSync(resolve(uiDir, 'engine', 'gesture-controller.ts'), 'utf8');
+    const canvasSrc = readFileSync(resolve(uiDir, 'canvas.ts'), 'utf8');
+    assert.match(mounterSrc, /public ensureLayersExtracted\(/);
+    assert.match(mounterSrc, /layersExtracted: false/);
+    assert.match(mounterSrc, /public getMountedIdSet\(\)/);
+    assert.match(gestureSrc, /if \(this\.host\.camera\.isGesturing\)/);
+    assert.match(canvasSrc, /if \(!this\.camera\.isGesturing\)\s*\{\s*if \(missingHtml\.length > 0\)/);
+  });
+
   it('evicts BitmapLruCache entries over byte budget and invokes .close()', () => {
     let closedCount = 0;
     const cache = new BitmapLruCache<{ width: number; height: number; close: () => void }>(4000);

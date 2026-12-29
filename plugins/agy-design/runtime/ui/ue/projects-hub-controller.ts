@@ -411,6 +411,24 @@ export function normalizeHubProject(raw: Record<string, unknown>): HubProjectIte
   };
 }
 
+const HUB_POLL_INTERVAL_MS = 8000;
+const HUB_STALE_REFRESH_COOLDOWN_MS = 1500;
+
+function computeProjectsSnapshotDigest(
+  projects: readonly HubProjectItem[],
+  activeProjectRoot?: string,
+  currentAntigravityWorkspace?: string,
+): string {
+  return `${activeProjectRoot ?? ''}::${currentAntigravityWorkspace ?? ''}||${projects
+    .map(
+      (p) =>
+        `${p.rootPath}|${p.title}|${p.source}|${p.archived ? 1 : 0}|${p.boardCount}|${p.draftCount}|${p.inReviewCount}|${p.approvedCount}|${p.updatedAt ?? ''}|${p.linkedWorkspacePath ?? ''}|${p.previewBoards
+          .map((b) => `${b.id}:${b.contentHash ?? ''}:${b.status}`)
+          .join(',')}`,
+    )
+    .join(';')}`;
+}
+
 export class ProjectsHubController {
   private readonly root: HTMLElement;
   private readonly host: ProjectsHubHost;
@@ -444,7 +462,12 @@ export class ProjectsHubController {
   private modal: ActiveModalState = null;
   private startingChatRoot: string | null = null;
   private loadingDrafts = false;
+  private hasLoadedDrafts = false;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
+  private refreshInFlight: Promise<void> | null = null;
+  private lastRefreshAt = 0;
+  private projectsSnapshotDigest = '';
+  private hubPollTimer: ReturnType<typeof setInterval> | null = null;
 
   // Real UI cover preview state (bounded LRU caches + IntersectionObserver lazy batching)
   private readonly previewCache = new Map<string, HubBoardPreviewEntry>();
@@ -472,6 +495,7 @@ export class ProjectsHubController {
 
   public dispose(): void {
     this.ac.abort();
+    this.stopHubPoller();
     if (this.searchTimer) {
       clearTimeout(this.searchTimer);
       this.searchTimer = null;
@@ -504,10 +528,38 @@ export class ProjectsHubController {
   public setProjectsSnapshot(projects: HubProjectItem[], activeProjectRoot?: string): void {
     this.projects = projects;
     if (activeProjectRoot) this.activeProjectRoot = activeProjectRoot;
+    this.projectsSnapshotDigest = computeProjectsSnapshotDigest(
+      this.projects,
+      this.activeProjectRoot,
+      this.currentAntigravityWorkspace,
+    );
     this.syncHeaderCounts();
     if (this.openState && this.activeTab === 'projects') {
       this.renderBody();
     }
+  }
+
+  private startHubPoller(): void {
+    if (this.hubPollTimer) return;
+    this.hubPollTimer = setInterval(() => {
+      if (!this.openState || this.modal !== null) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void this.refreshIfStale(HUB_POLL_INTERVAL_MS - 1000);
+    }, HUB_POLL_INTERVAL_MS);
+  }
+
+  private stopHubPoller(): void {
+    if (this.hubPollTimer) {
+      clearInterval(this.hubPollTimer);
+      this.hubPollTimer = null;
+    }
+  }
+
+  public refreshIfStale(minIntervalMs = HUB_STALE_REFRESH_COOLDOWN_MS): Promise<void> {
+    if (!this.openState) return Promise.resolve();
+    if (this.refreshInFlight) return this.refreshInFlight;
+    if (Date.now() - this.lastRefreshAt < minIntervalMs) return Promise.resolve();
+    return this.refreshData({ silent: true });
   }
 
   public syncThemeButton(): void {
@@ -531,6 +583,7 @@ export class ProjectsHubController {
     this.syncTabButtons();
     this.renderBody();
     requestAnimationFrame(() => this.updateSegmentedThumb());
+    this.startHubPoller();
 
     await this.refreshData();
   }
@@ -544,6 +597,7 @@ export class ProjectsHubController {
       this.syncTabButtons();
       this.renderBody();
       requestAnimationFrame(() => this.updateSegmentedThumb());
+      this.startHubPoller();
       void this.refreshData();
     }
     this.modal = {
@@ -560,6 +614,7 @@ export class ProjectsHubController {
   public close(): void {
     if (!this.openState) return;
     this.openState = false;
+    this.stopHubPoller();
     this.openCardMenuRoot = null;
     this.modal = null;
     this.previewRenderEpoch += 1;
@@ -596,38 +651,70 @@ export class ProjectsHubController {
     return true;
   }
 
-  public async refreshData(): Promise<void> {
-    this.failedPreviewKeys.clear();
-    try {
-      const projRes = await this.host.onRefreshProjects(true);
-      this.projects = projRes.projects;
-      if (projRes.activeProjectRoot) this.activeProjectRoot = projRes.activeProjectRoot;
-      if (Array.isArray(projRes.antigravityProjects)) {
-        this.antigravityProjects = projRes.antigravityProjects;
+  public async refreshData(opts?: { silent?: boolean }): Promise<void> {
+    if (this.refreshInFlight) return this.refreshInFlight;
+    const silent = opts?.silent === true;
+    const run = async (): Promise<void> => {
+      const refreshBtn = this.root.querySelector<HTMLButtonElement>('#hub-btn-refresh');
+      if (!silent) {
+        this.failedPreviewKeys.clear();
+        if (refreshBtn) refreshBtn.dataset.loading = 'true';
       }
-      if (projRes.currentAntigravityWorkspace !== undefined) {
-        this.currentAntigravityWorkspace = projRes.currentAntigravityWorkspace;
+      let projectsChanged = false;
+      try {
+        const projRes = await this.host.onRefreshProjects(true);
+        const nextActiveRoot = projRes.activeProjectRoot || this.activeProjectRoot;
+        const nextAgWs =
+          projRes.currentAntigravityWorkspace !== undefined
+            ? projRes.currentAntigravityWorkspace
+            : this.currentAntigravityWorkspace;
+        const nextDigest = computeProjectsSnapshotDigest(projRes.projects, nextActiveRoot, nextAgWs);
+        projectsChanged = nextDigest !== this.projectsSnapshotDigest;
+        this.projects = projRes.projects;
+        if (projRes.activeProjectRoot) this.activeProjectRoot = projRes.activeProjectRoot;
+        if (Array.isArray(projRes.antigravityProjects)) {
+          this.antigravityProjects = projRes.antigravityProjects;
+        }
+        if (projRes.currentAntigravityWorkspace !== undefined) {
+          this.currentAntigravityWorkspace = projRes.currentAntigravityWorkspace;
+        }
+        this.projectsSnapshotDigest = nextDigest;
+        this.lastRefreshAt = Date.now();
+        const validRoots = new Set(this.projects.map((p) => p.rootPath));
+        for (const r of Array.from(this.selectedProjectRoots)) {
+          if (!validRoots.has(r)) this.selectedProjectRoots.delete(r);
+        }
+        if (this.openCardMenuRoot && !validRoots.has(this.openCardMenuRoot)) {
+          this.openCardMenuRoot = null;
+        }
+      } catch {
+        // Keep last known project list on transient error
       }
-      const validRoots = new Set(this.projects.map((p) => p.rootPath));
-      for (const r of Array.from(this.selectedProjectRoots)) {
-        if (!validRoots.has(r)) this.selectedProjectRoots.delete(r);
-      }
-    } catch {
-      // Keep last known project list on transient error
-    }
 
-    this.syncHeaderCounts();
-    if (this.openState && this.activeTab === 'projects') {
-      this.renderBody();
-      requestAnimationFrame(() => this.updateSegmentedThumb());
-    }
+      this.syncHeaderCounts();
+      if (this.openState && this.activeTab === 'projects' && (!silent || projectsChanged)) {
+        this.renderBody();
+        requestAnimationFrame(() => this.updateSegmentedThumb());
+      }
 
-    await this.refreshDraftsOnly();
-    this.syncHeaderCounts();
-    if (this.openState) {
-      this.renderBody();
-      requestAnimationFrame(() => this.updateSegmentedThumb());
-    }
+      const shouldRefreshDrafts =
+        !silent || this.activeTab === 'drafts' || projectsChanged || !this.hasLoadedDrafts;
+      if (shouldRefreshDrafts) {
+        await this.refreshDraftsOnly();
+        this.syncHeaderCounts();
+        if (this.openState && (!silent || this.activeTab === 'drafts' || projectsChanged)) {
+          this.renderBody();
+          requestAnimationFrame(() => this.updateSegmentedThumb());
+        }
+      }
+      if (refreshBtn) delete refreshBtn.dataset.loading;
+    };
+
+    const p = run().finally(() => {
+      if (this.refreshInFlight === p) this.refreshInFlight = null;
+    });
+    this.refreshInFlight = p;
+    return p;
   }
 
   private async refreshDraftsOnly(): Promise<void> {
@@ -648,6 +735,7 @@ export class ProjectsHubController {
     } catch {
       // Keep previous drafts snapshot
     } finally {
+      this.hasLoadedDrafts = true;
       this.loadingDrafts = false;
     }
   }
@@ -665,6 +753,8 @@ export class ProjectsHubController {
         this.syncHeaderCounts();
         if (this.openState && this.activeTab === 'drafts') this.renderBody();
       });
+    } else {
+      void this.refreshIfStale(HUB_STALE_REFRESH_COOLDOWN_MS);
     }
   }
 
@@ -702,6 +792,12 @@ export class ProjectsHubController {
         </label>
 
         <div class="hub-topbar-right">
+          <button type="button" class="hub-icon-btn" id="hub-btn-refresh" aria-label="Refresh projects" title="Refresh projects">
+            <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M16.25 10a6.25 6.25 0 1 1-1.6-4.18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              <path d="M16.25 3.75v2.75h-2.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
           <button type="button" class="hub-icon-btn" id="hub-btn-theme" aria-label="Toggle theme" title="Toggle Dark / Light"></button>
           <button type="button" class="hub-primary-btn" id="hub-btn-new-project">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -729,6 +825,9 @@ export class ProjectsHubController {
     this.root.querySelector('#hub-tab-projects')?.addEventListener('click', () => this.switchTab('projects'), { signal });
     this.root.querySelector('#hub-tab-drafts')?.addEventListener('click', () => this.switchTab('drafts'), { signal });
     this.root.querySelector('#hub-btn-back-canvas')?.addEventListener('click', () => this.close(), { signal });
+    this.root.querySelector('#hub-btn-refresh')?.addEventListener('click', () => {
+      void this.refreshData();
+    }, { signal });
     this.root.querySelector('#hub-btn-theme')?.addEventListener('click', () => {
       this.host.onToggleTheme();
       this.syncThemeButton();
