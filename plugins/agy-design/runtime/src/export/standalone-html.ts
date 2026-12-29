@@ -104,11 +104,41 @@ function prefixSingleSelector(rawSelector: string, scopePrefix: string): string 
   if (sel.startsWith(scopePrefix)) return sel;
   if (/^(?:from|to|\d+(?:\.\d+)?%)$/i.test(sel)) return sel;
 
-  // Map document-root selectors (:root, html, body) onto the scoped board container
-  if (/^(?::root|html|body)$/i.test(sel)) return scopePrefix;
+  // Map Shadow DOM :host(...) selectors onto the scoped board container
+  if (/^:host\(/i.test(sel)) {
+    let depth = 0;
+    let quote: string | null = null;
+    const openIdx = sel.indexOf('(');
+    let closeIdx = -1;
+    for (let i = openIdx; i < sel.length; i += 1) {
+      const ch = sel[i]!;
+      if (quote) {
+        if (ch === '\\') i += 1;
+        else if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '(') {
+        depth += 1;
+      } else if (ch === ')') {
+        depth -= 1;
+        if (depth === 0) {
+          closeIdx = i;
+          break;
+        }
+      }
+    }
+    if (closeIdx > openIdx) {
+      const inner = sel.slice(openIdx + 1, closeIdx).trim();
+      const after = sel.slice(closeIdx + 1);
+      return `${scopePrefix}${inner}${after}`;
+    }
+  }
+
+  // Map document/shadow root selectors (:root, :host, .ag-board-root, html, body) onto the scoped board container
+  if (/^(?::root|:host|\.ag-board-root|html|body)$/i.test(sel)) return scopePrefix;
   if (/^(?:html\s*,\s*body|body\s*,\s*html)$/i.test(sel)) return scopePrefix;
 
-  const replacedRoot = sel.replace(/^(?::root|html|body)(?=[\s>+~.:[#]|$)/i, scopePrefix);
+  const replacedRoot = sel.replace(/^(?::root|:host|\.ag-board-root|html|body)(?=[\s>+~.:[#]|$)/i, scopePrefix);
   if (replacedRoot !== sel) return replacedRoot;
 
   return `${scopePrefix} ${sel}`;

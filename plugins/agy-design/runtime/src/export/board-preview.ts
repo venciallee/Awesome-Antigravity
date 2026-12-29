@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { compileBoard } from '../compiler/index.ts';
+import { compileBoard, expandHostSelectorsForLightDom } from '../compiler/index.ts';
 import { resolveActivePacks } from '../packs/index.ts';
 import { compileTweaksToCss, escapeHtmlText, inferMimeType, readManifest, readTweaks, resolveDesignPath } from '../storage/workspace.ts';
 import { previewLayout } from './preview-layout.ts';
@@ -80,17 +80,19 @@ export function compileStandaloneBoardPreviewHtml(
   const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
   const previewRelPath = `previews/${safeId}.html`;
 
-  // Ensure :root receives token vars alongside :host, .ag-board-root
-  const previewCss = resolveAssetsForStandalonePreview(
-    workspaceRoot,
-    [
-      '@layer reset, tokens, pack, component, board, overrides, tweaks;',
-      packTokensCss,
-      compiled.css,
-      tweaksCss,
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
+  // Ensure Light DOM .ag-board-root receives :host and :host(...) token/tweak/board rules
+  const previewCss = expandHostSelectorsForLightDom(
+    resolveAssetsForStandalonePreview(
+      workspaceRoot,
+      [
+        '@layer reset, tokens, pack, component, board, overrides, tweaks;',
+        packTokensCss,
+        compiled.css,
+        tweaksCss,
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    ),
   );
 
   const logic = compiled.logicJs && opts.transformController ? opts.transformController(compiled.logicJs) : compiled.logicJs;

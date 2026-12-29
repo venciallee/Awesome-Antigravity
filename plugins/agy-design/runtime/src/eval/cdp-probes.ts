@@ -1,4 +1,5 @@
 import { mountImages } from './preview-assets.ts';
+import { expandHostSelectorsForLightDom } from '../compiler/index.ts';
 import { resolvePreviewSurfaceMode } from '../compiler/preview.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -108,9 +109,9 @@ function wrapBoardHtmlForProbe(
   const mode = resolvePreviewSurfaceMode(boardHtml, board.dominantBg);
   const cascadeStyle = `<style>
 @layer tokens, pack, starter, board, overrides, tweaks;
-${tokensCss}
-${packCss}
-${tweaksCss}
+${expandHostSelectorsForLightDom(tokensCss)}
+${expandHostSelectorsForLightDom(packCss)}
+${expandHostSelectorsForLightDom(tweaksCss)}
 </style>`;
 
   if (/<html[\s>]/i.test(boardHtml)) {
