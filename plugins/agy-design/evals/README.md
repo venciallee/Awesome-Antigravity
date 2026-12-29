@@ -2,6 +2,12 @@
 
 This directory provides a zero-dependency offline evaluation and hill-climbing harness for quantitatively measuring improvements to AGY Design's skills, starter components, and Design Packs.
 
+## Compare UI skill revisions
+
+Use the [paired UI study](ui-study/README.md) for 24 tasks across seven product families, repeated generation, local browser replay, reversed blind judgments and same-version controls. The report separates production reliability, task fit and craft, with nine diagnostic dimensions. Keep generated material outside source control.
+
+用[界面对照评测](ui-study/README.md)比较两版 Skill 的首稿。24 题覆盖 7 类场景，支持重复生成、浏览器回放、换序盲评与同版本对照。按题汇总，分别报告生成稳定性、任务表现和视觉工艺。
+
 ## Principal evaluation
 
 Use the [52-task development suite](principal/README.md) for interactive evidence. The 42 fixtures below test the harness. The legacy 100 prompts are a catalog, and the math self-check uses synthetic predictions. None of these counts establishes a design rating.

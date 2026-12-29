@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "unit": "task",
+  "repetitions": 3,
+  "conditions": [
+    "baseline",
+    "candidate"
+  ],
+  "outcomes": [
+    "craft",
+    "task"
+  ],
+  "dimensions": {
+    "color": [
+      "Color",
+      "Muted and selected states are indistinguishable.",
+      "Roles read in each state without hue alone.",
+      "Changing content preserves emphasis and legibility in both states.",
+      "Compare selected, warning and disabled cues without hue."
+    ],
+    "motion": [
+      "Motion",
+      "Transition obscures the change or finishes on stale content.",
+      "State responds promptly and settles correctly.",
+      "The transition explains cause, reverses coherently and remains usable with reduced motion.",
+      "Replay the same action, interrupt it and inspect a middle frame. Static evidence alone is insufficient."
+    ],
+    "layout": [
+      "Layout",
+      "The decision and its evidence are separated or off screen.",
+      "A reader can find the object, control and result.",
+      "Reading order survives reflow, long text and the changed state.",
+      "Compare the two widths with the same content and action."
+    ],
+    "type": [
+      "Typography",
+      "Names, units or labels wrap ambiguously or collide.",
+      "Hierarchy and values are readable at use size.",
+      "Measure, contrast, rhythm and glyph alignment preserve hierarchy at both widths.",
+      "Inspect the longest name, units and punctuation at actual size."
+    ],
+    "identity": [
+      "Identity",
+      "The interface could be relabeled for an unrelated task.",
+      "A distinct cue relates to the actual subject.",
+      "The cue also explains a meaningful change without obscuring controls.",
+      "Cover the name and check which task-specific cue survives."
+    ],
+    "aesthetics": [
+      "Aesthetics",
+      "Competing masses or ornament undermine the intended feeling.",
+      "Weight and rhythm support a coherent first read.",
+      "Balance and variation stay compelling after input and reflow.",
+      "Name what leads, what competes and what should stay quiet."
+    ],
+    "spacing": [
+      "Spacing",
+      "Labels group with the wrong objects or controls crowd neighbors.",
+      "Related content stays together and peers align.",
+      "Pauses and density support both scanning and close reading at both widths.",
+      "Check the gaps within and between groups on each axis."
+    ],
+    "consistency": [
+      "Consistency",
+      "Labels, direction or selection disagree across states.",
+      "The same roles keep their meaning.",
+      "The same object and scope remain traceable through return and reflow.",
+      "Follow one value or object across action and recovery."
+    ],
+    "touch": [
+      "Tactility",
+      "A target is unclear, moves away or falsely suggests completion.",
+      "Input has visible local acknowledgment and a clear committed state.",
+      "Focus, hold, release and cancellation are distinguishable without a moving target.",
+      "Compare rest, held and completed states. Hardware vibration needs device evidence."
+    ]
+  },
+  "layers": [
+    [
+      "integrity",
+      "Launch, fact and state checks, recovery, accessibility observations and reflow. A reproduced contradiction blocks that task."
+    ],
+    [
+      "task",
+      "Locate the decision, take the action and verify the correct answer without ambiguous context."
+    ],
+    [
+      "structure",
+      "Read order, grouping and continuity at both widths."
+    ],
+    [
+      "craft",
+      "Independent observations of color, type, spacing, animation and feedback."
+    ],
+    [
+      "experience",
+      "Identity, emotional fit and aesthetic coherence. Do not sum overlapping dimensions."
+    ]
+  ],
+  "comparison": {
+    "craft": "Choose the more coherent and distinctive composition at use size, citing a tradeoff. Do not infer correctness from looks.",
+    "task": "Choose the result that makes the assigned question easiest to answer correctly. Separate preference from verified behavior.",
+    "rule": "Use the same evidence in reverse order. Require agreement per endpoint. Count a split, unknown, both inadequate and tie separately. Never combine nine diagnostics into votes.",
+    "uncertainty": "Report task-level counts. Compare only paired trials. Require a complete majority of planned repetitions per task. Use two-sided exact sign test over decisive tasks, never dimensions. Missing data cannot produce a release decision.",
+    "repair": "Freeze first attempts separately from any later repair. A failure or timeout stays in the denominator. Keep detector versions fixed per pass."
+  }
+}
