@@ -189,6 +189,18 @@ function inspectActions(lookup                     ) {
       y = r.y + r.height / 2;
     return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
   }
+  // An unreflected property can leave a different chart or icon visible,
+  // particularly when the controller creates new SVG nodes after startup.
+  function staleGraphic() {
+    for (const node of root.querySelectorAll('svg,svg *')) {
+      if (node.namespaceURI !== 'http://www.w3.org/2000/svg' || !Object.hasOwn(node, 'hidden')) continue;
+      const flag = Object.getOwnPropertyDescriptor(node, 'hidden')?.value;
+      if (typeof flag !== 'boolean' || flag === node.hasAttribute('hidden')) continue;
+      if ((getComputedStyle(node).display === 'none') !== flag)
+        return node.closest('[data-ue-id]')?.getAttribute('data-ue-id') || 'svg';
+    }
+    return null;
+  }
   const matchingIntent = (intent        ) =>
     Array.from(root.querySelectorAll             ('[data-intent]')).filter(
       (el) => el.dataset.intent === intent && visible(el) && enabled(el),
@@ -250,6 +262,7 @@ function inspectActions(lookup                     ) {
     state,
     content,
     panelText,
+    staleGraphic,
     point,
     find,
     visible,
@@ -389,7 +402,7 @@ export async function auditActions(
                      
                                            
       (`(async () => {
-      const {find,visible,state,normalize,matchingIntent,content,panelText} = ${inspect};
+      const {find,visible,state,normalize,matchingIntent,content,panelText,staleGraphic} = ${inspect};
       const trip = ${JSON.stringify(trip ?? null)};
       const singleUse = ${JSON.stringify(intent ?? null)};
       const {attr,wanted,before,siblings,initial,snapshot,panelWasVisible} = ${JSON.stringify(target)};
@@ -436,6 +449,11 @@ export async function auditActions(
         }
         if (singleUse && matchingIntent(singleUse).length) {
           result = {code:'ACTION-INTENT',detail:'A completed decision remains available: '+singleUse};
+          continue;
+        }
+        const stale=staleGraphic();
+        if (stale) {
+          result={code:'ACTION-GRAPHIC',detail:'SVG visibility disagrees with the requested state at '+stale+'. Use toggleAttribute("hidden", ...) and a scoped display rule, then check the graphic itself.'};
           continue;
         }
         if (!wanted && state()===before) {

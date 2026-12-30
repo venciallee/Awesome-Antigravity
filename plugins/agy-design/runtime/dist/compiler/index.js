@@ -149,7 +149,8 @@ function sanitizeAndExtract(
  * Stage 2: Deterministic streaming HTML tokenizer that auto-stamps `data-ue-id`
  * and computes `astPath` index without mutating SVG internals or inert script tags.
  */
-export function autoStampUeIds(html        )                                                 {
+export function autoStampUeIds(html        )                                                                             {
+  let hasHiddenGraphic = false;
   const ueIdIndex                    = [];
   const usedIds = new Set        ();
 
@@ -197,6 +198,7 @@ export function autoStampUeIds(html        )                                    
       const astPath = parent.path ? `${parent.path}/${lower}[${idx}]` : `${lower}[${idx}]`;
 
       const insideSvg = svgDepth > 0;
+      if ((insideSvg || lower === 'svg') && /\shidden(?:\s|=|$)/i.test(attrs)) hasHiddenGraphic = true;
       if (lower === 'svg' && !isVoid) svgDepth += 1;
 
       let result = full;
@@ -234,7 +236,7 @@ export function autoStampUeIds(html        )                                    
     },
   );
 
-  return { html: out, ueIdIndex };
+  return { html: out, ueIdIndex, ...(hasHiddenGraphic ? {hasHiddenGraphic} : {}) };
 }
 
 const SPACING_SCALE                         = {
@@ -1045,6 +1047,25 @@ function resolvePartLookups(js        ) {
     .join('\n');
 }
 
+// SVG has no HTMLElement.hidden reflection. Bind only groups that already
+// declare a hidden alternative, without changing a browser prototype or the source.
+function linkGraphicVisibility(root         ) {
+  const groups = new Set         ();
+  for (const node of root.querySelectorAll('svg[hidden],svg [hidden]')) {
+    if (node.parentElement) groups.add(node.parentElement);
+  }
+  for (const group of groups) {
+    for (const el of group.children) {
+      if (el.namespaceURI !== 'http://www.w3.org/2000/svg' || 'hidden' in el) continue;
+      Object.defineProperty(el, 'hidden', {
+        configurable: true,
+        get() { return el.hasAttribute('hidden'); },
+        set(value) { el.toggleAttribute('hidden', Boolean(value)); },
+      });
+    }
+  }
+}
+
 function sanitizeSeparatedLogicJs(
   rawLogicJs                    ,
   diagnostics                     ,
@@ -1148,10 +1169,16 @@ export function compileBoardSource(
     : componentAnnotatedHtml;
 
   // Stage 2: Deterministic data-ue-id stamping
-  const { html: stampedHtml, ueIdIndex } = autoStampUeIds(iconExpandedHtml);
+  const { html: stampedHtml, ueIdIndex, hasHiddenGraphic } = autoStampUeIds(iconExpandedHtml);
 
   // Stage 3: Utility CSS generation
-  const utilCss = generateUtilityCss(stampedHtml);
+  const separatedLogic = sanitizeSeparatedLogicJs(opts.logicJs, diagnostics);
+  const logic = [separatedLogic, inlineJs.trim()].filter(Boolean).join('\n\n');
+  const graphicVisibility = hasHiddenGraphic && /\.hidden\b/.test(logic);
+  const utilCss = [
+    generateUtilityCss(stampedHtml),
+    graphicVisibility ? '@layer reset { :where(svg[hidden], svg [hidden]) { display: none !important; } }' : '',
+  ].filter(Boolean).join('\n\n');
 
   // Stage 4: 4-Layer CSS Cascade Composition:
   //   Layer 1: tokens.css -> Layer 2: .design/components/*.css + <ag-part> CSS -> Layer 3: utility + boards/<id>.css + inline CSS
@@ -1193,14 +1220,13 @@ export function compileBoardSource(
       : { html: stampedHtml, css: mergedCss, externalAssets: [] };
 
   // Layer 4: Separated interaction/state controller JS (strictly isolated from HTML markup)
-  const separatedLogic = sanitizeSeparatedLogicJs(opts.logicJs, diagnostics);
-  const authoredLogic = resolvePartSelectors(
-    [separatedLogic, inlineJs.trim()].filter(Boolean).join('\n\n'), assetResult.html, diagnostics,
-  );
-
-  const combinedLogicJs = authoredLogic.startsWith('/* @agy-game */')
-    ? `const agyGame = (${createGameKit.toString()})(globalThis.__agyRecordPlan);\n${authoredLogic}`
-    : authoredLogic;
+  const authoredLogic = resolvePartSelectors(logic, assetResult.html, diagnostics);
+  const combinedLogicJs = [
+    authoredLogic.startsWith('/* @agy-game */')
+      ? `const agyGame = (${createGameKit.toString()})(globalThis.__agyRecordPlan);` : '',
+    graphicVisibility ? `(${linkGraphicVisibility.toString()})(boardRoot);` : '',
+    authoredLogic,
+  ].filter(Boolean).join('\n');
 
   return {
     boardId: opts.boardId,

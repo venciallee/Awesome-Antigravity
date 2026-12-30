@@ -188,6 +188,8 @@ For a temporary detail view, ask to open a particular item, check its contents, 
 
 Use a short, visible detail in the panel. The check clicks the dismiss control inside it and captures both views. The original trigger must be reachable again at the same position without the probe scrolling it back. Use separate steps when closing intentionally changes the layout. A notice or a toggle can be the correct result of a different task. The probe flags clicks with only that evidence so you can check their purpose.
 
+For a chart with alternate SVG layers, switch the selection and check the visible drawing as well as the caption. A controller can use `hidden` on sibling SVG elements when an alternative starts with a `hidden` attribute. For dynamically inserted layers, toggle an explicit attribute and set the corresponding CSS. A mismatch can surface as `ACTION-GRAPHIC`. This check cannot establish that the graph represents the right data.
+
 ### Check one task in two themes
 
 For a one-time action, give each competing trigger for the same object the same `data-intent`, for example `reserve.seat`. Put `singleUseIntent: "reserve.seat"` on the click check alongside the expected receipt. The probe checks for one visible enabled trigger before clicking and none at the observed result. This covers the current screen and marked controls only. If CSS exposes a supposedly hidden action, inspect the saved step image and the display styles of its ancestors. Verify persistence and server-side deduplication separately.
@@ -428,6 +430,8 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 ### 查看详情并返回
 
 需要临时详情页时，要求打开指定对象、核实内容、关闭并返回原入口。上方英文 JSON 示例在 `interactionChecks` 中为打开操作添加 `roundTrip`，用 `panel` 和 `close` 指定面板及其内部的关闭控件，`expect` 检查面板中用于辨认对象的可见文字。检查器点击关闭，核实原入口仍在原位置且可以点击，并保存两张截图。如果设计要求关闭后主动改变布局，请分步检查。对于只有通知或控件自身状态变化的点击，检查器会单列证据范围，请按该操作原本的用途判断。
+
+含多组 SVG 图层的图表需要切换选项，同时核对实际图形与标题。有备选图层初始声明了 `hidden` 属性时，控制器可用 `hidden` 切换同级 SVG 元素。动态插入的图层建议显式切换属性并定义对应 CSS。检测到属性与显示状态不一致时会提示 `ACTION-GRAPHIC`。图表是否对应正确数据仍需核对。
 
 ### 同一任务对照深浅主题
 
