@@ -83,6 +83,8 @@ The studio view returns up to 24 inherited roles per page, prioritizing bindings
 
 Where project-wide token editing is authorized, preview `design_index_system` with `roleTokens: [{"role":"label-ink","value":"#203731"}]`. Inspect the affected drafts and source values, then pass the same list with `previewOnly:false` and `expectedHash` from `previewHash`. Use the returned `var(--ag-inherited-label-ink)` in matching roles. This writes project token files and may affect every consumer. Keep separate values for different themes and platforms.
 
+To carry role bindings to an unlocked source draft, call `design_upsert_board` with `id` and `inheritRolesFrom` set to the reference board ID. The preview lists matching CSS aliases on the same platform. It considers simple top-level selectors, matching custom property names and identical scalar values tied to registered project roles. Ambiguous declarations and nested rules need manual inspection. After reviewing an authorized edit, pass the same IDs with `expectedRoleHash` set to the returned `previewHash`. Only the target CSS changes. Refresh untouched theme copies separately and check both appearances.
+
 Author inspection stays separate from independent evidence. Supply `reviewer` as `independent` or `user` only for an actual external observation. The [optional model review command](../../plugins/agy-design/evals/visual/README.md#optional-model-review) sends approved image pairs and briefs to a chosen AGY model in both orders. It can consume model quota. The default probe makes no such request. For a redesign, [request a critique of the current work or compare saved revisions](../../plugins/agy-design/evals/visual/README.md#review-a-revision). Inspect the actual inputs first. The local `feedback.json` pairs each comment with its actual image order. Review the file and its image copies before sharing it with a design author. A visual preference leaves approval and device evidence unchanged.
 
 ### Use it
@@ -206,7 +208,7 @@ For a temporary detail view, ask to open a particular item, check its contents, 
 
 Use a short, visible detail in the panel. The check clicks the dismiss control inside it and captures both views. The original trigger must be reachable again at the same position without the probe scrolling it back. Use separate steps when closing intentionally changes the layout. A notice or a toggle can be the correct result of a different task. The probe flags clicks with only that evidence so you can check their purpose.
 
-The density check reports overall occupancy and separates the bounds of noninteractive illustrations from controls. It recognizes loaded images and labeled static inline SVG artwork in figures, hero areas and subject regions. Review composition within the artwork yourself.
+The density check measures the union of visible text and control rectangles within the viewport. It reports media bounds separately from controls. A partial sample cannot establish the density of the complete screen. It recognizes loaded images and labeled static inline SVG artwork in figures, hero areas and subject regions. Review composition within the artwork yourself.
 
 For a chart with alternate SVG layers, switch the selection and check the visible drawing as well as the caption. A controller can use `hidden` on sibling SVG elements when an alternative starts with a `hidden` attribute. For dynamically inserted layers, toggle an explicit attribute and set the corresponding CSS. A mismatch can surface as `ACTION-GRAPHIC`. This check cannot establish that the graph represents the right data.
 
@@ -225,6 +227,8 @@ For an edit, include `"edit":{"ueId":"body","text":"Sample line","position":"sta
 If a long list places a result outside the initial viewport, add `reveal: true` to that expectation and use a contiguous text fragment. The probe captures the original post-click view first, scrolls to that result and saves a separate screenshot. Omit this flag to require simultaneous visibility. Use a separate step for a panel round trip.
 
 Use expectations such as `{"ueId":"quantity","text":"2","change":"updates","exact":true}` to require a visible value to change to precisely 2. Use `appears` for a newly visible destination and `unchanged` for a value that must stay put. Only use a notification as evidence when notification is the intended outcome.
+
+Linked views can display identical colors while only one follows the palette. The browser probe temporarily varies registered inherited hex colors in its isolated document, restores the originals and compares matching roles. Review `observed.*.rolePaint` for text and fill responses. This detects different responses, not the intended meaning of a token. When a link appears after a local action, include the opening step, tap and expected destination in one `journeys` sequence. Inspect the result even when the control starts hidden.
 
 When comparing revisions, inspect the number of automatic targets retained. An action that used to work and is no longer exercised counts as a regression. A dropped failure is an evidence gap. A new successful action does not cancel an omission. Repeating the same build, boards and plan immediately without an explicit baseline retains the previous missing automatic targets. A different task needs its own checks. If a control was removed deliberately, review the new scope and record a separate baseline.
 
@@ -367,6 +371,8 @@ studio 视图优先列出参考源码中用到的继承角色，每页最多 24 
 
 获准调整项目设计系统时，先用 `design_index_system` 传入 `roleTokens: [{"role":"label-ink","value":"#203731"}]` 预览，核对受影响的草稿和原始值。确认范围后传入相同列表、`previewOnly:false` 及取自 `previewHash` 的 `expectedHash`。在匹配的样式中使用 `var(--ag-inherited-label-ink)`。该操作会写入项目令牌文件，可能影响所有使用者。不同平台或主题应使用各自的值。
 
+需要把参考画板的角色绑定带到同平台的未锁定源草稿时，给 `design_upsert_board` 传入目标 `id` 和参考画板编号 `inheritRolesFrom`。预览只列出简单顶层选择器、CSS 自定义属性名和现值都匹配的已登记角色。歧义与嵌套规则请另行检查。确认改动在授权范围内后，用相同编号和 `expectedRoleHash` 传回 `previewHash`。操作只更新目标 CSS。未单独修改过的主题副本需另行刷新，再核对两种外观。
+
 作者自查单独记录。仅在有真实独立意见或用户判断时把 `reviewer` 标为 `independent` 或 `user`。[可选的模型评审命令](../../plugins/agy-design/evals/visual/README.md#中文)会把获准使用的成对图片和需求交给指定的 AGY 模型，正反顺序各评一次，可能消耗模型额度。默认探测不会自动发送图片。需要重排时，可先检查实际输入，再[请模型只看当前稿或对照两次回放](../../plugins/agy-design/evals/visual/README.md#中文)。本地 `feedback.json` 逐条标明评语对应的图片顺序。把它交给设计者前，先检查评语和图片副本。偏好结果不会改变审批或真机验证状态。
 
 ### 使用
@@ -475,7 +481,7 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 
 需要临时详情页时，要求打开指定对象、核实内容、关闭并返回原入口。上方英文 JSON 示例在 `interactionChecks` 中为打开操作添加 `roundTrip`，用 `panel` 和 `close` 指定面板及其内部的关闭控件，`expect` 检查面板中用于辨认对象的可见文字。检查器点击关闭，核实原入口仍在原位置且可以点击，并保存两张截图。如果设计要求关闭后主动改变布局，请分步检查。对于只有通知或控件自身状态变化的点击，检查器会单列证据范围，请按该操作原本的用途判断。
 
-密度检查保留整张画面的占用统计，另行区分静态插画与可操作控件。配图、主视觉和主体区域中的图片以及有无障碍名称的静态 SVG 插画均可识别。图内的留白和构图仍需查看实图。
+密度检查按视口内可见文字与控件的矩形并集计算占用，另行区分静态插画与可操作控件。只采到部分内容时，结果无法代表整屏。配图、主视觉和主体区域中的图片以及有无障碍名称的静态 SVG 插画均可识别。图内的留白和构图仍需查看实图。
 
 含多组 SVG 图层的图表需要切换选项，同时核对实际图形与标题。有备选图层初始声明了 `hidden` 属性时，控制器可用 `hidden` 切换同级 SVG 元素。动态插入的图层建议显式切换属性并定义对应 CSS。检测到属性与显示状态不一致时会提示 `ACTION-GRAPHIC`。图表是否对应正确数据仍需核对。
 
@@ -494,6 +500,8 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 如果长列表需要滚动才能看到结果，可在该条预期上设置 `reveal: true`，并使用一段连续文字。探测先保存点击后原始画面，再滚动到目标并另存截图。要求同时可见时请省略这个选项。弹层往返请单独验证。
 
 用 `{"ueId":"quantity","text":"2","change":"updates","exact":true}` 验证数量实际变成 2。需要新内容出现时用 `appears`，其他对象应保持原值时用 `unchanged`。只有通知本身就是任务目标时，才用弹出提示作为完成证据。
+
+相连画板可能颜色一样，换色时却只有一边跟着变。探测器会在隔离页面里临时改变已登记的十六进制颜色，恢复后比较相同角色。可在 `observed.*.rolePaint` 查看文字和填充是否响应，仍需确认角色语义。对于需要先展开才能点击的入口，用同一条 `journeys` 路径验证展开、点击及目标页可见结果。
 
 对照修订结果时，检查原来的自动测试目标保留了多少。此前通过的目标不再被测试会标为退化，原有失败项消失会标为缺少证据。新增成功项不能抵消遗漏。同一构建、画板和计划紧接着再跑，即使省略基线编号，也会保留上次缺失的自动目标。切换任务后请按新范围验证。如确实要移除某个控件，请核对变更范围后另建基线。
 

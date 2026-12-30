@@ -23,7 +23,11 @@ export interface HtmlElementSpan {
   attrs: Map<string, string>;
 }
 
-interface ScannedTag {
+export function isVoidTag(tag: string) {
+  return VOID_TAGS.has(tag);
+}
+
+export interface ScannedTag {
   kind: 'open' | 'close';
   tagName: string;
   start: number;
@@ -138,7 +142,7 @@ function parseTagAt(html: string, pos: number): ScannedTag | null {
  * Skips `<!-- ... -->`, `<!DOCTYPE ...>`, `<![CDATA[...]]>`, and raw-text `<script>`/`<style>` bodies
  * so comments like `<!-- </div> -->` or `>` inside attribute quotes never corrupt tag depth.
  */
-function scanHtmlTags(html: string, startPos = 0): ScannedTag[] {
+export function scanHtmlTags(html: string, startPos = 0): ScannedTag[] {
   const tags: ScannedTag[] = [];
   const len = html.length;
   let i = startPos;
@@ -346,6 +350,14 @@ function findCssRuleSpan(
   cssBody: string,
   targetSelector: string,
 ): { ruleStart: number; bodyStart: number; bodyEnd: number; ruleEnd: number } | null {
+  for (const { selector, ...span } of cssRuleSpans(cssBody)) {
+    if (selector === targetSelector) return span;
+  }
+  return null;
+}
+
+// Keep declaration locations in the original source. Nested blocks stay opaque.
+export function* cssRuleSpans(cssBody: string) {
   const len = cssBody.length;
   let i = 0;
 
@@ -450,12 +462,8 @@ function findCssRuleSpan(
 
     const bodyEnd = braceDepth === 0 ? i - 1 : i;
     const ruleEnd = i;
-    if (selectorText === targetSelector) {
-      return { ruleStart, bodyStart, bodyEnd, ruleEnd };
-    }
+    yield { selector: selectorText, ruleStart, bodyStart, bodyEnd, ruleEnd };
   }
-
-  return null;
 }
 
 export function extractUeNodeMap(html: string): Map<string, { tag: string; text: string; style: string }> {

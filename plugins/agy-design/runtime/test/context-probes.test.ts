@@ -98,6 +98,9 @@ test('section runs and fallback findings stay local', () => {
   assert.ok(check('',tags).some(f => f.id === 'SLOP-PILL-OVERLOAD'));
   assert.ok(!check('', '<button class="chip">Switch</button>'.repeat(8)).some(f => f.id === 'SLOP-PILL-OVERLOAD'));
   assert.ok(!check('', '<li><span class="chip">Item</span></li>'.repeat(8)).some(f => f.id === 'SLOP-PILL-OVERLOAD'));
+  assert.ok(!check('', '<button aria-label="x > y"><span class="chip">Choice</span></button>'.repeat(8)).some(f=>f.id==='SLOP-PILL-OVERLOAD'));
+  assert.ok(check('', '<button>'+tags+'</button>').some(f=>f.id==='SLOP-PILL-OVERLOAD'));
+  assert.ok(check('', '<main>'+tags.slice(0,tags.length/2)+'<section>Group</section>'+tags.slice(tags.length/2)+'</main>').some(f=>f.id==='SLOP-PILL-OVERLOAD'));
   const panel = '<section class="panel">Data</section>';
   const css = '.panel{border:1px solid #bbb;border-radius:10px}';
   assert.ok(!check('.panel{border:0px solid transparent}', panel.repeat(8), 390).some(f => f.id === 'TASTE-CARDSOUP-01'));

@@ -47,7 +47,8 @@ export function editSource(text        , edit            )         {
   }
   const spans = edit.replacements.map((pair, index) => {
     if (typeof pair?.find !== 'string' || !pair.find || typeof pair.replace !== 'string') {
-      throw new Error('Each replacement needs non-empty find and string replace');
+      throw new Error('Expected sourceEdit.replacements[' + index + '] to contain a non-empty find and a string replace. Received ' +
+        (Array.isArray(pair) ? 'an array' : typeof pair) + '. No edits applied. For a single change use replacements: [{"find":"old value","replace":"new value"}].');
     }
     const start = text.indexOf(pair.find);
     if (start < 0 || text.indexOf(pair.find, start + 1) !== -1) {

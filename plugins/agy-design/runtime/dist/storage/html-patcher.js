@@ -23,7 +23,11 @@ const RAW_TEXT_TAGS = new Set(['script', 'style']);
                              
  
 
-                      
+export function isVoidTag(tag        ) {
+  return VOID_TAGS.has(tag);
+}
+
+                             
                          
                   
                 
@@ -138,7 +142,7 @@ function parseTagAt(html        , pos        )                    {
  * Skips `<!-- ... -->`, `<!DOCTYPE ...>`, `<![CDATA[...]]>`, and raw-text `<script>`/`<style>` bodies
  * so comments like `<!-- </div> -->` or `>` inside attribute quotes never corrupt tag depth.
  */
-function scanHtmlTags(html        , startPos = 0)               {
+export function scanHtmlTags(html        , startPos = 0)               {
   const tags               = [];
   const len = html.length;
   let i = startPos;
@@ -346,6 +350,14 @@ function findCssRuleSpan(
   cssBody        ,
   targetSelector        ,
 )                                                                                    {
+  for (const { selector, ...span } of cssRuleSpans(cssBody)) {
+    if (selector === targetSelector) return span;
+  }
+  return null;
+}
+
+// Keep declaration locations in the original source. Nested blocks stay opaque.
+export function* cssRuleSpans(cssBody        ) {
   const len = cssBody.length;
   let i = 0;
 
@@ -450,12 +462,8 @@ function findCssRuleSpan(
 
     const bodyEnd = braceDepth === 0 ? i - 1 : i;
     const ruleEnd = i;
-    if (selectorText === targetSelector) {
-      return { ruleStart, bodyStart, bodyEnd, ruleEnd };
-    }
+    yield { selector: selectorText, ruleStart, bodyStart, bodyEnd, ruleEnd };
   }
-
-  return null;
 }
 
 export function extractUeNodeMap(html        )                                                            {

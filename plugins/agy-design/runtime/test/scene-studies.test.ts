@@ -441,3 +441,64 @@ test('probe exposes counts for findings past the inline and structured limits', 
   );
   assert.equal(r.findingTotals['L1-TOK-DTAR'], 44);
 });
+
+test('adopt matching scoped role aliases without restyling other appearances or overwriting changed drafts', async (t) => {
+  const { root, call } = setup(t);
+  const roleTokens = [
+    { role: 'ink', value: '#234436' },
+    { role: 'space', value: '16px' },
+  ];
+  const proposal = await call('design_index_system', { roleTokens });
+  await call('design_index_system', { roleTokens, previewOnly: false, expectedHash: proposal.previewHash });
+  const source =
+    '.paper[data-surface-mode="light"] {--label:var(--ag-inherited-ink,#234436);--edge:var(--ag-inherited-space)}' +
+    '.paper[data-surface-mode="dark"] {--label:var(--ag-inherited-ink, #fff)}' +
+    '.repeated{--edge:var(--ag-inherited-space)}.other{--edge:var(--ag-inherited-space)}\n';
+  const css =
+    '.paper[data-surface-mode="light"] {--label:#234436; --edge: 16px; --accent:#234436;}' +
+    '.paper[data-surface-mode="dark"] {--label: #234436}' +
+    '.repeated{--edge:16px}.repeated{--edge:16px}' +
+    '@media (max-width:400px){.other{--edge:16px}}' +
+    '.note{content:".other{--edge:16px}"}\n';
+  const html = '<main class="paper" data-surface-mode="light">A</main>';
+  for (const [id, layer] of [
+    ['guide', source],
+    ['page', css],
+  ] as const)
+    upsertBoard(root, { id, html, css: layer, platform: 'web' });
+  const file = join(root, '.design/boards/page.css');
+  const args = { id: 'page', inheritRolesFrom: 'guide' };
+  const propose = () => call('design_upsert_board', args);
+  const apply = (hash: string) => call('design_upsert_board', { ...args, expectedRoleHash: hash });
+  const preview = await propose();
+  assert.deepEqual(
+    preview.changes.map((v: { property: string }) => v.property),
+    ['--label', '--edge'],
+  );
+  assert.equal(readFileSync(file, 'utf8'), css);
+  await assert.rejects(call('design_upsert_board', { ...args, html }), /separately/);
+  await assert.rejects(
+    call('design_upsert_board', { id: 'page', expectedRoleHash: preview.previewHash }),
+    /separately/,
+  );
+  writeFileSync(file, css + '/* changed */');
+  await assert.rejects(apply(preview.previewHash), /changed/);
+  writeFileSync(file, css);
+  const ref = join(root, '.design/boards/guide.css');
+  writeFileSync(ref, source + '/* changed */');
+  await assert.rejects(apply(preview.previewHash), /changed/);
+  writeFileSync(ref, source);
+  await apply(preview.previewHash);
+  assert.equal(
+    readFileSync(file, 'utf8'),
+    css
+      .replace('--label:#234436', '--label:var(--ag-inherited-ink, #234436)')
+      .replace('--edge: 16px', '--edge: var(--ag-inherited-space, 16px)'),
+  );
+  assert.deepEqual((await propose()).changes, []);
+  assert.equal(readFileSync(ref, 'utf8'), source);
+  upsertBoard(root, { id: 'mobile', platform: 'ios', html, css });
+  await assert.rejects(call('design_upsert_board', { ...args, id: 'mobile' }), /same platform/);
+  await call('design_copy_board', { sourceBoardId: 'page', newBoardId: 'night', targetTheme: 'dark' });
+  await assert.rejects(call('design_upsert_board', { ...args, id: 'night' }), /unlocked source/);
+});

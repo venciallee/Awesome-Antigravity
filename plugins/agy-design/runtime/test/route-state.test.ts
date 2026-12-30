@@ -279,3 +279,78 @@ test('journey diagnostics identify missing boards and malformed outcomes without
     (e: Error) => e.message.includes('steps[0]') && !e.message.includes('Example'),
   );
 });
+
+test('a hidden route needs the actual reveal, correct tap and confirmed destination', live, async (t) => {
+  const dir = create(t);
+  upsertBoard(dir, {
+    id: 'panel',
+    platform: 'web',
+    w: 390,
+    h: 844,
+    html: '<button data-ue-id="show" data-action="open">Open</button><section hidden><button data-ue-id="choice" data-flow-to="pick">Change room</button></section>',
+    logicJs: 'onAction("open",()=>boardRoot.querySelector("section").hidden=false)',
+  });
+  const open = { click: 'show', to: 'panel', expect: [{ ueId: 'choice', text: 'Change room' }] };
+  const go = { click: 'choice', to: 'pick', expect: [{ ueId: 'heading', text: 'Rooms' }] };
+  const run = (steps: (typeof open)[]) =>
+    runDesignProbe(dir, { boardIds: ['panel', 'pick'], journeys: [{ start: 'panel', steps }] });
+  const missing = (r: Awaited<ReturnType<typeof run>>) =>
+    r.findings.some((f) => f.id === 'L3-FLOW-MISSING' && f.boardId === 'panel');
+  assert(missing(await run([open])));
+  assert(missing(await run([go])));
+  assert(missing(await run([open, { ...go, expect: [{ ueId: 'heading', text: 'Wrong destination' }] }])));
+  const good = await run([open, go]);
+  assert.equal(good.routes?.[1]?.afterLocalAction, 'show');
+  assert(!missing(good));
+});
+
+test('matching colors do not mask a copied literal when a project role changes', live, async (t) => {
+  const dir = create(t);
+  const server = createDesignMcpServer({ defaultWorkspaceRoot: dir });
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const result = await server.handleMessage({
+      id: 1,
+      jsonrpc: '2.0',
+      method: 'tools/call',
+      params: { name, arguments: { workspaceRoot: dir, ...args } },
+    });
+    const reply = result.result as { isError: boolean; content: { text: string }[]; structuredContent: any };
+    if (reply.isError) throw Error(reply.content[0]!.text);
+    return reply.structuredContent;
+  };
+  const roleTokens = [{ role: 'highlight', value: '#661144' }],
+    proposal = await call('design_index_system', { roleTokens });
+  await call('design_index_system', { roleTokens, previewOnly: false, expectedHash: proposal.previewHash });
+  for (const id of ['list', 'selection'])
+    upsertBoard(dir, {
+      id,
+      w: 390,
+      h: 844,
+      platform: 'web',
+      html:
+        '<main class="page" data-surface-mode="light"><button data-ue-id="go" data-design-role="confirm" ' +
+        (id === 'list' ? 'data-flow-to="selection"' : '') +
+        '>Confirm</button></main>',
+      css:
+        '.page{--main:' +
+        (id === 'list' ? 'var(--ag-inherited-highlight,#661144)' : '#661144') +
+        '}button{color:white;background:var(--main);padding:18px}',
+    });
+  const options = { boardIds: ['list', 'selection'] };
+  const first = await runDesignProbe(dir, options);
+  assert(!first.findings.some((f) => f.id === 'SYSTEM-FLOW-COLOR'));
+  assert.equal(first.findings.filter((f) => f.id === 'SYSTEM-FLOW-BINDING').length, 1);
+  const preview = await call('design_upsert_board', { id: 'selection', inheritRolesFrom: 'list' });
+  await call('design_upsert_board', {
+    id: 'selection',
+    inheritRolesFrom: 'list',
+    expectedRoleHash: preview.previewHash,
+  });
+  const second = await runDesignProbe(dir, options);
+  assert(!second.findings.some((f) => f.id.startsWith('SYSTEM-FLOW-')));
+  const report = JSON.parse(readFileSync(second.reportPath, 'utf8'));
+  assert.deepEqual(report.observed.selection.rolePaint, [
+    { role: 'confirm', id: 'go', text: false, fill: true },
+  ]);
+  assert(report.observed.selection.surfaces.some((s: { fill: string }) => s.fill === 'rgb(102, 17, 68)'));
+});

@@ -1,3 +1,5 @@
+import { themeDestinations } from '../storage/theme-links.js';
+import { unionArea, visibleBounds } from './geometry.js';
 import { readComposition,                 } from './composition.js';
 import { renderedStyles,                     } from './rendered-styles.js';
 import { inspectLabelInsets,labelFindings } from './control-layout.js';
@@ -99,6 +101,7 @@ export function isWebFocus02Applicable(
                                                                                                                              
                                                                                                                                         
                                                                                                                                                                 
+                                            
                                                                                                                                                                      
                                                                                                                                                                  
                                                                                      
@@ -601,14 +604,18 @@ export function buildDomAuditScript(
     // 7. FlowEdge source trigger existence check
     const deadFlowTriggers = [];
     for (const edge of boardEdges) {
-      const target = document.querySelector('[data-ue-id="' + edge.sourceUeId + '"]');
-      if (!target || !isVisible(target)) {
-        deadFlowTriggers.push({ edgeId: edge.id, ueId: edge.sourceUeId, reason: 'trigger element missing or hidden' });
+      const targets = document.querySelectorAll('[data-ue-id='+CSS.escape(edge.sourceUeId)+']');
+      const target = targets[0];
+      if (targets.length !== 1 || !isVisible(target) || !target.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) ||
+          target.closest(':disabled,[hidden],[inert],[aria-disabled=true]')) {
+        deadFlowTriggers.push({ edgeId: edge.id, ueId: edge.sourceUeId,
+          reason: targets.length===1?'trigger unavailable on entry':'trigger missing or ambiguous' });
       }
     }
 
     // 8. Layout, Visual Hierarchy & Composition Guardrails (HIER-*)
     const hierarchyFindings = [];
+    let density;
     const parseRgbSat = (cssColor) => {
       const m = /rgba?\\(\\s*([0-9.]+)[,\\s]+([0-9.]+)[,\\s]+([0-9.]+)(?:[,/\\s]+([0-9.]+))?/.exec(cssColor || '');
       if (!m) return { sat: 0, alpha: 0 };
@@ -920,26 +927,16 @@ export function buildDomAuditScript(
         }
       }
 
-      // 8f. HIER-SPACE-01: negative space floor (16x16 rasterized occupancy union)
-      const gridCols = 16;
-      const gridRows = 16;
-      const occupied = new Uint8Array(gridCols * gridRows);
-      const cellW = Math.max(1, boardW / gridCols);
-      const cellH = Math.max(1, boardH / gridRows);
+      // 8f. HIER-SPACE-01: clipped union of text lines and interactive boxes.
+      // Keep noninteractive content images separate from surrounding controls.
+      const clipBox = (${visibleBounds.toString()})(boardW,boardH);
+      const areaOf = ${unionArea.toString()};
+      const uiBoxes = [], artBoxes = [];
       for (const p of primitives) {
-        if (sceneMedia.has(p.el) || p.bottom <= 0 || p.top >= boardH || p.right <= 0 || p.left >= boardW) continue;
-        const x0 = Math.max(0, Math.min(gridCols - 1, Math.floor(p.left / cellW)));
-        const x1 = Math.max(0, Math.min(gridCols - 1, Math.floor(p.right / cellW)));
-        const y0 = Math.max(0, Math.min(gridRows - 1, Math.floor(p.top / cellH)));
-        const y1 = Math.max(0, Math.min(gridRows - 1, Math.floor(p.bottom / cellH)));
-        for (let gy = y0; gy <= y1; gy++) {
-          for (let gx = x0; gx <= x1; gx++) occupied[gy * gridCols + gx] = 1;
-        }
+        if (sceneMedia.has(p.el)) continue;
+        const box = clipBox(p.el,p,true);
+        if(box)uiBoxes.push(box);
       }
-      // Track content imagery separately. Its bounding box says nothing
-      // about the negative space within the image. Text and controls on
-      // top of that image still count, as do interactive media and HUDs.
-      const uiCells = occupied.slice();
       const game = cdpRules.some(rule => rule.id === 'GAME-TARGET-01');
       // An illustration has the same role whether embedded as an image
       // or drawn inline. Never infer artwork from an SVG box alone.
@@ -966,46 +963,16 @@ export function buildDomAuditScript(
         }
         return false;
       }
-      for (const media of document.querySelectorAll('img, svg, canvas, video, button, input')) {
+      for (const media of document.querySelectorAll('img, svg, canvas, video, button, input, select, textarea, [role=button]')) {
         if (sceneMedia.has(media) || !isVisible(media) || media.closest('[data-ue-chrome="true"]')) continue;
-        const r = media.getBoundingClientRect();
-        // A texture atlas in a clipped preload container can have a large
-        // intrinsic box. Only its visible bounds occupy space in the HUD.
-        if (sceneMedia.size && media.tagName === 'IMG') {
-          for (let parent = media.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
-            const style = getComputedStyle(parent);
-            if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
-            const clip = parent.getBoundingClientRect();
-            if (style.overflowX !== 'visible') {
-              const right = Math.min(r.right, clip.right);
-              r.x = Math.max(r.left, clip.left);
-              r.width = Math.max(0, right - r.x);
-            }
-            if (style.overflowY !== 'visible') {
-              const bottom = Math.min(r.bottom, clip.bottom);
-              r.y = Math.max(r.top, clip.top);
-              r.height = Math.max(0, bottom - r.y);
-            }
-          }
-          if (r.width <= 0 || r.height <= 0) continue;
-        }
-        if (r.top >= boardH || r.bottom <= 0 || r.left >= boardW || r.right <= 0) continue;
-        const contentImage = isContentImage(media);
-        const x0 = Math.max(0, Math.min(gridCols - 1, Math.floor(r.left / cellW)));
-        const x1 = Math.max(0, Math.min(gridCols - 1, Math.floor(r.right / cellW)));
-        const y0 = Math.max(0, Math.min(gridRows - 1, Math.floor(r.top / cellH)));
-        const y1 = Math.max(0, Math.min(gridRows - 1, Math.floor(r.bottom / cellH)));
-        for (let gy = y0; gy <= y1; gy++) {
-          for (let gx = x0; gx <= x1; gx++) {
-            const index = gy * gridCols + gx;
-            occupied[index] = 1;
-            if (!contentImage) uiCells[index] = 1;
-          }
-        }
+        const box=clipBox(media,media.getBoundingClientRect());
+        if(box) (isContentImage(media)?artBoxes:uiBoxes).push(box);
       }
-      let filledCells = 0;
-      for (let i = 0; i < occupied.length; i++) filledCells += occupied[i];
-      const negSpacePct = Math.round((1 - filledCells / occupied.length) * 100);
+      const frameArea = Math.max(1, boardW * boardH);
+      const used=areaOf(uiBoxes);
+      const total=artBoxes.length?areaOf(uiBoxes.concat(artBoxes)):used;
+      const negSpacePct = Math.round(100*(1-total/frameArea));
+      const uiSpacePct = Math.round(100*(1-used/frameArea));
       const minSpaceMap = guardrails.minNegativeSpacePct || {};
       const minSpaceFloor =
         platform === 'ios' || platform === 'android' || platform === 'miniprogram'
@@ -1013,9 +980,9 @@ export function buildDomAuditScript(
           : platform === 'deck' || platform === 'doc'
             ? (minSpaceMap.editorial ?? 35)
             : (minSpaceMap.saasBento ?? 24);
-      if (filledCells > 0 && negSpacePct < minSpaceFloor) {
+      density={ openPct:negSpacePct,excludingArtworkPct:uiSpacePct,floorPct:minSpaceFloor,partial:primitives.length>=400 };
+      if (total > 0 && negSpacePct < minSpaceFloor) {
         const severeFloor = Math.round(minSpaceFloor * 0.6);
-        const uiSpacePct = Math.round((1 - uiCells.reduce((sum, n) => sum + n, 0) / uiCells.length) * 100);
         const severe = uiSpacePct < severeFloor;
         hierarchyFindings.push({
           id: 'HIER-SPACE-01',
@@ -1902,6 +1869,7 @@ export function buildDomAuditScript(
       overlaps,
       textColorSamples,
       packFindings,
+      density,
       hierarchyFindings,
       tableFindings,
       deadFlowTriggers,
@@ -2779,6 +2747,7 @@ export async function runCdpProbes(
   const playback                   = [];
   const viewports                   = [];
   const webFocus02ClearedBoardIds           = [];
+  const onEntry = new Map                     ();
   const contactItems                                                                                         = [];
 
   const shotsDir = join(opts.outputDir, 'shots');
@@ -2878,7 +2847,7 @@ export async function runCdpProbes(
         }
 
         if(runLayer1 && (['web','ios','android','doc'].includes(board.platform)||html.includes('data-composition')||html.includes('data-preview-crop')))
-          compositions.set(board.id,await client.evaluate             ('('+readComposition.toString()+')()'));
+          compositions.set(board.id,await client.evaluate             ('('+readComposition.toString()+')('+unionArea.toString()+','+visibleBounds.toString()+')'));
         const layout=compositions.get(board.id);
         if(layout?.crop){
           const [cw,ch]=layout.crop.split(':').map(Number);
@@ -2905,7 +2874,17 @@ export async function runCdpProbes(
           });
         }
         if(opts.inspectThemes?.has(board.id))surfaces.set(board.id,await client.evaluate                ('('+readControlSurface.toString()+')()'));
-        if(opts.collectRoles)frames.set(board.id,await client.evaluate               ('('+readRelationships.toString()+')()'));
+        if(opts.collectRoles) {
+          const colors = item.pinned ? [] : [...new Set(
+            Array.from((opts.tokensCss??'').matchAll(/(--ag-inherited-[a-z0-9-]{1,64})\s*:\s*#[a-fA-F0-9]{3,8}\s*;/g), m=>m[1] ),
+          )].slice(0,96);
+          const frame = await client.evaluate               ('('+readRelationships.toString()+')('+JSON.stringify(colors)+')');
+          frames.set(board.id,frame);
+          const stats=observed.get(board.id);
+          if(stats) stats.rolePaint=frame.items.filter(i=>i.role&&i.response).map(i=>({
+            role:i.role.slice(0,80),id:i.ueId?.slice(0,80),text:i.response [0] ,fill:i.response [1] ,
+          })).slice(0,64);
+        }
 
         if (jsErrors.length > 0 && runLayer1) {
           boardFindings.push({
@@ -2925,6 +2904,8 @@ export async function runCdpProbes(
           const audit = await client.evaluate                    (
             buildDomAuditScript(board, boardRules, opts.edges, item.pinned ? item.pinned.spec : opts.ueSpec),
           );
+          const measured = compositions.get(board.id);
+          if (measured && audit.density) measured.density = audit.density;
           if (audit.hasTopStickyHeader === false) {
             clearWebFocus02ForBoard = true;
           }
@@ -3069,7 +3050,7 @@ export async function runCdpProbes(
           }
 
           for (const dead of audit.deadFlowTriggers) {
-            boardFindings.push({
+            const failure              = {
               id: 'L3-FLOW-MISSING',
               severity: 'P1',
               boardId: board.id,
@@ -3077,8 +3058,10 @@ export async function runCdpProbes(
               layer: 3,
               category: 'flows',
               message: `FlowEdge '${dead.edgeId}' source trigger '${dead.ueId}': ${dead.reason}.`,
-              fixHint: 'Ensure the board renders a visible interactive control matching data-ue-id.',
-            });
+              fixHint: 'Check the trigger ID. For a conditional action, replay its opening step, tap and visible destination in one journey.',
+            };
+            boardFindings.push(failure);
+            if (dead.reason==='trigger unavailable on entry') onEntry.set(failure,dead.edgeId);
           }
         }
 
@@ -3256,6 +3239,25 @@ export async function runCdpProbes(
       await client.send('Network.setBlockedURLs',{urls:['http://*','https://*','file://*']});
       routes=await runJourneys(client,opts.boards,opts.journeys,opts.outputDir);
       await client.send('Network.disable');
+    }
+    // A control hidden at rest is only confirmed by a successful journey
+    // through the opening state and the exact, unambiguous destination.
+    if (routes.length && onEntry.size) {
+      const paired = themeDestinations(opts.boards.map(b=>b.board), opts.edges);
+      for (const [issue,edgeId] of onEntry) {
+        const candidates=opts.edges.filter(e=>e.sourceBoardId===issue.boardId && e.sourceUeId===issue.ueId);
+        const edge=candidates[0];
+        if (candidates.length!==1 || !edge?.inferred || edge.id!==edgeId || edge.trigger!=='tap' ||
+            edge.branches.length!==1 || edge.branches[0]?.condition) continue;
+        const dest=paired.get(edgeId)??edge.branches[0]?.targetBoardId;
+        if (!routes.some(s=>s.passed && s.screenshot && s.afterLocalAction && s.from===issue.boardId &&
+            s.click===issue.ueId && s.to===dest)) continue;
+        const index=findings.indexOf(issue);
+        if(index===-1) continue;
+        findings.splice(index,1);
+        const item=contactItems.find(t=>t.boardId===issue.boardId);
+        if(item) item.p1=Math.max(0,item.p1-1);
+      }
     }
     // Generate 2x Retina (2560x1920) lossless PNG contact sheet when >= 2 boards captured
     let contactSheetPath                    ;

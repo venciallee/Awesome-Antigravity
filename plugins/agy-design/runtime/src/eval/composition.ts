@@ -1,8 +1,9 @@
+import type { Bounds, unionArea, visibleBounds } from './geometry.ts';
 import type { BoardEntry } from '../types.ts';
 import type { EvalFinding } from './static-probes.ts';
 
 // Runs in the measured document. Keep geometry and roles, never extract the copy.
-export function readComposition() {
+export function readComposition(area: typeof unionArea, bounds: typeof visibleBounds) {
   const w = innerWidth,
     h = innerHeight;
   const visible = (el: Element) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
@@ -36,16 +37,11 @@ export function readComposition() {
   }
   // Estimate the fraction covered by text lines and controls, independently of
   // art and section backgrounds. Adjacent equal rows must not be counted twice.
-  const rows = 96,
-    cols = 96,
-    occupied = new Uint8Array(rows * cols);
-  const mark = (b: DOMRect) => {
-    const x0 = Math.max(0, Math.floor((b.left / w) * cols)),
-      x1 = Math.min(cols, Math.ceil((b.right / w) * cols));
-    const y0 = Math.max(0, Math.floor((b.top / h) * rows)),
-      y1 = Math.min(rows, Math.ceil((b.bottom / h) * rows));
-    if (x0 >= x1 || y0 >= y1) return;
-    for (let y = y0; y < y1; y++) occupied.fill(1, y * cols + x0, y * cols + x1);
+  const clip = bounds(w, h);
+  const occupied: Bounds[] = [];
+  const mark = (el: Element, b: DOMRect, text = false) => {
+    const visibleBox = clip(el, b, text);
+    if (visibleBox) occupied.push(visibleBox);
   };
   const all = document.body.querySelectorAll('*');
   for (const el of Array.from(all).slice(0, 2200)) {
@@ -112,13 +108,13 @@ export function readComposition() {
         }
       }
     }
-    if (el.matches('button,input,select,textarea,[role=button]')) mark(b);
+    if (el.matches('button,input,select,textarea,[role=button]')) mark(el, b);
     else
       for (const n of el.childNodes) {
         if (n.nodeType !== Node.TEXT_NODE || !n.textContent?.trim()) continue;
         const line = document.createRange();
         line.selectNodeContents(n);
-        for (const rect of line.getClientRects()) mark(rect);
+        for (const rect of line.getClientRects()) mark(el, rect, true);
         // Look at the painted characters around a short metadata separator.
         // A literal in the markup alone says nothing about where it wrapped.
         const value = n.textContent;
@@ -151,11 +147,14 @@ export function readComposition() {
     clippedTitles,
     splitLabels: [...splitLabels].slice(0, 8),
     stranded,
-    textAndControlsPct: Math.round((100 * occupied.reduce((v, k) => v + k, 0)) / occupied.length),
+    textAndControlsPct: Math.round((100 * area(occupied)) / (w * h)),
     truncated: nodes.length > 128 || all.length > 2200,
   };
 }
-export type Composition = ReturnType<typeof readComposition> & { cropImage?: string };
+export type Composition = ReturnType<typeof readComposition> & {
+  cropImage?: string;
+  density?: { openPct: number; excludingArtworkPct: number; floorPct: number; partial: boolean };
+};
 
 export function compositionFindings(
   boards: BoardEntry[],

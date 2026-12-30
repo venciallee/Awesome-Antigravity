@@ -1,4 +1,5 @@
 import { themedManifest } from '../storage/theme-links.ts';
+import { roleTransfer } from '../storage/role-transfer.ts';
 import { bindRoles } from '../storage/role-tokens.ts';
 import { studioContext } from '../storage/studio-context.ts';
 import { directionEvidence, recoverDraft, readRun, verifiedShots, draftReference } from '../eval/revisions.ts';
@@ -1056,6 +1057,8 @@ export function createDesignMcpServer(opts?: {
           workspaceRoot: { type: 'string' },
           id: { type: 'string' },
           exploration:{type:'boolean',description:'Create an alternative excluded from default probes and export. Specify boardIds to render it. Promote the selected one as a draft.'},
+          inheritRolesFrom:{type:'string',description:'Preview a reference board’s project role bindings for this unlocked source draft. Match only identical selectors, CSS custom property names and scalar values on the same platform. Send just id, inheritRolesFrom and workspaceRoot. No write without expectedRoleHash.'},
+          expectedRoleHash:{type:'string',pattern:'^[0-9a-f]{64}$',description:'After inspecting the proposed alias changes and confirming edit scope, pass the same id and inheritRolesFrom with this previewHash. Re-render to confirm the cascade.'},
           sourceEdit: {
             type: 'object', additionalProperties: false, required: ['layer', 'expectedHash', 'replacements'],
             description: 'Edit one existing HTML board layer instead of resending the board. Pass only id, workspaceRoot and sourceEdit. Match unique literal text against the last saved layer hash.',
@@ -1122,6 +1125,16 @@ export function createDesignMcpServer(opts?: {
           : typeof args.height === 'number'
             ? args.height
             : undefined;
+      if (args.inheritRolesFrom !== undefined || args.expectedRoleHash !== undefined) {
+        if (opts?.createOnly || typeof args.inheritRolesFrom!=='string' ||
+          Object.keys(args).some(k=>!['workspaceRoot','id','inheritRolesFrom','expectedRoleHash'].includes(k)))
+          throw Error('Request a reference role preview separately from other edits.');
+        const {preview, edit}=roleTransfer(workspaceRoot,id,args.inheritRolesFrom);
+        if(args.expectedRoleHash===undefined)return okResult(JSON.stringify(preview),preview);
+        if(args.expectedRoleHash!==preview.previewHash)throw Error('Role preview changed. Inspect the current target and reference again.');
+        if(!preview.changes.length)throw Error('No matching unbound roles on this board.');
+        args={workspaceRoot,id,sourceEdit:edit};
+      }
       if (args.sourceEdit !== undefined &&
           Object.keys(args).some(k => !['id', 'workspaceRoot', 'sourceEdit'].includes(k))) {
         throw new Error('Do not mix sourceEdit with a full save or metadata changes');

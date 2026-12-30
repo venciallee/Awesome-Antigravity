@@ -20,11 +20,11 @@ import { themeDestinations } from '../storage/theme-links.js';
                   
                  
                       
+                            
  
 export function validateJourneys(journeys           , ids             ) {
   const value = (s         ) => typeof s === 'string' && s.trim().length > 0 && s.length <= 256;
-  if (!Array.isArray(journeys) || journeys.length > 12)
-    throw Error('Supply up to 12 journeys.');
+  if (!Array.isArray(journeys) || journeys.length > 12) throw Error('Supply up to 12 journeys.');
   const absent = new Set        ();
   const checkBoard = (id        , field        ) => {
     if (ids.has(id)) return;
@@ -43,14 +43,23 @@ export function validateJourneys(journeys           , ids             ) {
       const at = path + '.steps[' + j + ']';
       checkBoard(step?.to, at + '.to');
       if (!value(step.click)) throw Error(at + ' requires a nonempty click ID of up to 256 characters.');
-      if (!Array.isArray(step.expect) || !step.expect.length || step.expect.length > 8 ||
-          step.expect.some((x) => !value(x?.ueId) || !value(x?.text)))
-        throw Error(at + ' requires 1–8 visible results with nonempty ueId and text of up to 256 characters.');
+      if (
+        !Array.isArray(step.expect) ||
+        !step.expect.length ||
+        step.expect.length > 8 ||
+        step.expect.some((x) => !value(x?.ueId) || !value(x?.text))
+      )
+        throw Error(
+          at + ' requires 1–8 visible results with nonempty ueId and text of up to 256 characters.',
+        );
     }
   }
   if (absent.size)
-    throw Error('Missing journey boards: ' + [...absent].slice(0,8).join(', ') +
-      '. Include every start and destination in boardIds. Run an expanded plan separately from the unchanged baseline replay.');
+    throw Error(
+      'Missing journey boards: ' +
+        [...absent].slice(0, 8).join(', ') +
+        '. Include every start and destination in boardIds. Run an expanded plan separately from the unchanged baseline replay.',
+    );
 }
 
 export function validateNavigation(items                 , edges            , ids             ) {
@@ -81,17 +90,59 @@ export function validateNavigation(items                 , edges            , id
 }
 
 // Runs inside the preview. Only declared roles and comparable facts participate.
-export function readRelationships() {
+export function readRelationships(projectColors           = []) {
   const visible = (el             ) =>
     el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getClientRects().length > 0;
   const nodes = Array.from(document.querySelectorAll             ('[data-design-role],[data-fact]')).filter(
     visible,
   );
   const root = document.querySelector('body [data-surface-mode]') || document.body;
+  const sample = nodes.slice(0, 512);
+  const readPaint = () =>
+    sample.map((el) => {
+      const s = getComputedStyle(el);
+      return [s.color, s.backgroundColor]         ;
+    });
+  const before = readPaint();
+  let responses                            = [];
+  // Only perturb already present project colors. The disposable document
+  // keeps its original rules and never paints the synthetic palette.
+  if (projectColors.length && sample.some((e) => !!e.dataset.designRole)) {
+    const surface = document.querySelector('.ag-board-root') ?? document.documentElement;
+    const originalSheets = document.adoptedStyleSheets.slice();
+    const style = getComputedStyle(surface);
+    const colors = projectColors.filter(
+      (name) =>
+        /^--ag-inherited-[a-z0-9-]{1,64}$/.test(name) &&
+        /^#[0-9a-f]{3,8}$/i.test(style.getPropertyValue(name).trim()),
+    );
+    if (colors.length) {
+      const sheet = new CSSStyleSheet();
+      const rules = colors.map((name, i) => name + ':rgb(197,' + (i + 1) + ',143)!important').join(';');
+      sheet.replaceSync(':root,.ag-board-root{' + rules + '}*{transition:none!important}');
+      let changed                                          ;
+      try {
+        document.adoptedStyleSheets = [...originalSheets, sheet];
+        const applied = colors.every(
+          (name, i) => style.getPropertyValue(name).trim() === 'rgb(197,' + (i + 1) + ',143)',
+        );
+        if (applied) changed = readPaint();
+      } finally {
+        document.adoptedStyleSheets = originalSheets;
+      }
+      const restored = readPaint();
+      if (changed)
+        responses = before.map((pair, i) =>
+          pair.every((v, j) => v === restored[i]?.[j])
+            ? pair.map((v, j) => changed [i]?.[j] !== v)
+            : undefined,
+        );
+    }
+  }
   return {
     theme: root.getAttribute('data-surface-mode'),
     truncated: nodes.length > 512,
-    items: nodes.slice(0, 512).map((el) => {
+    items: sample.map((el, index) => {
       const d = el.dataset,
         style = getComputedStyle(el);
       const context = (key        ) => el.closest('[data-' + key + ']')?.getAttribute('data-' + key) || '';
@@ -111,7 +162,8 @@ export function readRelationships() {
         ueId: d.ueId,
         role,
         key: JSON.stringify([role, ...state]),
-        colors: [style.color, style.backgroundColor]         ,
+        colors: before[index] ,
+        response: responses[index],
         appearance: [
           style.color,
           style.backgroundColor,
@@ -231,7 +283,7 @@ export function compareFlowColors(
   for (const first of links.keys()) {
     if (visited.has(first)) continue;
     const queue = [first],
-      seen = new Map                                                   ();
+      seen = new Map                                                                                     ();
     while (queue.length) {
       const id = queue.pop() ;
       if (visited.has(id)) continue;
@@ -243,17 +295,43 @@ export function compareFlowColors(
         if (!item.role) continue;
         const prior = local.get(item.key);
         if (prior === null) continue;
-        if (prior && prior.colors.join() !== item.colors.join()) local.set(item.key, null);
+        if (
+          prior &&
+          (prior.colors.join() !== item.colors.join() || prior.response?.join() !== item.response?.join())
+        )
+          local.set(item.key, null);
         else local.set(item.key, item);
       }
       for (const [key, item] of local) {
         if (!item) continue;
         const ref = seen.get(key);
         if (!ref) {
-          seen.set(key, { id, colors: item.colors });
+          seen.set(key, { id, colors: item.colors, response: item.response });
           continue;
         }
-        if (ref.colors.join() === item.colors.join()) continue;
+        if (ref.colors.join() === item.colors.join()) {
+          if (ref.response && item.response && ref.response.join() !== item.response.join()) {
+            const channels = ['text', 'fill'].filter((_, i) => ref.response [i] !== item.response [i]);
+            findings.push({
+              id: 'SYSTEM-FLOW-BINDING',
+              severity: 'P1',
+              boardId: id,
+              ueId: item.ueId,
+              layer: 1,
+              category: 'continuity',
+              message:
+                item.role +
+                ' matches ' +
+                ref.id +
+                ' now, but ' +
+                channels.join(' and ') +
+                ' respond differently to the same project palette change.',
+              fixHint:
+                'Compare the role bindings across both states. Replace copied literals with the intended project roles. Verify intentional variants separately.',
+            });
+          }
+          continue;
+        }
         findings.push({
           id: 'SYSTEM-FLOW-COLOR',
           severity: 'P1',
@@ -312,6 +390,7 @@ export async function runJourneys(
   };
   for (const j of journeys) {
     let current = j.start;
+    let previousLocal                    ;
     await open(current);
     for (const step of j.steps) {
       const result             = { from: current, to: step.to, click: step.click, passed: false, reason: '' };
@@ -348,6 +427,8 @@ export async function runJourneys(
       mkdirSync(join(outputDir, 'journeys'), { recursive: true });
       writeFileSync(join(outputDir, result.screenshot), await client.screenshot());
       result.passed = ok;
+      if (ok && previousLocal && dest && dest !== result.from) result.afterLocalAction = previousLocal;
+      previousLocal = ok && !dest ? step.click : undefined;
       if (!ok) {
         result.reason = 'Expected content not visible in destination';
         break;

@@ -68,4 +68,6 @@ export function renderedStyles() {
     truncated: list.length > 1800 || surfaces.size > 10 || text.size > 10,
   };
 }
-export type ObservedStyles = ReturnType<typeof renderedStyles>;
+export type ObservedStyles = ReturnType<typeof renderedStyles> & {
+  rolePaint?: {role:string;id?:string|undefined;text:boolean;fill:boolean}[];
+};

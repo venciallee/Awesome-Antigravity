@@ -1,5 +1,6 @@
 import type { BoardEntry, PackRule } from '../types.ts';
 import { evaluateContrast, parseCssColor, wcagRelativeLuminance } from './contrast.ts';
+import { scanHtmlTags, isVoidTag } from '../storage/html-patcher.ts';
 import { motionChecker } from './motion-values.ts';
 
 export interface EvalFinding {
@@ -348,6 +349,33 @@ function computeDtar(
   return { findings, dtar };
 }
 
+// Count siblings within their actual list, control or conditional panel.
+// A button's label must not become a peer of unrelated badges outside it.
+function largestBadgeGroup(html: string) {
+  const stack: {tag:string; group:{count:number}}[]=[];
+  const base={count:0};
+  let max=0;
+  for(const tag of scanHtmlTags(html)) {
+    const {tagName:name,attrs}=tag;
+    if(tag.kind==='close'){
+      while(stack.length && stack.pop()!.tag!==name) { /* close nested elements */ }
+      continue;
+    }
+    const parent=stack.at(-1)?.group ?? base;
+    const role=attrs.get('role')?.toLowerCase();
+    const control= /^(button|a|select|summary)$/.test(name) ||
+      attrs.has('data-action') || attrs.has('tabindex') || attrs.has('data-flow-to') ||
+      /^(button|link|checkbox|radio|switch|tab|option)$/.test(role ?? '');
+    const boundary=control || attrs.has('hidden') || /^(main|section|article|li|tr|dialog|template)$/.test(name) ||
+      /^(dialog|group|radiogroup|tablist|listitem|tabpanel|row)$/.test(role ?? '');
+    const group=boundary ? {count:0} : parent;
+    if(!control && !role && /^(span|div|small)$/.test(name) &&
+      /\b(?:badge|pill|chip|tag)\b/i.test(attrs.get('class')??'')) max=Math.max(max,++group.count);
+    if(!tag.selfClosing&&!isVoidTag(name))stack.push({tag:name,group});
+  }
+  return max;
+}
+
 function checkAntiSlop(
   boardId: string,
   html: string,
@@ -421,9 +449,7 @@ function checkAntiSlop(
 
   // Compare passive badges within a group. A toolbar full of toggles
   // and independent tags across unrelated sections are different cases.
-  const badgeCounts = stripScriptAndStyle(html).split(/<\/?(?:main|section|article|li|tr)\b[^>]*>/i).map(group =>
-    (group.match(/<(?:span|div|small)\b(?![^>]*\b(?:role|data-action|tabindex)\s*=)[^>]*\bclass\s*=\s*["'][^"']*\b(?:badge|pill|chip|tag)\b[^"']*["']/gi) ?? []).length);
-  const badgeCount = badgeCounts.reduce((max, n) => Math.max(max, n), 0);
+  const badgeCount = largestBadgeGroup(html);
   if (badgeCount >= 8) {
     slopFlags++;
     findings.push({
