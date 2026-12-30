@@ -110,7 +110,53 @@ export function pairedChecks(pairs: ThemePair[], input: InteractionCheck[], boar
         checks.push({ ...c, boardId: left.length ? dark.id : light.id });
     }
   }
+  if (checks.length > 32) {
+    const batches = planCheckBatches(pairs, input);
+    throw Error(
+      input.length + ' interactionChecks expand to ' + checks.length + ' across themes (maximum 32). ' +
+      'Keep all steps. Run separate probes with these original 1-based step groups: ' +
+      JSON.stringify(batches.map((b) => b.steps)) +
+      '. Select the corresponding boards and both themes in each group. Keep linked journeys together.',
+    );
+  }
   return checks;
+}
+
+// A fresh probe resets the page. Keep the entire click history for each
+// board together and never split a pair or silently discard a step.
+export function planCheckBatches(pairs: ThemePair[], input: InteractionCheck[]) {
+  const grouped = new Map<string, string[]>();
+  for (const { light, dark } of pairs) {
+    grouped.set(light, [light, dark]);
+    grouped.set(dark, [light, dark]);
+  }
+  type Batch = { boards: string[]; steps: number[]; cost: number };
+  const groups = new Map<string, Batch>();
+  input.forEach((step, i) => {
+    const boards = grouped.get(step.boardId) ?? [step.boardId];
+    const key = boards[0]!;
+    const group = groups.get(key) ?? { boards, steps: [], cost: 0 };
+    group.steps.push(i + 1);
+    if (step.boardId === key) group.cost += 1;
+    groups.set(key, group);
+  });
+  const batches: Batch[] = [];
+  for (const group of groups.values()) {
+    // Paired histories were checked for equality by pairedChecks.
+    const cost = (group.cost || group.steps.length) * group.boards.length;
+    if (cost > 32)
+      throw Error('One paired journey exceeds 32 interactionChecks after theme expansion. Verify each theme separately from the same initial state and report the missing paired comparison.');
+    let batch = batches.at(-1);
+    if (!batch || batch.cost + cost > 32) {
+      batch = {boards: [], steps: [], cost: 0};
+      batches.push(batch);
+    }
+    batch.boards.push(...group.boards);
+    batch.steps.push(...group.steps);
+    batch.cost += cost;
+  }
+  for (const batch of batches) batch.steps.sort((a,b) => a-b);
+  return batches;
 }
 
 // Runs in the browser on the initial state, including static boards with no controller.

@@ -7,7 +7,7 @@ import { findChromiumBinary } from '../src/export/cdp.ts';
 import { ensureDesignWorkspace, upsertBoard } from '../src/storage/workspace.ts';
 import { runDesignProbe } from '../src/eval/index.ts';
 import { validateChecks } from '../src/eval/action-probes.ts';
-import { pairedChecks } from '../src/eval/action-coverage.ts';
+import { pairedChecks, planCheckBatches } from '../src/eval/action-coverage.ts';
 
 function change(boardId: string, minDelta = 48) {
   return {
@@ -82,3 +82,42 @@ test(
       );
   },
 );
+
+test('a long plan keeps ordered state and paired boards without dropping private steps', () => {
+  const pairs = ['a', 'b', 'c'].map((id) => ({ light: id + '1', dark: id + '2' }));
+  const boards = pairs.flatMap(({ light, dark }) =>
+    [light, dark].map((id) => ({ id, platform: 'web', w: 600, h: 400 })),
+  );
+  const input = [
+    ...Array.from({ length: 8 }, () => [change('a1'), change('b2')]).flat(),
+    ...Array.from({ length: 6 }, () => [change('c1'), change('c2')]).flat(),
+  ];
+  const batches = planCheckBatches(pairs, input);
+  assert.deepEqual(
+    batches.map((b) => b.cost),
+    [32, 12],
+  );
+  assert.deepEqual(
+    batches.flatMap((b) => b.steps),
+    input.map((_, i) => i + 1),
+  );
+  assert.throws(() => pairedChecks(pairs, input, boards), /28 interactionChecks expand to 44/);
+  for (const batch of batches) {
+    const original = batch.steps.map((n) => input[n - 1]!);
+    const result = pairedChecks(
+      pairs.filter((p) => batch.boards.includes(p.light)),
+      original,
+      boards,
+    );
+    assert.equal(result.length, batch.cost);
+  }
+  assert.throws(
+    () =>
+      pairedChecks(
+        pairs,
+        Array.from({ length: 17 }, () => change('a1')),
+        boards,
+      ),
+    /separately/,
+  );
+});

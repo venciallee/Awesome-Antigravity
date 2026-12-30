@@ -179,7 +179,10 @@ test(
           '</span><button data-ue-id="go" data-design-role="inspect" data-flow-to="' +
           to +
           '">Review</button></main>',
-        css: 'button{color:' + color + ';height:48px}',
+        css: 'main{--site-ink:' + (color === 'red' ? '#111' : '#222') +
+          ';--site-accent:' + (color === 'red' ? '#f00' : '#00f') +
+          ';--site-edge:' + (id === 'shelf' ? '#fff' : 'rgb(255 255 255)') +
+          '}button{color:' + color + ';height:48px}',
         logicJs: '',
       });
     row('shelf', 'detail', '4', 'red');
@@ -205,6 +208,10 @@ test(
       JSON.stringify(r.routes),
     );
     assert(r.findings.some((f) => f.id === 'SYSTEM-ROLE-01'));
+    const palette = r.findings.filter((f) => f.id === 'SYSTEM-PALETTE-01');
+    assert.equal(palette.length, 2);
+    assert.ok(palette.some(f => f.message.includes('--site-accent')));
+    assert.ok(palette.some(f => f.message.includes('--site-ink')));
     assert(r.findings.some((f) => f.id === 'FLOW-FACT-01'));
     const p = r.proof!;
     assert.equal(
@@ -221,6 +228,7 @@ test(
       journeys: [{ start: 'shelf', steps: [{ ...steps[0]!, to: 'shelf' }] }],
     });
     assert.equal(test.routes?.[0]?.passed, false);
+    assert(!test.findings.some(f => f.id === 'SYSTEM-PALETTE-01'));
     assert(!test.findings.some((f) => f.id === 'SYSTEM-ROLE-01' || f.id === 'FLOW-FACT-01'));
   },
 );

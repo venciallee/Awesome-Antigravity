@@ -96,7 +96,8 @@ export function readRelationships(projectColors: string[] = []) {
   const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-design-role],[data-fact]')).filter(
     visible,
   );
-  const root = document.querySelector('body [data-surface-mode]') || document.body;
+  const root = document.querySelector('#ag-preview-root [data-surface-mode]') ||
+    document.querySelector('body [data-surface-mode]') || document.body;
   const sample = nodes.slice(0, 512);
   const readPaint = () =>
     sample.map((el) => {
@@ -139,7 +140,23 @@ export function readRelationships(projectColors: string[] = []) {
         );
     }
   }
+  // Compare named colors on the declared surface only. Different controls
+  // may legitimately have different palettes. Do not sample their overrides.
+  const palette: [string, string][] = [];
+  if (root.hasAttribute('data-surface-mode') && !root.closest('[data-variant]')) {
+    const style = getComputedStyle(root);
+    const ctx = document.createElement('canvas').getContext('2d');
+    for (let i = 0; ctx && i < Math.min(style.length, 4096) && palette.length < 128; i++) {
+      const name = style.item(i);
+      if (!/^--(?!ag-)[a-zA-Z][\w-]{0,30}-[\w-]{1,48}$/.test(name)) continue;
+      const raw = style.getPropertyValue(name).trim();
+      if (!/^(?:#[a-f\d]{3,8}|rgba?\([\d.,% /]+\))$/i.test(raw) || !CSS.supports('color', raw)) continue;
+      ctx.fillStyle = raw;
+      palette.push([name, ctx.fillStyle]);
+    }
+  }
   return {
+    palette,
     theme: root.getAttribute('data-surface-mode'),
     truncated: nodes.length > 512,
     items: sample.map((el, index) => {
@@ -202,6 +219,7 @@ export function compareRelationships(
     if (!boardIds.some((id) => boards.some((b) => b.board.id === id))) continue;
     const seen = new Map<string, { value: string; id: string }>();
     const roles = new Set<string>();
+    const palettes = new Map<string, Map<string, string[]>>();
     for (const id of boardIds) {
       const frame = frames.get(id);
       if (!frame) {
@@ -223,6 +241,16 @@ export function compareRelationships(
       if (group.theme && frame.theme && group.theme !== frame.theme)
         check('SYSTEM-THEME-01', 'Expected ' + group.theme + ' in ' + group.id + ', saw ' + frame.theme);
       const board = boards.find((b) => b.board.id === id)!.board;
+      if (group.boardIds.length && frame.theme) {
+        for (const [name, value] of frame.palette ?? []) {
+          const key = JSON.stringify([board.platform, board.w, frame.theme, name]);
+          const variants = palettes.get(key) ?? new Map<string, string[]>();
+          const ids = variants.get(value) ?? [];
+          ids.push(id);
+          variants.set(value, ids);
+          palettes.set(key, variants);
+        }
+      }
       for (const item of frame.items) {
         const compare = (key: string, value: string, code: string, label: string) => {
           if (!key) return;
@@ -242,6 +270,20 @@ export function compareRelationships(
         }
         compare(item.fact, item.value, 'FLOW-FACT-01', 'Declared fact ' + item.fact);
       }
+    }
+    for (const [key, variants] of palettes) {
+      if (variants.size < 2) continue;
+      const [platform, , theme, name] = JSON.parse(key);
+      const samples = [...variants].slice(0, 4).map(([value, ids]) => ids[0] + ' ' + value);
+      findings.push({
+        id: 'SYSTEM-PALETTE-01',
+        severity: 'P2',
+        layer: 1,
+        category: 'continuity',
+        boardId: [...variants.values()][0]![0]!,
+        message: name + ' has multiple surface values on ' + platform + ' ' + theme + ': ' + samples.join(', '),
+        fixHint: 'Check actual usage and the adopted reference. A shared name can have an intentional variant. Do not pick a winner by frequency.',
+      });
     }
     for (const r of group.roles) if (!roles.has(r)) missing.push(group.id + ':role:' + r);
   }

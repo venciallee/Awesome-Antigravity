@@ -1367,7 +1367,7 @@ export function createDesignMcpServer(opts
             }}}}}},
           interactionChecks: {
             type: 'array', maxItems: 32,
-            description: 'Ordered clicks by data-ue-id on each board. Expect visible text containing each supplied string.',
+            description: 'Ordered clicks by data-ue-id with visible text expectations. Limit 32 after paired theme expansion. For large plans, group intact workflows into separate probes and keep all steps.',
             items: { type: 'object', required: ['boardId','click','expect'], properties: {
               boardId: {type:'string'}, click: {type:'string'},
               narrowReplay:{type:'boolean',description:'Set true on the first ordered step of a reflowing phone board to repeat its entire action sequence on fresh 320px previews at normal and 200% text, in addition to authored size.'},

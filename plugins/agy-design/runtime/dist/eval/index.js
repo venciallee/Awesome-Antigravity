@@ -724,7 +724,9 @@ export async function runDesignProbe(
   for (const f of allFindings) {
     if (f.id === 'WEB-FOCUS-02' && webFocus02ClearedSet.has(f.boardId)) continue;
     const key = `${f.id}::${f.boardId}::${f.ueId ?? ''}`;
-    if (!dedup.has(key)) dedup.set(key, f);
+    // Different named surface colors can diverge on the same board.
+    const identity = f.id === 'SYSTEM-PALETTE-01' ? key + '::' + f.message : key;
+    if (!dedup.has(identity)) dedup.set(identity, f);
   }
   const uniqueFindings = Array.from(dedup.values());
 
