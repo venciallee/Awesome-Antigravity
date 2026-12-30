@@ -83,7 +83,7 @@ The studio view returns up to 24 inherited roles per page, prioritizing bindings
 
 Where project-wide token editing is authorized, preview `design_index_system` with `roleTokens: [{"role":"label-ink","value":"#203731"}]`. Inspect the affected drafts and source values, then pass the same list with `previewOnly:false` and `expectedHash` from `previewHash`. Use the returned `var(--ag-inherited-label-ink)` in matching roles. This writes project token files and may affect every consumer. Keep separate values for different themes and platforms.
 
-Author inspection stays separate from independent evidence. Supply `reviewer` as `independent` or `user` only for an actual external observation. The [optional model review command](../../plugins/agy-design/evals/visual/README.md#optional-model-review) sends approved image pairs and briefs to a chosen AGY model in both orders. It can consume model quota. The default probe makes no such request. For a redesign, [request a critique of the current work or compare saved revisions](../../plugins/agy-design/evals/visual/README.md#review-a-revision). Inspect the actual inputs first. A visual preference leaves approval and device evidence unchanged.
+Author inspection stays separate from independent evidence. Supply `reviewer` as `independent` or `user` only for an actual external observation. The [optional model review command](../../plugins/agy-design/evals/visual/README.md#optional-model-review) sends approved image pairs and briefs to a chosen AGY model in both orders. It can consume model quota. The default probe makes no such request. For a redesign, [request a critique of the current work or compare saved revisions](../../plugins/agy-design/evals/visual/README.md#review-a-revision). Inspect the actual inputs first. The local `feedback.json` pairs each comment with its actual image order. Review the file and its image copies before sharing it with a design author. A visual preference leaves approval and device evidence unchanged.
 
 ### Use it
 
@@ -363,7 +363,7 @@ studio 视图优先列出参考源码中用到的继承角色，每页最多 24 
 
 获准调整项目设计系统时，先用 `design_index_system` 传入 `roleTokens: [{"role":"label-ink","value":"#203731"}]` 预览，核对受影响的草稿和原始值。确认范围后传入相同列表、`previewOnly:false` 及取自 `previewHash` 的 `expectedHash`。在匹配的样式中使用 `var(--ag-inherited-label-ink)`。该操作会写入项目令牌文件，可能影响所有使用者。不同平台或主题应使用各自的值。
 
-作者自查单独记录。仅在有真实独立意见或用户判断时把 `reviewer` 标为 `independent` 或 `user`。[可选的模型评审命令](../../plugins/agy-design/evals/visual/README.md#中文)会把获准使用的成对图片和需求交给指定的 AGY 模型，正反顺序各评一次，可能消耗模型额度。默认探测不会自动发送图片。需要重排时，可先检查实际输入，再[请模型只看当前稿或对照两次回放](../../plugins/agy-design/evals/visual/README.md#中文)。偏好结果不会改变审批或真机验证状态。
+作者自查单独记录。仅在有真实独立意见或用户判断时把 `reviewer` 标为 `independent` 或 `user`。[可选的模型评审命令](../../plugins/agy-design/evals/visual/README.md#中文)会把获准使用的成对图片和需求交给指定的 AGY 模型，正反顺序各评一次，可能消耗模型额度。默认探测不会自动发送图片。需要重排时，可先检查实际输入，再[请模型只看当前稿或对照两次回放](../../plugins/agy-design/evals/visual/README.md#中文)。本地 `feedback.json` 逐条标明评语对应的图片顺序。把它交给设计者前，先检查评语和图片副本。偏好结果不会改变审批或真机验证状态。
 
 ### 使用
 
