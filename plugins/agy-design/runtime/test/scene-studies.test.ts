@@ -281,3 +281,24 @@ test('reading and optional studies follow only cataloged platform families', (t)
   assert.equal(extend('ios', ['room'])?.scene, 'room');
   assert.equal(extend('web', ['room']), undefined);
 });
+
+test('a safe scrolling list protects its own rows but not escaped or unsafe controls',
+  { skip: !findChromiumBinary() }, async (t) => {
+    const { root } = setup(t);
+    for (const id of ['inside', 'fixed', 'bleed', 'hidden']) {
+      const scroll = id === 'hidden' ? 'hidden' : 'auto';
+      const pin = id === 'fixed' ? 'position:fixed;bottom:0;left:10px;' : '';
+      upsertBoard(root, {
+        id, w: 390, h: 844, platform: 'ios',
+        html: '<section style="position:absolute;top:80px;left:0;width:360px;height:' +
+          (id === 'bleed' ? 764 : 600) + 'px;overflow-y:' + scroll + '">' +
+          '<div style="height:780px"></div><button data-ue-id="more" style="' +
+          pin + 'height:48px;width:140px">More</button></section>',
+      });
+    }
+    const r = await runDesignProbe(root, {
+      boardIds: ['inside', 'fixed', 'bleed', 'hidden'], activePacks: ['apple-ios-base'],
+    });
+    assert.deepEqual(r.findings.filter((f) => f.id === 'IOS-SAFE-02').map((f) => f.boardId).sort(),
+      ['bleed', 'fixed', 'hidden']);
+  });

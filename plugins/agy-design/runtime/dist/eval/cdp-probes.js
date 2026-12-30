@@ -441,6 +441,22 @@ export function buildDomAuditScript(
       });
     };
 
+    // Layout coordinates include rows beyond the visible part of a list.
+    // Only a real scrollport entirely clear of this inset can protect a
+    // descendant. Out-of-flow elements can escape ancestor clipping.
+    const protectedByScrollport = (el, edge, limit) => {
+      for (let p = el; p && p !== document.body; p = p.parentElement) {
+        const style = getComputedStyle(p);
+        if (p !== el && /^(auto|scroll)$/.test(style.overflowY) &&
+            p.clientHeight > 0 && p.scrollHeight > p.clientHeight) {
+          const rect = p.getBoundingClientRect();
+          if (edge === 'top' ? rect.top >= limit : rect.bottom <= limit) return true;
+        }
+        if (style.position === 'fixed' || style.position === 'absolute') break;
+      }
+      return false;
+    };
+
     for (const rule of cdpRules) {
       const c = rule.check || {};
       const type = c.type;
@@ -450,7 +466,7 @@ export function buildDomAuditScript(
           if (!isVisible(el) || isIgnored(el, 'safe-area')) continue;
           if (c.excludeSelector && el.closest(c.excludeSelector)) continue;
           const r = el.getBoundingClientRect();
-          if (r.top < (c.minInsetPx || 44) - 0.5) {
+          if (r.top < (c.minInsetPx || 44) - 0.5 && !protectedByScrollport(el, 'top', c.minInsetPx || 44)) {
             pushRule(rule, getUeId(el), 'top=' + Math.round(r.top) + 'px < ' + c.minInsetPx + 'px');
             break;
           }
@@ -462,7 +478,7 @@ export function buildDomAuditScript(
           if (!isVisible(el) || isIgnored(el, 'safe-area')) continue;
           if (c.excludeSelector && el.closest(c.excludeSelector)) continue;
           const r = el.getBoundingClientRect();
-          if (r.bottom > safeBottom + 0.5) {
+          if (r.bottom > safeBottom + 0.5 && !protectedByScrollport(el, 'bottom', safeBottom)) {
             pushRule(rule, getUeId(el), 'bottom=' + Math.round(r.bottom) + 'px > ' + safeBottom + 'px');
             break;
           }
