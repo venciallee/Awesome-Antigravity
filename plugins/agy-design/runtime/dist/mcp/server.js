@@ -1014,13 +1014,13 @@ export function createDesignMcpServer(opts
     name:'design_set_direction',title:'Save a project design decision',
     description:'Record an identified cue for later views. Use provisional unless the user explicitly chose it. Read revision from design_get_manifest. Never store personal data. Scope comparisons to matching views and variants.',
     inputSchema:{type:'object',required:['id','cue','expectedRevision'],properties:{
-      workspaceRoot:{type:'string'},id:{type:'string'},cue:{type:'string'},expectedRevision:{type:'integer'},
+      workspaceRoot:{type:'string'},id:{type:'string',pattern:'^[a-zA-Z0-9_-]{1,80}$'},cue:{type:'string',minLength:1,maxLength:400},expectedRevision:{type:'integer'},
       status:{type:'string',enum:['provisional','chosen']},userSelected:{type:'boolean'},previewOnly:{type:'boolean'},
       theme:{type:'string',enum:['light','dark']},
       candidateRunId:{type:'string',description:'Probe containing 2–6 current alternatives. References must be among them.'},
-      reason:{type:'string'},authoringMode:{type:'string',enum:['same-session','independent']},
-      roles:{type:'array',items:{type:'string'},description:'Use exact data-design-role values present on visible elements. These identify comparable rendered controls or surfaces. Keep conceptual goals in cue and preserve.'},
-      ...Object.fromEntries(['preserve','variations','boardIds','references','profiles'].map(k=>[k,{type:'array',items:{type:'string'}}])),
+      reason:{type:'string',minLength:1,maxLength:600,description:'Required with candidateRunId. Briefly compare the visible tradeoff and the task outcome, at most 600 characters.'},authoringMode:{type:'string',enum:['same-session','independent']},
+      roles:{type:'array',maxItems:32,items:{type:'string',minLength:1,maxLength:200},description:'Use exact data-design-role values present on visible elements. These identify comparable rendered controls or surfaces. Keep conceptual goals in cue and preserve.'},
+      ...Object.fromEntries(['preserve','variations','boardIds','references','profiles'].map(k=>[k,{type:'array',maxItems:k==='boardIds'?128:12,items:{type:'string',minLength:1,maxLength:200}}])),
     }},
   },async(args)=>{
     const root=resolveWorkspaceRoot(args,defaultWorkspaceRoot);

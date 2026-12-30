@@ -269,8 +269,10 @@ export function directionEvidence(root: string, args: Record<string, unknown>): 
     args.references.some((id) => !ids.includes(id))
   )
     throw Error('Reference the selected candidate from this run');
-  if (typeof args.reason !== 'string' || !args.reason.trim() || args.reason.length > 600)
-    throw Error('Record the visual tradeoff and the task reason for selecting this direction');
+  if (typeof args.reason !== 'string' || !args.reason.trim())
+    throw Error('With candidateRunId, supply reason comparing the visual tradeoff and the task outcome.');
+  if (args.reason.length > 600)
+    throw Error('Shorten reason to at most 600 characters (received ' + args.reason.length + '). Keep the visual tradeoff and the task outcome.');
   const images = Object.fromEntries(ids.map((id) => [id, r.evidence[id]!.screenshotSha256!]));
   if (new Set(Object.values(images)).size !== ids.length)
     throw Error('Identical candidate renders. Change the visual premise or reuse the existing direction.');

@@ -258,6 +258,8 @@ test(
       candidateRunId: options.proof!.runId,
       reason: 'Room for the subject',
     };
+    assert.throws(() => directionEvidence(root, { ...args, reason: 'x'.repeat(601) }), /600 characters.*601/);
+    assert.equal(directionEvidence(root, { ...args, reason: 'x'.repeat(600) })?.reason.length, 600);
     saveDirection(root, args, directionEvidence(root, args));
     rmSync(join(root, '.design/.eval'), { recursive: true, force: true });
     saveDirection(root, { id: 'stage', cue: 'More space', expectedRevision: 1 });
