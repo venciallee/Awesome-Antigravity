@@ -1,3 +1,4 @@
+import { compareRuns, readRun, verifiedShots, saveDraftSources, replayInputs } from './revisions.js';
 import { compareRelationships,validateJourneys,validateNavigation,                             } from './continuity.js';
 import { buildIdentity,                        } from './proof.js';
 import { approvedRoot, readDependency } from '../storage/build-inputs.js';
@@ -149,6 +150,9 @@ export function filterPackIdsForBoardPlatform(
 }
 
                                         
+                                 
+                                   
+                              
                                 
                                      
                                 
@@ -170,6 +174,9 @@ export function filterPackIdsForBoardPlatform(
  
 
                                        
+                                         
+                                 
+                                                      
                         
                                 
                                         
@@ -381,6 +388,7 @@ function loadProbeWorkspace(designDir        )                              {
 
 function isExcludedByDefault(board            , status         )          {
   const normFile = board.file.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (board.zone==='exploration'||board.zone==='archive') return true;
   if (normFile.startsWith('archive/') || normFile.startsWith('explorations/')) return true;
   if (status === 'archived' || status === 'deprecated') return true;
   return false;
@@ -396,6 +404,13 @@ export async function runDesignProbe(
   const runDir = join(evalRoot, runId);
   mkdirSync(runDir, { recursive: true });
 
+  const baseline=opts?.baselineRunId?readRun(workspaceRoot,opts.baselineRunId):undefined;
+  if(opts?.repeatBaseline){
+    if(!baseline)throw Error('Supply baselineRunId for an exact replay.');
+    if([opts.boardIds,opts.layers,opts.journeys,opts.interactionChecks,opts.playbackChecks,opts.activePacks,opts.evidenceProfile].some(v=>v!==undefined))
+      throw Error('Repeat the saved plan without overrides, or supply your own plan without repeatBaseline.');
+    opts={...opts,...replayInputs(baseline)};
+  }
   const loaded = loadProbeWorkspace(designDir);
   if (!loaded) {
     const emptyReportPath = join(runDir, 'report.json');
@@ -432,6 +447,8 @@ export async function runDesignProbe(
   const groups=readDirections(workspaceRoot).items;
   const boardIds=targetBoards.map(b=>b.id);
   const build=buildIdentity(workspaceRoot,boardIds);
+  const checkpoint=opts?.saveDraft?saveDraftSources(workspaceRoot,targetBoards,runId):undefined;
+  const geometry=Object.fromEntries(targetBoards.map(b=>[b.id,[b.platform,b.w,b.h,b.frameChrome].join('/')]))
   const playbackChecks = opts?.playbackChecks === undefined ? [] : opts.playbackChecks;
   validatePlayback(playbackChecks, htmlIds);
   const packIds = opts?.activePacks ?? loaded.activePacks;
@@ -734,7 +751,8 @@ export async function runDesignProbe(
     status:!passed?'failed':missing.length?'unverified':'passed',
     visual:profile==='formal'||profile==='handoff'?'required':'not-requested'};
   const fullReport = {
-    proof,routes,
+    proof,routes,geometry,checkpoint,
+    replay:opts?.saveDraft||opts?.repeatBaseline?{interactionChecks:checks,journeys,playbackChecks,activePacks:packIds,layers,evidenceProfile:profile}:undefined,
     evidence,
     runId,
     checkedAt: new Date().toISOString(),
@@ -758,11 +776,13 @@ export async function runDesignProbe(
     contactSheetPath: cdpRes.contactSheetPath ? relToWs(cdpRes.contactSheetPath) : null,
     findings: uniqueFindings,
   };
-  atomicWriteJson(reportPath, fullReport);
-  atomicWriteJson(join(evalRoot, 'latest.json'), fullReport);
+  const comparison=baseline?compareRuns(workspaceRoot,baseline,fullReport):undefined;
+  const images=verifiedShots(workspaceRoot,fullReport);
+  atomicWriteJson(reportPath, {...fullReport,comparison});
+  atomicWriteJson(join(evalRoot, 'latest.json'), {...fullReport,comparison});
 
   return {
-    proof,routes,
+    proof,routes,comparison,images,savedDrafts:Object.keys(checkpoint??{}),
     reportPath,
     ...(cdpRes.contactSheetPath ? { contactSheetPath: cdpRes.contactSheetPath } : {}),
     passed,

@@ -687,7 +687,7 @@ function makePlaceholderSvgDataUri(altText: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-function replaceWebFontFamiliesInCss(css: string, diagnostics: CompileDiagnostic[]): string {
+function replaceWebFontFamiliesInCss(css: string, diagnostics: CompileDiagnostic[], preserveStack=false): string {
   let replaced = false;
   // Strip @import url("https://...")
   let out = css.replace(/@import\s+(?:url\(\s*)?["']?https?:\/\/[^"')\s;]+["']?\s*\)?[^;]*;/gi, (m) => {
@@ -712,6 +712,12 @@ function replaceWebFontFamiliesInCss(css: string, diagnostics: CompileDiagnostic
   // Replace webfont font-family values with Latin-first CJK-safe system stacks
   out = out.replace(/(font-family\s*:\s*)([^;{}]+)(;?)/gi, (_m, prefix, rawVal, semi) => {
     const val = String(rawVal).trim();
+    // Preserve the authored metrics of self-contained project boards. Remote loaders are stripped separately.
+    if(preserveStack && /,\s*(sans-serif|serif|monospace|cursive|fantasy|ui-rounded)\s*(!important)?$/i.test(val))return _m;
+    // A local fallback is already a complete offline solution. Keep its order and metrics.
+    if (/(?:^|,)\s*(?:system-ui|-apple-system|BlinkMacSystemFont|ui-(?:sans-serif|serif|monospace)|Arial|Menlo|Georgia|Helvetica)\s*(?:,|$)/i.test(val)) {
+      return _m;
+    }
     if (WEBFONT_MONO_RE.test(val)) {
       replaced = true;
       return `${prefix}${SYSTEM_MONO_STACK}${semi}`;
@@ -1067,7 +1073,7 @@ export function unwrapClaudeDcHtml(rawHtml: string, diagnostics: CompileDiagnost
  */
 export function sanitizeClaudeHtmlForAgy(
   rawHtml: string,
-  opts?: { workspaceRoot?: string; dryRun?: boolean; fetchRemoteAssets?: boolean },
+  opts?: { workspaceRoot?: string; dryRun?: boolean; fetchRemoteAssets?: boolean; preserveFontStack?: boolean },
 ): SanitizeClaudeHtmlResult {
   const diagnostics: CompileDiagnostic[] = [];
   let remotePlaceholdersInserted = 0;
@@ -1160,14 +1166,16 @@ export function sanitizeClaudeHtmlForAgy(
 
   // Step 2: Normalize <style> blocks (strip @import / remote @font-face / map Google Fonts)
   html = html.replace(/<style\b([^>]*)>([\s\S]*?)<\/style>/gi, (_m, attrs, css) => {
-    const cleanCss = replaceWebFontFamiliesInCss(String(css), diagnostics);
+    const cleanCss = replaceWebFontFamiliesInCss(String(css), diagnostics,opts?.preserveFontStack);
     return `<style${attrs}>${cleanCss}</style>`;
   });
 
   // Also normalize inline style="font-family: ..."
   html = html.replace(/\bstyle\s*=\s*(["'])([\s\S]*?)\1/gi, (_m, q, styleVal) => {
-    const cleanStyle = replaceWebFontFamiliesInCss(String(styleVal), diagnostics);
-    return `style=${q}${cleanStyle}${q}`;
+    const cleanStyle = replaceWebFontFamiliesInCss(String(styleVal), diagnostics,opts?.preserveFontStack);
+    // A quoted font name must never close the surrounding HTML attribute.
+    const encoded = cleanStyle.replaceAll(q, q === '"' ? '&quot;' : '&#39;');
+    return `style=${q}${encoded}${q}`;
   });
 
   // Step 4: Script sanitization (block eval(), shim localStorage, stub window.claude.complete, strip host editmode bridge)
@@ -2464,6 +2472,7 @@ export async function importFromClaudeDesign(
 
         const cand: ExtractedBoardCandidate = {
           nativePath:posix.normalize(cleanFile),
+          frameChrome: 'none',
           sourceKey: sync.syncBoardId ?? baseKey,
           label,
           html: withoutStickies,
@@ -2851,6 +2860,7 @@ export async function importFromClaudeDesign(
   }
   for (const candidate of candidates) {
     const sanitized = sanitizeClaudeHtmlForAgy(candidate.html, {
+      preserveFontStack: !!candidate.nativePath,
       workspaceRoot,
       dryRun,
       fetchRemoteAssets,
@@ -2928,6 +2938,7 @@ export async function importFromClaudeDesign(
             w: candidate.w,
             h: candidate.h,
             ...(resolvedPageId ? { pageId: resolvedPageId } : {}),
+            ...(candidate.frameChrome ? {frameChrome:candidate.frameChrome} : {}),
             ...(candidate.tags ? { tags: candidate.tags } : {}),
             allowOverlap: true,
           });
@@ -2973,6 +2984,7 @@ export async function importFromClaudeDesign(
             w: candidate.w,
             h: candidate.h,
             ...(resolvedPageId ? { pageId: resolvedPageId } : {}),
+            ...(candidate.frameChrome ? {frameChrome:candidate.frameChrome} : {}),
             ...(candidate.tags ? { tags: candidate.tags } : {}),
             allowOverlap: true,
           });
@@ -3006,6 +3018,7 @@ export async function importFromClaudeDesign(
             w: candidate.w,
             h: candidate.h,
             ...(resolvedPageId ? { pageId: resolvedPageId } : {}),
+            ...(candidate.frameChrome ? {frameChrome:candidate.frameChrome} : {}),
             ...(candidate.tags ? { tags: candidate.tags } : {}),
             ...(isFrozen && !preserveApproved ? { forceReopen: true } : {}),
           });

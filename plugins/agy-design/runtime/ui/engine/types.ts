@@ -27,6 +27,7 @@ export interface BoardManifestItem {
   frameInsets?: { x: number; y: number }; // Included in zoom-to-fit, excluded from content coordinates.
   surfaceMode?: 'light' | 'dark';
   status?: BoardLifecycleStatus;
+  zone?: 'canonical'|'exploration'|'archive';
   tags?: string[];
   approval?: {
     approvedAt?: string;

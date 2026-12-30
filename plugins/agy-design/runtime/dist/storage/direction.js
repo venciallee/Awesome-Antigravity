@@ -14,6 +14,7 @@ import { readSystem, systemConflicts } from './design-system.js';
                            
                   
                      
+                                                                                                                        
  
                                                           
 export function readDirections(root        )            {
@@ -32,7 +33,7 @@ function strings(list         , max        )           {
   return Array.from(new Set(list));
 }
 
-export function saveDirection(root        , args                         ) {
+export function saveDirection(root        , args                         , comparison                         ) {
   return withBoardLock(root, 'directions', () => {
     const d = readDirections(root),
       m = readManifest(root);
@@ -53,6 +54,7 @@ export function saveDirection(root        , args                         ) {
     const item            = {
       id,
       status,
+      ...(comparison?{comparison}:{}),
       cue: args.cue,
       preserve: strings(args.preserve, 12),
       variations: strings(args.variations, 12),
@@ -76,12 +78,13 @@ export function designContext(root        , m                , boardId         ,
     system = readSystem(root);
   const relevant = d.items.filter((t) => !boardId || !t.boardIds.length || t.boardIds.includes(boardId));
   const scope = boardId ? m.boards[boardId] : undefined;
+  const hasProduct=Object.values(m.boards).some(b=>b.status!=='archived'&&b.zone!=='exploration'&&!b.hidden);
   const task =
     kind === 'import' || kind === 'extend' || kind === 'create' || kind === 'edit'
       ? kind
       : boardId
         ? 'edit'
-        : Object.keys(m.boards).length
+        : hasProduct
           ? 'extend'
           : 'create';
   const goal = {

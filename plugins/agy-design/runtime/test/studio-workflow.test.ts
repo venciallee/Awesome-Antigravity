@@ -1,0 +1,276 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createDesignMcpServer } from '../src/mcp/server.ts';
+import { findChromiumBinary } from '../src/export/cdp.ts';
+import { computeSourceHashes } from '../src/export/release.ts';
+import { readManifest, upsertBoard, copyBoard, setBoardStatus } from '../src/storage/workspace.ts';
+import { migrateTopologyToV2 } from '../src/storage/topology.ts';
+import { runDesignProbe } from '../src/eval/index.ts';
+import { recoverDraft } from '../src/eval/revisions.ts';
+
+function setup(t: { after: (f: () => void) => void }) {
+  const root = mkdtempSync(join(tmpdir(), 'studio-loop-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const server = createDesignMcpServer({ defaultWorkspaceRoot: root });
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await server.handleMessage({
+      jsonrpc: '2.0',
+      method: 'tools/call',
+      id: 1,
+      params: { name, arguments: { workspaceRoot: root, ...args } },
+    });
+    const r = response?.result as {
+      isError?: boolean;
+      content: { text: string }[];
+      structuredContent: Record<string, any>;
+    };
+    if (r.isError) throw Error(r.content[0]!.text);
+    return { text: r.content[0]!.text, data: r.structuredContent };
+  };
+  return { root, call };
+}
+const one = {
+  id: 'river',
+  label: 'River',
+  w: 600,
+  h: 380,
+  platform: 'web' as const,
+  html: '<main data-entity="entry"><h1 data-ue-id="title" data-fact="title">River</h1></main>',
+  css: 'h1{font:32px system-ui}',
+};
+const two = { ...one, id: 'sky', label: 'Sky', css: 'h1{font:52px system-ui;color:purple;text-align:right}' };
+
+for (const v of [1, 2])
+  test(
+    'v' + v + ' contextual handoff is compact in the textual tool result and isolates unselected studies',
+    async (t) => {
+      const { root, call } = setup(t);
+      await call('design_open_canvas');
+      if (v === 2) await migrateTopologyToV2(root);
+      await call('design_upsert_board', { ...one, exploration: true });
+      await call('design_upsert_board', { ...two, exploration: true });
+      assert.deepEqual(Object.keys(computeSourceHashes(root).boards), []);
+      assert.equal((await call('design_get_manifest', { view: 'studio' })).data.task, 'create');
+      await assert.rejects(
+        call('design_get_manifest', { view: 'studio', referenceBoardId: 'unknown' }),
+        /Unknown/,
+      );
+      await call('design_promote_exploration', { explorationSlug: 'direction', boardId: one.id });
+      await call('design_upsert_component', {
+        name: 'navigation',
+        html: '<nav data-design-role="navigation"><slot></slot></nav>',
+        css: 'nav{background:var(--paper)}',
+      });
+      await call('design_upsert_component', {
+        name: 'frame',
+        html: '<header><ag-part src="navigation"></ag-part></header>',
+      });
+      await call('design_upsert_board', { ...one, html: '<ag-part src="frame"></ag-part>' + one.html });
+      const ui = await call('design_get_manifest', { view: 'studio', taskKind: 'extend', platform: 'web' });
+      const c = JSON.parse(ui.text);
+      assert.equal(c.reference.id, 'river');
+      assert.equal(c.directionRevision, 0);
+      assert.deepEqual(
+        c.reference.components.map((p: { name: string }) => p.name),
+        ['frame', 'navigation'],
+      );
+      assert.deepEqual(c.reference.roles, ['navigation']);
+      assert.deepEqual(c.reference.facts, ['title']);
+      assert(!ui.text.includes('<header>'));
+      assert(!ui.text.includes('Sky'));
+      assert.deepEqual(Object.keys(computeSourceHashes(root).boards), ['river']);
+      assert.equal(
+        (await call('design_get_manifest', { view: 'studio', platform: 'ios', taskKind: 'extend' })).data
+          .reference,
+        undefined,
+      );
+      await assert.rejects(call('design_upsert_board', { ...one, exploration: true }), /new board ID/);
+      assert.throws(() => copyBoard(root, 'sky', 'river'), /in use/);
+      const p = await call('design_upsert_component', {
+        name: 'navigation',
+        html: '<nav></nav>',
+        previewOnly: true,
+      });
+      assert(p.text.includes(p.data.baseHash) && p.text.includes('river'));
+    },
+  );
+
+test(
+  'an actual rendered choice survives a fresh session and cannot reference edited, identical or missing evidence',
+  { skip: !findChromiumBinary() },
+  async (t) => {
+    const { root, call } = setup(t);
+    for (const board of [one, two]) await call('design_upsert_board', { ...board, exploration: true });
+    const probe = () => call('design_probe', { boardIds: ['river', 'sky'] });
+    const r = await probe();
+    const direction = {
+      id: 'lead',
+      expectedRevision: 0,
+      candidateRunId: r.data.proof.runId,
+      references: ['sky'],
+      reason: 'Opening on the headline leaves room for the primary action',
+      cue: 'single dominant heading',
+    };
+    assert(r.text.includes(r.data.images.sky));
+    await call('design_set_direction', direction);
+    await call('design_promote_exploration', { explorationSlug: 'lead', boardId: 'sky' });
+    assert.equal(readManifest(root).boards.sky?.zone, 'canonical');
+    const server = createDesignMcpServer({ defaultWorkspaceRoot: root });
+    const result = await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'design_get_manifest',
+        arguments: { view: 'studio', taskKind: 'extend', workspaceRoot: root },
+      },
+    });
+    const next = JSON.parse((result?.result as any).content[0].text);
+    assert.equal(next.reference.id, 'sky');
+    assert.equal(next.decisions[0].cue, direction.cue);
+    await call('design_upsert_board', { ...two, css: 'h1{color:green}' });
+    await assert.rejects(
+      call('design_set_direction', { ...direction, expectedRevision: 1 }),
+      /current rendered/,
+    );
+    await call('design_upsert_board', { ...two, css: one.css });
+    const twin = await probe();
+    await assert.rejects(
+      call('design_set_direction', {
+        ...direction,
+        expectedRevision: 1,
+        candidateRunId: twin.data.proof.runId,
+      }),
+      /Identical/,
+    );
+    writeFileSync(join(root, twin.data.images.river), 'unrelated');
+    await assert.rejects(
+      call('design_set_direction', {
+        ...direction,
+        expectedRevision: 1,
+        candidateRunId: twin.data.proof.runId,
+      }),
+      /current rendered/,
+    );
+  },
+);
+
+test(
+  'revision evidence preserves scope and restores a checkpoint into a new draft without replacing the live board',
+  { skip: !findChromiumBinary() },
+  async (t) => {
+    const { root, call } = setup(t);
+    const home = { ...one, html: one.html + '<button data-ue-id="open" data-flow-to="sky">Read</button>' };
+    const detail = {
+      ...two,
+      html: two.html + '<button data-ue-id="back" data-flow-to="river">Back</button>',
+    };
+    upsertBoard(root, home);
+    upsertBoard(root, detail);
+    const journeys = [
+      {
+        start: 'river',
+        steps: [
+          { click: 'open', to: 'sky', expect: [{ ueId: 'title', text: 'River' }] },
+          { click: 'back', to: 'river', expect: [{ ueId: 'title', text: 'River' }] },
+        ],
+      },
+    ];
+    const first = await runDesignProbe(root, { journeys, saveDraft: true });
+    const baselineRunId = first.proof!.runId;
+    assert.deepEqual(
+      first.routes!.map((r) => r.passed),
+      [true, true],
+    );
+    upsertBoard(root, { ...detail, html: detail.html.replace('River', 'Forest') });
+    const revision = await call('design_probe', { baselineRunId, repeatBaseline: true });
+    assert.equal(revision.data.proof.planHash, first.proof!.planHash);
+    await assert.rejects(
+      call('design_probe', { repeatBaseline: true, baselineRunId, boardIds: ['sky'] }),
+      /without overrides/,
+    );
+    const compact = await call('design_get_manifest', { view: 'studio', taskKind: 'extend' });
+    assert.equal(compact.data.probe.canReplay, true);
+    assert.equal(compact.data.probe.screenshots.sky, revision.data.images.sky);
+    assert(revision.data.comparison.regressions.some((x: string) => x.includes('open')));
+    assert.notEqual(revision.data.comparison.status, 'needs-visual-review');
+    const weaker = await runDesignProbe(root, { baselineRunId });
+    assert.equal(weaker.comparison?.status, 'incomparable');
+    assert(weaker.comparison?.missing.includes('changed probe plan'));
+    const current = readFileSync(join(root, '.design/boards/sky.html'), 'utf8');
+    await call('design_branch_board', { sourceBoardId: 'sky', newId: 'recovered', fromRunId: baselineRunId });
+    assert.equal(readFileSync(join(root, '.design/boards/sky.html'), 'utf8'), current);
+    assert.equal(readFileSync(join(root, '.design/boards/recovered.html'), 'utf8').trim(), detail.html);
+    assert.throws(() => recoverDraft(root, baselineRunId, 'sky', 'river'), /in use/);
+    writeFileSync(join(root, '.design/.eval', baselineRunId, 'sources/sky.json'), '{}');
+    assert.throws(() => recoverDraft(root, baselineRunId, 'sky', 'other'), /changed/);
+    await setBoardStatus(root, 'sky', 'approved');
+    const pinned = await runDesignProbe(root, { saveDraft: true, boardIds: ['sky'], layers: [1] });
+    assert.deepEqual(pinned.savedDrafts, []);
+  },
+);
+
+test('lifecycle writes require current canvas revisions and preserve implemented inputs', async (t) => {
+  const { call, root } = setup(t);
+  await call('design_open_canvas');
+  const saved = await call('design_upsert_board', { ...one, exploration: true });
+  await assert.rejects(call('design_set_board_status', { boardId: one.id, status: 'approved' }), /Promote/);
+  await assert.rejects(
+    call('design_promote_exploration', {
+      boardId: one.id,
+      explorationSlug: 'sample',
+      expectedRev: saved.data.rev - 1,
+    }),
+    /changed/,
+  );
+  const promoted = await call('design_promote_exploration', {
+    boardId: one.id,
+    explorationSlug: 'sample',
+    expectedRev: saved.data.rev,
+  });
+  assert.equal(promoted.data.board.zone, 'canonical');
+  await assert.rejects(
+    call('design_set_board_status', { boardId: one.id, status: 'approved', expectedRev: saved.data.rev }),
+    /changed/,
+  );
+  const ok = await call('design_set_board_status', {
+    boardId: one.id,
+    status: 'approved',
+    expectedRev: promoted.data.rev,
+  });
+  const before = readManifest(root).boards[one.id]!.approvedBuild;
+  await call('design_set_board_status', { boardId: one.id, status: 'implemented', expectedRev: ok.data.rev });
+  assert.ok(before);
+  assert.equal(readManifest(root).boards[one.id]!.approvedBuild, before);
+  assert.throws(() => upsertBoard(root, one), /frozen/);
+  const fork = await call('design_branch_board', { sourceBoardId: one.id, newId: 'revision' });
+  assert(!fork.data.board.locked);
+  assert.equal(fork.data.board.status, 'draft');
+});
+test(
+  'imported type styles retain local fallbacks and following declarations in the actual DOM',
+  { skip: !findChromiumBinary() },
+  async (t) => {
+    const { sanitizeClaudeHtmlForAgy } = await import('../src/import/claude-design.ts');
+    const { RawCdpClient } = await import('../src/export/cdp.ts');
+    const source =
+      '<main style="font-family:Inter,system-ui,sans-serif;font-size:15px;line-height:1.38"><button style="font-family:Inter,sans-serif;font-size:19px;line-height:23px">Example</button><p style="font-family:Newsreader;font-size:17px">Local</p></main>';
+    const html = sanitizeClaudeHtmlForAgy(source, { preserveFontStack: true }).html;
+    const c = new RawCdpClient({ width: 412, height: 850, timeoutMs: 15000 });
+    try {
+      await c.launch();
+      await c.setContent('<!doctype html><html><body>' + html + '</body></html>');
+      const props = await c.evaluate<string[]>(
+        '["main","button","p"].map(sel=>{const el=document.querySelector(sel);const cs=getComputedStyle(el);return [el.attributes.length,cs.fontFamily,cs.fontSize,cs.lineHeight].join("|")})',
+      );
+      assert.match(props[0]!, /^1\|Inter, system-ui, sans-serif\|15px\|20\.7px$/);
+      assert.match(props[1]!, /^1\|Inter, sans-serif\|19px\|23px$/);
+      assert.match(props[2]!, /^1\|.*Songti SC.*\|17px\|/);
+    } finally {
+      await c.close();
+    }
+  },
+);

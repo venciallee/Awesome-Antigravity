@@ -118,7 +118,7 @@ export function compileStandaloneBoardPreviewHtml(
   </script>`:'';
 
   const starterScriptTag = starterScripts ? `<script>\n${starterScripts}\n${layout.bootstrap}\n</script>` : '';
-  const rootFrameStyle = layout.framed
+  const rootFrameStyle = layout.framed || board.frameChrome === 'none'
     ? 'background: transparent; box-shadow: none; border-radius: 0;'
     : `background: ${escapeHtmlText(boardBg)}; ${layout.mobile ? 'border-radius: 28px; box-shadow: 0 24px 64px rgba(0,0,0,0.22); overflow-x: hidden; overflow-y: auto;' : 'box-shadow: 0 12px 40px rgba(0,0,0,0.14);'}`;
 

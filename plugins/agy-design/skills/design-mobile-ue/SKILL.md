@@ -40,13 +40,13 @@ Always call `design_list_packs` and activate the matching platform pack in `.des
 | **Android (Material 3)** | `android-m3@expressive` | `<ag-android-frame device="pixel-9">`, `pixel-fold` or `pixel-tablet` | `412×915` / `673×841` / `800×1280` |
 | **WeChat / Alipay MiniProgram** | `miniprogram@wechat` | `<ag-miniprogram-frame device="ios-390">` | `375×812` or `390×844` (`750rpx` scale) |
 
-Use the device element as the board root. Omit dimensions and coordinates for native sizing and automatic spacing. Use separate boards for the two Duo postures. Use `orientation="landscape"` to rotate a phone or tablet. Keep hardware outside the artwork and let the frame draw cutouts, keys, hinges and straps. Watch faces supply their own time and controls. Android layout breakpoints `preset="medium"` and `preset="expanded"` keep their original sizes.
+For a requested content viewport use the exact specified size and keep hardware outside the product. For an explicit device mockup use the device element as the board root. Omit dimensions and coordinates for native sizing and automatic spacing. Use separate boards for the two Duo postures. Use `orientation="landscape"` to rotate a phone or tablet. Keep hardware outside the artwork and let the frame draw cutouts, keys, hinges and straps. Watch faces supply their own time and controls. Android layout breakpoints `preset="medium"` and `preset="expanded"` keep their original sizes.
 
-Read the active pack's `packs/<id>/guidance.md` for current era rules before authoring boards.
+Use `design_list_packs` with the active `packIds` to obtain the applicable guidance. If the host omits guidance, read that pack's `packs/<id>/guidance.md` relative to the plugin root. Do not search the filesystem. When the studio loop is active, reference links in this guide are optional and the verification steps run once per actual deliverable.
 
 ## 2. Multi-Screen Flow Architecture
 
-1. Wrap each screen in its platform frame with the intended appearance. Keep interactive state, gesture and sheet controllers in `logicJs`. Use the shared five states for core flows and model sheets or modals as needed.
+1. Match the requested viewport and appearance. Include platform frames when showing device mockups. Keep interactive state, gesture and sheet controllers in `logicJs`. Use the shared five states for core flows and model sheets or modals as needed.
 2. **Flow wiring**. For a short task that shares state, prefer one controller with explicit views. For independent destinations, use data-flow-to with a stable data-ue-id and a tap trigger. Confirm the actual edge in design_get_manifest. Use explicit branches for conditional routes. Inspect the destination, object, visible effect and return on the real player. A toast is sufficient only when notification is the intended result.
 3. **Hard Mobile Guardrails**:
    - Leave the 87×32px MiniProgram capsule clear and avoid stacking iOS glass layers. Keep floating docks at least 16px from the sides and 28px from the bottom.

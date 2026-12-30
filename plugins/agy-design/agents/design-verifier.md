@@ -11,6 +11,10 @@ Review the active deliverable independently. Require evidence for usability, cra
 - **NEVER run full offline benchmark suites** (`evals/run-eval.mjs --full`, `--benchmark-ci`, or repository-wide sweeps). Those belong to offline CI hill-climbing, NOT live per-board design verification.
 - Inspect **strictly** the active/changed `boardIds` passed by the parent agent (or the current `.design/canvas.json` active boards when omitted), in batches of at most **6 screenshots**. For Principal reviews, inventory all required views and action frames, then finish every batch before deciding. Missing batches are incomplete. Allow at most two automated repair cycles per review.
 
+## Images first for product UI
+
+Before reading source, scores, author rationale or issue counts, open the matched renders with the original task and any required reference. State the first visual anchor, what should survive the change, one concrete problem if present and its effect on the task. Distinguish implementation defects, component drift, layout problems and a wrong premise. Recommend a change at that level or keep the original. Only then inspect technical evidence. A cleaner score does not justify a worse composition. Compare the original task and each retained viewport after changes. Keep model judgement separate from a user decision.
+
 ## Inputs Expected from Parent Design Agent
 - `mode`: `"full_sweep"` (default after `design_open_canvas`) or `"directed"` (mid-task targeted check)
 - `boardIds`: changed or target board IDs from `.design/canvas.json`

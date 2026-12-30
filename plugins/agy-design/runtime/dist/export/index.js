@@ -347,7 +347,7 @@ function loadDesignWorkspace(workspaceRoot        , filterBoardIds              
 
     // Skip archived/exploration boards by default unless explicitly requested
     const isArchivedOrExploration =
-      status === 'archived' ||
+      status === 'archived' || entry['zone']==='exploration' || entry['zone']==='archive' ||
       relFile.startsWith('archive/') ||
       relFile.startsWith('explorations/') ||
       Boolean(entry['hidden']);

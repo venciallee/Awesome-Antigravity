@@ -305,6 +305,7 @@ export function upsertBoard(
   workspaceRoot        ,
   input   
                          
+                          
                                                                          
                
                    
@@ -329,6 +330,7 @@ export function upsertBoard(
 )                                                                                               {
   const manifest = ensureDesignWorkspace(workspaceRoot);
   const existing = manifest.boards[input.id]                                 ;
+  if(input.exploration && existing && existing.zone!=='exploration')throw Error('Use a new board ID for an exploration');
   assertBoardMutable(existing, { forceReopen: input.forceReopen });
 
   return withBoardLock(workspaceRoot, existing?.uid ?? input.id, () => {
@@ -443,7 +445,7 @@ export function upsertBoard(
       frameInsets,
       dominantBg: input.dominantBg ?? existing?.dominantBg ?? '#FAF9F5',
       status: existing?.status ?? 'draft',
-      zone: existing?.zone ?? 'canonical',
+      zone: existing?.zone ?? (input.exploration?'exploration':'canonical'),
       tags: input.tags ?? existing?.tags,
       ...(specVersionHash ? { specVersionHash } : {}),
     };
@@ -469,6 +471,7 @@ export function copyBoard(
   const manifest = readManifest(workspaceRoot);
   const src = manifest.boards[sourceBoardId];
   if (!src) throw new Error(`Source board not found: ${sourceBoardId}`);
+  if (!newBoardId || Object.keys(manifest.boards).some(key=>sanitizeBoardFileId(key)===sanitizeBoardFileId(newBoardId))) throw new Error('Board ID already in use');
   const srcFull = resolveDesignPath(workspaceRoot, src.file);
   const sourceContent = readFileSync(srcFull, 'utf8');
   const safeNewId = newBoardId.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -496,6 +499,9 @@ export function copyBoard(
 
   const copied                    = {
     ...src,
+    locked: false,
+    hidden: false,
+    zone: src.zone === 'exploration' ? 'exploration' : 'canonical',
     id: newBoardId,
     uid: makeBoardUid(newBoardId),
     label: opts?.label ?? `${src.label} Copy`,
@@ -519,7 +525,7 @@ export function copyBoard(
   };
   manifest.boards[newBoardId] = copied;
   manifest.rev += 1;
-  writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [newBoardId] });
+  writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [newBoardId],edgesDirty:suffix==='.html'&&syncBoardLinks(manifest,newBoardId,sourceContent) });
   return { manifest, board: copied };
 }
 
@@ -527,14 +533,17 @@ export async function setBoardStatus(
   workspaceRoot        ,
   boardId        ,
   status             ,
-  opts                                                                                                ,
+  opts                                                                                                                     ,
 )                                   {
   const manifest = readManifest(workspaceRoot);
   const board = manifest.boards[boardId];
   if (!board) throw new Error(`Board not found: ${boardId}`);
 
+  if (opts?.expectedRev !== undefined && opts.expectedRev !== manifest.rev) throw Error('Project changed. Review the current board before changing its status.');
+  if (!['draft','in-review','approved','implemented','archived'].includes(status)) throw Error('Invalid board status');
+  if (board.zone==='exploration' && (status==='approved'||status==='implemented')) throw Error('Promote the exploration to a draft before approval.');
   const prevStatus              = board.status ?? 'draft';
-  if (prevStatus === 'approved' && (status === 'draft' || status === 'in-review') && !opts?.forceReopen) {
+  if ((prevStatus === 'approved' || prevStatus === 'implemented') && (status === 'draft' || status === 'in-review') && !opts?.forceReopen) {
     const err = new Error(
       `Board "${boardId}" is approved and frozen. Pass forceReopen: true (with reason) or call design_branch_board to create an editable draft copy.`,
     )                             ;
@@ -546,13 +555,17 @@ export async function setBoardStatus(
     board.status = status;
     board.statusNote = opts?.note ?? opts?.reason ?? board.statusNote;
     if (status === 'approved') {
-      if (prevStatus !== 'approved' || !board.approvedBuild) board.approvedBuild = freezeBoard(workspaceRoot, manifest, board);
+      if (!board.approvedBuild) board.approvedBuild = freezeBoard(workspaceRoot, manifest, board);
       board.approvedContentHash = board.contentHash;
       board.approvedAt = new Date().toISOString();
       board.approvedBy = opts?.by ?? 'user';
       board.locked = true;
+    } else if (status === 'implemented') {
+      if (!board.approvedBuild) board.approvedBuild = freezeBoard(workspaceRoot, manifest, board);
+      board.locked = true;
     } else if (status === 'draft' || status === 'in-review') {
       delete board.approvedBuild;
+      if(board.zone==='archive'){ board.zone='canonical';board.hidden=false; }
       board.locked = false;
       delete board.supersededBy;
       delete board.retiredAt;
@@ -614,8 +627,21 @@ export async function promoteExploration(
   workspaceRoot        ,
   explorationSlug        ,
   boardId        ,
+  expectedRev        ,
 )                                   {
   const manifest = ensureDesignWorkspace(workspaceRoot);
+  if(expectedRev!==undefined&&expectedRev!==manifest.rev)throw Error('Project changed. Review the latest candidate before promotion.');
+  const candidate=manifest.boards[boardId];
+  if(candidate?.zone==='exploration'){
+    assertBoardMutable(candidate);
+    return withBoardLock(workspaceRoot,candidate.uid??boardId,()=>{
+      candidate.zone='canonical';
+      candidate.status='draft';
+      manifest.rev++;
+      writeManifestBack(workspaceRoot,manifest,{touchedBoardIds:[boardId]});
+      return {ok:true,promotedFrom:explorationSlug,board:candidate,rev:manifest.rev};
+    });
+  }
   const designDir = getDesignDir(workspaceRoot);
   const safeExp = explorationSlug.replace(/[^a-zA-Z0-9_-]/g, '-');
   const safeBoard = boardId.replace(/[^a-zA-Z0-9_-]/g, '-');

@@ -171,7 +171,7 @@ function collectBoardEntriesForHashing(
       const id = String(b['id'] ?? '');
       if (!id) continue;
       const status = String(b['status'] ?? 'draft');
-      if (status === 'archived' && (!filterBoardIds || !filterBoardIds.includes(id))) continue;
+      if ((status === 'archived'||b['zone']==='exploration'||b['zone']==='archive') && (!filterBoardIds || !filterBoardIds.includes(id))) continue;
       const relFile = String(b['file'] ?? `boards/${id}.html`);
       byId.set(id, { id, file: relFile, meta: b });
     }
@@ -185,13 +185,13 @@ function collectBoardEntriesForHashing(
       const id = String(meta['id'] ?? entry.replace(/\.meta\.json$/, ''));
       if (!id) continue;
       const status = String(meta['status'] ?? 'draft');
-      if (status === 'archived' && (!filterBoardIds || !filterBoardIds.includes(id))) continue;
+      if ((status === 'archived'||meta['zone']==='exploration'||meta['zone']==='archive') && (!filterBoardIds || !filterBoardIds.includes(id))) continue;
       const relFile = String(meta['file'] ?? `boards/${id}.html`);
       byId.set(id, { id, file: relFile, meta });
     }
 
     // Fallback scan for plain boards/*.html not registered in canvas.json/meta.json
-    if (byId.size === 0) {
+    if (byId.size === 0 && !Object.keys(rawBoards??{}).length && !readdirSync(boardsDir).some(f=>f.endsWith('.meta.json'))) {
       for (const entry of readdirSync(boardsDir).sort()) {
         if (!entry.endsWith('.html') && !entry.endsWith('.scene.json')) continue;
         const id = entry.replace(/\.(?:html|scene\.json)$/, '');

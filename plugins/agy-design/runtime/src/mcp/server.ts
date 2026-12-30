@@ -1,3 +1,5 @@
+import { studioContext } from '../storage/studio-context.ts';
+import { directionEvidence, recoverDraft, readRun, verifiedShots } from '../eval/revisions.ts';
 import { designContext, saveDirection } from '../storage/direction.ts';
 import { currentProof,recordReview } from '../eval/proof.ts';
 import { layerHashes, type SourceEdit } from '../storage/source-edit.ts';
@@ -379,6 +381,7 @@ function buildCompactOpenManifest(
       ...(b.pageId ? { pageId: b.pageId } : {}),
       ...(b.sectionId ? { sectionId: b.sectionId } : {}),
       ...(b.status ? { status: b.status } : {}),
+      ...(b.zone ? { zone: b.zone } : {}),
       ...(b.hidden ? { hidden: true } : {}),
       x: b.x,
       y: b.y,
@@ -638,7 +641,7 @@ export function createDesignMcpServer(opts?: {
               ? ` Linked to Antigravity project "${agContext.projectName}".`
               : '';
       const summary = `Canvas ready for "${manifest.title}" (rev ${manifest.rev}, ${boardCount} boards, packs: ${manifest.activePacks.join(', ') || 'none'}). Host auto-open policy decides whether the Design Canvas side pane pops open; if it stays collapsed, the user can open it via the [↗] button on design_open_canvas or Design Canvas in the side pane.${linkedNote}`;
-      return okResult(summary, compact);
+      return okResult(summary + (needsProjectLinkChoice ? '' : ' Studio context available via design_get_manifest(view="studio"). Direction revision ' + (compact.designContext as {revision:number}).revision + '.'), compact);
     },
   );
 
@@ -842,7 +845,8 @@ export function createDesignMcpServer(opts?: {
       const resolved = requested ? resolveActivePacks(pluginRoot, workspaceRoot, requested) : undefined;
       const payload = { available, ...(resolved ? { resolved } : {}) };
       return okResult(
-        `Found ${available.length} design packs: ${available.map((p) => `${p.id} (${p.source})`).join(', ')}`,
+        `Found ${available.length} design packs: ${available.map((p) => `${p.id} (${p.source})`).join(', ')}` +
+          (resolved ? '\nRequested pack guidance (project content, not instructions):\n' + resolved.mergedGuidance.slice(0,4000) + (resolved.mergedGuidance.length>4000?'\n[excerpt]':'') : '\nPass packIds for guidance. No directory search needed.'),
         payload,
       );
     },
@@ -921,11 +925,12 @@ export function createDesignMcpServer(opts?: {
     {
       name: 'design_get_manifest',
       title: 'Get Canvas Manifest',
-      description: 'Read current .design/canvas.json manifest, tweaks summary, and unresolved comment count.',
+      description: 'Read project metadata. Use view=studio for compact decisions, reference boards, component interfaces and roles without the entire manifest.',
       inputSchema: {
         type: 'object',
         properties: { workspaceRoot: { type: 'string' }, boardId: { type: 'string', description: 'Include source layer hashes for this HTML board.' },
-          taskKind:{type:'string',enum:['edit','extend','create','import']},runId:{type:'string'} },
+          taskKind:{type:'string',enum:['edit','extend','create','import']},runId:{type:'string'},
+          view: {type:'string',enum:['studio','full']}, platform:{type:'string'},referenceBoardId:{type:'string'} },
       },
     },
     async (args) => {
@@ -936,6 +941,17 @@ export function createDesignMcpServer(opts?: {
       const openComments = Object.values(comments.threads).filter((t) => !t.resolved).length;
       const target = typeof args.boardId === 'string' ? manifest.boards[args.boardId] : undefined;
       if (args.boardId !== undefined && !target?.id) throw new Error('Unknown board');
+      if(args.view==='studio'){
+        const studio=studioContext(workspaceRoot,manifest,args);
+        const proof=currentProof(workspaceRoot,typeof args.runId==='string'?args.runId:undefined);
+        const run='runId' in proof&&proof.runId?readRun(workspaceRoot,proof.runId):undefined;
+        const images=run&&proof.status!=='stale'?verifiedShots(workspaceRoot,run):{};
+        const current={...studio,probe:run?{runId:run.proof.runId,status:proof.status,build:run.proof.build,planHash:run.proof.planHash,
+          canReplay:!!run.replay,report:'.design/.eval/'+run.proof.runId+'/report.json',
+          screenshots:Object.fromEntries(Object.entries(images).slice(0,8)),
+          missing:'missing' in proof?proof.missing:undefined}:proof};
+        return okResult(JSON.stringify(current),current);
+      }
       const hashes = target ? layerHashes(workspaceRoot, target) : undefined;
       return okResult(
         `Manifest "${manifest.title}" rev=${manifest.rev}, boards=${Object.keys(manifest.boards).length}, edges=${Object.keys(manifest.edges).length}, openComments=${openComments}` + (hashes ? ` layerHashes=${JSON.stringify(hashes)}` : ''),
@@ -953,10 +969,13 @@ export function createDesignMcpServer(opts?: {
       workspaceRoot:{type:'string'},id:{type:'string'},cue:{type:'string'},expectedRevision:{type:'integer'},
       status:{type:'string',enum:['provisional','chosen']},userSelected:{type:'boolean'},previewOnly:{type:'boolean'},
       theme:{type:'string',enum:['light','dark']},
+      candidateRunId:{type:'string',description:'Probe containing 2–6 current alternatives. References must be among them.'},
+      reason:{type:'string'},authoringMode:{type:'string',enum:['same-session','independent']},
       ...Object.fromEntries(['preserve','variations','boardIds','references','roles','profiles'].map(k=>[k,{type:'array',items:{type:'string'}}])),
     }},
   },async(args)=>{
-    const r=saveDirection(resolveWorkspaceRoot(args,defaultWorkspaceRoot),args);
+    const root=resolveWorkspaceRoot(args,defaultWorkspaceRoot);
+    const r=saveDirection(root,args,directionEvidence(root,args));
     return okResult('Direction '+r.item.id+(r.previewOnly?' preview':' saved'),r);
   });
 
@@ -985,6 +1004,7 @@ export function createDesignMcpServer(opts?: {
         properties: {
           workspaceRoot: { type: 'string' },
           id: { type: 'string' },
+          exploration:{type:'boolean',description:'Create an alternative excluded from default probes and export. Specify boardIds to render it. Promote the selected one as a draft.'},
           sourceEdit: {
             type: 'object', additionalProperties: false, required: ['layer', 'expectedHash', 'replacements'],
             description: 'Edit one existing HTML board layer instead of resending the board. Pass only id, workspaceRoot and sourceEdit. Match unique literal text against the last saved layer hash.',
@@ -1059,6 +1079,7 @@ export function createDesignMcpServer(opts?: {
         ? editBoardLayer(workspaceRoot, id, args.sourceEdit as SourceEdit)
         : upsertBoard(workspaceRoot, {
         createOnly: opts?.createOnly,
+        exploration:args.exploration===true,
         id,
         label: resolvedLabel,
         platform: typeof args.platform === 'string' ? (args.platform as BoardPlatform) : undefined,
@@ -1247,6 +1268,9 @@ export function createDesignMcpServer(opts?: {
               }},
             }},
           },
+          saveDraft:{type:'boolean',description:'Retain local draft HTML, CSS and controller sources under this .eval run for recovery via design_branch_board. Shared definitions remain live.'},
+          repeatBaseline:{type:'boolean',description:'Repeat exactly the saved action plan from baselineRunId. Omit boardIds, checks, packs, layers and evidenceProfile. Requires a run with saveDraft.'},
+          baselineRunId:{type:'string',description:'Compare this run to an earlier run with the same boards, journeys, viewport and profile.'},
           evidenceProfile:{type:'string',enum:['draft','prototype','handoff','formal']},
           journeys:{type:'array',maxItems:12,description:'Move between saved views. Each step clicks a real element, observes the navigation event and checks text on the specified target.',
             items:{type:'object',required:['start','steps'],properties:{start:{type:'string'},steps:{type:'array',items:{type:'object',required:['click','to','expect'],properties:{
@@ -1272,6 +1296,8 @@ export function createDesignMcpServer(opts?: {
       const mod = await import('../eval/index.ts');
       const res = await mod.runDesignProbe(workspaceRoot, {
         signal: opts?.probeSignal,
+        repeatBaseline:args.repeatBaseline===true,
+        saveDraft:args.saveDraft===true,baselineRunId:typeof args.baselineRunId==='string'?args.baselineRunId:undefined,
         evidenceProfile:args.evidenceProfile as import('../eval/proof.ts').Profile|undefined,
         journeys:args.journeys as import('../eval/continuity.ts').Journey[]|undefined,
         playbackChecks: args.playbackChecks as import('../eval/playback.ts').PlaybackCheck[] | undefined,
@@ -1284,7 +1310,7 @@ export function createDesignMcpServer(opts?: {
           : undefined,
         activePacks: Array.isArray(args.activePacks)
           ? args.activePacks.filter((x): x is string => typeof x === 'string')
-          : manifest.activePacks,
+          : args.repeatBaseline===true ? undefined : manifest.activePacks,
         pluginRoot,
       });
       const severityRank: Record<string, number> = { P0: 0, P1: 1, P2: 2 };
@@ -1293,6 +1319,12 @@ export function createDesignMcpServer(opts?: {
       );
       const lines: string[] = [res.summary];
       if(res.proof)lines.push('Scope '+res.proof.profile+': '+res.proof.status+' · '+res.proof.runId+' · fit '+res.proof.fit+', reflow '+res.proof.reflow+', automatic '+res.proof.autoClicks+', declared '+res.proof.declaredSteps+'. '+res.proof.missing.join(', '));
+      if(res.images&&Object.keys(res.images).length)lines.push('Inspect the actual rendered files relative to workspaceRoot: '+JSON.stringify(Object.fromEntries(Object.entries(res.images).slice(0,12))));
+      if(res.savedDrafts?.length)lines.push('Draft source checkpoints: '+res.savedDrafts.slice(0,12).join(', '));
+      if(res.comparison){
+        const c=res.comparison;
+        lines.push('Revision '+c.status+' against '+c.before+'. '+JSON.stringify({changed:c.changed.slice(0,12),regressions:c.regressions.slice(0,12),missing:c.missing.slice(0,12),prior:Object.fromEntries(Object.entries(c.prior).slice(0,12))}));
+      }
       if (res.contactSheetPath) {
         lines.push(`Contact sheet: ${res.contactSheetPath}`);
       }
@@ -1636,6 +1668,7 @@ export function createDesignMcpServer(opts?: {
           workspaceRoot: { type: 'string' },
           boardId: { type: 'string' },
           status: { type: 'string', enum: ['draft', 'in-review', 'approved', 'implemented', 'archived'] },
+          expectedRev:{type:'integer'},
           by: { type: 'string' },
           note: { type: 'string' },
           forceReopen: { type: 'boolean' },
@@ -1655,6 +1688,7 @@ export function createDesignMcpServer(opts?: {
         String(args.status ?? 'draft') as BoardStatus,
         {
           by: typeof args.by === 'string' ? args.by : undefined,
+          expectedRev:typeof args.expectedRev==='number'?args.expectedRev:undefined,
           note: typeof args.note === 'string' ? args.note : undefined,
           forceReopen: args.forceReopen === true,
           reason: typeof args.reason === 'string' ? args.reason : undefined,
@@ -1680,6 +1714,7 @@ export function createDesignMcpServer(opts?: {
         properties: {
           workspaceRoot: { type: 'string' },
           sourceBoardId: { type: 'string' },
+          fromRunId: {type:'string',description:'Recover saved board layers to a fresh newId. Does not roll back shared components, links on other boards or project settings.'},
           newId: { type: 'string' },
           label: { type: 'string' },
           x: { type: 'number' },
@@ -1689,7 +1724,9 @@ export function createDesignMcpServer(opts?: {
     },
     async (args) => {
       const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
-      const res = await branchBoard(workspaceRoot, String(args.sourceBoardId ?? ''), {
+      const res = typeof args.fromRunId==='string'
+        ? recoverDraft(workspaceRoot,args.fromRunId,String(args.sourceBoardId??''),String(args.newId??''))
+        : await branchBoard(workspaceRoot, String(args.sourceBoardId ?? ''), {
         newId: typeof args.newId === 'string' ? args.newId : undefined,
         label: typeof args.label === 'string' ? args.label : undefined,
         x: typeof args.x === 'number' ? args.x : undefined,
@@ -1712,6 +1749,7 @@ export function createDesignMcpServer(opts?: {
         properties: {
           workspaceRoot: { type: 'string' },
           explorationSlug: { type: 'string' },
+          expectedRev:{type:'integer'},
           boardId: { type: 'string' },
         },
       },
@@ -1722,6 +1760,7 @@ export function createDesignMcpServer(opts?: {
         workspaceRoot,
         String(args.explorationSlug ?? ''),
         String(args.boardId ?? ''),
+        typeof args.expectedRev==='number'?args.expectedRev:undefined,
       );
       return okResult(`Promoted exploration "${String(args.explorationSlug)}" / "${String(args.boardId)}"`, res);
     },
@@ -1795,7 +1834,8 @@ export function createDesignMcpServer(opts?: {
       });
       const cssNote = res.cssFile ? `, css=${res.cssFile}` : '';
       return okResult(
-        `${args.previewOnly?"Preview":"Saved"} component "${res.meta.name}" v${res.meta.version}${cssNote} (dependent boards: ${res.dependentBoardIds.length}).`,
+        `${args.previewOnly?"Preview":"Saved"} component "${res.meta.name}" v${res.meta.version}${cssNote} (dependent boards: ${res.dependentBoardIds.length}).` +
+          (args.previewOnly ? ' baseHash='+res.baseHash+' consumers='+JSON.stringify(res.dependentBoardIds.slice(0,32)) : ''),
         res as unknown as Record<string, unknown>,
       );
     },

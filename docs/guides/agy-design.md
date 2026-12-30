@@ -144,6 +144,14 @@ Antigravity's online image tool receives the visual brief and controls model ava
 
 **Privacy and Git hygiene.** The local project is stored in `<workspace>/.design/`. The plugin auto-scaffolds `.design/.gitignore` to keep local camera state in `.local/session.json` out of Git, shards Format v2 metadata per board to avoid merge conflicts, and runs `design_privacy_scan` to catch secrets, personal paths or PII before sharing.
 
+### Explore a direction and check revisions
+
+For a new interface, ask for two different readings of the same brief and a working return path. Open alternatives are stored as explorations, omitted from default probes, releases and exports. Select one in the inspector to compare it to another on the same platform. **Use as draft** includes it in ordinary work. Choosing a draft does not approve it. An agent can also render both, compare the pictures and record a provisional direction. A same-session comparison is an author review. Independent work depends on host capabilities.
+
+For an extension, use `design_get_manifest` with `view: "studio"`, `taskKind: "extend"` and a platform or a specific `referenceBoardId`. Inspect the proposed reference, nested component interfaces, roles, variables, assets and current screenshots before reading whole files. A count-only reply may mean the Skill and MCP server come from different versions. Reload both from the same installation.
+
+For an editable baseline, `design_probe` with `saveDraft: true` keeps board source and replay inputs in the local run under `.design/.eval`. These copies can include confidential text. Keep them local. To repeat the original checks after edits, pass `baselineRunId` and `repeatBaseline: true` without redefining the task. An incomplete or different plan cannot certify an improvement. Inspect the actual before and after images. To recover one draft without overwriting current work, pass its `sourceBoardId`, the checkpoint's `fromRunId` and an unused `newId` to `design_branch_board`. This restores HTML, style and controller layers. Shared components, navigation from other boards and project settings stay current. Evaluation cleanup may discard old runs.
+
 ### Keep a project consistent across views
 
 Ask Studio to show which drafts a shared edit will affect. For a single instance, detach it first. For a component change, use `design_upsert_component` with `previewOnly: true`, then send the returned `baseHash` as `expectedHash` when saving. Refresh the preview after a conflict. New styles default to boards using the component, including nested uses. Existing global styles stay global until migrated. Branch an approved design to try changes.
@@ -334,6 +342,14 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 **自动化门禁、快路径审美验收、Claude Design 双向互操作与多格式导出。** `design_probe` 自动抓取 **2x Retina 无损 PNG** 截图（`shots/<id>.png` 与 `contact-sheet.png`），并自动校验 10 条布局/视觉层级/中英混排规则、9 条数据表规则（`TABLE-01`..`TABLE-08` 及变体感知 `TABLE-OPEN-01`）、反平庸/元数据泄漏/资产与动效门禁（`TASTE-CARDSOUP-01`、`TASTE-COLOR-MUD-01`、`ASSET-GAME-01`、`ASSET-DUP-01`、`COPY-META-LEAK-01`、`FLOW-MOTION-01`）、RFC/流程/架构图/文档/付费墙契约（`P9-RFC-01`、`FLOW-EMPTY-01`、`FLOW-STATE-01`、`FLOW-PAYWALL-01`、`DIAG-SVG-01`、`DOCS-WALL-01`）、实机 CDP 排版/底栏安全边距与交互状态机探针（`TYPE-KPI-WRAP-01`、`IOS-DOCK-MARGIN-01`、`FLOW-CDP-ESC-01`、`FLOW-CDP-SCROLL-01`、`FLOW-CDP-STATE-01`，检验数字 KPI 防折行、悬浮底栏边距、`Escape` 关闭、`<= 8px` 滚动保持、空/错态可点击恢复操作、非阻塞 Toast 与五态可达性）以及对比度和触控热区。新建画板或多屏交付物会交由独立的 `design-verifier` 子代理执行严苛的快路径 P9 美术总监评审（在 2x Retina 单屏 PNG 上执行 9 条硬否决门禁，含 `VETO-IA-META-DATA-01`、反虚高评分校准、对照可用的相关参考图列出最多 3 项有证据的差距与 5 项 80→95 工艺跃升清单，最多 2 轮修复，绝不在交互设计时跑离线全量评测），且任何修改后必须补跑最终 `design_probe` 复检。可直接导出原生可编辑 PPTX、带备注的截图版 PPTX、可打印矢量 PDF、单文件离线 HTML、免服务器的评审包（支持 `design_import_review_feedback` 评论回流）、研发交付包（`.design/handoff/`）、分层 Figma SVG、本地 Figma Plugin Bridge IR（`figma-bridge/`，免费版 Figma 即可原地更新画板）、**Claude Design 互操作包**（`claude-bundle`、`claude-canvas-html`、`claude-design-system`，保留多页 `pages`/`data-page`、自动拍平 `<ag-*>`、转译 `/*EDITMODE-BEGIN*/` Tweaks、附带 `data-agy-sync-id` 往返追踪并默认启用 `privacyMode: "block"` 云端隐私硬闸；同时提供 `/import-from-claude-design` Skill 与 `design_import_claude` 自动同步 Claude Design 项目 `.zip`（`canvas.json` 全部 Page、坐标与 `.dc.html`）、`__bundler` 单页 HTML、PNG 参考图，或直接粘贴 `https://claude.ai/...` 链接经内置浏览器导出后一键同步到 `.design/`），以及 3D Three.js / Blender 渲染图。
 
 **隐私保护与 Git 友好。** 项目文件保存在本机 `<workspace>/.design/`。插件会自动生成 `.design/.gitignore`，把画布缩放等本地视图状态隔离到 `.local/session.json`；Format v2 按画板拆分元数据避免合并冲突；分享或导出前可用 `design_privacy_scan` 扫描密钥、本机路径和敏感信息。
+
+### 探索方向并对照修订
+
+新界面可以要求对同一份内容探索两种构图，做出能够往返的原型。探索稿默认不参加常规检查、发布和导出。在检查器选中探索稿后，可以与同平台的另一份比较。点击 **Use as draft** 将其纳入正常工作，仍保留草稿状态。模型也可以看图选稿并记录暂定方向。同会话比较属于作者自评，独立创作与评审取决于宿主支持。
+
+续作时，给 `design_get_manifest` 传入 `view: "studio"`、`taskKind: "extend"` 和平台，也可指定 `referenceBoardId`。先看参照画板、嵌套组件接口、角色、变量、素材与当前截图，再按需取源码。若工具只返回数量摘要，请确认 Skill 和 MCP 服务来自同一版本，并重新加载。
+
+修订前使用 `design_probe` 的 `saveDraft: true`，把可编辑的画板源码和回放计划保留在本地 `.design/.eval` 运行目录。副本可能包含敏感文案，请勿直接分享。修订后传入 `baselineRunId` 和 `repeatBaseline: true`，不重写检查条件。缺少证据或范围不同，不能证明改进。请同时查看两版截图。需要恢复单张草稿时，给 `design_branch_board` 传入 `sourceBoardId`、原运行的 `fromRunId` 和未占用的 `newId`。恢复内容包括 HTML、样式和控制器，保留当前共享组件、其他页面的入口和项目设置。清理评测数据可能删除旧副本。
 
 ### 保持跨画板一致
 

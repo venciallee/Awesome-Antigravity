@@ -1,0 +1,261 @@
+import { join } from 'node:path';
+import { readDependency, approvedRoot } from '../storage/build-inputs.js';
+import { layerSource } from '../storage/source-edit.js';
+import { atomicWriteJson, getDesignDir, readManifest, sha256Hex } from '../storage/topology.js';
+import { upsertBoard } from '../storage/workspace.js';
+                                              
+import { buildIdentity,            } from './proof.js';
+                                                         
+                                                           
+
+                                   
+                  
+            
+                                                                       
+                                                  
+                                                            
+                          
+                         
+                                      
+    
+               
+                                       
+                                                                                        
+                                                       
+                                                                             
+                                                                                        
+                                                                
+                                    
+                                      
+ 
+const validRun = (id        ) => /^run-\d+(?:-[a-f0-9]+)?$/.test(id);
+const validId = (id        ) => /^[a-zA-Z0-9_-]+$/.test(id) && !Object.hasOwn(Object.prototype, id);
+export function readRun(root        , runId        )         {
+  if (!validRun(runId)) throw Error('Invalid design probe ID');
+  const bytes = readDependency(root, '.eval/' + runId + '/report.json');
+  if (!bytes) throw Error('Missing probe. Retain the original run or start a new baseline.');
+  const report = JSON.parse(bytes.toString());
+  if (report.proof?.runId !== runId || !report.proof?.planHash)
+    throw Error('Expected a versioned design probe');
+  return report;
+}
+
+// A screenshot path alone is insufficient. An older preview can remain on disk after an edit.
+export function verifiedShots(root        , r        ) {
+  const files                         = {};
+  for (const id of r.proof.boardIds) {
+    if (!validId(id) || !validRun(r.proof.runId)) continue;
+    const expected = r.evidence[id]?.screenshotSha256;
+    if (!expected) continue;
+    const file = '.eval/' + r.proof.runId + '/shots/' + id + '.png';
+    const bytes = readDependency(root, file);
+    if (bytes && sha256Hex(bytes) === expected) files[id] = '.design/' + file;
+  }
+  return files;
+}
+
+function checks(r        ) {
+  const points = new Map                 ();
+  for (const v of r.viewports) points.set([v.boardId, v.mode, v.width + 'x' + v.height].join('/'), v.passed);
+  const steps = (
+    title        ,
+    rows                                                                                         ,
+  ) => {
+    rows.forEach((s, n) =>
+      points.set(
+        [title, n, s.boardId ?? s.from, s.click, s.to].filter((x) => x !== undefined).join('/'),
+        s.passed,
+      ),
+    );
+  };
+  steps('journey', r.routes);
+  steps(
+    'action',
+    r.interactions.filter((x) => x.mode === 'journey'),
+  );
+  steps('playback', r.playback);
+  return points;
+}
+export function compareRuns(root        , before        , after        ) {
+  const a = before.proof,
+    b = after.proof;
+  const missing           = [],
+    regressions           = [],
+    improvements           = [];
+  if (a.planHash !== b.planHash) missing.push('changed probe plan');
+  if (!a.boardIds.length || JSON.stringify([...a.boardIds].sort()) !== JSON.stringify([...b.boardIds].sort()))
+    missing.push('changed board selection');
+  const prior = verifiedShots(root, before),
+    current = verifiedShots(root, after);
+  const changed           = [];
+  for (const id of a.boardIds) {
+    if (!before.geometry?.[id] || before.geometry[id] !== after.geometry?.[id])
+      missing.push('changed or unknown viewport ' + id);
+    if (!prior[id] || !current[id]) missing.push('missing or changed screenshot ' + id);
+    else if (before.evidence[id]?.screenshotSha256 !== after.evidence[id]?.screenshotSha256) changed.push(id);
+  }
+  for (const proof of [a, b]) {
+    for (const reason of proof.missing)
+      if (reason !== 'independent visual review' && reason !== 'device replay') missing.push(reason);
+  }
+  const old = checks(before),
+    now = checks(after);
+  if (!old.size) missing.push('no observed checks');
+  for (const key of new Set([...old.keys(), ...now.keys()])) {
+    if (!old.has(key) || !now.has(key)) missing.push('unmatched ' + key);
+    else if (old.get(key) && !now.get(key)) regressions.push(key);
+    else if (!old.get(key) && now.get(key)) improvements.push(key);
+  }
+  // Preserve multiplicity when several findings share the same rule and target.
+  const blockers = (r        ) =>
+    r.findings
+      .filter((x) => x.severity === 'P0' || x.id.startsWith('SYSTEM-') || x.id === 'FLOW-FACT-01')
+      .map((f) => [f.boardId, f.id, f.ueId].filter(Boolean).join('/'));
+  const newFailures = blockers(after);
+  for (const f of blockers(before)) {
+    const i = newFailures.indexOf(f);
+    if (i >= 0) newFailures.splice(i, 1);
+    else improvements.push(f);
+  }
+  regressions.push(...newFailures);
+  const status = regressions.length
+    ? 'regressed'
+    : missing.length
+      ? 'incomparable'
+      : changed.length
+        ? 'needs-visual-review'
+        : 'unchanged';
+  return {
+    status,
+    before: a.runId,
+    after: b.runId,
+    changed,
+    missing: [...new Set(missing)],
+    regressions,
+    improvements,
+    prior,
+    current,
+  };
+}
+
+// Opt-in recovery copies contain only board-owned source. Shared definitions remain live.
+export function saveDraftSources(root        , boards              , runId        ) {
+  const index                         = {};
+  if (!validRun(runId)) throw Error('Invalid checkpoint run');
+  for (const board of boards) {
+    if (
+      !validId(board.id) ||
+      !board.file.endsWith('.html') ||
+      approvedRoot(root, board) !== root ||
+      board.status === 'approved' ||
+      board.status === 'implemented'
+    )
+      continue;
+    const html = layerSource(root, board, 'html');
+    if (!html) continue;
+    const data = {
+      id: board.id,
+      platform: board.platform,
+      w: board.w,
+      h: board.h,
+      label: board.label,
+      html: html.text,
+      css: layerSource(root, board, 'css')?.text ?? '',
+      logicJs: layerSource(root, board, 'logicJs')?.text ?? '',
+    };
+    const file = join(getDesignDir(root), '.eval', runId, 'sources', board.id + '.json');
+    atomicWriteJson(file, data);
+    index[board.id] = sha256Hex(readDependency(root, '.eval/' + runId + '/sources/' + board.id + '.json') );
+  }
+  return index;
+}
+
+export function recoverDraft(root        , runId        , id        , newId        ) {
+  if (!validId(id) || !validId(newId) || id === newId) throw Error('Use a new safe draft ID');
+  const report = readRun(root, runId);
+  const data = readDependency(root, '.eval/' + runId + '/sources/' + id + '.json');
+  if (!data || !report.proof.boardIds.includes(id) || report.checkpoint?.[id] !== sha256Hex(data))
+    throw Error('Missing or changed draft checkpoint');
+  const snap = JSON.parse(data.toString());
+  if (snap.id !== id || typeof snap.html !== 'string') throw Error('Invalid draft checkpoint');
+  if (
+    Object.keys(readManifest(root).boards).some((key) => key.replace(/[^a-zA-Z0-9_-]/g, '-') === newId) ||
+    ['boards/' + newId + '.html', 'boards/' + newId + '.css', 'logic/' + newId + '.js'].some((p) =>
+      readDependency(root, p),
+    )
+  )
+    throw Error('Draft ID already in use');
+  const { board } = upsertBoard(root, {
+    id: newId,
+    createOnly: true,
+    html: snap.html,
+    css: snap.css,
+    logicJs: snap.logicJs,
+    w: snap.w,
+    h: snap.h,
+    platform: snap.platform,
+    label: snap.label + ' · recovered',
+  });
+  return { board, runId, source: id };
+}
+
+export function directionEvidence(root        , args                         )                          {
+  if (args.candidateRunId === undefined) return;
+  const r = readRun(root, String(args.candidateRunId)),
+    ids = r.proof.boardIds;
+  const shots = verifiedShots(root, r);
+  if (
+    ids.length < 2 ||
+    ids.length > 6 ||
+    ids.some((id) => !shots[id]) ||
+    r.proof.missing.includes('inputs changed during probe') ||
+    r.proof.build !== buildIdentity(root, ids)
+  )
+    throw Error('Expected 2–6 current rendered candidates from one probe');
+  if (
+    !Array.isArray(args.references) ||
+    !args.references.length ||
+    args.references.some((id) => !ids.includes(id))
+  )
+    throw Error('Reference the selected candidate from this run');
+  if (typeof args.reason !== 'string' || !args.reason.trim() || args.reason.length > 600)
+    throw Error('Record the visual tradeoff and the task reason for selecting this direction');
+  const images = Object.fromEntries(ids.map((id) => [id, r.evidence[id] .screenshotSha256 ]));
+  if (new Set(Object.values(images)).size !== ids.length)
+    throw Error('Identical candidate renders. Change the visual premise or reuse the existing direction.');
+  return {
+    runId: r.proof.runId,
+    build: r.proof.build,
+    reason: args.reason,
+    mode: args.authoringMode === 'independent' ? 'independent' : 'same-session',
+    images,
+  };
+}
+
+export function replayInputs(report        ) {
+  const plan = report.replay;
+  if (!plan) throw Error('No replay plan in this report. Supply the original checks explicitly.');
+  const { interactionChecks, journeys, playbackChecks, activePacks, layers, evidenceProfile } = plan;
+  const digest = sha256Hex(
+    JSON.stringify([interactionChecks, journeys, playbackChecks, activePacks, layers, evidenceProfile]),
+  );
+  if (
+    digest !== report.proof.planHash ||
+    !Array.isArray(activePacks) ||
+    !Array.isArray(layers) ||
+    !layers.every((x) => x === 1 || x === 3) ||
+    !activePacks.every((id) => typeof id === 'string') ||
+    !['draft', 'prototype', 'formal', 'handoff'].includes(evidenceProfile) ||
+    !report.proof.boardIds.length
+  )
+    throw Error('Changed or invalid replay plan');
+  return {
+    interactionChecks,
+    journeys,
+    playbackChecks,
+    activePacks,
+    layers,
+    evidenceProfile,
+    boardIds: report.proof.boardIds,
+  };
+}

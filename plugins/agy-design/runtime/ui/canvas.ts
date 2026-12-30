@@ -364,6 +364,8 @@ export class AntigravityCanvasApp {
         if (b) void this.triggerBranchBoard(b);
       },
       onOpenDiff: (bid) => void this.openDiffModal({ mode: 'git', boardId: bid, gitRef: 'HEAD' }),
+      onCompareCandidate: (left,right) => void this.openDiffModal({mode:'boards',boardId:left,compareBoardId:right}),
+      onPromoteCandidate: (bid) => void this.persistLifecycle([bid],'promote'),
       onTransformBoard: (bid, patch) => {
         const b = this.manifest.boards[bid];
         if (!b) return;
@@ -2762,20 +2764,48 @@ export class AntigravityCanvasApp {
   }
 
   private async bulkSetBoardStatus(boardIds: string[], status: BoardLifecycleStatus): Promise<void> {
-    const ops: DesignOp[] = [];
-    for (const id of boardIds) {
-      const b = this.manifest.boards[id];
-      if (!b) continue;
-      const prev = normalizeBoardStatus(b.status);
-      b.status = status;
-      ops.push({ opId: createOpId('st'), type: 'board.setStatus', boardId: id, payload: { status }, inverse: { status: prev } });
-    }
-    if (ops.length > 0) {
-      this.persistence.enqueue(ops, 'immediate');
-      this.syncLibraryData();
-      this.inspector.renderDesignInspector();
-      this.scheduleRender();
-      this.chrome.showToast(`Updated ${ops.length} board(s) -> ${status}`);
+    await this.persistLifecycle(boardIds,status);
+  }
+
+  // Approvals need the server's actual saved layers. A queued edit or an optimistic badge cannot freeze them.
+  private async persistLifecycle(boardIds:string[], status:BoardLifecycleStatus|'promote'):Promise<void> {
+    const workspaceRoot=this.activeWorkspaceRoot;
+    const projectId=this.manifest.projectId;
+    const unchanged=()=>this.activeWorkspaceRoot===workspaceRoot&&projectId===this.manifest.projectId;
+    let saved=0;
+    try{
+      if(!this.bridge.isConnected())throw Error('Connect the canvas before changing board status.');
+      await this.persistence.flushNow();
+      let expectedRev=this.persistence.getRev();
+      for(const boardId of new Set(boardIds)){
+        if(!unchanged())return;
+        if(this.persistence.isSaving())throw Error('Finish saving edits before changing board status.');
+        const board=this.manifest.boards[boardId];
+        if(!board)throw Error('Board removed. Refresh the canvas.');
+        if(status===board.status)continue;
+        if(status==='promote'&&board.zone!=='exploration')throw Error('Select an exploration to use as draft.');
+        if((status==='draft'||status==='in-review')&&isFrozenBoardStatus(board.status))throw Error('Branch frozen work to make an editable copy.');
+        const promote=status==='promote';
+        const result=await this.scheduler.schedule('write',()=>this.bridge.callServerTool(
+          promote?'design_promote_exploration':'design_set_board_status',
+          {...(workspaceRoot?{workspaceRoot}:{}),boardId,expectedRev,...(promote?{explorationSlug:'canvas'}:{status,by:'user'})}
+        ));
+        const rev=result.structuredContent?.rev;
+        if(result.isError||typeof rev!=='number'||rev<=expectedRev)throw Error('Update not confirmed. Check the current revision and try again.');
+        if(!unchanged())return;
+        saved++;
+        expectedRev=rev;
+        this.persistence.setRev(rev);
+      }
+      if(saved)this.chrome.showToast(status==='promote'?'Exploration added to drafts':`Updated ${saved} board(s) → ${status}`);
+    }catch(error){
+      if(unchanged())this.chrome.showToast((saved?`Saved ${saved}. `:'')+(error instanceof Error?error.message:'Status update failed'));
+    }finally{
+      if(unchanged()){
+        if(this.bridge.isConnected())await this.reloadWorkspaceManifest();
+        this.inspector.renderDesignInspector();
+        this.syncLibraryData();
+      }
     }
   }
 
