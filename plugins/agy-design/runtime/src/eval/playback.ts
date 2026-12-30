@@ -26,6 +26,19 @@ export interface PlaybackResult {
   route?: { path: string[] | null; attempts: number };
 }
 
+// Accept a literal unmodified shortcut as well as a physical key code.
+// Keep the saved input intact so older plans still hash and replay exactly.
+export function playbackCode(value: unknown): string {
+  if (typeof value === 'string') {
+    if (/^[a-z]$/.test(value)) return 'Key' + value.toUpperCase();
+    if (/^[0-9]$/.test(value)) return 'Digit' + value;
+    if (/^(Key[A-Z]|Digit[0-9]|Space|Enter|Arrow(Left|Right|Up|Down))$/.test(value)) return value;
+  }
+  throw Error(
+    'Use one lowercase letter or digit, KeyA–KeyZ, Digit0–Digit9, Space, Enter or an arrow key such as ArrowUp.',
+  );
+}
+
 export function validatePlayback(checks: PlaybackCheck[], boards: Set<string>): void {
   const valid = (v: unknown) => typeof v === 'string' && v.length <= 256 && v.trim().length > 0;
   if (!Array.isArray(checks) || checks.length > 64) throw new Error('Expected at most 64 playbackChecks');
@@ -49,8 +62,8 @@ export function validatePlayback(checks: PlaybackCheck[], boards: Set<string>): 
         throw Error('A playback region requires changed and a rectangle inside the unit square');
     }
     const keys = [step.keyDown, step.keyUp].filter(k => k !== undefined);
+    for (const key of keys) playbackCode(key);
     if (duration > 30000 || keys.length + Number(step.click !== undefined) > 1 ||
-        keys.some(k => typeof k !== 'string' || !/^(Key[A-Z]|Digit[0-9]|Space|Enter|Arrow(Left|Right|Up|Down))$/.test(k)) ||
         (step.click !== undefined && !valid(step.click)) || (step.changed !== undefined && !valid(step.changed)) ||
         (step.expect !== undefined && (!valid(step.expect?.ueId) || !valid(step.expect?.text))) ||
         (!keys.length && !step.click && !step.changed && !step.expect)) {
@@ -151,8 +164,9 @@ export async function auditPlayback(
         if (!route.path) detail = 'No winning route in ' + route.attempts + ' bounded candidates';
       }
       if (step.click) await press(step.click);
-      const code = step.keyDown ?? step.keyUp;
-      if (code) {
+      const input = step.keyDown ?? step.keyUp;
+      if (input !== undefined) {
+        const code = playbackCode(input);
         const key = code === 'Space' ? ' ' : code.replace(/^Key|^Digit/, '').toLowerCase();
         await client.send('Input.dispatchKeyEvent', {
           type: step.keyDown ? 'keyDown' : 'keyUp', code, key: code.startsWith('Arrow') || code === 'Enter' ? code : key,

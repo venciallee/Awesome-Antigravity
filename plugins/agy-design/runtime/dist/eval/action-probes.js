@@ -686,26 +686,42 @@ export async function auditActions(
           result={code:'ACTION-EDIT',detail:'The typed marker is absent from visible saved content. A notification or editor value alone does not verify the change.'};
           continue;
         }
-        const missing = checks.find((c,i) => {
+        // Describe the first failing predicate without logging any user text.
+        let failure;
+        for (const [i,c] of checks.entries()) {
           const node = find(c.ueId);
-          if(!node || !visible(node))return true;
-          if(!c.reveal) {
-          const rect=node.getBoundingClientRect();
-          if(rect.bottom<=0||rect.right<=0||rect.top>=innerHeight||rect.left>=innerWidth)return true;
-          const cx=(Math.max(0,rect.left)+Math.min(innerWidth,rect.right))/2;
-          const cy=(Math.max(0,rect.top)+Math.min(innerHeight,rect.bottom))/2;
-          const front=document.elementFromPoint(cx,cy);
-          if(!front||(!node.contains(front)&&!front.contains(node)))return true;
+          let reason;
+          if (!node) reason = 'target missing';
+          else if (!visible(node)) reason = 'target hidden';
+          else if (!c.reveal) {
+            const rect = node.getBoundingClientRect();
+            if (rect.bottom<=0 || rect.right<=0 || rect.top>=innerHeight || rect.left>=innerWidth) {
+              reason = 'target outside the viewport after the action';
+            } else {
+              const cx = (Math.max(0,rect.left)+Math.min(innerWidth,rect.right))/2;
+              const cy = (Math.max(0,rect.top)+Math.min(innerHeight,rect.bottom))/2;
+              const front = document.elementFromPoint(cx,cy);
+              if (!front || (!node.contains(front) && !front.contains(node))) reason = 'target covered at its center';
+            }
           }
-          const actual=normalize(node.innerText ?? node.textContent ?? ''), wantedText=normalize(c.text);
-          if(c.exact ? actual!==wantedText : !actual.includes(wantedText))return true;
-          if(c.change==='appears')return initial[i]!==null;
-          if(c.change==='updates')return initial[i]===null||initial[i]===actual;
-          if(c.change==='unchanged')return initial[i]===null||initial[i]!==actual;
-          return false;
-        });
-        if (missing) {
-          result = {code:'ACTION-EXPECT',detail:'Expected visible text on '+missing.ueId+' was not found.'+(missing.change?' Check the '+missing.change+' transition on this target.':'')};
+          if (!reason) {
+            const actual = normalize(node.innerText ?? node.textContent ?? '');
+            const wantedText = normalize(c.text);
+            if (c.exact ? actual!==wantedText : !actual.includes(wantedText))
+              reason = c.exact ? 'visible text differs from the exact value' : 'visible text lacks the requested phrase';
+            else if (c.change==='appears' && initial[i]!==null) reason = 'already visible before the action';
+            else if ((c.change==='updates' || c.change==='unchanged') && initial[i]===null)
+              reason = 'no visible value before the action for '+c.change;
+            else if (c.change==='updates' && initial[i]===actual) reason = 'visible value did not change';
+            else if (c.change==='unchanged' && initial[i]!==actual) reason = 'visible value changed unexpectedly';
+          }
+          if (reason) {
+            failure = 'Expectation on '+c.ueId+' failed: '+reason+'.';
+            break;
+          }
+        }
+        if (failure) {
+          result = {code:'ACTION-EXPECT',detail:failure};
           continue;
         }
         if (singleUse && matchingIntent(singleUse).length) {

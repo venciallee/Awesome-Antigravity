@@ -303,6 +303,9 @@ function computeDtar(
   const declRegex = /([a-z-]+)\s*:\s*([^;{}]+?)(?:;|(?=\s*\}))/gi;
   let total = 0;
   let bound = 0;
+  let variableUses = 0;
+  let literalMatches = 0;
+  const unmatched = { paint: 0, spacing: 0, radius: 0, type: 0 };
   let m                        ;
 
   while ((m = declRegex.exec(cleaned)) !== null) {
@@ -328,7 +331,12 @@ function computeDtar(
 
     if (usesVar || matchesKnownToken || onSpacingGrid) {
       bound += 1;
-    }
+      if (usesVar) variableUses++;
+      else if (matchesKnownToken) literalMatches++;
+    } else if (prop.startsWith('font-')) unmatched.type++;
+    else if (prop === 'border-radius') unmatched.radius++;
+    else if (/^(padding|margin)|gap$/.test(prop)) unmatched.spacing++;
+    else unmatched.paint++;
   }
 
   if (total < 4) return { findings, dtar: null };
@@ -342,7 +350,11 @@ function computeDtar(
       layer: 0,
       category: 'tokens',
       message: `Design Token Adherence Rate (DTAR) is ${Math.round(dtar * 100)}% (target >= 90% when tokens are indexed).`,
-      fixHint: 'Replace hard-coded color, spacing, radius, and type literals with var(--token) from .design/tokens.css.',
+      fixHint: [
+        'Unmatched declarations: ' + Object.entries(unmatched).map(([key,n]) => key+' '+n).join(', ') + '.',
+        'Of '+total+', '+variableUses+' use variables and '+literalMatches+' match token values literally.',
+        'Neither proves inheritance. Compare the relevant project roles and test a theme change before rebinding.',
+      ].join(' '),
     });
   }
 

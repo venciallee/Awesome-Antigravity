@@ -131,3 +131,13 @@ Use the catalog directory instead of the dash for a private library. The profile
 复评用 recheck，对照首轮清单检查题目原文、分组、编号、截图尺寸以及是否更新了图片。两次独立评审各自只看 first 或 reverse 目录，按表单填写图片摘要、平手或都不选。route 的数字是已修订次数。顺序影响判断时请独立复核，双双落选就重新探索，两项赢家不同时合成新稿，最多修订两轮。compare 用人工票核对换序一致性与分类别命中数。tally 用于版本复测，固定 A 为基线，B 为新版。diff 要求同尺寸和 Chromium，定位变化后仍要实测交互。
 
 仅在用户明确要求学习时，事先给训练样本标注配对参考图 refs，使用 learn 和 --consent。只有视觉与任务一致选中的人工票会影响相关参考图的同分排序。文件只保存去重摘要与计数，显式传给 find 才生效。请分开保管训练与测试数据，删除偏好文件及副本即可清除学习记录。另行删除不再需要的原始选票和评审页。
+
+### Compare two reviewers offline · 离线核对两位评审
+
+```sh
+node evals/visual.mjs agreement pairs.json review-one review-two
+```
+
+Use the original still or flow specification and complete review directories for different model IDs. Keep the copied images and both order records. The command checks image hashes, sessions, frame order and ballots locally. Read `a` and `b` in the original input order. A choice must hold across both orders and every reviewer. Report `order-sensitive` and `model-disagreement` separately from `tie` and `neither`. Distinct model IDs do not establish independent training or human preference.
+
+传入原始单图或流程题单，以及不同模型的完整评审目录。保留两种展示顺序的图片副本和记录。命令在本地核对图片摘要、会话、帧序和选票。结果中的 `a` 和 `b` 对应原题顺序。只有所有模型换序前后均认同才采信该选择。顺序敏感、模型分歧、平手和都不选分别记录。模型编号不同无法证明训练来源独立，也无法代替真人偏好。

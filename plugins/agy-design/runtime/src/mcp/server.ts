@@ -960,6 +960,7 @@ export function createDesignMcpServer(opts?: {
           taskKind:{type:'string',enum:['edit','extend','create','import','recompose']},runId:{type:'string'},
           scene:{type:'string',description:'Optional single scene for studio context. Use a named scene when platform alone does not identify the deliverable.'},
           scenePack:{type:'string'},
+          referenceFolder:{type:'string',description:'Optional for view=studio. Only when the user offers a local folder of references, list up to 16 raster image paths in that one directory of this design project. Use . for its root. No linked directories, hidden entries, recursion or image contents.'},
           rolePage:{type:'integer',minimum:1,description:'One-based page of up to 24 inherited roles in view=studio. Reference bindings sort first. Keep the same board selection across pages.'},
           baselineRunId:{type:'string',description:'In review view pair up to three matching before/after states from two runs of the same plan.'},
           view: {type:'string',enum:['studio','full','review']}, batch:{type:'integer',minimum:1,description:'For view=review supply runId and one-based batch. Returns at most six verified capture paths without scores.'}, platform:{type:'string'},platforms:{type:'array',minItems:1,maxItems:4,items:{type:'string'},description:'For multi-platform extensions return reference samples per platform. Use instead of platform.'},referenceBoardId:{type:'string'} },
@@ -1329,7 +1330,7 @@ export function createDesignMcpServer(opts?: {
             type: 'array', maxItems: 64,
             description: 'Isolated ordered HTML preview steps. Optionally press/release one key or click a data-ue-id, then advance requestAnimationFrame time (30000 ms total). Check exact visible text or changed pixels of an element by ID. Ordinary timers are not advanced.',
             items: { type: 'object', required: ['boardId'], additionalProperties: false, properties: {
-              boardId: { type: 'string' }, keyDown: { type: 'string' }, keyUp: { type: 'string' },
+              boardId: { type: 'string' }, keyDown: { type: 'string',description:'One lowercase letter, digit, KeyA, Digit0, Space, Enter or arrow code such as ArrowLeft.' }, keyUp: { type: 'string',description:'Release the same key as keyDown on a separate step.' },
               click: { type: 'string' }, advanceMs: { type: 'integer', minimum: 0, maximum: 30000 },
               route: {
                 type: 'object', additionalProperties: false, required: ['reset','choices','depth','goal'],

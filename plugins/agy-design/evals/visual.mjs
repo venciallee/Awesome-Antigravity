@@ -58,6 +58,12 @@ try {
     case 'critique':
       output(critique(arg,b,c,d));
       break;
+    case 'agreement': {
+      const {agreement} = await import('./visual/agreement.mjs');
+      const load=Array.isArray(json(arg)?.[0]?.a)?loadFlows:loadCases;
+      output(agreement(load(arg),process.argv.slice(4)));
+      break;
+    }
     case 'flow-review':
       output(reviewPanel(loadFlows(arg), b, c, d));
       break;
@@ -112,7 +118,7 @@ try {
       output(await fidelity(arg, b));
       break;
     default:
-      throw Error('See evals/visual/README.md: find | panel | model-review | critique | revision-review | flow-review | recheck | tally | compare | route | learn | diff');
+      throw Error('See evals/visual/README.md: find | panel | model-review | critique | revision-review | flow-review | agreement | recheck | tally | compare | route | learn | diff');
   }
 } catch (err) {
   console.error(err.message);

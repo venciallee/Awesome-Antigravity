@@ -135,3 +135,24 @@ test(
     assert.equal(result.interactions?.[0]?.passed, true, JSON.stringify(result.interactions));
   },
 );
+
+test('expectation failure identifies a missing baseline separately from wrong copy without logging values',
+  { skip: !findChromiumBinary() }, async () => {
+    upsertBoard(root, {
+      id: 'reveal',
+      html: html.replace('<output', '<output hidden'),
+      logicJs: good.replace('button.setAttribute', "boardRoot.querySelector('output').hidden = false; button.setAttribute"),
+      platform: 'web',
+    });
+    const result = await runDesignProbe(root, {
+      boardIds: ['reveal', 'wrong'],
+      interactionChecks: [
+        { boardId: 'reveal', click: 'b', expect: [{ ueId: 'total', text: '14', change: 'updates' }] },
+        { boardId: 'wrong', click: 'b', expect: [{ ueId: 'total', text: 'private phrase', exact: true }] },
+      ],
+    });
+    const failures = result.findings.filter(f => f.id === 'ACTION-EXPECT');
+    assert.ok(failures.some(f => f.boardId === 'reveal' && f.message.includes('no visible value before')));
+    assert.ok(failures.some(f => f.boardId === 'wrong' && f.message.includes('exact value')));
+    assert.ok(failures.every(f => !f.message.includes('private phrase')));
+  });

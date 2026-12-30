@@ -163,3 +163,16 @@ test('rendered hierarchy checks use the actual reading group, action and gap axi
     assert.ok((await inspect('<main style="display:flex;flex-direction:column;gap:10px">' + group.repeat(2) + '</main>')).includes('HIER-PROX-01'));
   } finally { await client.close(); }
 });
+
+test('token warnings distinguish paint from spacing and do not infer bindings from matching literals', () => {
+  const result = runStaticProbesForBoard({
+    board,
+    html: '<style>.item{color:var(--ink);background:#fff;padding:3px;gap:13px;font-size:17px;border-radius:7px}</style>',
+    tokenValues: new Set(['#fff']),
+  });
+  assert.equal(result.metrics.dtar, 0.333);
+  const finding = result.findings.find(f => f.id === 'L1-TOK-DTAR');
+  assert.equal(finding?.severity, 'P1');
+  assert.match(finding!.fixHint!, /paint 0, spacing 2, radius 1, type 1/);
+  assert.match(finding!.fixHint!, /Of 6, 1 use variables and 1 match token values literally/);
+});

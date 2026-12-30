@@ -1,3 +1,5 @@
+import { lstatSync, opendirSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { inlineReference } from './html-patcher.ts';
 import { roleTokens } from './role-tokens.ts';
 import type { BoardEntry, CanvasManifest, ComponentMeta } from '../types.ts';
@@ -15,6 +17,7 @@ function describe(board: BoardEntry) {
     label: board.label.slice(0, 96),
     platform: board.platform,
     page: board.pageId,
+    section: board.sectionId,
     status: board.status,
     themeSource: board.themePair?.sourceId,
     size: [board.w, board.h],
@@ -99,6 +102,49 @@ function themeState(root: string, manifest: CanvasManifest, reference: BoardEntr
   };
 }
 
+// Only enumerate the directory named for this task. Never follow a link,
+// traverse the project, open image contents or probe a linked source tree.
+export function referenceFiles(root: string, folder: unknown) {
+  if (typeof folder !== 'string' || !folder || folder.length > 256)
+    throw Error('Expected a relative reference folder.');
+  const parts = folder === '.' ? [] : folder.split('/');
+  if (parts.some((p) => !p || p.startsWith('.') || /[\\:\x00-\x1f\x7f]/.test(p)))
+    throw Error('Use a visible folder inside the design project.');
+  let path = realpathSync(root);
+  for (const part of parts) {
+    path = join(path, part);
+    if (!lstatSync(path, { throwIfNoEntry: false })?.isDirectory() || realpathSync(path) !== path)
+      throw Error('Reference folder missing or linked.');
+  }
+  const files: string[] = [];
+  let scanned = 0,
+    partial = false;
+  const dir = opendirSync(path);
+  try {
+    for (let entry; (entry = dir.readSync()); ) {
+      if (++scanned > 256) {
+        partial = true;
+        break;
+      }
+      if (
+        !entry.isFile() ||
+        entry.name.startsWith('.') ||
+        /[\\:\x00-\x1f\x7f]/.test(entry.name) ||
+        !/\.(png|jpe?g|webp|avif|gif)$/i.test(entry.name)
+      )
+        continue;
+      files.push([...parts, entry.name].join('/'));
+      if (files.length > 16) {
+        partial = true;
+        break;
+      }
+    }
+  } finally {
+    dir.closeSync();
+  }
+  return { files: files.slice(0, 16).sort(), partial };
+}
+
 export function studioContext(root: string, m: CanvasManifest, args: Record<string, unknown>) {
   const lookup = (id: unknown) => {
     if (id === undefined) return;
@@ -148,10 +194,17 @@ export function studioContext(root: string, m: CanvasManifest, args: Record<stri
     for (const id of d.references)
       weights.set(id, Math.max(weights.get(id) ?? 0, d.status === 'chosen' ? 16 : 4));
   }
+  const anchor = requested ?? selected;
+  const inSection = (b: BoardEntry) =>
+    !!anchor?.sectionId &&
+    b.pageId === anchor.pageId &&
+    b.sectionId === anchor.sectionId &&
+    Object.hasOwn(m.sections, anchor.sectionId);
   const score = (b: BoardEntry) =>
     (weights.get(b.id) ?? 0) +
     (pinned(b) ? 8 : 0) +
-    (selected?.pageId && b.pageId === selected.pageId ? 2 : 0) +
+    (anchor?.pageId && b.pageId === anchor.pageId ? 2 : 0) +
+    (inSection(b) ? 3 : 0) +
     (context.scope?.neighbors.includes(b.id) ? 1 : 0);
   const candidates = Object.values(m.boards)
     .filter(isRelevant)
@@ -260,6 +313,12 @@ export function studioContext(root: string, m: CanvasManifest, args: Record<stri
           .map((b) => b.id)
       : [],
     reference: suggested,
+    ...(args.referenceFolder === undefined
+      ? {}
+      : { referenceFiles: referenceFiles(root, args.referenceFolder) }),
+    ...(reference?.sectionId && Object.hasOwn(m.sections, reference.sectionId)
+      ? { section: { id: reference.sectionId, title: m.sections[reference.sectionId]!.title.slice(0, 96) } }
+      : {}),
     ...(referenceSet
       ? {
           referenceSet,

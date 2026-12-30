@@ -365,3 +365,27 @@ test('focused code lookup returns bounded navigation hints only and never applie
   for (const focusTerms of [[], ['.*'], ['a'], Array(9).fill('choice')])
     await assert.rejects(call('design_index_system', { ...args, focusTerms }));
 });
+
+test('reference folders are opt-in and limited to one visible project directory', async t=>{
+ const {root,call}=setup(t);
+ upsertBoard(root,one);
+ const folder=join(root,'art');
+ mkdirSync(folder);mkdirSync(join(folder,'nested'));mkdirSync(join(root,'.private'));
+ writeFileSync(join(root,'start.PNG'),'SENSITIVE_IMAGE_DATA');
+ writeFileSync(join(folder,'print.jpg'),'SENSITIVE_IMAGE_DATA');
+ writeFileSync(join(folder,'.hidden.jpg'),'');
+ writeFileSync(join(folder,'notes.txt'),'');
+ writeFileSync(join(folder,'nested','sample.png'),'');
+ symlinkSync(folder,join(root,'shortcut'),'dir');
+ symlinkSync(join(root,'start.PNG'),join(folder,'linked.png'));
+ const inspect=(referenceFolder?:string)=>call('design_get_manifest',{view:'studio',referenceFolder});
+ assert(!(await inspect()).data.referenceFiles);
+ assert.deepEqual((await inspect('.')).data.referenceFiles.files,['start.PNG']);
+ const a=await inspect('art');
+ assert.deepEqual(a.data.referenceFiles,{files:['art/print.jpg'],partial:false});
+ assert(!a.text.includes('SENSITIVE_IMAGE_DATA'));
+ for(const path of ['shortcut','../art','.private','art/../art','/tmp','art\\nested'])await assert.rejects(inspect(path));
+ for(let i=0;i<18;i++)writeFileSync(join(folder,i+'.webp'),'');
+ const limited=(await inspect('art')).data.referenceFiles;
+ assert(limited.partial);assert.equal(limited.files.length,16);
+});
