@@ -269,3 +269,20 @@ test(
     );
   },
 );
+
+test('a fitted overview reports its actual reduction separately from a reflowing reading page', live, async t => {
+  const { root } = setup(t);
+  for (const platform of ['ios', 'web'] as const) {
+    upsertBoard(root, { id: platform, platform, w: 1600, h: 2000, html: '<main>Exhibit guide</main>' });
+  }
+  const reply = await createDesignMcpServer({ defaultWorkspaceRoot: root }).handleMessage({
+    id: 2, jsonrpc: '2.0', method: 'tools/call',
+    params: { name: 'design_probe', arguments: { workspaceRoot: root, boardIds: ['ios', 'web'] } },
+  });
+  const result = reply?.result as { content: { text: string }[]; structuredContent: { viewports: { boardId: string; width: number; fitScale?: number }[] } };
+  const list = result.structuredContent.viewports;
+  const fit = list.find(v => v.boardId === 'ios' && v.width === 390)?.fitScale;
+  assert(fit && Math.abs(fit - 390 / 1600) < 0.002);
+  assert(list.some(v => v.boardId === 'web') && list.every(v => v.boardId !== 'web' || v.fitScale === undefined));
+  assert.match(result.content[0]!.text, /ios at 390px shows 24% scale/);
+});

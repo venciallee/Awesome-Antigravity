@@ -1379,6 +1379,20 @@ export function createDesignMcpServer(opts?: {
       );
       const lines: string[] = [res.summary];
       if(res.proof)lines.push('Scope '+res.proof.profile+': '+res.proof.status+' · '+res.proof.runId+' · fit '+res.proof.fit+', reflow '+res.proof.reflow+', automatic '+res.proof.autoClicks+', declared '+res.proof.declaredSteps+'. '+res.proof.missing.join(', '));
+      const fitted = new Map<string, { width: number; scale: number }>();
+      for (const view of res.viewports ?? []) {
+        const scale = view.fitScale;
+        if (view.mode !== 'fit' || scale === undefined || scale >= 0.995 || scale <= 0) continue;
+        if (scale < (fitted.get(view.boardId)?.scale ?? 1)) {
+          fitted.set(view.boardId, { width: view.width, scale });
+        }
+      }
+      if (fitted.size) {
+        const samples = [...fitted].slice(0, 6).map(([id, { width, scale }]) =>
+          id + ' at ' + width + 'px shows ' + Math.round(scale * 100) + '% scale');
+        lines.push('Scaled previews only at these sizes. ' + samples.join(', ') +
+          '. For online reading use a web board with a wrapping layout and verify reflow. Keep fixed artwork at its intended size.');
+      }
       if(res.images&&Object.keys(res.images).length)lines.push('Inspect the actual rendered files relative to workspaceRoot: '+JSON.stringify(Object.fromEntries(Object.entries(res.images).slice(0,12))));
       if(res.review?.batches && res.proof)lines.push('Visual review ready: '+res.review.images+' captures in '+res.review.batches+' batches. Read design_get_manifest(view="review", runId="'+res.proof.runId+'", batch=1) with the brief, then the remaining batches. Image inventory is not an independent verdict.');
       const geometryIssues=res.findings.filter(f=>f.id.startsWith('COMPOSITION-')||f.id.startsWith('CROP-'));

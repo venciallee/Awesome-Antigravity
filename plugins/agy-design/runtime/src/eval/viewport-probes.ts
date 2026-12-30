@@ -28,6 +28,7 @@ export interface ViewportResult {
   width: number;
   height: number;
   mode: 'fit' | 'reflow';
+  fitScale?: number;
   passed: boolean;
   issues: string[];
   screenshot?: string;
@@ -161,7 +162,8 @@ function buildViewportAudit(geometry: string): string {
     if (clip) defects.push({kind:'CLIP', ueId:clip.ueId, detail:'clipped ' + clip.tag});
     const overlap = overlaps.find(o => o.ratio >= 0.15);
     if (overlap) defects.push({kind:'OVERLAP', ueId:overlap.aUeId, detail:'text overlaps ' + (overlap.bUeId || 'another label')});
-    return {mode, defects, pageHeight:document.scrollingElement?.scrollHeight ?? 0};
+    const fitScale = mode === 'fit' && root.offsetWidth > 0 ? rect.width / root.offsetWidth : undefined;
+    return {mode, fitScale, defects, pageHeight:document.scrollingElement?.scrollHeight ?? 0};
   })()`;
 }
 
@@ -207,8 +209,9 @@ export async function auditViewports(
             '(' + measureMobileText.toString() + ')()',
           )
         : undefined;
-    const { mode, defects, pageHeight } = await client.evaluate<{
+    const { mode, fitScale, defects, pageHeight } = await client.evaluate<{
       mode: ViewportResult['mode'];
+      fitScale?: number;
       defects: Defect[];
       pageHeight: number;
     }>(audit);
@@ -241,6 +244,7 @@ export async function auditViewports(
       width,
       height,
       mode,
+      ...(fitScale !== undefined ? { fitScale } : {}),
       passed: !defects.length,
       issues: defects.map((d) => 'VIEWPORT-' + d.kind),
     };
