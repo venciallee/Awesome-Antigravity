@@ -9,6 +9,8 @@ import { join } from 'node:path';
                 
                                                                                       
                            
+                                                                                  
+                          
                                                                                             
                                                
                  
@@ -26,6 +28,7 @@ import { join } from 'node:path';
                   
                       
                             
+                                                 
                                                            
                  
  
@@ -52,6 +55,8 @@ export function validateChecks(checks                    , boards             ) 
     if (!boards.has(step?.boardId)) throw new Error('interactionChecks must target a selected HTML board');
     if (
       !valid(step.click) ||
+      (step.preserveVisual !== undefined &&
+        (!valid(step.preserveVisual) || step.preserveVisual.length > 160)) ||
       (step.singleUseIntent !== undefined &&
         (typeof step.singleUseIntent !== 'string' ||
           !/^[a-zA-Z0-9_-][a-zA-Z0-9._:-]{0,95}$/.test(step.singleUseIntent))) ||
@@ -201,6 +206,16 @@ function inspectActions(lookup                     ) {
     }
     return null;
   }
+  // A short animation on the trigger (such as a disclosure icon) can
+  // outlive the text change. Ignore ambient loops and unrelated animations.
+  function settling(node                ) {
+    const active = (a           ) =>
+      a.playState === 'running' && Number(a.effect?.getComputedTiming().endTime) < 900;
+    if (node?.getAnimations({ subtree: true }).some(active)) return true;
+    for (let p = node?.parentElement; p && p !== document.body; p = p.parentElement)
+      if (p.getAnimations().some(active)) return true;
+    return false;
+  }
   const matchingIntent = (intent        ) =>
     Array.from(root.querySelectorAll             ('[data-intent]')).filter(
       (el) => el.dataset.intent === intent && visible(el) && enabled(el),
@@ -262,6 +277,7 @@ function inspectActions(lookup                     ) {
     state,
     content,
     panelText,
+    settling,
     staleGraphic,
     point,
     find,
@@ -402,7 +418,7 @@ export async function auditActions(
                      
                                            
       (`(async () => {
-      const {find,visible,state,normalize,matchingIntent,content,panelText,staleGraphic} = ${inspect};
+      const {find,visible,state,normalize,matchingIntent,content,panelText,staleGraphic,settling} = ${inspect};
       const trip = ${JSON.stringify(trip ?? null)};
       const singleUse = ${JSON.stringify(intent ?? null)};
       const {attr,wanted,before,siblings,initial,snapshot,panelWasVisible} = ${JSON.stringify(target)};
@@ -461,13 +477,9 @@ export async function auditActions(
           continue;
         }
         if (performance.now() - started < (singleUse ? 700 : 120)) continue;
-        if(checks.length && performance.now()-started < 900 && checks.some(c=>{
-          const node=find(c.ueId);
-          for(let cur=node;cur&&cur!==document.body;cur=cur.parentElement){
-            if(cur.getAnimations().some(a=>a.playState==='running' && a.effect?.getComputedTiming().endTime < 900))return true;
-          }
-          return false;
-        }))continue;
+        if(checks.length && performance.now()-started < 900 &&
+           (settling(el) || checks.some(c=>settling(find(c.ueId))) ||
+            settling(find(${JSON.stringify(checks[i - independent.length]?.preserveVisual ?? '')}))))continue;
         const exposed=(${exposedHiddenAction.toString()})();
         if(exposed){
           result={code:'ACTION-HIDDEN',detail:'A control marked hidden is still clickable: '+exposed+'. Check CSS on the element and its ancestors.'};
@@ -490,6 +502,38 @@ export async function auditActions(
       writeFileSync(join(outputDir, path), await client.screenshot({ format: 'png' }));
       return path;
     };
+    let preserved                                ;
+    const focus = checks[i - independent.length]?.preserveVisual;
+    if (focus && !outcome.code && !errors.length) {
+      // Capture the visible frame before dismissal, without scrolling or
+      // altering the preview. A clipped or occluded sample cannot be a reference.
+      const clip = await client.evaluate  
+                  
+                  
+                      
+                       
+               (`(()=>{
+        const {find,visible}=${inspect};
+        const node=find(${JSON.stringify(focus)});
+        if(!node || !visible(node))return null;
+        const b=node.getBoundingClientRect(), x=Math.ceil(b.left), y=Math.ceil(b.top);
+        const width=Math.floor(b.right)-x, height=Math.floor(b.bottom)-y;
+        if(x<0 || y<0 || width<2 || height<2 || x+width>innerWidth || y+height>innerHeight)return null;
+        for(const a of [.15,.5,.85])for(const b of [.15,.5,.85]){
+          if(!node.contains(document.elementFromPoint(x+width*a,y+height*b)))return null;
+        }
+        return {x:x+scrollX,y:y+scrollY,width,height};
+      })()`);
+      if (clip) {
+        const screenshot = 'steps/step-' + (results.length + 1) + '-region.png';
+        mkdirSync(join(outputDir, 'steps'), { recursive: true });
+        writeFileSync(join(outputDir, screenshot), await client.screenshot({ format: 'png', clip }));
+        preserved = { id: focus, screenshot };
+      } else {
+        outcome.code = 'ACTION-REGION';
+        outcome.detail = 'Cannot capture the full visible region ' + focus + ' before returning.';
+      }
+    }
     let opened                    ;
     if (trip && !outcome.code && !errors.length) {
       opened = await capture();
@@ -507,13 +551,15 @@ export async function auditActions(
       const restored =
         dismiss &&
         (await client.evaluate         (`(async()=>{
-        const {find,point,visible}=${inspect};
+        const {find,point,visible,settling}=${inspect};
         const started=performance.now();
         do {
           await new Promise(resolve=>setTimeout(resolve,60));
           const panel = find(${JSON.stringify(trip.panel)});
           if (panel && visible(panel)) continue;
-          const p=point(find(${JSON.stringify(click)}));
+          const opener=find(${JSON.stringify(click)});
+          if (performance.now()-started<900 && settling(opener)) continue;
+          const p=point(opener);
           if (performance.now()-started>=180 && p && Math.abs(p.x-${x})<=2 && Math.abs(p.y-${y})<=2) return true;
         } while(performance.now()-started<1400);
         return false;
@@ -536,6 +582,7 @@ export async function auditActions(
     else record(click, mode, outcome.code, outcome.detail);
     const result = results[results.length - 1] ;
     if (result.passed && outcome.effect) result.effect = outcome.effect;
+    if (preserved) result.preserved = preserved;
     if (opened) result.returnScreenshot = screenshot;
     if (opened || screenshot) result.screenshot = opened ?? screenshot;
   }

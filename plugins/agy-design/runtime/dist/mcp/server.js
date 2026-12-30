@@ -1,8 +1,8 @@
 import { bindRoles } from '../storage/role-tokens.js';
 import { studioContext } from '../storage/studio-context.js';
-import { directionEvidence, recoverDraft, readRun, verifiedShots } from '../eval/revisions.js';
+import { directionEvidence, recoverDraft, readRun, verifiedShots, draftReference } from '../eval/revisions.js';
 import { designContext, saveDirection } from '../storage/direction.js';
-import { reviewBatch } from '../eval/review.js';
+import { reviewBatch, pairedReviewBatch } from '../eval/review.js';
 import { currentProof,recordReview } from '../eval/proof.js';
 import { layerHashes,                 } from '../storage/source-edit.js';
 import { checkController } from '../eval/static-probes.js';
@@ -958,6 +958,7 @@ export function createDesignMcpServer(opts
           taskKind:{type:'string',enum:['edit','extend','create','import']},runId:{type:'string'},
           scene:{type:'string',description:'Optional single scene for studio context. Use a named scene when platform alone does not identify the deliverable.'},
           scenePack:{type:'string'},
+          baselineRunId:{type:'string',description:'In review view pair up to three matching before/after states from two runs of the same plan.'},
           view: {type:'string',enum:['studio','full','review']}, batch:{type:'integer',minimum:1,description:'For view=review supply runId and one-based batch. Returns at most six verified capture paths without scores.'}, platform:{type:'string'},platforms:{type:'array',minItems:1,maxItems:4,items:{type:'string'},description:'For multi-platform extensions return reference samples per platform. Use instead of platform.'},referenceBoardId:{type:'string'} },
       },
     },
@@ -973,7 +974,10 @@ export function createDesignMcpServer(opts
         if(typeof args.runId!=='string')throw Error('Supply a design probe runId.');
         const scope=currentProof(workspaceRoot,args.runId);
         if(scope.status==='stale')throw Error('Stale review. Repeat the saved probe on the current design.');
-        const page=reviewBatch(workspaceRoot,args.runId,args.batch                    );
+        if(args.baselineRunId!==undefined&&typeof args.baselineRunId!=='string')throw Error('Expected a baseline run ID');
+        const page=args.baselineRunId!==undefined
+          ? pairedReviewBatch(workspaceRoot,args.runId,args.baselineRunId,args.batch                    )
+          : reviewBatch(workspaceRoot,args.runId,args.batch                    );
         return okResult(JSON.stringify(page),page);
       }
       if(args.view==='studio'){
@@ -983,11 +987,12 @@ export function createDesignMcpServer(opts
         const images=run&&proof.status!=='stale'?verifiedShots(workspaceRoot,run):{};
         const ref=studio.reference?.id;
         const observed=ref && Object.hasOwn(images,ref) && run?.observed?.[ref];
-        const target=studio.reference?.platform ?? args.platform ?? studio.referenceSet?.[0]?.platform;
-        const guidance=studioStudy(pluginRoot,workspaceRoot,{task:studio.task,platform:target,scene:args.scene,pack:args.scenePack,profiles:studio.decisions[0]?.profiles??[]});
+        const targetPlatform=studio.reference?.platform ?? args.platform ?? studio.referenceSet?.[0]?.platform;
+        const guidance=studioStudy(pluginRoot,workspaceRoot,{task:studio.task,platform:targetPlatform,scene:args.scene,pack:args.scenePack,profiles:studio.decisions[0]?.profiles??[]});
         const current={...studio,...guidance,
           ...(observed?{renderedReference:{boardId:ref,runId:run .proof.runId,source:'observed at authored size, not a project token definition',...observed}}:{}),
           probe:run?{runId:run.proof.runId,status:proof.status,build:run.proof.build,planHash:run.proof.planHash,
+          ...(target && args.runId ? {draftSource:draftReference(workspaceRoot,run,target.id)}:{}),
           canReplay:!!run.replay,report:'.design/.eval/'+run.proof.runId+'/report.json',
           screenshots:Object.fromEntries(Object.entries(images).slice(0,8)),
           missing:'missing' in proof?proof.missing:undefined}:proof};
@@ -1336,6 +1341,7 @@ export function createDesignMcpServer(opts
             description: 'Ordered clicks by data-ue-id on each board. Expect visible text containing each supplied string.',
             items: { type: 'object', required: ['boardId','click','expect'], properties: {
               boardId: {type:'string'}, click: {type:'string'},
+              preserveVisual:{type:'string',description:'Optional data-ue-id of a fully visible static region after this click and before dismissal. A changed PNG for that region is a regression when replaying this baseline. Use only for intentional exact preservation.'},
               roundTrip: {type:'object',required:['panel','close'],additionalProperties:false,
                 description:'For a temporary detail view. Assert actual content inside the newly opened panel via expect. Click its close control and verify return to the same trigger in place. Counts as one ordered check.',
                 properties:{panel:{type:'string'},close:{type:'string'}}},
@@ -1450,6 +1456,7 @@ export function createDesignMcpServer(opts
       if(res.actionCoverage?.lost.length) lines.push('Prior automatic targets missing: '+JSON.stringify(res.actionCoverage.lost.slice(0,12)));
       if(res.comparison){
         const c=res.comparison;
+        if(c.states?.total)lines.push('Matched '+c.states.total+' visual states, '+c.states.changed+' changed, '+c.states.preserved+' preserved regions unchanged. Inspect design_get_manifest(view="review", baselineRunId="'+c.before+'", runId="'+c.after+'", batch=1) and subsequent batches. Judge each state independently before accepting edits.');
         lines.push('Revision '+c.status+' against '+c.before+'. '+JSON.stringify({changed:c.changed.slice(0,12),regressions:c.regressions.slice(0,12),missing:c.missing.slice(0,12),prior:Object.fromEntries(Object.entries(c.prior).slice(0,12))}));
       }
       if (res.contactSheetPath) {

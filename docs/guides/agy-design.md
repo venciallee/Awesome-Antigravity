@@ -178,6 +178,12 @@ For an extension, use `design_get_manifest` with `view: "studio"`, `taskKind: "e
 
 For an editable baseline, `design_probe` with `saveDraft: true` keeps board source and replay inputs in the local run under `.design/.eval`. These copies can include confidential text. Keep them local. To repeat the original checks after edits, pass `baselineRunId` and `repeatBaseline: true` without redefining the task. An incomplete or different plan cannot certify an improvement. Inspect the actual before and after images. To recover one draft without overwriting current work, pass its `sourceBoardId`, the checkpoint's `fromRunId` and an unused `newId` to `design_branch_board`. This restores HTML, style and controller layers. Shared components, navigation from other boards and project settings stay current. Evaluation cleanup may discard old runs.
 
+### Compare edits state by state
+
+Ask to compare the same selection, detail and return after a change. For matching plans, `design_get_manifest` with `view: "review"`, `baselineRunId`, `runId` and `batch` returns up to three verified pairs at a time. A difference means a capture changed. Inspect it before deciding which version to keep. With `view: "studio"`, a specific `boardId` and a saved `runId`, `probe.draftSource` points to the original board layers when available.
+
+To retain a static detail exactly, add `"preserveVisual":"swatch"` to the baseline click check. Use the visible element’s ID. The browser captures it before any automatic return and stores the crop locally with the run. Repeat the saved baseline. A changed crop is a regression, including small rendering differences. For intentional changes, animation or responsive layouts, compare the full states instead.
+
 ### Check opening and returning
 
 For a temporary detail view, ask to open a particular item, check its contents, close it and return to the original entry in place. For example, include this step in `interactionChecks`.
@@ -426,6 +432,12 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 续作时，给 `design_get_manifest` 传入 `view: "studio"`、`taskKind: "extend"` 和平台，也可指定 `referenceBoardId`。先看参照画板、嵌套组件接口、角色、变量、素材与当前截图，再按需取源码。若工具只返回数量摘要，请确认 Skill 和 MCP 服务来自同一版本，并重新加载。
 
 修订前使用 `design_probe` 的 `saveDraft: true`，把可编辑的画板源码和回放计划保留在本地 `.design/.eval` 运行目录。副本可能包含敏感文案，请勿直接分享。修订后传入 `baselineRunId` 和 `repeatBaseline: true`，不重写检查条件。缺少证据或范围不同，不能证明改进。请同时查看两版截图。需要恢复单张草稿时，给 `design_branch_board` 传入 `sourceBoardId`、原运行的 `fromRunId` 和未占用的 `newId`。恢复内容包括 HTML、样式和控制器，保留当前共享组件、其他页面的入口和项目设置。清理评测数据可能删除旧副本。
+
+### 逐个状态比较修改效果
+
+要求在修改前后比较相同的选择、详情和返回状态。检查计划一致时，用 `design_get_manifest` 的 `view: "review"`、`baselineRunId`、`runId` 和 `batch` 获取每批最多三对已核验截图。截图不同只说明画面发生变化，保留哪个版本需要看图判断。用 `view: "studio"`、指定 `boardId` 和已存档的 `runId` 可以通过 `probe.draftSource` 查找原稿图层。
+
+若要精确保留静态细节，可在修改前的点击检查中设置 `"preserveVisual":"swatch"`，填入完整可见的元素 ID。浏览器在自动返回前截取这个区域并随本次记录保存在本机。重放检查时，局部截图变化会标记为退步，包括细小渲染差异。需要主动调整构图、播放动画或响应式重排时，用整幅状态图对照即可。
 
 ### 查看详情并返回
 

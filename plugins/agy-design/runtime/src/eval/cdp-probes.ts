@@ -2737,7 +2737,8 @@ export async function runCdpProbes(
   }
 
   const tweaksCss = buildTweaksLayerCss(opts.tweaks);
-  const client = new RawCdpClient({ chromePath, width: 1280, height: 720, timeoutMs: 18000 });
+  const stableRaster = opts.boards.some(item => item.checks?.some(check => check.preserveVisual));
+  const client = new RawCdpClient({ chromePath, width: 1280, height: 720, timeoutMs: 18000, stableRaster });
   const stop = () => { void client.close().catch(() => {}); };
   opts.signal?.throwIfAborted();
   opts.signal?.addEventListener('abort', stop, { once: true });

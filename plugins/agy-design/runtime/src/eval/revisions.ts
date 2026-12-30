@@ -81,7 +81,7 @@ function checks(r: Report) {
   steps('playback', r.playback);
   return points;
 }
-export function compareRuns(root: string, before: Report, after: Report) {
+export function compareRuns(root: string, before: Report, after: Report, visual?: ReturnType<typeof import('./review.ts').compareFrames>) {
   const a = before.proof,
     b = after.proof;
   const missing: string[] = [],
@@ -145,6 +145,19 @@ export function compareRuns(root: string, before: Report, after: Report) {
     else improvements.push(f);
   }
   regressions.push(...newFailures);
+  if (visual) {
+    for (const gap of visual.missing) missing.push('unverified state ' + gap);
+    for (const p of visual.pairs) {
+      if (!p.changed) continue;
+      if (!changed.includes(p.board)) changed.push(p.board);
+      if (p.phase === 'region') regressions.push('preserved region changed ' + JSON.stringify([p.board,p.step,p.target]));
+    }
+  }
+  const states = visual && {
+    total: visual.pairs.length,
+    changed: visual.pairs.filter(p => p.changed).length,
+    preserved: visual.pairs.filter(p => p.phase === 'region' && !p.changed).length,
+  };
   const status = regressions.length
     ? 'regressed'
     : missing.length
@@ -157,6 +170,7 @@ export function compareRuns(root: string, before: Report, after: Report) {
     before: a.runId,
     after: b.runId,
     changed,
+    ...(states ? { states } : {}),
     missing: [...new Set(missing)],
     regressions,
     improvements,
@@ -195,6 +209,16 @@ export function saveDraftSources(root: string, boards: BoardEntry[], runId: stri
     index[board.id] = sha256Hex(readDependency(root, '.eval/' + runId + '/sources/' + board.id + '.json')!);
   }
   return index;
+}
+
+// Keep source paths out of visual review batches. Authors can look up a saved
+// layer by run and board without replacing the current draft.
+export function draftReference(root: string, run: Report, id: string) {
+  if (!validId(id) || !run.proof.boardIds.includes(id) || !run.checkpoint?.[id]) return;
+  const file = '.eval/' + run.proof.runId + '/sources/' + id + '.json';
+  const bytes = readDependency(root, file);
+  if (!bytes || sha256Hex(bytes) !== run.checkpoint[id]) return;
+  return { file: '.design/' + file, sha256: run.checkpoint[id] };
 }
 
 export function recoverDraft(root: string, runId: string, id: string, newId: string) {

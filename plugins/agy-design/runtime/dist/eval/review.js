@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-               
+                      
+                                    
                 
            
                   
@@ -27,6 +28,7 @@ import { join, resolve } from 'node:path';
                   
                     
                               
+                                               
                     
                         
       
@@ -136,6 +138,7 @@ export function inspectRun(root        , report     , prior      ) {
     if (!byBoard.has(s.boardId)) gaps.push('Uncaptured board ' + s.boardId);
     else byBoard.set(s.boardId, byBoard.get(s.boardId)  + 1);
     if (s.mode === 'journey' || s.screenshot) capture(s.boardId, s.screenshot, 'steps', s.click);
+    if (s.preserved) capture(s.boardId, s.preserved.screenshot, 'steps', s.click + '/region/' + s.preserved.id);
     if (s.effect === 'round-trip' || s.returnScreenshot) capture(s.boardId, s.returnScreenshot, 'steps', s.click + '/return');
   }
   for (const s of report.routes ?? []) {
@@ -230,5 +233,130 @@ export function reviewBatch(root        , id        , batch = 1) {
     images: r.images
       .slice((batch - 1) * batchSize, batch * batchSize)
       .map((i) => ({ ...i, file: '.design/.eval/' + id + '/' + i.file })),
+  };
+}
+
+// Identify states by task position, never by file ordering. The same action
+// may open several different records in a single walkthrough.
+function positions(run     , images         ) {
+  const byFile = new Map(images.map((image) => [image.file, image]));
+  const frames = new Map 
+           
+                                                                                
+   ();
+  function put(board        , phase        , step        , target        , file         ) {
+    if (!file) return;
+    const image = byFile.get(file);
+    const key = JSON.stringify([board, phase, step, target]);
+    if (!image || image.board !== board || frames.has(key)) throw Error('Missing or ambiguous state capture');
+    frames.set(key, { board, phase, step, target, image });
+  }
+  for (const board of run.proof .boardIds) {
+    const prefix = '.design/.eval/' + run.runId + '/';
+    put(board, 'board', 0, '', run.screenshots?.[board]?.slice(prefix.length));
+    const c = run.compositions?.[board];
+    put(board, 'crop', 0, c?.crop ?? '', c?.cropImage);
+  }
+  const counts = new Map                ();
+  for (const s of run.interactions ?? []) {
+    if (s.mode !== 'journey') continue;
+    const step = (counts.get(s.boardId) ?? 0) + 1;
+    counts.set(s.boardId, step);
+    put(s.boardId, 'action', step, s.click, s.screenshot);
+    put(s.boardId, 'region', step, s.preserved?.id ?? '', s.preserved?.screenshot);
+    put(s.boardId, 'return', step, s.click, s.returnScreenshot);
+  }
+  for (const [i, s] of (run.routes ?? []).entries())
+    put(s.to, 'route', i + 1, JSON.stringify([s.from, s.click]), s.screenshot);
+  for (const [i, s] of (run.playback ?? []).entries()) {
+    const target = s.timeMs + 'ms';
+    put(s.boardId, 'playback', i + 1, target, s.screenshot);
+    put(s.boardId, 'motion-start', i + 1, target, s.regionImages?.before);
+    put(s.boardId, 'motion-end', i + 1, target, s.regionImages?.after);
+  }
+  for (const v of run.viewports ?? []) {
+    const target = v.width + 'x' + v.height + '@' + (v.textScale ?? 1);
+    put(v.boardId, 'viewport', 0, target, v.screenshot);
+    put(v.boardId, 'page-end', 0, target, v.pageEnd?.screenshot);
+    put(v.boardId, 'control', 0, JSON.stringify([target, v.control?.id]), v.control?.screenshot);
+  }
+  return frames;
+}
+
+function checkedFrames(root        , run     , packet = inspectRun(root, run)) {
+  if (
+    !run.proof?.reviewHash ||
+    packet.digest !== run.proof.reviewHash ||
+    packet.gaps.some((g) => g !== 'No explicit journey')
+  )
+    throw Error('Missing or changed review evidence');
+  return positions(run, packet.images);
+}
+
+export function compareFrames(
+  root        ,
+  baseId        ,
+  current     ,
+  packet                                ,
+) {
+  const before = load(root, baseId);
+  const a = before.proof,
+    b = current.proof;
+  if (
+    !a ||
+    !b ||
+    !a.planHash ||
+    a.planHash !== b.planHash ||
+    baseId === current.runId ||
+    JSON.stringify([...a.boardIds].sort()) !== JSON.stringify([...b.boardIds].sort()) ||
+    a.boardIds.some((id) => !before.geometry?.[id] || before.geometry[id] !== current.geometry?.[id])
+  )
+    throw Error('Review requires two runs of the same plan, boards and geometry');
+  const old = checkedFrames(root, before),
+    now = checkedFrames(root, current, packet);
+  const file = (run        , i       ) => ({ file: '.design/.eval/' + run + '/' + i.file, sha256: i.sha256 });
+  const missing           = [];
+  const pairs = [];
+  for (const key of new Set([...old.keys(), ...now.keys()])) {
+    const x = old.get(key),
+      y = now.get(key);
+    if (!x || !y) {
+      // Diagnostic captures can appear or disappear when a defect is fixed.
+      if (!['viewport', 'page-end', 'control'].includes((x ?? y) .phase)) missing.push(key);
+      continue;
+    }
+    const { board, phase, target, step, image } = x;
+    if ((image.width !== y.image.width || image.height !== y.image.height) && phase !== 'region') {
+      missing.push(key);
+      continue;
+    }
+    pairs.push({
+      board,
+      phase,
+      step,
+      target,
+      changed: image.sha256 !== y.image.sha256,
+      before: file(baseId, image),
+      after: file(current.runId, y.image),
+    });
+  }
+  return { pairs, missing };
+}
+
+export function pairedReviewBatch(root        , id        , baseId        , batch = 1) {
+  const run = load(root, id);
+  const { pairs, missing } = compareFrames(root, baseId, run);
+  if (missing.length) throw Error('Unmatched review states: ' + missing.slice(0, 3).join(', '));
+  const size = Math.floor(batchSize / 2),
+    batches = Math.ceil(pairs.length / size);
+  if (!Number.isInteger(batch) || batch < 1 || batch > batches) throw Error('Invalid paired review batch');
+  return {
+    runId: id,
+    baselineRunId: baseId,
+    planHash: run.proof .planHash,
+    comparisonHash: hash(JSON.stringify(pairs)),
+    batch,
+    batches,
+    pairs: pairs.slice((batch - 1) * size, batch * size),
   };
 }

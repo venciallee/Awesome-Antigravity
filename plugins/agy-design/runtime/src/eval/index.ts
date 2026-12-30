@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { compileStandaloneBoardPreviewHtml } from '../export/board-preview.ts';
 import { validatePlayback } from './playback.ts';
 import type { PlaybackCheck, PlaybackResult } from './playback.ts';
-import { inspectRun } from './review.ts';
+import { inspectRun, compareFrames } from './review.ts';
 import { mobileReflow, previewLayout } from '../export/preview-layout.ts';
 import { viewportPlan, type ViewportResult } from './viewport-probes.ts';
 import { validateChecks } from './action-probes.ts';
@@ -817,7 +817,17 @@ export async function runDesignProbe(
     contactSheetPath: cdpRes.contactSheetPath ? relToWs(cdpRes.contactSheetPath) : null,
     findings: uniqueFindings,
   };
-  const comparison=baseline?compareRuns(workspaceRoot,baseline,fullReport):undefined;
+  const packet=inspectRun(workspaceRoot,fullReport);
+  proof.reviewHash=packet.digest;
+  let frames:ReturnType<typeof compareFrames>|undefined;
+  if (baseline) {
+    try {
+      frames=compareFrames(workspaceRoot,baseline.proof.runId,fullReport,packet);
+    } catch (err) {
+      frames={pairs:[],missing:[err instanceof Error ? err.message : 'unavailable review evidence']};
+    }
+  }
+  const comparison=baseline?compareRuns(workspaceRoot,baseline,fullReport,frames):undefined;
   if(comparison && (comparison.status==='incomparable'||comparison.status==='regressed')){
     // A locally clean subset cannot certify the revision against the requested baseline.
     proof.missing.push('baseline comparison '+comparison.status);
@@ -825,9 +835,7 @@ export async function runDesignProbe(
     fullReport.passed=false;
     fullReport.summary=(passed?'UNVERIFIED revision. Current checks: ':'')+summary+' Revision: '+comparison.status+'.';
   }
-  const packet=inspectRun(workspaceRoot,fullReport);
   const review={images:packet.images.length,batches:packet.batches,digest:packet.digest,gaps:packet.gaps};
-  proof.reviewHash=packet.digest;
   if(packet.gaps.some(g=>g!=='No explicit journey') && cdpRes.chromiumAvailable && !staticOnlyRequested){
     proof.missing.push('incomplete review evidence');
     if(proof.status==='passed')proof.status='unverified';
