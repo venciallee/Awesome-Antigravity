@@ -206,5 +206,45 @@
     "url": "https://arxiv.org/abs/2602.11103",
     "focus": "多模态资产和实现任务",
     "exercise": "记录开发期间实际使用的图像与视频反馈。"
+  },
+  {
+    "id": "gait",
+    "title": "OpenGame GCD",
+    "type": "study",
+    "url": "https://opengame.io/gcd",
+    "focus": "固定角色，比较普通走、潜行与快跑",
+    "exercise": "在同一视角标出换脚、脚跟抬起和前掌离地。再用地面标记复查。"
+  },
+  {
+    "id": "attention",
+    "title": "Gaze shifts · Figure 3.1",
+    "type": "study",
+    "url": "https://graphics.cs.wisc.edu/Papers/2016/Pej16/thesis-pejsa-final.pdf#page=46",
+    "focus": "目标不变时头、肩与脚的参与程度",
+    "exercise": "遮住目标，比较余光和全身转向各自传达的信息。"
+  },
+  {
+    "id": "lids",
+    "title": "Eyelids and gaze correction",
+    "type": "study",
+    "url": "https://research.pixar.com/docs/2024.SiggraphTalks.HNSZ.pdf",
+    "focus": "风格化眼睛在半闭和侧视时的轮廓",
+    "exercise": "固定头部，逐帧看双眼是否仍指向同一点。"
+  },
+  {
+    "id": "keylight",
+    "title": "Lighting for storytelling",
+    "type": "study",
+    "url": "https://www.disneyanimation.com/process/lighting/",
+    "focus": "用亮暗关系引导注意力",
+    "exercise": "只移动主光，分别观察投影、反光与前后层次。"
+  },
+  {
+    "id": "grasp",
+    "title": "Eye-hand coordination in object manipulation",
+    "type": "study",
+    "url": "https://pubmed.ncbi.nlm.nih.gov/11517279/",
+    "focus": "手与物体接触前后的注视点",
+    "exercise": "标出接触点、目标和放回时的支撑面，复看手指何时松开。"
   }
 ]

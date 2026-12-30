@@ -89,7 +89,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Replay the twelve game and CG cases on both runtimes
+      - name: Replay all game and CG cases on both runtimes
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HOME: ${{ runner.temp }}/game-cg-home

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { runBoards } from './browser.mjs';
 import { replays } from './replay.mjs';
+import { frameReport } from './report.mjs';
 import { config, rubric } from './score.mjs';
 
 const plugin = fileURLToPath(new URL('../../', import.meta.url));
@@ -24,11 +25,16 @@ export const checks = {
   C05: ['physics.4', 'Rod length, relighting, scene persistence and two views'],
   X01: ['feel.4', 'Turn before landing and override after landing'],
   X02: ['motion.4', 'Miss, contact frame and single count per hit'],
+  G06: ['motion.1', 'Planted forefoot, heel roll, stop and reset'],
+  G07: ['loop.2', 'Mirrored gaze before head turn, wrong choice and retry'],
+  C06: ['story.2', 'Partial and full blink, cheek and lid differences across takes'],
+  C07: ['light.2', 'Locked silhouettes, moving highlight, blocker and shadow'],
+  X03: ['physics.3', 'Opposed grip, cancellation, failed reach and recovery'],
 };
 
 export function checkCoverage() {
   const ids = Object.keys(checks);
-  assert.equal(ids.length, 12);
+  assert.equal(ids.length, 17);
   for (const set of [suite.cases.map(t => t.id), Object.keys(config.profiles), Object.keys(replays)]) {
     assert.deepEqual(set.sort(), [...ids].sort(), 'Incomplete game/CG runtime coverage');
   }
@@ -45,6 +51,11 @@ const expectedErrors = {
   G04: 'Expected state 3 0 0 0, got 4 0 0 0',
   C01: 'Missing, duplicate or obscured: .empty',
   X02: 'Expected state 0, got 1',
+  G06: 'Support slipped relative to seam',
+  G07: 'Pupils did not lead toward exit',
+  C06: 'Only the mouth changed',
+  C07: 'Shadow did not oppose light',
+  X03: 'Lift without opposed contact',
 };
 
 const faults = {
@@ -52,6 +63,11 @@ const faults = {
   G04: ({ board }) => { board.logicJs = board.logicJs.replace('stock += tray', 'stock += 1'); },
   C01: ({ board }) => { board.css += '\n.scene ag-sprite { opacity: 0 !important; }'; },
   X02: ({ board }) => { board.logicJs = board.logicJs.replace('armed && t >= 500', 'armed && t >= 480'); },
+  G06: ({ board }) => { board.logicJs = board.logicJs.replace('118 + dx', '118 + dx + (t === 150 ? 9 : 0)'); },
+  G07: ({ board }) => { board.logicJs = board.logicJs.replace('goal * Math.min(12, t / 20)', '0'); },
+  C06: ({ board }) => { board.logicJs = board.logicJs.replace('guarded ? 1 : 8', '0'); },
+  C07: ({ board }) => { board.logicJs = board.logicJs.replace('x - direction * 32', 'x - 32'); },
+  X03: ({ board }) => { board.logicJs = board.logicJs.replace('(time - 600) / 800', '(time - 250) / 800'); },
 };
 
 export function summarize(results, controls, baseline) {
@@ -59,8 +75,9 @@ export function summarize(results, controls, baseline) {
   assert.deepEqual(results.map(r => r.id), ids);
   assert.deepEqual(controls.map(r => r.id), Object.keys(faults));
   if (baseline) assert.deepEqual(baseline.map(r => r.id), ids);
-  const failures = results.filter(r => !r.passed);
-  const missed = controls.filter(r => r.passed || r.error !== expectedErrors[r.id]);
+  const failures = results.filter(r => r.passed !== true);
+  const detected = new Set(controls.filter(r => r.passed === false && r.error === expectedErrors[r.id]).map(r => r.id));
+  const missed = controls.filter(r => !detected.has(r.id));
   const passed = !failures.length && !missed.length;
   const changes = results.filter(r => r.changes && Object.values(r.changes).some(delta => delta > 0));
   const header = [
@@ -84,8 +101,8 @@ export function summarize(results, controls, baseline) {
   if (!baseline) header.push('', 'No baseline supplied. Only current behavior was checked.');
   if (baseline?.some(r => !r.passed)) header.push('', 'Base replay unavailable for some cases. Inspect report.json.');
   if (missed.length) header.push('', 'Missed defects or unexpected control failures: ' + missed.map(r => r.id).join(', '));
-  header.push('', 'Download the game-cg artifact for frame pairs, errors and per-frame pixel changes.', '');
-  return { passed, results, controls, baseline, markdown: header.join('\n') };
+  header.push('', 'Download the game-cg artifact and open frames.html for paired examples, or report.json for measurements.', '');
+  return { passed, results, controls, baseline, detected: [...detected], markdown: header.join('\n') };
 }
 
 async function main() {
@@ -104,6 +121,7 @@ async function main() {
   const { markdown, ...report } = summarize(results, controls, baseline);
   writeFileSync(join(output, 'report.json'), JSON.stringify({ suite: suite.suiteName, ...report }, null, 2));
   writeFileSync(join(output, 'summary.md'), markdown);
+  writeFileSync(join(output, 'frames.html'), frameReport(results, controls, new Set(report.detected)));
   if (values['summary-md']) appendFileSync(values['summary-md'], markdown);
   console.log(markdown);
   for (const result of results.filter(r => !r.passed)) console.error(result.id, result.error);

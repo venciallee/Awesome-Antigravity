@@ -1,7 +1,9 @@
 // Expectations are intentionally separate from the board controllers.
 import assert from 'node:assert/strict';
+import { actingReplays, measureFrame } from './acting-replays.mjs';
 
 export const replays = {
+  ...actingReplays,
   async G01({ click, key, seek, state, shot }) {
     await seek(999);
     await state('2 0 160');
@@ -196,6 +198,7 @@ export const replays = {
 };
 
 export function driver(client, capture) {
+  const samples = {};
   const evaluate = expression => client.evaluate(expression);
   async function rect(selector) {
     const box = await evaluate(`(() => {
@@ -211,6 +214,14 @@ export function driver(client, capture) {
   }
   return {
     evaluate, rect, shot: capture,
+    async sample(label, masks) {
+      const png = await capture(label);
+      const image = JSON.stringify(png.toString('base64'));
+      const pixels = await evaluate(`(${measureFrame})(${image}, ${JSON.stringify(masks)})`);
+      samples[label] = pixels;
+      return pixels;
+    },
+    samples,
     async state(expected) {
       const actual = await evaluate("document.querySelector('output').textContent");
       assert.equal(actual, expected, 'Expected state ' + expected + ', got ' + actual);

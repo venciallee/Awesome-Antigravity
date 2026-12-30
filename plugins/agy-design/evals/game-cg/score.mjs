@@ -16,6 +16,26 @@ const human = new Set(['appeal', 'novel.3', 'novel.4']);
 const silent = new Set(['audio', 'sound.1', 'sound.2']);
 const excluded = (set, id, key) => set.has(id) || set.has(key);
 
+// Both the quick review and the full rubric use the same per-brief evidence.
+export function reviewChecks(task, supplied = {}) {
+  const required = task.review.checks ?? {};
+  check(supplied && typeof supplied === 'object' && !Array.isArray(supplied) &&
+    Object.keys(supplied).every(key => Object.hasOwn(required, key)), 'Unknown check for ' + task.id);
+  return Object.fromEntries(Object.entries(required).map(([key, label]) => {
+    const item = Object.hasOwn(supplied, key) ? supplied[key] : { result: '?', evidence: '' };
+    check(['+', '-', '?'].includes(item?.result) && typeof item.evidence === 'string',
+      'Invalid check: ' + task.id + '.' + key);
+    check(item.result === '?' || nonempty(item.evidence), 'Missing check evidence: ' + task.id + '.' + key);
+    return [key, { label, result: item.result, evidence: item.evidence }];
+  }));
+}
+
+export function checkedVerdict(verdict, checks) {
+  const results = Object.values(checks).map(check => check.result);
+  if (verdict === 'fail' || results.includes('-')) return 'fail';
+  return verdict === 'unverified' || results.includes('?') ? 'unverified' : 'pass';
+}
+
 // '+' is a measured pass, '-' a reproduced failure, '?' a missing observation.
 export function template(task) {
   const profile = config.profiles[task.id];
@@ -30,6 +50,7 @@ export function template(task) {
   }
   return {
     id: task.id, gates: Object.fromEntries(names.map(g => [g, '?'])), observation: '', scores,
+    ...(task.review.checks ? { checks: reviewChecks(task) } : {}),
   };
 }
 
@@ -101,10 +122,12 @@ function scoreCase(task, input) {
     check(Object.hasOwn(shape.scores, key) && item != null, 'Invalid or inactive dimension: ' + key);
   }
   const flags = Object.values(row.gates);
-  const verdict = flags.includes('-') ? 'fail' : flags.includes('?') ? 'unverified' : 'pass';
+  const checks = reviewChecks(task, row.checks);
+  const gateVerdict = flags.includes('-') ? 'fail' : flags.includes('?') ? 'unverified' : 'pass';
+  const verdict = checkedVerdict(gateVerdict, checks);
   const p = config.profiles[task.id];
   return {
-    id: task.id, profile: p.title, gates: row.gates, verdict, observation: row.observation,
+    id: task.id, profile: p.title, gates: row.gates, checks, verdict, observation: row.observation,
     tracks: [...p.tracks, 'agent'].map(track => scoreTrack(track, p, row, shape, verdict)),
   };
 }
@@ -130,11 +153,14 @@ function summarize(cases, track, dimension) {
 }
 
 export function scoreReview(input) {
-  check(input?.version === config.version && nonempty(input.run) && Array.isArray(input.cases),
+  check([1, config.version].includes(input?.version) && nonempty(input.run) && Array.isArray(input.cases),
     'Expected a versioned review with a run label and cases');
   const provided = new Map();
   for (const row of input.cases) {
-    check(suite.cases.some(t => t.id === row?.id) && !provided.has(row.id), 'Unknown or duplicate task');
+    const task = suite.cases.find(t => t.id === row?.id);
+    check(task && !provided.has(row.id), 'Unknown or duplicate task');
+    if (input.version === 1) check(!task.review.checks,
+      'Use a v2 review for ' + row.id);
     provided.set(row.id, row);
   }
   const cases = suite.cases.map(task => scoreCase(task, provided.get(task.id)));
@@ -142,7 +168,7 @@ export function scoreReview(input) {
   for (const c of cases) totals[c.verdict]++;
   const dimensions = Object.fromEntries(Object.entries(rubric).map(([track, dims]) =>
     [track, dims.map(d => summarize(cases, track, d))]));
-  return { version: input.version, suite: suite.suiteName, run: input.run, totals, dimensions, cases };
+  return { version: config.version, inputVersion: input.version, suite: suite.suiteName, run: input.run, totals, dimensions, cases };
 }
 
 export function runRubric(args) {
