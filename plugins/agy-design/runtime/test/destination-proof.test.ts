@@ -142,3 +142,60 @@ test('notifications and presses remain observable without claiming a destination
   assert(r.structuredContent.interactions.every((x) => x.passed));
   assert.equal(r.structuredContent.interactions.find((x) => x.click === 'insert')?.effect, undefined);
 });
+
+test(
+  'a long document proves only the requested visible words, including across line breaks',
+  live,
+  async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'panel-lines-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    ensureDesignWorkspace(root);
+    const filler = ' A long catalogue entry.'.repeat(80);
+    const cases = {
+      start: 'Lot\n   17' + filler,
+      inline: 'Lot <strong>17</strong>' + filler,
+      joined: '资料<strong>编号</strong>' + filler,
+      end: filler + ' Lot 17',
+      cutoff: 'Lot\n\n\n\n17',
+      obscured: 'Lot\n17<div class="mask"></div>',
+      split: 'Lot <span role="status">17</span>',
+    };
+    for (const [id, body] of Object.entries(cases)) {
+      upsertBoard(root, {
+        id,
+        platform: 'web',
+        w: 480,
+        h: 720,
+        css: 'button{padding:12px}section{position:fixed;inset:0;background:white}article{position:relative;white-space:pre-wrap;font:22px/32px monospace;height:82px;overflow:auto}.mask{position:absolute;inset:32px 0 0;background:black}',
+        html:
+          '<button data-action="open" data-ue-id="inspect">Inspect</button><section data-ue-id="details" hidden><button data-action="close" data-ue-id="dismiss">Done</button><article>' +
+          body +
+          '</article></section>',
+        logicJs:
+          "const panel=boardRoot.querySelector('section');onAction('open',()=>{panel.hidden=false});onAction('close',()=>{panel.hidden=true})",
+      });
+    }
+    const boardIds = Object.keys(cases);
+    const r = await runDesignProbe(root, {
+      boardIds,
+      layers: [3],
+      saveDraft: true,
+      interactionChecks: boardIds.map((boardId) => ({
+        ...example,
+        boardId,
+        expect: boardId === 'joined' ? [{ ueId: 'details', text: '资料编号' }] : example.expect,
+      })),
+    });
+    const journeys = r.interactions!.filter((s) => s.mode === 'journey');
+    assert.deepEqual(
+      journeys
+        .filter((s) => s.passed)
+        .map((s) => s.boardId)
+        .sort(),
+      ['inline', 'joined', 'start'],
+    );
+    for (const step of journeys.filter((s) => !s.passed)) {
+      assert(r.findings.some((f) => f.id === 'ACTION-DESTINATION' && f.boardId === step.boardId));
+    }
+  },
+);

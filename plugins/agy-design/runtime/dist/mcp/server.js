@@ -1546,6 +1546,16 @@ export function createDesignMcpServer(opts
         'Trial files are not saved designs or review proof. ' + JSON.stringify(studies.slice(0, 4)));
       const cropFiles=Object.entries(res.compositions??{}).filter(([,c])=>c.cropImage);
       if(runPath&&cropFiles.length)lines.push('Inspect actual center crops: '+JSON.stringify(cropFiles.slice(0,8).map(([id,c])=>({id,ratio:c.crop,file:runPath+c.cropImage}))));
+      const obscured = res.viewports?.filter(v => v.entry && v.entry.state !== 'visible') ?? [];
+      if (obscured.length) {
+        const examples = obscured.slice(0, 8).map(v => ({
+          board: v.boardId, width: v.width, scale: v.textScale ?? 1, ...v.entry,
+          image: v.screenshot && runPath ? runPath + v.screenshot : undefined,
+        }));
+        lines.push('Before scrolling, first task control not fully exposed in ' + obscured.length +
+          ' previews. Compare the opening image with the task. Keep deliberate reading sequences. ' +
+          'For immediate decisions, try moving the control nearer its subject. ' + JSON.stringify(examples));
+      }
       const clipped=res.viewports?.filter(v=>v.cutLine)??[];
       if(runPath&&clipped.length)lines.push('Inspect clipped lines: '+JSON.stringify(clipped.slice(0,6).map(v=>({
         board:v.boardId,width:v.width,image:runPath+v.cutLine .screenshot,ueId:v.cutLine .ueId,container:v.cutLine .container,

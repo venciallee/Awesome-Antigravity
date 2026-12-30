@@ -231,3 +231,54 @@ test('compact width media queries follow the board width in the editor', async (
     /@media \(prefers-reduced-motion: reduce\)/,
   );
 });
+
+test(
+  'entry visibility is measured before scrolling and stays separate from reachability',
+  { skip: !findChromiumBinary() },
+  async (t) => {
+    const ws = mkdtempSync(join(tmpdir(), 'opening-'));
+    t.after(() => rmSync(ws, { recursive: true, force: true }));
+    for (const id of ['journey', 'landmark', 'overlay']) {
+      upsertBoard(ws, {
+        id,
+        platform: 'web',
+        w: 1280,
+        h: 900,
+        html: '<main><div data-composition="action" hidden><button>Skip</button></div><div data-composition="action"><button data-ue-id="choose">Choose</button></div><div class="art"></div><button data-ue-id="later" data-action="show">Later</button><aside></aside></main>',
+        css:
+          '[hidden]{display:none}button{display:block;padding:14px;font:1rem/1.4 system-ui}.art{height:1100px}' +
+          (id === 'overlay' ? 'aside{position:fixed;inset:0 0 auto;height:90px;background:#333}' : ''),
+        logicJs: 'onAction("show",(_,el)=>el.textContent="Ready")',
+      });
+    }
+    const result = await runDesignProbe(ws, {
+      layers: [3],
+      saveDraft: true,
+      interactionChecks: [
+        {
+          boardId: 'journey',
+          click: 'later',
+          narrowReplay: true,
+          expect: [{ ueId: 'later', text: 'Ready' }],
+        },
+      ],
+    });
+    const view = (id: string) => result.viewports!.find((v) => v.boardId === id && v.width === 390)!;
+    assert.equal(view('landmark').entry?.id, 'choose');
+    assert.equal(view('landmark').entry?.state, 'visible');
+    assert.equal(view('overlay').entry?.state, 'obstructed');
+    assert.equal(view('journey').entry?.id, 'later');
+    assert.equal(view('journey').entry?.state, 'below');
+    assert(view('journey').screenshot);
+    const narrow = result.viewports!.find(
+      (v) => v.boardId === 'journey' && v.width === 320 && v.textScale === 2,
+    )!;
+    assert.equal(narrow.entry?.state, 'below');
+    assert.equal(narrow.control?.reachable, true);
+    assert(
+      result.interactions!.some(
+        (v) => v.boardId === 'journey' && v.mode === 'journey' && v.narrowScale === 2 && v.passed,
+      ),
+    );
+  },
+);

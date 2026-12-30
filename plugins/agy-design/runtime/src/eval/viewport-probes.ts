@@ -37,6 +37,7 @@ export interface ViewportResult {
   cutLine?: NonNullable<ReturnType<typeof findCutLine>> & { screenshot: string };
   pageEnd?: { height: number; reached: boolean; screenshot: string };
   textScale?: number;
+  entry?: ReturnType<typeof entryVisibility>;
   control?: { id: string; reachable: boolean; screenshot: string };
   textSample?: Awaited<ReturnType<typeof measureMobileText>>;
   gamePlans?: Record<string, { tried: number; won: number }>;
@@ -129,7 +130,36 @@ export function overflowEvidence(root: HTMLElement) {
   return result;
 }
 
-function buildViewportAudit(geometry: string): string {
+// Observe before any reachability scroll. A below-fold control can still be
+// correct for a reading flow. Keep this separate from blocking defects.
+export function entryVisibility(root: HTMLElement, lookup: typeof localElement, declared?: string) {
+  const selector = 'button,a[href],input,select,textarea,[role=button],[role=tab],[role=radio],[data-action]';
+  const available = (item: HTMLElement) =>
+    item.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+    !item.closest(':disabled,[inert],[aria-disabled=true]');
+  const el = declared
+    ? lookup(root, declared)
+    : Array.from(root.querySelectorAll<HTMLElement>(
+        `[data-composition="action"]:is(${selector}), [data-composition="action"] :is(${selector})`,
+      )).find(available);
+  if (!el && !declared) return undefined;
+  const source = declared ? 'journey' : 'landmark';
+  const id = declared || el?.dataset.ueId?.slice(0, 96) || 'action';
+  if (!el || !available(el))
+    return { id, source, state: 'unavailable' };
+  const r = el.getBoundingClientRect();
+  const top = Math.round(r.top);
+  if (r.width <= 0 || r.height <= 0) return { id, source, state: 'unavailable' };
+  if (r.top >= innerHeight) return { id, source, state: 'below', top };
+  if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1)
+    return { id, source, state: 'clipped', top };
+  const hit = (x: number, y: number) =>
+    el.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y));
+  const clear = hit(.5, .5) && hit(.15, .5) && hit(.85, .5) && hit(.5, .15) && hit(.5, .85);
+  return { id, source, state: clear ? 'visible' : 'obstructed', top };
+}
+
+function buildViewportAudit(geometry: string, firstControl?: string): string {
   return `(() => {
     const boardW = document.documentElement.clientWidth;
     ${geometry}
@@ -179,7 +209,8 @@ function buildViewportAudit(geometry: string): string {
     const overlap = overlaps.find(o => o.ratio >= 0.15);
     if (overlap) defects.push({kind:'OVERLAP', ueId:overlap.aUeId, detail:'text overlaps ' + (overlap.bUeId || 'another label')});
     const fitScale = mode === 'fit' && root.offsetWidth > 0 ? rect.width / root.offsetWidth : undefined;
-    return {mode, fitScale, defects, pageHeight:document.scrollingElement?.scrollHeight ?? 0};
+    const entry = (${entryVisibility.toString()})(root, ${localElement.toString()}, ${JSON.stringify(firstControl)});
+    return {mode, fitScale, defects, entry, pageHeight:document.scrollingElement?.scrollHeight ?? 0};
   })()`;
 }
 
@@ -195,7 +226,7 @@ export async function auditViewports(
   firstControl?: string,
   longForm = false,
 ): Promise<void> {
-  const audit = buildViewportAudit(geometry);
+  const audit = buildViewportAudit(geometry, firstControl);
   const grouped = new Map<string, { defect: Defect; sizes: string[] }>();
   await client.navigate('about:blank');
   for (const [index, { width, height, textScale }] of viewportPlan(responsive, longForm).entries()) {
@@ -225,12 +256,8 @@ export async function auditViewports(
             '(' + measureMobileText.toString() + ')()',
           )
         : undefined;
-    const { mode, fitScale, defects, pageHeight } = await client.evaluate<{
-      mode: ViewportResult['mode'];
-      fitScale?: number;
-      defects: Defect[];
-      pageHeight: number;
-    }>(audit);
+    const frame = await client.evaluate<Pick<ViewportResult, 'mode' | 'fitScale' | 'entry'> & { defects: Defect[]; pageHeight: number }>(audit);
+    const { mode, fitScale, defects, pageHeight, entry } = frame;
     const cutLine =
       longForm && mode === 'reflow'
         ? await client.evaluate<ReturnType<typeof findCutLine>>(
@@ -254,6 +281,7 @@ export async function auditViewports(
       });
     }
     const result: ViewportResult = {
+      ...(entry ? { entry } : {}),
       ...(textSample ? { textScale, textSample } : {}),
       overflow: defects.find((d) => d.kind === 'OVERFLOW')?.constraints,
       clip: defects.find((d) => d.kind === 'CLIP')?.clip,
@@ -307,7 +335,7 @@ export async function auditViewports(
     // Long reading surfaces need evidence beyond their first screen, including after a successful repair.
     const longPage =
       mode === 'reflow' && (board.platform === 'web' || board.platform === 'doc') && pageHeight > height + 2;
-    if (defects.length || longPage || (longForm && width === 320) || (responsive && width === 320)) {
+    if (defects.length || longPage || (entry && entry.state !== 'visible') || (longForm && width === 320) || (responsive && width === 320)) {
       const id = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
       mkdirSync(join(outputDir, 'viewports'), { recursive: true });
       result.screenshot = `viewports/${id}-${width}x${height}${textSample ? '-text200' : ''}.png`;
