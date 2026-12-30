@@ -7,9 +7,18 @@ export function renderedStyles() {
            
                                                                                                  
    ();
+  const spacing = new Map                ();
   const text = new Map 
            
-                                                                                                     
+     
+                    
+                   
+                      
+                     
+                         
+                    
+                    
+     
    ();
   const clean = (s         ) => (s && /^[\w.:-]{1,64}$/.test(s) ? s : undefined);
   const visible = (e         ) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
@@ -50,24 +59,45 @@ export function renderedStyles() {
           role,
         });
     }
+    for (const prop of [
+      'paddingTop',
+      'paddingBottom',
+      'paddingLeft',
+      'paddingRight',
+      'rowGap',
+      'columnGap',
+    ]         ) {
+      const value = style[prop];
+      if (/^[1-9]\d{0,3}(?:\.\d+)?px$/.test(value)) spacing.set(value, (spacing.get(value) ?? 0) + 1);
+    }
     if (!Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent?.trim())) continue;
     const color = style.color,
       size = style.fontSize,
       weight = style.fontWeight,
       lineHeight = style.lineHeight;
-    const key = JSON.stringify([color, size, weight, lineHeight, role]);
+    const face = style.fontFamily
+      .split(',')[0]
+      ?.trim()
+      .replace(/^["']|["']$/g, '');
+    const family = face && /^[\p{L}\d][\p{L}\d _-]{0,79}$/u.test(face) ? face : undefined;
+    const key = JSON.stringify([color, size, weight, lineHeight, role, family]);
     const previous = text.get(key);
     if (previous) previous.count++;
-    else text.set(key, { color, size, weight, lineHeight, count: 1, role });
+    else text.set(key, { color, size, weight, lineHeight, count: 1, role, family });
   }
   const pick =                                             (list     ) =>
     list.sort((a, b) => Number(!!b.role) - Number(!!a.role) || b.count - a.count).slice(0, 10);
   return {
     surfaces: pick([...surfaces.values()]),
     type: pick([...text.values()]),
-    truncated: list.length > 1800 || surfaces.size > 10 || text.size > 10,
+    spacing: [...spacing]
+      .filter(([, n]) => n > 1)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([v]) => v),
+    truncated: spacing.size > 10 || list.length > 1800 || surfaces.size > 10 || text.size > 10,
   };
 }
                                                                   
-                                                                             
+                                                                                        
   

@@ -17,7 +17,7 @@ const sizes = [
 
 export function viewportPlan(responsive         , longForm = false) {
   const common = sizes.map(([width, height]) => ({ width, height, textScale: 1 }));
-  if (longForm) return [...common, { width: 320, height: 740, textScale: 1 }];
+  if (longForm && !responsive) return [...common, { width: 320, height: 740, textScale: 1 }];
   return responsive
     ? [...common, { width: 320, height: 740, textScale: 1 }, { width: 320, height: 740, textScale: 2 }]
     : common;

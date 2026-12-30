@@ -107,6 +107,7 @@ export function listAvailablePacks(
       ...(entry.manifest.extends ? { extends: entry.manifest.extends } : {}),
       source: entry.source,
       ...(sceneNames(entry).length ? { scenes: sceneNames(entry) } : {}),
+      ...(practiceNames(entry).length ? { practices: practiceNames(entry) } : {}),
     }))
     .sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -232,6 +233,63 @@ const validScene = (v         )              => typeof v === 'string' && /^[a-z]
 function sceneNames(pack                ) {
   const names = pack.manifest.scenes;
   return Array.isArray(names) ? [...new Set(names.filter(validScene))].slice(0, 64) : [];
+}
+
+function practiceNames(pack                ) {
+  const names = pack.manifest.practices;
+  return Array.isArray(names) ? [...new Set(names.filter(validScene))].slice(0, 32) : [];
+}
+
+// A practice addresses one decision across media. Load only requested data.
+// Pack content has no authority to execute commands or fetch dependencies.
+export function practiceNotes(
+  pluginRoot        ,
+  workspace        ,
+  ids         ,
+  packId          = 'art-direction',
+) {
+  if (
+    !Array.isArray(ids) ||
+    !ids.length ||
+    ids.length > 3 ||
+    !ids.every(validScene) ||
+    new Set(ids).size !== ids.length ||
+    typeof packId !== 'string'
+  )
+    throw Error('Choose one to three distinct practice names.');
+  const { registry } = discoverAllPacks(pluginRoot, workspace);
+  return ids.map((id        ) => {
+    let pack = registry.get(packId);
+    const visited = new Set        ();
+    while (pack && !practiceNames(pack).includes(id)) {
+      if (visited.has(pack.manifest.id)) throw Error('Cyclic practice pack inheritance');
+      visited.add(pack.manifest.id);
+      pack = pack.manifest.extends ? registry.get(pack.manifest.extends) : undefined;
+    }
+    if (!pack) throw Error('Unknown practice. Check the pack catalog.');
+    const file = join(realpathSync(pack.dir), 'practices', id + '.json');
+    const info = lstatSync(file);
+    if (!info.isFile() || realpathSync(file) !== file || info.size > 8192)
+      throw Error('Expected a small local practice file.');
+    const raw = JSON.parse(readFileSync(file, 'utf8'));
+    const short = (s         ) => typeof s === 'string' && s.trim().length > 0 && s.length <= 320;
+    if (
+      !short(raw?.name) ||
+      !Array.isArray(raw.actions) ||
+      !raw.actions.length ||
+      raw.actions.length > 4 ||
+      !raw.actions.every(short)
+    )
+      throw Error('Malformed practice data');
+    return {
+      id,
+      pack: pack.manifest.id,
+      origin: pack.source,
+      name: raw.name,
+      actions: raw.actions,
+      ...(short(raw.source) && /^https:\/\/[^\s]+$/.test(raw.source) ? { source: raw.source } : {}),
+    };
+  });
 }
 
 export function sceneStudy(

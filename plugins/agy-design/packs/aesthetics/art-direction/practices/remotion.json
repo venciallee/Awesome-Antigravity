@@ -1,0 +1,9 @@
+{
+  "name": "Remotion AI Skills",
+  "source": "https://www.remotion.dev/docs/agents/skills",
+  "actions": [
+    "For an explicit video handoff specify dimensions, fps, duration in frames and each scene’s first and last frame. List approved assets, editable text, fonts and licenses.",
+    "When supported, use the installed remotion-best-practices skill in a separate authorized Remotion project. Sync animation to the frame clock. Give each transition a defined overlap. Never rely on wall-clock timers or an interactive page recording.",
+    "Verify the first, middle, last and cut frames in Studio, then check the actual render. Keep audio absent unless separately authorized. A handoff plan is not a rendered video."
+  ]
+}

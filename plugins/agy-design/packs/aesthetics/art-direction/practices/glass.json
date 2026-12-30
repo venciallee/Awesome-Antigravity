@@ -1,0 +1,9 @@
+{
+  "name": "Atmospheric Glass",
+  "source": "https://github.com/google-labs-code/design.md/blob/main/examples/atmospheric-glass/DESIGN.md",
+  "actions": [
+    "Use only for an explicit material direction. Choose one region that must preserve context behind it. Keep the reading surface and controls solid where the background changes rapidly.",
+    "Compose a cool dark field, a localized spectral light source, and a fine edge that separates the translucent surface. Respect project colors. Reserve blur for that surface.",
+    "Start with an opaque high-contrast fallback. Add transparency only under @supports. Restore opacity for prefers-reduced-transparency and forced-colors. Check over the brightest and darkest content at scroll extremes."
+  ]
+}

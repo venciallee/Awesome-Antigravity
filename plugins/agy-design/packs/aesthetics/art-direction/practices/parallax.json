@@ -1,0 +1,9 @@
+{
+  "name": "Nano Banana Parallax",
+  "source": "https://github.com/google-gemini/demolab/blob/main/skills/nano-banana-parallax/SKILL.md",
+  "actions": [
+    "Compose the complete still first. Lock viewpoint, lighting and silhouette. Separate distant background, subject and cropped foreground. Reconstruct areas uncovered by movement.",
+    "Keep the heading, focus and action in normal DOM flow. Give every moving plane enough edge bleed. Drive its transform from normalized scroll progress with a different travel distance per depth.",
+    "Prefer a static composition for reduced motion and unsupported browsers. Inspect real start, midpoint and end positions at desktop and phone widths. Confirm no empty seams, obscured type or jump at the end."
+  ]
+}

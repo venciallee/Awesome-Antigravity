@@ -26,6 +26,8 @@ For interactive flows, replay the applicable steps with a non-default object by 
 
 For an open decision use design_list_packs with scene web. Tie an expressive material to the product's subject. Use one composition study for reading order and a separate control study only where needed. For an existing reference follow [reference priority](./references/reference-priority.md). Evaluate task accuracy, visual quality and reference match separately.
 
+For modern CSS or a browser support question, request the `web` practice. For an access review select `accessibility`. Mark the intended initial Tab stops with `data-keyboard-check` and stable data-ue-id values on the focusable elements. Run the full probe and review its keyboard sample. Use at most 16 targets in the first 24 stops. Exercise Enter, Escape, the focus ring and any dynamic controls separately. Use narrowReplay on the first interaction check to repeat the sequence at 320px with normal and double text on a reflowing web board.
+
 ## Check the object and its controls
 
 Derive a recognizable interaction or visual structure from the object being changed. Keep its identity when the view reflows. Count or trace the rendered marks against the actual records, including the return state. Avoid separate hard-coded drawings for each answer.

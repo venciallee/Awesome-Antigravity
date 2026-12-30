@@ -67,6 +67,12 @@ Try `node plugins/agy-design/evals/visual.mjs find "mobile focus"` from the repo
 
 ### Choose a scene
 
+For a specific design decision, add up to three `practices` to `design_list_packs`, for example `["frontend","glass","parallax"]` for a layered exhibit. The [practice catalog](../../plugins/agy-design/packs/aesthetics/art-direction/PRACTICES.md) covers ten methods and custom packs. It uses local notes. It does not install providers, add global instructions or require web access. Select a material only when the brief calls for it.
+
+To preview a supplied project-root `DESIGN.md`, call `design_get_manifest` with `view:"studio"` and `designDocument:"project"`. Only simple two-space YAML maps in front matter and yaml fences are supported. The 64 KiB reader returns up to 96 validated scalar tokens, including some references, plus a skipped count. Review prose, unsupported fields and exceptions separately. For an observed draft, use `designDocument:"observed"` with a current `runId` and `boardId`. Check the returned Markdown before saving. Both requests leave the project unchanged.
+
+Mark up to 16 initially reachable controls with `data-keyboard-check` and distinct `data-ue-id` values. A full browser probe samples up to 24 Tab steps and a reverse step where possible. Inspect the visible focus ring and actual activation separately. For a responsive web board, set `narrowReplay:true` on its first ordered click to replay all steps at 320 px with normal and double text. Print and other fixed layouts do not qualify. For a requested Remotion workflow, the [local frame handoff](../../plugins/agy-design/skills/design-motion-3d/references/remotion.md) prepares a timeline for an existing project. Rendering requires its own environment.
+
 Choose `reading` for long-form previews and editors. Check section rhythm, editing and return at normal and large text sizes. In linked views the probe compares rendered text and fill colors for matching roles in the same platform, width, theme and state. Inspect both controls before correcting the palette. Use `data-variant` for intentional differences.
 
 Ask for a mobile task, a web composition, a poster, a Xiaohongshu cover, Instagram artwork, a game or a CG shot. For example, “Use one still life to design a poster, a portrait cover and a story. Keep the event name legible in a square crop.” Use Banana for requested online art or concept studies. The app controls model availability. A selected study does not replace the project's brand or a working interaction.
@@ -370,6 +376,12 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 在仓库根目录试用 `node plugins/agy-design/evals/visual.mjs find "移动 仪表"`。[离线评审指南](../../plugins/agy-design/evals/visual/README.md#中文)附三组未预设赢家的实图。HTML 内嵌原图，请只选获准使用的图片并妥善保管。偏好文件仅在明确同意后本地生成，只在指定时使用，删除即可清除其中的记录。
 
 ### 选择场景
+
+针对具体决策，可以在 `design_list_packs` 中指定最多三项 `practices`。例如分层展览网页可用 `["frontend","glass","parallax"]`。[方法目录](../../plugins/agy-design/packs/aesthetics/art-direction/PRACTICES.md)列出十项来源和扩展方式。只按需读取本地内容，不自动安装外部工具或添加全局规则。玻璃等材质只在需求明确时选择。
+
+项目根目录已有 `DESIGN.md` 时，调用 `design_get_manifest`，传入 `view:"studio"` 和 `designDocument:"project"`。仅支持文件开头和 yaml 代码块中的两空格缩进简单映射。文件上限 64 KiB，返回最多 96 个经过校验的标量令牌、部分引用结果及跳过的数量。文字规则、未支持的字段和例外仍需单独核对。提取实测草稿用 `designDocument:"observed"`，同时提供当前的 `runId` 和 `boardId`。两种请求只预览，不写入项目。
+
+可为最多 16 个初始可达控件添加 `data-keyboard-check` 和独立的 `data-ue-id`。完整浏览器检查最多前进 24 次，条件允许时检查一次反向 Tab。焦点是否清晰、激活后是否生效仍需单独验证。可重排网页的首条点击检查可设 `narrowReplay:true`，在 320 像素宽的原字号和双倍字号下重新执行全部步骤。固定尺寸的海报等不适用。明确指定 Remotion 时，可通过[本地时间线交接](../../plugins/agy-design/skills/design-motion-3d/references/remotion.md)准备已有项目需要的文件，实际渲染需要对应环境。
 
 长文预览和编辑器可选择 `reading`。检查段落节奏、编辑结果和大字号下的返回路径。检查器会在相连画面里对照同平台、同宽度、同主题、同状态的相同角色，比较实际文字和填充色。请对照两处控件再调整配色，有意区分的变体可用 `data-variant` 标明。
 

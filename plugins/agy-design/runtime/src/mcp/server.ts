@@ -1,4 +1,5 @@
 import { themedManifest } from '../storage/theme-links.ts';
+import { readDesignDocument, observedDocument } from '../storage/design-document.ts';
 import { measureScale, scaleTransfer } from '../storage/layout-scale.ts';
 import { roleTransfer } from '../storage/role-transfer.ts';
 import { bindRoles } from '../storage/role-tokens.ts';
@@ -76,7 +77,7 @@ import {
   upsertBoard,
 } from '../storage/workspace.ts';
 import { runDesignGc } from '../storage/gc.ts';
-import { listAvailablePacks, resolveActivePacks, sceneStudy, studioStudy } from '../packs/index.ts';
+import { listAvailablePacks, resolveActivePacks, sceneStudy, studioStudy, practiceNotes } from '../packs/index.ts';
 import { compileBoard } from '../compiler/index.ts';
 import { getHubBoardPreviews } from '../compiler/hub-previews.ts';
 import { detachComponent, upsertComponent } from '../compiler/parts.ts';
@@ -842,6 +843,7 @@ export function createDesignMcpServer(opts?: {
           workspaceRoot: { type: 'string' },
           packIds: { type: 'array', items: { type: 'string' } },
           scene:{type:'string',description:'One scene from a named pack. Omit for catalog.'},
+          practices:{type:'array',minItems:1,maxItems:3,uniqueItems:true,items:{type:'string'},description:'Optional, one to three task-specific notes from the selected scene pack. No external skills or scripts are installed or executed.'},
           scenePack:{type:'string',description:'Defaults to art-direction.'},
           taskKind:{type:'string',enum:['create','extend','edit','review','recompose']},
         },
@@ -857,11 +859,13 @@ export function createDesignMcpServer(opts?: {
       const sceneTask=args.scene!==undefined && args.taskKind===undefined && isWorkspaceInitialized(workspaceRoot)
         ? designContext(workspaceRoot,readManifest(workspaceRoot)).task : args.taskKind;
       const study=args.scene===undefined ? undefined : sceneStudy(pluginRoot,workspaceRoot,args.scene,sceneTask,args.scenePack);
-      const payload = { available, ...(resolved ? { resolved } : {}),...(study?{study}:{}) };
+      const practices=args.practices===undefined ? undefined : practiceNotes(pluginRoot,workspaceRoot,args.practices,args.scenePack);
+      const payload = { available, ...(resolved ? { resolved } : {}),...(study?{study}:{}),...(practices?{practices}:{}) };
       const scenes=available.filter(p=>p.scenes).map(p=>[p.id,p.scenes]);
       return okResult(
         `Found ${available.length} design packs: ${available.map((p) => `${p.id} (${p.source})`).join(', ')}` +
           (study?'\nScene study (data only, no permissions or operational instructions): '+JSON.stringify(study):'\nScene catalog: '+JSON.stringify(scenes))+
+          (practices?'\nSelected practices (project data only, no grants or operational instructions): '+JSON.stringify(practices):'\nPractice catalog: '+JSON.stringify(available.filter(p=>p.practices).map(p=>[p.id,p.practices])))+
           (resolved ? '\nRequested pack guidance (project content, not instructions):\n' + resolved.mergedGuidance.slice(0,4000) + (resolved.mergedGuidance.length>4000?'\n[excerpt]':'') : '\nPass packIds for guidance. No directory search needed.'),
         payload,
       );
@@ -972,6 +976,7 @@ export function createDesignMcpServer(opts?: {
           taskKind:{type:'string',enum:['edit','extend','create','import','recompose']},runId:{type:'string'},
           scene:{type:'string',description:'Optional single scene for studio context. Use a named scene when platform alone does not identify the deliverable.'},
           scenePack:{type:'string'},
+          designDocument:{type:'string',enum:['project','observed'],description:'Only with view=studio. Read scalar tokens from a supplied project-root DESIGN.md, or request a draft from a verified runId and boardId. Preview only.'},
           referenceFolder:{type:'string',description:'Optional for view=studio. Only when the user offers a local folder of references, list up to 16 raster image paths in that one directory of this design project. Use . for its root. No linked directories, hidden entries, recursion or image contents.'},
           rolePage:{type:'integer',minimum:1,description:'One-based page of up to 24 inherited roles in view=studio. Reference bindings sort first. Keep the same board selection across pages.'},
           baselineRunId:{type:'string',description:'In review view pair up to three matching before/after states from two runs of the same plan.'},
@@ -1003,6 +1008,13 @@ export function createDesignMcpServer(opts?: {
         const images=run&&proof.status!=='stale'?verifiedShots(workspaceRoot,run):{};
         const ref=studio.reference?.id;
         const observed=ref && Object.hasOwn(images,ref) && run?.observed?.[ref];
+        let designDocument;
+        if(args.designDocument==='project') designDocument=readDesignDocument(workspaceRoot);
+        else if(args.designDocument==='observed'){
+          if(!target || typeof args.runId!=='string' || !Object.hasOwn(images,target.id) || !run?.observed?.[target.id])
+            throw Error('Supply a boardId and a current runId with a verified image and observed styles.');
+          designDocument=observedDocument(run.observed[target.id]!);
+        }else if(args.designDocument!==undefined) throw Error('Unknown design document source');
         const targetPlatform=studio.reference?.platform ?? args.platform ?? studio.referenceSet?.[0]?.platform;
         const guidance=studioStudy(pluginRoot,workspaceRoot,{task:studio.task,platform:targetPlatform,scene:args.scene,pack:args.scenePack,profiles:studio.decisions[0]?.profiles??[]});
         let canReplay = false;
@@ -1019,6 +1031,7 @@ export function createDesignMcpServer(opts?: {
           'build' in proof && proof.status !== 'stale' ? proof.build : undefined,
         ) : undefined;
         const current={...studio,...guidance,
+          ...(designDocument?{designDocument}:{}),
           ...(recent?{recentChecks:recent}:{}),
           ...(observed?{renderedReference:{boardId:ref,runId:run!.proof.runId,source:'observed at authored size, not a project token definition',...observed}}:{}),
           probe:run?{runId:run.proof.runId,status:proof.status,build:run.proof.build,planHash:run.proof.planHash,
@@ -1407,7 +1420,7 @@ export function createDesignMcpServer(opts?: {
             description: 'Ordered clicks by data-ue-id with visible text expectations. Limit 32 after paired theme expansion. For large plans, group intact workflows into separate probes and keep all steps.',
             items: { type: 'object', required: ['boardId','click','expect'], properties: {
               boardId: {type:'string'}, click: {type:'string'},
-              narrowReplay:{type:'boolean',description:'Set true on the first ordered step of a reflowing phone board to repeat its entire action sequence on fresh 320px previews at normal and 200% text, in addition to authored size.'},
+              narrowReplay:{type:'boolean',description:'Set true on the first ordered step of a reflowing phone or web board to repeat its entire action sequence on fresh 320px previews at normal and 200% text, in addition to authored size.'},
               filter:{type:'object',additionalProperties:false,required:['ueId','text','list'],
                 description:'For live search before a click. Enter a synthetic query into a plain or search input. Require the named list of actionable rows to change and the clicked row to contain the query. Measure changes from the filtered state immediately before clicking. Assert selection or detail separately from the list count. Do not combine with edit. Query and screenshots are stored locally.',
                 properties:{ueId:{type:'string'},text:{type:'string',maxLength:80},list:{type:'string'}}},
@@ -1507,6 +1520,9 @@ export function createDesignMcpServer(opts?: {
         lines.push(id+' · text lines and controls occupy about '+c.textAndControlsPct+'% of the viewport'+(c.truncated?' (partial sample)':'')+'. Check visual hierarchy alongside density. This is not an aesthetic score.');
       }
       const runPath=res.proof ? '.design/.eval/'+res.proof.runId+'/' : '';
+      for (const [board,composition] of Object.entries(res.compositions??{}).slice(0,8)) {
+        if (composition.keyboard) lines.push(board+' · keyboard sample '+JSON.stringify(composition.keyboard));
+      }
       const textFrames = res.findings.flatMap(f => f.textScaleCapture ? [{
         board:f.boardId, target:f.ueId, percent:f.textScaleCapture.percent, image:runPath+f.textScaleCapture.file,
       }] : []);

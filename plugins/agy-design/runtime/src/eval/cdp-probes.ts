@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { themeDestinations } from '../storage/theme-links.ts';
 import { unionArea, visibleBounds } from './geometry.ts';
+import { keyboardPath } from './keyboard.ts';
 import { listStudy } from './collection.ts';
 import { readComposition,type Composition } from './composition.ts';
 import { renderedStyles, type ObservedStyles } from './rendered-styles.ts';
@@ -3220,6 +3221,19 @@ export async function runCdpProbes(
                 .catch(() => undefined);
               if (study) layout.listStudy = study;
             }
+            if (!isSpecBoard && /\bdata-keyboard-check(?:\s|=|>)/i.test(html)) {
+              phase = 'keyboard';
+              const path = await keyboardPath(client, preview);
+              if (layout) layout.keyboard = path;
+              if (path.missing.length || path.hiddenStops || path.escapedDialog)
+                boardFindings.push({
+                  id:'KEYBOARD-PATH', boardId:board.id, severity:'P1', category:'accessibility',layer:3,
+                  message:'Keyboard path: '+path.reached.length+'/'+path.required.length+' marked controls reached, '+
+                    path.hiddenStops+' hidden stops, dialog escape '+path.escapedDialog+'.'+(path.capped?' Reached the 24-step cap.':''),
+                  fixHint:'Check native semantics, hidden controls and modal focus. Verify the visible ring, keyboard activation and return manually.',
+                });
+            }
+            phase = 'viewport';
             const first = item.checks?.[0];
             const firstControl = first?.filter?.ueId ?? first?.edit?.ueId ?? first?.click;
             await auditViewports(client, board, preview, geometryChecks(true), boardFindings, viewports, opts.outputDir, item.mobileReflow, firstControl, item.longForm);
@@ -3251,7 +3265,7 @@ export async function runCdpProbes(
             }
           } catch (err) {
             boardFindings.push({
-              id: phase === 'playback' ? 'PLAYBACK-UNVERIFIED' : phase === 'click' ? 'ACTION-UNVERIFIED' : 'VIEWPORT-UNVERIFIED',
+              id: phase === 'keyboard' ? 'KEYBOARD-UNVERIFIED' : phase === 'playback' ? 'PLAYBACK-UNVERIFIED' : phase === 'click' ? 'ACTION-UNVERIFIED' : 'VIEWPORT-UNVERIFIED',
               severity: 'P0', boardId: board.id, layer: 3, category: phase === 'viewport' ? 'layout' : 'interaction',
               message: 'Could not finish preview ' + phase + ' checks: ' + String(err).slice(0, 240),
             });

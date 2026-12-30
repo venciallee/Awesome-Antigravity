@@ -607,8 +607,11 @@ export async function runDesignProbe(
     staticFindingsByBoard[board.id] = [...staticRes.findings, ...controllerIssues];
     perBoardMetrics[board.id] = staticRes.metrics;
     const boardChecks = checks.filter(c => c.boardId === board.id);
-    if (boardChecks[0]?.narrowReplay && !mobileReflow(board, surfaceHtml))
-      throw Error('narrowReplay requires a reflowing iOS or Android board: ' + board.id);
+    const narrowWeb = !!boardChecks[0]?.narrowReplay && board.platform === 'web' &&
+      !previewLayout(board, surfaceHtml).fit;
+    const reflow = mobileReflow(board, surfaceHtml) || narrowWeb;
+    if (boardChecks[0]?.narrowReplay && !reflow)
+      throw Error('narrowReplay requires a reflowing iOS, Android or web board: ' + board.id);
     const timeline = playbackChecks.filter(step => step.boardId === board.id);
     const testClicks = timeline.length > 0 || boardChecks.length > 0 || (inspectThemes.has(board.id) && opts?.evidenceProfile !== undefined && opts.evidenceProfile!=='draft') ||
       (hasController && (board.platform === 'game' || board.platform === 'motion' || compiledHtml.includes('<canvas'))) ||
@@ -616,7 +619,7 @@ export async function runDesignProbe(
     controllerAssets.set(board.id, controllerImages(inputDir, logic));
     htmlBoardsForCdp.push({
       priorAutomatic:new Set(baseline?.automaticTargets?.filter(t=>t.boardId===board.id).map(t=>t.click)),
-      mobileReflow:mobileReflow(board,surfaceHtml),
+      mobileReflow:reflow,
       longForm:(board.platform==='web'||board.platform==='doc') && board.h>=2*844 && !previewLayout(board,surfaceHtml).fit,
       ...(testClicks ? { checks: boardChecks, playbackChecks: timeline } : {}),
       preview: () => compileStandaloneBoardPreviewHtml(workspaceRoot, board.id, {
