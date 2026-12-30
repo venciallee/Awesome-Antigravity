@@ -137,12 +137,24 @@ test('rendered hierarchy checks use the actual reading group, action and gap axi
     const photo = '<figure style="margin:0"><img width="800" height="640" alt="Sample" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22800%22 height=%22640%22%3E%3Crect width=%22800%22 height=%22640%22/%3E%3C/svg%3E"></figure>';
     const density = async (markup: string) => {
       await client.setContent('<!doctype html><body style="margin:0">' + markup + '</body>');
-      await client.evaluate('document.querySelector("img").decode()');
+      await client.evaluate('document.querySelector("img")?.decode()');
       const report = await client.evaluate<{hierarchyFindings:{id:string;severity:string}[]}>(audit);
       return report.hierarchyFindings.find(f => f.id === 'HIER-SPACE-01')?.severity;
     };
     assert.equal(await density(photo), 'P2');
     assert.equal(await density('<a href="#item">' + photo + '</a>'), 'P1');
+    const drawing = '<svg role="img" aria-label="Pattern" width="800" height="640"><rect width="800" height="640"/></svg>';
+    const framed = (art: string) => '<figure style="margin:0">' + art + '</figure>';
+    assert.equal(await density(framed(drawing)), 'P2');
+    assert.equal(await density('<section data-composition="subject">' + drawing + '</section>'), 'P2');
+    assert.equal(await density(drawing), 'P1');
+    assert.equal(await density(framed(drawing.replace('role="img"', 'role="button"'))), 'P1');
+    assert.equal(await density(framed(drawing.replace('<rect', '<rect data-action="pick"'))), 'P1');
+    assert.equal(await density(framed(drawing.replace('<rect', '<rect visibility="hidden"'))), 'P1');
+    assert.equal(await density(framed(drawing.replace('<rect', '<rect fill="none"'))), 'P1');
+    assert.equal(await density(framed(drawing.replace('<rect', '<rect fill="rgba(50,30,10,0)"'))), 'P1');
+    assert.equal(await density('<a href="#open">' + framed(drawing) + '</a>'), 'P1');
+    assert.equal(await density(framed(drawing) + '<button style="position:fixed;inset:0">Choose</button>'), 'P1');
     const group = '<div style="display:flex;flex-direction:column;gap:16px"><p>Print</p><p>Stock</p></div>';
     assert.ok(!(await inspect('<main style="display:flex;gap:12px">' + group.repeat(2) + '</main>')).includes('HIER-PROX-01'));
     assert.ok((await inspect('<main style="display:flex;flex-direction:column;gap:10px">' + group.repeat(2) + '</main>')).includes('HIER-PROX-01'));

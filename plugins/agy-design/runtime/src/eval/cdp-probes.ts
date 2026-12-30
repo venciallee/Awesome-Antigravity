@@ -913,6 +913,31 @@ export function buildDomAuditScript(
       // top of that image still count, as do interactive media and HUDs.
       const uiCells = occupied.slice();
       const game = cdpRules.some(rule => rule.id === 'GAME-TARGET-01');
+      // An illustration has the same role whether embedded as an image
+      // or drawn inline. Never infer artwork from an SVG box alone.
+      const interactiveMedia = 'a, button, [role="button"], [role="link"], [role="slider"], [data-action], [tabindex], [onclick]';
+      function isContentImage(media) {
+        if (game || !media.closest('figure, picture, [data-role="hero-stage"], [data-composition="subject"]') ||
+            media.closest(interactiveMedia)) return false;
+        if (media.tagName === 'IMG') return media.naturalWidth > 0;
+        if (media.localName !== 'svg' || media.getAttribute('role') !== 'img' ||
+            !(media.getAttribute('aria-label')?.trim() || media.querySelector('title')?.textContent?.trim()) ||
+            media.querySelector(interactiveMedia + ',foreignObject,animate,animateTransform,animateMotion')) return false;
+        const bounds = media.getBoundingClientRect();
+        const painted = (value, opacity) =>
+          value !== 'none' && !(value.startsWith('rgba(') && value.endsWith(', 0)')) && Number(opacity) > 0;
+        for (const shape of media.querySelectorAll('rect,circle,ellipse,polygon,path')) {
+          if (shape.closest('defs,clipPath,mask,pattern,symbol') || !isVisible(shape) ||
+              !shape.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+          const style = getComputedStyle(shape);
+          if (!painted(style.fill, style.fillOpacity) &&
+              !(painted(style.stroke, style.strokeOpacity) && parseFloat(style.strokeWidth) > 0)) continue;
+          const box = shape.getBoundingClientRect();
+          if (box.left < bounds.right && box.right > bounds.left &&
+              box.top < bounds.bottom && box.bottom > bounds.top) return true;
+        }
+        return false;
+      }
       for (const media of document.querySelectorAll('img, svg, canvas, video, button, input')) {
         if (sceneMedia.has(media) || !isVisible(media) || media.closest('[data-ue-chrome="true"]')) continue;
         const r = media.getBoundingClientRect();
@@ -937,9 +962,7 @@ export function buildDomAuditScript(
           if (r.width <= 0 || r.height <= 0) continue;
         }
         if (r.top >= boardH || r.bottom <= 0 || r.left >= boardW || r.right <= 0) continue;
-        const contentImage = !game && media.tagName === 'IMG' && media.naturalWidth > 0 &&
-          media.closest('figure, picture, [data-role="hero-stage"]') &&
-          !media.closest('a, button, [role="button"], [data-action], [tabindex]');
+        const contentImage = isContentImage(media);
         const x0 = Math.max(0, Math.min(gridCols - 1, Math.floor(r.left / cellW)));
         const x1 = Math.max(0, Math.min(gridCols - 1, Math.floor(r.right / cellW)));
         const y0 = Math.max(0, Math.min(gridRows - 1, Math.floor(r.top / cellH)));
@@ -980,7 +1003,7 @@ export function buildDomAuditScript(
             minSpaceFloor +
             '% for ' +
             platform +
-            ').',
+            ').' + (uiSpacePct > negSpacePct ? ' Excluding noninteractive artwork bounds: ' + uiSpacePct + '% open.' : ''),
           fixHint: uiSpacePct > negSpacePct
             ? 'Inspect the composition inside the image. Check legibility of the surrounding controls separately.'
             : 'Check separation between groups and the visibility of the main action.',
