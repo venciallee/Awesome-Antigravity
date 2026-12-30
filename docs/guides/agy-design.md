@@ -85,7 +85,7 @@ Where project-wide token editing is authorized, preview `design_index_system` wi
 
 To carry role bindings to an unlocked source draft, call `design_upsert_board` with `id` and `inheritRolesFrom` set to the reference board ID. The preview lists matching CSS aliases on the same platform. It considers simple top-level selectors, matching custom property names and identical scalar values tied to registered project roles. Ambiguous declarations and nested rules need manual inspection. After reviewing an authorized edit, pass the same IDs with `expectedRoleHash` set to the returned `previewHash`. Only the target CSS changes. Refresh untouched theme copies separately and check both appearances.
 
-For a list, gallery or search interface, use the `collection` scene to compare a filterable overview with a layout that puts a selected object first. Check what becomes easier to find on expansion. The same study works on phones and the web.
+For a list, gallery or search interface, use the `collection` scene to compare a filterable overview with a layout that puts a selected object first. Check what becomes easier to find on expansion. The same study works on phones and the web. When a click after filtering or editing fails, the probe can report whether the target disappeared or moved away from the pointer before release. Check focus changes and scrolling before retrying.
 
 To compare recurring sizes, call `design_index_system` with `previewOnly: true` and `measureScale: ["catalog", "detail"]`. Use 2–32 unlocked source drafts, leaving paired copies out. The result counts literal px and rem values by purpose. For a registered role, preview `design_upsert_board` with the draft ID and `scaleBindings: [{"family":"type","role":"body"}]`. Choose `type`, `space` or `radius`. Review the affected properties before passing the same request with `expectedRoleHash` from `previewHash`. This edits all matching plain sizes in that family in one board stylesheet. Use a targeted edit for exceptions. Refresh paired copies explicitly and compare the same states.
 
@@ -381,7 +381,7 @@ studio 视图优先列出参考源码中用到的继承角色，每页最多 24 
 
 获准调整项目设计系统时，先用 `design_index_system` 传入 `roleTokens: [{"role":"label-ink","value":"#203731"}]` 预览，核对受影响的草稿和原始值。确认范围后传入相同列表、`previewOnly:false` 及取自 `previewHash` 的 `expectedHash`。在匹配的样式中使用 `var(--ag-inherited-label-ink)`。该操作会写入项目令牌文件，可能影响所有使用者。不同平台或主题应使用各自的值。
 
-列表、图库和搜索界面可按需加载 `collection` 场景，对比先浏览筛选和先聚焦选中对象两种构图。实际检查展开后哪些信息更容易找到。手机和网页都可用。
+列表、图库和搜索界面可按需加载 `collection` 场景，对比先浏览筛选和先聚焦选中对象两种构图。实际检查展开后哪些信息更容易找到。手机和网页都可用。筛选或编辑后的点击失败时，检查结果会提示目标是否在松开前消失或移出指针位置。先查看焦点变化和滚动行为。
 
 要核对重复尺寸，调用 `design_index_system`，传入 `previewOnly: true` 和 `measureScale: ["catalog", "detail"]`，选择 2 至 32 张未锁定的源草稿，排除主题副本。结果按用途统计 px 和 rem 字面值。已有角色可用 `design_upsert_board` 传入画板 ID 和 `scaleBindings: [{"family":"type","role":"body"}]` 预览。`type`、`space`、`radius` 分别用于字号、间距和圆角。核对属性和数量后，用相同请求附上取自 `previewHash` 的 `expectedRoleHash`。这会修改单张画板样式层中同类、同值、同单位的所有匹配尺寸。需要保留例外时，单独编辑具体选择器。另行刷新配对主题，再对照相同状态。
 

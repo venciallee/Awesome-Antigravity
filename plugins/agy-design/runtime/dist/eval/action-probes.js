@@ -682,8 +682,24 @@ export async function auditActions(
       continue;
     }
     const { x, y } = target;
-    for (const type of ['mousePressed', 'mouseReleased']) {
-      await client.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    // A change/blur handler can reset the scrollport before release. Keep
+    // the original pointer coordinates and the same outcome assertions.
+    let displacement = '';
+    await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+    try {
+      if (filter || edit) {
+        displacement = await client.evaluate        (`(()=>{
+          const el=${inspect}.find(${JSON.stringify(click)});
+          if (!el || !el.getClientRects().length) return 'Target disappeared after pointer down.';
+          const x=${x}, y=${y};
+          if(el.contains(document.elementFromPoint(x,y)))return '';
+          const box=el.getBoundingClientRect();
+          const dx=Math.round(box.left+box.width/2-x), dy=Math.round(box.top+box.height/2-y);
+          return 'Target lost the pointer before release (center shift '+dx+', '+dy+' CSS px).';
+        })()`);
+      }
+    } finally {
+      await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
     }
     const outcome = await client.evaluate  
                    
@@ -928,6 +944,8 @@ export async function auditActions(
         }
       }
     }
+    if (displacement && outcome.code)
+      outcome.detail = displacement + ' Check change/blur handlers and scrolling. ' + outcome.detail;
     if (errors.length) record(click, mode, 'ACTION-ERROR', errors.splice(0).join(' ').slice(0, 320));
     else record(click, mode, outcome.code, outcome.detail);
     const result = results[results.length - 1] ;

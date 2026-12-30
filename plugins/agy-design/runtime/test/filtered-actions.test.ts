@@ -144,3 +144,33 @@ test(
     );
   },
 );
+
+test('a focus change can displace the filtered row between press and release', {
+  skip: !findChromiumBinary(),
+}, async (t) => {
+  const ws = mkdtempSync(join(tmpdir(), 'filter-move-'));
+  t.after(() => rmSync(ws, { force: true, recursive: true }));
+  for (const id of ['shifted', 'still']) {
+    upsertBoard(ws, {
+      id, platform: 'web', w: 480, h: 720,
+      html: '<input type="search" data-ue-id="query"><div data-ue-id="rooms">' +
+        '<button data-ue-id="east" data-action="choose">East</button>' +
+        '<button data-ue-id="west" data-action="choose">West</button></div>' +
+        '<output data-ue-id="result">Pick one</output>',
+      css: 'button,input{min-width:120px;min-height:48px}',
+      logicJs: `const q=boardRoot.querySelector("input");
+        q.oninput=()=>boardRoot.querySelector("button").hidden=true;
+        q.onchange=()=>boardRoot.querySelector("input + div").style.paddingTop="${id==='shifted'?125:0}px";
+        onAction("choose",()=>boardRoot.querySelector("output").textContent="Other");`,
+    });
+  }
+  const r = await runDesignProbe(ws, {
+    interactionChecks: ['shifted','still'].map(boardId=>({...step,boardId})),
+  });
+  const events = r.interactions!.filter((s) => s.mode === 'journey');
+  const moved = events.find(s => s.boardId === 'shifted')!;
+  assert.equal(moved.passed, false);
+  assert.match(moved.detail, /lost the pointer.*125 CSS px/);
+  assert(!moved.detail.includes(step.filter.text));
+  assert(!events.find(s => s.boardId === 'still')!.detail.includes('lost the pointer'));
+});
