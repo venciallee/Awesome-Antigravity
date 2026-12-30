@@ -6,7 +6,7 @@ import type { EvalFinding } from './static-probes.ts';
 export interface InteractionCheck {
   boardId: string;
   click: string;
-  expect: Array<{ ueId: string; text: string }>;
+  expect: Array<{ ueId: string; text: string; change?: 'appears'|'updates'|'unchanged'; exact?:boolean }>;
 }
 
 export interface InteractionResult {
@@ -28,7 +28,9 @@ export function validateChecks(checks: InteractionCheck[], boards: Set<string>):
       !Array.isArray(step.expect) ||
       !step.expect.length ||
       step.expect.length > 8 ||
-      step.expect.some((e) => !valid(e?.ueId) || !valid(e?.text))
+      step.expect.some((e) => !valid(e?.ueId) || !valid(e?.text) ||
+        (e.change!==undefined&&!['appears','updates','unchanged'].includes(e.change))||
+        (e.exact!==undefined&&typeof e.exact!=='boolean'))
     ) {
       throw new Error('Each click needs 1–8 expected visible text values with ueId and text');
     }
@@ -78,7 +80,7 @@ function inspectActions() {
   const normalize = (s: string) => s.replace(/\s+/g, ' ').trim();
   return {
     ids: buttons.map((el) => el.dataset.ueId ?? ''),
-    locate(id: string) {
+    locate(id: string, expected: InteractionCheck['expect']) {
       const el = find(id);
       if (!el || !visible(el) || !enabled(el)) return null;
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
@@ -99,7 +101,16 @@ function inspectActions() {
               .filter((node) => node !== el)
               .map((node) => node.getAttribute('data-ue-id'))
           : [];
-      return { x, y, attr, wanted, before, siblings };
+      // Capture only requested target states after bringing the trigger into view.
+      const initial=expected.map(c=>{
+        if(!c.change)return null;
+        const node=find(c.ueId);
+        if(!node||!visible(node))return null;
+        const b=node.getBoundingClientRect();
+        if(b.width<=0||b.height<=0||b.right<=0||b.bottom<=0||b.top>=innerHeight||b.left>=innerWidth)return null;
+        return normalize(node.innerText??node.textContent??'');
+      });
+      return { x, y, attr, wanted, before, siblings, initial };
     },
     state,
     find,
@@ -183,7 +194,8 @@ export async function auditActions(
       wanted: string | null;
       before: string;
       siblings: string[];
-    } | null>(inspect + '.locate(' + JSON.stringify(click) + ')');
+      initial:(string|null)[];
+    } | null>(inspect + '.locate(' + JSON.stringify(click) + ',' + JSON.stringify(expect) + ')');
     if (!target) {
       record(click, mode, 'ACTION-BLOCKED', 'Click target is missing, ambiguous, disabled, hidden or covered.');
       continue;
@@ -194,7 +206,7 @@ export async function auditActions(
     }
     const outcome = await client.evaluate<{ code: string; detail: string }>(`(async () => {
       const {find,visible,state,normalize} = ${inspect};
-      const {attr,wanted,before,siblings} = ${JSON.stringify(target)};
+      const {attr,wanted,before,siblings,initial} = ${JSON.stringify(target)};
       const checks = ${JSON.stringify(expect)};
       const started = performance.now();
       const deadline = started + 1400;
@@ -207,7 +219,7 @@ export async function auditActions(
           result = {code:'ACTION-STATE',detail:'Expected '+attr+'='+wanted+' and exclusive selection where applicable.'};
           continue;
         }
-        const missing = checks.find(c => {
+        const missing = checks.find((c,i) => {
           const node = find(c.ueId);
           if(!node || !visible(node))return true;
           const rect=node.getBoundingClientRect();
@@ -216,10 +228,15 @@ export async function auditActions(
           const cy=(Math.max(0,rect.top)+Math.min(innerHeight,rect.bottom))/2;
           const front=document.elementFromPoint(cx,cy);
           if(!front||(!node.contains(front)&&!front.contains(node)))return true;
-          return !normalize(node.innerText ?? node.textContent ?? '').includes(normalize(c.text));
+          const actual=normalize(node.innerText ?? node.textContent ?? ''), wantedText=normalize(c.text);
+          if(c.exact ? actual!==wantedText : !actual.includes(wantedText))return true;
+          if(c.change==='appears')return initial[i]!==null;
+          if(c.change==='updates')return initial[i]===null||initial[i]===actual;
+          if(c.change==='unchanged')return initial[i]===null||initial[i]!==actual;
+          return false;
         });
         if (missing) {
-          result = {code:'ACTION-EXPECT',detail:'Expected visible text on '+missing.ueId+' was not found.'};
+          result = {code:'ACTION-EXPECT',detail:'Expected visible text on '+missing.ueId+' was not found.'+(missing.change?' Check the '+missing.change+' transition on this target.':'')};
           continue;
         }
         if (!wanted && state()===before) {

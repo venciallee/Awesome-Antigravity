@@ -1,3 +1,5 @@
+import { inspectLabelInsets,labelFindings } from './control-layout.js';
+import { readControlSurface,                    } from './action-coverage.js';
 import { readRelationships, runJourneys,                                                   } from './continuity.js';
 import { mountImages } from './preview-assets.js';
 import { expandHostSelectorsForLightDom } from '../compiler/index.js';
@@ -30,6 +32,7 @@ import { auditViewports } from './viewport-probes.js';
                                   
                                 
                                   
+                                               
                                 
                                             
                                       
@@ -46,6 +49,7 @@ import { auditViewports } from './viewport-probes.js';
 
                                   
                                               
+                                                 
                                  
                                         
                                               
@@ -2710,6 +2714,7 @@ export async function runCdpProbes(
   const screenshots                         = {};
   const snapshots                         = {};
   const frames=new Map                      ();
+  const surfaces=new Map                       ();
   const interactions                      = [];
   const playback                   = [];
   const viewports                   = [];
@@ -2774,6 +2779,11 @@ export async function runCdpProbes(
         if (images?.size) mounted = await mountImages(client, images);
         const page = mounted ? docHtml.replace(/<head\b[^>]*>/i, tag => tag + mounted .base) : docHtml;
         await client.setContent(page);
+        if(runLayer1 && (board.platform==='ios'||board.platform==='android'||board.platform==='web')){
+          const gaps=await client.evaluate                                       ('('+inspectLabelInsets.toString()+')()');
+          boardFindings.push(...labelFindings(board.id,gaps));
+        }
+        if(opts.inspectThemes?.has(board.id))surfaces.set(board.id,await client.evaluate                ('('+readControlSurface.toString()+')()'));
         if(opts.collectRoles)frames.set(board.id,await client.evaluate               ('('+readRelationships.toString()+')()'));
 
         if (jsErrors.length > 0 && runLayer1) {
@@ -3149,7 +3159,7 @@ export async function runCdpProbes(
 
     return {
       chromiumAvailable: true,
-      frames,routes,
+      frames,routes,surfaces,
       findings,
       screenshots,
       snapshots,

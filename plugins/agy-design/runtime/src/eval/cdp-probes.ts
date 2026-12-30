@@ -1,3 +1,5 @@
+import { inspectLabelInsets,labelFindings } from './control-layout.ts';
+import { readControlSurface,type ControlSurface } from './action-coverage.ts';
 import { readRelationships, runJourneys, type Journey, type StepResult, type Relationships } from './continuity.ts';
 import { mountImages } from './preview-assets.ts';
 import { expandHostSelectorsForLightDom } from '../compiler/index.ts';
@@ -30,6 +32,7 @@ export interface CdpBoardInput {
 export interface CdpProbeOptions {
   readonly journeys?: Journey[];
   readonly collectRoles?: boolean;
+  readonly inspectThemes?: ReadonlySet<string>;
   readonly signal?: AbortSignal;
   readonly boards: readonly CdpBoardInput[];
   readonly edges: readonly FlowEdge[];
@@ -46,6 +49,7 @@ export interface CdpProbeOptions {
 
 export interface CdpProbeOutcome {
   readonly frames?: Map<string,Relationships>;
+  readonly surfaces?: Map<string,ControlSurface>;
   readonly routes?: StepResult[];
   readonly viewports?: ViewportResult[];
   readonly interactions?: InteractionResult[];
@@ -2710,6 +2714,7 @@ export async function runCdpProbes(
   const screenshots: Record<string, string> = {};
   const snapshots: Record<string, string> = {};
   const frames=new Map<string,Relationships>();
+  const surfaces=new Map<string,ControlSurface>();
   const interactions: InteractionResult[] = [];
   const playback: PlaybackResult[] = [];
   const viewports: ViewportResult[] = [];
@@ -2774,6 +2779,11 @@ export async function runCdpProbes(
         if (images?.size) mounted = await mountImages(client, images);
         const page = mounted ? docHtml.replace(/<head\b[^>]*>/i, tag => tag + mounted!.base) : docHtml;
         await client.setContent(page);
+        if(runLayer1 && (board.platform==='ios'||board.platform==='android'||board.platform==='web')){
+          const gaps=await client.evaluate<ReturnType<typeof inspectLabelInsets>>('('+inspectLabelInsets.toString()+')()');
+          boardFindings.push(...labelFindings(board.id,gaps));
+        }
+        if(opts.inspectThemes?.has(board.id))surfaces.set(board.id,await client.evaluate<ControlSurface>('('+readControlSurface.toString()+')()'));
         if(opts.collectRoles)frames.set(board.id,await client.evaluate<Relationships>('('+readRelationships.toString()+')()'));
 
         if (jsErrors.length > 0 && runLayer1) {
@@ -3149,7 +3159,7 @@ export async function runCdpProbes(
 
     return {
       chromiumAvailable: true,
-      frames,routes,
+      frames,routes,surfaces,
       findings,
       screenshots,
       snapshots,

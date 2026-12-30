@@ -11,7 +11,7 @@ import type {
   BulkUpdateBoardsResult, CameraState, CanvasManifest,
 } from '../types.ts';
 import {
-  applyBoardOrElementOp, createBoardHtmlReader,
+  applyBoardOrElementOp, createBoardHtmlReader, themeMarkup,
   patchElementStylesInHtml, patchElementTextInHtml,
 } from './html-patcher.ts';
 import {
@@ -306,6 +306,7 @@ export function upsertBoard(
   input: {
     createOnly?: boolean;
     exploration?: boolean;
+    refreshedFrom?:BoardEntry;
     checkpoint?: { uid: string; hashes: ReturnType<typeof layerHashes> };
     id: string;
     label?: string;
@@ -450,6 +451,10 @@ export function upsertBoard(
       ...(specVersionHash ? { specVersionHash } : {}),
     };
 
+    if(input.refreshedFrom&&board.themePair&&input.checkpoint){
+      board.themePair.copiedLayers=layerHashes(workspaceRoot,board);
+      board.themePair.sourceLayers=layerHashes(workspaceRoot,input.refreshedFrom);
+    }
     manifest.boards[input.id] = board;
     manifest.rev += 1;
     writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [input.id],edgesDirty:syncBoardLinks(manifest,input.id,fileContent) });
@@ -462,18 +467,41 @@ export function upsertBoard(
   });
 }
 
+// A theme update is explicit and guarded. A divergent, locked or historical twin is never overwritten.
+function refreshThemeBoard(root:string,source:BoardEntry,target:BoardEntry|undefined,mode:'light'|'dark'|undefined){
+  const pair=target?.themePair;
+  if(!target?.uid || !pair?.copiedLayers || mode!==pair.mode || source.id!==pair.sourceId ||
+     source.uid!==pair.sourceUid || source.themePair) throw Error('Expected a recorded theme pair from this source.');
+  if(target.status!=='draft'||target.locked||target.hidden||source.status==='archived'||source.hidden)
+    throw Error('Review the board status first. Only a visible, unlocked draft can be refreshed.');
+  if(source.w!==target.w||source.h!==target.h||source.platform!==target.platform)
+    throw Error('Theme pair dimensions or platform changed. Reconcile the layouts first.');
+  const hashes=layerHashes(root,target);
+  for(const layer of ['html','css','logicJs'] as const)if(hashes[layer]!==pair.copiedLayers[layer]){
+    throw Error('Theme copy has independent edits. Inspect the diff before changing either board.');
+  }
+  const bundle=readBoardBundle(root,source.id);
+  return upsertBoard(root,{id:target.id,html:themeMarkup(bundle.html,mode),css:bundle.css,logicJs:bundle.logicJs,
+    checkpoint:{uid:target.uid,hashes},refreshedFrom:source});
+}
+
 export function copyBoard(
   workspaceRoot: string,
   sourceBoardId: string,
   newBoardId: string,
-  opts?: { label?: string; offsetX?: number; offsetY?: number; x?: number; y?: number },
+  opts?: { label?: string; offsetX?: number; offsetY?: number; x?: number; y?: number; targetTheme?:'light'|'dark';refreshTheme?:boolean },
 ): { manifest: CanvasManifest; board: BoardEntry } {
   const manifest = readManifest(workspaceRoot);
   const src = manifest.boards[sourceBoardId];
   if (!src) throw new Error(`Source board not found: ${sourceBoardId}`);
-  if (!newBoardId || Object.keys(manifest.boards).some(key=>sanitizeBoardFileId(key)===sanitizeBoardFileId(newBoardId))) throw new Error('Board ID already in use');
+  if (opts?.refreshTheme) return refreshThemeBoard(workspaceRoot,src,manifest.boards[newBoardId],opts.targetTheme);
+  if (!newBoardId || Object.hasOwn(Object.prototype,newBoardId) || Object.keys(manifest.boards).some(key=>sanitizeBoardFileId(key)===sanitizeBoardFileId(newBoardId))) throw new Error('Board ID already in use');
   const srcFull = resolveDesignPath(workspaceRoot, src.file);
-  const sourceContent = readFileSync(srcFull, 'utf8');
+  const mode=opts?.targetTheme;
+  if(mode && (src.themePair || Object.values(manifest.boards).some(b=> b.themePair?.sourceId===src.id && b.status!=='archived'))) throw Error('This board already has a theme pair. Use an ordinary copy for a new direction.');
+  if(mode && !src.file.endsWith('.html')) throw Error('Only HTML boards support a theme pair.');
+  const original=readFileSync(srcFull, 'utf8');
+  const sourceContent = mode?themeMarkup(original,mode):original;
   const safeNewId = newBoardId.replace(/[^a-zA-Z0-9_-]/g, '-');
   const suffix = src.file.endsWith('.scene.json') ? '.scene.json' : extname(src.file) || '.html';
   const relFile = `boards/${safeNewId}${suffix}`;
@@ -501,10 +529,11 @@ export function copyBoard(
     ...src,
     locked: false,
     hidden: false,
+    themePair:mode?{sourceId:src.id,sourceUid:src.uid,mode}:undefined,
     zone: src.zone === 'exploration' ? 'exploration' : 'canonical',
     id: newBoardId,
     uid: makeBoardUid(newBoardId),
-    label: opts?.label ?? `${src.label} Copy`,
+    label: opts?.label ?? (mode ? `${src.label} · ${mode}` : `${src.label} Copy`),
     file: relFile,
     ...(copiedCssFile ? { cssFile: copiedCssFile } : { cssFile: undefined }),
     ...(copiedLogicFile ? { logicFile: copiedLogicFile } : { logicFile: undefined }),
@@ -523,6 +552,10 @@ export function copyBoard(
       branchedAt: new Date().toISOString(),
     },
   };
+  if(copied.themePair){
+    copied.themePair.copiedLayers=layerHashes(workspaceRoot,copied);
+    copied.themePair.sourceLayers=layerHashes(workspaceRoot,src);
+  }
   manifest.boards[newBoardId] = copied;
   manifest.rev += 1;
   writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [newBoardId],edgesDirty:suffix==='.html'&&syncBoardLinks(manifest,newBoardId,sourceContent) });

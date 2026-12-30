@@ -100,6 +100,14 @@ export interface BoardEntry {
   hidden?: boolean;
   status?: BoardStatus;
   zone?: BoardZone;
+  /** An explicitly paired snapshot, not a live alias of the editable source. */
+  themePair?: {
+    sourceId: string;
+    sourceUid?: string;
+    mode: 'light' | 'dark';
+    copiedLayers?: Partial<Record<'html'|'css'|'logicJs',string>>;
+    sourceLayers?: Partial<Record<'html'|'css'|'logicJs',string>>;
+  };
   tags?: string[];
   approvedContentHash?: string;
   approvedBuild?: string;

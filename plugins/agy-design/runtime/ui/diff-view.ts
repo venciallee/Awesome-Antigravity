@@ -62,7 +62,11 @@ export interface StructuralDiffSummary {
   items: StructuralDiffItem[];
 }
 
+interface SurfaceInfo { boardId:string; mode:'light'|'dark' }
+
 export interface DiffPairPayload {
+  leftSurface?:SurfaceInfo;
+  rightSurface?:SurfaceInfo;
   mode: 'git' | 'boards' | 'live';
   leftLabel: string;
   rightLabel: string;
@@ -573,8 +577,8 @@ export class DiffViewController {
       const wrap = document.createElement('div');
       wrap.style.cssText = 'display:flex;gap:24px;align-items:flex-start;padding:16px;';
       wrap.append(
-        this.buildFramedLayer(this.payload.leftLabel, this.payload.leftHtml, this.payload.leftCss, this.payload.leftImageDataUri, w, h),
-        this.buildFramedLayer(this.payload.rightLabel, this.payload.rightHtml, this.payload.rightCss, this.payload.rightImageDataUri, w, h),
+        this.buildFramedLayer(this.payload.leftLabel, this.payload.leftHtml, this.payload.leftCss, this.payload.leftImageDataUri, w, h, this.payload.leftSurface),
+        this.buildFramedLayer(this.payload.rightLabel, this.payload.rightHtml, this.payload.rightCss, this.payload.rightImageDataUri, w, h, this.payload.rightSurface),
       );
       stageEl.appendChild(wrap);
       return;
@@ -589,11 +593,11 @@ export class DiffViewController {
     const stack = document.createElement('div');
     stack.style.cssText = `position:relative;width:${Math.round(w * this.zoom)}px;height:${Math.round(h * this.zoom)}px;box-shadow:0 8px 28px rgba(0,0,0,0.16);border-radius:6px;overflow:hidden;`;
 
-    const baseLayer = this.buildContentSurface(this.payload.leftHtml, this.payload.leftCss, this.payload.leftImageDataUri, w, h);
+    const baseLayer = this.buildContentSurface(this.payload.leftHtml, this.payload.leftCss, this.payload.leftImageDataUri, w, h, undefined, this.payload.leftSurface);
     baseLayer.style.position = 'absolute';
     baseLayer.style.inset = '0';
 
-    const topLayer = this.buildContentSurface(this.payload.rightHtml, this.payload.rightCss, this.payload.rightImageDataUri, w, h);
+    const topLayer = this.buildContentSurface(this.payload.rightHtml, this.payload.rightCss, this.payload.rightImageDataUri, w, h, undefined, this.payload.rightSurface);
     topLayer.id = 'diff-top-layer';
     topLayer.style.position = 'absolute';
     topLayer.style.inset = '0';
@@ -698,6 +702,7 @@ export class DiffViewController {
     imgUri: string | undefined,
     w: number,
     h: number,
+    surface?:SurfaceInfo,
   ): HTMLElement {
     const col = document.createElement('div');
     col.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
@@ -707,7 +712,7 @@ export class DiffViewController {
     const hasContent = Boolean((html && html.trim().length > 0) || imgUri);
     const frame = document.createElement('div');
     frame.style.cssText = `position:relative;width:${Math.round(w * this.zoom)}px;height:${Math.round(h * this.zoom)}px;box-shadow:0 6px 20px rgba(0,0,0,0.16);border-radius:8px;overflow:hidden;background:${hasContent ? '#FFF' : 'var(--ag-surface-2)'};`;
-    frame.appendChild(this.buildContentSurface(html, css, imgUri, w, h, label));
+    frame.appendChild(this.buildContentSurface(html, css, imgUri, w, h, label, surface));
     col.append(cap, frame);
     return col;
   }
@@ -719,6 +724,7 @@ export class DiffViewController {
     w: number,
     h: number,
     emptyContextLabel?: string,
+    surface?:SurfaceInfo,
   ): HTMLElement {
     const hasHtml = Boolean(html && html.trim().length > 0);
     if (!hasHtml && !imgUri) {
@@ -747,6 +753,11 @@ export class DiffViewController {
       img.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block;';
       wrap.appendChild(img);
       return wrap;
+    }
+    if(surface){
+      wrap.dataset.surfaceMode=surface.mode;
+      wrap.dataset.boardId=surface.boardId;
+      wrap.style.background=surface.mode==='dark'?'#101113':'#fff';
     }
     const shadow = wrap.attachShadow({ mode: 'open' });
     if (css) {

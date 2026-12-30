@@ -50,6 +50,20 @@ function resolveAssetsForStandalonePreview(workspaceRoot        , html        ) 
   return out;
 }
 
+/** The canvas comparison and standalone preview must use the same inputs. */
+export function comparisonSurface(root       ,boardId       ,pluginRoot       ){
+  const manifest=readManifest(root);
+  const board=manifest.boards[boardId];
+  if(!board)throw Error('Unknown reference board');
+  const source=approvedRoot(root,board);
+  const compiled=compileBoard(source,boardId,{bypassCache:true});
+  const pinned=source!==root && readDependency(source,'approved-pack.json');
+  const pack=pinned?JSON.parse(pinned.toString()).css:resolveActivePacks(pluginRoot,source,manifest.activePacks).mergedTokensCss;
+  const mode=resolvePreviewSurfaceMode(compiled.html,board.dominantBg);
+  const css=['@layer reset, tokens, pack, component, board, overrides, tweaks;',pack,compiled.css,compileTweaksToCss(readTweaks(source))].filter(Boolean).join('\n\n');
+  return {html:resolveAssetsForStandalonePreview(source,compiled.html),css:resolveAssetsForStandalonePreview(source,css),mode,compiled};
+}
+
 /**
  * Compiles a 100% self-contained standalone preview HTML for one artboard:
  * inlines tokens.css, active pack tokens, tweaks.css, expanded <ag-part> components,
@@ -66,16 +80,7 @@ export function compileStandaloneBoardPreviewHtml(
   if (!board) {
     throw new Error(`Board "${boardId}" not found for standalone preview`);
   }
-  const liveRoot = workspaceRoot;
-  workspaceRoot = approvedRoot(workspaceRoot, board);
-  const compiled = compileBoard(workspaceRoot, boardId, { bypassCache: true });
-  const tweaksCss = compileTweaksToCss(readTweaks(workspaceRoot));
-  const pinned = liveRoot !== workspaceRoot && readDependency(workspaceRoot,'approved-pack.json');
-  const packTokensCss = (pinned ? JSON.parse(pinned.toString()).css :
-    resolveActivePacks(opts.pluginRoot, workspaceRoot, manifest.activePacks).mergedTokensCss ?? '').trim();
-
-  const surfaceMode = resolvePreviewSurfaceMode(compiled.html, board.dominantBg);
-  const previewBodyHtml = resolveAssetsForStandalonePreview(workspaceRoot, compiled.html);
+  const {html:previewBodyHtml,css,mode:surfaceMode,compiled}=comparisonSurface(workspaceRoot,boardId,opts.pluginRoot);
   const starterScripts = collectReferencedStarterScripts(opts.pluginRoot, previewBodyHtml);
 
   const layout = previewLayout(board, previewBodyHtml);
@@ -85,19 +90,7 @@ export function compileStandaloneBoardPreviewHtml(
   const previewRelPath = `previews/${safeId}.html`;
 
   // Ensure Light DOM .ag-board-root receives :host and :host(...) token/tweak/board rules
-  const previewCss = expandHostSelectorsForLightDom(
-    resolveAssetsForStandalonePreview(
-      workspaceRoot,
-      [
-        '@layer reset, tokens, pack, component, board, overrides, tweaks;',
-        packTokensCss,
-        compiled.css,
-        tweaksCss,
-      ]
-        .filter(Boolean)
-        .join('\n\n'),
-    ),
-  );
+  const previewCss = expandHostSelectorsForLightDom(css);
 
   const logic = compiled.logicJs && opts.transformController ? opts.transformController(compiled.logicJs) : compiled.logicJs;
   const logicBootstrap = boardControllerScript(logic, 'ag-preview-root');

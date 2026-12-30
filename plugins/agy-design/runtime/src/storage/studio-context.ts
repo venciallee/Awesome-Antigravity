@@ -14,6 +14,7 @@ function describe(board: BoardEntry) {
     platform: board.platform,
     page: board.pageId,
     status: board.status,
+    themeSource: board.themePair?.sourceId,
     size: [board.w, board.h],
   };
 }
@@ -61,6 +62,37 @@ function inventory(root: string, board: BoardEntry) {
           .flatMap(([, b]) => [...b.toString().matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1]!)),
       ),
     ].slice(0, 24),
+  };
+}
+
+function themeState(root: string, manifest: CanvasManifest, reference: BoardEntry) {
+  const target = reference.themePair
+    ? reference
+    : Object.values(manifest.boards).find((b) => visible(b) && b.themePair?.sourceId === reference.id);
+  if (!target?.themePair) return;
+  const pair = target.themePair,
+    src = manifest.boards[pair.sourceId];
+  if (!src || src.uid !== pair.sourceUid || !visible(src))
+    return { status: 'missing-source', target: target.id };
+  const common = { source: src.id, target: target.id, targetTheme: pair.mode };
+  if (!pair.copiedLayers || !pair.sourceLayers) return { ...common, status: 'untracked' };
+  const equal = (a: ReturnType<typeof layerHashes>, b: ReturnType<typeof layerHashes>) =>
+    (['html', 'css', 'logicJs'] as const).every((k) => a[k] === b[k]);
+  const edited = !equal(layerHashes(root, target), pair.copiedLayers);
+  const sourceChanged = !equal(layerHashes(root, src), pair.sourceLayers);
+  const refreshable =
+    sourceChanged &&
+    !edited &&
+    target.status === 'draft' &&
+    !target.locked &&
+    visible(target) &&
+    src.w === target.w &&
+    src.h === target.h &&
+    src.platform === target.platform;
+  return {
+    ...common,
+    status: edited ? 'independent-edits' : sourceChanged ? 'source-changed' : 'matching-copy',
+    refreshable,
   };
 }
 
@@ -145,6 +177,16 @@ export function studioContext(root: string, m: CanvasManifest, args: Record<stri
     decisions,
     omittedDecisions: relevant.length - decisions.length,
     focus: selected?.id,
+    pairedTheme: reference ? themeState(root, m, reference) : undefined,
+    pairedBoardIds: reference
+      ? Object.values(m.boards)
+          .filter(
+            (b) =>
+              visible(b) &&
+              (b.themePair?.sourceId === reference.id || reference.themePair?.sourceId === b.id),
+          )
+          .map((b) => b.id)
+      : [],
     reference: suggested,
     alternatives: candidates
       .filter((b) => b !== reference)

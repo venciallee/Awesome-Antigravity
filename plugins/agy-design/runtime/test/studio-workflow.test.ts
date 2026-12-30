@@ -199,6 +199,9 @@ test(
     assert.notEqual(revision.data.comparison.status, 'needs-visual-review');
     const weaker = await runDesignProbe(root, { baselineRunId });
     assert.equal(weaker.comparison?.status, 'incomparable');
+    assert.equal(weaker.passed, false);
+    assert.notEqual(weaker.proof?.status, 'passed');
+    assert(weaker.proof?.missing.includes('baseline comparison incomparable'));
     assert(weaker.comparison?.missing.includes('changed probe plan'));
     const current = readFileSync(join(root, '.design/boards/sky.html'), 'utf8');
     await call('design_branch_board', { sourceBoardId: 'sky', newId: 'recovered', fromRunId: baselineRunId });

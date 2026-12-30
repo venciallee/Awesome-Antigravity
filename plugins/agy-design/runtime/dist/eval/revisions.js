@@ -10,7 +10,10 @@ import { buildIdentity,            } from './proof.js';
 
                                    
                   
+                                                                 
+                                                                           
             
+                                                            
                                                                        
                                                   
                                                             
@@ -94,9 +97,20 @@ export function compareRuns(root        , before        , after        ) {
     if (!prior[id] || !current[id]) missing.push('missing or changed screenshot ' + id);
     else if (before.evidence[id]?.screenshotSha256 !== after.evidence[id]?.screenshotSha256) changed.push(id);
   }
+  const lost = after.actionCoverage?.lost ?? [];
+  for (const target of lost) {
+    const key = target.boardId + '/auto/' + target.click;
+    if (target.passed) regressions.push(key);
+    else missing.push('automatic target no longer exercised ' + key);
+  }
   for (const proof of [a, b]) {
     for (const reason of proof.missing)
-      if (reason !== 'independent visual review' && reason !== 'device replay') missing.push(reason);
+      if (
+        reason !== 'independent visual review' &&
+        reason !== 'device replay' &&
+        !reason.startsWith('baseline comparison ')
+      )
+        missing.push(reason);
   }
   const old = checks(before),
     now = checks(after);
@@ -109,7 +123,18 @@ export function compareRuns(root        , before        , after        ) {
   // Preserve multiplicity when several findings share the same rule and target.
   const blockers = (r        ) =>
     r.findings
-      .filter((x) => x.severity === 'P0' || x.id.startsWith('SYSTEM-') || x.id === 'FLOW-FACT-01')
+      .filter(
+        (x) =>
+          x.id !== 'ACTION-LOST' &&
+          (x.severity === 'P0' ||
+            (x.id.startsWith('THEME-') && x.severity !== 'P2') ||
+            x.id.startsWith('SYSTEM-') ||
+            x.id === 'FLOW-FACT-01'),
+      )
+      .filter(
+        (x) =>
+          !x.id.startsWith('ACTION-') || !lost.some((t) => t.boardId === x.boardId && t.click === x.ueId),
+      )
       .map((f) => [f.boardId, f.id, f.ueId].filter(Boolean).join('/'));
   const newFailures = blockers(after);
   for (const f of blockers(before)) {
@@ -236,8 +261,17 @@ export function replayInputs(report        ) {
   const plan = report.replay;
   if (!plan) throw Error('No replay plan in this report. Supply the original checks explicitly.');
   const { interactionChecks, journeys, playbackChecks, activePacks, layers, evidenceProfile } = plan;
+  const themePairs = plan.themePairs ?? [];
   const digest = sha256Hex(
-    JSON.stringify([interactionChecks, journeys, playbackChecks, activePacks, layers, evidenceProfile]),
+    JSON.stringify([
+      interactionChecks,
+      journeys,
+      playbackChecks,
+      activePacks,
+      layers,
+      evidenceProfile,
+      ...(themePairs.length ? [themePairs] : []),
+    ]),
   );
   if (
     digest !== report.proof.planHash ||
@@ -256,6 +290,7 @@ export function replayInputs(report        ) {
     activePacks,
     layers,
     evidenceProfile,
+    themePairs,
     boardIds: report.proof.boardIds,
   };
 }

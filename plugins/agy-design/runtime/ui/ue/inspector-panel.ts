@@ -166,6 +166,16 @@ export class InspectorPanelController {
     diffBtn.textContent = 'Diff';
     diffBtn.addEventListener('click', () => this.host.onOpenDiff(board.id));
     actionsRow.appendChild(diffBtn);
+    const twin = this.host.getBoards().find((other) =>
+      !other.hidden && other.status!=='archived' &&
+      (other.themePair?.sourceId===board.id || board.themePair?.sourceId===other.id));
+    if(twin){
+      const compare = document.createElement('button');
+      compare.className = 'tb-btn';
+      compare.textContent = 'Compare themes';
+      compare.addEventListener('click',()=>this.host.onCompareCandidate(board.id,twin.id));
+      actionsRow.appendChild(compare);
+    }
 
     if (isFrozen) {
       const banner = document.createElement('div');

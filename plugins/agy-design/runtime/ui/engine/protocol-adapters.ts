@@ -155,6 +155,10 @@ export function normalizeServerDiffPair(
     mode,
     leftLabel: typeof left.label === 'string' && left.label ? left.label : fallback.leftLabel,
     rightLabel: typeof right.label === 'string' && right.label ? right.label : fallback.rightLabel,
+    ...(typeof left.boardId==='string'&&(left.surfaceMode==='dark'||left.surfaceMode==='light')
+      ?{leftSurface:{boardId:left.boardId,mode:left.surfaceMode}}:{}),
+    ...(typeof right.boardId==='string'&&(right.surfaceMode==='dark'||right.surfaceMode==='light')
+      ?{rightSurface:{boardId:right.boardId,mode:right.surfaceMode}}:{}),
     leftHtml: typeof left.html === 'string' ? left.html : undefined,
     rightHtml: mode === 'live' && rightImg ? undefined : typeof right.html === 'string' ? right.html : undefined,
     leftCss: typeof left.css === 'string' ? left.css : undefined,

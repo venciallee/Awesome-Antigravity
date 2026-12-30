@@ -582,8 +582,9 @@ export async function getDiffPair(
   return result                                      ;
 }
 
-function findStyleAttrSpanInOpenTag(
+function findAttrSpanInOpenTag(
   openTag        ,
+  name        ,
 )                                                                                         {
   const len = openTag.length;
   let i = 1; // skip '<'
@@ -636,11 +637,23 @@ function findStyleAttrSpanInOpenTag(
       }
     }
 
-    if (attrName === 'style') {
+    if (attrName === name) {
       return { attrStart, attrEnd: i, quote, rawValue };
     }
   }
   return null;
+}
+
+/** Change the actual outer attribute, leaving nested media, comments and quoted text alone. */
+export function themeMarkup(source        , mode                  )         {
+  const first = scanHtmlTags(source).find(tag => tag.kind === 'open' && !['style', 'script'].includes(tag.tagName));
+  if (!first) throw Error('Expected a board root with data-surface-mode.');
+  const span = findAttrSpanInOpenTag(source.slice(first.start, first.end), 'data-surface-mode');
+  if (!span || !/^(light|dark)$/i.test(span.rawValue) || span.rawValue.toLowerCase() === mode) {
+    throw Error('Provide an opposite data-surface-mode on the board root and styles for both themes.');
+  }
+  const end = first.start + span.attrEnd - span.quote.length;
+  return source.slice(0, end - span.rawValue.length) + mode + source.slice(end);
 }
 
 /**
@@ -658,7 +671,7 @@ function syncInlineStyleAttributeInHtml(
   if (!span || !span.attrs.has('style')) return html;
 
   const openTag = html.slice(span.openStart, span.openEnd);
-  const styleAttr = findStyleAttrSpanInOpenTag(openTag);
+  const styleAttr = findAttrSpanInOpenTag(openTag, 'style');
   if (!styleAttr) return html;
 
   const inlineDecls = parseCssDeclarations(styleAttr.rawValue);

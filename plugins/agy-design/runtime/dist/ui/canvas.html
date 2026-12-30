@@ -13287,7 +13287,11 @@ const { escapeHtml } = __agReq("./ue/dom-utils.js");
                               
  
 
+                                                             
+
                                   
+                           
+                            
                                   
                     
                      
@@ -13791,8 +13795,8 @@ class DiffViewController {
       const wrap = document.createElement('div');
       wrap.style.cssText = 'display:flex;gap:24px;align-items:flex-start;padding:16px;';
       wrap.append(
-        this.buildFramedLayer(this.payload.leftLabel, this.payload.leftHtml, this.payload.leftCss, this.payload.leftImageDataUri, w, h),
-        this.buildFramedLayer(this.payload.rightLabel, this.payload.rightHtml, this.payload.rightCss, this.payload.rightImageDataUri, w, h),
+        this.buildFramedLayer(this.payload.leftLabel, this.payload.leftHtml, this.payload.leftCss, this.payload.leftImageDataUri, w, h, this.payload.leftSurface),
+        this.buildFramedLayer(this.payload.rightLabel, this.payload.rightHtml, this.payload.rightCss, this.payload.rightImageDataUri, w, h, this.payload.rightSurface),
       );
       stageEl.appendChild(wrap);
       return;
@@ -13807,11 +13811,11 @@ class DiffViewController {
     const stack = document.createElement('div');
     stack.style.cssText = `position:relative;width:${Math.round(w * this.zoom)}px;height:${Math.round(h * this.zoom)}px;box-shadow:0 8px 28px rgba(0,0,0,0.16);border-radius:6px;overflow:hidden;`;
 
-    const baseLayer = this.buildContentSurface(this.payload.leftHtml, this.payload.leftCss, this.payload.leftImageDataUri, w, h);
+    const baseLayer = this.buildContentSurface(this.payload.leftHtml, this.payload.leftCss, this.payload.leftImageDataUri, w, h, undefined, this.payload.leftSurface);
     baseLayer.style.position = 'absolute';
     baseLayer.style.inset = '0';
 
-    const topLayer = this.buildContentSurface(this.payload.rightHtml, this.payload.rightCss, this.payload.rightImageDataUri, w, h);
+    const topLayer = this.buildContentSurface(this.payload.rightHtml, this.payload.rightCss, this.payload.rightImageDataUri, w, h, undefined, this.payload.rightSurface);
     topLayer.id = 'diff-top-layer';
     topLayer.style.position = 'absolute';
     topLayer.style.inset = '0';
@@ -13916,6 +13920,7 @@ class DiffViewController {
     imgUri                    ,
     w        ,
     h        ,
+    surface             ,
   )              {
     const col = document.createElement('div');
     col.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
@@ -13925,7 +13930,7 @@ class DiffViewController {
     const hasContent = Boolean((html && html.trim().length > 0) || imgUri);
     const frame = document.createElement('div');
     frame.style.cssText = `position:relative;width:${Math.round(w * this.zoom)}px;height:${Math.round(h * this.zoom)}px;box-shadow:0 6px 20px rgba(0,0,0,0.16);border-radius:8px;overflow:hidden;background:${hasContent ? '#FFF' : 'var(--ag-surface-2)'};`;
-    frame.appendChild(this.buildContentSurface(html, css, imgUri, w, h, label));
+    frame.appendChild(this.buildContentSurface(html, css, imgUri, w, h, label, surface));
     col.append(cap, frame);
     return col;
   }
@@ -13937,6 +13942,7 @@ class DiffViewController {
     w        ,
     h        ,
     emptyContextLabel         ,
+    surface             ,
   )              {
     const hasHtml = Boolean(html && html.trim().length > 0);
     if (!hasHtml && !imgUri) {
@@ -13965,6 +13971,11 @@ class DiffViewController {
       img.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block;';
       wrap.appendChild(img);
       return wrap;
+    }
+    if(surface){
+      wrap.dataset.surfaceMode=surface.mode;
+      wrap.dataset.boardId=surface.boardId;
+      wrap.style.background=surface.mode==='dark'?'#101113':'#fff';
     }
     const shadow = wrap.attachShadow({ mode: 'open' });
     if (css) {
@@ -17177,6 +17188,10 @@ function normalizeServerDiffPair(
     mode,
     leftLabel: typeof left.label === 'string' && left.label ? left.label : fallback.leftLabel,
     rightLabel: typeof right.label === 'string' && right.label ? right.label : fallback.rightLabel,
+    ...(typeof left.boardId==='string'&&(left.surfaceMode==='dark'||left.surfaceMode==='light')
+      ?{leftSurface:{boardId:left.boardId,mode:left.surfaceMode}}:{}),
+    ...(typeof right.boardId==='string'&&(right.surfaceMode==='dark'||right.surfaceMode==='light')
+      ?{rightSurface:{boardId:right.boardId,mode:right.surfaceMode}}:{}),
     leftHtml: typeof left.html === 'string' ? left.html : undefined,
     rightHtml: mode === 'live' && rightImg ? undefined : typeof right.html === 'string' ? right.html : undefined,
     leftCss: typeof left.css === 'string' ? left.css : undefined,
@@ -17830,6 +17845,7 @@ exports["SESSION_SNAPSHOT_BATCH_SIZE"] = SESSION_SNAPSHOT_BATCH_SIZE;
                                  
                                 
                                              
+                                                                        
                   
               
                         
@@ -24801,6 +24817,16 @@ class InspectorPanelController {
     diffBtn.textContent = 'Diff';
     diffBtn.addEventListener('click', () => this.host.onOpenDiff(board.id));
     actionsRow.appendChild(diffBtn);
+    const twin = this.host.getBoards().find((other) =>
+      !other.hidden && other.status!=='archived' &&
+      (other.themePair?.sourceId===board.id || board.themePair?.sourceId===other.id));
+    if(twin){
+      const compare = document.createElement('button');
+      compare.className = 'tb-btn';
+      compare.textContent = 'Compare themes';
+      compare.addEventListener('click',()=>this.host.onCompareCandidate(board.id,twin.id));
+      actionsRow.appendChild(compare);
+    }
 
     if (isFrozen) {
       const banner = document.createElement('div');

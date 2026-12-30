@@ -1,3 +1,4 @@
+import { automaticCoverage, selectedPairs, compareThemes, missingActionFindings, pairedChecks,                                     } from './action-coverage.js';
 import { compareRuns, readRun, verifiedShots, saveDraftSources, replayInputs } from './revisions.js';
 import { compareRelationships,validateJourneys,validateNavigation,                             } from './continuity.js';
 import { buildIdentity,                        } from './proof.js';
@@ -152,6 +153,7 @@ export function filterPackIdsForBoardPlatform(
                                         
                                  
                                    
+                                   
                               
                                 
                                      
@@ -177,6 +179,7 @@ export function filterPackIdsForBoardPlatform(
                                          
                                  
                                                       
+                                          
                         
                                 
                                         
@@ -407,7 +410,7 @@ export async function runDesignProbe(
   const baseline=opts?.baselineRunId?readRun(workspaceRoot,opts.baselineRunId):undefined;
   if(opts?.repeatBaseline){
     if(!baseline)throw Error('Supply baselineRunId for an exact replay.');
-    if([opts.boardIds,opts.layers,opts.journeys,opts.interactionChecks,opts.playbackChecks,opts.activePacks,opts.evidenceProfile].some(v=>v!==undefined))
+    if([opts.boardIds,opts.layers,opts.journeys,opts.interactionChecks,opts.playbackChecks,opts.activePacks,opts.evidenceProfile,opts.themePairs].some(v=>v!==undefined))
       throw Error('Repeat the saved plan without overrides, or supply your own plan without repeatBaseline.');
     opts={...opts,...replayInputs(baseline)};
   }
@@ -439,8 +442,12 @@ export async function runDesignProbe(
     ? loaded.boards.filter((b) => explicitBoardIds.has(b.id))
     : loaded.boards.filter((b) => !isExcludedByDefault(b, loaded.boardStatuses[b.id]));
 
-  const checks = opts?.interactionChecks === undefined ? [] : opts.interactionChecks;
+  const requested = opts?.interactionChecks === undefined ? [] : opts.interactionChecks;
+  const themePairs=selectedPairs(opts?.themePairs??[],targetBoards);
+  const inspectThemes=new Set(themePairs.flatMap(p=>[p.light,p.dark]));
   const htmlIds = new Set(targetBoards.filter(b => b.renderMode !== 'webgl-3d' && !b.file.endsWith('.scene.json')).map(b => b.id));
+  validateChecks(requested,htmlIds);
+  const checks=pairedChecks(themePairs,requested,targetBoards.filter(b=>htmlIds.has(b.id)));
   validateChecks(checks, htmlIds);
   const journeys=opts?.journeys??[];
   validateJourneys(journeys,htmlIds);
@@ -590,7 +597,7 @@ export async function runDesignProbe(
     perBoardMetrics[board.id] = staticRes.metrics;
     const boardChecks = checks.filter(c => c.boardId === board.id);
     const timeline = playbackChecks.filter(step => step.boardId === board.id);
-    const testClicks = timeline.length > 0 || boardChecks.length > 0 ||
+    const testClicks = timeline.length > 0 || boardChecks.length > 0 || (inspectThemes.has(board.id) && opts?.evidenceProfile !== undefined && opts.evidenceProfile!=='draft') ||
       (hasController && (board.platform === 'game' || board.platform === 'motion' || compiledHtml.includes('<canvas'))) ||
       (hasController && /\bdata-action\s*=|<button\b|\brole=["'](?:button|radio|tab)["']/i.test(compiledHtml));
     controllerAssets.set(board.id, controllerImages(inputDir, logic));
@@ -618,6 +625,7 @@ export async function runDesignProbe(
           signal: opts?.signal,
           boards: htmlBoardsForCdp,
           journeys,collectRoles:groups.length>0,
+          inspectThemes,
           edges,
           tokensCss,
           mergedPackCss: resolvedPacks.mergedTokensCss,
@@ -641,11 +649,20 @@ export async function runDesignProbe(
   allFindings.push(...cdpRes.findings);
   const relations=compareRelationships(groups,cdpRes.frames??new Map(),htmlBoardsForCdp);
   allFindings.push(...relations.findings);
+  for(const {light,dark} of themePairs){
+    if(cdpRes.screenshots[light]&&cdpRes.screenshots[dark]&&readFileSync(cdpRes.screenshots[light] ).equals(readFileSync(cdpRes.screenshots[dark] ))){
+      allFindings.push({boardId:light,id:'THEME-IDENTICAL-01',severity:'P1',layer:3,category:'continuity',message:'Both theme variants render identically: '+light+' / '+dark,fixHint:'Check the CSS color roles on the two outer surfaces.'});
+    }
+  }
   const routes=cdpRes.routes??[];
   for (const failure of routes.filter(r=>!r.passed))allFindings.push({boardId:failure.from,ueId:failure.click,id:'FLOW-DESTINATION-01',layer:3,severity:'P0',message:failure.reason+' → '+failure.to});
   const viewports = cdpRes.viewports ?? [];
   const interactions = cdpRes.interactions ?? [];
   const playback = cdpRes.playback ?? [];
+  const themes=compareThemes(themePairs,cdpRes.surfaces??new Map());
+  allFindings.push(...themes.findings);
+  const {summary:actionCoverage,targets:automaticTargets}=automaticCoverage(baseline,interactions);
+  allFindings.push(...missingActionFindings(actionCoverage.lost));
   for (const id of new Set(playbackChecks.map(step => step.boardId))) {
     if (playback.filter(s => s.boardId === id).length !== playbackChecks.filter(s => s.boardId === id).length) {
       allFindings.push({
@@ -714,6 +731,7 @@ export async function runDesignProbe(
   const summary = `${passed ? 'PASS' : 'FAIL'} [${modeTag}] — ${targetBoards.length} board(s): ${p0Count} P0, ${p1Count} P1, ${p2Count} P2.` +
     (viewports.length ? ` Viewports: ${viewports.filter(v => v.passed).length}/${viewports.length} passed.` : ' No preview viewports verified.') +
     (interactions.length ? ` Clicks: ${interactions.filter(i => i.passed).length}/${interactions.length} passed.` : ' No clicks verified.') +
+    (baseline ? ` Baseline: ${actionCoverage.retained}/${actionCoverage.expected} automatic targets retained, ${actionCoverage.added} new.` : '') +
     (playbackChecks.length ? ` Playback: ${playback.filter(s => s.passed).length}/${playbackChecks.length}.` : '');
 
   const relToWs = (p        )         => relative(workspaceRoot, p).replace(/\\/g, '/');
@@ -735,7 +753,7 @@ export async function runDesignProbe(
     }];
   }));
   const profile=opts?.evidenceProfile??'draft';
-  const missing=relations.missing;
+  const missing=[...relations.missing,...themes.missing];
   if(buildIdentity(workspaceRoot,boardIds)!==build)missing.push('inputs changed during probe');
   if(!boardIds.length)missing.push('no boards');
   if(!cdpRes.chromiumAvailable||viewports.length!==htmlIds.size*4)missing.push('browser views');
@@ -745,14 +763,15 @@ export async function runDesignProbe(
   if(profile==='formal'||profile==='handoff')missing.push('independent visual review');
   if(profile==='formal'&&targetBoards.some(b=>b.platform==='ios'||b.platform==='android'))missing.push('device replay');
   const proof      ={boardIds,profile,build,runId,missing,declaredSteps,
-    planHash:createHash('sha256').update(JSON.stringify([checks,journeys,playbackChecks,packIds,layers,profile])).digest('hex'),
+    planHash:createHash('sha256').update(JSON.stringify([checks,journeys,playbackChecks,packIds,layers,profile,...(themePairs.length?[themePairs]:[])])).digest('hex'),
     autoClicks:interactions.filter(c=>c.mode==='auto').length,
     fit:viewports.filter(v=>v.mode==='fit').length,reflow:viewports.filter(v=>v.mode==='reflow').length,
     status:!passed?'failed':missing.length?'unverified':'passed',
     visual:profile==='formal'||profile==='handoff'?'required':'not-requested'};
   const fullReport = {
-    proof,routes,geometry,checkpoint,
-    replay:opts?.saveDraft||opts?.repeatBaseline?{interactionChecks:checks,journeys,playbackChecks,activePacks:packIds,layers,evidenceProfile:profile}:undefined,
+    proof,routes,geometry,checkpoint,automaticTargets,actionCoverage,
+    themePairs,controls:Object.fromEntries(cdpRes.surfaces??[]),
+    replay:opts?.saveDraft||opts?.repeatBaseline?{interactionChecks:checks,journeys,playbackChecks,activePacks:packIds,layers,evidenceProfile:profile,themePairs}:undefined,
     evidence,
     runId,
     checkedAt: new Date().toISOString(),
@@ -777,18 +796,25 @@ export async function runDesignProbe(
     findings: uniqueFindings,
   };
   const comparison=baseline?compareRuns(workspaceRoot,baseline,fullReport):undefined;
+  if(comparison && (comparison.status==='incomparable'||comparison.status==='regressed')){
+    // A locally clean subset cannot certify the revision against the requested baseline.
+    proof.missing.push('baseline comparison '+comparison.status);
+    proof.status=comparison.status==='regressed'||proof.status==='failed'?'failed':'unverified';
+    fullReport.passed=false;
+    fullReport.summary=(passed?'UNVERIFIED revision. Current checks: ':'')+summary+' Revision: '+comparison.status+'.';
+  }
   const images=verifiedShots(workspaceRoot,fullReport);
   atomicWriteJson(reportPath, {...fullReport,comparison});
   atomicWriteJson(join(evalRoot, 'latest.json'), {...fullReport,comparison});
 
   return {
-    proof,routes,comparison,images,savedDrafts:Object.keys(checkpoint??{}),
+    proof,routes,comparison,images,actionCoverage,savedDrafts:Object.keys(checkpoint??{}),
     reportPath,
     ...(cdpRes.contactSheetPath ? { contactSheetPath: cdpRes.contactSheetPath } : {}),
-    passed,
+    passed:fullReport.passed,
     p0Count,
     p1Count,
-    summary,
+    summary:fullReport.summary,
     viewports,
     interactions,
     playback,

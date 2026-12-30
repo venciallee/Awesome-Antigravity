@@ -152,6 +152,16 @@ For an extension, use `design_get_manifest` with `view: "studio"`, `taskKind: "e
 
 For an editable baseline, `design_probe` with `saveDraft: true` keeps board source and replay inputs in the local run under `.design/.eval`. These copies can include confidential text. Keep them local. To repeat the original checks after edits, pass `baselineRunId` and `repeatBaseline: true` without redefining the task. An incomplete or different plan cannot certify an improvement. Inspect the actual before and after images. To recover one draft without overwriting current work, pass its `sourceBoardId`, the checkpoint's `fromRunId` and an unused `newId` to `design_branch_board`. This restores HTML, style and controller layers. Shared components, navigation from other boards and project settings stay current. Evaluation cleanup may discard old runs.
 
+### Check one task in two themes
+
+For two colors of the same screen, put `data-surface-mode="dark"` or `"light"` on the outer element and define both palettes in CSS. Ask for the other theme using `design_copy_board` with `sourceBoardId`, a new `newBoardId` and `targetTheme`. This copies the markup, styles, IDs and controller once. Both copies are editable. Later edits stay local to each copy. To update an untouched draft, inspect `pairedTheme.refreshable` in the studio view, then repeat the copy request with `refreshTheme: true`. Review independent edits manually. Shared components keep their normal dependency behavior. Use **Compare themes** in the inspector for a side-by-side comparison.
+
+Include both IDs in `design_probe`. Use `themePairs: [{"light":"day","dark":"night"}]` to associate existing screens with the same platform, viewport, language and state. Keep IDs stable. A sequence of `interactionChecks` on one side runs on both. A single-board probe cannot establish parity. Test multi-board navigation separately on each theme. A comparison can flag missing controls, different action semantics and differences in size while allowing palette changes.
+
+Use expectations such as `{"ueId":"quantity","text":"2","change":"updates","exact":true}` to require a visible value to change to precisely 2. Use `appears` for a newly visible destination and `unchanged` for a value that must stay put. Only use a notification as evidence when notification is the intended outcome.
+
+When comparing revisions, inspect the number of automatic targets retained. An action that used to work and is no longer exercised counts as a regression. A dropped failure is an evidence gap. A new successful action does not cancel an omission. If a control was removed deliberately, review the new scope and record a separate baseline.
+
 ### Keep a project consistent across views
 
 Ask Studio to show which drafts a shared edit will affect. For a single instance, detach it first. For a component change, use `design_upsert_component` with `previewOnly: true`, then send the returned `baseHash` as `expectedHash` when saving. Refresh the preview after a conflict. New styles default to boards using the component, including nested uses. Existing global styles stay global until migrated. Branch an approved design to try changes.
@@ -350,6 +360,16 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 续作时，给 `design_get_manifest` 传入 `view: "studio"`、`taskKind: "extend"` 和平台，也可指定 `referenceBoardId`。先看参照画板、嵌套组件接口、角色、变量、素材与当前截图，再按需取源码。若工具只返回数量摘要，请确认 Skill 和 MCP 服务来自同一版本，并重新加载。
 
 修订前使用 `design_probe` 的 `saveDraft: true`，把可编辑的画板源码和回放计划保留在本地 `.design/.eval` 运行目录。副本可能包含敏感文案，请勿直接分享。修订后传入 `baselineRunId` 和 `repeatBaseline: true`，不重写检查条件。缺少证据或范围不同，不能证明改进。请同时查看两版截图。需要恢复单张草稿时，给 `design_branch_board` 传入 `sourceBoardId`、原运行的 `fromRunId` 和未占用的 `newId`。恢复内容包括 HTML、样式和控制器，保留当前共享组件、其他页面的入口和项目设置。清理评测数据可能删除旧副本。
+
+### 同一任务对照深浅主题
+
+同一界面需要深浅两版时，在根元素声明 `data-surface-mode="dark"` 或 `"light"`，用 CSS 定义两套配色。调用 `design_copy_board`，传入 `sourceBoardId`、未使用的 `newBoardId` 和 `targetTheme`。工具会复制结构、样式、控件 ID 和交互代码，记录两张画板的关系。两张稿可分别编辑，后续修改不会自动同步，引用的共享组件仍按依赖更新。若要更新未改动的副本，在 studio 视图确认 `pairedTheme.refreshable` 为真后，用原复制参数加 `refreshTheme: true`。已独立编辑的副本需手动核对。可在检查器中点 **Compare themes** 并排查看。
+
+用 `design_probe` 同时检查两张稿。已有画板可传入 `themePairs: [{"light":"day","dark":"night"}]`，只配对平台、尺寸、语言和业务状态都相同的画面。保持控件 ID 一致，在一边声明 `interactionChecks`，两边会重复相同步骤。只测单张无法确认两套主题一致。跨画板导航需分别回放。检查器允许配色不同，会提示控件缺失、语义变化和尺寸偏差。
+
+用 `{"ueId":"quantity","text":"2","change":"updates","exact":true}` 验证数量实际变成 2。需要新内容出现时用 `appears`，其他对象应保持原值时用 `unchanged`。只有通知本身就是任务目标时，才用弹出提示作为完成证据。
+
+对照修订结果时，检查原来的自动测试目标保留了多少。此前通过的目标不再被测试会标为退化，原有失败项消失会标为缺少证据。新增成功项不能抵消遗漏。如确实要移除某个控件，请核对变更范围后另建基线。
 
 ### 保持跨画板一致
 

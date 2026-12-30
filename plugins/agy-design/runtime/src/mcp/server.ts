@@ -22,7 +22,7 @@ import type {
   ProjectSource,
 } from '../types.ts';
 import { importFromClaudeDesign } from '../import/claude-design.ts';
-import { compileStandaloneBoardPreviewHtml } from '../export/board-preview.ts';
+import { compileStandaloneBoardPreviewHtml,comparisonSurface } from '../export/board-preview.ts';
 export { compileStandaloneBoardPreviewHtml };
 import {
   applyOps,
@@ -382,6 +382,7 @@ function buildCompactOpenManifest(
       ...(b.sectionId ? { sectionId: b.sectionId } : {}),
       ...(b.status ? { status: b.status } : {}),
       ...(b.zone ? { zone: b.zone } : {}),
+      ...(b.themePair ? { themePair: b.themePair } : {}),
       ...(b.hidden ? { hidden: true } : {}),
       x: b.x,
       y: b.y,
@@ -1198,7 +1199,7 @@ export function createDesignMcpServer(opts?: {
     {
       name: 'design_copy_board',
       title: 'Duplicate Artboard',
-      description: 'Duplicate an existing artboard into a new board ID for rapid variant exploration.',
+      description: 'Copy an artboard to a new ID. For a theme twin, supply targetTheme after authoring CSS for both root data-surface-mode values. Keeps identical controls, IDs and controller logic. Include both views in the same probe.',
       inputSchema: {
         type: 'object',
         required: ['sourceBoardId', 'newBoardId'],
@@ -1206,6 +1207,8 @@ export function createDesignMcpServer(opts?: {
           workspaceRoot: { type: 'string' },
           sourceBoardId: { type: 'string' },
           newBoardId: { type: 'string' },
+          targetTheme: {type:'string',enum:['light','dark']},
+          refreshTheme:{type:'boolean',description:'Explicitly refresh an existing paired draft in newBoardId from the original source. Requires targetTheme. Refuses independent edits.'},
           label: { type: 'string' },
           offsetX: { type: 'number' },
           offsetY: { type: 'number' },
@@ -1220,11 +1223,15 @@ export function createDesignMcpServer(opts?: {
         String(args.newBoardId ?? ''),
         {
           label: typeof args.label === 'string' ? args.label : undefined,
+          refreshTheme:args.refreshTheme===true,
+          targetTheme:args.targetTheme==='light'||args.targetTheme==='dark'?args.targetTheme:undefined,
           offsetX: typeof args.offsetX === 'number' ? args.offsetX : undefined,
           offsetY: typeof args.offsetY === 'number' ? args.offsetY : undefined,
         },
       );
-      return okResult(`Copied board to "${board.id}" (rev=${manifest.rev}).`, {
+      const preview=board.themePair?writeStandaloneBoardPreview(workspaceRoot,board.id,{pluginRoot}):undefined;
+      return okResult(`${args.refreshTheme?'Refreshed theme':'Copied board to'} "${board.id}" (rev=${manifest.rev}).`+(preview?' Theme pair ready. Probe both IDs with one set of interactionChecks. Preview '+preview.previewFile:''), {
+        ...(preview?{previewFile:preview.previewFile}:{}),
         rev: manifest.rev,
         board,
       });
@@ -1268,6 +1275,9 @@ export function createDesignMcpServer(opts?: {
               }},
             }},
           },
+          themePairs:{type:'array',maxItems:16,description:'Same platform, dimensions, content and state. Use stable IDs. An interactionChecks sequence on one theme is repeated on both. Compare action semantics, not palette.',items:{
+            type:'object',required:['light','dark'],additionalProperties:false,properties:{light:{type:'string'},dark:{type:'string'}}
+          }},
           saveDraft:{type:'boolean',description:'Retain local draft HTML, CSS and controller sources under this .eval run for recovery via design_branch_board. Shared definitions remain live.'},
           repeatBaseline:{type:'boolean',description:'Repeat exactly the saved action plan from baselineRunId. Omit boardIds, checks, packs, layers and evidenceProfile. Requires a run with saveDraft.'},
           baselineRunId:{type:'string',description:'Compare this run to an earlier run with the same boards, journeys, viewport and profile.'},
@@ -1282,7 +1292,10 @@ export function createDesignMcpServer(opts?: {
             items: { type: 'object', required: ['boardId','click','expect'], properties: {
               boardId: {type:'string'}, click: {type:'string'},
               expect: {type:'array', minItems:1, maxItems:8, items:{
-                type:'object', required:['ueId','text'], properties:{ueId:{type:'string'},text:{type:'string'}},
+                type:'object', required:['ueId','text'], properties:{
+                  ueId:{type:'string'},text:{type:'string'},exact:{type:'boolean',description:'Match the entire normalized visible text.'},
+                  change:{type:'string',enum:['appears','updates','unchanged'],description:'Check this target specifically: newly visible, visibly changed text, or stable visible text. Use the actual task result rather than a notice.'}
+                },
               }},
             }},
           },
@@ -1297,6 +1310,7 @@ export function createDesignMcpServer(opts?: {
       const res = await mod.runDesignProbe(workspaceRoot, {
         signal: opts?.probeSignal,
         repeatBaseline:args.repeatBaseline===true,
+        themePairs:args.themePairs as import('../eval/action-coverage.ts').ThemePair[]|undefined,
         saveDraft:args.saveDraft===true,baselineRunId:typeof args.baselineRunId==='string'?args.baselineRunId:undefined,
         evidenceProfile:args.evidenceProfile as import('../eval/proof.ts').Profile|undefined,
         journeys:args.journeys as import('../eval/continuity.ts').Journey[]|undefined,
@@ -1321,6 +1335,9 @@ export function createDesignMcpServer(opts?: {
       if(res.proof)lines.push('Scope '+res.proof.profile+': '+res.proof.status+' · '+res.proof.runId+' · fit '+res.proof.fit+', reflow '+res.proof.reflow+', automatic '+res.proof.autoClicks+', declared '+res.proof.declaredSteps+'. '+res.proof.missing.join(', '));
       if(res.images&&Object.keys(res.images).length)lines.push('Inspect the actual rendered files relative to workspaceRoot: '+JSON.stringify(Object.fromEntries(Object.entries(res.images).slice(0,12))));
       if(res.savedDrafts?.length)lines.push('Draft source checkpoints: '+res.savedDrafts.slice(0,12).join(', '));
+      const inset=res.findings.find(f=>f.id==='CONTROL-LABEL-INSET');
+      if(inset)lines.push('Visual review: '+inset.boardId+' / '+inset.ueId+' — '+inset.message);
+      if(res.actionCoverage?.lost.length) lines.push('Prior automatic targets missing: '+JSON.stringify(res.actionCoverage.lost.slice(0,12)));
       if(res.comparison){
         const c=res.comparison;
         lines.push('Revision '+c.status+' against '+c.before+'. '+JSON.stringify({changed:c.changed.slice(0,12),regressions:c.regressions.slice(0,12),missing:c.missing.slice(0,12),prior:Object.fromEntries(Object.entries(c.prior).slice(0,12))}));
@@ -2493,6 +2510,15 @@ export function createDesignMcpServer(opts?: {
         liveScreenshotPath:
           typeof args.liveScreenshotPath === 'string' ? args.liveScreenshotPath : undefined,
       });
+      if(mode==='boards'){
+        const scene=(id:string)=>{
+          const {html,css,mode:surfaceMode}=comparisonSurface(workspaceRoot,id,pluginRoot);
+          return {html,css,surfaceMode,boardId:id};
+        };
+        Object.assign(res.before as object,scene(String(args.compareBoardId)));
+        Object.assign(res.after as object,scene(String(args.boardId)));
+        if(Buffer.byteLength(JSON.stringify(res))>900*1024)throw Error('Compare the full previews locally. The pair exceeds the canvas payload limit.');
+      }
       return okResult(`Prepared ${mode} diff pair for "${String(args.boardId)}"`, res);
     },
   );

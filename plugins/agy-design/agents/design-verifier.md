@@ -187,6 +187,10 @@ Apply the first matching gate. For a Principal review, compare the rendered resu
   }
   ```
 
+## Preserve action coverage
+
+Compare stable targets and visible results in the same states across revisions. If the set of tested targets shrinks, inspect the omitted actions. A static visual label cannot substitute for a control. A toast alone confirms only a notification. Verify navigation at the destination and changes on the object, including after returning. For same-state themes, test the same inputs and expected outcomes in both, and verify accessible roles and action areas. Keep unrelated platforms, locales and task states separate. A planned removal needs a newly scoped baseline.
+
 ## Scope of evidence
 
 Report technical defects, observed task results, visual judgement and readiness separately. Judge unaided first read before opening author rationale. Match the evidence to the requested profile. For draft feedback, give the missing cue and the smallest experiment to test it. Preserve all formal review requirements for a formal target. Compare neighboring states, actual component instances and the visible result of returning. If different builds or different test scopes were mixed, mark the affected proof incomplete. A successful viewport fit does not establish reflow or device acceptance.

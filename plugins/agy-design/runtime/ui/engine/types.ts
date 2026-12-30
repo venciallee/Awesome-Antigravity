@@ -28,6 +28,7 @@ export interface BoardManifestItem {
   surfaceMode?: 'light' | 'dark';
   status?: BoardLifecycleStatus;
   zone?: 'canonical'|'exploration'|'archive';
+  themePair?: {sourceId:string; sourceUid?:string; mode:'light'|'dark'};
   tags?: string[];
   approval?: {
     approvedAt?: string;
