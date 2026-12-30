@@ -1394,7 +1394,7 @@ export function createDesignMcpServer(opts?: {
               boardId: {type:'string'}, click: {type:'string'},
               narrowReplay:{type:'boolean',description:'Set true on the first ordered step of a reflowing phone board to repeat its entire action sequence on fresh 320px previews at normal and 200% text, in addition to authored size.'},
               filter:{type:'object',additionalProperties:false,required:['ueId','text','list'],
-                description:'For live search before a click. Enter a synthetic query into a plain or search input. Require the named list of actionable rows to change and the clicked row to contain the query. Use expect for the result after clicking. Do not combine with edit. Query and screenshots are stored locally.',
+                description:'For live search before a click. Enter a synthetic query into a plain or search input. Require the named list of actionable rows to change and the clicked row to contain the query. Measure changes from the filtered state immediately before clicking. Assert selection or detail separately from the list count. Do not combine with edit. Query and screenshots are stored locally.',
                 properties:{ueId:{type:'string'},text:{type:'string',maxLength:80},list:{type:'string'}}},
               edit:{type:'object',additionalProperties:false,required:['ueId','text'],
                 description:'Type a fresh synthetic marker into a visible plain text field before this click. Require the marker in separate saved content via expect with appears or updates. The marker and screenshots may be stored in the local run. No real information or secrets.',
@@ -1494,6 +1494,23 @@ export function createDesignMcpServer(opts?: {
         lines.push(id+' · text lines and controls occupy about '+c.textAndControlsPct+'% of the viewport'+(c.truncated?' (partial sample)':'')+'. Check visual hierarchy alongside density. This is not an aesthetic score.');
       }
       const runPath=res.proof ? '.design/.eval/'+res.proof.runId+'/' : '';
+      const expanded = (res.interactions ?? []).filter(s => !s.narrowScale && s.expansion?.shared)
+        .slice(0,4).map(s => ({board:s.boardId,step:s.click,...s.expansion}));
+      if(expanded.length)lines.push('Complete rows before/after expansion and shared rows with extra visible text nodes: ' +
+        JSON.stringify(expanded) + '. Inspect the captures. Check if people need more rows or more detail. These counts do not determine quality.');
+      const studies = Object.entries(res.compositions ?? {}).flatMap(([board, composition]) => {
+        const study = composition.listStudy;
+        if (!study || !runPath) return [];
+        return [{
+          board, repeatedFacts: study.original.summaryMatches,
+          firstRowMovesUpPx: study.original.firstY - study.compact.firstY,
+          completeRows: [study.original.complete, study.compact.complete],
+          images: study.images.map(i => runPath + i.file),
+        }];
+      });
+      if (studies.length) lines.push('Inspect these paired renders (original, trial without repeated summary). ' +
+        'Some individual facts may start offscreen. Compare scan order and context before editing. ' +
+        'Trial files are not saved designs or review proof. ' + JSON.stringify(studies.slice(0, 4)));
       const cropFiles=Object.entries(res.compositions??{}).filter(([,c])=>c.cropImage);
       if(runPath&&cropFiles.length)lines.push('Inspect actual center crops: '+JSON.stringify(cropFiles.slice(0,8).map(([id,c])=>({id,ratio:c.crop,file:runPath+c.cropImage}))));
       const clipped=res.viewports?.filter(v=>v.cutLine)??[];

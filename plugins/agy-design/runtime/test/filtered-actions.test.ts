@@ -174,3 +174,33 @@ test('a focus change can displace the filtered row between press and release', {
   assert(!moved.detail.includes(step.filter.text));
   assert(!events.find(s => s.boardId === 'still')!.detail.includes('lost the pointer'));
 });
+
+test(
+  'a changed result count does not prove a selection after filtering',
+  { skip: !findChromiumBinary() },
+  async (t) => {
+    const ws = mkdtempSync(join(tmpdir(), 'filter-time-'));
+    t.after(() => rmSync(ws, { force: true, recursive: true }));
+    upsertBoard(ws, {
+      id: 'a',
+      platform: 'web',
+      w: 480,
+      h: 640,
+      html: '<input data-ue-id="query"><div data-ue-id="rooms"><button data-action="choose" data-ue-id="west">West</button><button data-action="choose" data-ue-id="east">East</button></div><p data-ue-id="count">Two rooms</p><p data-ue-id="result">Pick</p>',
+      css: 'input,button{height:48px;width:120px}',
+      logicJs: `const text=id=>boardRoot.querySelector('[data-ue-id="'+id+'"]');
+      text('query').oninput=()=>{ text('east').hidden=true;text('count').textContent='One room'; };
+      onAction('choose',()=>text('result').textContent='Room 2');`,
+    });
+    const r = await runDesignProbe(ws, {
+      interactionChecks: [
+        { ...step, expect: [...step.expect, { ueId: 'count', text: 'One room', change: 'updates' }] },
+      ],
+    });
+    const result = r.interactions?.find((r) => r.mode === 'journey');
+    assert.equal(result?.passed, false);
+    assert.match(result!.detail, /already matched after filtering/);
+    assert.ok(result!.filterScreenshot);
+    assert.doesNotMatch(result!.detail, /One room/);
+  },
+);

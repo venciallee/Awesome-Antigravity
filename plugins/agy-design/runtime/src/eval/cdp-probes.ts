@@ -1,5 +1,6 @@
 import { themeDestinations } from '../storage/theme-links.ts';
 import { unionArea, visibleBounds } from './geometry.ts';
+import { listStudy } from './collection.ts';
 import { readComposition,type Composition } from './composition.ts';
 import { renderedStyles, type ObservedStyles } from './rendered-styles.ts';
 import { inspectLabelInsets,labelFindings } from './control-layout.ts';
@@ -3169,6 +3170,13 @@ export async function runCdpProbes(
             await client.send('Network.enable');
             await client.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'file://*'] });
             const preview = item.preview();
+            if (layout && !isSpecBoard && ['web', 'ios', 'android'].includes(board.platform)) {
+              // Run the optional comparison in isolation. Never replace source
+              // shots, shadow existing failures or count a trial as a state.
+              const study = await listStudy(client, board.id, isolatePreview(preview), opts.outputDir)
+                .catch(() => undefined);
+              if (study) layout.listStudy = study;
+            }
             const first = item.checks?.[0];
             const firstControl = first?.filter?.ueId ?? first?.edit?.ueId ?? first?.click;
             await auditViewports(client, board, preview, geometryChecks(true), boardFindings, viewports, opts.outputDir, item.mobileReflow, firstControl, item.longForm);

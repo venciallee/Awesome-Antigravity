@@ -44,6 +44,7 @@ import { join } from 'node:path';
                             
                                                  
                                                            
+                                                                                     
                  
  
 
@@ -315,6 +316,83 @@ function inspectActions(lookup                     ) {
       return null;
     return { box: box[spec.axis], span: spec.axis === 'width' ? right - left : bottom - top };
   }
+  // Compare the same complete list items on either side of an expansion.
+  // Only count rendered text fragments, never save their contents. Wrapping
+  // a text node onto a second line is not an additional detail.
+  function listWindow(spec                             ) {
+    if (!spec || spec.minDelta < 1) return;
+    const parent = find(spec.ueId);
+    if (!parent) return;
+    const rows = parent.querySelectorAll             ('[data-ue-id][data-action]');
+    if (rows.length < 3 || rows.length > 128) return;
+    const groups = new Map                       ();
+    for (const el of rows) {
+      const action = el.dataset.action;
+      if (
+        !action ||
+        !visible(el) ||
+        el.closest('[hidden],[inert],[aria-hidden=true],nav,[role=tablist],[role=toolbar]')
+      )
+        continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < Math.min(160, parent.clientWidth * 0.45) || r.height < 24) continue;
+      const items = groups.get(action) ?? [];
+      items.push(el);
+      groups.set(action, items);
+    }
+    const candidates = [...groups.entries()].filter(([, items]) => items.length >= 3);
+    if (candidates.length !== 1) return;
+    const [action, items] = candidates[0] ;
+    const complete                     = [];
+    const ids = new Set        ();
+    let end = -Infinity;
+    for (const row of items) {
+      const id = row.dataset.ueId ,
+        b = row.getBoundingClientRect();
+      if (!id || ids.has(id) || b.top < end - 1) return;
+      ids.add(id);
+      end = b.bottom;
+      if (
+        b.left < 0 ||
+        b.right > innerWidth + 1 ||
+        b.top < 0 ||
+        b.bottom > innerHeight + 1 ||
+        ![b.top + 2, b.top + b.height / 2, b.bottom - 2].every((y) =>
+          row.contains(document.elementFromPoint(b.left + b.width / 2, y)),
+        )
+      )
+        continue;
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      let count = 0;
+      for (let n = walker.nextNode(), i = 0; n && i++ < 48; n = walker.nextNode()) {
+        const el = n.parentElement;
+        if (
+          !el ||
+          el.closest('[hidden],[aria-hidden=true],style,script') ||
+          !n.textContent?.trim() ||
+          !visible(el)
+        )
+          continue;
+        range.selectNodeContents(n);
+        const fragments = Array.from(range.getClientRects()).filter((r) => r.width > 0);
+        if (
+          fragments.length &&
+          fragments.every(
+            (r) =>
+              r.left >= b.left - 1 &&
+              r.right <= b.right + 1 &&
+              r.top >= b.top - 1 &&
+              r.bottom <= b.bottom + 1 &&
+              row.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+          )
+        )
+          count++;
+      }
+      if (count) complete.push([id, count]);
+    }
+    return { action, complete };
+  }
   function filteredRows(id        ) {
     const list = find(id);
     if (!list || !visible(list) || list.closest(notice)) return [];
@@ -336,6 +414,7 @@ function inspectActions(lookup                     ) {
     );
   return {
     filteredRows,
+    listWindow,
     extent,
     matchingIntent,
     ids: buttons.map((el) => el.dataset.ueId ?? ''),
@@ -388,6 +467,7 @@ function inspectActions(lookup                     ) {
         siblings,
         initial,
         size: extent(resize),
+        list: listWindow(resize),
         snapshot: content(el),
         panelWasVisible: !!panel && visible(panel),
       };
@@ -653,6 +733,7 @@ export async function auditActions(
                                                    
                                
                                                  
+                                                          
              (
       inspect +
         '.locate(' +
@@ -705,10 +786,12 @@ export async function auditActions(
                    
                      
                                            
+                                                 
       (`(async () => {
-      const {find,visible,state,normalize,matchingIntent,content,panelText,staleGraphic,settling,extent} = ${inspect};
+      const {find,visible,state,normalize,matchingIntent,content,panelText,staleGraphic,settling,extent,listWindow} = ${inspect};
       const resize = ${JSON.stringify(resize ?? null)};
       const size = ${JSON.stringify(target.size ?? null)};
+      const list = ${JSON.stringify(target.list ?? null)};
       let sample;
       const trip = ${JSON.stringify(trip ?? null)};
       const edit = ${JSON.stringify(edit ?? null)};
@@ -782,7 +865,9 @@ export async function auditActions(
             else if (c.change==='appears' && initial[i]!==null) reason = 'already visible before the action';
             else if ((c.change==='updates' || c.change==='unchanged') && initial[i]===null)
               reason = 'no visible value before the action for '+c.change;
-            else if (c.change==='updates' && initial[i]===actual) reason = 'visible value did not change';
+            else if (c.change==='updates' && initial[i]===actual) reason = ${filter
+              ? "'visible value already matched after filtering and did not change on selection. Check the filtered view separately from the row click'"
+              : "'visible value did not change'"};
             else if (c.change==='unchanged' && initial[i]!==actual) reason = 'visible value changed unexpectedly';
           }
           if (reason) {
@@ -836,8 +921,18 @@ export async function auditActions(
           continue;
         }
         const current=content(el);
-        if (resize && !trip) return {code:'',detail:'Visible results verified. '+resize.ueId+' '+
-          resize.axis+' changed from '+Math.round(size.span)+' to '+Math.round(sample.span)+' CSS px.'};
+        if (resize && !trip) {
+          const next = list && listWindow(resize);
+          let expansion;
+          if(next && next.action===list.action){
+            const prior=new Map(list.complete);
+            const common=next.complete.filter(([id])=>prior.has(id));
+            expansion={before:prior.size,after:next.complete.length,shared:common.length,
+              addedDetail:common.filter(([id,n])=>n>prior.get(id)).length};
+          }
+          return {code:'',expansion,detail:'Visible results verified. '+resize.ueId+' '+
+            resize.axis+' changed from '+Math.round(size.span)+' to '+Math.round(sample.span)+' CSS px.'};
+        }
         if (!trip && current.text === snapshot.text) {
           const feedback = current.feedback !== snapshot.feedback;
           return {code:'',effect:feedback?'feedback-only':'control-only',detail:feedback
@@ -949,6 +1044,7 @@ export async function auditActions(
     if (errors.length) record(click, mode, 'ACTION-ERROR', errors.splice(0).join(' ').slice(0, 320));
     else record(click, mode, outcome.code, outcome.detail);
     const result = results[results.length - 1] ;
+    if (result.passed && outcome.expansion) result.expansion = outcome.expansion;
     if (result.passed && outcome.effect) result.effect = outcome.effect;
     if (revealed.length) result.revealed = revealed;
     if (preserved) result.preserved = preserved;
