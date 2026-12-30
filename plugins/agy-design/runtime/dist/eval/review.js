@@ -26,6 +26,8 @@ import { join, resolve } from 'node:path';
                  
                   
                     
+                              
+                    
                         
       
                         
@@ -134,6 +136,7 @@ export function inspectRun(root        , report     , prior      ) {
     if (!byBoard.has(s.boardId)) gaps.push('Uncaptured board ' + s.boardId);
     else byBoard.set(s.boardId, byBoard.get(s.boardId)  + 1);
     if (s.mode === 'journey' || s.screenshot) capture(s.boardId, s.screenshot, 'steps', s.click);
+    if (s.effect === 'round-trip' || s.returnScreenshot) capture(s.boardId, s.returnScreenshot, 'steps', s.click + '/return');
   }
   for (const s of report.routes ?? []) {
     if (!s.passed) failed.push(s.from + '/' + s.click);

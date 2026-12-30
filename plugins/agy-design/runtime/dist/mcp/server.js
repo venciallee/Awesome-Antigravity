@@ -1336,6 +1336,9 @@ export function createDesignMcpServer(opts
             description: 'Ordered clicks by data-ue-id on each board. Expect visible text containing each supplied string.',
             items: { type: 'object', required: ['boardId','click','expect'], properties: {
               boardId: {type:'string'}, click: {type:'string'},
+              roundTrip: {type:'object',required:['panel','close'],additionalProperties:false,
+                description:'For a temporary detail view. Assert actual content inside the newly opened panel via expect. Click its close control and verify return to the same trigger in place. Counts as one ordered check.',
+                properties:{panel:{type:'string'},close:{type:'string'}}},
               singleUseIntent:{type:'string',description:'Optional object-specific data-intent. Only this enabled trigger may offer that decision before the click and none afterward. Also assert the resulting state.'},
               expect: {type:'array', minItems:1, maxItems:8, items:{
                 type:'object', required:['ueId','text'], properties:{
@@ -1379,6 +1382,18 @@ export function createDesignMcpServer(opts
       );
       const lines           = [res.summary];
       if(res.proof)lines.push('Scope '+res.proof.profile+': '+res.proof.status+' · '+res.proof.runId+' · fit '+res.proof.fit+', reflow '+res.proof.reflow+', automatic '+res.proof.autoClicks+', declared '+res.proof.declaredSteps+'. '+res.proof.missing.join(', '));
+      const limited = res.interactions?.filter(s=>s.effect==='feedback-only'||s.effect==='control-only') ?? [];
+      if (limited.length) {
+        const evidence = new Map                     ();
+        for (const step of limited) {
+          const key = step.effect + ' / ' + step.click;
+          if (!evidence.has(key)) evidence.set(key, new Set());
+          evidence.get(key) .add(step.boardId);
+        }
+        lines.push('Limited click evidence. Only feedback or a control state changed. Check intended results before delivery. ' +
+          'For details use roundTrip with panel, close and expected visible content. For a notification alone a receipt is enough. ' +
+          JSON.stringify([...evidence].slice(0,16).map(([action,ids])=>[action,[...ids].slice(0,4)])));
+      }
       const fitted = new Map                                          ();
       for (const view of res.viewports ?? []) {
         const scale = view.fitScale;

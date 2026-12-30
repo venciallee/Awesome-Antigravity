@@ -9,6 +9,8 @@ import { join } from 'node:path';
                 
                                                                                       
                            
+                                                                                            
+                                               
                  
                  
                  
@@ -23,6 +25,8 @@ import { join } from 'node:path';
                            
                   
                       
+                            
+                                                           
                  
  
 
@@ -30,6 +34,21 @@ export function validateChecks(checks                    , boards             ) 
   const valid = (s         ) => typeof s === 'string' && s.trim().length > 0;
   if (!Array.isArray(checks) || checks.length > 32) throw new Error('Expected at most 32 interactionChecks');
   for (const step of checks) {
+    const trip = step?.roundTrip;
+    if (
+      trip !== undefined &&
+      (!trip ||
+        typeof trip !== 'object' ||
+        Array.isArray(trip) ||
+        !valid(trip.panel) ||
+        !valid(trip.close) ||
+        step.singleUseIntent !== undefined ||
+        new Set([step.click, trip.panel, trip.close]).size !== 3)
+    ) {
+      throw new Error(
+        'A roundTrip requires distinct opener, panel and close IDs and cannot consume the opener',
+      );
+    }
     if (!boards.has(step?.boardId)) throw new Error('interactionChecks must target a selected HTML board');
     if (
       !valid(step.click) ||
@@ -120,6 +139,56 @@ function inspectActions(lookup                     ) {
       ),
     ]);
   const normalize = (s        ) => s.replace(/\s+/g, ' ').trim();
+  const notice = '[role=status],[role=alert],[role=log]';
+  // Ignore transient feedback and the trigger's own label when looking for
+  // changes to other content. This is an observation, never an inferred task.
+  function content(trigger                ) {
+    const text           = [],
+      feedback           = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement;
+      const value = normalize(n.textContent ?? '');
+      if (!el || !value || trigger?.contains(el) || !visible(el)) continue;
+      (el.closest(notice) ? feedback : text).push(value);
+    }
+    return { text: JSON.stringify(text), feedback: JSON.stringify(feedback) };
+  }
+
+  // A panel may fill the viewport while the matching text is clipped, behind
+  // another layer or present only in a toast. Verify actual text fragments.
+  function panelText(panel             , node             , close             , expected        ) {
+    if (!panel.contains(node) || node.closest(notice)) return false;
+    const words           = [];
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const line = document.createRange();
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement;
+      if (!el || close.contains(el) || el.closest(notice) || !visible(el)) continue;
+      line.selectNodeContents(n);
+      const fragments = Array.from(line.getClientRects()).filter((r) => r.width > 0);
+      if (
+        fragments.length &&
+        fragments.every((r) => {
+          if (r.height < 2 || r.top < -1 || r.bottom > innerHeight + 1) return false;
+          const inset = Math.min(1, r.width / 2);
+          return [r.left + inset, r.left + r.width / 2, r.right - inset].every((x) => {
+            const hit = document.elementFromPoint(x, r.top + r.height / 2);
+            return hit && panel.contains(hit) && (hit.contains(el) || el.contains(hit));
+          });
+        })
+      )
+        words.push(n.textContent ?? '');
+    }
+    return normalize(words.join(' ')).includes(normalize(expected));
+  }
+  function point(el                    ) {
+    if (!el || !enabled(el) || !visible(el)) return null;
+    const r = el.getBoundingClientRect(),
+      x = r.x + r.width / 2,
+      y = r.y + r.height / 2;
+    return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+  }
   const matchingIntent = (intent        ) =>
     Array.from(root.querySelectorAll             ('[data-intent]')).filter(
       (el) => el.dataset.intent === intent && visible(el) && enabled(el),
@@ -127,7 +196,7 @@ function inspectActions(lookup                     ) {
   return {
     matchingIntent,
     ids: buttons.map((el) => el.dataset.ueId ?? ''),
-    locate(id        , expected                            ) {
+    locate(id        , expected                            , panelId         ) {
       const el = find(id);
       if (!el || !visible(el) || !enabled(el)) return null;
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
@@ -165,9 +234,23 @@ function inspectActions(lookup                     ) {
           return null;
         return normalize(node.innerText ?? node.textContent ?? '');
       });
-      return { x, y, attr, wanted, before, siblings, initial };
+      const panel = panelId ? find(panelId) : null;
+      return {
+        x,
+        y,
+        attr,
+        wanted,
+        before,
+        siblings,
+        initial,
+        snapshot: content(el),
+        panelWasVisible: !!panel && visible(panel),
+      };
     },
     state,
+    content,
+    panelText,
+    point,
     find,
     visible,
     normalize,
@@ -249,6 +332,7 @@ export async function auditActions(
   for (let i = 0; i < steps.length; i++) {
     const { click, expect } = steps[i] ;
     const intent = checks[i - independent.length]?.singleUseIntent;
+    const trip = checks[i - independent.length]?.roundTrip;
     const mode = expect.length ? 'journey' : 'auto';
     if (i && (mode === 'auto' || i === independent.length)) await reset();
     const target = await client.evaluate  
@@ -259,7 +343,18 @@ export async function auditActions(
                      
                          
                                  
-             (inspect + '.locate(' + JSON.stringify(click) + ',' + JSON.stringify(expect) + ')');
+                                                   
+                               
+             (
+      inspect +
+        '.locate(' +
+        JSON.stringify(click) +
+        ',' +
+        JSON.stringify(expect) +
+        ',' +
+        JSON.stringify(trip?.panel ?? null) +
+        ')',
+    );
     if (!target) {
       record(
         click,
@@ -289,10 +384,15 @@ export async function auditActions(
     for (const type of ['mousePressed', 'mouseReleased']) {
       await client.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
     }
-    const outcome = await client.evaluate                                  (`(async () => {
-      const {find,visible,state,normalize,matchingIntent} = ${inspect};
+    const outcome = await client.evaluate  
+                   
+                     
+                                           
+      (`(async () => {
+      const {find,visible,state,normalize,matchingIntent,content,panelText} = ${inspect};
+      const trip = ${JSON.stringify(trip ?? null)};
       const singleUse = ${JSON.stringify(intent ?? null)};
-      const {attr,wanted,before,siblings,initial} = ${JSON.stringify(target)};
+      const {attr,wanted,before,siblings,initial,snapshot,panelWasVisible} = ${JSON.stringify(target)};
       const checks = ${JSON.stringify(expect)};
       const started = performance.now();
       const deadline = started + 1400;
@@ -304,6 +404,15 @@ export async function auditActions(
             siblings.some(id=>id && find(id)?.getAttribute(attr)==='true'))) {
           result = {code:'ACTION-STATE',detail:'Expected '+attr+'='+wanted+' and exclusive selection where applicable.'};
           continue;
+        }
+        if (trip) {
+          const panel = find(trip.panel);
+          const close = find(trip.close);
+          if (panelWasVisible || !panel || !visible(panel) || !close || !panel.contains(close) ||
+              !checks.some(c => { const node=find(c.ueId); return node && !close.contains(node) && panelText(panel,node,close,c.text) })) {
+            result={code:'ACTION-DESTINATION',detail:'Expected newly opened '+trip.panel+' with its own visible content and dismiss control. A notification or changed button alone is insufficient.'};
+            continue;
+          }
         }
         const missing = checks.find((c,i) => {
           const node = find(c.ueId);
@@ -346,17 +455,70 @@ export async function auditActions(
           result={code:'ACTION-HIDDEN',detail:'A control marked hidden is still clickable: '+exposed+'. Check CSS on the element and its ancestors.'};
           continue;
         }
+        const current=content(el);
+        if (!trip && current.text === snapshot.text) {
+          const feedback = current.feedback !== snapshot.feedback;
+          return {code:'',effect:feedback?'feedback-only':'control-only',detail:feedback
+            ? 'Feedback text changed. No new destination content verified.'
+            : 'Control or state changed. No other text content verified.'};
+        }
         return {code:'',detail:checks.length ? 'Visible results verified: '+checks.map(c=>c.ueId).join(', ') : (wanted ? attr+'='+wanted : 'UI changed')};
       } while (performance.now() < deadline);
       return result ?? {code:'ACTION-UNVERIFIED',detail:'Click timed out before observation.'};
     })()`);
-    if (errors.length) record(click, mode, 'ACTION-ERROR', errors.splice(0).join(' ').slice(0, 320));
-    else record(click, mode, outcome.code, outcome.detail);
-    if (mode === 'journey' || outcome.code === 'ACTION-HIDDEN') {
-      const path = 'steps/step-' + results.length + '.png';
+    const capture = async (suffix = '') => {
+      const path = 'steps/step-' + (results.length + 1) + suffix + '.png';
       mkdirSync(join(outputDir, 'steps'), { recursive: true });
       writeFileSync(join(outputDir, path), await client.screenshot({ format: 'png' }));
-      results[results.length - 1] .screenshot = path;
+      return path;
+    };
+    let opened                    ;
+    if (trip && !outcome.code && !errors.length) {
+      opened = await capture();
+      const dismiss = await client.evaluate                                 (`(()=>{
+        const {find,point}=${inspect};
+        const close=find(${JSON.stringify(trip.close)});
+        return find(${JSON.stringify(trip.panel)})?.contains(close) ? point(close) : null;
+      })()`);
+      if (dismiss) {
+        for (const type of ['mousePressed', 'mouseReleased']) {
+          await client.send('Input.dispatchMouseEvent', { type, ...dismiss, button: 'left', clickCount: 1 });
+        }
+      }
+      // Never scroll the origin back ourselves, or a broken return would pass.
+      const restored =
+        dismiss &&
+        (await client.evaluate         (`(async()=>{
+        const {find,point,visible}=${inspect};
+        const started=performance.now();
+        do {
+          await new Promise(resolve=>setTimeout(resolve,60));
+          const panel = find(${JSON.stringify(trip.panel)});
+          if (panel && visible(panel)) continue;
+          const p=point(find(${JSON.stringify(click)}));
+          if (performance.now()-started>=180 && p && Math.abs(p.x-${x})<=2 && Math.abs(p.y-${y})<=2) return true;
+        } while(performance.now()-started<1400);
+        return false;
+      })()`));
+      if (!restored) {
+        outcome.code = 'ACTION-RETURN';
+        outcome.detail = dismiss
+          ? 'Panel did not close or the original trigger was not reachable in its prior position.'
+          : 'Dismiss control missing, disabled or covered inside the opened surface.';
+      } else {
+        outcome.effect = 'round-trip';
+        outcome.detail = 'Verified visible panel content and return to the opener.';
+      }
     }
+    const screenshot =
+      mode === 'journey' || outcome.code === 'ACTION-HIDDEN' || outcome.effect === 'feedback-only'
+        ? await capture(opened ? '-return' : '')
+        : undefined;
+    if (errors.length) record(click, mode, 'ACTION-ERROR', errors.splice(0).join(' ').slice(0, 320));
+    else record(click, mode, outcome.code, outcome.detail);
+    const result = results[results.length - 1] ;
+    if (result.passed && outcome.effect) result.effect = outcome.effect;
+    if (opened) result.returnScreenshot = screenshot;
+    if (opened || screenshot) result.screenshot = opened ?? screenshot;
   }
 }

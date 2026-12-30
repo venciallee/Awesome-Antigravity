@@ -742,9 +742,13 @@ export async function runDesignProbe(
     : staticOnlyRequested
       ? 'static-only'
       : `static-only(${cdpRes.degradedReason ?? 'degraded'})`;
+  const limitedClicks = interactions.filter(s => s.effect === 'feedback-only' || s.effect === 'control-only').length;
+  const verifiedReturns = interactions.filter(s => s.effect === 'round-trip').length;
   const summary = `${passed ? 'PASS' : 'FAIL'} [${modeTag}] — ${targetBoards.length} board(s): ${p0Count} P0, ${p1Count} P1, ${p2Count} P2.` +
     (viewports.length ? ` Viewports: ${viewports.filter(v => v.passed).length}/${viewports.length} passed.` : ' No preview viewports verified.') +
     (interactions.length ? ` Clicks: ${interactions.filter(i => i.passed).length}/${interactions.length} passed.` : ' No clicks verified.') +
+    (limitedClicks ? ` Limited to feedback or a control change: ${limitedClicks}.` : '') +
+    (verifiedReturns ? ` Verified detail round trips: ${verifiedReturns}.` : '') +
     (baseline ? ` Baseline: ${actionCoverage.retained}/${actionCoverage.expected} automatic targets retained, ${actionCoverage.added} new.` : '') +
     (playbackChecks.length ? ` Playback: ${playback.filter(s => s.passed).length}/${playbackChecks.length}.` : '');
 

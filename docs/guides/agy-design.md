@@ -178,6 +178,16 @@ For an extension, use `design_get_manifest` with `view: "studio"`, `taskKind: "e
 
 For an editable baseline, `design_probe` with `saveDraft: true` keeps board source and replay inputs in the local run under `.design/.eval`. These copies can include confidential text. Keep them local. To repeat the original checks after edits, pass `baselineRunId` and `repeatBaseline: true` without redefining the task. An incomplete or different plan cannot certify an improvement. Inspect the actual before and after images. To recover one draft without overwriting current work, pass its `sourceBoardId`, the checkpoint's `fromRunId` and an unused `newId` to `design_branch_board`. This restores HTML, style and controller layers. Shared components, navigation from other boards and project settings stay current. Evaluation cleanup may discard old runs.
 
+### Check opening and returning
+
+For a temporary detail view, ask to open a particular item, check its contents, close it and return to the original entry in place. For example, include this step in `interactionChecks`.
+
+```json
+{"boardId":"gallery","click":"inspect","roundTrip":{"panel":"details","close":"dismiss"},"expect":[{"ueId":"title","text":"Lot 17","change":"appears"}]}
+```
+
+Use a short, visible detail in the panel. The check clicks the dismiss control inside it and captures both views. The original trigger must be reachable again at the same position without the probe scrolling it back. Use separate steps when closing intentionally changes the layout. A notice or a toggle can be the correct result of a different task. The probe flags clicks with only that evidence so you can check their purpose.
+
 ### Check one task in two themes
 
 For a one-time action, give each competing trigger for the same object the same `data-intent`, for example `reserve.seat`. Put `singleUseIntent: "reserve.seat"` on the click check alongside the expected receipt. The probe checks for one visible enabled trigger before clicking and none at the observed result. This covers the current screen and marked controls only. If CSS exposes a supposedly hidden action, inspect the saved step image and the display styles of its ancestors. Verify persistence and server-side deduplication separately.
@@ -414,6 +424,10 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 续作时，给 `design_get_manifest` 传入 `view: "studio"`、`taskKind: "extend"` 和平台，也可指定 `referenceBoardId`。先看参照画板、嵌套组件接口、角色、变量、素材与当前截图，再按需取源码。若工具只返回数量摘要，请确认 Skill 和 MCP 服务来自同一版本，并重新加载。
 
 修订前使用 `design_probe` 的 `saveDraft: true`，把可编辑的画板源码和回放计划保留在本地 `.design/.eval` 运行目录。副本可能包含敏感文案，请勿直接分享。修订后传入 `baselineRunId` 和 `repeatBaseline: true`，不重写检查条件。缺少证据或范围不同，不能证明改进。请同时查看两版截图。需要恢复单张草稿时，给 `design_branch_board` 传入 `sourceBoardId`、原运行的 `fromRunId` 和未占用的 `newId`。恢复内容包括 HTML、样式和控制器，保留当前共享组件、其他页面的入口和项目设置。清理评测数据可能删除旧副本。
+
+### 查看详情并返回
+
+需要临时详情页时，要求打开指定对象、核实内容、关闭并返回原入口。上方英文 JSON 示例在 `interactionChecks` 中为打开操作添加 `roundTrip`，用 `panel` 和 `close` 指定面板及其内部的关闭控件，`expect` 检查面板中用于辨认对象的可见文字。检查器点击关闭，核实原入口仍在原位置且可以点击，并保存两张截图。如果设计要求关闭后主动改变布局，请分步检查。对于只有通知或控件自身状态变化的点击，检查器会单列证据范围，请按该操作原本的用途判断。
 
 ### 同一任务对照深浅主题
 
