@@ -312,13 +312,20 @@ export function studioStudy(
         : input.platform === 'motion' || input.platform === '3d'
           ? 'cg'
           : undefined;
+  const catalog = input.profiles.length
+    ? discoverAllPacks(pluginRoot, workspace).registry.get('art-direction') : undefined;
+  const available = catalog ? sceneNames(catalog) : [];
+  const families = catalog?.manifest.sceneFamilies;
   const options = input.profiles.flatMap((p) => {
     const pair = p.split(':');
     if (pair.length === 2 && validScene(pair[0]) && validScene(pair[1]))
       return [{ pack: pair[0], id: pair[1] }];
-    if (!validScene(p) || !['poster', 'xiaohongshu', 'instagram', 'mobile', 'web', 'game', 'cg'].includes(p))
-      return [];
-    if (family && p !== family) return [];
+    if (!validScene(p) || p === 'banana' || !available.includes(p)) return [];
+    if (family && p !== family) {
+      const allowed = families && typeof families === 'object' && Object.hasOwn(families,p)
+        ? (families                          )[p] : undefined;
+      if (!Array.isArray(allowed) || !allowed.includes(family)) return [];
+    }
     return [{ pack: 'art-direction', id: p }];
   });
   const selected = input.pack === undefined && options.length === 1 ? options[0] : undefined;

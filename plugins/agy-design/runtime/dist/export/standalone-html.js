@@ -1,3 +1,4 @@
+import { createFlowChoices } from '../shared/flow-choices.js';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, resolve, relative } from 'node:path';
@@ -724,6 +725,7 @@ ${glbTags.join('\n')}
   let pendingPin = null;
   const historyStack = [];
   const sections = Array.from(document.querySelectorAll('.agy-board'));
+  const choices = ${boardSections.some(s=>/\sdata-flow-scope\s*=/i.test(s))?'('+createFlowChoices.toString()+')()':'null'};
   const titleEl = document.getElementById('agy-title');
   const counterEl = document.getElementById('agy-counter');
   const notesEl = document.getElementById('agy-notes');
@@ -754,6 +756,7 @@ ${glbTags.join('\n')}
       return;
     }
     const active = sections[idx];
+    choices?.mount(sections[idx]);
     const meta = BOARDS[idx];
     if (!active || !meta) return;
     const stage = document.getElementById('agy-stage');
@@ -818,6 +821,7 @@ ${glbTags.join('\n')}
       if (!ueId) continue;
       const routes = FLOWS.filter(f => f.fromBoard === curId && f.triggerUeId === ueId && (!f.event || f.event === 'tap'));
       if (!routes.length) continue;
+      if (node.closest('[disabled],[aria-disabled=true],[inert],[hidden]')) return;
       ev.preventDefault();
       const edge = routes[0];
       if (routes.length !== 1 || edge.condition) return;
@@ -901,6 +905,7 @@ ${glbTags.join('\n')}
 
   /* === Layer 4: Separated Board Controllers === */
 ${controllerInitCode}
+  if (sections[idx]) choices?.mount(sections[idx]);
 })();
 </script>
 </body>

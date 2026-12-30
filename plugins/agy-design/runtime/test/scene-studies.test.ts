@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, symlinkSync, rmSync, writeFileSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createDesignMcpServer } from '../src/mcp/server.ts';
-import { sceneStudy, listAvailablePacks } from '../src/packs/index.ts';
+import { sceneStudy, listAvailablePacks, studioStudy } from '../src/packs/index.ts';
 import { upsertBoard } from '../src/storage/workspace.ts';
 import { ensureDesignWorkspace } from '../src/storage/topology.ts';
 import { runDesignProbe } from '../src/eval/index.ts';
@@ -43,6 +43,7 @@ test('scenes are discovered without eager study content and unrelated guides sta
   assert.deepEqual(catalog.scenes, [
     'mobile',
     'web',
+    'reading',
     'poster',
     'xiaohongshu',
     'instagram',
@@ -203,3 +204,80 @@ test(
     assert(!JSON.stringify(r.compositions).includes('Confirmed'));
   },
 );
+
+test(
+  'choice balance is measured at render size and leaves intentional vertical and full rows alone',
+  { skip: !findChromiumBinary() },
+  async (t) => {
+    const { root } = setup(t);
+    const group = (id: string, columns: string, last = '') =>
+      '<div role="radiogroup" data-ue-id="' +
+      id +
+      '" style="display:grid;width:300px;grid-template-columns:' +
+      columns +
+      '">' +
+      [1, 2, 3, 4]
+        .map(
+          (i) =>
+            '<button role="radio" aria-checked="' +
+            (i === 1) +
+            '" style="height:34px;' +
+            (i === 4 ? last : '') +
+            '">Item ' +
+            i +
+            '</button>',
+        )
+        .join('') +
+      '</div>';
+    upsertBoard(root, {
+      id: 'choices',
+      w: 390,
+      h: 844,
+      platform: 'web',
+      html:
+        group('lone', 'repeat(3,1fr)') +
+        group('pressed', 'repeat(3,1fr)')
+          .replace('radiogroup', 'group')
+          .replaceAll('role="radio" aria-checked', 'aria-pressed') +
+        group('even', 'repeat(2,1fr)') +
+        group('stack', '1fr') +
+        group('span', 'repeat(3,1fr)', 'grid-column:1/-1') +
+        group('hidden', 'repeat(3,1fr)', 'display:none'),
+    });
+    const r = await runDesignProbe(root, { boardIds: ['choices'] });
+    assert.deepEqual(r.compositions?.choices?.stranded, [
+      { group: 'lone', rows: [3, 1] },
+      { group: 'pressed', rows: [3, 1] },
+    ]);
+    assert.equal(r.findings.filter((f) => f.id === 'COMPOSITION-CHOICES' && f.severity === 'P2').length, 2);
+  },
+);
+
+test('reading and optional studies follow only cataloged platform families', (t) => {
+  const { root } = setup(t);
+  const extend = (platform: string, profiles: string[]) =>
+    studioStudy(pluginRoot, root, { task: 'extend', platform, profiles }).study;
+  assert.equal(extend('android', ['reading'])?.scene, 'reading');
+  assert.equal(extend('web', ['reading'])?.scene, 'reading');
+  assert.equal(extend('game', ['reading'])?.scene, 'game');
+  assert.equal(extend('ios', ['banana'])?.scene, 'mobile');
+  assert.equal(extend('web', ['mobile', 'reading'])?.scene, 'reading');
+  assert(!extend('ios', ['reading'])?.routes);
+  const dir = join(root, '.design/packs/art-direction');
+  mkdirSync(join(dir, 'scenes'), { recursive: true });
+  writeFileSync(
+    join(dir, 'pack.json'),
+    JSON.stringify({
+      id: 'art-direction',
+      kind: 'aesthetic',
+      scenes: ['room'],
+      sceneFamilies: { room: ['mobile'] },
+    }),
+  );
+  writeFileSync(
+    join(dir, 'scenes/room.json'),
+    JSON.stringify({ question: 'Which room?', routes: ['Map', 'List'], preserve: 'Door', checks: ['Entry'] }),
+  );
+  assert.equal(extend('ios', ['room'])?.scene, 'room');
+  assert.equal(extend('web', ['room']), undefined);
+});

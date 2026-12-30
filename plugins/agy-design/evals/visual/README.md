@@ -14,6 +14,24 @@ For stateful tasks supply `"states": ["confirmed", "confirmed"]` on each case, u
 
 The command places one anonymous pair in each fresh directory. It runs each batch in two separate sessions in opposite orders, validates image read events and binds choices to the original bytes. A changed choice is withheld for that dimension. Malformed responses, missing images, reused sessions and unexpected tool use fail the review. Host permissions still apply. Only the requested model is used. Raw votes remain local in the chosen directory. Model preferences do not approve a design, prove task execution or count as human calibration.
 
+## Compare a whole flow
+
+Use `flow-review` when a design needs to hold together across screens. Supply two to four ordered captures per alternative. Use the same state labels, dimensions and scale at each corresponding position. A state can be identical on both sides if another state differs. Check the actual pictures before authorizing the host.
+
+```json
+[{
+  "id": "gallery", "group": "mobile", "task": "Choose a room, then check the selected room on return.",
+  "a": [{"state":"choose","file":"a/choose.png"},{"state":"return","file":"a/return.png"}],
+  "b": [{"state":"choose","file":"b/choose.png"},{"state":"return","file":"b/return.png"}]
+}]
+```
+
+```sh
+node evals/visual.mjs flow-review flows.json flow-out MODEL_ID --share-reviewed-inputs
+```
+
+The same sharing permission applies to every frame and label. The alternatives exchange sides as a unit in two fresh sessions. The reviewer judges craft, task clarity and continuity separately. The report records each frame hash and withholds a winner for each dimension whose vote changes. One sequence is one comparison. Use an interaction replay to verify the actual transition.
+
 ## Start with pictures
 
 ```sh
@@ -63,6 +81,8 @@ node evals/visual.mjs learn more.json new-votes.json updated.json --consent - lo
 Use the catalog directory instead of the dash for a private library. The profile contains only pair digests and votes by reference image digest. A pair counts once when both human choices agree on one design. A bounded preference bonus breaks relevance ties. It cannot displace a stronger tag match. This is local retrieval feedback, without model training. No automatic loading or cross-project sharing. Delete profiles and their copies to forget them. Delete separate raw votes, panels and downloads when no longer needed.
 
 ## 中文
+
+要评估跨屏一致性，使用上方 `flow-review` 命令。每个方案提供两至四张按操作顺序排列的 PNG，相同位置的状态名、尺寸和缩放比例须一致。若其他状态发生变化，允许部分画面完全相同。先核实每张图片及状态名称均获准分享。两次独立会话交换整组方案的位置，组内顺序不变。视觉完成度、任务清晰度和跨页一致性分别计票，顺序影响判断的维度不选赢家。一组画面只算一项对照。实际跳转仍需单独回放。
 
 从插件根目录执行上面的命令。先用 find 输入空格分隔的视觉需求词，查看匹配的图片、适用条件和风险。自备图库按内置 catalog.json 准备，补齐 source 和 rights，使用获准的同名 PNG。三组样例无预设赢家。正式验证另用未参与调试的新题。
 

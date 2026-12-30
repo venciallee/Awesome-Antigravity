@@ -1,3 +1,5 @@
+import { createFlowChoices } from '../shared/flow-choices.js';
+import { themedManifest } from '../storage/theme-links.js';
 import { approvedRoot, readDependency } from '../storage/build-inputs.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { compileBoard, expandHostSelectorsForLightDom } from '../compiler/index.js';
@@ -75,7 +77,7 @@ export function compileStandaloneBoardPreviewHtml(
   boardId        ,
   opts                                                                      ,
 )                                                           {
-  const manifest = readManifest(workspaceRoot);
+  const manifest = themedManifest(readManifest(workspaceRoot));
   const board = manifest.boards[boardId];
   if (!board) {
     throw new Error(`Board "${boardId}" not found for standalone preview`);
@@ -96,15 +98,22 @@ export function compileStandaloneBoardPreviewHtml(
   const logicBootstrap = boardControllerScript(logic, 'ag-preview-root');
   const routes=Object.values(manifest.edges).filter(e=>e.sourceBoardId===boardId&&e.trigger==='tap'&&e.sourceUeId&&e.branches.length===1&&!e.branches[0]?.condition)
     .map(e=>[e.sourceUeId,e.branches[0] .targetBoardId]).filter(([,to])=>!!to&&/^[\w-]+$/.test(to)&&Object.hasOwn(manifest.boards,to));
-  const nav=routes.length?`<script>
+  const hasChoices = /\sdata-flow-scope\s*=/i.test(previewBodyHtml);
+  const nav=routes.length||hasChoices?`<script>
     (()=>{const routes=new Map(${JSON.stringify(routes).replace(/</g,'\\u003c')});
+    const root=document.getElementById('ag-preview-root');
+    const choices=${hasChoices ? '('+createFlowChoices.toString()+')(location.hash)' : 'null'};
+    choices?.mount(root);
     document.addEventListener('click',event=>{
       const source=event.composedPath().find(node=>node instanceof Element&&routes.has(node.getAttribute('data-ue-id')));
-      if(!source)return;
+      if(!source||source.closest('[disabled],[aria-disabled=true],[inert],[hidden]'))return;
       const target=routes.get(source.getAttribute('data-ue-id'));
       event.preventDefault();
-      if(document.dispatchEvent(new CustomEvent('agy:navigate',{detail:target,cancelable:true}))){
-        const hash=source.getAttribute('href')?.match(/#.*$/)?.[0]||'';
+      const route=new CustomEvent('agy:navigate',{detail:target,cancelable:true});
+      const carry=choices?.route(root)||'';
+      const hash=source.getAttribute('href')?.match(/#.*$/)?.[0]||carry;
+      if(carry && hash===carry) route.choices=carry;
+      if(document.dispatchEvent(route)){
         location.assign('./'+target+'.html'+hash);
       }
     })})();

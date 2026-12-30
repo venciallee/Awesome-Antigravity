@@ -1,7 +1,7 @@
 import { compareDirectionLayouts, compositionFindings,                  } from './composition.js';
 import { automaticCoverage, selectedPairs, compareThemes, missingActionFindings, pairedChecks,                                     } from './action-coverage.js';
 import { compareRuns, readRun, verifiedShots, saveDraftSources, replayInputs } from './revisions.js';
-import { compareRelationships,validateJourneys,validateNavigation,                             } from './continuity.js';
+import { compareFlowColors,compareRelationships,validateJourneys,validateNavigation,                             } from './continuity.js';
 import { buildIdentity,                        } from './proof.js';
 import { approvedRoot, readDependency } from '../storage/build-inputs.js';
 import { readDirections } from '../storage/direction.js';
@@ -634,7 +634,7 @@ export async function runDesignProbe(
       ? await runCdpProbes({
           signal: opts?.signal,
           boards: htmlBoardsForCdp,
-          journeys,collectRoles:groups.length>0,
+          journeys,collectRoles:groups.length>0 || (edges.length>0 && htmlBoardsForCdp.some(b=>b.html.includes('data-design-role'))),
           inspectThemes,
           edges,
           tokensCss,
@@ -663,6 +663,7 @@ export async function runDesignProbe(
   allFindings.push(...layoutReview.findings);
   const relations=compareRelationships(groups,cdpRes.frames??new Map(),htmlBoardsForCdp);
   allFindings.push(...relations.findings);
+  if(cdpRes.frames)allFindings.push(...compareFlowColors(cdpRes.frames,htmlBoardsForCdp,edges));
   for(const {light,dark} of themePairs){
     if(cdpRes.screenshots[light]&&cdpRes.screenshots[dark]&&readFileSync(cdpRes.screenshots[light] ).equals(readFileSync(cdpRes.screenshots[dark] ))){
       allFindings.push({boardId:light,id:'THEME-IDENTICAL-01',severity:'P1',layer:3,category:'continuity',message:'Both theme variants render identically: '+light+' / '+dark,fixHint:'Check the CSS color roles on the two outer surfaces.'});

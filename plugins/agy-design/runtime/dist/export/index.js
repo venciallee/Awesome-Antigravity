@@ -1,3 +1,5 @@
+                                                      
+import {themeDestinations} from '../storage/theme-links.js';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -246,11 +248,14 @@ function loadDesignWorkspace(workspaceRoot        , filterBoardIds              
   // 1. Collect Flows (v2 flows/*.edges.json + v1 canvas.json edges Record/Array or flows Array)
   const flows                    = [];
   const seenFlowIds = new Set        ();
+  const graph           =[];
   const pushEdge = (raw                         , fallbackId        )       => {
     const norm = normalizeFlowEdge(raw, fallbackId);
     if (norm && !seenFlowIds.has(norm.id)) {
       seenFlowIds.add(norm.id);
       flows.push(norm);
+      if (typeof raw.sourceBoardId === 'string' && Array.isArray(raw.branches))
+        graph.push({...raw,id:norm.id}                       );
     }
   };
 
@@ -322,6 +327,14 @@ function loadDesignWorkspace(workspaceRoot        , filterBoardIds              
     }
   }
 
+  const themed=themeDestinations([...boardRecords.values()]                           ,graph);
+  for(const flow of flows){
+    const target=themed.get(flow.id);
+    if(target && flow.branches?.length===1){
+      flow.toBoard=target;
+      flow.branches[0] .toBoard=target;
+    }
+  }
   const explicitFilter = filterBoardIds && filterBoardIds.length > 0 ? new Set(filterBoardIds) : null;
   const boards                        = [];
   const retiredBoards                     = [];

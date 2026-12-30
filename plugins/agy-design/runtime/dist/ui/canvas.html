@@ -20149,6 +20149,7 @@ exports["DESKTOP_SMALL_WORKSPACE_LOD2_CAP"] = DESKTOP_SMALL_WORKSPACE_LOD2_CAP;
  *
  * Zero external CDN, zero browser storage, zero dynamic eval.
  */
+const { createFlowChoices } = __agReq("../src/shared/flow-choices.js");
 const { clampNumber, projectWorldRectToScreen } = __agReq("./camera.js");
 const { escapeHtml, formatElementDisplayName, formatPlatformLabel } = __agReq("./ue/dom-utils.js");
 const { getThemeToggleIcon } = __agReq("./ue/presets.js");
@@ -20162,6 +20163,7 @@ class MobileUiController {
           lastContextBarTop = 64;
           pagerOpen = false;
           pagerPlayMode = false;
+          pagerChoices = createFlowChoices();
           pagerBoardId                = null;
           pagerTouchStart                 = null;
           zoomBadgeTimer                                       = null;
@@ -21181,6 +21183,7 @@ class MobileUiController {
     this.host.onBeforeOpenOverlay?.('pager');
     this.pagerOpen = true;
     this.pagerPlayMode = playMode;
+    this.pagerChoices = createFlowChoices();
     this.pagerBoardId = boardId && this.host.getBoardById(boardId) ? boardId : boards[0] .id;
     const overlay = document.getElementById('focus-pager-overlay');
     if (overlay) {
@@ -21199,6 +21202,7 @@ class MobileUiController {
          closeFocusPager()       {
     this.pagerOpen = false;
     this.pagerPlayMode = false;
+    this.pagerChoices = createFlowChoices();
     const overlay = document.getElementById('focus-pager-overlay');
     if (overlay) overlay.dataset.open = 'false';
     this.host.onRequestRender();
@@ -21290,6 +21294,7 @@ class MobileUiController {
       shadow.append(style, wrap);
 
       if (this.pagerPlayMode) {
+        this.pagerChoices.mount(wrap);
         const outgoing = this.host.getFlowEdgesForBoard(board.id);
         shadow.addEventListener('click', (ev) => {
           const path = ev.composedPath();
@@ -21297,6 +21302,7 @@ class MobileUiController {
             if (!(node instanceof Element)) continue;
             const ueId = node.getAttribute('data-ue-id');
             if (!ueId) continue;
+            if (node.closest('[disabled],[aria-disabled=true],[inert],[hidden]')) return;
             const matches = outgoing.filter((e) => e.sourceUeId === ueId && e.trigger === 'tap');
             if (matches.length !== 1 || matches[0] .branches.length !== 1) continue;
             const branch = matches[0] .branches[0] ;
@@ -21340,6 +21346,7 @@ class MobileUiController {
       'click',
       () => {
         this.pagerPlayMode = !this.pagerPlayMode;
+        this.pagerChoices = createFlowChoices();
         this.renderFocusPagerBoard();
       },
       sig,
@@ -28177,6 +28184,97 @@ class ProjectsHubController {
 exports["formatRelativeTime"] = formatRelativeTime;
 exports["normalizeHubProject"] = normalizeHubProject;
 exports["ProjectsHubController"] = ProjectsHubController;
+
+  });
+  __agDef("../src/shared/flow-choices.js", function(exports, __agReq, module) {
+// Browser-only helper used by Play, exported HTML and the isolated journey
+// runner. Carry named mock options only. No form values, cookies or storage.
+function createFlowChoices(fragment = '') {
+  const word = /^[a-z][a-z0-9_-]{0,31}$/;
+  const pair = /^([a-z][a-z0-9_-]{0,31}):([a-z][a-z0-9_-]{0,31})$/;
+  const groups = new Map                             ();
+  const bound = new WeakSet         ();
+  const prefix = '#agy-choice/';
+  if (fragment.startsWith(prefix) && fragment.length <= 1100) {
+    const [name, ...parts] = fragment.slice(prefix.length).split('/');
+    if (name && word.test(name) && parts.length <= 16 && parts.every((x) => pair.test(x))) {
+      const values = new Map                ();
+      for (const part of parts) {
+        const [, key, value] = pair.exec(part) ;
+        values.set(key , value );
+      }
+      if (values.size === parts.length) groups.set(name, values);
+    }
+  }
+
+  function scope(root         ) {
+    const nodes = root.querySelectorAll             ('[data-flow-scope]');
+    if (nodes.length !== 1) return;
+    const el = nodes[0] ,
+      name = el.dataset.flowScope;
+    if (name && word.test(name)) return { el, name };
+  }
+
+  function mount(root         ) {
+    const s = scope(root);
+    if (!s) return;
+    const { el, name } = s;
+    let state = groups.get(name);
+    if (!state) {
+      state = new Map();
+      groups.set(name, state);
+    }
+    const choices = state;
+    function apply() {
+      const nodes = el.querySelectorAll             ('[data-flow-choice],[data-flow-when]');
+      const available = new Set(Array.from(nodes, (n) => n.dataset.flowWhen));
+      const options = new Set(Array.from(nodes, (n) => n.dataset.flowChoice));
+      for (const node of nodes) {
+        const option = pair.exec(node.dataset.flowChoice ?? '');
+        const value = option && choices.get(option[1] );
+        if (option && value && options.has(option[1] + ':' + value)) {
+          const selected = value === option[2];
+          const attr = node.matches('[role=radio]')
+            ? 'aria-checked'
+            : node.matches('[role=option],[role=tab]')
+              ? 'aria-selected'
+              : 'aria-pressed';
+          if (node.hasAttribute(attr)) node.setAttribute(attr, String(selected));
+        }
+        const when = pair.exec(node.dataset.flowWhen ?? '');
+        if (!when) continue;
+        const current = choices.get(when[1] );
+        if (current && available.has(when[1] + ':' + current)) node.hidden = when[2] !== current;
+      }
+      el.dispatchEvent(new CustomEvent('agy:choices', { bubbles: true }));
+    }
+    apply();
+    if (bound.has(el)) return;
+    bound.add(el);
+    el.addEventListener('click', (event) => {
+      const entry =
+        event.target instanceof Element ? event.target.closest             ('[data-flow-choice]') : null;
+      if (!entry || !el.contains(entry) || entry.closest('[disabled],[aria-disabled=true],[hidden],[inert]'))
+        return;
+      const option = pair.exec(entry.dataset.flowChoice ?? '');
+      if (entry.matches('input,textarea,select,[contenteditable]')) return;
+      if (!option || (choices.size >= 16 && !choices.has(option[1] ))) return;
+      choices.set(option[1] , option[2] );
+      apply();
+    });
+  }
+
+  function route(root         ) {
+    const s = scope(root);
+    if (!s) return '';
+    const values = groups.get(s.name);
+    if (!values?.size) return '';
+    return prefix + s.name + '/' + Array.from(values, ([k, v]) => k + ':' + v).join('/');
+  }
+  return { mount, route };
+}
+
+exports["createFlowChoices"] = createFlowChoices;
 
   });
   window["__AG_CANVAS_APP__"] = __agReq("./canvas-app.js");

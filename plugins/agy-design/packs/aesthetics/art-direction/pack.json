@@ -4,9 +4,13 @@
   "kind": "aesthetic",
   "version": "1.0.0",
   "description": "Optional scene studies. Select a scene when making or reviewing a visual decision. No global palette or layout.",
+  "sceneFamilies": {
+    "reading": ["mobile", "web"]
+  },
   "scenes": [
     "mobile",
     "web",
+    "reading",
     "poster",
     "xiaohongshu",
     "instagram",

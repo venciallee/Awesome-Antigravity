@@ -86,6 +86,7 @@ export function pairedChecks(pairs: ThemePair[], input: InteractionCheck[], boar
       steps.map((s) => [
         s.click, s.singleUseIntent ?? null, s.roundTrip?.panel ?? null, s.roundTrip?.close ?? null,
         s.preserveVisual ?? null,
+        s.edit?.ueId ?? null, s.edit?.text ?? null, s.edit?.position ?? 'replace',
         s.expect.map((e) => [e.ueId, e.text, e.change ?? null, e.exact ?? false]),
       ]),
     );

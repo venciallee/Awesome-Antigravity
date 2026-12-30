@@ -7,6 +7,7 @@ import type { CdpBoardInput } from './cdp-probes.ts';
 import type { EvalFinding } from './static-probes.ts';
 import { isolatePreview } from './action-probes.ts';
 import { localLinks } from '../storage/links.ts';
+import { themeDestinations } from '../storage/theme-links.ts';
 
 export interface Journey {
   start: string;
@@ -93,7 +94,9 @@ export function readRelationships() {
         context('state'),
         el.getAttribute('aria-pressed'),
         el.getAttribute('aria-selected'),
-        el.matches(':disabled'),
+        el.getAttribute('aria-checked'),
+        el.getAttribute('aria-expanded'),
+        !!el.closest(':disabled,[aria-disabled=true],[inert]'),
         context('surface-mode'),
         context('design-region'),
       ];
@@ -101,6 +104,7 @@ export function readRelationships() {
         ueId: d.ueId,
         role,
         key: JSON.stringify([role, ...state]),
+        colors: [style.color, style.backgroundColor] as const,
         appearance: [
           style.color,
           style.backgroundColor,
@@ -185,6 +189,91 @@ export function compareRelationships(
   return { findings, missing };
 }
 
+// A repeated role on connected screens is a useful contract even when the
+// author has not selected a direction. The observed values are evidence,
+// not a majority vote about which token the product should use.
+export function compareFlowColors(
+  frames: Map<string, Relationships>,
+  boards: readonly CdpBoardInput[],
+  edges: FlowEdge[],
+) {
+  const findings: EvalFinding[] = [];
+  const byId = new Map(boards.map((b) => [b.board.id, b.board]));
+  const paired = themeDestinations([...byId.values()], edges);
+  const links = new Map<string, Set<string>>();
+  for (const e of edges) {
+    const start = byId.get(e.sourceBoardId);
+    if (!start || start.zone === 'exploration') continue;
+    for (const branch of e.branches) {
+      const end = byId.get(paired.get(e.id) ?? branch.targetBoardId);
+      if (!end || end.zone === 'exploration' || end.platform !== start.platform || end.w !== start.w)
+        continue;
+      const first = frames.get(start.id),
+        second = frames.get(end.id);
+      if (!first?.theme || first.theme !== second?.theme) continue;
+      for (const [a, b] of [
+        [start.id, end.id],
+        [end.id, start.id],
+      ] as const) {
+        if (!links.has(a)) links.set(a, new Set());
+        links.get(a)!.add(b);
+      }
+    }
+  }
+  const visited = new Set<string>();
+  for (const first of links.keys()) {
+    if (visited.has(first)) continue;
+    const queue = [first],
+      seen = new Map<string, { id: string; colors: readonly string[] }>();
+    while (queue.length) {
+      const id = queue.pop()!;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      queue.push(...links.get(id)!);
+      const frame = frames.get(id)!;
+      const local = new Map<string, (typeof frame.items)[number] | null>();
+      for (const item of frame.items) {
+        if (!item.role) continue;
+        const prior = local.get(item.key);
+        if (prior === null) continue;
+        if (prior && prior.colors.join() !== item.colors.join()) local.set(item.key, null);
+        else local.set(item.key, item);
+      }
+      for (const [key, item] of local) {
+        if (!item) continue;
+        const ref = seen.get(key);
+        if (!ref) {
+          seen.set(key, { id, colors: item.colors });
+          continue;
+        }
+        if (ref.colors.join() === item.colors.join()) continue;
+        findings.push({
+          id: 'SYSTEM-FLOW-COLOR',
+          severity: 'P1',
+          boardId: id,
+          ueId: item.ueId,
+          layer: 1,
+          category: 'continuity',
+          message:
+            item.role +
+            ' text / fill ' +
+            item.colors.join(' / ') +
+            ' differs from ' +
+            ref.id +
+            ' ' +
+            ref.colors.join(' / ') +
+            ' in the same ' +
+            frame.theme +
+            ' flow.',
+          fixHint:
+            'Compare the shared role with the product palette and contrast on each surface. Use data-variant for intentionally different roles.',
+        });
+      }
+    }
+  }
+  return findings;
+}
+
 // Use the same navigation event as the exported preview. Browser requests remain blocked.
 export async function runJourneys(
   client: RawCdpClient,
@@ -194,7 +283,7 @@ export async function runJourneys(
 ) {
   const steps: StepResult[] = [];
   const sources = new Map(items.map((b) => [b.board.id, b]));
-  const open = async (id: string) => {
+  const open = async (id: string, fragment = '') => {
     const view = sources.get(id)!;
     if (!view.preview) throw Error('Missing preview for ' + id);
     await client.setViewport(
@@ -203,9 +292,14 @@ export async function runJourneys(
       2,
       view.board.platform === 'ios' || view.board.platform === 'android',
     );
+    // Isolate controller globals and the previous route before each document.
+    await client.navigate('about:blank');
+    if (fragment && /^#agy-choice\/[a-z0-9_:\/-]{1,1100}$/.test(fragment)) {
+      await client.evaluate('history.replaceState(null,"",' + JSON.stringify(fragment) + ')');
+    }
     const html = isolatePreview(view.preview()).replace(
       '</head>',
-      '<script>window.__route=null;document.addEventListener("agy:navigate",e=>{e.preventDefault();window.__route=e.detail;});</script></head>',
+      '<script>window.__route=null;document.addEventListener("agy:navigate",e=>{e.preventDefault();window.__route={target:e.detail,choices:e.choices};});</script></head>',
     );
     await client.setContent(html);
   };
@@ -218,7 +312,7 @@ export async function runJourneys(
       const point = await client.evaluate<{ x: number; y: number } | null>(
         '(()=>{const nodes=document.querySelectorAll("[data-ue-id="+CSS.escape(' +
           JSON.stringify(step.click) +
-          ')+"]");if(nodes.length!==1)return null;const el=nodes[0];el.scrollIntoView({block:"nearest"});const r=el.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return el.contains(document.elementFromPoint(x,y))&&!el.matches(":disabled")?{x,y}:null})()',
+          ')+"]");if(nodes.length!==1)return null;const el=nodes[0];el.scrollIntoView({block:"nearest"});const r=el.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return el.contains(document.elementFromPoint(x,y))&&el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&!el.closest(":disabled,[aria-disabled=true],[hidden],[inert]")?{x,y}:null})()',
       );
       if (!point) {
         result.reason = 'Trigger missing or covered';
@@ -226,21 +320,22 @@ export async function runJourneys(
       }
       for (const type of ['mousePressed', 'mouseReleased'])
         await client.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
-      const dest = await client.evaluate<string | null>(
+      const route = await client.evaluate<{ target: string; choices?: string } | null>(
         'new Promise(r=>setTimeout(()=>r(window.__route),100))',
       );
+      const dest = route?.target;
       if ((dest ?? current) !== step.to) {
         result.reason = 'Unexpected or missing navigation';
         break;
       }
       if (dest) {
         current = dest;
-        await open(current);
+        await open(current, route?.choices);
       }
       const ok = await client.evaluate<boolean>(
         '(async()=>{const checks=' +
           JSON.stringify(step.expect) +
-          ';for(let i=0;i<20;i++){await new Promise(r=>setTimeout(r,50));if(checks.every(c=>{const ns=document.querySelectorAll("[data-ue-id="+CSS.escape(c.ueId)+"]");if(ns.length!==1)return false;const e=ns[0],r=e.getBoundingClientRect();return e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&r.width&&r.height&&r.bottom>0&&r.top<innerHeight&&r.left<innerWidth&&r.right>0&&e.innerText.trim().split(/\\s+/).join(" ").includes(c.text.trim().split(/\\s+/).join(" "))}))return true}return false})()',
+          ';for(let i=0;i<20;i++){await new Promise(r=>setTimeout(r,50));if(checks.every(c=>{const ns=document.querySelectorAll("[data-ue-id="+CSS.escape(c.ueId)+"]");if(ns.length!==1)return false;const e=ns[0],r=e.getBoundingClientRect(),front=document.elementFromPoint((Math.max(0,r.left)+Math.min(innerWidth,r.right))/2,(Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2);return front&&(front.contains(e)||e.contains(front))&&!e.closest("[hidden],[inert]")&&e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&r.width&&r.height&&r.bottom>0&&r.top<innerHeight&&r.left<innerWidth&&r.right>0&&e.innerText.trim().split(/\\s+/).join(" ").includes(c.text.trim().split(/\\s+/).join(" "))}))return true}return false})()',
       );
       result.screenshot = 'journeys/' + steps.length + '.png';
       mkdirSync(join(outputDir, 'journeys'), { recursive: true });

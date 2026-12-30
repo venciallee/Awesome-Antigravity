@@ -105,6 +105,7 @@ export interface BoardEntry {
     sourceId: string;
     sourceUid?: string;
     mode: 'light' | 'dark';
+    approvedTargets?: Record<string, { id:string; uid:string }>;
     copiedLayers?: Partial<Record<'html'|'css'|'logicJs',string>>;
     sourceLayers?: Partial<Record<'html'|'css'|'logicJs',string>>;
   };

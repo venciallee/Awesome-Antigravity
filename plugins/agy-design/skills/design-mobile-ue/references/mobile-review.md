@@ -2,6 +2,8 @@
 
 ## Direct the first glance and the return
 
+For repeat visits, lay out the smallest complete decision first. Keep the current choice, destination and consequence in one reading path. Give infrequent changes their own space as needed. Keep any required selectors reachable, and inspect the line breaks of the longest option in both languages. A compact layout should come from grouping and editing the information, never shrinking body text or touch targets.
+
 Design for the moment the finger covers the target. Show an immediate held state that remains perceptible around the contact point, then a distinct committed state on release. Cancel without committing when the gesture becomes scrolling or leaves the target. Use the platform pressed state. In an HTML preview include an explicit `:active` treatment even for the selected button. Keep the hit area and neighboring labels stable, and preserve feedback when motion is reduced.
 
 Keep a task-specific cue next to the value it explains. Recount visible items independently from the summary, trace direction from the user's point of view and verify the same cue after reversing or returning.

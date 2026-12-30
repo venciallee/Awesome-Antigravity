@@ -9,6 +9,8 @@ export interface InteractionCheck {
   click: string;
   /** At most one visible enabled trigger for this decision, consumed by the click. */
   singleUseIntent?: string;
+  /** Type a fresh synthetic marker, then verify it in visible content after the click. */
+  edit?: { ueId: string; text: string; position?: 'replace' | 'start' | 'end' };
   /** Stable local ID to retain visually on the same step of a baseline replay. */
   preserveVisual?: string;
   /** Inspect a temporary detail surface and click its dismiss control before continuing. */
@@ -37,6 +39,25 @@ export function validateChecks(checks: InteractionCheck[], boards: Set<string>):
   const valid = (s: unknown) => typeof s === 'string' && s.trim().length > 0;
   if (!Array.isArray(checks) || checks.length > 32) throw new Error('Expected at most 32 interactionChecks');
   for (const step of checks) {
+    const edit = step?.edit;
+    if (
+      edit !== undefined &&
+      (!valid(edit?.ueId) ||
+        !valid(edit?.text) ||
+        edit.text.length > 160 ||
+        (edit.position !== undefined && !['replace', 'start', 'end'].includes(edit.position)) ||
+        !Array.isArray(step.expect) ||
+        !step.expect.some(
+          (e) =>
+            e?.ueId !== edit.ueId &&
+            e?.ueId !== step.click &&
+            (e?.change === 'appears' || e?.change === 'updates') &&
+            typeof e?.text === 'string' &&
+            e.text.includes(edit.text.trim()),
+        ))
+    ) {
+      throw Error('Use a short edit marker and expect it to appear or update on a separate visible result.');
+    }
     const trip = step?.roundTrip;
     if (
       trip !== undefined &&
@@ -364,6 +385,39 @@ export async function auditActions(
     const trip = checks[i - independent.length]?.roundTrip;
     const mode = expect.length ? 'journey' : 'auto';
     if (i && (mode === 'auto' || i === independent.length)) await reset();
+    const edit = checks[i - independent.length]?.edit;
+    if (edit) {
+      const ready = await client.evaluate<boolean>(`(()=>{
+        const {find,visible,point}=${inspect};
+        const entry=${JSON.stringify(edit)}, field=find(entry.ueId);
+        if(!field || !(field instanceof HTMLTextAreaElement ||
+            (field instanceof HTMLInputElement && ['text','search'].includes(field.type))) ||
+            field.readOnly || !visible(field) || field.closest('[hidden],[inert],[aria-disabled=true]') ||
+            field.value.includes(entry.text.trim()))return false;
+        field.scrollIntoView({block:'center',behavior:'instant'});
+        if(!point(field))return false;
+        field.focus({preventScroll:true});
+        const start=entry.position==='end'?field.value.length:0;
+        field.setSelectionRange(start,entry.position==='start'?0:field.value.length);
+        return document.activeElement===field;
+      })()`);
+      if (ready) await client.send('Input.insertText', { text: edit.text });
+      const typed =
+        ready &&
+        (await client.evaluate<boolean>(`(()=>{
+        const f=${inspect}.find(${JSON.stringify(edit.ueId)});
+        return !!f && f.value.includes(${JSON.stringify(edit.text.trim())});
+      })()`));
+      if (!typed) {
+        record(
+          click,
+          mode,
+          'ACTION-INPUT',
+          'Use a reachable editable text field and a fresh marker that fits its limits.',
+        );
+        continue;
+      }
+    }
     const target = await client.evaluate<{
       x: number;
       y: number;
@@ -420,6 +474,7 @@ export async function auditActions(
     }>(`(async () => {
       const {find,visible,state,normalize,matchingIntent,content,panelText,staleGraphic,settling} = ${inspect};
       const trip = ${JSON.stringify(trip ?? null)};
+      const edit = ${JSON.stringify(edit ?? null)};
       const singleUse = ${JSON.stringify(intent ?? null)};
       const {attr,wanted,before,siblings,initial,snapshot,panelWasVisible} = ${JSON.stringify(target)};
       const checks = ${JSON.stringify(expect)};
@@ -442,6 +497,27 @@ export async function auditActions(
             result={code:'ACTION-DESTINATION',detail:'Expected newly opened '+trip.panel+' with its own visible content and dismiss control. A notification or changed button alone is insufficient.'};
             continue;
           }
+        }
+        if(edit && !checks.some(c=>{
+          const result=find(c.ueId);
+          if(!result || c.ueId===edit.ueId || c.ueId===${JSON.stringify(click)} ||
+             !['appears','updates'].includes(c.change) || !c.text.includes(edit.text.trim()) ||
+             result.closest('[role=status],[role=alert],[role=log],input,textarea,button'))return false;
+          const walker=document.createTreeWalker(result,NodeFilter.SHOW_TEXT);
+          for(let n=walker.nextNode();n;n=walker.nextNode()){
+            const at=n.textContent.indexOf(edit.text.trim());
+            if(at<0 || n.parentElement.closest('[role=status],[role=alert],[role=log],input,textarea,button') || !visible(n.parentElement))continue;
+            const range=document.createRange();range.setStart(n,at);range.setEnd(n,at+edit.text.trim().length);
+            const runs=Array.from(range.getClientRects()).filter(r=>r.width>0);
+            if(runs.length&&runs.every(r=>{
+              const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+              return r.height>=2 && hit && result.contains(hit) && (hit.contains(n.parentElement)||n.parentElement.contains(hit));
+            }))return true;
+          }
+          return false;
+        })){
+          result={code:'ACTION-EDIT',detail:'The typed marker is absent from visible saved content. A notification or editor value alone does not verify the change.'};
+          continue;
         }
         const missing = checks.find((c,i) => {
           const node = find(c.ueId);

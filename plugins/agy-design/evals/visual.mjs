@@ -12,6 +12,7 @@ import {
   json,
   learn,
   loadCases,
+  loadFlows,
   next,
   save,
   search,
@@ -47,6 +48,9 @@ try {
   switch (command) {
     case 'find':
       output(search(arg, b === '-' ? bundled : b, c ? json(c) : undefined));
+      break;
+    case 'flow-review':
+      output(reviewPanel(loadFlows(arg), b, c, d));
       break;
     case 'model-review':
       output(reviewPanel(loadCases(arg), b, c, d));
@@ -99,7 +103,7 @@ try {
       output(await fidelity(arg, b));
       break;
     default:
-      throw Error('See evals/visual/README.md: find | panel | model-review | recheck | tally | compare | route | learn | diff');
+      throw Error('See evals/visual/README.md: find | panel | model-review | flow-review | recheck | tally | compare | route | learn | diff');
   }
 } catch (err) {
   console.error(err.message);

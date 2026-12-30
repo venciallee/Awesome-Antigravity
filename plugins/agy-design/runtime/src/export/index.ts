@@ -1,3 +1,5 @@
+import type {BoardEntry, FlowEdge} from '../types.ts';
+import {themeDestinations} from '../storage/theme-links.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -246,11 +248,14 @@ function loadDesignWorkspace(workspaceRoot: string, filterBoardIds?: readonly st
   // 1. Collect Flows (v2 flows/*.edges.json + v1 canvas.json edges Record/Array or flows Array)
   const flows: HandoffFlowEdge[] = [];
   const seenFlowIds = new Set<string>();
+  const graph:FlowEdge[]=[];
   const pushEdge = (raw: Record<string, unknown>, fallbackId: string): void => {
     const norm = normalizeFlowEdge(raw, fallbackId);
     if (norm && !seenFlowIds.has(norm.id)) {
       seenFlowIds.add(norm.id);
       flows.push(norm);
+      if (typeof raw.sourceBoardId === 'string' && Array.isArray(raw.branches))
+        graph.push({...raw,id:norm.id} as unknown as FlowEdge);
     }
   };
 
@@ -322,6 +327,14 @@ function loadDesignWorkspace(workspaceRoot: string, filterBoardIds?: readonly st
     }
   }
 
+  const themed=themeDestinations([...boardRecords.values()] as unknown as BoardEntry[],graph);
+  for(const flow of flows){
+    const target=themed.get(flow.id);
+    if(target && flow.branches?.length===1){
+      flow.toBoard=target;
+      flow.branches[0]!.toBoard=target;
+    }
+  }
   const explicitFilter = filterBoardIds && filterBoardIds.length > 0 ? new Set(filterBoardIds) : null;
   const boards: InternalLoadedBoard[] = [];
   const retiredBoards: RetiredBoardInfo[] = [];

@@ -114,6 +114,45 @@ export function loadCases(path) {
   });
 }
 
+// A paired flow is a single observation. Its frames stay in task order even
+// when the two alternatives swap sides. Retained, identical frames are valid.
+export function loadFlows(path) {
+  const specs = json(path);
+  check(Array.isArray(specs) && specs.length > 0 && specs.length <= 24, 'Expected 1–24 flows');
+  const seen = new Set(), pairs = new Set();
+  let total = 0;
+  return specs.map(({ id, group, task, a, b }) => {
+    key(group);
+    check(!seen.has(key(id)) && typeof task === 'string' && task.trim() && task.length <= 600, 'Invalid flow');
+    seen.add(id);
+    check(Array.isArray(a) && a.length >= 2 && a.length <= 4 && Array.isArray(b) && b.length === a.length,
+      'Match 2–4 ordered states on each side');
+    const states = a.map((s,i) => {
+      check(typeof s?.state === 'string' && s.state.trim() && s.state.length <= 80 && s.state === b[i]?.state,
+        'Supply matching state labels in the same order');
+      return s.state;
+    });
+    check(new Set(states).size === states.length, 'Use distinct labels for repeat visits');
+    const pics = [a,b].map(side => {
+      const frames = side.map(({ file }) => {
+        check(typeof file === 'string' && file.length > 0,'Missing frame file');
+        const image = png(resolve(dirname(path),file));
+        total += image.url.length;
+        check(total <= 96 * 1024 * 1024, 'Split large sets into batches');
+        return image;
+      });
+      return { frames, hash: digest(JSON.stringify(frames.map(f => f.hash))) };
+    });
+    check(pics[0].frames.every(({w,h},i)=>w===pics[1].frames[i].w && h===pics[1].frames[i].h),
+      'Match viewport and scale at every state');
+    const hashes=pics.map(p=>p.hash), signature=[...hashes].sort().join('');
+    check(hashes[0]!==hashes[1] && !pairs.has(signature),'Need distinct flows without duplicate comparisons');
+    pairs.add(signature);
+    const pair = digest(JSON.stringify([id,group,task,states,hashes]));
+    return {id,group,task,states,pair,pics,hashes};
+  });
+}
+
 // A different question can reverse the verdict even with identical screenshots.
 export function checkRevision(original, revised) {
   for (const trial of revised) {

@@ -1,3 +1,4 @@
+import { themedManifest } from '../storage/theme-links.ts';
 import { bindRoles } from '../storage/role-tokens.ts';
 import { studioContext } from '../storage/studio-context.ts';
 import { directionEvidence, recoverDraft, readRun, verifiedShots, draftReference } from '../eval/revisions.ts';
@@ -364,7 +365,7 @@ function buildCompactOpenManifest(
   const fullPayload: Record<string, unknown> = {
     workspaceRoot,
     ...(activeProjectRoot ? { activeProjectRoot } : {}),
-    manifest,
+    manifest: themedManifest(manifest),
     availablePackIds,
     ...(focusBoardId ? { focusBoardId } : {}),
   };
@@ -964,7 +965,7 @@ export function createDesignMcpServer(opts?: {
     },
     async (args) => {
       const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
-      const manifest = readManifest(workspaceRoot);
+      const manifest = themedManifest(readManifest(workspaceRoot));
       const tweaks = readTweaks(workspaceRoot);
       const comments = readComments(workspaceRoot);
       const openComments = Object.values(comments.threads).filter((t) => !t.resolved).length;
@@ -1277,6 +1278,18 @@ export function createDesignMcpServer(opts?: {
         },
       );
       const preview=board.themePair?writeStandaloneBoardPreview(workspaceRoot,board.id,{pluginRoot}):undefined;
+      if(board.themePair){
+        const incoming = new Set(Object.values(themedManifest(manifest).edges)
+          .filter(e=>e.inferred && e.sourceBoardId!==board.id && e.branches.some(b=>b.targetBoardId===board.id))
+          .map(e=>e.sourceBoardId));
+        for(const id of incoming){
+          const source=manifest.boards[id];
+          if(source?.themePair && source.status==='draft' && !source.locked && !source.hidden &&
+             /^[\w-]+$/.test(id) && existsSync(resolveDesignPath(workspaceRoot,'previews/'+id+'.html'))){
+            writeStandaloneBoardPreview(workspaceRoot,id,{pluginRoot});
+          }
+        }
+      }
       return okResult(`${args.refreshTheme?'Refreshed theme':'Copied board to'} "${board.id}" (rev=${manifest.rev}).`+(preview?' Theme pair ready. Probe both IDs with one set of interactionChecks. Preview '+preview.previewFile:''), {
         ...(preview?{previewFile:preview.previewFile}:{}),
         rev: manifest.rev,
@@ -1332,7 +1345,7 @@ export function createDesignMcpServer(opts?: {
           repeatBaseline:{type:'boolean',description:'Repeat exactly the saved action plan from baselineRunId. Omit boardIds, checks, packs, layers and evidenceProfile. Requires a run with saveDraft.'},
           baselineRunId:{type:'string',description:'Compare this run to an earlier run with the same boards, journeys, viewport and profile.'},
           evidenceProfile:{type:'string',enum:['draft','prototype','handoff','formal']},
-          journeys:{type:'array',maxItems:12,description:'Move between saved views. Each step clicks a real element, observes the navigation event and checks text on the specified target.',
+          journeys:{type:'array',maxItems:12,description:'Move between saved views. Choose a non-default item, navigate, then assert its value on return. For fixed mock options use data-flow-scope, data-flow-choice and data-flow-when. Each step clicks a real element and checks visible text on its destination.',
             items:{type:'object',required:['start','steps'],properties:{start:{type:'string'},steps:{type:'array',items:{type:'object',required:['click','to','expect'],properties:{
               click:{type:'string'},to:{type:'string'},expect:{type:'array',items:{type:'object',required:['ueId','text'],properties:{ueId:{type:'string'},text:{type:'string'}}}}
             }}}}}},
@@ -1341,6 +1354,9 @@ export function createDesignMcpServer(opts?: {
             description: 'Ordered clicks by data-ue-id on each board. Expect visible text containing each supplied string.',
             items: { type: 'object', required: ['boardId','click','expect'], properties: {
               boardId: {type:'string'}, click: {type:'string'},
+              edit:{type:'object',additionalProperties:false,required:['ueId','text'],
+                description:'Type a fresh synthetic marker into a visible plain text field before this click. Require the marker in separate saved content via expect with appears or updates. The marker and screenshots may be stored in the local run. No real information or secrets.',
+                properties:{ueId:{type:'string'},text:{type:'string',maxLength:160},position:{type:'string',enum:['replace','start','end']}}},
               preserveVisual:{type:'string',description:'Optional data-ue-id of a fully visible static region after this click and before dismissal. A changed PNG for that region is a regression when replaying this baseline. Use only for intentional exact preservation.'},
               roundTrip: {type:'object',required:['panel','close'],additionalProperties:false,
                 description:'For a temporary detail view. Assert actual content inside the newly opened panel via expect. Click its close control and verify return to the same trigger in place. Counts as one ordered check.',

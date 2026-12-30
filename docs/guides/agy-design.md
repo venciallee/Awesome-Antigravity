@@ -67,6 +67,8 @@ Try `node plugins/agy-design/evals/visual.mjs find "mobile focus"` from the repo
 
 ### Choose a scene
 
+Choose `reading` for long-form previews and editors. Check section rhythm, editing and return at normal and large text sizes. In linked views the probe compares rendered text and fill colors for matching roles in the same platform, width, theme and state. Inspect both controls before correcting the palette. Use `data-variant` for intentional differences.
+
 Ask for a mobile task, a web composition, a poster, a Xiaohongshu cover, Instagram artwork, a game or a CG shot. For example, “Use one still life to design a poster, a portrait cover and a story. Keep the event name legible in a square crop.” Use Banana for requested online art or concept studies. The app controls model availability. A selected study does not replace the project's brand or a working interaction.
 
 Use `design_list_packs` with `scene` and `taskKind` to load one study. Use `create` for alternatives and `extend`, `edit` or `review` for existing work. [Add a scene](../../plugins/agy-design/packs/SCHEMA.md#optional-scene-studies) without changing the runtime. Use the same `data-composition` names for the subject, title, evidence or action on comparable explorations. For a centered square crop use `data-preview-crop="1:1"` on the root and `data-crop-safe` on essential details. Review the actual image too. Geometry cannot identify a face or decide taste.
@@ -178,6 +180,14 @@ For an extension, use `design_get_manifest` with `view: "studio"`, `taskKind: "e
 
 For an editable baseline, `design_probe` with `saveDraft: true` keeps board source and replay inputs in the local run under `.design/.eval`. These copies can include confidential text. Keep them local. To repeat the original checks after edits, pass `baselineRunId` and `repeatBaseline: true` without redefining the task. An incomplete or different plan cannot certify an improvement. Inspect the actual before and after images. To recover one draft without overwriting current work, pass its `sourceBoardId`, the checkpoint's `fromRunId` and an unused `newId` to `design_branch_board`. This restores HTML, style and controller layers. Shared components, navigation from other boards and project settings stay current. Evaluation cleanup may discard old runs.
 
+### Carry a choice across a prototype
+
+In a linked draft flow, copying both ends to the same theme keeps the tap within that theme, in either creation order. This applies to inferred single-destination links with matching identities. Explicit manual routes take precedence. Re-export older previews to pick up the change.
+
+Use a shared `data-flow-scope="gallery"` on one container per linked board. A choice button can carry `data-flow-choice="room:west"`. On the next board, place `data-flow-when="room:west"` on the initially hidden West label and `data-flow-when="room:first"` on the visible default. Mark each choice with the appropriate selection attribute. Choose a non-default option and check it after returning. Use one controller for forms that require live text or arbitrary data.
+
+Use public mock identifiers only. Play and single-file HTML keep choices in memory. Separate preview files carry up to 16 option keys and values in the URL fragment when a link has no other fragment. This can appear in browser history and copied URLs. Never use personal information or secrets. No form text is captured. The [visual evaluation guide](../../plugins/agy-design/evals/visual/README.md#compare-a-whole-flow) covers opt-in cross-screen model reviews.
+
 ### Compare edits state by state
 
 Ask to compare the same selection, detail and return after a change. For matching plans, `design_get_manifest` with `view: "review"`, `baselineRunId`, `runId` and `batch` returns up to three verified pairs at a time. A difference means a capture changed. Inspect it before deciding which version to keep. With `view: "studio"`, a specific `boardId` and a saved `runId`, `probe.draftSource` points to the original board layers when available.
@@ -205,6 +215,8 @@ For a one-time action, give each competing trigger for the same object the same 
 For two colors of the same screen, put `data-surface-mode="dark"` or `"light"` on the outer element and define both palettes in CSS. Ask for the other theme using `design_copy_board` with `sourceBoardId`, a new `newBoardId` and `targetTheme`. This copies the markup, styles, IDs and controller once. Both copies are editable. Later edits stay local to each copy. To update an untouched draft, inspect `pairedTheme.refreshable` in the studio view, then repeat the copy request with `refreshTheme: true`. Review independent edits manually. Shared components keep their normal dependency behavior. Use **Compare themes** in the inspector for a side-by-side comparison.
 
 Include both IDs in `design_probe`. Use `themePairs: [{"light":"day","dark":"night"}]` to associate existing screens with the same platform, viewport, language and state. Keep IDs stable. A sequence of `interactionChecks` on one side runs on both. A single-board probe cannot establish parity. Test multi-board navigation separately on each theme. A comparison can flag missing controls, different action semantics and differences in size while allowing palette changes.
+
+For an edit, include `"edit":{"ueId":"body","text":"Sample line","position":"start"}` in a save step. Use `expect` with `appears` or `updates` to check this text in the resulting content. The browser types into a plain text field and checks the visible result separately. Use a short, fresh, fictional phrase. Local evidence can include the typed text and screenshots. Verify persistence separately.
 
 Use expectations such as `{"ueId":"quantity","text":"2","change":"updates","exact":true}` to require a visible value to change to precisely 2. Use `appears` for a newly visible destination and `unchanged` for a value that must stay put. Only use a notification as evidence when notification is the intended outcome.
 
@@ -333,6 +345,8 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 ### 选择场景
 
+长文预览和编辑器可选择 `reading`。检查段落节奏、编辑结果和大字号下的返回路径。检查器会在相连画面里对照同平台、同宽度、同主题、同状态的相同角色，比较实际文字和填充色。请对照两处控件再调整配色，有意区分的变体可用 `data-variant` 标明。
+
 可指定手机任务、网页、海报、小红书封面、Instagram 物料、游戏或 CG 镜头。例如「用同一件静物做海报、竖版封面和故事图，方裁后仍能读清活动名」。需要在线素材或概念图时可指定 Banana。模型是否可用取决于宿主。沿用项目的品牌与已验证交互。
 
 用 `design_list_packs` 的 `scene` 和 `taskKind` 按需读取一份指导。`create` 返回构图备选，`extend`、`edit` 和 `review` 聚焦已有设计。可直接[添加新场景](../../plugins/agy-design/packs/SCHEMA.md#添加场景)。给可比较的备选稿用相同的 `data-composition` 标记主体、标题、依据或操作。在根元素设置 `data-preview-crop="1:1"`，给方形居中裁切后仍需保留的元素添加 `data-crop-safe`。几何检查无法判断画面美感或图片中的主体，还需要查看实图。
@@ -435,6 +449,14 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 
 修订前使用 `design_probe` 的 `saveDraft: true`，把可编辑的画板源码和回放计划保留在本地 `.design/.eval` 运行目录。副本可能包含敏感文案，请勿直接分享。修订后传入 `baselineRunId` 和 `repeatBaseline: true`，不重写检查条件。缺少证据或范围不同，不能证明改进。请同时查看两版截图。需要恢复单张草稿时，给 `design_branch_board` 传入 `sourceBoardId`、原运行的 `fromRunId` 和未占用的 `newId`。恢复内容包括 HTML、样式和控制器，保留当前共享组件、其他页面的入口和项目设置。清理评测数据可能删除旧副本。
 
+### 跨页保留原型选择
+
+同一条原型路径的起点和终点都复制为另一主题后，点击可在同主题内继续，不受复制顺序影响。自动匹配只用于来源身份一致、单一目标的推导链接。手动路线优先。旧预览需要重新导出。
+
+为参与流程的每张画板指定一个 `data-flow-scope="gallery"` 容器。按钮标记 `data-flow-choice="room:west"`。下一页给初始隐藏的西厅标签添加 `data-flow-when="room:west"`，默认可见的标签标记 `data-flow-when="room:first"`。选项使用合适的选中属性。选择非默认项后检查返回页面。自由输入的表单使用同一个控制器管理。
+
+只使用可公开的虚构标识。播放模式和单文件 HTML 在内存里保留选择。独立预览文件的链接没有其他片段时，最多 16 组选项键值会随网址片段传递，可能出现在浏览历史与复制的链接里。不要填写个人信息或秘密。此机制不读取输入框文字。可选的跨屏模型评审见[视觉评审指南](../../plugins/agy-design/evals/visual/README.md#中文)。
+
 ### 逐个状态比较修改效果
 
 要求在修改前后比较相同的选择、详情和返回状态。检查计划一致时，用 `design_get_manifest` 的 `view: "review"`、`baselineRunId`、`runId` 和 `batch` 获取每批最多三对已核验截图。截图不同只说明画面发生变化，保留哪个版本需要看图判断。用 `view: "studio"`、指定 `boardId` 和已存档的 `runId` 可以通过 `probe.draftSource` 查找原稿图层。
@@ -456,6 +478,8 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 同一界面需要深浅两版时，在根元素声明 `data-surface-mode="dark"` 或 `"light"`，用 CSS 定义两套配色。调用 `design_copy_board`，传入 `sourceBoardId`、未使用的 `newBoardId` 和 `targetTheme`。工具会复制结构、样式、控件 ID 和交互代码，记录两张画板的关系。两张稿可分别编辑，后续修改不会自动同步，引用的共享组件仍按依赖更新。若要更新未改动的副本，在 studio 视图确认 `pairedTheme.refreshable` 为真后，用原复制参数加 `refreshTheme: true`。已独立编辑的副本需手动核对。可在检查器中点 **Compare themes** 并排查看。
 
 用 `design_probe` 同时检查两张稿。已有画板可传入 `themePairs: [{"light":"day","dark":"night"}]`，只配对平台、尺寸、语言和业务状态都相同的画面。保持控件 ID 一致，在一边声明 `interactionChecks`，两边会重复相同步骤。只测单张无法确认两套主题一致。跨画板导航需分别回放。检查器允许配色不同，会提示控件缺失、语义变化和尺寸偏差。
+
+验证编辑时，可在保存这一步加入 `"edit":{"ueId":"body","text":"示例文字","position":"start"}`，通过 `expect` 的 `appears` 或 `updates` 核对保存后的正文。浏览器会向普通文本框输入文字，并单独确认可见结果。请使用短小、虚构且之前没有出现的文字。本地记录可能包含输入文字和截图。是否持久保存需要另行验证。
 
 用 `{"ueId":"quantity","text":"2","change":"updates","exact":true}` 验证数量实际变成 2。需要新内容出现时用 `appears`，其他对象应保持原值时用 `unchanged`。只有通知本身就是任务目标时，才用弹出提示作为完成证据。
 

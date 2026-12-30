@@ -1,3 +1,4 @@
+import { themeDestinations } from './theme-links.ts';
 import { syncBoardLinks } from './links.ts';
 import { updateSystem } from './design-system.ts';
 import { freezeBoard } from './build-inputs.ts';
@@ -585,6 +586,16 @@ export async function setBoardStatus(
   }
 
   return withBoardLock(workspaceRoot, board.uid ?? boardId, () => {
+    if(board.themePair && (status==='approved'||status==='implemented') && !board.approvedBuild){
+      const routes=themeDestinations(Object.values(manifest.boards),Object.values(manifest.edges));
+      const targets: NonNullable<typeof board.themePair.approvedTargets>={};
+      for(const edge of Object.values(manifest.edges)){
+        const id=routes.get(edge.id),uid=id && manifest.boards[id]?.uid;
+        if(edge.sourceBoardId===board.id && id && uid)targets[edge.id]={id,uid};
+      }
+      board.themePair.approvedTargets=targets;
+    }
+    if(board.themePair && (status==='draft'||status==='in-review'))delete board.themePair.approvedTargets;
     board.status = status;
     board.statusNote = opts?.note ?? opts?.reason ?? board.statusNote;
     if (status === 'approved') {

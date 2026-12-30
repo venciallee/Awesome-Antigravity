@@ -14,7 +14,7 @@ import { getDesignDir, resolveDesignPath, sha256Hex, atomicWriteFile, atomicWrit
                                                               
 import { resolveActivePacks } from '../packs/index.js';
 
-export const buildVersion = '2.5.2';
+export const buildVersion = '2.5.3';
 export const pluginDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 export function readDependency(root        , rel        )                     {

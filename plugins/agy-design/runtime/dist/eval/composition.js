@@ -9,6 +9,7 @@ export function readComposition() {
   const anchors                                                                          = [];
   const cropped           = [];
   const splitLabels = new Set        ();
+  const stranded                                      = [];
   const cropTargets = new Set        ();
   const crop = document.querySelector             ('[data-preview-crop]')?.dataset.previewCrop;
   const ratio = crop?.match(/^(\d{1,4}):(\d{1,4})$/);
@@ -51,6 +52,40 @@ export function readComposition() {
     const b = el.getBoundingClientRect();
     if (b.width === 0 || b.height === 0 || b.bottom <= 0 || b.top >= h || b.right <= 0 || b.left >= w)
       continue;
+    // A short final option stranded on a separate line makes the same
+    // decision look like two groups. Check rendered rows, not label length.
+    if (
+      stranded.length < 6 &&
+      el.matches('[role=radiogroup],[role=tablist],[role=group]') &&
+      el.childElementCount >= 4 &&
+      el.childElementCount <= 16
+    ) {
+      const choices = Array.from(el.children).filter(
+        (c) => c.matches('[role=radio],[role=tab],button[aria-pressed]') && visible(c),
+      );
+      const boxes = choices
+        .map((c) => c.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .sort((a, b) => a.top - b.top);
+      if (
+        boxes.length >= 4 &&
+        boxes.every((q) => q.top >= 0 && q.bottom <= h && q.left >= 0 && q.right <= w)
+      ) {
+        const lines              = [];
+        for (const box of boxes) {
+          const last = lines.at(-1);
+          if (last && box.top < last[0] .bottom - 1) last.push(box);
+          else lines.push([box]);
+        }
+        const tail = lines.at(-1) ;
+        if (tail.length === 1 && tail[0] .width < b.width / 2 && (lines.at(-2)?.length ?? 0) >= 3) {
+          stranded.push({
+            group: (el.dataset.ueId || el.getAttribute('role') ).slice(0, 96),
+            rows: lines.map((l) => l.length),
+          });
+        }
+      }
+    }
     if (el.matches('button,input,select,textarea,[role=button]')) mark(b);
     else
       for (const n of el.childNodes) {
@@ -88,11 +123,12 @@ export function readComposition() {
     cropped,
     cropTargets: [...cropTargets],
     splitLabels: [...splitLabels].slice(0, 8),
+    stranded,
     textAndControlsPct: Math.round((100 * occupied.reduce((v, k) => v + k, 0)) / occupied.length),
     truncated: nodes.length > 128 || all.length > 2200,
   };
 }
-                                                                                   
+                                                                                      
 
 export function compositionFindings(
   boards              ,
@@ -100,8 +136,8 @@ export function compositionFindings(
   prior                              ,
 ) {
   const findings                = [];
-  const add = (boardId        , id        , message        , fixHint        , severity              = 'P2') =>
-    findings.push({ boardId, id, message, fixHint, category: 'layout', severity, layer: 1 });
+  const add = (boardId        , id        , message        , fixHint        , severity              = 'P2', ueId         ) =>
+    findings.push({ boardId, id, ...(ueId ? { ueId } : {}), message, fixHint, category: 'layout', severity, layer: 1 });
   const unique = (s             ) =>
     new Map(
       s.anchors
@@ -112,6 +148,16 @@ export function compositionFindings(
   for (const board of boards) {
     const s = current.get(board.id);
     if (!s) continue;
+    for (const group of s.stranded ?? []) {
+      add(
+        board.id,
+        'COMPOSITION-CHOICES',
+        'A short final choice wraps alone in ' + group.group + ' (rows ' + group.rows.join(' + ') + ').',
+        'Compare balanced tracks or a compact selector at the same text size. Keep every choice reachable.',
+        'P2',
+        group.group,
+      );
+    }
     if (s.splitLabels?.length)
       add(
         board.id,
