@@ -197,6 +197,7 @@ export interface RunDesignProbeResult {
   readonly p1Count: number;
   readonly summary: string;
   readonly findings: DesignProbeFinding[];
+  readonly findingTotals?: Record<string, number>;
 }
 
 function defaultPluginRoot(): string {
@@ -729,6 +730,8 @@ export async function runDesignProbe(
 
   const priority = { P0: 0, P1: 1, P2: 2 };
   uniqueFindings.sort((a, b) => priority[a.severity] - priority[b.severity]);
+  const findingTotals: Record<string, number> = Object.create(null);
+  for (const finding of uniqueFindings) findingTotals[finding.id] = (findingTotals[finding.id] ?? 0) + 1;
   const compactFindings: DesignProbeFinding[] = uniqueFindings.slice(0, 40).map((f) => ({
     id: f.id,
     severity: f.severity,
@@ -856,6 +859,6 @@ export async function runDesignProbe(
     viewports,
     interactions,
     playback,
-    findings: compactFindings,
+    findings: compactFindings, findingTotals,
   };
 }

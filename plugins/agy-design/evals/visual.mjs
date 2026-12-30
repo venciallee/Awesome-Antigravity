@@ -18,6 +18,7 @@ import {
   search,
   validate,
 } from './visual/core.mjs';
+import {critique} from './visual/critique.mjs';
 import {reviewPanel} from './visual/model-review.mjs';
 import { page } from './visual/review.mjs';
 import { fidelity } from './visual/fidelity.mjs';
@@ -48,6 +49,14 @@ try {
   switch (command) {
     case 'find':
       output(search(arg, b === '-' ? bundled : b, c ? json(c) : undefined));
+      break;
+    case 'revision-review': {
+      const {reviewRevision} = await import('./visual/revision.mjs');
+      output(reviewRevision(arg,b,c,d,e));
+      break;
+    }
+    case 'critique':
+      output(critique(arg,b,c,d));
       break;
     case 'flow-review':
       output(reviewPanel(loadFlows(arg), b, c, d));
@@ -103,7 +112,7 @@ try {
       output(await fidelity(arg, b));
       break;
     default:
-      throw Error('See evals/visual/README.md: find | panel | model-review | flow-review | recheck | tally | compare | route | learn | diff');
+      throw Error('See evals/visual/README.md: find | panel | model-review | critique | revision-review | flow-review | recheck | tally | compare | route | learn | diff');
   }
 } catch (err) {
   console.error(err.message);

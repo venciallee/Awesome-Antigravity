@@ -117,7 +117,10 @@ export function loadCases(path) {
 // A paired flow is a single observation. Its frames stay in task order even
 // when the two alternatives swap sides. Retained, identical frames are valid.
 export function loadFlows(path) {
-  const specs = json(path);
+  return makeFlows(json(path), dirname(path));
+}
+
+export function makeFlows(specs, base) {
   check(Array.isArray(specs) && specs.length > 0 && specs.length <= 24, 'Expected 1–24 flows');
   const seen = new Set(), pairs = new Set();
   let total = 0;
@@ -136,7 +139,7 @@ export function loadFlows(path) {
     const pics = [a,b].map(side => {
       const frames = side.map(({ file }) => {
         check(typeof file === 'string' && file.length > 0,'Missing frame file');
-        const image = png(resolve(dirname(path),file));
+        const image = png(resolve(base,file));
         total += image.url.length;
         check(total <= 96 * 1024 * 1024, 'Split large sets into batches');
         return image;

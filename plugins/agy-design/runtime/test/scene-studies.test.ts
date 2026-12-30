@@ -282,23 +282,162 @@ test('reading and optional studies follow only cataloged platform families', (t)
   assert.equal(extend('web', ['room']), undefined);
 });
 
-test('a safe scrolling list protects its own rows but not escaped or unsafe controls',
-  { skip: !findChromiumBinary() }, async (t) => {
+test(
+  'a safe scrolling list protects its own rows but not escaped or unsafe controls',
+  { skip: !findChromiumBinary() },
+  async (t) => {
     const { root } = setup(t);
     for (const id of ['inside', 'fixed', 'bleed', 'hidden']) {
       const scroll = id === 'hidden' ? 'hidden' : 'auto';
       const pin = id === 'fixed' ? 'position:fixed;bottom:0;left:10px;' : '';
       upsertBoard(root, {
-        id, w: 390, h: 844, platform: 'ios',
-        html: '<section style="position:absolute;top:80px;left:0;width:360px;height:' +
-          (id === 'bleed' ? 764 : 600) + 'px;overflow-y:' + scroll + '">' +
+        id,
+        w: 390,
+        h: 844,
+        platform: 'ios',
+        html:
+          '<section style="position:absolute;top:80px;left:0;width:360px;height:' +
+          (id === 'bleed' ? 764 : 600) +
+          'px;overflow-y:' +
+          scroll +
+          '">' +
           '<div style="height:780px"></div><button data-ue-id="more" style="' +
-          pin + 'height:48px;width:140px">More</button></section>',
+          pin +
+          'height:48px;width:140px">More</button></section>',
       });
     }
     const r = await runDesignProbe(root, {
-      boardIds: ['inside', 'fixed', 'bleed', 'hidden'], activePacks: ['apple-ios-base'],
+      boardIds: ['inside', 'fixed', 'bleed', 'hidden'],
+      activePacks: ['apple-ios-base'],
     });
-    assert.deepEqual(r.findings.filter((f) => f.id === 'IOS-SAFE-02').map((f) => f.boardId).sort(),
-      ['bleed', 'fixed', 'hidden']);
+    assert.deepEqual(
+      r.findings
+        .filter((f) => f.id === 'IOS-SAFE-02')
+        .map((f) => f.boardId)
+        .sort(),
+      ['bleed', 'fixed', 'hidden'],
+    );
+  },
+);
+
+test('studio pages inherited roles and prioritizes a reference binding beyond the initial sample', async (t) => {
+  const { root, call } = setup(t);
+  const roleTokens = Array.from({ length: 48 }, (_, i) => ({
+    role: 'role-' + String(i).padStart(2, '0'),
+    value: i + 1 + 'px',
+  }));
+  const css =
+    roleTokens
+      .slice(0, 30)
+      .map((_, i) => '.a' + i + '{gap:var(--local-' + i + ')}')
+      .join('') + 'main{padding:var(--ag-inherited-role-47)}';
+  upsertBoard(root, { id: 'page', platform: 'web', html: '<main>Task</main>', css });
+  const fetchPage = async (rolePage: number) =>
+    (await call('design_get_manifest', { view: 'studio', boardId: 'page', rolePage })).system;
+  const empty = await fetchPage(1);
+  assert.deepEqual(empty.sample, []);
+  assert.equal(empty.roleCount, 0);
+  const a = await call('design_index_system', { roleTokens });
+  await call('design_index_system', { roleTokens, previewOnly: false, expectedHash: a.previewHash });
+  const one = await fetchPage(1),
+    two = await fetchPage(2);
+  assert.equal(one.inherited[0].role, 'role-47');
+  assert.equal(one.rolePages, 2);
+  assert.equal(one.inherited.length, 24);
+  assert.equal(new Set([...one.inherited, ...two.inherited].map((x) => x.role)).size, 48);
+  await assert.rejects(fetchPage(3), /rolePage/);
+});
+
+test('recompose retains the existing reference and loads a single study only on request', async (t) => {
+  const { root, call } = setup(t);
+  upsertBoard(root, { id: 'gallery', platform: 'web', html: '<main data-design-role="label">Prints</main>' });
+  const request = { view: 'studio', boardId: 'gallery', scene: 'reading' };
+  const previous = readFileSync(join(root, '.design', 'canvas.json'));
+  const active = await call('design_get_manifest', { ...request, taskKind: 'recompose' });
+  assert.equal(active.task, 'recompose');
+  assert.equal(active.reference.id, 'gallery');
+  assert.equal(active.referenceSet[0].examples[0].id, 'gallery');
+  assert.equal(active.study.scene, 'reading');
+  assert.equal(active.study.routes.length, 2);
+  assert(active.study.preserve);
+  for (const taskKind of ['extend', 'edit']) {
+    const normal = await call('design_get_manifest', { ...request, taskKind });
+    assert.equal(normal.study.routes, undefined);
+  }
+  const fallback = await call('design_get_manifest', {
+    view: 'studio',
+    boardId: 'gallery',
+    taskKind: 'recompose',
   });
+  assert.equal(fallback.study.scene, 'web');
+  assert.deepEqual(readFileSync(join(root, '.design', 'canvas.json')), previous);
+});
+
+test(
+  'an editable heading cut off before focus is distinct from ordinary native scrolling',
+  { skip: !findChromiumBinary() },
+  async (t) => {
+    const { root } = setup(t);
+    const value = 'Unpublished feature title with a long ending';
+    const field = (
+      id: string,
+      extra: string,
+      styled = 'font-weight:650;font-size:22px;',
+      type = 'text',
+      text = value,
+    ) =>
+      '<input type="' +
+      type +
+      '" data-ue-id="' +
+      id +
+      '" style="display:block;width:165px;height:52px;' +
+      styled +
+      '" value="' +
+      text +
+      '" ' +
+      extra +
+      '>';
+    upsertBoard(root, {
+      id: 'editor',
+      w: 390,
+      h: 844,
+      platform: 'ios',
+      html: [
+        field('large', ''),
+        field('title', 'data-composition="title"', 'font-size:16px;'),
+        field('normal', '', 'font-size:16px;'),
+        field('private', '', undefined, 'password'),
+        field('hidden', 'hidden', 'display:none;'),
+        field('intentional', '', 'font-size:22px;font-weight:700;text-overflow:ellipsis;'),
+        field('fits', '', undefined, 'text', 'Short'),
+      ].join(''),
+    });
+    const report = await runDesignProbe(root, { boardIds: ['editor'] });
+    const warnings = report.findings.filter((f) => f.id === 'TYPE-EDITABLE-TITLE');
+    assert.deepEqual(warnings.map((f) => f.ueId).sort(), ['large', 'title']);
+    assert(!JSON.stringify([warnings, report.compositions]).includes(value));
+  },
+);
+
+test('probe exposes counts for findings past the inline and structured limits', async (t) => {
+  const { root, call } = setup(t);
+  const boardIds = Array.from({ length: 44 }, (_, i) => 'catalog-' + i);
+  for (const id of boardIds)
+    upsertBoard(root, {
+      id,
+      platform: 'web',
+      w: 390,
+      h: 844,
+      html: '<main><button>Submit</button></main>',
+      css: 'main{color:#345678;background:#ccc;font-size:16px;padding:5px 9px;gap:3px;border-radius:19px}',
+    });
+  const r = await call('design_probe', { boardIds, layers: [] });
+  const raw = JSON.parse(readFileSync(r.reportPath, 'utf8'));
+  assert(raw.findings.length > 40);
+  assert.equal(r.findings.length, 40);
+  assert.equal(
+    Object.values(r.findingTotals).reduce((a: number, b: number) => a + b, 0),
+    raw.findings.length,
+  );
+  assert.equal(r.findingTotals['L1-TOK-DTAR'], 44);
+});

@@ -21,7 +21,7 @@ function describe(board: BoardEntry) {
   };
 }
 
-function inventory(root: string, board: BoardEntry) {
+function inventory(root: string, board: BoardEntry, variables: Set<string>) {
   const active = approvedRoot(root, board);
   const { files, parts } = sourceInputs(active, board);
   const markup = [...files]
@@ -46,6 +46,10 @@ function inventory(root: string, board: BoardEntry) {
         revision: sha256Hex(JSON.stringify([html && sha256Hex(html), css && sha256Hex(css)])).slice(0, 16),
       };
     });
+  for (const [path, contents] of files) {
+    if (!path.endsWith('.css') && !path.endsWith('.html')) continue;
+    for (const match of contents.toString().matchAll(/var\(\s*(--[\w-]+)/g)) variables.add(match[1]!);
+  }
   return {
     ...describe(board),
     pinned: pinned(board),
@@ -59,13 +63,8 @@ function inventory(root: string, board: BoardEntry) {
     facts: fields(/\sdata-fact=["']([\w.-]{1,80})["']/gi),
     modes: fields(/\sdata-surface-mode=["']([\w-]{1,30})["']/gi),
     assets: [...files.keys()].filter((name) => name.startsWith('assets/')).slice(0, 12),
-    cssVariables: [
-      ...new Set(
-        [...files]
-          .filter(([f]) => f.endsWith('.css') || f.endsWith('.html'))
-          .flatMap(([, b]) => [...b.toString().matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1]!)),
-      ),
-    ].slice(0, 24),
+    cssVariables: [...variables].slice(0, 24),
+    omittedVariables: Math.max(0, variables.size - 24),
   };
 }
 
@@ -160,14 +159,14 @@ export function studioContext(root: string, m: CanvasManifest, args: Record<stri
   const reference =
     requested ??
     selected ??
-    (context.task === 'extend'
+    (context.task === 'extend' || context.task === 'recompose'
       ? (candidates.find((b) => b.platform === targetPlatforms[0]) ?? candidates[0])
       : undefined);
   const lanes = targetPlatforms.length
     ? targetPlatforms
     : [...new Set(candidates.map((b) => b.platform))].slice(0, 4);
   const referenceSet =
-    context.task === 'extend'
+    context.task === 'extend' || context.task === 'recompose'
       ? lanes.map((key) => {
           const choices = candidates.filter((b) => b.platform === key);
           const lead = reference?.platform === key ? reference : choices[0];
@@ -219,7 +218,21 @@ export function studioContext(root: string, m: CanvasManifest, args: Record<stri
           to: e.branches.slice(0, 6).map((b) => b.targetBoardId),
         }))
     : [];
-  const suggested = reference ? inventory(root, reference) : undefined;
+  const variableSet = new Set<string>();
+  const suggested = reference ? inventory(root, reference, variableSet) : undefined;
+  const allRoles = roleTokens(root);
+  const page = args.rolePage ?? 1;
+  const pages = Math.max(1, Math.ceil(allRoles.length / 24));
+  if (typeof page !== 'number' || !Number.isInteger(page) || page < 1 || page > pages)
+    throw Error('Choose an available rolePage in the studio context.');
+  // Use reference bindings before unrelated declarations, even when local
+  // aliases or shared components occupy the first page of CSS variables.
+  const named = new Set(decisions.flatMap((d) => d.roles));
+  const rank = (r: (typeof allRoles)[number]) =>
+    variableSet.has(r.cssVar) ? 0 : named.has(r.role) || named.has(r.cssVar) ? 1 : 2;
+  const inherited = allRoles
+    .sort((a, b) => rank(a) - rank(b) || a.role.localeCompare(b.role))
+    .slice((page - 1) * 24, page * 24);
   const next =
     context.task === 'edit'
       ? 'Inspect the selected instance and its dependencies. Branch frozen work. Recheck just the affected states.'
@@ -261,7 +274,17 @@ export function studioContext(root: string, m: CanvasManifest, args: Record<stri
     flow,
     system: {
       ...context.system,
-      inherited: roleTokens(root).slice(0, 24),
+      inherited,
+      rolePage: page,
+      rolePages: pages,
+      roleCount: allRoles.length,
+      ...(context.system.tokenOrigin === 'starter-values'
+        ? {
+            sample: [],
+            guidance:
+              'Starter palette only. Inspect the source specification and actual reference before extending it. Use existing project roles where available.',
+          }
+        : {}),
       conflicts: context.system.conflicts.slice(0, 4),
     },
     packs: context.activePacks,

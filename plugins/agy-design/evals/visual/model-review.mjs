@@ -18,7 +18,7 @@ const flowInstructions = [
   'Ignore side and file order. Return only a JSON array with one object containing index:1, craft, task, continuity (each "1", "2", "tie" or "neither"), and why (a short Chinese explanation with observations about both alternatives, a transition and a limitation).',
 ].join('\n');
 
-export function reviewVotes(events, batch, dir) {
+export function readReview(events, files, dir) {
   const seen = new Set();
   for (const { step_update: s } of events) {
     if (!s || s.step_type !== 'tool' || s.state === 'ACTIVE') continue;
@@ -28,10 +28,7 @@ export function reviewVotes(events, batch, dir) {
       'Reviewer used an unexpected tool or could not read an image',
     );
     const file = resolve(dir, p);
-    check(
-      batch.some((b) => b.files.includes(file)),
-      'Reviewer opened an unlisted file',
-    );
+    check(files.includes(file), 'Reviewer opened an unlisted file');
     seen.add(file);
   }
   const last = events.at(-1)?.result;
@@ -45,19 +42,29 @@ export function reviewVotes(events, batch, dir) {
       .replace(/^\x60{3}(?:json)?\s*/i, '')
       .replace(/\s*\x60{3}$/, ''),
   );
+  check(
+    files.every((f) => seen.has(f)),
+    'Missing or changed review image',
+  );
+  return { session: digest(last.conversation_id), rows };
+}
+
+export function reviewVotes(events, batch, dir) {
+  const { session, rows } = readReview(
+    events,
+    batch.flatMap((b) => b.files),
+    dir,
+  );
   check(Array.isArray(rows) && rows.length === batch.length, 'Incomplete review');
   return {
-    session: digest(last.conversation_id),
+    session,
     rows: batch.map(({ pair, task, files, images, states }, i) => {
       const r = rows[i];
       let index = 0;
       const order = images.map((image) => {
         const hashes = (image.frames ?? [image]).map((frame) => {
           const file = files[index++];
-          check(
-            seen.has(file) && digest(readFileSync(file)) === frame.hash,
-            'Missing or changed review image',
-          );
+          check(digest(readFileSync(file)) === frame.hash, 'Missing or changed review image');
           return frame.hash;
         });
         const identity = states ? digest(JSON.stringify(hashes)) : hashes[0];
@@ -91,7 +98,7 @@ export function reviewVotes(events, batch, dir) {
   };
 }
 
-export function reviewPanel(cases, output, model, permission, invoke = runModel) {
+export function checkPermission(model, permission) {
   check(
     permission === '--share-reviewed-inputs',
     'Review every local brief and PNG and authorize sharing them with the selected model first',
@@ -100,6 +107,10 @@ export function reviewPanel(cases, output, model, permission, invoke = runModel)
     typeof model === 'string' && /^[a-z0-9][a-z0-9._-]{0,79}$/.test(model),
     'Select an available AGY model ID',
   );
+}
+
+export function reviewPanel(cases, output, model, permission, invoke = runModel) {
+  checkPermission(model, permission);
   const flow = !!cases[0]?.states;
   check(
     cases.every((c) => !!c.states === flow),
@@ -177,7 +188,7 @@ export function reviewPanel(cases, output, model, permission, invoke = runModel)
   return result;
 }
 
-function runModel(cwd, model, prompt) {
+export function runModel(cwd, model, prompt) {
   const result = spawnSync(
     'agy',
     [

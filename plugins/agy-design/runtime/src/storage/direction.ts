@@ -106,7 +106,7 @@ export function designContext(root: string, m: CanvasManifest, boardId?: string,
     (b) => b.status !== 'archived' && b.zone !== 'exploration' && !b.hidden,
   );
   const task =
-    kind === 'import' || kind === 'extend' || kind === 'create' || kind === 'edit'
+    kind === 'import' || kind === 'extend' || kind === 'create' || kind === 'edit' || kind === 'recompose'
       ? kind
       : boardId
         ? 'edit'
@@ -116,6 +116,7 @@ export function designContext(root: string, m: CanvasManifest, boardId?: string,
   const goal = {
     create:
       'Identify the open decision. Compare at the fidelity it needs. Establish a recognizable cue before extending a direction.',
+    recompose: 'Keep the reference system and task. Render two reading paths on copies, inspect the same content at use size and replay the original checks before adopting a change.',
     edit: 'Change only the requested instance. Inspect shared consumers and keep existing choices.',
     extend:
       'Inherit established roles, object identity and language. Let composition adapt to the new action.',

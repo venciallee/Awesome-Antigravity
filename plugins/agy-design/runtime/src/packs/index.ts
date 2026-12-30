@@ -244,7 +244,7 @@ export function sceneStudy(
   if (
     !validScene(scene) ||
     typeof packId !== 'string' ||
-    !['create', 'extend', 'edit', 'review'].includes(String(task)) ||
+    !['create', 'extend', 'edit', 'review', 'recompose'].includes(String(task)) ||
     typeof task !== 'string'
   )
     throw Error('Expected a scene name, a pack and a design task');
@@ -280,7 +280,7 @@ export function sceneStudy(
     version: pack.manifest.version,
     source: pack.source,
     task,
-    ...(task === 'create' ? { question: phrase(raw.question), routes } : {}),
+    ...(task === 'create' || task === 'recompose' ? { question: phrase(raw.question), routes } : {}),
     preserve: phrase(raw.preserve),
     checks: list(raw.checks, 1, 4),
   };
@@ -302,7 +302,7 @@ export function studioStudy(
   if (input.task === 'import') return {};
   if (input.scene !== undefined)
     return { study: sceneStudy(pluginRoot, workspace, input.scene, input.task, input.pack) };
-  if (input.task !== 'extend') return {};
+  if (input.task !== 'extend' && input.task !== 'recompose') return {};
   const family = ['ios', 'android', 'miniprogram'].includes(String(input.platform))
     ? 'mobile'
     : input.platform === 'web'

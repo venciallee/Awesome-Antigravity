@@ -71,7 +71,7 @@ Choose `reading` for long-form previews and editors. Check section rhythm, editi
 
 Ask for a mobile task, a web composition, a poster, a Xiaohongshu cover, Instagram artwork, a game or a CG shot. For example, “Use one still life to design a poster, a portrait cover and a story. Keep the event name legible in a square crop.” Use Banana for requested online art or concept studies. The app controls model availability. A selected study does not replace the project's brand or a working interaction.
 
-Use `design_list_packs` with `scene` and `taskKind` to load one study. Use `create` for alternatives and `extend`, `edit` or `review` for existing work. [Add a scene](../../plugins/agy-design/packs/SCHEMA.md#optional-scene-studies) without changing the runtime. Use the same `data-composition` names for the subject, title, evidence or action on comparable explorations. For a centered square crop use `data-preview-crop="1:1"` on the root and `data-crop-safe` on essential details. Review the actual image too. Geometry cannot identify a face or decide taste.
+Use `design_list_packs` with `scene` and `taskKind` to load one study. Use `create` for new concepts. For a layout redesign use `recompose` to compare routes with the current references. Ordinary `extend`, `edit` and `review` requests stay focused on continuity and checks. [Add a scene](../../plugins/agy-design/packs/SCHEMA.md#optional-scene-studies) without changing the runtime. Use the same `data-composition` names for the subject, title, evidence or action on comparable explorations. For a centered square crop use `data-preview-crop="1:1"` on the root and `data-crop-safe` on essential details. Review the actual image too. Geometry cannot identify a face or decide taste.
 
 In a mixed project, use a web board for specifications read online, even when they describe a phone. The preview reports when a board was scaled down. Inspect responsive text separately from fixed artwork.
 
@@ -79,9 +79,11 @@ When extending a project, request the target platforms together, for example `pl
 
 For animation, supply a normalized `region` inside the `changed` element of a playback check, for example `{"x":0.2,"y":0.1,"width":0.3,"height":0.4}`. Compare the two saved frames. Pixel changes alone cannot confirm the intended gesture.
 
+The studio view returns up to 24 inherited roles per page, prioritizing bindings in the reference source. Pass `rolePage` up to `system.rolePages` to retrieve more with the same board selection. Review prominent editable headings at actual size. A long initial value may be clipped even when it can scroll during editing.
+
 Where project-wide token editing is authorized, preview `design_index_system` with `roleTokens: [{"role":"label-ink","value":"#203731"}]`. Inspect the affected drafts and source values, then pass the same list with `previewOnly:false` and `expectedHash` from `previewHash`. Use the returned `var(--ag-inherited-label-ink)` in matching roles. This writes project token files and may affect every consumer. Keep separate values for different themes and platforms.
 
-Author inspection stays separate from independent evidence. Supply `reviewer` as `independent` or `user` only for an actual external observation. The [optional model review command](../../plugins/agy-design/evals/visual/README.md#optional-model-review) sends approved image pairs and briefs to a chosen AGY model in both orders. It can consume model quota. The default probe makes no such request.
+Author inspection stays separate from independent evidence. Supply `reviewer` as `independent` or `user` only for an actual external observation. The [optional model review command](../../plugins/agy-design/evals/visual/README.md#optional-model-review) sends approved image pairs and briefs to a chosen AGY model in both orders. It can consume model quota. The default probe makes no such request. For a redesign, [request a critique of the current work or compare saved revisions](../../plugins/agy-design/evals/visual/README.md#review-a-revision). Inspect the actual inputs first. A visual preference leaves approval and device evidence unchanged.
 
 ### Use it
 
@@ -349,7 +351,7 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 可指定手机任务、网页、海报、小红书封面、Instagram 物料、游戏或 CG 镜头。例如「用同一件静物做海报、竖版封面和故事图，方裁后仍能读清活动名」。需要在线素材或概念图时可指定 Banana。模型是否可用取决于宿主。沿用项目的品牌与已验证交互。
 
-用 `design_list_packs` 的 `scene` 和 `taskKind` 按需读取一份指导。`create` 返回构图备选，`extend`、`edit` 和 `review` 聚焦已有设计。可直接[添加新场景](../../plugins/agy-design/packs/SCHEMA.md#添加场景)。给可比较的备选稿用相同的 `data-composition` 标记主体、标题、依据或操作。在根元素设置 `data-preview-crop="1:1"`，给方形居中裁切后仍需保留的元素添加 `data-crop-safe`。几何检查无法判断画面美感或图片中的主体，还需要查看实图。
+用 `design_list_packs` 的 `scene` 和 `taskKind` 按需读取一份指导。新设计用 `create`。重排现有设计用 `recompose`，在保留项目参考的同时比较不同构图。`extend`、`edit` 和 `review` 聚焦已有设计。可直接[添加新场景](../../plugins/agy-design/packs/SCHEMA.md#添加场景)。给可比较的备选稿用相同的 `data-composition` 标记主体、标题、依据或操作。在根元素设置 `data-preview-crop="1:1"`，给方形居中裁切后仍需保留的元素添加 `data-crop-safe`。几何检查无法判断画面美感或图片中的主体，还需要查看实图。
 
 混合项目中，在线阅读的说明页应使用 Web 画板，即使它介绍的是手机界面。检查结果会标明画板缩小后的显示比例。单独检查文字重排和固定尺寸的美术稿。
 
@@ -357,9 +359,11 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 动画回放可在 `changed` 元素内指定局部区域 `region`，如 `{"x":0.2,"y":0.1,"width":0.3,"height":0.4}`。各值按元素宽高归一化。对照保存的前后两帧查看具体动作，像素变化本身不能证明姿势正确。
 
+studio 视图优先列出参考源码中用到的继承角色，每页最多 24 个。保持相同的画板选择，用 `rolePage` 翻到 `system.rolePages` 指定的最后一页。实际查看可编辑标题，留意未聚焦时长标题是否显示完整。
+
 获准调整项目设计系统时，先用 `design_index_system` 传入 `roleTokens: [{"role":"label-ink","value":"#203731"}]` 预览，核对受影响的草稿和原始值。确认范围后传入相同列表、`previewOnly:false` 及取自 `previewHash` 的 `expectedHash`。在匹配的样式中使用 `var(--ag-inherited-label-ink)`。该操作会写入项目令牌文件，可能影响所有使用者。不同平台或主题应使用各自的值。
 
-作者自查单独记录。仅在有真实独立意见或用户判断时把 `reviewer` 标为 `independent` 或 `user`。[可选的模型评审命令](../../plugins/agy-design/evals/visual/README.md#中文)会把获准使用的成对图片和需求交给指定的 AGY 模型，正反顺序各评一次，可能消耗模型额度。默认探测不会自动发送图片。
+作者自查单独记录。仅在有真实独立意见或用户判断时把 `reviewer` 标为 `independent` 或 `user`。[可选的模型评审命令](../../plugins/agy-design/evals/visual/README.md#中文)会把获准使用的成对图片和需求交给指定的 AGY 模型，正反顺序各评一次，可能消耗模型额度。默认探测不会自动发送图片。需要重排时，可先检查实际输入，再[请模型只看当前稿或对照两次回放](../../plugins/agy-design/evals/visual/README.md#中文)。偏好结果不会改变审批或真机验证状态。
 
 ### 使用
 

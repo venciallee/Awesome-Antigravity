@@ -832,7 +832,7 @@ export function createDesignMcpServer(opts
       name: 'design_list_packs',
       title: 'List Design Packs',
       description:
-        'List packs and optional scenes. For one composition study provide scene and taskKind. Existing work receives continuity and review checks only. Optional packIds load platform guidance.',
+        'List packs and optional scenes. For one composition study provide scene and taskKind. For a layout redesign use recompose to explore alternatives while preserving project roles. Ordinary edits receive continuity and review checks only. Optional packIds load platform guidance.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -840,7 +840,7 @@ export function createDesignMcpServer(opts
           packIds: { type: 'array', items: { type: 'string' } },
           scene:{type:'string',description:'One scene from a named pack. Omit for catalog.'},
           scenePack:{type:'string',description:'Defaults to art-direction.'},
-          taskKind:{type:'string',enum:['create','extend','edit','review']},
+          taskKind:{type:'string',enum:['create','extend','edit','review','recompose']},
         },
       },
     },
@@ -956,9 +956,10 @@ export function createDesignMcpServer(opts
       inputSchema: {
         type: 'object',
         properties: { workspaceRoot: { type: 'string' }, boardId: { type: 'string', description: 'Include source layer hashes for this HTML board.' },
-          taskKind:{type:'string',enum:['edit','extend','create','import']},runId:{type:'string'},
+          taskKind:{type:'string',enum:['edit','extend','create','import','recompose']},runId:{type:'string'},
           scene:{type:'string',description:'Optional single scene for studio context. Use a named scene when platform alone does not identify the deliverable.'},
           scenePack:{type:'string'},
+          rolePage:{type:'integer',minimum:1,description:'One-based page of up to 24 inherited roles in view=studio. Reference bindings sort first. Keep the same board selection across pages.'},
           baselineRunId:{type:'string',description:'In review view pair up to three matching before/after states from two runs of the same plan.'},
           view: {type:'string',enum:['studio','full','review']}, batch:{type:'integer',minimum:1,description:'For view=review supply runId and one-based batch. Returns at most six verified capture paths without scores.'}, platform:{type:'string'},platforms:{type:'array',minItems:1,maxItems:4,items:{type:'string'},description:'For multi-platform extensions return reference samples per platform. Use instead of platform.'},referenceBoardId:{type:'string'} },
       },
@@ -1018,7 +1019,8 @@ export function createDesignMcpServer(opts
       theme:{type:'string',enum:['light','dark']},
       candidateRunId:{type:'string',description:'Probe containing 2–6 current alternatives. References must be among them.'},
       reason:{type:'string'},authoringMode:{type:'string',enum:['same-session','independent']},
-      ...Object.fromEntries(['preserve','variations','boardIds','references','roles','profiles'].map(k=>[k,{type:'array',items:{type:'string'}}])),
+      roles:{type:'array',items:{type:'string'},description:'Use exact data-design-role values present on visible elements. These identify comparable rendered controls or surfaces. Keep conceptual goals in cue and preserve.'},
+      ...Object.fromEntries(['preserve','variations','boardIds','references','profiles'].map(k=>[k,{type:'array',items:{type:'string'}}])),
     }},
   },async(args)=>{
     const root=resolveWorkspaceRoot(args,defaultWorkspaceRoot);
@@ -1345,7 +1347,7 @@ export function createDesignMcpServer(opts
           repeatBaseline:{type:'boolean',description:'Repeat exactly the saved action plan from baselineRunId. Omit boardIds, checks, packs, layers and evidenceProfile. Requires a run with saveDraft.'},
           baselineRunId:{type:'string',description:'Compare this run to an earlier run with the same boards, journeys, viewport and profile.'},
           evidenceProfile:{type:'string',enum:['draft','prototype','handoff','formal']},
-          journeys:{type:'array',maxItems:12,description:'Move between saved views. Choose a non-default item, navigate, then assert its value on return. For fixed mock options use data-flow-scope, data-flow-choice and data-flow-when. Each step clicks a real element and checks visible text on its destination.',
+          journeys:{type:'array',maxItems:12,description:'Include each start and destination in boardIds. Choose a non-default item, navigate, then assert its value on return. For fixed mock options use data-flow-scope, data-flow-choice and data-flow-when. Each step clicks a real element and checks visible text on its destination.',
             items:{type:'object',required:['start','steps'],properties:{start:{type:'string'},steps:{type:'array',items:{type:'object',required:['click','to','expect'],properties:{
               click:{type:'string'},to:{type:'string'},expect:{type:'array',items:{type:'object',required:['ueId','text'],properties:{ueId:{type:'string'},text:{type:'string'}}}}
             }}}}}},
@@ -1404,6 +1406,8 @@ export function createDesignMcpServer(opts
       );
       const lines           = [res.summary];
       if(res.proof)lines.push('Scope '+res.proof.profile+': '+res.proof.status+' · '+res.proof.runId+' · fit '+res.proof.fit+', reflow '+res.proof.reflow+', automatic '+res.proof.autoClicks+', declared '+res.proof.declaredSteps+'. '+res.proof.missing.join(', '));
+      if (res.proof?.missing.some(item => item.includes(':role:')))
+        lines.push('Unverified direction roles. Inspect the intended visible surfaces and their data-design-role attributes. Shared roles need matching rendered instances to compare.');
       const limited = res.interactions?.filter(s=>s.effect==='feedback-only'||s.effect==='control-only') ?? [];
       if (limited.length) {
         const evidence = new Map                     ();
@@ -1432,7 +1436,7 @@ export function createDesignMcpServer(opts
       }
       if(res.images&&Object.keys(res.images).length)lines.push('Inspect the actual rendered files relative to workspaceRoot: '+JSON.stringify(Object.fromEntries(Object.entries(res.images).slice(0,12))));
       if(res.review?.batches && res.proof)lines.push('Visual review ready: '+res.review.images+' captures in '+res.review.batches+' batches. Read design_get_manifest(view="review", runId="'+res.proof.runId+'", batch=1) with the brief, then the remaining batches. Image inventory is not an independent verdict.');
-      const geometryIssues=res.findings.filter(f=>f.id.startsWith('COMPOSITION-')||f.id.startsWith('CROP-'));
+      const geometryIssues=res.findings.filter(f=>f.id.startsWith('COMPOSITION-')||f.id.startsWith('CROP-')||f.id==='TYPE-EDITABLE-TITLE');
       for(const issue of geometryIssues.slice(0,6))lines.push(issue.boardId+' '+issue.id+' '+issue.message);
       for(const [id,c] of Object.entries(res.compositions??{}).slice(0,8)){
         if(!c.anchors.length && !res.findings.some(f=>f.boardId===id&&f.id==='HIER-SPACE-01'))continue;
@@ -1484,8 +1488,13 @@ export function createDesignMcpServer(opts
         const fixPart = f.fixHint ? ` — Fix: ${f.fixHint}` : '';
         lines.push(`- [${f.severity}] ${f.boardId} ${f.id}${uePart}: ${f.message}${fixPart}`);
       }
-      if (sortedFindings.length > maxInlineFindings) {
-        lines.push(`...and ${sortedFindings.length - maxInlineFindings} more in .design/.eval/latest.json`);
+      const other = new Map(Object.entries(res.findingTotals ?? {}));
+      for (const f of sortedFindings.slice(0,maxInlineFindings))
+        other.set(f.id,(other.get(f.id) ?? 1)-1);
+      const omitted = [...other].filter(([,count])=>count>0);
+      if (omitted.length) {
+        const remaining=omitted.reduce((n,[,count])=>n+count,0);
+        lines.push(remaining+' additional findings in the saved report. '+omitted.slice(0,16).map(([id,count])=>id+' × '+count).join(', '));
       }
       return okResult(lines.join('\n'), res                                      );
     },

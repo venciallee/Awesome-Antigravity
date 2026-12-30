@@ -257,3 +257,25 @@ test(
     assert(!after.findings.some((f) => f.id === 'SYSTEM-FLOW-COLOR'));
   },
 );
+
+test('journey diagnostics identify missing boards and malformed outcomes without disclosing expected text', async () => {
+  const { validateJourneys } = await import('../src/eval/continuity.ts');
+  const selection = new Set(['start']);
+  const trip = {
+    start: 'start',
+    steps: [{ click: 'open', to: 'picker', expect: [{ ueId: 'current', text: 'Example' }] }],
+  };
+  assert.throws(() => validateJourneys([trip], selection), /Missing journey boards: picker.*boardIds/);
+  assert.deepEqual([...selection], ['start']);
+  selection.add('picker');
+  assert.doesNotThrow(() => validateJourneys([trip], selection));
+  assert.throws(
+    () => validateJourneys([{ ...trip, steps: Array(65).fill(trip.steps[0]) }], selection),
+    /64 steps/,
+  );
+  trip.steps[0]!.expect[0]!.ueId = '';
+  assert.throws(
+    () => validateJourneys([trip], selection),
+    (e: Error) => e.message.includes('steps[0]') && !e.message.includes('Example'),
+  );
+});

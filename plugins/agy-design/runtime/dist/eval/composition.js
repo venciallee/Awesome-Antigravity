@@ -9,6 +9,7 @@ export function readComposition() {
   const anchors                                                                          = [];
   const cropped           = [];
   const splitLabels = new Set        ();
+  const clippedTitles                                      = [];
   const stranded                                      = [];
   const cropTargets = new Set        ();
   const crop = document.querySelector             ('[data-preview-crop]')?.dataset.previewCrop;
@@ -52,6 +53,31 @@ export function readComposition() {
     const b = el.getBoundingClientRect();
     if (b.width === 0 || b.height === 0 || b.bottom <= 0 || b.top >= h || b.right <= 0 || b.left >= w)
       continue;
+    // Native text fields can scroll while editing. When the value itself
+    // acts as the heading, check what is legible before focus. Record only
+    // geometry, never a value, placeholder, or accessible name.
+    if (
+      clippedTitles.length < 6 &&
+      el instanceof HTMLInputElement &&
+      el.type === 'text' &&
+      el !== document.activeElement &&
+      el.defaultValue &&
+      el.value === el.defaultValue &&
+      !el.closest('[aria-hidden=true],[inert]') &&
+      el.scrollWidth > el.clientWidth + 2
+    ) {
+      const css = getComputedStyle(el);
+      if (
+        css.textOverflow !== 'ellipsis' &&
+        (el.matches('[data-composition=title],[data-design-role=title]') ||
+          (parseFloat(css.fontSize) >= 18 && parseInt(css.fontWeight, 10) >= 600))
+      ) {
+        clippedTitles.push({
+          field: (el.dataset.ueId || 'input').slice(0, 96),
+          excess: el.scrollWidth - el.clientWidth,
+        });
+      }
+    }
     // A short final option stranded on a separate line makes the same
     // decision look like two groups. Check rendered rows, not label length.
     if (
@@ -122,6 +148,7 @@ export function readComposition() {
     invalidCrop: crop !== undefined && !r,
     cropped,
     cropTargets: [...cropTargets],
+    clippedTitles,
     splitLabels: [...splitLabels].slice(0, 8),
     stranded,
     textAndControlsPct: Math.round((100 * occupied.reduce((v, k) => v + k, 0)) / occupied.length),
@@ -136,8 +163,24 @@ export function compositionFindings(
   prior                              ,
 ) {
   const findings                = [];
-  const add = (boardId        , id        , message        , fixHint        , severity              = 'P2', ueId         ) =>
-    findings.push({ boardId, id, ...(ueId ? { ueId } : {}), message, fixHint, category: 'layout', severity, layer: 1 });
+  const add = (
+    boardId        ,
+    id        ,
+    message        ,
+    fixHint        ,
+    severity              = 'P2',
+    ueId         ,
+  ) =>
+    findings.push({
+      boardId,
+      id,
+      ...(ueId ? { ueId } : {}),
+      message,
+      fixHint,
+      category: 'layout',
+      severity,
+      layer: 1,
+    });
   const unique = (s             ) =>
     new Map(
       s.anchors
@@ -156,6 +199,16 @@ export function compositionFindings(
         'Compare balanced tracks or a compact selector at the same text size. Keep every choice reachable.',
         'P2',
         group.group,
+      );
+    }
+    for (const item of s.clippedTitles ?? []) {
+      add(
+        board.id,
+        'TYPE-EDITABLE-TITLE',
+        'Prominent single-line text extends ' + item.excess + 'px beyond the field before editing.',
+        'Check the visible ending at use size. Reclaim width, move metadata, or show the full title in reading mode. Preserve the value and editing behavior.',
+        'P2',
+        item.field,
       );
     }
     if (s.splitLabels?.length)

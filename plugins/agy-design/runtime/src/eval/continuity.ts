@@ -23,27 +23,34 @@ export interface StepResult {
 }
 export function validateJourneys(journeys: Journey[], ids: Set<string>) {
   const value = (s: unknown) => typeof s === 'string' && s.trim().length > 0 && s.length <= 256;
-  if (
-    !Array.isArray(journeys) ||
-    journeys.length > 12 ||
-    journeys.some(
-      (j) =>
-        !ids.has(j?.start) ||
-        !Array.isArray(j.steps) ||
-        !j.steps.length ||
-        j.steps.some(
-          (s) =>
-            !ids.has(s?.to) ||
-            !value(s.click) ||
-            !Array.isArray(s.expect) ||
-            !s.expect.length ||
-            s.expect.length > 8 ||
-            s.expect.some((x) => !value(x?.ueId) || !value(x?.text)),
-        ),
-    ) ||
-    journeys.reduce((n, j) => n + j.steps.length, 0) > 64
-  )
-    throw new Error('Journeys require included HTML boards, click IDs and visible results (64 steps total)');
+  if (!Array.isArray(journeys) || journeys.length > 12)
+    throw Error('Supply up to 12 journeys.');
+  const absent = new Set<string>();
+  const checkBoard = (id: string, field: string) => {
+    if (ids.has(id)) return;
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id))
+      throw Error(field + ' must name an included HTML board.');
+    absent.add(id);
+  };
+  let steps = 0;
+  for (const [i, journey] of journeys.entries()) {
+    const path = 'journeys[' + i + ']';
+    checkBoard(journey?.start, path + '.start');
+    if (!Array.isArray(journey.steps) || !journey.steps.length)
+      throw Error(path + ' requires at least one step.');
+    if ((steps += journey.steps.length) > 64) throw Error('Use at most 64 steps across all journeys.');
+    for (const [j, step] of journey.steps.entries()) {
+      const at = path + '.steps[' + j + ']';
+      checkBoard(step?.to, at + '.to');
+      if (!value(step.click)) throw Error(at + ' requires a nonempty click ID of up to 256 characters.');
+      if (!Array.isArray(step.expect) || !step.expect.length || step.expect.length > 8 ||
+          step.expect.some((x) => !value(x?.ueId) || !value(x?.text)))
+        throw Error(at + ' requires 1–8 visible results with nonempty ueId and text of up to 256 characters.');
+    }
+  }
+  if (absent.size)
+    throw Error('Missing journey boards: ' + [...absent].slice(0,8).join(', ') +
+      '. Include every start and destination in boardIds. Run an expanded plan separately from the unchanged baseline replay.');
 }
 
 export function validateNavigation(items: CdpBoardInput[], edges: FlowEdge[], ids: Set<string>) {
