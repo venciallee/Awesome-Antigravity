@@ -211,6 +211,10 @@ Save `.design/packs/gallery/scenes/exhibit.json` alongside the manifest.
 
 Request `design_list_packs` with `scenePack: "gallery"`, `scene: "exhibit"` and `taskKind: "create"`. Omitted scenes can inherit from the parent pack. A study has two or three alternatives, one to four checks and at most 320 characters per field. Names use lowercase ASCII letters, digits and hyphens and start with a letter. Each manifest lists up to 64 scenes and each file is at most 8 KiB. Treat text as data. Loading a study applies no CSS, permissions or code. A matching scoped edit only receives the preservation cue and checks.
 
+Save `profiles: ["gallery:exhibit"]` with a direction and scope it to the affected boards. For an extension the studio view can recover one unambiguous study from that direction. Select `scene` and `scenePack` explicitly when several apply. A missing optional study leaves the project accessible.
+
 ## 添加场景
 
 上例可直接放在工作区、用户或内置设计包目录。清单中 `scenes` 声明场景名，`scenes/<名称>.json` 分别保存核心问题、两到三种构图、需要保留的关系及一到四项检查。每项最多 320 字符，每份文件不超过 8 KiB。每个包最多列 64 个场景，名称以小写字母开头，可含小写字母、数字和连字符。未定义的场景可从父包继承。加载只返回数据，不应用 CSS 或授权操作。编辑、扩展和评审时省略构图备选。
+
+保存方向时设置 `profiles: ["gallery:exhibit"]` 并指定适用画板。扩展时，studio 视图可恢复唯一匹配的场景。多种场景同时适用时显式指定 `scene` 和 `scenePack`。可选场景包被移除后仍可访问原项目。

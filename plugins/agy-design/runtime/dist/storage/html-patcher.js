@@ -644,6 +644,50 @@ function findAttrSpanInOpenTag(
   return null;
 }
 
+// Imported fragments often have no named tokens. Report a bounded sample of
+// literal styles on real opening tags, never the page text or arbitrary CSS.
+export function inlineReference(source        ) {
+  const hex = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
+  const size = /^\d{1,4}(?:\.\d{1,5})?(?:px|rem|em)$/;
+  const fills = new Map                (),
+    type = new Map                ();
+  const remember = (m                     , key        ) => m.set(key, (m.get(key) ?? 0) + 1);
+  const tags = scanHtmlTags(source.slice(0, 262144)).filter(
+    (t) => t.kind === 'open' && !RAW_TEXT_TAGS.has(t.tagName),
+  );
+  const body = tags.findIndex((t) => t.tagName === 'body');
+  let canvas                    , ink                    ;
+  for (const tag of tags.slice(Math.max(0, body), Math.max(0, body) + 600)) {
+    const raw = tag.attrs.get('style');
+    if (!raw || tag.attrs.has('hidden') || tag.attrs.get('aria-hidden') === 'true') continue;
+    const style = parseCssDeclarations(raw);
+    if (style.get('display') === 'none' || style.get('visibility') === 'hidden') continue;
+    const fill = style.get('background-color') ?? style.get('background') ?? '',
+      radius = style.get('border-radius') ?? '';
+    const color = style.get('color') ?? '',
+      font = style.get('font-size') ?? '';
+    if (tag === tags[0] || tag === tags[body] || tag === tags[body + 1]) {
+      if (hex.test(fill)) canvas ??= fill;
+      if (hex.test(color)) ink ??= color;
+    }
+    if (hex.test(fill) && size.test(radius)) remember(fills, fill + ' ' + radius);
+    if (size.test(font)) remember(type, font);
+  }
+  const sample = (m                     , limit        ) =>
+    [...m]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit)
+      .map(([v]) => v);
+  return canvas || ink || fills.size || type.size
+    ? {
+        ...(canvas ? { canvas } : {}),
+        ...(ink ? { ink } : {}),
+        surfaces: sample(fills, 5),
+        fontSizes: sample(type, 6),
+      }
+    : undefined;
+}
+
 /** Resolve only document or outer element attributes, never selectors, comments or nested examples. */
 export function declaredSurfaceMode(source       )                          {
   const elements=scanHtmlTags(source).filter(t=>t.kind==='open'&&!RAW_TEXT_TAGS.has(t.tagName));

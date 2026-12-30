@@ -285,3 +285,49 @@ export function sceneStudy(
     checks: list(raw.checks, 1, 4),
   };
 }
+
+// A saved scene is a local design reference. Scope it to the current decision
+// and avoid borrowing an unrelated platform's visual language.
+export function studioStudy(
+  pluginRoot: string,
+  workspace: string,
+  input: {
+    task: string;
+    platform?: unknown;
+    scene?: unknown;
+    pack?: unknown;
+    profiles: string[];
+  },
+) {
+  if (input.task === 'import') return {};
+  if (input.scene !== undefined)
+    return { study: sceneStudy(pluginRoot, workspace, input.scene, input.task, input.pack) };
+  if (input.task !== 'extend') return {};
+  const family = ['ios', 'android', 'miniprogram'].includes(String(input.platform))
+    ? 'mobile'
+    : input.platform === 'web'
+      ? 'web'
+      : input.platform === 'game'
+        ? 'game'
+        : input.platform === 'motion' || input.platform === '3d'
+          ? 'cg'
+          : undefined;
+  const options = input.profiles.flatMap((p) => {
+    const pair = p.split(':');
+    if (pair.length === 2 && validScene(pair[0]) && validScene(pair[1]))
+      return [{ pack: pair[0], id: pair[1] }];
+    if (!validScene(p) || !['poster', 'xiaohongshu', 'instagram', 'mobile', 'web', 'game', 'cg'].includes(p))
+      return [];
+    if (family && p !== family) return [];
+    return [{ pack: 'art-direction', id: p }];
+  });
+  const selected = input.pack === undefined && options.length === 1 ? options[0] : undefined;
+  const scene = selected?.id ?? family;
+  if (!scene) return {};
+  try {
+    return { study: sceneStudy(pluginRoot, workspace, scene, input.task, selected?.pack ?? input.pack) };
+  } catch {
+    // Optional local extensions can disappear. Keep core project access intact.
+    return { studyUnavailable: scene };
+  }
+}

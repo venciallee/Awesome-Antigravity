@@ -92,7 +92,7 @@ export function readComposition() {
     truncated: nodes.length > 128 || all.length > 2200,
   };
 }
-export type Composition = ReturnType<typeof readComposition>;
+export type Composition = ReturnType<typeof readComposition> & {cropImage?:string};
 
 export function compositionFindings(
   boards: BoardEntry[],
@@ -191,4 +191,83 @@ export function compositionFindings(
     }
   }
   return findings;
+}
+
+// A direction can outlive its candidate probe. Keep the original relationships
+// through promotion, while allowing deliberate reflow at other aspect ratios.
+export function compareDirectionLayouts(
+  groups: readonly import('../storage/direction.ts').Direction[],
+  boards: readonly BoardEntry[],
+  current: Map<string, Composition>,
+) {
+  const findings: EvalFinding[] = [];
+  const comparisons: {
+    boardId: string;
+    reference: string;
+    direction: string;
+    matched: string[];
+    missing: string[];
+    moved: string[];
+    reflow: boolean;
+  }[] = [];
+  const unique = (anchors: Composition['anchors']) =>
+    new Map(
+      anchors.filter((a) => anchors.filter((b) => b.role === a.role).length === 1).map((a) => [a.role, a]),
+    );
+  for (const g of groups) {
+    const sources = Object.entries(g.comparison?.compositions ?? {});
+    if (!sources.length) continue;
+    for (const board of boards) {
+      if (board.zone === 'exploration' || (g.boardIds.length && !g.boardIds.includes(board.id))) continue;
+      const actual = current.get(board.id);
+      if (!actual || actual.truncated) continue;
+      for (const [reference, base] of sources) {
+        if (g.references.includes(board.id) && reference !== board.id) continue;
+        const prev = unique(base.anchors),
+          now = unique(actual.anchors);
+        if (prev.size < 2) continue;
+        const reflow = Math.abs(board.w / board.h / (base.width / base.height) - 1) > 0.1;
+        const matched: string[] = [],
+          missing: string[] = [],
+          moved: string[] = [];
+        for (const [role, p] of prev) {
+          const q = now.get(role);
+          if (!q) {
+            missing.push(role);
+            continue;
+          }
+          matched.push(role);
+          const shift = Math.max(
+            Math.abs(p.x + p.width / 2 - q.x - q.width / 2),
+            Math.abs(p.y + p.height / 2 - q.y - q.height / 2),
+          );
+          const size = (p.width * p.height) / (q.width * q.height);
+          if (!reflow && (shift > 0.18 || size > 2 || size < 0.5)) moved.push(role);
+        }
+        if (!g.boardIds.length && !g.references.includes(board.id) && matched.length < 2) continue;
+        comparisons.push({ boardId: board.id, reference, direction: g.id, matched, missing, moved, reflow });
+        if (missing.length || moved.length)
+          findings.push({
+            id: 'COMPOSITION-REFERENCE',
+            boardId: board.id,
+            layer: 1,
+            category: 'continuity',
+            severity: 'P2',
+            message:
+              'Review against ' +
+              reference +
+              ' in ' +
+              g.id +
+              '. Missing or ambiguous landmarks: ' +
+              (missing.join(', ') || 'none') +
+              '. Large shifts in position or area: ' +
+              (moved.join(', ') || 'none') +
+              '.',
+            fixHint:
+              'Compare the chosen and current renders. Restore the identifying relationship or explain the task constraint behind a deliberate change.',
+          });
+      }
+    }
+  }
+  return { findings, comparisons };
 }

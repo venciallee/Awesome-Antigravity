@@ -14,7 +14,17 @@ import { readSystem, systemConflicts, tokenOrigin } from './design-system.js';
                            
                   
                      
-                                                                                                                        
+                
+                  
+                  
+                   
+                                         
+                                   
+                          
+             
+                                                                                                         
+      
+    
  
                                                           
 export function readDirections(root        )            {
@@ -33,7 +43,11 @@ function strings(list         , max        )           {
   return Array.from(new Set(list));
 }
 
-export function saveDirection(root        , args                         , comparison                         ) {
+export function saveDirection(
+  root        ,
+  args                         ,
+  comparison                          ,
+) {
   return withBoardLock(root, 'directions', () => {
     const d = readDirections(root),
       m = readManifest(root);
@@ -51,18 +65,28 @@ export function saveDirection(root        , args                         , compa
     const status = args.status === 'chosen' ? 'chosen' : 'provisional';
     if ((status === 'chosen' || previous?.status === 'chosen') && args.userSelected !== true)
       throw new Error('A user selection is required to lock or change a chosen direction');
+    const references = strings(args.references ?? previous?.references, 12);
+    const capture =
+      comparison ??
+      (JSON.stringify(references) === JSON.stringify(previous?.references)
+        ? previous?.comparison
+        : undefined);
     const item            = {
       id,
       status,
-      ...(comparison?{comparison}:{}),
+      ...(capture ? { comparison: capture } : {}),
       cue: args.cue,
-      preserve: strings(args.preserve, 12),
-      variations: strings(args.variations, 12),
-      boardIds: strings(args.boardIds, 128),
-      references: strings(args.references, 12),
-      roles: strings(args.roles, 32),
-      profiles: strings(args.profiles, 12),
-      ...(args.theme === 'light' || args.theme === 'dark' ? { theme: args.theme } : {}),
+      preserve: strings(args.preserve ?? previous?.preserve, 12),
+      variations: strings(args.variations ?? previous?.variations, 12),
+      boardIds: strings(args.boardIds ?? previous?.boardIds, 128),
+      references,
+      roles: strings(args.roles ?? previous?.roles, 32),
+      profiles: strings(args.profiles ?? previous?.profiles, 12),
+      ...(args.theme === 'light' || args.theme === 'dark'
+        ? { theme: args.theme }
+        : args.theme === undefined && previous?.theme
+          ? { theme: previous.theme }
+          : {}),
     };
     for (const ref of [...item.references, ...item.boardIds])
       if (!Object.hasOwn(m.boards, ref)) throw new Error('Unknown board ' + ref);
@@ -78,7 +102,9 @@ export function designContext(root        , m                , boardId         ,
     system = readSystem(root);
   const relevant = d.items.filter((t) => !boardId || !t.boardIds.length || t.boardIds.includes(boardId));
   const scope = boardId ? m.boards[boardId] : undefined;
-  const hasProduct=Object.values(m.boards).some(b=>b.status!=='archived'&&b.zone!=='exploration'&&!b.hidden);
+  const hasProduct = Object.values(m.boards).some(
+    (b) => b.status !== 'archived' && b.zone !== 'exploration' && !b.hidden,
+  );
   const task =
     kind === 'import' || kind === 'extend' || kind === 'create' || kind === 'edit'
       ? kind
@@ -106,7 +132,12 @@ export function designContext(root        , m                , boardId         ,
     revision: d.revision,
     decisions: relevant.slice(-8),
     omitted: Math.max(0, relevant.length - 8),
-    system: { tokenOrigin: tokenOrigin(root,system), sources: Object.keys(system), conflicts: systemConflicts(system).slice(0, 12), sample: colors },
+    system: {
+      tokenOrigin: tokenOrigin(root, system),
+      sources: Object.keys(system),
+      conflicts: systemConflicts(system).slice(0, 12),
+      sample: colors,
+    },
     activePacks: m.activePacks,
     scope: scope
       ? {

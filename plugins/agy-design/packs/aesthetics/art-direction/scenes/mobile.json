@@ -7,6 +7,7 @@
   "preserve": "Keep the same object, state words, unit, type hierarchy, navigation and hit areas under both themes. Use the platform’s own safe areas and feedback.",
   "checks": [
     "Trace the next action after changing a non-default object, after interruption and after return.",
+    "Read the settled screen on its own. Keep distinguishing details visible. Remove repeated confirmations that compete with the outcome. Check equivalent actions side by side.",
     "Read the status and hit the action at narrow width and double text. A full-screen image does not prove either."
   ]
 }

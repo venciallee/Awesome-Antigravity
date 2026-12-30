@@ -19,6 +19,7 @@ interface Run {
   findings?: readonly { severity: string }[];
   metrics?: Record<string, unknown>;
   screenshots?: Record<string, string>;
+  compositions?: Record<string,{crop?:string;cropImage?:string}>;
   evidence?: Record<string, { screenshotSha256: string | null }>;
   interactions?: readonly {
     boardId: string;
@@ -39,7 +40,7 @@ interface Run {
     control?: { id: string; screenshot: string };
   }[];
   routes?: readonly { from: string; to: string; click: string; passed: boolean; screenshot?: string }[];
-  playback?: readonly { boardId: string; timeMs: number; passed: boolean; screenshot: string }[];
+  playback?: readonly { boardId: string; timeMs: number; passed: boolean; screenshot: string; regionImages?: {before:string;after:string} }[];
   actionCoverage?: { lost: readonly unknown[] };
 }
 type Image = { board: string; file: string; width: number; height: number; sha256: string; action?: string };
@@ -88,7 +89,7 @@ export function inspectRun(root: string, report: Run, prior?: Run) {
   ) {
     if (
       !file ||
-      !/^(shots|steps|viewports|journeys|playback)\/[^/\\]+\.png$/.test(file) ||
+      !/^(shots|steps|viewports|journeys|playback|crops)\/[^/\\]+\.png$/.test(file) ||
       !file.startsWith(kind + '/')
     ) {
       gaps.push(board + ': missing ' + kind);
@@ -121,6 +122,9 @@ export function inspectRun(root: string, report: Run, prior?: Run) {
       report.evidence?.[board]?.screenshotSha256,
     );
   }
+  for(const [board,layout] of Object.entries(report.compositions??{})){
+    if(layout.cropImage)capture(board,layout.cropImage,'crops');
+  }
   for (const board of new Set([...Object.keys(report.metrics ?? {}), ...(report.proof?.boardIds ?? [])]))
     if (!byBoard.has(board)) gaps.push('Missing board capture ' + board);
   if (!byBoard.size || report.engine?.chromiumAvailable !== true) gaps.push('No live board captures');
@@ -138,6 +142,10 @@ export function inspectRun(root: string, report: Run, prior?: Run) {
   for (const s of report.playback ?? []) {
     if (!s.passed) failed.push(s.boardId + '/' + s.timeMs);
     capture(s.boardId, s.screenshot, 'playback', s.timeMs + 'ms');
+    if(s.regionImages){
+      capture(s.boardId,s.regionImages.before,'playback','before '+s.timeMs+'ms');
+      capture(s.boardId,s.regionImages.after,'playback','at '+s.timeMs+'ms');
+    }
   }
   for (const v of report.viewports ?? []) {
     if (!v.passed) failed.push(v.boardId + '/' + v.width + 'x' + v.height);

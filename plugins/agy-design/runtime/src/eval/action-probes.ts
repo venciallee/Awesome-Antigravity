@@ -1,3 +1,4 @@
+import { localElement } from '../shared/lookup.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RawCdpClient } from '../export/cdp.ts';
@@ -8,7 +9,12 @@ export interface InteractionCheck {
   click: string;
   /** At most one visible enabled trigger for this decision, consumed by the click. */
   singleUseIntent?: string;
-  expect: Array<{ ueId: string; text: string; change?: 'appears'|'updates'|'unchanged'; exact?:boolean }>;
+  expect: Array<{
+    ueId: string;
+    text: string;
+    change?: 'appears' | 'updates' | 'unchanged';
+    exact?: boolean;
+  }>;
 }
 
 export interface InteractionResult {
@@ -27,14 +33,19 @@ export function validateChecks(checks: InteractionCheck[], boards: Set<string>):
     if (!boards.has(step?.boardId)) throw new Error('interactionChecks must target a selected HTML board');
     if (
       !valid(step.click) ||
-      (step.singleUseIntent !== undefined && (typeof step.singleUseIntent !== 'string' ||
-        !/^[a-zA-Z0-9_-][a-zA-Z0-9._:-]{0,95}$/.test(step.singleUseIntent))) ||
+      (step.singleUseIntent !== undefined &&
+        (typeof step.singleUseIntent !== 'string' ||
+          !/^[a-zA-Z0-9_-][a-zA-Z0-9._:-]{0,95}$/.test(step.singleUseIntent))) ||
       !Array.isArray(step.expect) ||
       !step.expect.length ||
       step.expect.length > 8 ||
-      step.expect.some((e) => !valid(e?.ueId) || !valid(e?.text) ||
-        (e.change!==undefined&&!['appears','updates','unchanged'].includes(e.change))||
-        (e.exact!==undefined&&typeof e.exact!=='boolean'))
+      step.expect.some(
+        (e) =>
+          !valid(e?.ueId) ||
+          !valid(e?.text) ||
+          (e.change !== undefined && !['appears', 'updates', 'unchanged'].includes(e.change)) ||
+          (e.exact !== undefined && typeof e.exact !== 'boolean'),
+      )
     ) {
       throw new Error('Each click needs 1–8 expected visible text values with ueId and text');
     }
@@ -46,29 +57,38 @@ export function validateChecks(checks: InteractionCheck[], boards: Set<string>):
 export function exposedHiddenAction() {
   const root = document.getElementById('ag-preview-root') ?? document.body;
   if (!root.querySelector('[hidden]')) return null;
-  for (const el of root.querySelectorAll<HTMLElement>('button,a[href],input,select,textarea,[role=button],[data-action]')) {
-    if (!el.closest('[hidden]:not([hidden="until-found" i])') ||
-        el.closest('[inert],:disabled,[aria-disabled=true]') ||
-        !el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
-    const r=el.getBoundingClientRect();
-    const left=Math.max(0,r.left), right=Math.min(innerWidth,r.right);
-    const top=Math.max(0,r.top), bottom=Math.min(innerHeight,r.bottom);
-    if(right<=left || bottom<=top || !el.contains(document.elementFromPoint((left+right)/2,(top+bottom)/2)))continue;
-    return (el.dataset.ueId || el.localName).slice(0,120);
+  for (const el of root.querySelectorAll<HTMLElement>(
+    'button,a[href],input,select,textarea,[role=button],[data-action]',
+  )) {
+    if (
+      !el.closest('[hidden]:not([hidden="until-found" i])') ||
+      el.closest('[inert],:disabled,[aria-disabled=true]') ||
+      !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    )
+      continue;
+    const r = el.getBoundingClientRect();
+    const left = Math.max(0, r.left),
+      right = Math.min(innerWidth, r.right);
+    const top = Math.max(0, r.top),
+      bottom = Math.min(innerHeight, r.bottom);
+    if (
+      right <= left ||
+      bottom <= top ||
+      !el.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
+    )
+      continue;
+    return (el.dataset.ueId || el.localName).slice(0, 120);
   }
   return null;
 }
 
 // Runs inside a disposable preview. Resolve by stable ID again after renders replace nodes.
-function inspectActions() {
+function inspectActions(lookup: typeof localElement) {
   const root = document.getElementById('ag-preview-root')!;
   const visible = (el: Element) =>
     el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getClientRects().length > 0;
   const enabled = (el: Element) => !el.closest(':disabled,[inert],[aria-disabled=true]');
-  const find = (id: string) => {
-    const matches = root.querySelectorAll<HTMLElement>('[data-ue-id="' + CSS.escape(id) + '"]');
-    return matches.length === 1 ? matches[0] : undefined;
-  };
+  const find = (id: string) => lookup(root, id);
   const toggle = (el: Element) =>
     ['aria-checked', 'aria-selected', 'aria-pressed', 'aria-expanded'].find((attr) =>
       /^(true|false)$/.test(el.getAttribute(attr) ?? ''),
@@ -101,8 +121,9 @@ function inspectActions() {
     ]);
   const normalize = (s: string) => s.replace(/\s+/g, ' ').trim();
   const matchingIntent = (intent: string) =>
-    Array.from(root.querySelectorAll<HTMLElement>('[data-intent]')).filter(el=>
-      el.dataset.intent === intent && visible(el) && enabled(el));
+    Array.from(root.querySelectorAll<HTMLElement>('[data-intent]')).filter(
+      (el) => el.dataset.intent === intent && visible(el) && enabled(el),
+    );
   return {
     matchingIntent,
     ids: buttons.map((el) => el.dataset.ueId ?? ''),
@@ -128,13 +149,21 @@ function inspectActions() {
               .map((node) => node.getAttribute('data-ue-id'))
           : [];
       // Capture only requested target states after bringing the trigger into view.
-      const initial=expected.map(c=>{
-        if(!c.change)return null;
-        const node=find(c.ueId);
-        if(!node||!visible(node))return null;
-        const b=node.getBoundingClientRect();
-        if(b.width<=0||b.height<=0||b.right<=0||b.bottom<=0||b.top>=innerHeight||b.left>=innerWidth)return null;
-        return normalize(node.innerText??node.textContent??'');
+      const initial = expected.map((c) => {
+        if (!c.change) return null;
+        const node = find(c.ueId);
+        if (!node || !visible(node)) return null;
+        const b = node.getBoundingClientRect();
+        if (
+          b.width <= 0 ||
+          b.height <= 0 ||
+          b.right <= 0 ||
+          b.bottom <= 0 ||
+          b.top >= innerHeight ||
+          b.left >= innerWidth
+        )
+          return null;
+        return normalize(node.innerText ?? node.textContent ?? '');
       });
       return { x, y, attr, wanted, before, siblings, initial };
     },
@@ -170,8 +199,9 @@ export async function auditActions(
   findings: EvalFinding[],
   results: InteractionResult[],
   outputDir: string,
+  priorAutomatic: ReadonlySet<string> = new Set(),
 ): Promise<void> {
-  const inspect = '(' + inspectActions.toString() + ')()';
+  const inspect = '(' + inspectActions.toString() + ')(' + localElement.toString() + ')';
   const isolated = isolatePreview(html);
   const reset = async () => {
     await client.navigate('about:blank');
@@ -198,8 +228,15 @@ export async function auditActions(
     record('', 'auto', 'ACTION-ERROR', errors.splice(0).join(' ').slice(0, 320));
     return;
   }
-  const ids = await client.evaluate<string[]>(inspect + '.ids');
-  const automatic = ids.filter((id) => !flowIds.has(id) && !checks.some((step) => step.click === id));
+  const { ids, declared } = await client.evaluate<{ ids: string[]; declared: string[] }>(`(()=>{
+    const {ids,find}=${inspect};
+    return {ids,declared:${JSON.stringify(checks.map((s) => s.click))}.map(id=>find(id)?.dataset.ueId??id)};
+  })()`);
+  // Previously, a short component target also ran under its full automatic
+  // ID. Repeat that independent observation for legacy comparisons.
+  const automatic = ids.filter(
+    (id) => !flowIds.has(id) && (!declared.includes(id) || priorAutomatic.has(id)),
+  );
   if (automatic.length > 32)
     record(
       '',
@@ -211,7 +248,7 @@ export async function auditActions(
   const steps = [...independent, ...checks];
   for (let i = 0; i < steps.length; i++) {
     const { click, expect } = steps[i]!;
-    const intent = checks[i-independent.length]?.singleUseIntent;
+    const intent = checks[i - independent.length]?.singleUseIntent;
     const mode = expect.length ? 'journey' : 'auto';
     if (i && (mode === 'auto' || i === independent.length)) await reset();
     const target = await client.evaluate<{
@@ -221,18 +258,31 @@ export async function auditActions(
       wanted: string | null;
       before: string;
       siblings: string[];
-      initial:(string|null)[];
+      initial: (string | null)[];
     } | null>(inspect + '.locate(' + JSON.stringify(click) + ',' + JSON.stringify(expect) + ')');
     if (!target) {
-      record(click, mode, 'ACTION-BLOCKED', 'Click target is missing, ambiguous, disabled, hidden or covered.');
+      record(
+        click,
+        mode,
+        'ACTION-BLOCKED',
+        'Click target is missing, ambiguous, disabled, hidden or covered.',
+      );
       continue;
     }
-    if(intent && !await client.evaluate<boolean>(`(() => {
+    if (
+      intent &&
+      !(await client.evaluate<boolean>(`(() => {
       const {matchingIntent,find}=${inspect};
       const matches=matchingIntent(${JSON.stringify(intent)});
       return matches.length===1 && matches[0]===find(${JSON.stringify(click)});
-    })()`)){
-      record(click,mode,'ACTION-INTENT','Expected exactly one available trigger for '+intent+' on this screen.');
+    })()`))
+    ) {
+      record(
+        click,
+        mode,
+        'ACTION-INTENT',
+        'Expected exactly one available trigger for ' + intent + ' on this screen.',
+      );
       continue;
     }
     const { x, y } = target;
@@ -241,7 +291,7 @@ export async function auditActions(
     }
     const outcome = await client.evaluate<{ code: string; detail: string }>(`(async () => {
       const {find,visible,state,normalize,matchingIntent} = ${inspect};
-      const singleUse = ${JSON.stringify(intent??null)};
+      const singleUse = ${JSON.stringify(intent ?? null)};
       const {attr,wanted,before,siblings,initial} = ${JSON.stringify(target)};
       const checks = ${JSON.stringify(expect)};
       const started = performance.now();
@@ -302,7 +352,7 @@ export async function auditActions(
     })()`);
     if (errors.length) record(click, mode, 'ACTION-ERROR', errors.splice(0).join(' ').slice(0, 320));
     else record(click, mode, outcome.code, outcome.detail);
-    if (mode === 'journey' || outcome.code==='ACTION-HIDDEN') {
+    if (mode === 'journey' || outcome.code === 'ACTION-HIDDEN') {
       const path = 'steps/step-' + results.length + '.png';
       mkdirSync(join(outputDir, 'steps'), { recursive: true });
       writeFileSync(join(outputDir, path), await client.screenshot({ format: 'png' }));

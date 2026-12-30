@@ -1,3 +1,4 @@
+import {localElement} from '../shared/lookup.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
                                                      
@@ -317,7 +318,7 @@ export async function auditViewports(
     }
     if (responsive && width === 320 && firstControl && result.screenshot) {
       const reachable = await client.evaluate         (
-        '(' + reachMobileControl.toString() + ')(' + JSON.stringify(firstControl) + ')',
+        '(' + reachMobileControl.toString() + ')(' + JSON.stringify(firstControl) + ',' + localElement.toString() + ')',
       );
       const screenshot = result.screenshot.replace(/\.png$/, '-control.png');
       writeFileSync(join(outputDir, screenshot), await client.screenshot({ format: 'png' }));

@@ -43,12 +43,15 @@ export function editSource(text: string, edit: SourceEdit): string {
   if (!Array.isArray(edit.replacements) || !edit.replacements.length || edit.replacements.length > 32) {
     throw new Error('Expected 1–32 literal replacements');
   }
-  const spans = edit.replacements.map(pair => {
+  const spans = edit.replacements.map((pair, index) => {
     if (typeof pair?.find !== 'string' || !pair.find || typeof pair.replace !== 'string') {
       throw new Error('Each replacement needs non-empty find and string replace');
     }
     const start = text.indexOf(pair.find);
-    if (start < 0 || text.indexOf(pair.find, start + 1) !== -1) throw new Error('Expected one exact match per edit');
+    if (start < 0 || text.indexOf(pair.find, start + 1) !== -1) {
+      const reason = start < 0 ? 'no match. Read the current layer' : 'multiple matches. Include unique surrounding text';
+      throw new Error('Expected one exact match per edit. Replacement ' + (index + 1) + ' has ' + reason + '. No edits applied.');
+    }
     return { start, end: start + pair.find.length, value: pair.replace };
   }).sort((a, b) => a.start - b.start);
   let cursor = 0, next = '';

@@ -71,6 +71,10 @@ Ask for a mobile task, a web composition, a poster, a Xiaohongshu cover, Instagr
 
 Use `design_list_packs` with `scene` and `taskKind` to load one study. Use `create` for alternatives and `extend`, `edit` or `review` for existing work. [Add a scene](../../plugins/agy-design/packs/SCHEMA.md#optional-scene-studies) without changing the runtime. Use the same `data-composition` names for the subject, title, evidence or action on comparable explorations. For a centered square crop use `data-preview-crop="1:1"` on the root and `data-crop-safe` on essential details. Review the actual image too. Geometry cannot identify a face or decide taste.
 
+When extending a project, request the target platforms together, for example `platforms: ["ios","android","web"]` in the studio view. Check each example against its rendered state. The samples describe inline values and may omit inherited styles. When you pick a composition, keep the same named landmarks so the next review can show which disappeared or moved. A change of aspect ratio allows reflow. Inspect the saved center crops alongside the full images.
+
+For animation, supply a normalized `region` inside the `changed` element of a playback check, for example `{"x":0.2,"y":0.1,"width":0.3,"height":0.4}`. Compare the two saved frames. Pixel changes alone cannot confirm the intended gesture.
+
 Where project-wide token editing is authorized, preview `design_index_system` with `roleTokens: [{"role":"label-ink","value":"#203731"}]`. Inspect the affected drafts and source values, then pass the same list with `previewOnly:false` and `expectedHash` from `previewHash`. Use the returned `var(--ag-inherited-label-ink)` in matching roles. This writes project token files and may affect every consumer. Keep separate values for different themes and platforms.
 
 Author inspection stays separate from independent evidence. Supply `reviewer` as `independent` or `user` only for an actual external observation. The [optional model review command](../../plugins/agy-design/evals/visual/README.md#optional-model-review) sends approved image pairs and briefs to a chosen AGY model in both orders. It can consume model quota. The default probe makes no such request.
@@ -310,6 +314,10 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 可指定手机任务、网页、海报、小红书封面、Instagram 物料、游戏或 CG 镜头。例如「用同一件静物做海报、竖版封面和故事图，方裁后仍能读清活动名」。需要在线素材或概念图时可指定 Banana。模型是否可用取决于宿主。沿用项目的品牌与已验证交互。
 
 用 `design_list_packs` 的 `scene` 和 `taskKind` 按需读取一份指导。`create` 返回构图备选，`extend`、`edit` 和 `review` 聚焦已有设计。可直接[添加新场景](../../plugins/agy-design/packs/SCHEMA.md#添加场景)。给可比较的备选稿用相同的 `data-composition` 标记主体、标题、依据或操作。在根元素设置 `data-preview-crop="1:1"`，给方形居中裁切后仍需保留的元素添加 `data-crop-safe`。几何检查无法判断画面美感或图片中的主体，还需要查看实图。
+
+扩展项目时，可在 studio 视图用 `platforms: ["ios","android","web"]` 同时指定目标平台。每个平台的样例只摘取行内样式，继承样式可能缺失，需对照对应状态的渲染图。选定方向后保留构图标记，后续评审会列出哪些元素消失或移位。宽高比变化时允许重排。检查社交媒体图时可以直接对照原画和保存的居中裁切图。
+
+动画回放可在 `changed` 元素内指定局部区域 `region`，如 `{"x":0.2,"y":0.1,"width":0.3,"height":0.4}`。各值按元素宽高归一化。对照保存的前后两帧查看具体动作，像素变化本身不能证明姿势正确。
 
 获准调整项目设计系统时，先用 `design_index_system` 传入 `roleTokens: [{"role":"label-ink","value":"#203731"}]` 预览，核对受影响的草稿和原始值。确认范围后传入相同列表、`previewOnly:false` 及取自 `previewHash` 的 `expectedHash`。在匹配的样式中使用 `var(--ag-inherited-label-ink)`。该操作会写入项目令牌文件，可能影响所有使用者。不同平台或主题应使用各自的值。
 

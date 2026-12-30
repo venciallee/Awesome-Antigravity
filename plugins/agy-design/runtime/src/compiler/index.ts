@@ -1,3 +1,4 @@
+import { localElement } from '../shared/lookup.ts';
 import { approvedRoot, globalStyle, buildVersion } from '../storage/build-inputs.ts';
 import { readManifest } from '../storage/topology.ts';
 import { createGameKit } from '../game/kit.ts';
@@ -960,7 +961,7 @@ function resolvePartSelectors(js: string, html: string, diagnostics: CompileDiag
     candidates.set(local, list);
   }
   const warned = new Set<string>();
-  return js.replace(
+  const resolved=js.replace(
     /(["'`])\[data-ue-id=(["'])([\w.-]+)\2\]\1/g,
     (literal, quote: string, attr: string, local: string) => {
       const matches = candidates.get(local);
@@ -978,6 +979,70 @@ function resolvePartSelectors(js: string, html: string, diagnostics: CompileDiag
       return literal;
     },
   );
+  // Scope only simple exact lookups, e.g. a helper taking an ID parameter.
+  // The runtime helper never splices component strings into executable code.
+  return resolvePartLookups(resolved);
+}
+
+function resolvePartLookups(js: string) {
+  // Leave general selectors, expressions, document queries and other scopes alone.
+  const concat =
+    /^boardRoot\.querySelector\(\s*(['"])\[data-ue-id=(['"])\1\s*\+\s*([a-zA-Z_$][\w$]*)\s*\+\s*\1\2\]\1\s*\)/;
+  const template =
+    /^boardRoot\.querySelector\(\s*\x60\[data-ue-id=(['"])\$\{([a-zA-Z_$][\w$]*)\}\1\]\x60\s*\)/;
+  const call = (variable: string) => '(' + localElement.toString() + ')(boardRoot,' + variable + ')';
+  // Limit replacement to return statements and single-line lookup declarations.
+  // Do not parse lookalikes inside multiline strings, comments or template text.
+  let raw = false,
+    block = false;
+  return js
+    .split('\n')
+    .map((line) => {
+      const eligible =
+        !raw &&
+        !block &&
+        /^\s*(?:return\s+|(?:const|let|var)\s+[\w$]+\s*=\s*(?:\(?[\w$]+\)?\s*=>\s*)?)boardRoot\.querySelector\(/.test(
+          line,
+        );
+      for (let i = 0; i < line.length; i++) {
+        if (block) {
+          if (line.startsWith('*/', i)) {
+            block = false;
+            i++;
+          }
+          continue;
+        }
+        if (line[i] === '\\') {
+          i++;
+          continue;
+        }
+        if (raw) {
+          if (line.charCodeAt(i) === 96) raw = false;
+          continue;
+        }
+        if (line.startsWith('//', i)) break;
+        if (line.startsWith('/*', i)) {
+          block = true;
+          i++;
+          continue;
+        }
+        if (line.charCodeAt(i) === 96) {
+          raw = true;
+          continue;
+        }
+        if (line[i] === '"' || line[i] === "'") {
+          const q = line[i];
+          while (++i < line.length && line[i] !== q) if (line[i] === '\\') i++;
+        }
+      }
+      if (!eligible) return line;
+      const start = line.indexOf('boardRoot.querySelector(');
+      const expr = line.slice(start);
+      const match = concat.exec(expr) ?? template.exec(expr);
+      if (!match || !/^\s*;?\s*$/.test(expr.slice(match[0].length))) return line;
+      return line.slice(0, start) + call(match.at(-1)!) + expr.slice(match[0].length);
+    })
+    .join('\n');
 }
 
 function sanitizeSeparatedLogicJs(

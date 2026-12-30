@@ -72,7 +72,7 @@ import {
   upsertBoard,
 } from '../storage/workspace.ts';
 import { runDesignGc } from '../storage/gc.ts';
-import { listAvailablePacks, resolveActivePacks, sceneStudy } from '../packs/index.ts';
+import { listAvailablePacks, resolveActivePacks, sceneStudy, studioStudy } from '../packs/index.ts';
 import { compileBoard } from '../compiler/index.ts';
 import { getHubBoardPreviews } from '../compiler/hub-previews.ts';
 import { detachComponent, upsertComponent } from '../compiler/parts.ts';
@@ -956,7 +956,9 @@ export function createDesignMcpServer(opts?: {
         type: 'object',
         properties: { workspaceRoot: { type: 'string' }, boardId: { type: 'string', description: 'Include source layer hashes for this HTML board.' },
           taskKind:{type:'string',enum:['edit','extend','create','import']},runId:{type:'string'},
-          view: {type:'string',enum:['studio','full','review']}, batch:{type:'integer',minimum:1,description:'For view=review supply runId and one-based batch. Returns at most six verified capture paths without scores.'}, platform:{type:'string'},referenceBoardId:{type:'string'} },
+          scene:{type:'string',description:'Optional single scene for studio context. Use a named scene when platform alone does not identify the deliverable.'},
+          scenePack:{type:'string'},
+          view: {type:'string',enum:['studio','full','review']}, batch:{type:'integer',minimum:1,description:'For view=review supply runId and one-based batch. Returns at most six verified capture paths without scores.'}, platform:{type:'string'},platforms:{type:'array',minItems:1,maxItems:4,items:{type:'string'},description:'For multi-platform extensions return reference samples per platform. Use instead of platform.'},referenceBoardId:{type:'string'} },
       },
     },
     async (args) => {
@@ -981,7 +983,9 @@ export function createDesignMcpServer(opts?: {
         const images=run&&proof.status!=='stale'?verifiedShots(workspaceRoot,run):{};
         const ref=studio.reference?.id;
         const observed=ref && Object.hasOwn(images,ref) && run?.observed?.[ref];
-        const current={...studio,
+        const target=studio.reference?.platform ?? args.platform ?? studio.referenceSet?.[0]?.platform;
+        const guidance=studioStudy(pluginRoot,workspaceRoot,{task:studio.task,platform:target,scene:args.scene,pack:args.scenePack,profiles:studio.decisions[0]?.profiles??[]});
+        const current={...studio,...guidance,
           ...(observed?{renderedReference:{boardId:ref,runId:run!.proof.runId,source:'observed at authored size, not a project token definition',...observed}}:{}),
           probe:run?{runId:run.proof.runId,status:proof.status,build:run.proof.build,planHash:run.proof.planHash,
           canReplay:!!run.replay,report:'.design/.eval/'+run.proof.runId+'/report.json',
@@ -1308,6 +1312,9 @@ export function createDesignMcpServer(opts?: {
                 },
               },
               changed: { type: 'string' },
+              region: {type:'object',additionalProperties:false,required:['x','y','width','height'],
+                description:'Optional bounds inside changed, normalized to 0–1. Test a local gesture without counting unrelated background movement. Inspect both captures.',
+                properties:Object.fromEntries(['x','y','width','height'].map(k=>[k,{type:'number',minimum:0,maximum:1}]))},
               expect: { type: 'object', required: ['ueId', 'text'], properties: {
                 ueId: { type: 'string' }, text: { type: 'string' },
               }},
@@ -1381,6 +1388,8 @@ export function createDesignMcpServer(opts?: {
         lines.push(id+' · text lines and controls occupy about '+c.textAndControlsPct+'% of the viewport'+(c.truncated?' (partial sample)':'')+'. Check visual hierarchy alongside density. This is not an aesthetic score.');
       }
       const runPath=res.proof ? '.design/.eval/'+res.proof.runId+'/' : '';
+      const cropFiles=Object.entries(res.compositions??{}).filter(([,c])=>c.cropImage);
+      if(runPath&&cropFiles.length)lines.push('Inspect actual center crops: '+JSON.stringify(cropFiles.slice(0,8).map(([id,c])=>({id,ratio:c.crop,file:runPath+c.cropImage}))));
       const clipped=res.viewports?.filter(v=>v.cutLine)??[];
       if(runPath&&clipped.length)lines.push('Inspect clipped lines: '+JSON.stringify(clipped.slice(0,6).map(v=>({
         board:v.boardId,width:v.width,image:runPath+v.cutLine!.screenshot,ueId:v.cutLine!.ueId,container:v.cutLine!.container,

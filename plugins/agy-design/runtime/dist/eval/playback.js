@@ -13,6 +13,7 @@ import { join } from 'node:path';
                      
                                           
                    
+                                                             
  
 
                                  
@@ -20,6 +21,7 @@ import { join } from 'node:path';
                  
                   
                      
+                                             
                  
                                                       
  
@@ -40,6 +42,12 @@ export function validatePlayback(checks                 , boards             )  
       throw new Error('advanceMs must be a non-negative integer');
     }
     duration += step.advanceMs ?? 0;
+    if(step.region!==undefined){
+      const r=step.region;
+      if(!step.changed||!r||typeof r!=='object'||![r.x,r.y,r.width,r.height].every(Number.isFinite)||
+          r.x<0||r.y<0||r.width<=0||r.height<=0||r.x+r.width>1+1e-9||r.y+r.height>1+1e-9)
+        throw Error('A playback region requires changed and a rectangle inside the unit square');
+    }
     const keys = [step.keyDown, step.keyUp].filter(k => k !== undefined);
     if (duration > 30000 || keys.length + Number(step.click !== undefined) > 1 ||
         keys.some(k => typeof k !== 'string' || !/^(Key[A-Z]|Digit[0-9]|Space|Enter|Arrow(Left|Right|Up|Down))$/.test(k)) ||
@@ -118,18 +126,26 @@ export async function auditPlayback(
     }
     return true;
   };
-  const frame = async (id        ) => {
+  const frame = async (id        , region                         ) => {
     const { x, y, width, height } = await locate(id);
-    return client.screenshot({ clip: { x, y, width, height } });
+    if(!region)return client.screenshot({clip:{x,y,width,height}});
+    const clip={x:x+width*region.x,y:y+height*region.y,width:width*region.width,height:height*region.height};
+    const visible=await client.evaluate         (`(()=>{
+      const b=${JSON.stringify(clip)};
+      return b.width>=2 && b.height>=2 && b.x>=0 && b.y>=0 && b.x+b.width<=innerWidth+0.5 && b.y+b.height<=innerHeight+0.5;
+    })()`);
+    if(!visible)throw Error('Playback crop is too small or outside the current viewport');
+    return client.screenshot({clip});
   };
   mkdirSync(join(outputDir, 'playback'), { recursive: true });
   let timeMs = 0;
   for (const step of steps) {
     const screenshot = 'playback/frame-' + (results.length + 1) + '.png';
     let route                         ;
+    let regionImages                               ;
     let detail = '';
     try {
-      const before = step.changed ? await frame(step.changed) : null;
+      const before = step.changed ? await frame(step.changed,step.region) : null;
       if (step.route) {
         route = await searchControls(step.route, press, async id => (await locate(id)).text);
         if (!route.path) detail = 'No winning route in ' + route.attempts + ' bounded candidates';
@@ -146,13 +162,21 @@ export async function auditPlayback(
       if (step.expect && (await locate(step.expect.ueId)).text !== step.expect.text.trim()) {
         detail = 'Wrong visible text at ' + step.expect.ueId;
       }
-      if (before && step.changed && before.equals(await frame(step.changed))) detail = 'No frame change at ' + step.changed;
+      if(before && step.changed){
+        const after=await frame(step.changed,step.region);
+        if(step.region){
+          regionImages={before:screenshot.replace('.png','-before.png'),after:screenshot.replace('.png','-after.png')};
+          writeFileSync(join(outputDir,regionImages.before),before);
+          writeFileSync(join(outputDir,regionImages.after),after);
+        }
+        if(before.equals(after))detail='No frame change at '+step.changed+(step.region?' in the requested region':'');
+      }
     } catch (err) {
       detail = String(err).slice(0, 240);
     }
     if (errors.length) detail = errors.splice(0).join(' ').slice(0, 240);
     writeFileSync(join(outputDir, screenshot), await client.screenshot());
-    results.push({ boardId: step.boardId, timeMs, screenshot, passed: !detail, detail, ...(route ? { route } : {}) });
+    results.push({ boardId: step.boardId, timeMs, screenshot, passed: !detail, detail, ...(regionImages ? {regionImages}:{}), ...(route ? { route } : {}) });
     if (detail) findings.push({
       id: 'PLAYBACK-FAILED', severity: 'P0', boardId: step.boardId, layer: 3, category: 'interaction',
       message: screenshot + ' at ' + timeMs + 'ms: ' + detail,

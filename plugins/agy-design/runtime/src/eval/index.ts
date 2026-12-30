@@ -1,4 +1,4 @@
-import { compositionFindings, type Composition } from './composition.ts';
+import { compareDirectionLayouts, compositionFindings, type Composition } from './composition.ts';
 import { automaticCoverage, selectedPairs, compareThemes, missingActionFindings, pairedChecks, type ActionCoverage, type ThemePair } from './action-coverage.ts';
 import { compareRuns, readRun, verifiedShots, saveDraftSources, replayInputs } from './revisions.ts';
 import { compareRelationships,validateJourneys,validateNavigation,type Journey,type StepResult } from './continuity.ts';
@@ -609,6 +609,7 @@ export async function runDesignProbe(
       (hasController && /\bdata-action\s*=|<button\b|\brole=["'](?:button|radio|tab)["']/i.test(compiledHtml));
     controllerAssets.set(board.id, controllerImages(inputDir, logic));
     htmlBoardsForCdp.push({
+      priorAutomatic:new Set(baseline?.automaticTargets?.filter(t=>t.boardId===board.id).map(t=>t.click)),
       mobileReflow:mobileReflow(board,surfaceHtml),
       longForm:(board.platform==='web'||board.platform==='doc') && board.h>=2*844 && !previewLayout(board,surfaceHtml).fit,
       ...(testClicks ? { checks: boardChecks, playbackChecks: timeline } : {}),
@@ -658,6 +659,8 @@ export async function runDesignProbe(
   allFindings.push(...cdpRes.findings);
   const compositions=Object.fromEntries(cdpRes.compositions??[]);
   allFindings.push(...compositionFindings(targetBoards,cdpRes.compositions??new Map(),baseline?.compositions));
+  const layoutReview=compareDirectionLayouts(groups,targetBoards,cdpRes.compositions??new Map());
+  allFindings.push(...layoutReview.findings);
   const relations=compareRelationships(groups,cdpRes.frames??new Map(),htmlBoardsForCdp);
   allFindings.push(...relations.findings);
   for(const {light,dark} of themePairs){
@@ -785,7 +788,7 @@ export async function runDesignProbe(
   const fullReport = {
     proof,routes,geometry,checkpoint,automaticTargets,actionCoverage,
     themePairs,controls:Object.fromEntries(cdpRes.surfaces??[]),
-    observed:Object.fromEntries(cdpRes.observed??[]),compositions,
+    observed:Object.fromEntries(cdpRes.observed??[]),compositions,layoutReview:layoutReview.comparisons,
     replay:opts?.saveDraft||opts?.repeatBaseline?{interactionChecks:checks,journeys,playbackChecks,activePacks:packIds,layers,evidenceProfile:profile,themePairs}:undefined,
     evidence,
     runId,

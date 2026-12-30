@@ -28,6 +28,7 @@ export interface CdpBoardInput {
   readonly mobileReflow?: boolean;
   readonly longForm?: boolean;
   readonly checks?: InteractionCheck[];
+  readonly priorAutomatic?:ReadonlySet<string>;
   readonly playbackChecks?: PlaybackCheck[];
   readonly activeRules?: readonly PackRule[];
   readonly mergedPackCss?: string;
@@ -2747,8 +2748,11 @@ export async function runCdpProbes(
       await client.send('Accessibility.enable').catch(() => {});
     }
 
-    for (const item of opts.boards) {
+    for (const [index,item] of opts.boards.entries()) {
       opts.signal?.throwIfAborted();
+      // Replacing frame content does not clear the previous document's scroll
+      // position, global callbacks or pending animation work.
+      if(index>0)await client.navigate('about:blank');
       const { board, html } = item;
       const boardFindings: EvalFinding[] = [];
       const jsErrors: string[] = [];
@@ -2823,6 +2827,18 @@ export async function runCdpProbes(
 
         if(runLayer1 && (['web','ios','android','doc'].includes(board.platform)||html.includes('data-composition')||html.includes('data-preview-crop')))
           compositions.set(board.id,await client.evaluate<Composition>('('+readComposition.toString()+')()'));
+        const layout=compositions.get(board.id);
+        if(layout?.crop){
+          const [cw,ch]=layout.crop.split(':').map(Number);
+          const ratio=cw!/ch!;
+          const width=Math.max(1,Math.round(Math.min(board.w,board.h*ratio)));
+          const height=Math.max(1,Math.round(Math.min(board.h,board.w/ratio)));
+          const clip={width,height,x:Math.floor((board.w-width)/2),y:Math.floor((board.h-height)/2)};
+          const file='crops/'+board.id.replace(/[^a-zA-Z0-9_-]/g,'-')+'.png';
+          mkdirSync(join(opts.outputDir,'crops'),{recursive:true});
+          writeFileSync(join(opts.outputDir,file),await client.screenshot({format:'png',clip}));
+          layout.cropImage=file;
+        }
         if(runLayer1 && (board.platform==='ios'||board.platform==='android'||board.platform==='web')){
           observed.set(board.id,await client.evaluate<ObservedStyles>('('+renderedStyles.toString()+')()'));
           const gaps=await client.evaluate<ReturnType<typeof inspectLabelInsets>>('('+inspectLabelInsets.toString()+')()');
@@ -3124,7 +3140,7 @@ export async function runCdpProbes(
               await client.setViewport(board.w, board.h, 2, isMobile);
               await auditActions(
                 client, board.id, preview, item.checks, flowIds, jsErrors,
-                boardFindings, interactions, opts.outputDir,
+                boardFindings, interactions, opts.outputDir, item.priorAutomatic,
               );
             }
             if (item.playbackChecks?.length) {

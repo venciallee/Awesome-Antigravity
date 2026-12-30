@@ -20,6 +20,7 @@ import { join, resolve } from 'node:path';
                                     
                                        
                                                                  
+                                                                 
                            
                     
                  
@@ -39,7 +40,7 @@ import { join, resolve } from 'node:path';
                                                  
       
                                                                                                         
-                                                                                                 
+                                                                                                                                              
                                                 
  
                                                                                                              
@@ -88,7 +89,7 @@ export function inspectRun(root        , report     , prior      ) {
   ) {
     if (
       !file ||
-      !/^(shots|steps|viewports|journeys|playback)\/[^/\\]+\.png$/.test(file) ||
+      !/^(shots|steps|viewports|journeys|playback|crops)\/[^/\\]+\.png$/.test(file) ||
       !file.startsWith(kind + '/')
     ) {
       gaps.push(board + ': missing ' + kind);
@@ -121,6 +122,9 @@ export function inspectRun(root        , report     , prior      ) {
       report.evidence?.[board]?.screenshotSha256,
     );
   }
+  for(const [board,layout] of Object.entries(report.compositions??{})){
+    if(layout.cropImage)capture(board,layout.cropImage,'crops');
+  }
   for (const board of new Set([...Object.keys(report.metrics ?? {}), ...(report.proof?.boardIds ?? [])]))
     if (!byBoard.has(board)) gaps.push('Missing board capture ' + board);
   if (!byBoard.size || report.engine?.chromiumAvailable !== true) gaps.push('No live board captures');
@@ -138,6 +142,10 @@ export function inspectRun(root        , report     , prior      ) {
   for (const s of report.playback ?? []) {
     if (!s.passed) failed.push(s.boardId + '/' + s.timeMs);
     capture(s.boardId, s.screenshot, 'playback', s.timeMs + 'ms');
+    if(s.regionImages){
+      capture(s.boardId,s.regionImages.before,'playback','before '+s.timeMs+'ms');
+      capture(s.boardId,s.regionImages.after,'playback','at '+s.timeMs+'ms');
+    }
   }
   for (const v of report.viewports ?? []) {
     if (!v.passed) failed.push(v.boardId + '/' + v.width + 'x' + v.height);

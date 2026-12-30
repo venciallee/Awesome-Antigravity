@@ -250,7 +250,18 @@ export function directionEvidence(root: string, args: Record<string, unknown>): 
   const images = Object.fromEntries(ids.map((id) => [id, r.evidence[id]!.screenshotSha256!]));
   if (new Set(Object.values(images)).size !== ids.length)
     throw Error('Identical candidate renders. Change the visual premise or reuse the existing direction.');
+  const manifest=readManifest(root);
+  const compositions:NonNullable<NonNullable<Direction['comparison']>['compositions']>={};
+  for(const id of args.references){
+    const board=manifest.boards[id],frame=r.compositions?.[id];
+    if(!board||!frame||frame.truncated||frame.anchors.length>12||frame.anchors.length<2)continue;
+    const anchors=frame.anchors.map(({role,x,y,width,height})=>({role,x,y,width,height}));
+    if(anchors.some(a=>typeof a.role!=='string'||!/^[a-z][a-z0-9-]{0,39}$/.test(a.role)||
+        ![a.x,a.y,a.width,a.height].every(Number.isFinite)||a.width<=0||a.height<=0))continue;
+    compositions[id]={width:board.w,height:board.h,anchors};
+  }
   return {
+    ...(Object.keys(compositions).length?{compositions}:{}),
     runId: r.proof.runId,
     build: r.proof.build,
     reason: args.reason,

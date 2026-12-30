@@ -43,11 +43,10 @@ export async function measureMobileText() {
 
 // The large-text first screen often ends before the control in question.
 // Scroll to it without dispatching an action or changing the prototype's state.
-export async function reachMobileControl(id: string) {
+export async function reachMobileControl(id: string,lookup:typeof import('../shared/lookup.ts').localElement) {
   const root = document.getElementById('ag-preview-root')!;
-  const nodes = root.querySelectorAll<HTMLElement>('[data-ue-id="' + CSS.escape(id) + '"]');
-  const target = nodes[0];
-  if (nodes.length !== 1 || !target || target.closest(':disabled,[inert],[aria-disabled=true]')) return false;
+  const target=lookup(root,id);
+  if (!target || target.closest(':disabled,[inert],[aria-disabled=true]')) return false;
   target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
   await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   if (!target.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;

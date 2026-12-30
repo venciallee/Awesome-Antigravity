@@ -14,7 +14,7 @@ import { getDesignDir, resolveDesignPath, sha256Hex, atomicWriteFile, atomicWrit
 import type { BoardEntry, CanvasManifest } from '../types.ts';
 import { resolveActivePacks } from '../packs/index.ts';
 
-export const buildVersion = '2.5.0';
+export const buildVersion = '2.5.1';
 export const pluginDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 export function readDependency(root: string, rel: string): Buffer | undefined {
