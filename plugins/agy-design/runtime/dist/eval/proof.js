@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { computeSourceHashes } from '../export/release.js';
+import { inventory } from './review.js';
 import { decisionHash } from '../storage/direction.js';
 import {
   atomicWriteJson,
@@ -22,6 +23,7 @@ export function buildIdentity(root        , ids          ) {
                    
                 
                    
+                     
                     
                                              
                                        
@@ -57,6 +59,8 @@ export function currentProof(root        , runId         ) {
       !(x === 'independent visual review' && visual?.status === 'passed') &&
       !(x === 'device replay' && device?.status === 'passed'),
   );
+  if(visual?.status==='passed' && proof.reviewHash && inventory(root,proof.runId).digest!==proof.reviewHash)
+    missing.push('changed review captures');
   const failed = proof.status === 'failed' || [visual, device, simulator].some((x) => x?.status === 'failed');
   return {
     ...proof,
@@ -98,6 +102,11 @@ export function recordReview(root        , args                         ) {
       report.planHash !== args.planHash
     )
       throw Error('Missing, stale or mismatched evidence. Re-run the original scope.');
+    if(args.kind==='visual' && args.status==='passed' && report.reviewHash){
+      const packet=inventory(root,runId);
+      if(packet.digest!==report.reviewHash || args.reviewHash!==packet.digest || packet.gaps.some(g=>g!=='No explicit journey'))
+        throw Error('Missing or changed review captures. Read the current review batches before recording a pass.');
+    }
     const receipt          = {
       kind: args.kind                   ,
       build: report.build,

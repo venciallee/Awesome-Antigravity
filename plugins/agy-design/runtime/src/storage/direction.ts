@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { atomicWriteJson, readManifest, resolveDesignPath, sha256Hex, withBoardLock } from './topology.ts';
-import { readSystem, systemConflicts } from './design-system.ts';
+import { readSystem, systemConflicts, tokenOrigin } from './design-system.ts';
 import type { CanvasManifest } from '../types.ts';
 
 export interface Direction {
@@ -106,7 +106,7 @@ export function designContext(root: string, m: CanvasManifest, boardId?: string,
     revision: d.revision,
     decisions: relevant.slice(-8),
     omitted: Math.max(0, relevant.length - 8),
-    system: { sources: Object.keys(system), conflicts: systemConflicts(system).slice(0, 12), sample: colors },
+    system: { tokenOrigin: tokenOrigin(root,system), sources: Object.keys(system), conflicts: systemConflicts(system).slice(0, 12), sample: colors },
     activePacks: m.activePacks,
     scope: scope
       ? {

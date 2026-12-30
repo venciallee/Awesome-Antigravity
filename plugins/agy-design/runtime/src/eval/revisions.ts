@@ -10,6 +10,7 @@ import type { ViewportResult } from './viewport-probes.ts';
 
 type Outcome = { passed: boolean };
 interface Report {
+  observed?: Record<string, import('./rendered-styles.ts').ObservedStyles>;
   actionCoverage?: import('./action-coverage.ts').ActionCoverage;
   automaticTargets?: { boardId: string; click: string; passed: boolean }[];
   replay?: {

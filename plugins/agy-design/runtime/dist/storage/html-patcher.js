@@ -644,6 +644,20 @@ function findAttrSpanInOpenTag(
   return null;
 }
 
+/** Resolve only document or outer element attributes, never selectors, comments or nested examples. */
+export function declaredSurfaceMode(source       )                          {
+  const elements=scanHtmlTags(source).filter(t=>t.kind==='open'&&!RAW_TEXT_TAGS.has(t.tagName));
+  const body=elements.findIndex(t=>t.tagName==='body');
+  const candidates=body>=0?[elements.find(t=>t.tagName==='html'),elements[body],elements[body+1]]:[elements[0]];
+  for(const el of candidates) {
+    if(!el)continue;
+    const mode=el.attrs.get('data-surface-mode')??(/^ag-(ios|android|miniprogram|window)-frame$/.test(el.tagName)
+      ? el.attrs.get('theme')??el.attrs.get('appearance'):undefined);
+    if(mode?.toLowerCase()==='dark')return 'dark';
+    if(mode?.toLowerCase()==='light')return 'light';
+  }
+}
+
 /** Only the outer surface can request a mobile layout. Ignore embedded demos and quoted markup. */
 export function requestsMobileReflow(source        )          {
   if (!source.includes('data-mobile-layout')) return false;

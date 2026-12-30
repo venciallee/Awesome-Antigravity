@@ -1,8 +1,10 @@
+import { isDeepStrictEqual } from 'node:util';
 import { existsSync, readFileSync } from 'node:fs';
 import {
   atomicWriteFile,
   atomicWriteJson,
   compileTokensToCss,
+  defaultTokensJson,
   resolveDesignPath,
   withBoardLock,
 } from './topology.js';
@@ -48,6 +50,16 @@ export function readSystem(root        )          {
   if (!tokens) return {};
   const legacy = { tokens: JSON.parse(tokens), css: read('tokens.css'), guide: read('DESIGN.md') };
   return read('ue-spec.json') ? { project: legacy } : read('sync-state.json') ? { code: legacy } : {};
+}
+
+// A freshly initialized palette is not evidence of a project's brand.
+export function tokenOrigin(root       , system          ) {
+  const file=resolveDesignPath(root,'tokens.json');
+  if(!existsSync(file))return 'missing';
+  let values        ;
+  try {values=JSON.parse(readFileSync(file,'utf8'));}catch{return 'invalid'}
+  if(isDeepStrictEqual(values,defaultTokensJson()))return 'starter-values';
+  return Object.keys(system??readSystem(root)).length?'indexed':'local-unattributed';
 }
 
 function variables(css = '') {

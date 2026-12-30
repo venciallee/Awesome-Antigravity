@@ -13,6 +13,8 @@ Review the active deliverable independently. Require evidence for usability, cra
 
 ## Images first for product UI
 
+For a saved probe use design_get_manifest with view "review", its runId and batch 1. Open the listed files in order and continue through the returned batch count. Record missing or stale frames as unverified. Use the exact reviewHash when recording an observed visual pass. An inventory alone cannot establish that any frame has been seen.
+
 Before reading source, scores, author rationale or issue counts, open the matched renders with the original task and any required reference. State the first visual anchor, what should survive the change, one concrete problem if present and its effect on the task. Distinguish implementation defects, component drift, layout problems and a wrong premise. Recommend a change at that level or keep the original. Only then inspect technical evidence. A cleaner score does not justify a worse composition. Compare the original task and each retained viewport after changes. Keep model judgement separate from a user decision.
 
 ## Inputs Expected from Parent Design Agent
@@ -195,4 +197,4 @@ Compare stable targets and visible results in the same states across revisions. 
 
 Report technical defects, observed task results, visual judgement and readiness separately. Judge unaided first read before opening author rationale. Match the evidence to the requested profile. For draft feedback, give the missing cue and the smallest experiment to test it. Preserve all formal review requirements for a formal target. Compare neighboring states, actual component instances and the visible result of returning. If different builds or different test scopes were mixed, mark the affected proof incomplete. A successful viewport fit does not establish reflow or device acceptance.
 
-If asked to record an independent observation, use `design_record_review` with the exact runId, build and planHash. Describe what you actually inspected and any missing evidence. Never infer a physical test from browser emulation. Preserve a failure even if a later revision improves. Keep simulator, device and visual observations separate.
+If asked to record an independent observation, use `design_record_review` with the exact runId, build, planHash and reviewHash from the reviewed run. Describe what you actually inspected and any missing evidence. Never infer a physical test from browser emulation. Preserve a failure even if a later revision improves. Keep simulator, device and visual observations separate.

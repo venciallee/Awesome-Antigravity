@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { compileStandaloneBoardPreviewHtml } from '../export/board-preview.ts';
 import { validatePlayback } from './playback.ts';
 import type { PlaybackCheck, PlaybackResult } from './playback.ts';
-import { mobileReflow } from '../export/preview-layout.ts';
+import { inspectRun } from './review.ts';
+import { mobileReflow, previewLayout } from '../export/preview-layout.ts';
 import { viewportPlan, type ViewportResult } from './viewport-probes.ts';
 import { validateChecks } from './action-probes.ts';
 import type { InteractionCheck, InteractionResult } from './action-probes.ts';
@@ -178,6 +179,7 @@ export interface DesignProbeFinding {
 
 export interface RunDesignProbeResult {
   readonly images?:Record<string,string>;
+  readonly review?: {images:number; batches:number; digest:string; gaps:string[]};
   readonly savedDrafts?:string[];
   readonly comparison?:ReturnType<typeof compareRuns>;
   readonly actionCoverage?:ActionCoverage;
@@ -548,6 +550,7 @@ export async function runDesignProbe(
     let logic = '';
     let controllerTag = '';
     let compiledHtml = rawContent;
+    let surfaceHtml = rawContent;
     let hasController = Boolean('logicFile' in board && board.logicFile);
     try {
       let compiled;
@@ -567,6 +570,7 @@ export async function runDesignProbe(
         ? [compiled.layers.componentsCss, compiled.layers.boardCss].filter(Boolean).join('\n\n')
         : compiled.css;
       const styleBlock = boardCss.trim() ? `<style>\n${boardCss}\n</style>\n` : '';
+      surfaceHtml = compiled.html;
       compiledHtml = styleBlock + compiled.html;
       logic = compiled.js;
       controllerTag = boardControllerScript(logic);
@@ -603,7 +607,8 @@ export async function runDesignProbe(
       (hasController && /\bdata-action\s*=|<button\b|\brole=["'](?:button|radio|tab)["']/i.test(compiledHtml));
     controllerAssets.set(board.id, controllerImages(inputDir, logic));
     htmlBoardsForCdp.push({
-      mobileReflow:mobileReflow(board,compiledHtml),
+      mobileReflow:mobileReflow(board,surfaceHtml),
+      longForm:(board.platform==='web'||board.platform==='doc') && board.h>=2*844 && !previewLayout(board,surfaceHtml).fit,
       ...(testClicks ? { checks: boardChecks, playbackChecks: timeline } : {}),
       preview: () => compileStandaloneBoardPreviewHtml(workspaceRoot, board.id, {
         pluginRoot,
@@ -759,7 +764,7 @@ export async function runDesignProbe(
   if(buildIdentity(workspaceRoot,boardIds)!==build)missing.push('inputs changed during probe');
   if(!boardIds.length)missing.push('no boards');
   if(!cdpRes.chromiumAvailable || htmlBoardsForCdp.length!==htmlIds.size ||
-    htmlBoardsForCdp.some(item=>viewportPlan(!!item.mobileReflow).some(plan=>
+    htmlBoardsForCdp.some(item=>viewportPlan(!!item.mobileReflow,item.longForm).some(plan=>
       !viewports.some(v=>v.boardId===item.board.id && v.width===plan.width && v.height===plan.height &&
         (v.textScale??1)===plan.textScale && (plan.textScale===1 || v.textSample))))) missing.push('browser views');
   if(routes.length!==journeys.reduce((n,j)=>n+j.steps.length,0))missing.push('journey steps');
@@ -776,6 +781,7 @@ export async function runDesignProbe(
   const fullReport = {
     proof,routes,geometry,checkpoint,automaticTargets,actionCoverage,
     themePairs,controls:Object.fromEntries(cdpRes.surfaces??[]),
+    observed:Object.fromEntries(cdpRes.observed??[]),
     replay:opts?.saveDraft||opts?.repeatBaseline?{interactionChecks:checks,journeys,playbackChecks,activePacks:packIds,layers,evidenceProfile:profile,themePairs}:undefined,
     evidence,
     runId,
@@ -808,12 +814,19 @@ export async function runDesignProbe(
     fullReport.passed=false;
     fullReport.summary=(passed?'UNVERIFIED revision. Current checks: ':'')+summary+' Revision: '+comparison.status+'.';
   }
+  const packet=inspectRun(workspaceRoot,fullReport);
+  const review={images:packet.images.length,batches:packet.batches,digest:packet.digest,gaps:packet.gaps};
+  proof.reviewHash=packet.digest;
+  if(packet.gaps.some(g=>g!=='No explicit journey') && cdpRes.chromiumAvailable && !staticOnlyRequested){
+    proof.missing.push('incomplete review evidence');
+    if(proof.status==='passed')proof.status='unverified';
+  }
   const images=verifiedShots(workspaceRoot,fullReport);
-  atomicWriteJson(reportPath, {...fullReport,comparison});
-  atomicWriteJson(join(evalRoot, 'latest.json'), {...fullReport,comparison});
+  atomicWriteJson(reportPath, {...fullReport,comparison,review});
+  atomicWriteJson(join(evalRoot, 'latest.json'), {...fullReport,comparison,review});
 
   return {
-    proof,routes,comparison,images,actionCoverage,savedDrafts:Object.keys(checkpoint??{}),
+    proof,routes,comparison,images,review,actionCoverage,savedDrafts:Object.keys(checkpoint??{}),
     reportPath,
     ...(cdpRes.contactSheetPath ? { contactSheetPath: cdpRes.contactSheetPath } : {}),
     passed:fullReport.passed,

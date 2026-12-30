@@ -1,3 +1,4 @@
+import { renderedStyles, type ObservedStyles } from './rendered-styles.ts';
 import { inspectLabelInsets,labelFindings } from './control-layout.ts';
 import { readControlSurface,type ControlSurface } from './action-coverage.ts';
 import { readRelationships, runJourneys, type Journey, type StepResult, type Relationships } from './continuity.ts';
@@ -24,6 +25,7 @@ export interface CdpBoardInput {
   readonly html: string;
   readonly preview?: () => string;
   readonly mobileReflow?: boolean;
+  readonly longForm?: boolean;
   readonly checks?: InteractionCheck[];
   readonly playbackChecks?: PlaybackCheck[];
   readonly activeRules?: readonly PackRule[];
@@ -51,6 +53,7 @@ export interface CdpProbeOptions {
 export interface CdpProbeOutcome {
   readonly frames?: Map<string,Relationships>;
   readonly surfaces?: Map<string,ControlSurface>;
+  readonly observed?:Map<string,ObservedStyles>;
   readonly routes?: StepResult[];
   readonly viewports?: ViewportResult[];
   readonly interactions?: InteractionResult[];
@@ -2716,6 +2719,7 @@ export async function runCdpProbes(
   const snapshots: Record<string, string> = {};
   const frames=new Map<string,Relationships>();
   const surfaces=new Map<string,ControlSurface>();
+  const observed=new Map<string,ObservedStyles>();
   const interactions: InteractionResult[] = [];
   const playback: PlaybackResult[] = [];
   const viewports: ViewportResult[] = [];
@@ -2763,6 +2767,9 @@ export async function runCdpProbes(
       try {
         const isMobile = board.platform === 'ios' || board.platform === 'android' || board.platform === 'miniprogram';
         await client.setViewport(board.w, board.h, 2, isMobile);
+        // CDP keeps the pointer position across document replacements. The last
+        // click on one board must not paint the next board in its hover state.
+        await client.send('Input.dispatchMouseEvent', {type:'mouseMoved',x:-1,y:-1,buttons:0});
         const boardPackCss = item.mergedPackCss ?? opts.mergedPackCss ?? '';
         const boardRules = (item.activeRules ?? opts.activeRules).filter(
           (r) =>
@@ -2780,7 +2787,39 @@ export async function runCdpProbes(
         if (images?.size) mounted = await mountImages(client, images);
         const page = mounted ? docHtml.replace(/<head\b[^>]*>/i, tag => tag + mounted!.base) : docHtml;
         await client.setContent(page);
+        // Capture authored colors before temporary font and theme checks can change the DOM.
+        // Capture 2x Retina lossless PNG screenshot to disk
+        const shotBuf = await client.screenshot({ format: 'png' });
+        const shotPath = join(shotsDir, `${board.id}.png`);
+        writeFileSync(shotPath, shotBuf);
+        screenshots[board.id] = shotPath;
+
+        // Auto-persist crisp lossless PNG thumbnail + contentHash sidecar into .design/snapshots/
+        if (opts.snapshotsDir) {
+          try {
+            const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
+            const targetW = 480;
+            const baseScale = Math.min(1, targetW / Math.max(1, board.w));
+            const thumbBuf =
+              board.w <= 480
+                ? shotBuf
+                : await client.screenshot({
+                    format: 'png',
+                    clip: { x: 0, y: 0, width: board.w, height: board.h, scale: baseScale },
+                  });
+            const snapPath = join(opts.snapshotsDir, `${safeId}.png`);
+            writeFileSync(snapPath, thumbBuf);
+            if (board.contentHash) {
+              writeFileSync(join(opts.snapshotsDir, `${safeId}.hash`), `${board.contentHash}\n`, 'utf8');
+            }
+            snapshots[board.id] = snapPath;
+          } catch {
+            // Non-fatal thumbnail persistence error; probe still succeeds
+          }
+        }
+
         if(runLayer1 && (board.platform==='ios'||board.platform==='android'||board.platform==='web')){
+          observed.set(board.id,await client.evaluate<ObservedStyles>('('+renderedStyles.toString()+')()'));
           const gaps=await client.evaluate<ReturnType<typeof inspectLabelInsets>>('('+inspectLabelInsets.toString()+')()');
           boardFindings.push(...labelFindings(board.id,gaps));
         }
@@ -3023,50 +3062,27 @@ export async function runCdpProbes(
             }
           }
 
-          // Dark mode contrast sanity check when supported
-          await client.send('Emulation.setEmulatedMedia', {
-            features: [{ name: 'prefers-color-scheme', value: 'dark' }],
-          }).catch(() => {});
-          await client.evaluate(`(() => {
-            document.documentElement.setAttribute('data-surface-mode', 'dark');
-            if (document.body) document.body.setAttribute('data-surface-mode', 'dark');
-            return true;
-          })()`).catch(() => {});
-          await client.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
-          await client.evaluate(`(() => {
-            document.documentElement.setAttribute('data-surface-mode', 'light');
-            if (document.body) document.body.setAttribute('data-surface-mode', 'light');
-            return true;
-          })()`).catch(() => {});
-        }
-
-        // Capture 2x Retina lossless PNG screenshot to disk
-        const shotBuf = await client.screenshot({ format: 'png' });
-        const shotPath = join(shotsDir, `${board.id}.png`);
-        writeFileSync(shotPath, shotBuf);
-        screenshots[board.id] = shotPath;
-
-        // Auto-persist crisp lossless PNG thumbnail + contentHash sidecar into .design/snapshots/
-        if (opts.snapshotsDir) {
+          // Restore a missing attribute as missing, including on full HTML imports.
+          const original = await client.evaluate<(string|null)[]>(
+            "[document.documentElement,document.body].map(el=>el?.getAttribute('data-surface-mode')??null)",
+          );
           try {
-            const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
-            const targetW = 480;
-            const baseScale = Math.min(1, targetW / Math.max(1, board.w));
-            const thumbBuf =
-              board.w <= 480
-                ? shotBuf
-                : await client.screenshot({
-                    format: 'png',
-                    clip: { x: 0, y: 0, width: board.w, height: board.h, scale: baseScale },
-                  });
-            const snapPath = join(opts.snapshotsDir, `${safeId}.png`);
-            writeFileSync(snapPath, thumbBuf);
-            if (board.contentHash) {
-              writeFileSync(join(opts.snapshotsDir, `${safeId}.hash`), `${board.contentHash}\n`, 'utf8');
-            }
-            snapshots[board.id] = snapPath;
-          } catch {
-            // Non-fatal thumbnail persistence error; probe still succeeds
+            await client.send('Emulation.setEmulatedMedia', {
+              features: [{ name: 'prefers-color-scheme', value: 'dark' }],
+            }).catch(() => {});
+            await client.evaluate(`(() => {
+              for(const el of [document.documentElement,document.body])el?.setAttribute('data-surface-mode','dark');
+              return true;
+            })()`);
+          } finally {
+            await client.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
+            await client.evaluate(`(() => {
+              const original=${JSON.stringify(original)};
+              [document.documentElement,document.body].forEach((el,i)=>original[i]===null
+                ? el?.removeAttribute('data-surface-mode')
+                : el?.setAttribute('data-surface-mode',original[i]));
+              return true;
+            })()`);
           }
         }
 
@@ -3097,7 +3113,7 @@ export async function runCdpProbes(
             await client.send('Network.enable');
             await client.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'file://*'] });
             const preview = item.preview();
-            await auditViewports(client, board, preview, geometryChecks(true), boardFindings, viewports, opts.outputDir, item.mobileReflow, item.checks?.[0]?.click);
+            await auditViewports(client, board, preview, geometryChecks(true), boardFindings, viewports, opts.outputDir, item.mobileReflow, item.checks?.[0]?.click, item.longForm);
             if (item.checks) {
               phase = 'click';
               await client.setViewport(board.w, board.h, 2, isMobile);
@@ -3168,7 +3184,7 @@ export async function runCdpProbes(
 
     return {
       chromiumAvailable: true,
-      frames,routes,surfaces,
+      frames,routes,surfaces,observed,
       findings,
       screenshots,
       snapshots,

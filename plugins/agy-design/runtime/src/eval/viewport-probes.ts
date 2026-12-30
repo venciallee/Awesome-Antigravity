@@ -4,13 +4,22 @@ import type { RawCdpClient } from '../export/cdp.ts';
 import type { BoardEntry } from '../types.ts';
 import { isolatePreview } from './action-probes.ts';
 import type { EvalFinding } from './static-probes.ts';
+import { findCutLine } from './reading-surface.ts';
 import { measureMobileText, reachMobileControl } from './mobile-text.ts';
 
-const sizes = [[390, 844], [498, 800], [768, 1024], [1440, 900]] as const;
+const sizes = [
+  [390, 844],
+  [498, 800],
+  [768, 1024],
+  [1440, 900],
+] as const;
 
-export function viewportPlan(responsive: boolean) {
-  const common = sizes.map(([width,height])=>({width,height,textScale:1}));
-  return responsive ? [...common, {width:320,height:740,textScale:1}, {width:320,height:740,textScale:2}] : common;
+export function viewportPlan(responsive: boolean, longForm = false) {
+  const common = sizes.map(([width, height]) => ({ width, height, textScale: 1 }));
+  if (longForm) return [...common, { width: 320, height: 740, textScale: 1 }];
+  return responsive
+    ? [...common, { width: 320, height: 740, textScale: 1 }, { width: 320, height: 740, textScale: 2 }]
+    : common;
 }
 
 export interface ViewportResult {
@@ -21,6 +30,9 @@ export interface ViewportResult {
   passed: boolean;
   issues: string[];
   screenshot?: string;
+  overflow?: ReturnType<typeof overflowEvidence>;
+  cutLine?: NonNullable<ReturnType<typeof findCutLine>> & { screenshot: string };
+  pageEnd?: { height: number; reached: boolean; screenshot: string };
   textScale?: number;
   control?: { id: string; reachable: boolean; screenshot: string };
   textSample?: Awaited<ReturnType<typeof measureMobileText>>;
@@ -28,21 +40,83 @@ export interface ViewportResult {
 }
 
 interface Defect {
-  kind: 'OVERFLOW' | 'FIT' | 'SQUEEZE' | 'CLIP' | 'OVERLAP' | 'TEXT-SCALE' | 'REFLOW' | 'REACH';
+  constraints?: ReturnType<typeof overflowEvidence>;
+  kind: 'TEXT-EDGE' | 'OVERFLOW' | 'FIT' | 'SQUEEZE' | 'CLIP' | 'OVERLAP' | 'TEXT-SCALE' | 'REFLOW' | 'REACH';
   detail: string;
   ueId?: string;
 }
 
 const hints = {
-  REACH: 'Check that the first task control remains enabled and reachable after scrolling. Inspect fixed overlays and clipped parents.',
+  'TEXT-EDGE':
+    'A text line crosses a clipping ancestor. Let flex items shrink, wrap long identifiers at meaningful breaks and stack adjacent actions when the space runs out.',
+  REACH:
+    'Check that the first task control remains enabled and reachable after scrolling. Inspect fixed overlays and clipped parents.',
   'TEXT-SCALE': 'Use rem or --dt-scale for real text, once. Check labels in the large-text capture.',
   REFLOW: 'Use the full available phone width without zoom. Wrap content and keep scrolling vertical.',
-  OVERFLOW: 'Let the shell shrink. Confine wide content to a local scrolling region.',
+  OVERFLOW:
+    'Find the first overflowing container. Use fluid outer widths and wrap fixed tracks by available space. Keep examples readable, confine wide tables to local scrolling and preserve the original wide composition. Do not hide overflow or scale an entire reading surface.',
   FIT: 'Check the logical board dimensions, frame and preview scale.',
   SQUEEZE: 'Stack the heading and metadata, or relax fixed columns at this width.',
   CLIP: 'Allow text to wrap and grow, or use an accessible scroll container.',
   OVERLAP: 'Check positioned text and line heights at the failing widths.',
 };
+
+// Describe layout boundaries from the actual failing viewport. Do not copy text
+// or selectors into the report. A scrollable specimen can be intentionally wide.
+export function overflowEvidence(root: HTMLElement) {
+  const result: {
+    id?: string;
+    tag: string;
+    width: number;
+    available: number;
+    layout: string;
+    columns?: number;
+  }[] = [];
+  const viewport = document.documentElement.clientWidth;
+  const patterns = new Set<string>();
+  for (const node of root.querySelectorAll<HTMLElement>('*')) {
+    if (
+      !(node instanceof HTMLElement) ||
+      !node.parentElement ||
+      !node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    )
+      continue;
+    const rect = node.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    const style = getComputedStyle(node);
+    if (style.overflowX === 'auto' || style.overflowX === 'scroll') continue;
+    const grid = style.display.includes('grid');
+    const multi = grid || (style.display.includes('flex') && style.flexDirection.startsWith('row'));
+    const width = Math.max(node.scrollWidth, Math.round(rect.width));
+    const available = Math.min(viewport, node.parentElement.clientWidth);
+    if (width <= available + 2 || (!multi && rect.width <= available + 2)) continue;
+    let local = false;
+    for (let p: HTMLElement | null = node.parentElement; p && p !== root; p = p.parentElement) {
+      if (['auto', 'scroll'].includes(getComputedStyle(p).overflowX) && p.clientWidth <= viewport) {
+        local = true;
+        break;
+      }
+    }
+    if (local) continue;
+    const key = style.display + '-' + width;
+    if (patterns.has(key)) continue;
+    patterns.add(key);
+    const columns =
+      grid && style.gridTemplateColumns !== 'none'
+        ? style.gridTemplateColumns.trim().split(/\s+/).length
+        : undefined;
+    result.push({
+      id: node.dataset.ueId?.slice(0, 100),
+      tag: node.localName,
+      width,
+      available,
+      layout: style.display,
+      columns,
+    });
+    if (result.length === 4) break;
+  }
+  return result;
+}
 
 function buildViewportAudit(geometry: string): string {
   return `(() => {
@@ -54,7 +128,10 @@ function buildViewportAudit(geometry: string): string {
     const rect = root.getBoundingClientRect();
     const defects = [];
     if (overflowX || rect.left < -1 || rect.right > boardW + 1) {
-      defects.push({kind:'OVERFLOW', detail:'page width ' + scrollWidth + 'px'});
+      const constraints=(${overflowEvidence.toString()})(root);
+      const first=constraints[0];
+      const widths=constraints.map(c=>c.layout+(c.columns?' × '+c.columns:'')+' '+c.width+'px in '+c.available+'px').join(', ');
+      defects.push({kind:'OVERFLOW',ueId:first?.id,detail:'page width ' + scrollWidth + 'px'+(widths?' ('+widths+')':''),constraints});
     }
     if (!isVisible(root) || (mode === 'fit' && (rect.top < -1 || rect.bottom > innerHeight + 1))) {
       defects.push({kind:'FIT', detail:'board outside the visible window'});
@@ -83,45 +160,88 @@ function buildViewportAudit(geometry: string): string {
     if (clip) defects.push({kind:'CLIP', ueId:clip.ueId, detail:'clipped ' + clip.tag});
     const overlap = overlaps.find(o => o.ratio >= 0.15);
     if (overlap) defects.push({kind:'OVERLAP', ueId:overlap.aUeId, detail:'text overlaps ' + (overlap.bUeId || 'another label')});
-    return {mode, defects};
+    return {mode, defects, pageHeight:document.scrollingElement?.scrollHeight ?? 0};
   })()`;
 }
 
 export async function auditViewports(
-  client: RawCdpClient, board: BoardEntry, html: string, geometry: string,
-  findings: EvalFinding[], results: ViewportResult[], outputDir: string, responsive = false, firstControl?: string,
+  client: RawCdpClient,
+  board: BoardEntry,
+  html: string,
+  geometry: string,
+  findings: EvalFinding[],
+  results: ViewportResult[],
+  outputDir: string,
+  responsive = false,
+  firstControl?: string,
+  longForm = false,
 ): Promise<void> {
   const audit = buildViewportAudit(geometry);
   const grouped = new Map<string, { defect: Defect; sizes: string[] }>();
   await client.navigate('about:blank');
-  for (const [index, {width,height,textScale}] of viewportPlan(responsive).entries()) {
+  for (const [index, { width, height, textScale }] of viewportPlan(responsive, longForm).entries()) {
     await client.setViewport(width, height);
     // Resize the same preview, as when dragging the editor split.
     // Start the text stress test fresh after a reachability scroll.
     if (index === 0 || textScale === 2) {
-      if(textScale===2) await client.navigate('about:blank');
+      if (textScale === 2) await client.navigate('about:blank');
       const isolated = isolatePreview(html);
-      await client.setContent(isolated.replace('</head>', () => `<script>
+      await client.setContent(
+        isolated.replace(
+          '</head>',
+          () => `<script>
         window.__agyPlans = { solve: { tried: 0, won: 0 }, replay: { tried: 0, won: 0 }, jumpWindow: { tried: 0, won: 0 } };
         window.__agyRecordPlan = (kind, won) => {
           const entry = window.__agyPlans[kind];
           entry.tried++;
           if (won) entry.won++;
         };
-      </script></head>`));
+      </script></head>`,
+        ),
+      );
     } else await client.waitReady();
-    const textSample = textScale === 2
-      ? await client.evaluate<Awaited<ReturnType<typeof measureMobileText>>>('('+measureMobileText.toString()+')()')
-      : undefined;
-    const { mode, defects } = await client.evaluate<{ mode: ViewportResult['mode']; defects: Defect[] }>(audit);
-    if(responsive && mode!=='reflow') defects.push({kind:'REFLOW',detail:'unexpected scaled preview'});
-    if(textSample && (!textSample.sampled || textSample.scaled!==textSample.sampled)) {
-      defects.push({kind:'TEXT-SCALE',ueId:textSample.first,detail:textSample.scaled+'/'+textSample.sampled+' visible text nodes reached 200%'});
+    const textSample =
+      textScale === 2
+        ? await client.evaluate<Awaited<ReturnType<typeof measureMobileText>>>(
+            '(' + measureMobileText.toString() + ')()',
+          )
+        : undefined;
+    const { mode, defects, pageHeight } = await client.evaluate<{
+      mode: ViewportResult['mode'];
+      defects: Defect[];
+      pageHeight: number;
+    }>(audit);
+    const cutLine =
+      longForm && mode === 'reflow'
+        ? await client.evaluate<ReturnType<typeof findCutLine>>(
+            '(' + findCutLine.toString() + ')(document.getElementById("ag-preview-root"))',
+          )
+        : null;
+    if (cutLine)
+      defects.push({
+        kind: 'TEXT-EDGE',
+        ueId: cutLine.ueId,
+        detail:
+          'text extends ' + cutLine.pixels + 'px beyond ' + cutLine.container + ' near y=' + cutLine.top,
+      });
+    if (responsive && mode !== 'reflow')
+      defects.push({ kind: 'REFLOW', detail: 'unexpected scaled preview' });
+    if (textSample && (!textSample.sampled || textSample.scaled !== textSample.sampled)) {
+      defects.push({
+        kind: 'TEXT-SCALE',
+        ueId: textSample.first,
+        detail: textSample.scaled + '/' + textSample.sampled + ' visible text nodes reached 200%',
+      });
     }
     const result: ViewportResult = {
-      ...(textSample ? {textScale,textSample} : {}),
-      boardId: board.id, width, height, mode, passed: !defects.length,
-      issues: defects.map(d => 'VIEWPORT-' + d.kind),
+      ...(textSample ? { textScale, textSample } : {}),
+      overflow: defects.find((d) => d.kind === 'OVERFLOW')?.constraints,
+      boardId: board.id,
+      width,
+      height,
+      mode,
+      passed: !defects.length,
+      issues: defects.map((d) => 'VIEWPORT-' + d.kind),
     };
     // A generated controller can silently ignore the result of its own startup check.
     // Keep these diagnostics separate from observed victories through public controls.
@@ -133,45 +253,101 @@ export async function auditViewports(
         result.gamePlans ??= {};
         result.gamePlans[kind] = { tried: plan.tried, won: plan.won };
         if (kind === 'jumpWindow') {
-          if (plan.won < plan.tried) findings.push({
-            id: 'GAME-JUMP-WINDOW', boardId: board.id, severity: 'P1', category: 'interaction', layer: 3,
-            message: plan.won + '/' + plan.tried + ' jump timing windows cleared. Adjust clearance and replay neighboring inputs.',
+          if (plan.won < plan.tried)
+            findings.push({
+              id: 'GAME-JUMP-WINDOW',
+              boardId: board.id,
+              severity: 'P1',
+              category: 'interaction',
+              layer: 3,
+              message:
+                plan.won +
+                '/' +
+                plan.tried +
+                ' jump timing windows cleared. Adjust clearance and replay neighboring inputs.',
+            });
+        } else if (!plan.won)
+          findings.push({
+            id: 'GAME-PLAN-UNVERIFIED',
+            boardId: board.id,
+            severity: 'P1',
+            category: 'interaction',
+            layer: 3,
+            message:
+              'No winning ' +
+              kind +
+              ' result in ' +
+              plan.tried +
+              ' startup checks. Verify the level through visible controls.',
           });
-        } else if (!plan.won) findings.push({
-          id: 'GAME-PLAN-UNVERIFIED', boardId: board.id, severity: 'P1', category: 'interaction', layer: 3,
-          message: 'No winning ' + kind + ' result in ' + plan.tried + ' startup checks. Verify the level through visible controls.',
-        });
       }
     }
-    if (defects.length || responsive && width===320) {
+    // Long reading surfaces need evidence beyond their first screen, including after a successful repair.
+    const longPage =
+      mode === 'reflow' && (board.platform === 'web' || board.platform === 'doc') && pageHeight > height + 2;
+    if (defects.length || longPage || (longForm && width === 320) || (responsive && width === 320)) {
       const id = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
       mkdirSync(join(outputDir, 'viewports'), { recursive: true });
-      result.screenshot = `viewports/${id}-${width}x${height}${textSample?'-text200':''}.png`;
+      result.screenshot = `viewports/${id}-${width}x${height}${textSample ? '-text200' : ''}.png`;
       writeFileSync(join(outputDir, result.screenshot), await client.screenshot({ format: 'png' }));
     }
-    if (responsive && width===320 && firstControl && result.screenshot) {
-      const reachable=await client.evaluate<boolean>('('+reachMobileControl.toString()+')('+JSON.stringify(firstControl)+')');
-      const screenshot=result.screenshot.replace(/\.png$/, '-control.png');
-      writeFileSync(join(outputDir,screenshot),await client.screenshot({format:'png'}));
-      result.control={id:firstControl,reachable,screenshot};
+    if (cutLine && result.screenshot) {
+      const screenshot = result.screenshot.replace(/\.png$/, '-cut.png');
+      await client.evaluate(
+        'window.scrollTo({top:' +
+          Math.max(0, cutLine.top - Math.round(height / 3)) +
+          ",left:0,behavior:'instant'});true",
+      );
+      await client.waitReady();
+      writeFileSync(join(outputDir, screenshot), await client.screenshot({ format: 'png' }));
+      result.cutLine = { ...cutLine, screenshot };
+      await client.evaluate("window.scrollTo({top:0,left:0,behavior:'instant'});true");
+    }
+    if (longPage && result.screenshot) {
+      const screenshot = result.screenshot.replace(/\.png$/, '-end.png');
+      const end = await client.evaluate<{ height: number; reached: boolean }>(`(async()=>{
+        window.scrollTo({top:document.scrollingElement.scrollHeight,left:0,behavior:'instant'});
+        await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+        const page=document.scrollingElement;
+        return {height:page.scrollHeight,reached:page.scrollTop+page.clientHeight>=page.scrollHeight-2};
+      })()`);
+      result.pageEnd = { ...end, screenshot };
+      writeFileSync(join(outputDir, screenshot), await client.screenshot({ format: 'png' }));
+      await client.evaluate("window.scrollTo({top:0,left:0,behavior:'instant'});true");
+    }
+    if (responsive && width === 320 && firstControl && result.screenshot) {
+      const reachable = await client.evaluate<boolean>(
+        '(' + reachMobileControl.toString() + ')(' + JSON.stringify(firstControl) + ')',
+      );
+      const screenshot = result.screenshot.replace(/\.png$/, '-control.png');
+      writeFileSync(join(outputDir, screenshot), await client.screenshot({ format: 'png' }));
+      result.control = { id: firstControl, reachable, screenshot };
       if (!reachable) {
-        result.passed=false;
+        result.passed = false;
         result.issues.push('VIEWPORT-REACH');
-        defects.push({kind:'REACH',ueId:firstControl,detail:'first task control is unavailable after scrolling'});
+        defects.push({
+          kind: 'REACH',
+          ueId: firstControl,
+          detail: 'first task control is unavailable after scrolling',
+        });
       }
     }
     results.push(result);
     for (const defect of defects) {
       const key = defect.kind + ':' + (defect.ueId ?? '');
       const group = grouped.get(key) ?? { defect, sizes: [] };
-      group.sizes.push(width + '×' + height + (textSample?' at 200%':''));
+      group.sizes.push(width + '×' + height + (textSample ? ' at 200%' : ''));
       grouped.set(key, group);
     }
   }
   for (const { defect, sizes } of grouped.values()) {
     findings.push({
-      id: 'VIEWPORT-' + defect.kind, boardId: board.id, ueId: defect.ueId,
-      severity: 'P1', category: 'layout', layer: 3,
+      id: 'VIEWPORT-' + defect.kind,
+      boardId: board.id,
+      ueId: defect.ueId,
+      severity: 'P1',
+      category: 'layout',
+      layer: 3,
       message: sizes.join(', ') + ' — ' + defect.detail + ' at the first failing size.',
       fixHint: hints[defect.kind],
     });

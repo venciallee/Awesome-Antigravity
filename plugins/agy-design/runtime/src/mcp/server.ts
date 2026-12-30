@@ -1,6 +1,7 @@
 import { studioContext } from '../storage/studio-context.ts';
 import { directionEvidence, recoverDraft, readRun, verifiedShots } from '../eval/revisions.ts';
 import { designContext, saveDirection } from '../storage/direction.ts';
+import { reviewBatch } from '../eval/review.ts';
 import { currentProof,recordReview } from '../eval/proof.ts';
 import { layerHashes, type SourceEdit } from '../storage/source-edit.ts';
 import { checkController } from '../eval/static-probes.ts';
@@ -22,6 +23,7 @@ import type {
   ProjectSource,
 } from '../types.ts';
 import { importFromClaudeDesign } from '../import/claude-design.ts';
+import { tokenOrigin } from '../storage/design-system.ts';
 import { compileStandaloneBoardPreviewHtml,comparisonSurface } from '../export/board-preview.ts';
 export { compileStandaloneBoardPreviewHtml };
 import {
@@ -938,7 +940,7 @@ export function createDesignMcpServer(opts?: {
         type: 'object',
         properties: { workspaceRoot: { type: 'string' }, boardId: { type: 'string', description: 'Include source layer hashes for this HTML board.' },
           taskKind:{type:'string',enum:['edit','extend','create','import']},runId:{type:'string'},
-          view: {type:'string',enum:['studio','full']}, platform:{type:'string'},referenceBoardId:{type:'string'} },
+          view: {type:'string',enum:['studio','full','review']}, batch:{type:'integer',minimum:1,description:'For view=review supply runId and one-based batch. Returns at most six verified capture paths without scores.'}, platform:{type:'string'},referenceBoardId:{type:'string'} },
       },
     },
     async (args) => {
@@ -949,12 +951,23 @@ export function createDesignMcpServer(opts?: {
       const openComments = Object.values(comments.threads).filter((t) => !t.resolved).length;
       const target = typeof args.boardId === 'string' ? manifest.boards[args.boardId] : undefined;
       if (args.boardId !== undefined && !target?.id) throw new Error('Unknown board');
+      if(args.view==='review'){
+        if(typeof args.runId!=='string')throw Error('Supply a design probe runId.');
+        const scope=currentProof(workspaceRoot,args.runId);
+        if(scope.status==='stale')throw Error('Stale review. Repeat the saved probe on the current design.');
+        const page=reviewBatch(workspaceRoot,args.runId,args.batch as number|undefined);
+        return okResult(JSON.stringify(page),page);
+      }
       if(args.view==='studio'){
         const studio=studioContext(workspaceRoot,manifest,args);
         const proof=currentProof(workspaceRoot,typeof args.runId==='string'?args.runId:undefined);
         const run='runId' in proof&&proof.runId?readRun(workspaceRoot,proof.runId):undefined;
         const images=run&&proof.status!=='stale'?verifiedShots(workspaceRoot,run):{};
-        const current={...studio,probe:run?{runId:run.proof.runId,status:proof.status,build:run.proof.build,planHash:run.proof.planHash,
+        const ref=studio.reference?.id;
+        const observed=ref && Object.hasOwn(images,ref) && run?.observed?.[ref];
+        const current={...studio,
+          ...(observed?{renderedReference:{boardId:ref,runId:run!.proof.runId,source:'observed at authored size, not a project token definition',...observed}}:{}),
+          probe:run?{runId:run.proof.runId,status:proof.status,build:run.proof.build,planHash:run.proof.planHash,
           canReplay:!!run.replay,report:'.design/.eval/'+run.proof.runId+'/report.json',
           screenshots:Object.fromEntries(Object.entries(images).slice(0,8)),
           missing:'missing' in proof?proof.missing:undefined}:proof};
@@ -992,6 +1005,7 @@ export function createDesignMcpServer(opts?: {
     description:'Record a supplied review or observed device result. Never infer a review from automated scores. Attestations do not approve the board or grant permissions.',
     inputSchema:{type:'object',required:['runId','build','planHash','kind','status','note'],properties:{
       workspaceRoot:{type:'string'},runId:{type:'string'},build:{type:'string'},planHash:{type:'string'},
+      reviewHash:{type:'string',description:'Use the reviewHash returned by view=review for a visual pass on current probes.'},
       kind:{type:'string',enum:['visual','simulator','device']},status:{type:'string',enum:['passed','failed','unverified']},note:{type:'string'}
     }}
   },async args=>{
@@ -1342,7 +1356,22 @@ export function createDesignMcpServer(opts?: {
       const lines: string[] = [res.summary];
       if(res.proof)lines.push('Scope '+res.proof.profile+': '+res.proof.status+' · '+res.proof.runId+' · fit '+res.proof.fit+', reflow '+res.proof.reflow+', automatic '+res.proof.autoClicks+', declared '+res.proof.declaredSteps+'. '+res.proof.missing.join(', '));
       if(res.images&&Object.keys(res.images).length)lines.push('Inspect the actual rendered files relative to workspaceRoot: '+JSON.stringify(Object.fromEntries(Object.entries(res.images).slice(0,12))));
+      if(res.review?.batches && res.proof)lines.push('Visual review ready: '+res.review.images+' captures in '+res.review.batches+' batches. Read design_get_manifest(view="review", runId="'+res.proof.runId+'", batch=1) with the brief, then the remaining batches. Image inventory is not an independent verdict.');
       const runPath=res.proof ? '.design/.eval/'+res.proof.runId+'/' : '';
+      const clipped=res.viewports?.filter(v=>v.cutLine)??[];
+      if(runPath&&clipped.length)lines.push('Inspect clipped lines: '+JSON.stringify(clipped.slice(0,6).map(v=>({
+        board:v.boardId,width:v.width,image:runPath+v.cutLine!.screenshot,ueId:v.cutLine!.ueId,container:v.cutLine!.container,
+      }))));
+      const reading=res.viewports?.filter(v=>v.pageEnd && v.screenshot)??[];
+      if(runPath&&reading.length)lines.push('Check the first and last screen of long pages: '+JSON.stringify(reading.slice(0,6).map(v=>({
+        board:v.boardId,width:v.width,first:runPath+v.screenshot,last:runPath+v.pageEnd!.screenshot,height:v.pageEnd!.height,reached:v.pageEnd!.reached,
+      }))));
+      const failedViews=res.viewports?.filter(v=>!v.passed && v.screenshot && v.width!==320)??[];
+      if(runPath && failedViews.length)lines.push('Inspect failing widths: '+JSON.stringify(failedViews.slice(0,6).map(v=>({
+        board:v.boardId,width:v.width,image:runPath+v.screenshot,constraints:v.overflow?.slice(0,3),
+      }))));
+      if(sortedFindings.some(f=>f.id==='L1-TOK-DTAR') && tokenOrigin(workspaceRoot)==='starter-values')
+        lines.push('The workspace palette matches starter values. Treat token warnings as unresolved. Inspect the actual project standard before binding styles. Do not recolor approved work or create aliases only to raise coverage.');
       const failedSteps=(res.interactions??[]).filter(s=>!s.passed && s.screenshot)
         .sort((a,b)=>Number(b.mode==='journey')-Number(a.mode==='journey'));
       if(runPath && failedSteps.length) {
@@ -1350,7 +1379,7 @@ export function createDesignMcpServer(opts?: {
           board:s.boardId,click:s.click,detail:s.detail.slice(0,180),image:runPath+s.screenshot,
         }))));
       }
-      const narrow=res.viewports?.filter(v=>v.width===320&&v.screenshot)??[];
+      const narrow=res.viewports?.filter(v=>v.width===320&&v.screenshot&&!v.pageEnd)??[];
       if(narrow.length&&res.proof)lines.push('Inspect narrow previews (browser text simulation): '+narrow.slice(0,12).map(v=>
         runPath+v.screenshot+(v.control?' control: '+runPath+v.control.screenshot+' '+(v.control.reachable?'reachable':'blocked'):'')+(v.textSample?' ('+v.textSample.scaled+'/'+v.textSample.sampled+' at 200%)':'')).join(', '));
       else if(res.proof?.fit)lines.push('Fit scales artwork. No 320px mobile reflow or 200% text evidence.');
