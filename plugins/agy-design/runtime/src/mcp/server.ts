@@ -1,3 +1,5 @@
+import { designContext, saveDirection } from '../storage/direction.ts';
+import { currentProof,recordReview } from '../eval/proof.ts';
 import { layerHashes, type SourceEdit } from '../storage/source-edit.ts';
 import { checkController } from '../eval/static-probes.ts';
 import { existsSync, readFileSync } from 'node:fs';
@@ -605,6 +607,7 @@ export function createDesignMcpServer(opts?: {
         focusBoardId,
         activeProjectRoot,
       );
+      compact.designContext=designContext(workspaceRoot,manifest,focusBoardId);
       if (agContext) {
         compact.antigravityProject = {
           workspacePath: agContext.workspacePath,
@@ -861,6 +864,7 @@ export function createDesignMcpServer(opts?: {
             description: 'Optional source code directory to scan (defaults to linked Antigravity workspace when design project is local-managed)',
           },
           maxComponents: { type: 'number' },
+          previewOnly: {type:'boolean'},
         },
       },
     },
@@ -874,6 +878,7 @@ export function createDesignMcpServer(opts?: {
       const res = await mod.indexDesignSystem(workspaceRoot, {
         maxComponents: typeof args.maxComponents === 'number' ? args.maxComponents : undefined,
         codeRoot,
+        previewOnly: args.previewOnly===true,
       });
       return okResult(
         `Indexed ${res.tokenCount} tokens and ${res.componentCount} components (${res.stacksDetected.join(', ') || 'none'}) -> ${res.designMdPath}`,
@@ -919,7 +924,8 @@ export function createDesignMcpServer(opts?: {
       description: 'Read current .design/canvas.json manifest, tweaks summary, and unresolved comment count.',
       inputSchema: {
         type: 'object',
-        properties: { workspaceRoot: { type: 'string' }, boardId: { type: 'string', description: 'Include source layer hashes for this HTML board.' } },
+        properties: { workspaceRoot: { type: 'string' }, boardId: { type: 'string', description: 'Include source layer hashes for this HTML board.' },
+          taskKind:{type:'string',enum:['edit','extend','create','import']},runId:{type:'string'} },
       },
     },
     async (args) => {
@@ -933,10 +939,38 @@ export function createDesignMcpServer(opts?: {
       const hashes = target ? layerHashes(workspaceRoot, target) : undefined;
       return okResult(
         `Manifest "${manifest.title}" rev=${manifest.rev}, boards=${Object.keys(manifest.boards).length}, edges=${Object.keys(manifest.edges).length}, openComments=${openComments}` + (hashes ? ` layerHashes=${JSON.stringify(hashes)}` : ''),
-        { manifest, ...(hashes ? { layerHashes: hashes } : {}), tweaksCount: tweaks.controls.length, openComments },
+        { manifest, ...(hashes ? { layerHashes: hashes } : {}), tweaksCount: tweaks.controls.length, openComments,
+          designContext: designContext(workspaceRoot,manifest,target?.id,args.taskKind),
+          proof: currentProof(workspaceRoot,typeof args.runId==='string'?args.runId:undefined) },
       );
     },
   );
+
+  server.registerTool({
+    name:'design_set_direction',title:'Save a project design decision',
+    description:'Record an identified cue for later views. Use provisional unless the user explicitly chose it. Read revision from design_get_manifest. Never store personal data. Scope comparisons to matching views and variants.',
+    inputSchema:{type:'object',required:['id','cue','expectedRevision'],properties:{
+      workspaceRoot:{type:'string'},id:{type:'string'},cue:{type:'string'},expectedRevision:{type:'integer'},
+      status:{type:'string',enum:['provisional','chosen']},userSelected:{type:'boolean'},previewOnly:{type:'boolean'},
+      theme:{type:'string',enum:['light','dark']},
+      ...Object.fromEntries(['preserve','variations','boardIds','references','roles','profiles'].map(k=>[k,{type:'array',items:{type:'string'}}])),
+    }},
+  },async(args)=>{
+    const r=saveDirection(resolveWorkspaceRoot(args,defaultWorkspaceRoot),args);
+    return okResult('Direction '+r.item.id+(r.previewOnly?' preview':' saved'),r);
+  });
+
+  server.registerTool({
+    name:'design_record_review',title:'Attach a review to an exact design probe',
+    description:'Record a supplied review or observed device result. Never infer a review from automated scores. Attestations do not approve the board or grant permissions.',
+    inputSchema:{type:'object',required:['runId','build','planHash','kind','status','note'],properties:{
+      workspaceRoot:{type:'string'},runId:{type:'string'},build:{type:'string'},planHash:{type:'string'},
+      kind:{type:'string',enum:['visual','simulator','device']},status:{type:'string',enum:['passed','failed','unverified']},note:{type:'string'}
+    }}
+  },async args=>{
+    const report=recordReview(resolveWorkspaceRoot(args,defaultWorkspaceRoot),args);
+    return okResult('Recorded review for '+args.runId+': '+report.status,report);
+  });
 
   // 7. Upsert Board
   server.registerTool(
@@ -1213,6 +1247,11 @@ export function createDesignMcpServer(opts?: {
               }},
             }},
           },
+          evidenceProfile:{type:'string',enum:['draft','prototype','handoff','formal']},
+          journeys:{type:'array',maxItems:12,description:'Move between saved views. Each step clicks a real element, observes the navigation event and checks text on the specified target.',
+            items:{type:'object',required:['start','steps'],properties:{start:{type:'string'},steps:{type:'array',items:{type:'object',required:['click','to','expect'],properties:{
+              click:{type:'string'},to:{type:'string'},expect:{type:'array',items:{type:'object',required:['ueId','text'],properties:{ueId:{type:'string'},text:{type:'string'}}}}
+            }}}}}},
           interactionChecks: {
             type: 'array', maxItems: 32,
             description: 'Ordered clicks by data-ue-id on each board. Expect visible text containing each supplied string.',
@@ -1233,6 +1272,8 @@ export function createDesignMcpServer(opts?: {
       const mod = await import('../eval/index.ts');
       const res = await mod.runDesignProbe(workspaceRoot, {
         signal: opts?.probeSignal,
+        evidenceProfile:args.evidenceProfile as import('../eval/proof.ts').Profile|undefined,
+        journeys:args.journeys as import('../eval/continuity.ts').Journey[]|undefined,
         playbackChecks: args.playbackChecks as import('../eval/playback.ts').PlaybackCheck[] | undefined,
         interactionChecks: args.interactionChecks as import('../eval/action-probes.ts').InteractionCheck[] | undefined,
         boardIds: Array.isArray(args.boardIds)
@@ -1251,6 +1292,7 @@ export function createDesignMcpServer(opts?: {
         (a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9),
       );
       const lines: string[] = [res.summary];
+      if(res.proof)lines.push('Scope '+res.proof.profile+': '+res.proof.status+' · '+res.proof.runId+' · fit '+res.proof.fit+', reflow '+res.proof.reflow+', automatic '+res.proof.autoClicks+', declared '+res.proof.declaredSteps+'. '+res.proof.missing.join(', '));
       if (res.contactSheetPath) {
         lines.push(`Contact sheet: ${res.contactSheetPath}`);
       }
@@ -1733,6 +1775,8 @@ export function createDesignMcpServer(opts?: {
             description: 'Optional separated component stylesheet persisted to .design/components/<name>.css',
           },
           codeRef: { type: 'string' },
+          expectedHash: { type: 'string', description: 'baseHash returned by impact preview' },
+          previewOnly:{type:'boolean'},styleScope:{type:'string',enum:['consumers','global']},
           version: { type: 'number' },
         },
       },
@@ -1744,11 +1788,14 @@ export function createDesignMcpServer(opts?: {
         html: String(args.html ?? ''),
         css: typeof args.css === 'string' ? args.css : undefined,
         codeRef: typeof args.codeRef === 'string' ? args.codeRef : undefined,
+        previewOnly:args.previewOnly===true,
+        expectedHash: typeof args.expectedHash === 'string' ? args.expectedHash : undefined,
+        styleScope:args.styleScope==='global'||args.styleScope==='consumers'?args.styleScope:undefined,
         version: typeof args.version === 'number' ? args.version : undefined,
       });
       const cssNote = res.cssFile ? `, css=${res.cssFile}` : '';
       return okResult(
-        `Saved component "${res.meta.name}" v${res.meta.version}${cssNote} (dependent boards: ${res.dependentBoardIds.length}).`,
+        `${args.previewOnly?"Preview":"Saved"} component "${res.meta.name}" v${res.meta.version}${cssNote} (dependent boards: ${res.dependentBoardIds.length}).`,
         res as unknown as Record<string, unknown>,
       );
     },

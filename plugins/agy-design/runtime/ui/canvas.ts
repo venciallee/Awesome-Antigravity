@@ -1595,7 +1595,7 @@ export class AntigravityCanvasApp {
           },
           layerName: layer?.name ?? board.label,
           rect,
-          styleSummary: `board=${board.w}x${board.h}; platform=${board.platform}`,
+          styleSummary: `board=${board.w}x${board.h}; platform=${board.platform}; ${this.selectionScope(boardId, ueId)}`,
         });
         const projBlock = this.buildActiveProjectContextBlock();
         const blocks: ModelContextBlock[] = projBlock ? [projBlock, block] : [block];
@@ -1825,6 +1825,19 @@ export class AntigravityCanvasApp {
     }
   }
 
+  private selectionScope(boardId: string, ueId?: string | null): string {
+    const board = this.manifest.boards[boardId];
+    const el = ueId ? this.boardMounter.getMounted(boardId)?.shadow.querySelector(
+      `[data-ue-id="${CSS.escape(ueId)}"]`) : null;
+    const tag = (value?: string | null) => value?.match(/^[a-zA-Z0-9_-]{1,64}$/)?.[0];
+    return JSON.stringify({
+      selection: ueId ? 'instance' : 'board',
+      status: tag(board?.status), page: tag(board?.pageId),
+      role: tag(el?.getAttribute('data-design-role')),
+      variant: tag(el?.getAttribute('data-variant')),
+    });
+  }
+
   private formatPromptWithContext(prompt: string): string {
     if (!this.selectedBoardId) return prompt;
     const board = this.manifest.boards[this.selectedBoardId];
@@ -1832,7 +1845,7 @@ export class AntigravityCanvasApp {
     const target = this.selectedUeId
       ? `${board.label} (${board.id}, ${board.w}×${board.h}, element: ${this.selectedUeId})`
       : `${board.label} (${board.id}, ${board.w}×${board.h})`;
-    return `${prompt}\n\n[AGY Design · Active board: ${target}]`;
+    return `${prompt}\n\n[AGY Design · Active board: ${target}]\n${this.selectionScope(board.id, this.selectedUeId)}`;
   }
 
   private async handlePromptAgent(rawPrompt: string): Promise<boolean> {

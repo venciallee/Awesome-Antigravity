@@ -197,7 +197,7 @@ export async function auditActions(
       const {attr,wanted,before,siblings} = ${JSON.stringify(target)};
       const checks = ${JSON.stringify(expect)};
       const started = performance.now();
-      const deadline = started + 650;
+      const deadline = started + 1400;
       let result;
       do {
         await new Promise(resolve => setTimeout(resolve, 45));
@@ -209,7 +209,14 @@ export async function auditActions(
         }
         const missing = checks.find(c => {
           const node = find(c.ueId);
-          return !node || !visible(node) || !normalize(node.innerText ?? node.textContent ?? '').includes(normalize(c.text));
+          if(!node || !visible(node))return true;
+          const rect=node.getBoundingClientRect();
+          if(rect.bottom<=0||rect.right<=0||rect.top>=innerHeight||rect.left>=innerWidth)return true;
+          const cx=(Math.max(0,rect.left)+Math.min(innerWidth,rect.right))/2;
+          const cy=(Math.max(0,rect.top)+Math.min(innerHeight,rect.bottom))/2;
+          const front=document.elementFromPoint(cx,cy);
+          if(!front||(!node.contains(front)&&!front.contains(node)))return true;
+          return !normalize(node.innerText ?? node.textContent ?? '').includes(normalize(c.text));
         });
         if (missing) {
           result = {code:'ACTION-EXPECT',detail:'Expected visible text on '+missing.ueId+' was not found.'};
@@ -219,7 +226,14 @@ export async function auditActions(
           result = {code:'ACTION-NO-CHANGE',detail:'No visible text or control state changed after click.'};
           continue;
         }
-        if (performance.now() - started < 100) continue;
+        if (performance.now() - started < 120) continue;
+        if(checks.length && performance.now()-started < 900 && checks.some(c=>{
+          const node=find(c.ueId);
+          for(let cur=node;cur&&cur!==document.body;cur=cur.parentElement){
+            if(cur.getAnimations().some(a=>a.playState==='running' && a.effect?.getComputedTiming().endTime < 900))return true;
+          }
+          return false;
+        }))continue;
         return {code:'',detail:checks.length ? 'Visible results verified: '+checks.map(c=>c.ueId).join(', ') : (wanted ? attr+'='+wanted : 'UI changed')};
       } while (performance.now() < deadline);
       return result ?? {code:'ACTION-UNVERIFIED',detail:'Click timed out before observation.'};

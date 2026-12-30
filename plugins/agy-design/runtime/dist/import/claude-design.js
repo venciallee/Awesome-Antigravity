@@ -1,3 +1,6 @@
+import { rewriteBoardLinks } from '../storage/links.js';
+import { compileStandaloneBoardPreviewHtml } from '../export/board-preview.js';
+import { pluginDirectory } from '../storage/build-inputs.js';
 import {
   existsSync,
   readdirSync,
@@ -1306,6 +1309,7 @@ export function sanitizeClaudeHtmlForAgy(
  
 
                                    
+                      
                     
                 
                
@@ -2026,6 +2030,8 @@ function computeNextBranchId(existingIds             , baseId        )         {
  
 
                                   
+                                                    
+                  
                                    
                                            
                                                
@@ -2396,6 +2402,13 @@ export async function importFromClaudeDesign(
         ? (canvasJsonHit.data                          )
         : null;
 
+    if (canvasDoc?.boards && !canvasDoc.artboards && !Array.isArray(canvasDoc.boards)) {
+      const table = canvasDoc.boards;
+      const ids = [...new Set([...(Array.isArray(canvasDoc.order)?canvasDoc.order:[]),...Object.keys(table)])];
+      const native = ids.filter(k=>typeof k==='string' && Object.hasOwn(table,k) && /\.dc\.html$/i.test(k))
+        .map(file=>({...table[file] ,file}));
+      if(native.length) canvasDoc.artboards=native;
+    }
     if (canvasDoc && Array.isArray(canvasDoc.artboards) && canvasDoc.artboards.length > 0) {
       const prefix = canvasJsonHit .prefix;
       const claudePageNameById = new Map                ();
@@ -2426,8 +2439,7 @@ export async function importFromClaudeDesign(
         const cleanFile = ab.file.replace(/^\.\//, '').trim();
         const fileBuf =
           bundleLookup.get(`${prefix}${cleanFile}`) ??
-          bundleLookup.get(cleanFile) ??
-          bundleLookup.get(basename(cleanFile));
+          bundleLookup.get(cleanFile);
         if (!fileBuf) {
           warnings.push(`canvas.json references missing artboard file: ${ab.file}`);
           continue;
@@ -2451,6 +2463,7 @@ export async function importFromClaudeDesign(
           basename(cleanFile).replace(/\.(?:dc\.)?(html?|htm)$/i, '');
 
         const cand                          = {
+          nativePath:posix.normalize(cleanFile),
           sourceKey: sync.syncBoardId ?? baseKey,
           label,
           html: withoutStickies,
@@ -2826,6 +2839,16 @@ export async function importFromClaudeDesign(
   const updatedLedgerEntries                                        = { ...priorSourceEntries };
   let latestRev = workingManifest?.rev ?? 0;
 
+  const links={mapped:0,unresolved:0,unsupportedScripts:0};
+  const targets=new Map               (), reserved=new Set        ();
+  const nativeSources=new Map               ();
+  for(const c of candidates){
+    if(!c.nativePath)continue;
+    if(reserved.has(slugify(c.sourceKey)))c.sourceKey=slugify(c.sourceKey)+'-'+shortHash(c.nativePath).slice(0,8);
+    reserved.add(slugify(c.sourceKey));
+    const previous=findMatchedExistingBoard(initialManifest,c,priorSourceEntries,syncLedger);
+    targets.set(c.nativePath,previous?.board.id??slugify(c.sourceKey));
+  }
   for (const candidate of candidates) {
     const sanitized = sanitizeClaudeHtmlForAgy(candidate.html, {
       workspaceRoot,
@@ -2839,7 +2862,9 @@ export async function importFromClaudeDesign(
       else assetsIngested += 1;
     }
 
-    const cleanHtml = sanitized.html;
+    if(sanitized.diagnostics.some(d=>d.code==='IMPORT_STRIP_DC_SCRIPT_DYNAMIC'))links.unsupportedScripts++;
+    const cleanHtml = candidate.nativePath?rewriteBoardLinks(sanitized.html,candidate.nativePath,targets,links):sanitized.html;
+    if(candidate.nativePath)nativeSources.set(candidate.nativePath,sanitized.html);
     const incomingHash = shortHash(cleanHtml);
     const boardWarnings = sanitized.diagnostics
       .filter((d) => d.level === 'warning' || d.level === 'error')
@@ -3090,6 +3115,29 @@ export async function importFromClaudeDesign(
     });
   }
 
+  // Resolve the actual destination after conflict branches and ID allocations.
+  const nativeBoards=candidates.flatMap((c,i)=>c.nativePath?[{key:c.sourceKey,path:c.nativePath,id:boardResults[i] .boardId}]:[]);
+  for(const b of nativeBoards)targets.set(b.path,b.id);
+  if(!dryRun&&nativeBoards.length){
+    for(const b of nativeBoards){
+      const entry=workingManifest?.boards[b.id];
+      if(!entry || entry.status==='approved'||entry.status==='implemented')continue;
+      const markup=rewriteBoardLinks(nativeSources.get(b.path) ,b.path,targets,{mapped:0,unresolved:0,unsupportedScripts:0});
+      const ledger=updatedLedgerEntries[b.key];
+      if(ledger && entry.contentHash===ledger.lastImportedContentHash && entry.contentHash!==shortHash(markup)){
+        const up=upsertBoard(workspaceRoot,{id:b.id,html:markup,allowOverlap:true});
+        workingManifest=up.manifest;
+        latestRev=up.manifest.rev;
+        ledger.lastImportedContentHash=up.board.contentHash;
+        ledger.sha256=sha256Hex(markup);
+      }
+    }
+    for(const b of nativeBoards){
+      const view=compileStandaloneBoardPreviewHtml(workspaceRoot,b.id,{pluginRoot:pluginDirectory});
+      atomicWriteFile(join(getDesignDir(workspaceRoot),view.previewRelPath),view.html);
+    }
+  }
+  if(links.unresolved)warnings.push(String(links.unresolved)+' internal links have no matching destination in this import.');
   // Apply batched sticky-note comments once
   if (!dryRun && allCommentOps.length > 0) {
     const res = applyOps(workspaceRoot, allCommentOps);
@@ -3112,6 +3160,7 @@ export async function importFromClaudeDesign(
     detectedMode,
     rev: latestRev,
     boards: boardResults,
+    links,
     pagesSynced: pageSync.pagesSynced,
     sectionsCreated: Array.from(sectionsCreated),
     tokensExtracted: extractedTokens.count,

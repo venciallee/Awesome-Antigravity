@@ -1,3 +1,5 @@
+import { readDependency, approvedRoot, sourceInputs, packIdentity } from '../storage/build-inputs.ts';
+import type { BoardEntry } from '../types.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -135,7 +137,7 @@ function collectBoardEntriesForHashing(
 
   const canvasRev = typeof manifest['rev'] === 'number' ? manifest['rev'] : undefined;
   const activePacks = Array.isArray(manifest['activePacks'])
-    ? manifest['activePacks'].map((x) => String(x)).sort()
+    ? manifest['activePacks'].map((x) => String(x))
     : [];
 
   // Collect flows from either Format v2 flows/*.edges.json or v1 canvas.json edges/flows
@@ -159,7 +161,7 @@ function collectBoardEntriesForHashing(
   // Format v1 Record<string, BoardEntry> or legacy Array
   const rawBoards = manifest['boards'];
   if (rawBoards && typeof rawBoards === 'object') {
-    const entries = Array.isArray(rawBoards)
+    const entries: Record<string,unknown>[] = Array.isArray(rawBoards)
       ? (rawBoards as Array<Record<string, unknown>>)
       : Object.entries(rawBoards as Record<string, Record<string, unknown>>).map(([k, v]) => ({
           ...v,
@@ -224,67 +226,54 @@ export function computeSourceHashes(
   const tokensRaw =
     (existsSync(tokensPath) ? readFileSync(tokensPath, 'utf8') : '') +
     (existsSync(tokensCssPath) ? readFileSync(tokensCssPath, 'utf8') : '');
-  const tokensHash = shortHash(tokensRaw);
-  const tweaksHash = existsSync(tweaksPath) ? shortHash(readFileSync(tweaksPath, 'utf8')) : shortHash('');
+  let tokensHash = shortHash(tokensRaw);
+  let tweaksHash = existsSync(tweaksPath) ? shortHash(readFileSync(tweaksPath, 'utf8')) : shortHash('');
 
   const { canvasRev, activePacks, edges, boards: boardEntries } = collectBoardEntriesForHashing(
     designDir,
     opts.boardIds,
   );
-  const flowsHash = shortHash(canonicalJson(edges));
-  const packsHash = shortHash(activePacks.join(','));
+  const relevant = new Set(boardEntries.map(b=>b.id));
+  function outgoing(value: unknown): unknown[] {
+    if (!value || typeof value !== 'object') return [];
+    const obj = value as Record<string,unknown>;
+    const from = obj.sourceBoardId ?? obj.fromBoard;
+    if (typeof from === 'string') return relevant.has(from) ? [value] : [];
+    return Object.values(obj).flatMap(outgoing);
+  }
+  const flowsHash = shortHash(canonicalJson(outgoing(edges)));
+  const frozen = boardEntries.length && boardEntries.every(({meta}) =>
+    meta.approvedBuild && (meta.status === 'approved' || meta.status === 'implemented'));
+  if (frozen) tokensHash = tweaksHash = shortHash('snapshot');
+  const packsHash = frozen ? shortHash('snapshot') : packIdentity(workspaceRoot, activePacks);
 
   const boards: Record<string, BoardSourceHash> = {};
-  const assetRefs = new Set<string>();
-
+  const assets: Record<string, string> = {};
   for (const entry of boardEntries) {
-    const absFile = join(designDir, entry.file);
-    const content = existsSync(absFile) ? readFileSync(absFile, 'utf8') : '';
-    const metaSubset = {
-      label: entry.meta['label'] ?? entry.meta['title'] ?? entry.id,
-      platform: entry.meta['platform'] ?? 'web',
-      w: entry.meta['w'] ?? entry.meta['width'] ?? 0,
-      h: entry.meta['h'] ?? entry.meta['height'] ?? 0,
-      frameChrome: entry.meta['frameChrome'] ?? '',
-      status: entry.meta['status'] ?? 'draft',
-    };
+    const board = {...entry.meta, id:entry.id, file:entry.file} as unknown as BoardEntry;
+    const sourceRoot = approvedRoot(workspaceRoot,board);
+    const {files} = sourceInputs(sourceRoot,board);
+    if (sourceRoot !== workspaceRoot) {
+      for (const key of ['tokens.json','tokens.css','tweaks.json','ue-spec.json','approved-pack.json']) {
+        const bytes = readDependency(sourceRoot,key);
+        if (bytes) files.set(key,bytes);
+      }
+    }
+    const inputs = Array.from(files, ([p,bytes])=>{
+      const digest=sha256Hex(bytes);
+      if (p.startsWith('assets/') || p.startsWith('components/')) {
+        const key = sourceRoot === workspaceRoot ? p : board.approvedBuild + '/' + p;
+        assets[key]=digest;
+      }
+      return [p,digest];
+    });
     boards[entry.id] = {
       file: entry.file,
-      contentHash: shortHash(content),
-      metaHash: shortHash(canonicalJson(metaSubset)),
+      contentHash: sha256Hex(canonicalJson(inputs)),
+      metaHash: sha256Hex(canonicalJson([board.label, board.platform, board.w, board.h, board.frameChrome,
+        board.status,board.renderMode,board.approvedBuild,board.dominantBg,board.frameInsets])),
     };
-
-    // Collect referenced local asset paths inside board source
-    for (const m of content.matchAll(/(?:src|href|glbPath|glb)\s*[:=]\s*["']([^"']+)["']/gi)) {
-      const ref = m[1]?.trim();
-      if (ref && !ref.startsWith('http') && !ref.startsWith('data:') && !ref.startsWith('#')) {
-        assetRefs.add(ref);
-      }
-    }
   }
-
-  // Also include shared components referenced by boards (<ag-part>)
-  const componentsDir = join(designDir, 'components');
-  if (existsSync(componentsDir)) {
-    for (const entry of readdirSync(componentsDir).sort()) {
-      const full = join(componentsDir, entry);
-      if (statSync(full).isFile()) {
-        assetRefs.add(`components/${entry}`);
-      }
-    }
-  }
-
-  const assets: Record<string, string> = {};
-  for (const ref of Array.from(assetRefs).sort()) {
-    const candidate = ref.startsWith('.design/')
-      ? join(workspaceRoot, ref)
-      : join(designDir, ref);
-    if (existsSync(candidate) && statSync(candidate).isFile()) {
-      const relKey = relative(designDir, candidate).replaceAll('\\', '/');
-      assets[relKey] = shortHash(readFileSync(candidate));
-    }
-  }
-
   const fingerprintPayload = {
     tokensHash,
     tweaksHash,

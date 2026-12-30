@@ -1,3 +1,6 @@
+import { syncBoardLinks } from './links.js';
+import { updateSystem } from './design-system.js';
+import { freezeBoard } from './build-inputs.js';
 import { editSource, layerHashes, layerSource,                 } from './source-edit.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
@@ -61,6 +64,7 @@ function defaultDimensionsForPlatform(platform               )                  
       return { w: 794, h: 1123 };
     case 'motion':
       return { w: 1280, h: 720 };
+    case 'game':
     case '3d':
       return { w: 800, h: 600 };
   }
@@ -147,7 +151,7 @@ function sanitizeBoardFileId(boardId        )         {
   return boardId.replace(/[^a-zA-Z0-9_-]/g, '-');
 }
 
-function collectReferencedComponentNames(workspaceRoot        , html        )           {
+export function collectReferencedComponentNames(workspaceRoot        , html        )           {
   const seen = new Set        ();
   const queue           = [];
   const compDir = join(getDesignDir(workspaceRoot), 'components');
@@ -291,7 +295,7 @@ export function editBoardLayer(root        , id        , edit            ) {
       atomicWriteFile(source.file, next);
       if (edit.layer === 'html') board.contentHash = shortHash(next);
       manifest.rev++;
-      writeManifestBack(root, manifest, { touchedBoardIds: [id] });
+      writeManifestBack(root, manifest, { touchedBoardIds: [id],edgesDirty:edit.layer==='html' && syncBoardLinks(manifest,id,next) });
     }
     return { manifest, board, cssFile: board.cssFile, logicFile: board.logicFile };
   });
@@ -446,7 +450,7 @@ export function upsertBoard(
 
     manifest.boards[input.id] = board;
     manifest.rev += 1;
-    writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [input.id] });
+    writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [input.id],edgesDirty:syncBoardLinks(manifest,input.id,fileContent) });
     return {
       manifest,
       board,
@@ -502,6 +506,7 @@ export function copyBoard(
     y: opts?.y ?? src.y + (opts?.offsetY ?? 0),
     contentHash: shortHash(sourceContent),
     status: 'draft',
+    approvedBuild: undefined,
     approvedContentHash: undefined,
     approvedAt: undefined,
     approvedBy: undefined,
@@ -541,11 +546,13 @@ export async function setBoardStatus(
     board.status = status;
     board.statusNote = opts?.note ?? opts?.reason ?? board.statusNote;
     if (status === 'approved') {
+      if (prevStatus !== 'approved' || !board.approvedBuild) board.approvedBuild = freezeBoard(workspaceRoot, manifest, board);
       board.approvedContentHash = board.contentHash;
       board.approvedAt = new Date().toISOString();
       board.approvedBy = opts?.by ?? 'user';
       board.locked = true;
-    } else if (status === 'draft') {
+    } else if (status === 'draft' || status === 'in-review') {
+      delete board.approvedBuild;
       board.locked = false;
       delete board.supersededBy;
       delete board.retiredAt;
@@ -720,7 +727,7 @@ export function patchBoard(
     }
 
     manifest.rev += 1;
-    writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [board.id] });
+    writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [board.id],edgesDirty:contentChanged && syncBoardLinks(manifest,board.id,source) });
     return { manifest, board };
   });
 }
@@ -997,6 +1004,7 @@ export function applyOps(
       case 'token.set': {
         const segs = op.tokenPath.split('.').filter(Boolean);
         if (segs.length > 0) {
+          if (segs.some(s=>['__proto__','constructor','prototype'].includes(s))) throw new Error('Invalid token path');
           setNestedToken(getTokens(), segs, op.value);
           tokensDirty = true;
           projectDirty = true;
@@ -1071,22 +1079,31 @@ export function applyOps(
     const content = boardContentCache.get(boardId) ;
     atomicWriteFile(resolveDesignPath(workspaceRoot, board.file), content);
     board.contentHash = shortHash(content);
+    if(syncBoardLinks(manifest,board.id,content))edgesDirty=true;
   }
 
   if (tokensDirty && tokensCache) {
-    atomicWriteJson(tokensPath, tokensCache);
-    atomicWriteFile(join(designDir, 'tokens.css'), compileTokensToCss(tokensCache));
+    if(existsSync(join(designDir,'system-sources.json'))){
+      const overrides                       ={};
+      for(const op of ops) if(op.type==='token.set' && op.tokenPath.split('.').some(Boolean))setNestedToken(overrides,op.tokenPath.split('.').filter(Boolean),op.value);
+      updateSystem(workspaceRoot,{overrides});
+    }else{
+      atomicWriteJson(tokensPath,tokensCache);
+      atomicWriteFile(join(designDir,'tokens.css'),compileTokensToCss(tokensCache));
+    }
     manifest.tokensHash = shortHash(readFileSync(tokensPath));
   }
 
-  if (tweaksDirty && tweaksCache) {
+  if (tweaksDirty) {
+    const tweaksCache = getTweaks();
     tweaksCache.rev += 1;
     const tweaksPath = join(designDir, 'tweaks.json');
     atomicWriteJson(tweaksPath, tweaksCache);
     manifest.tweaksHash = shortHash(readFileSync(tweaksPath));
   }
 
-  if (commentsDirty && commentsCache) {
+  if (commentsDirty) {
+    const commentsCache = getComments();
     commentsCache.rev += 1;
     writeComments(workspaceRoot, commentsCache);
   }

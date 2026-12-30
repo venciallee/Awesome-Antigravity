@@ -1256,10 +1256,14 @@ export class MobileUiController {
             if (!(node instanceof Element)) continue;
             const ueId = node.getAttribute('data-ue-id');
             if (!ueId) continue;
-            const edge = outgoing.find((e) => e.sourceUeId === ueId);
-            const targetId = edge?.branches[0]?.targetBoardId;
+            const matches = outgoing.filter((e) => e.sourceUeId === ueId && e.trigger === 'tap');
+            if (matches.length !== 1 || matches[0]!.branches.length !== 1) continue;
+            const branch = matches[0]!.branches[0]!;
+            if (branch.condition) continue;
+            const targetId = branch.targetBoardId;
             const targetBoard = targetId ? this.host.getBoardById(targetId) : undefined;
             if (targetId && targetBoard) {
+              ev.preventDefault();
               this.pagerBoardId = targetId;
               this.renderFocusPagerBoard();
               this.host.onShowToast(`→ ${targetBoard.label}`);

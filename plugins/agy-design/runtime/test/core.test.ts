@@ -411,8 +411,10 @@ describe('Build Bundler, Doctor & MCP JSON-RPC Server', () => {
       };
     };
 
-    assert.equal(toolsRes.result.tools.length, 42, `Expected 42 registered MCP tools, got ${toolsRes.result.tools.length}`);
+    assert.equal(toolsRes.result.tools.length, 44, `Expected 44 registered MCP tools, got ${toolsRes.result.tools.length}`);
 
+    assert.ok(toolsRes.result.tools.some(t=>t.name==='design_set_direction'));
+    assert.ok(toolsRes.result.tools.some(t=>t.name==='design_record_review'));
     const openTool = toolsRes.result.tools.find((t) => t.name === 'design_open_canvas');
     assert.ok(openTool);
     const agUi = openTool._meta?.['com.google.antigravity/ui'] as { entrypoints: Array<Record<string, unknown>> };

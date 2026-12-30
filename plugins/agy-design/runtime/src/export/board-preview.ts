@@ -1,3 +1,4 @@
+import { approvedRoot, readDependency } from '../storage/build-inputs.ts';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { compileBoard, expandHostSelectorsForLightDom } from '../compiler/index.ts';
 import { resolveActivePacks } from '../packs/index.ts';
@@ -5,7 +6,7 @@ import { compileTweaksToCss, escapeHtmlText, inferMimeType, readManifest, readTw
 import { previewLayout } from './preview-layout.ts';
 import { boardControllerScript, collectReferencedStarterScripts, resolvePreviewSurfaceMode } from '../compiler/preview.ts';
 
-const PREVIEW_MAX_INLINE_ASSET_BYTES = 2 * 1024 * 1024; // 2 MiB inline threshold for standalone previews
+const PREVIEW_MAX_INLINE_ASSET_BYTES = 4 * 1024 * 1024; // Match the CDP inline budget.
 
 function resolveAssetsForStandalonePreview(workspaceRoot: string, html: string): string {
   const inlineOrRel = (relPath: string): string => {
@@ -65,10 +66,13 @@ export function compileStandaloneBoardPreviewHtml(
   if (!board) {
     throw new Error(`Board "${boardId}" not found for standalone preview`);
   }
+  const liveRoot = workspaceRoot;
+  workspaceRoot = approvedRoot(workspaceRoot, board);
   const compiled = compileBoard(workspaceRoot, boardId, { bypassCache: true });
   const tweaksCss = compileTweaksToCss(readTweaks(workspaceRoot));
-  const resolvedPacks = resolveActivePacks(opts.pluginRoot, workspaceRoot, manifest.activePacks);
-  const packTokensCss = (resolvedPacks.mergedTokensCss ?? '').trim();
+  const pinned = liveRoot !== workspaceRoot && readDependency(workspaceRoot,'approved-pack.json');
+  const packTokensCss = (pinned ? JSON.parse(pinned.toString()).css :
+    resolveActivePacks(opts.pluginRoot, workspaceRoot, manifest.activePacks).mergedTokensCss ?? '').trim();
 
   const surfaceMode = resolvePreviewSurfaceMode(compiled.html, board.dominantBg);
   const previewBodyHtml = resolveAssetsForStandalonePreview(workspaceRoot, compiled.html);
@@ -97,6 +101,21 @@ export function compileStandaloneBoardPreviewHtml(
 
   const logic = compiled.logicJs && opts.transformController ? opts.transformController(compiled.logicJs) : compiled.logicJs;
   const logicBootstrap = boardControllerScript(logic, 'ag-preview-root');
+  const routes=Object.values(manifest.edges).filter(e=>e.sourceBoardId===boardId&&e.trigger==='tap'&&e.sourceUeId&&e.branches.length===1&&!e.branches[0]?.condition)
+    .map(e=>[e.sourceUeId,e.branches[0]!.targetBoardId]).filter(([,to])=>!!to&&/^[\w-]+$/.test(to)&&Object.hasOwn(manifest.boards,to));
+  const nav=routes.length?`<script>
+    (()=>{const routes=new Map(${JSON.stringify(routes).replace(/</g,'\\u003c')});
+    document.addEventListener('click',event=>{
+      const source=event.composedPath().find(node=>node instanceof Element&&routes.has(node.getAttribute('data-ue-id')));
+      if(!source)return;
+      const target=routes.get(source.getAttribute('data-ue-id'));
+      event.preventDefault();
+      if(document.dispatchEvent(new CustomEvent('agy:navigate',{detail:target,cancelable:true}))){
+        const hash=source.getAttribute('href')?.match(/#.*$/)?.[0]||'';
+        location.assign('./'+target+'.html'+hash);
+      }
+    })})();
+  </script>`:'';
 
   const starterScriptTag = starterScripts ? `<script>\n${starterScripts}\n${layout.bootstrap}\n</script>` : '';
   const rootFrameStyle = layout.framed
@@ -151,6 +170,7 @@ ${previewBodyHtml}
   </div>
 ${starterScriptTag}
 ${logicBootstrap}
+${nav}
 </body>
 </html>
 `;

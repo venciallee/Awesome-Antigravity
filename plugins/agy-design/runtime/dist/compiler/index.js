@@ -1,3 +1,5 @@
+import { approvedRoot, globalStyle, buildVersion } from '../storage/build-inputs.js';
+import { readManifest } from '../storage/topology.js';
 import { createGameKit } from '../game/kit.js';
 import { escapeHtmlAttr } from '../shared/escape.js';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -20,7 +22,7 @@ import {
 import { resolveAssetById, sanitizeSvgIcon } from '../storage/assets.js';
 import { computeReferencedComponentHashes, expandPartialsInHtml } from './parts.js';
 
-export const COMPILER_VERSION = '2.4.1';
+export const COMPILER_VERSION = buildVersion;
 
                                                                              
                                                                                                               
@@ -896,6 +898,7 @@ function loadWorkspaceComponentStyles(workspaceRoot        )                    
   const blocks           = [];
   const hashParts           = [];
   for (const name of cssFiles) {
+    if (!globalStyle(workspaceRoot, name.slice(0,-4))) continue;
     const content = readFileSync(join(compDir, name), 'utf8').trim();
     if (!content) continue;
     const compName = name.slice(0, -'.css'.length);
@@ -1170,6 +1173,8 @@ export function compileBoard(
   boardId        ,
   opts                            ,
 )                               {
+  const entry = readManifest(workspaceRoot).boards[boardId];
+  if (entry) workspaceRoot = approvedRoot(workspaceRoot, entry);
   const bundle = readBoardBundle(workspaceRoot, boardId);
   const { board, html: source, css: boardCss, logicJs, cssFile, logicFile } = bundle;
   const contentHash = shortHash(source);

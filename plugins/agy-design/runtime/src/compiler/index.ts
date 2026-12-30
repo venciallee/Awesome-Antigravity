@@ -1,3 +1,5 @@
+import { approvedRoot, globalStyle, buildVersion } from '../storage/build-inputs.ts';
+import { readManifest } from '../storage/topology.ts';
 import { createGameKit } from '../game/kit.ts';
 import { escapeHtmlAttr } from '../shared/escape.ts';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -20,7 +22,7 @@ import {
 import { resolveAssetById, sanitizeSvgIcon } from '../storage/assets.ts';
 import { computeReferencedComponentHashes, expandPartialsInHtml } from './parts.ts';
 
-export const COMPILER_VERSION = '2.4.1';
+export const COMPILER_VERSION = buildVersion;
 
 export interface ModularCompiledBoardArtifact extends CompiledBoardArtifact {
   /** Separated controller JS composed from `.design/logic/<id>.js` (+ any sanitized legacy inline script). */
@@ -896,6 +898,7 @@ function loadWorkspaceComponentStyles(workspaceRoot: string): { css: string; has
   const blocks: string[] = [];
   const hashParts: string[] = [];
   for (const name of cssFiles) {
+    if (!globalStyle(workspaceRoot, name.slice(0,-4))) continue;
     const content = readFileSync(join(compDir, name), 'utf8').trim();
     if (!content) continue;
     const compName = name.slice(0, -'.css'.length);
@@ -1170,6 +1173,8 @@ export function compileBoard(
   boardId: string,
   opts?: { bypassCache?: boolean },
 ): ModularCompiledBoardArtifact {
+  const entry = readManifest(workspaceRoot).boards[boardId];
+  if (entry) workspaceRoot = approvedRoot(workspaceRoot, entry);
   const bundle = readBoardBundle(workspaceRoot, boardId);
   const { board, html: source, css: boardCss, logicJs, cssFile, logicFile } = bundle;
   const contentHash = shortHash(source);

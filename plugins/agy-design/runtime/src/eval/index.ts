@@ -1,5 +1,9 @@
+import { compareRelationships,validateJourneys,validateNavigation,type Journey,type StepResult } from './continuity.ts';
+import { buildIdentity,type Proof,type Profile } from './proof.ts';
+import { approvedRoot, readDependency } from '../storage/build-inputs.ts';
+import { readDirections } from '../storage/direction.ts';
 import { controllerImages } from './preview-assets.ts';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { boardControllerScript, collectReferencedStarterScripts } from '../compiler/preview.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
@@ -145,6 +149,8 @@ export function filterPackIdsForBoardPlatform(
 }
 
 export interface RunDesignProbeOptions {
+  readonly journeys?: Journey[];
+  readonly evidenceProfile?: Profile;
   readonly signal?: AbortSignal;
   readonly interactionChecks?: InteractionCheck[];
   readonly playbackChecks?: PlaybackCheck[];
@@ -164,6 +170,8 @@ export interface DesignProbeFinding {
 }
 
 export interface RunDesignProbeResult {
+  readonly proof?:Proof;
+  readonly routes?:StepResult[];
   readonly viewports?: ViewportResult[];
   readonly interactions?: InteractionResult[];
   readonly playback?: PlaybackResult[];
@@ -321,8 +329,9 @@ function loadProbeWorkspace(designDir: string): LoadedProbeWorkspace | null {
         if (typeof meta['status'] === 'string') {
           boardStatuses[id] = meta['status'];
         }
-        if (!boardMap.has(id)) {
+        {
           boardMap.set(id, {
+            ...(meta as Partial<BoardEntry>),
             id,
             label: typeof meta['label'] === 'string' ? meta['label'] : id,
             file,
@@ -351,7 +360,8 @@ function loadProbeWorkspace(designDir: string): LoadedProbeWorkspace | null {
           ? (parsed as FlowEdge[])
           : parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>)['edges'])
             ? ((parsed as Record<string, unknown>)['edges'] as FlowEdge[])
-            : [];
+            : parsed && typeof parsed === 'object' && (parsed as Record<string, unknown>).edges
+              ? Object.values((parsed as {edges:Record<string, FlowEdge>}).edges) : [];
         for (const edge of list) {
           if (edge && typeof edge.id === 'string') edgeMap.set(edge.id, edge);
         }
@@ -382,7 +392,7 @@ export async function runDesignProbe(
 ): Promise<RunDesignProbeResult> {
   const designDir = join(workspaceRoot, '.design');
   const evalRoot = join(designDir, '.eval');
-  const runId = `run-${Date.now()}`;
+  const runId = `run-${Date.now()}-${randomBytes(4).toString('hex')}`;
   const runDir = join(evalRoot, runId);
   mkdirSync(runDir, { recursive: true });
 
@@ -417,6 +427,11 @@ export async function runDesignProbe(
   const checks = opts?.interactionChecks === undefined ? [] : opts.interactionChecks;
   const htmlIds = new Set(targetBoards.filter(b => b.renderMode !== 'webgl-3d' && !b.file.endsWith('.scene.json')).map(b => b.id));
   validateChecks(checks, htmlIds);
+  const journeys=opts?.journeys??[];
+  validateJourneys(journeys,htmlIds);
+  const groups=readDirections(workspaceRoot).items;
+  const boardIds=targetBoards.map(b=>b.id);
+  const build=buildIdentity(workspaceRoot,boardIds);
   const playbackChecks = opts?.playbackChecks === undefined ? [] : opts.playbackChecks;
   validatePlayback(playbackChecks, htmlIds);
   const packIds = opts?.activePacks ?? loaded.activePacks;
@@ -474,7 +489,15 @@ export async function runDesignProbe(
   };
 
   for (const board of targetBoards) {
-    const boardPath = resolve(designDir, board.file);
+    const root = approvedRoot(workspaceRoot, board);
+    const inputDir = join(root, '.design');
+    const boardPath = resolve(inputDir, board.file);
+    const snapshot = (rel: string) => JSON.parse(readDependency(root,rel)?.toString() ?? 'null');
+    const pinned = root === workspaceRoot ? undefined : {
+      tokensCss: readDependency(root,'tokens.css')?.toString() ?? '',
+      tweaks: snapshot('tweaks.json') as TweaksConfig | null,
+      spec: snapshot('ue-spec.json') as UeSpecData | null,
+    };
     if (!existsSync(boardPath)) {
       allFindings.push({
         id: 'L0-BOARD-MISSING',
@@ -529,16 +552,20 @@ export async function runDesignProbe(
       compiledHtml = rawContent;
     }
 
-    const scopedPacks = getScopedPacksForBoard(board.platform);
+    const pack = pinned && snapshot('approved-pack.json');
+    const scopedPacks = pack ? {
+      mergedPackCss: pack.css as string,
+      rules: (pack.rules as PackRule[]).filter(r => isPackRuleApplicableToPlatform(r, board.platform)),
+    } : getScopedPacksForBoard(board.platform);
 
     const staticRes = runStaticProbesForBoard({
       board,
       html: compiledHtml + controllerTag,
       rawSource: rawContent,
-      tokensCss,
-      tokenValues,
+      tokensCss: pinned?.tokensCss ?? tokensCss,
+      tokenValues: pinned ? extractTokenValues(join(inputDir,'tokens.json')) : tokenValues,
       activeRules: scopedPacks.rules,
-      ueSpec,
+      ueSpec: pinned ? pinned.spec : ueSpec,
     });
     const controllerIssues = checkController(board.id, logic);
     allFindings.push(...staticRes.findings, ...controllerIssues);
@@ -549,15 +576,16 @@ export async function runDesignProbe(
     const testClicks = timeline.length > 0 || boardChecks.length > 0 ||
       (hasController && (board.platform === 'game' || board.platform === 'motion' || compiledHtml.includes('<canvas'))) ||
       (hasController && /\bdata-action\s*=|<button\b|\brole=["'](?:button|radio|tab)["']/i.test(compiledHtml));
-    controllerAssets.set(board.id, controllerImages(designDir, logic));
+    controllerAssets.set(board.id, controllerImages(inputDir, logic));
     htmlBoardsForCdp.push({
       ...(testClicks ? { checks: boardChecks, playbackChecks: timeline } : {}),
       preview: () => compileStandaloneBoardPreviewHtml(workspaceRoot, board.id, {
         pluginRoot,
-        transformController: js => inlineControllerArtForProbe(designDir, js),
+        transformController: js => inlineControllerArtForProbe(inputDir, js),
       }).html,
       board,
-      html: inlineLocalAssetsForCdpProbe(designDir, compiledHtml) + starterTag + controllerTag,
+      pinned,
+      html: inlineLocalAssetsForCdpProbe(inputDir, compiledHtml) + starterTag + controllerTag,
       activeRules: scopedPacks.rules,
       mergedPackCss: scopedPacks.mergedPackCss,
     });
@@ -566,11 +594,13 @@ export async function runDesignProbe(
   const layers = opts?.layers ?? [1, 3];
   const staticOnlyRequested = !layers.includes(3);
   const edges: FlowEdge[] = loaded.edges;
-  const cdpRes =
+  allFindings.push(...validateNavigation(htmlBoardsForCdp,edges,new Set(loaded.boards.map(b=>b.id))));
+  const cdpRes:import('./cdp-probes.ts').CdpProbeOutcome =
     htmlBoardsForCdp.length > 0 && !staticOnlyRequested
       ? await runCdpProbes({
           signal: opts?.signal,
           boards: htmlBoardsForCdp,
+          journeys,collectRoles:groups.length>0,
           edges,
           tokensCss,
           mergedPackCss: resolvedPacks.mergedTokensCss,
@@ -592,6 +622,10 @@ export async function runDesignProbe(
 
   opts?.signal?.throwIfAborted();
   allFindings.push(...cdpRes.findings);
+  const relations=compareRelationships(groups,cdpRes.frames??new Map(),htmlBoardsForCdp);
+  allFindings.push(...relations.findings);
+  const routes=cdpRes.routes??[];
+  for (const failure of routes.filter(r=>!r.passed))allFindings.push({boardId:failure.from,ueId:failure.click,id:'FLOW-DESTINATION-01',layer:3,severity:'P0',message:failure.reason+' → '+failure.to});
   const viewports = cdpRes.viewports ?? [];
   const interactions = cdpRes.interactions ?? [];
   const playback = cdpRes.playback ?? [];
@@ -674,16 +708,33 @@ export async function runDesignProbe(
   const reportPath = join(runDir, 'report.json');
   // Bind each shot to the input actually sent to the browser, not just the raw board fragment.
   const shots: Record<string, string> = cdpRes.screenshots;
-  const evidence = Object.fromEntries(htmlBoardsForCdp.map(({ board, html, mergedPackCss }) => {
+  const evidence = Object.fromEntries(htmlBoardsForCdp.map(({ board, html, mergedPackCss, pinned }) => {
     const png = shots[board.id];
     const rasterDigests = Array.from(controllerAssets.get(board.id) ?? [], ([path, image]) => [path, image.digest]);
-    const input = JSON.stringify([board.w, board.h, board.platform, tokensCss, mergedPackCss, tweaks, html, rasterDigests]);
+    const input = JSON.stringify([board.w, board.h, board.platform, pinned?.tokensCss ?? tokensCss, mergedPackCss, pinned ? pinned.tweaks : tweaks, html, rasterDigests]);
     return [board.id, {
       inputSha256: createHash('sha256').update(input).digest('hex'),
       screenshotSha256: png ? createHash('sha256').update(readFileSync(png)).digest('hex') : null,
     }];
   }));
+  const profile=opts?.evidenceProfile??'draft';
+  const missing=relations.missing;
+  if(buildIdentity(workspaceRoot,boardIds)!==build)missing.push('inputs changed during probe');
+  if(!boardIds.length)missing.push('no boards');
+  if(!cdpRes.chromiumAvailable||viewports.length!==htmlIds.size*4)missing.push('browser views');
+  if(routes.length!==journeys.reduce((n,j)=>n+j.steps.length,0))missing.push('journey steps');
+  const declaredSteps=interactions.filter(c=>c.mode==='journey').length+routes.length+playback.length;
+  if(profile!=='draft'&&declaredSteps===0)missing.push('no requested outcome replayed');
+  if(profile==='formal'||profile==='handoff')missing.push('independent visual review');
+  if(profile==='formal'&&targetBoards.some(b=>b.platform==='ios'||b.platform==='android'))missing.push('device replay');
+  const proof:Proof={boardIds,profile,build,runId,missing,declaredSteps,
+    planHash:createHash('sha256').update(JSON.stringify([checks,journeys,playbackChecks,packIds,layers,profile])).digest('hex'),
+    autoClicks:interactions.filter(c=>c.mode==='auto').length,
+    fit:viewports.filter(v=>v.mode==='fit').length,reflow:viewports.filter(v=>v.mode==='reflow').length,
+    status:!passed?'failed':missing.length?'unverified':'passed',
+    visual:profile==='formal'||profile==='handoff'?'required':'not-requested'};
   const fullReport = {
+    proof,routes,
     evidence,
     runId,
     checkedAt: new Date().toISOString(),
@@ -711,6 +762,7 @@ export async function runDesignProbe(
   atomicWriteJson(join(evalRoot, 'latest.json'), fullReport);
 
   return {
+    proof,routes,
     reportPath,
     ...(cdpRes.contactSheetPath ? { contactSheetPath: cdpRes.contactSheetPath } : {}),
     passed,

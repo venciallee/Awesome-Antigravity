@@ -811,14 +811,21 @@ ${glbTags.join('\n')}
       }
     }
 
-    const hit = ev.target.closest('[data-ue-id]');
-    if (!hit) return;
-    const ueId = hit.getAttribute('data-ue-id');
     const curId = BOARDS[idx] && BOARDS[idx].id;
-    const edge = FLOWS.find(f => f.fromBoard === curId && f.triggerUeId === ueId);
-    if (!edge) return;
-    const target = edge.toBoard || (edge.branches && edge.branches[0] && edge.branches[0].toBoard);
-    if (target) showById(target);
+    for (const node of ev.composedPath()) {
+      if (!(node instanceof Element)) continue;
+      const ueId = node.getAttribute('data-ue-id');
+      if (!ueId) continue;
+      const routes = FLOWS.filter(f => f.fromBoard === curId && f.triggerUeId === ueId && (!f.event || f.event === 'tap'));
+      if (!routes.length) continue;
+      ev.preventDefault();
+      const edge = routes[0];
+      if (routes.length !== 1 || edge.condition) return;
+      if (edge.branches && (edge.branches.length !== 1 || edge.branches[0].condition)) return;
+      const target = edge.toBoard || edge.branches?.[0]?.toBoard;
+      if (target) showById(target);
+      return;
+    }
   });
 
   if (REVIEW_MODE) {

@@ -144,6 +144,17 @@ Antigravity's online image tool receives the visual brief and controls model ava
 
 **Privacy and Git hygiene.** The local project is stored in `<workspace>/.design/`. The plugin auto-scaffolds `.design/.gitignore` to keep local camera state in `.local/session.json` out of Git, shards Format v2 metadata per board to avoid merge conflicts, and runs `design_privacy_scan` to catch secrets, personal paths or PII before sharing.
 
+### Keep a project consistent across views
+
+Ask Studio to show which drafts a shared edit will affect. For a single instance, detach it first. For a component change, use `design_upsert_component` with `previewOnly: true`, then send the returned `baseHash` as `expectedHash` when saving. Refresh the preview after a conflict. New styles default to boards using the component, including nested uses. Existing global styles stay global until migrated. Branch an approved design to try changes.
+
+- The local project stores code observations, template values and explicit token edits in `.design/system-sources.json`. Later layers take precedence. Preview an index refresh with `design_index_system` and `previewOnly`. Inspect conflicts and project decisions in `design_get_manifest.designContext`.
+- `design_set_direction` stores a cue, allowed variations, board references and comparable roles in `.design/directions.json`. Use the current `expectedRevision`. Record an explicit user choice with `status: "chosen"` and `userSelected: true`. Keep unconfirmed options provisional. These notes stay separate from preference learning.
+- New approvals keep copies of the source and local dependencies under `.design/approvals`. Keep this directory with the project. Old approvals without a snapshot need a fresh review. The compiler and board preview read pinned inputs. External links, changing fonts and later browser versions can still affect the result.
+- For a direct tap, give the trigger a stable `data-ue-id` and `data-flow-to` destination board ID. Inspect unresolved imports and scripted branches manually. A journey such as `[{"start":"list","steps":[{"click":"open","to":"detail","expect":[{"ueId":"title","text":"Volume 2"}]}]}]` checks the event and visible result in saved previews. Use a single controller for transient state shared between views.
+- Compare `data-design-role` within a direction and mark differences with `data-variant`, state and surface mode. Use `data-entity` with `data-fact` for comparable values, distinguishing filters, revisions, units and locales. Unmarked roles and business rules require human review.
+- Set `design_probe.evidenceProfile` to `draft`, `prototype`, `handoff` or `formal`. Inspect `proof`, its scope and missing checks independently of the automated pass flag. For visual review or device testing, use `design_record_review` with the observed result, note, run ID, build and plan hash. A simulator receipt cannot satisfy a physical device requirement. Review notes in `.design/.eval` are local attestations and do not approve a board. Keep sensitive information out of them. Review the project before sharing.
+
 ### Study or review a UI
 
 Try “Compare these two references. How does each guide the first decision? Show what would still work on a phone.” AGY Design separates what it observed, why it might work and how to test the idea with your content. Ask for a study alone to get findings without new boards.
@@ -323,6 +334,17 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 **自动化门禁、快路径审美验收、Claude Design 双向互操作与多格式导出。** `design_probe` 自动抓取 **2x Retina 无损 PNG** 截图（`shots/<id>.png` 与 `contact-sheet.png`），并自动校验 10 条布局/视觉层级/中英混排规则、9 条数据表规则（`TABLE-01`..`TABLE-08` 及变体感知 `TABLE-OPEN-01`）、反平庸/元数据泄漏/资产与动效门禁（`TASTE-CARDSOUP-01`、`TASTE-COLOR-MUD-01`、`ASSET-GAME-01`、`ASSET-DUP-01`、`COPY-META-LEAK-01`、`FLOW-MOTION-01`）、RFC/流程/架构图/文档/付费墙契约（`P9-RFC-01`、`FLOW-EMPTY-01`、`FLOW-STATE-01`、`FLOW-PAYWALL-01`、`DIAG-SVG-01`、`DOCS-WALL-01`）、实机 CDP 排版/底栏安全边距与交互状态机探针（`TYPE-KPI-WRAP-01`、`IOS-DOCK-MARGIN-01`、`FLOW-CDP-ESC-01`、`FLOW-CDP-SCROLL-01`、`FLOW-CDP-STATE-01`，检验数字 KPI 防折行、悬浮底栏边距、`Escape` 关闭、`<= 8px` 滚动保持、空/错态可点击恢复操作、非阻塞 Toast 与五态可达性）以及对比度和触控热区。新建画板或多屏交付物会交由独立的 `design-verifier` 子代理执行严苛的快路径 P9 美术总监评审（在 2x Retina 单屏 PNG 上执行 9 条硬否决门禁，含 `VETO-IA-META-DATA-01`、反虚高评分校准、对照可用的相关参考图列出最多 3 项有证据的差距与 5 项 80→95 工艺跃升清单，最多 2 轮修复，绝不在交互设计时跑离线全量评测），且任何修改后必须补跑最终 `design_probe` 复检。可直接导出原生可编辑 PPTX、带备注的截图版 PPTX、可打印矢量 PDF、单文件离线 HTML、免服务器的评审包（支持 `design_import_review_feedback` 评论回流）、研发交付包（`.design/handoff/`）、分层 Figma SVG、本地 Figma Plugin Bridge IR（`figma-bridge/`，免费版 Figma 即可原地更新画板）、**Claude Design 互操作包**（`claude-bundle`、`claude-canvas-html`、`claude-design-system`，保留多页 `pages`/`data-page`、自动拍平 `<ag-*>`、转译 `/*EDITMODE-BEGIN*/` Tweaks、附带 `data-agy-sync-id` 往返追踪并默认启用 `privacyMode: "block"` 云端隐私硬闸；同时提供 `/import-from-claude-design` Skill 与 `design_import_claude` 自动同步 Claude Design 项目 `.zip`（`canvas.json` 全部 Page、坐标与 `.dc.html`）、`__bundler` 单页 HTML、PNG 参考图，或直接粘贴 `https://claude.ai/...` 链接经内置浏览器导出后一键同步到 `.design/`），以及 3D Three.js / Blender 渲染图。
 
 **隐私保护与 Git 友好。** 项目文件保存在本机 `<workspace>/.design/`。插件会自动生成 `.design/.gitignore`，把画布缩放等本地视图状态隔离到 `.local/session.json`；Format v2 按画板拆分元数据避免合并冲突；分享或导出前可用 `design_privacy_scan` 扫描密钥、本机路径和敏感信息。
+
+### 保持跨画板一致
+
+让 Studio 先列出修改共享组件会影响哪些草稿。只改一处时先分离实例。更新组件时先用 `design_upsert_component` 的 `previewOnly: true` 预览，保存时将返回的 `baseHash` 作为 `expectedHash` 传回。遇到冲突重新预览。新组件样式默认只进入直接或嵌套使用它的画板，原有全局样式保留。想尝试修改批准稿时先创建草稿分支。
+
+- `.design/system-sources.json` 分开保存代码扫描、项目模板和显式令牌修改，后层优先。用 `design_index_system` 的 `previewOnly` 预览重新扫描，在 `design_get_manifest` 返回的 `designContext` 里查看冲突和设计决定。
+- `design_set_direction` 使用当前的 `expectedRevision`，将视觉特征、允许的变化、参照画板和可比角色写入 `.design/directions.json`。只有用户明确选择后才写 `status: "chosen"` 和 `userSelected: true`。其余保留为候选。这个操作与偏好学习独立。
+- 新批准稿的源码和本地依赖会复制到 `.design/approvals`，请随项目保留。没有快照的历史批准稿需要重新核验。编译器与单板预览读取批准时的输入，外链、字体和浏览器更新仍可能影响结果。
+- 直接跳转给触发元素设置稳定的 `data-ue-id` 和目标画板 ID `data-flow-to`。导入未解析的链接及条件脚本需单独检查。用 `journeys` 传入 `[{"start":"list","steps":[{"click":"open","to":"detail","expect":[{"ueId":"title","text":"第二卷"}]}]}]`，回放会检查导航事件与目标预览的可见文字。跨视图共享临时状态时，在同一个控制器内实现。
+- 在同一方向中标注 `data-design-role`，用 `data-variant`、状态和主题区分合法差异。用 `data-entity` 和 `data-fact` 对照数值，标明筛选、版本、单位和语言。未标注的角色和业务规则仍需人工检查。
+- `design_probe.evidenceProfile` 提供 `draft`、`prototype`、`handoff`、`formal` 四档。分别查看自动检查结果、`proof` 的范围与缺失证据。用 `design_record_review` 传入实际观察、结果、运行 ID、构建和计划摘要。模拟器记录不能满足真机要求。`.design/.eval` 中的本地评审记录不会批准画板。避免写入敏感信息，分享项目前先检查内容。
 
 ### 研究参考设计或评审界面
 

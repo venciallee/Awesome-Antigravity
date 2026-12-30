@@ -1,3 +1,4 @@
+import { readRelationships, runJourneys, type Journey, type StepResult, type Relationships } from './continuity.ts';
 import { mountImages } from './preview-assets.ts';
 import { expandHostSelectorsForLightDom } from '../compiler/index.ts';
 import { resolvePreviewSurfaceMode } from '../compiler/preview.ts';
@@ -16,6 +17,7 @@ import type { InteractionCheck, InteractionResult } from './action-probes.ts';
 import type { EvalFinding, UeSpecData } from './static-probes.ts';
 
 export interface CdpBoardInput {
+  readonly pinned?: { tokensCss: string; tweaks: TweaksConfig | null; spec: UeSpecData | null };
   readonly board: BoardEntry;
   readonly html: string;
   readonly preview?: () => string;
@@ -26,6 +28,8 @@ export interface CdpBoardInput {
 }
 
 export interface CdpProbeOptions {
+  readonly journeys?: Journey[];
+  readonly collectRoles?: boolean;
   readonly signal?: AbortSignal;
   readonly boards: readonly CdpBoardInput[];
   readonly edges: readonly FlowEdge[];
@@ -41,6 +45,8 @@ export interface CdpProbeOptions {
 }
 
 export interface CdpProbeOutcome {
+  readonly frames?: Map<string,Relationships>;
+  readonly routes?: StepResult[];
   readonly viewports?: ViewportResult[];
   readonly interactions?: InteractionResult[];
   readonly playback?: PlaybackResult[];
@@ -136,6 +142,22 @@ ${boardHtml}
 </html>`;
 }
 
+// Measure hardware independently from the logical content, including slotted overflow.
+function contentWidth(){
+ const frames=Array.from(document.querySelectorAll<HTMLElement>('ag-ios-frame,ag-android-frame')).filter(el=>el.shadowRoot?.querySelector('.hardware'));
+ const restore=frames.map(el=>el.getAttribute('style'));
+ let width=0;
+ try{
+  for(const el of frames){
+   const panel=el.shadowRoot?.querySelector<HTMLElement>('[part=viewport]');
+   if(panel && panel.scrollWidth>panel.clientWidth+1)width=Math.max(width,document.documentElement.clientWidth+panel.scrollWidth-panel.clientWidth);
+   el.style.setProperty('overflow','clip','important');
+  }
+  return Math.max(width,document.documentElement.scrollWidth,document.body?.scrollWidth||0);
+ }finally{
+  frames.forEach((el,i)=>{const value=restore[i];if(value==null)el.removeAttribute('style');else el.setAttribute('style',value)});
+ }
+}
 const geometryChecks = (preview = false) => `
     const isVisible = (el) => {
       if (!el || !(el instanceof Element)) return false;
@@ -167,14 +189,14 @@ const geometryChecks = (preview = false) => `
     };
 
     // 1. Horizontal overflow
-    const scrollWidth = Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0);
+    const scrollWidth = (${contentWidth.toString()})();
     const overflowX = scrollWidth > boardW + 1;
 
     // 2. Broken images, empty SVGs, failed fonts
     const brokenImages = [];
     for (const img of document.querySelectorAll('img')) {
       if (!isVisible(img)) continue;
-      if (!img.complete || img.naturalWidth === 0) {
+      if (!img.complete || img.naturalWidth === 0 || (img.naturalWidth === 1 && img.naturalHeight === 1 && img.getBoundingClientRect().width >= 48 && img.getBoundingClientRect().height >= 48 && !isIgnored(img, 'media'))) {
         brokenImages.push({ ueId: getUeId(img), src: (img.getAttribute('src') || '').slice(0, 80) });
       }
     }
@@ -1834,7 +1856,7 @@ export function buildDynamicTypeClampCheckScript(boardW: number, scale = 1.35): 
     try {
       html.style.fontSize = ${JSON.stringify(pct)};
       html.style.setProperty('--dt-scale', ${JSON.stringify(String(scale))});
-      const sw = Math.max(html.scrollWidth, document.body ? document.body.scrollWidth : 0);
+      const sw = (${contentWidth.toString()})();
       const overflowX = sw > ${JSON.stringify(boardW)} + 2;
       let clippedCount = 0;
       let firstClippedUeId = undefined;
@@ -2687,6 +2709,7 @@ export async function runCdpProbes(
   const findings: EvalFinding[] = [];
   const screenshots: Record<string, string> = {};
   const snapshots: Record<string, string> = {};
+  const frames=new Map<string,Relationships>();
   const interactions: InteractionResult[] = [];
   const playback: PlaybackResult[] = [];
   const viewports: ViewportResult[] = [];
@@ -2743,14 +2766,15 @@ export async function runCdpProbes(
         const docHtml = wrapBoardHtmlForProbe(
           board,
           html,
-          opts.tokensCss ?? '',
+          item.pinned?.tokensCss ?? opts.tokensCss ?? '',
           boardPackCss,
-          tweaksCss,
+          item.pinned ? buildTweaksLayerCss(item.pinned.tweaks) : tweaksCss,
         );
         const images = controllerAssets.get(board.id);
         if (images?.size) mounted = await mountImages(client, images);
         const page = mounted ? docHtml.replace(/<head\b[^>]*>/i, tag => tag + mounted!.base) : docHtml;
         await client.setContent(page);
+        if(opts.collectRoles)frames.set(board.id,await client.evaluate<Relationships>('('+readRelationships.toString()+')()'));
 
         if (jsErrors.length > 0 && runLayer1) {
           boardFindings.push({
@@ -2768,7 +2792,7 @@ export async function runCdpProbes(
 
         if (runLayer1) {
           const audit = await client.evaluate<RawDomAuditPayload>(
-            buildDomAuditScript(board, boardRules, opts.edges, opts.ueSpec),
+            buildDomAuditScript(board, boardRules, opts.edges, item.pinned ? item.pinned.spec : opts.ueSpec),
           );
           if (audit.hasTopStickyHeader === false) {
             clearWebFocus02ForBoard = true;
@@ -2958,7 +2982,7 @@ export async function runCdpProbes(
           }
 
           // Dynamic Type 1.35x (html.style.fontSize = '135%') overflow & clipping check (TYPE-CLAMP-01)
-          const dtScale = opts.ueSpec?.layoutAndTypographyGuardrails?.dynamicTypeScaleResilience ?? 1.35;
+          const dtScale = (item.pinned ? item.pinned.spec : opts.ueSpec)?.layoutAndTypographyGuardrails?.dynamicTypeScaleResilience ?? 1.35;
           if (!isSpecBoard && (board.platform === 'ios' || board.platform === 'android' || board.platform === 'web')) {
             const dtRes = await client.evaluate<{
               overflowX: boolean;
@@ -3103,6 +3127,13 @@ export async function runCdpProbes(
       }
     }
 
+    let routes:StepResult[]=[];
+    if(opts.journeys?.length){
+      await client.send('Network.enable');
+      await client.send('Network.setBlockedURLs',{urls:['http://*','https://*','file://*']});
+      routes=await runJourneys(client,opts.boards,opts.journeys,opts.outputDir);
+      await client.send('Network.disable');
+    }
     // Generate 2x Retina (2560x1920) lossless PNG contact sheet when >= 2 boards captured
     let contactSheetPath: string | undefined;
     if (contactItems.length >= 2) {
@@ -3118,6 +3149,7 @@ export async function runCdpProbes(
 
     return {
       chromiumAvailable: true,
+      frames,routes,
       findings,
       screenshots,
       snapshots,

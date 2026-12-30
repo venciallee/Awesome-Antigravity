@@ -11434,7 +11434,7 @@ class AntigravityCanvasApp {
           },
           layerName: layer?.name ?? board.label,
           rect,
-          styleSummary: `board=${board.w}x${board.h}; platform=${board.platform}`,
+          styleSummary: `board=${board.w}x${board.h}; platform=${board.platform}; ${this.selectionScope(boardId, ueId)}`,
         });
         const projBlock = this.buildActiveProjectContextBlock();
         const blocks                      = projBlock ? [projBlock, block] : [block];
@@ -11664,6 +11664,19 @@ class AntigravityCanvasApp {
     }
   }
 
+          selectionScope(boardId        , ueId                )         {
+    const board = this.manifest.boards[boardId];
+    const el = ueId ? this.boardMounter.getMounted(boardId)?.shadow.querySelector(
+      `[data-ue-id="${CSS.escape(ueId)}"]`) : null;
+    const tag = (value                ) => value?.match(/^[a-zA-Z0-9_-]{1,64}$/)?.[0];
+    return JSON.stringify({
+      selection: ueId ? 'instance' : 'board',
+      status: tag(board?.status), page: tag(board?.pageId),
+      role: tag(el?.getAttribute('data-design-role')),
+      variant: tag(el?.getAttribute('data-variant')),
+    });
+  }
+
           formatPromptWithContext(prompt        )         {
     if (!this.selectedBoardId) return prompt;
     const board = this.manifest.boards[this.selectedBoardId];
@@ -11671,7 +11684,7 @@ class AntigravityCanvasApp {
     const target = this.selectedUeId
       ? `${board.label} (${board.id}, ${board.w}×${board.h}, element: ${this.selectedUeId})`
       : `${board.label} (${board.id}, ${board.w}×${board.h})`;
-    return `${prompt}\n\n[AGY Design · Active board: ${target}]`;
+    return `${prompt}\n\n[AGY Design · Active board: ${target}]\n${this.selectionScope(board.id, this.selectedUeId)}`;
   }
 
           async handlePromptAgent(rawPrompt        )                   {
@@ -20760,10 +20773,14 @@ class MobileUiController {
             if (!(node instanceof Element)) continue;
             const ueId = node.getAttribute('data-ue-id');
             if (!ueId) continue;
-            const edge = outgoing.find((e) => e.sourceUeId === ueId);
-            const targetId = edge?.branches[0]?.targetBoardId;
+            const matches = outgoing.filter((e) => e.sourceUeId === ueId && e.trigger === 'tap');
+            if (matches.length !== 1 || matches[0] .branches.length !== 1) continue;
+            const branch = matches[0] .branches[0] ;
+            if (branch.condition) continue;
+            const targetId = branch.targetBoardId;
             const targetBoard = targetId ? this.host.getBoardById(targetId) : undefined;
             if (targetId && targetBoard) {
+              ev.preventDefault();
               this.pagerBoardId = targetId;
               this.renderFocusPagerBoard();
               this.host.onShowToast(`→ ${targetBoard.label}`);
