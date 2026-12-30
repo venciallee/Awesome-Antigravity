@@ -2473,6 +2473,7 @@ export async function importFromClaudeDesign(
         const cand: ExtractedBoardCandidate = {
           nativePath:posix.normalize(cleanFile),
           frameChrome: 'none',
+          tags: ['source-layout'],
           sourceKey: sync.syncBoardId ?? baseKey,
           label,
           html: withoutStickies,
@@ -2900,7 +2901,12 @@ export async function importFromClaudeDesign(
     if (matched) {
       const existing = matched.board;
       const isFrozen = existing.status === 'approved' || existing.status === 'implemented';
+      if (candidate.nativePath) {
+        candidate.tags = [...new Set([...(existing.tags ?? []), 'source-layout'])];
+        candidate.frameChrome = existing.frameChrome ?? candidate.frameChrome;
+      }
       const needsMetaUpdate =
+        Boolean(candidate.nativePath && !isFrozen && !existing.tags?.includes('source-layout')) ||
         Boolean(resolvedPageId && existing.pageId !== resolvedPageId) ||
         Boolean(candidate.label && candidate.label !== existing.label) ||
         Boolean(

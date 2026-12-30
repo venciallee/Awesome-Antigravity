@@ -34,7 +34,11 @@ export function previewLayout(board            , html        ) {
 
   return {
     fit, framed, mobile, sizing,
-    rules: fit ? fixedRules : reflowRules,
+    // At the authored size a native imported layout must retain the author's wrapping and media rules.
+    // A narrower viewport may still need the reading-surface fallbacks.
+    rules: fit ? fixedRules : board.tags?.includes('source-layout')
+      ? `@media (width < ${board.w}px) {\n${reflowRules}\n}`
+      : reflowRules,
     bootstrap: fit && intrinsic ? measureStarter : '',
   };
 }

@@ -271,7 +271,8 @@ export function computeSourceHashes(
       file: entry.file,
       contentHash: sha256Hex(canonicalJson(inputs)),
       metaHash: sha256Hex(canonicalJson([board.label, board.platform, board.w, board.h, board.frameChrome,
-        board.status,board.renderMode,board.approvedBuild,board.dominantBg,board.frameInsets])),
+        board.status,board.renderMode,board.approvedBuild,board.dominantBg,board.frameInsets,
+        ...(board.tags?.includes('source-layout')?['source-layout']:[])])),
     };
   }
   const fingerprintPayload = {

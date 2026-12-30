@@ -274,3 +274,50 @@ test(
     }
   },
 );
+
+test(
+  'imported content preserves authored wrapping at native size while retaining narrow-preview fallbacks',
+  { skip: !findChromiumBinary() },
+  async (t) => {
+    const { root } = setup(t);
+    const { importFromClaudeDesign } = await import('../src/import/claude-design.ts');
+    const { compileStandaloneBoardPreviewHtml } = await import('../src/export/board-preview.ts');
+    const { RawCdpClient } = await import('../src/export/cdp.ts');
+    const { fileURLToPath } = await import('node:url');
+    const input = mkdtempSync(join(tmpdir(), 'source-layout-'));
+    t.after(() => rmSync(input, { recursive: true, force: true }));
+    writeFileSync(
+      join(input, 'canvas.json'),
+      JSON.stringify({ artboards: [{ file: 'example.dc.html', w: 1260, h: 800 }] }),
+    );
+    writeFileSync(
+      join(input, 'example.dc.html'),
+      '<main><p style="line-height:1.6;font-family:Inter,system-ui,sans-serif">Sample <code>identifier</code>。</p></main>',
+    );
+    const r = await importFromClaudeDesign(root, { sourcePath: input });
+    const id = r.boards[0]!.boardId;
+    const board = readManifest(root).boards[id]!;
+    assert(board.tags?.includes('source-layout'));
+    assert.equal(board.frameChrome, 'none');
+    const doc = compileStandaloneBoardPreviewHtml(root, id, {
+      pluginRoot: fileURLToPath(new URL('../../', import.meta.url)),
+    });
+    const c = new RawCdpClient({ width: 1260, height: 800, timeoutMs: 18000 });
+    try {
+      await c.launch();
+      for (const [width, expected] of [
+        [1260, 'normal'],
+        [498, 'anywhere'],
+      ] as const) {
+        await c.setViewport(width, 800, 1, false);
+        await c.setContent(doc.html);
+        assert.equal(
+          await c.evaluate('getComputedStyle(document.querySelector("p")).overflowWrap'),
+          expected,
+        );
+      }
+    } finally {
+      await c.close();
+    }
+  },
+);
