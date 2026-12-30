@@ -119,6 +119,14 @@ export function generationInput(plan, id, pluginRoot) {
       ? ['design-mobile-ue/SKILL']
       : ['design-web-proto/SKILL', 'design-web-proto/references/frontend-aesthetics']),
   );
+  // This offline harness has no tools. Keep its full-book treatment stable
+  // when the interactive skill moves optional sections behind links.
+  if (mobile) {
+    for (const name of ['mobile-review', 'device-frames']) {
+      const ref = 'design-mobile-ue/references/' + name;
+      if (existsSync(join(pluginRoot, 'skills', ref + '.md'))) refs.push(ref);
+    }
+  }
   const book = refs.map((f) => readFileSync(join(pluginRoot, 'skills', f + '.md'), 'utf8')).join('\n');
   const intro =
     '仅依据以下随题提供的设计 Skill 进行单次创作。外部实验宿主负责工程封装、浏览器回放和评审。不要访问工具或文件，也不需要提问。内部比较不同构图后交付一个作品，以文末的具体实验任务及交付约束为准。';

@@ -644,6 +644,13 @@ function findAttrSpanInOpenTag(
   return null;
 }
 
+/** Only the outer surface can request a mobile layout. Ignore embedded demos and quoted markup. */
+export function requestsMobileReflow(source: string): boolean {
+  if (!source.includes('data-mobile-layout')) return false;
+  const first = scanHtmlTags(source).find(tag => tag.kind === 'open' && !RAW_TEXT_TAGS.has(tag.tagName));
+  return !!first && !first.tagName.startsWith('ag-') && first.attrs.get('data-mobile-layout') === 'reflow';
+}
+
 /** Change the actual outer attribute, leaving nested media, comments and quoted text alone. */
 export function themeMarkup(source: string, mode: 'light' | 'dark'): string {
   const first = scanHtmlTags(source).find(tag => tag.kind === 'open' && !['style', 'script'].includes(tag.tagName));

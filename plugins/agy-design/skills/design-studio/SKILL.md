@@ -1,14 +1,14 @@
 ---
 name: design-studio
 description: >-
-  Create or revise AGY Design boards, explore visual directions, design game UI,
-  direct game characters or coordinate multi-screen flows. Use for open briefs, UI reference studies, craft reviews and canvas edits.
+  Direct original design studies, creative exploration, craft reviews, games, CG and non-UI deliverables. The design command handles ordinary product UI changes and extensions.
 ---
 
 # Design Studio
 
 If invoked through `/design`, call `design_open_canvas` first unless the command already opened it. For `/design banana` or an explicit follow-up on concepts, follow [Banana Design](../design/references/banana-design.md) before standard authoring. With bare `/design`, invite the user to choose a starter and stop.
 
+- When the product UI studio loop is already selected, return to it immediately. The remaining sections are for other workflows.
 - For a comment, selected element or small fix, follow [board editing and verification](./references/boards.md) only. Use the board and `ue-id` from the selection. Preserve the style and scope. Use `design_copy_board` for a draft alternative.
 - For new designs, follow the [board workflow](./references/boards.md) from project selection through final verification. Ask only about missing decisions that affect the result, such as platform, target viewport, content or output format.
 - For export or sharing, follow [export preflight](../design-export-handoff/SKILL.md) including `design_privacy_scan`.

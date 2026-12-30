@@ -1,4 +1,9 @@
                                               
+import { requestsMobileReflow } from '../storage/html-patcher.js';
+
+export function mobileReflow(board            , html        ) {
+  return (board.platform === 'ios' || board.platform === 'android') && requestsMobileReflow(html);
+}
 
 export function previewLayout(board            , html        ) {
   // Ignore device mockups embedded in a web page. Only its outer stage sets the mode.
@@ -7,6 +12,19 @@ export function previewLayout(board            , html        ) {
   const framed = device || /^<ag-window-frame\b/i.test(tag);
   const mobile = device || ['ios', 'android', 'miniprogram'].includes(board.platform);
   const paper = /^<ag-doc-page\b/i.test(tag) || /\sdata-doc-type=["'](?:poster|flier|print)["']/i.test(tag);
+  // Keep the canvas size at wide widths. A smaller window changes the actual
+  // containing block so the board's own responsive rules can run without zoom.
+  if (mobileReflow(board, html)) return {
+    fit: false, framed, mobile, bootstrap: '', rules: '',
+    sizing: `
+      flex: none;
+      width: min(100%, ${board.w}px);
+      min-width: 0;
+      height: min(100dvh, ${board.h}px);
+      container-type: size;
+      overflow: auto;
+      zoom: 1;`,
+  };
   const fit = mobile || paper || /^<ag-deck-stage\b/i.test(tag) || !['doc', 'web'].includes(board.platform);
   const intrinsic = /^<ag-(?:doc-page|miniprogram-frame|motion-stage)\b/i.test(tag);
   const x = board.frameInsets?.x ?? 0;

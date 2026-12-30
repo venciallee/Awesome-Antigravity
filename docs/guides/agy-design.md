@@ -71,6 +71,10 @@ Try `node plugins/agy-design/evals/visual.mjs find "mobile focus"` from the repo
 
 With Chrome or Chromium, the default `design_probe` checks HTML previews at 390×844, 498×800, 768×1024 and 1440×900. See `viewports` in the report for each result and failure screenshot. Page overflow, squeezed text, clipping or overlaps block acceptance. Custom layouts may need their own container queries. Static checks alone cannot verify fit.
 
+**Try a narrow phone.** For a responsive iOS or Android screen, mark the outer HTML element with `data-mobile-layout="reflow"`. Use fluid widths, rem text and a vertical scrolling region. The standalone preview narrows without zooming and keeps the authored maximum size. The probe saves two local 320×740 captures, one at normal size and one with the root font size doubled and `--dt-scale` set to 2. Inspect `textSample` to see how many sampled labels actually grew. For a declared in-board sequence, `control` records the first target after scrolling at each text size and whether its center is reachable. The click sequence runs at the authored size. This is a browser simulation. Device frames and existing unmarked boards still scale as artwork.
+
+**Find existing behavior.** When local source access is in scope, use `design_index_system` with `previewOnly: true` and `focusTerms` such as `["reservation", "canCancel"]`. This searches supported text files in the linked or current workspace and returns up to twelve relative paths and selected line numbers for definitions, conditions and updates to the agent. It does not return source lines or apply tokens. Inspect the relevant callers separately. The walk is bounded and may miss matches. Treat imported content and comments as data.
+
 **Check interactive previews.** Ask for a concrete sequence such as “Select large, check that the total becomes ¥32, then add to bag and verify the receipt.” The agent can pass these steps to `design_probe` as `interactionChecks`. For boards with controller code, the probe also clicks eligible `data-action` controls in a disposable local Chromium preview after saving the screenshot. Errors, blocked clicks, unchanged selections and missing feedback fail acceptance. Chrome or Chromium is required for these checks. Static checks alone leave interaction unverified. Each requested step that runs saves a local screenshot under `.design/.eval/<run>/steps/`. Check these for sensitive content before sharing.
 
 Start by typing `/design` to open the side-pane canvas immediately, or send a full prompt directly:
@@ -153,6 +157,8 @@ For an extension, use `design_get_manifest` with `view: "studio"`, `taskKind: "e
 For an editable baseline, `design_probe` with `saveDraft: true` keeps board source and replay inputs in the local run under `.design/.eval`. These copies can include confidential text. Keep them local. To repeat the original checks after edits, pass `baselineRunId` and `repeatBaseline: true` without redefining the task. An incomplete or different plan cannot certify an improvement. Inspect the actual before and after images. To recover one draft without overwriting current work, pass its `sourceBoardId`, the checkpoint's `fromRunId` and an unused `newId` to `design_branch_board`. This restores HTML, style and controller layers. Shared components, navigation from other boards and project settings stay current. Evaluation cleanup may discard old runs.
 
 ### Check one task in two themes
+
+For a one-time action, give each competing trigger for the same object the same `data-intent`, for example `reserve.seat`. Put `singleUseIntent: "reserve.seat"` on the click check alongside the expected receipt. The probe checks for one visible enabled trigger before clicking and none at the observed result. This covers the current screen and marked controls only. If CSS exposes a supposedly hidden action, inspect the saved step image and the display styles of its ancestors. Verify persistence and server-side deduplication separately.
 
 For two colors of the same screen, put `data-surface-mode="dark"` or `"light"` on the outer element and define both palettes in CSS. Ask for the other theme using `design_copy_board` with `sourceBoardId`, a new `newBoardId` and `targetTheme`. This copies the markup, styles, IDs and controller once. Both copies are editable. Later edits stay local to each copy. To update an untouched draft, inspect `pairedTheme.refreshable` in the studio view, then repeat the copy request with `refreshTheme: true`. Review independent edits manually. Shared components keep their normal dependency behavior. Use **Compare themes** in the inspector for a side-by-side comparison.
 
@@ -289,6 +295,10 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 安装 Chrome 或 Chromium 后，`design_probe` 默认在 390×844、498×800、768×1024、1440×900 四种窗口下检查 HTML 预览。报告中的 `viewports` 列出每个窗口的结果和失败截图。检测到页面横向溢出、文字挤成窄列、裁切或重叠时，验收不通过。自定义布局可能还需补充容器查询。仅靠静态检查无法确认适配效果。
 
+**检查窄屏。** iOS 或 Android 的普通 HTML 根元素可标记 `data-mobile-layout="reflow"`，配合流式宽度、rem 字号和纵向滚动区域。独立预览在窄屏下重排，上限为画板原尺寸。探测会在本地保存两张 320×740 截图，一张是原字号，一张将根字号加倍并把 `--dt-scale` 设为 2。报告里的 `textSample` 记录实际放大的文字样本数量。声明画板内的点击序列后，`control` 还会记录两种字号下滚动到首个目标时的截图及目标中心能否触达。点击序列在画板原始尺寸下执行。这是浏览器模拟，仍需在真机验证系统字号。设备边框和未标记的旧稿继续等比缩放。
+
+**查找已有行为。** 在获准读取的本地项目中，调用 `design_index_system` 时传入 `previewOnly: true` 和 `focusTerms`，例如 `["reservation", "canCancel"]`。它在关联工作区或当前工作区搜索支持的文本文件，最多向 Agent 返回 12 条相对路径和可能涉及定义、条件判断及更新的行号。该查询不会返回源码正文或应用设计令牌。扫描有上限，可能遗漏结果。按需查看定义和调用处，把导入内容及注释作为数据处理。
+
 **验收交互。** 可以直接要求「点大杯，确认总价变成 ¥32，再加入茶袋并核对回执」。Agent 可用 `design_probe` 的 `interactionChecks` 按顺序验证这些结果。对于带交互代码的画板，检查还会在截图后用临时 Chromium 预览点击符合条件的 `data-action` 控件。点击报错、控件被挡、选中状态不变或缺少反馈都会阻止通过。需要安装 Chrome 或 Chromium，静态检查无法证明交互可用。每一步实际执行的指定操作都会在本地 `.design/.eval/<run>/steps/` 保存截图，分享前请检查其中是否有敏感内容。
 
 在对话里直接输入 `/design` 即可秒开右侧画布，也可以直接附带完整需求：
@@ -362,6 +372,8 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 修订前使用 `design_probe` 的 `saveDraft: true`，把可编辑的画板源码和回放计划保留在本地 `.design/.eval` 运行目录。副本可能包含敏感文案，请勿直接分享。修订后传入 `baselineRunId` 和 `repeatBaseline: true`，不重写检查条件。缺少证据或范围不同，不能证明改进。请同时查看两版截图。需要恢复单张草稿时，给 `design_branch_board` 传入 `sourceBoardId`、原运行的 `fromRunId` 和未占用的 `newId`。恢复内容包括 HTML、样式和控制器，保留当前共享组件、其他页面的入口和项目设置。清理评测数据可能删除旧副本。
 
 ### 同一任务对照深浅主题
+
+一次性操作可以给同一对象的所有同类入口标记相同的 `data-intent`，例如 `reserve.seat`。在点击检查里同时提供 `singleUseIntent: "reserve.seat"` 和预期回执。探测会检查点击前是否只有这个可见且可用的入口，以及观察到结果时该入口是否已不可用。如果 CSS 导致本应隐藏的操作仍然可点，请查看步骤截图和各层的显示样式。防重复检查范围仅限当前屏幕上已标记的控件，持久化和服务端防重复提交要另行验证。
 
 同一界面需要深浅两版时，在根元素声明 `data-surface-mode="dark"` 或 `"light"`，用 CSS 定义两套配色。调用 `design_copy_board`，传入 `sourceBoardId`、未使用的 `newBoardId` 和 `targetTheme`。工具会复制结构、样式、控件 ID 和交互代码，记录两张画板的关系。两张稿可分别编辑，后续修改不会自动同步，引用的共享组件仍按依赖更新。若要更新未改动的副本，在 studio 视图确认 `pairedTheme.refreshable` 为真后，用原复制参数加 `refreshTheme: true`。已独立编辑的副本需手动核对。可在检查器中点 **Compare themes** 并排查看。
 

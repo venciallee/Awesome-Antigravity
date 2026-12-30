@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, symlinkSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createDesignMcpServer } from '../src/mcp/server.ts';
@@ -324,3 +324,44 @@ test(
     }
   },
 );
+
+test('focused code lookup returns bounded navigation hints only and never applies a design system', async (t) => {
+  const { root, call } = setup(t);
+  upsertBoard(root, {
+    ...one,
+    html: '<main data-state="reserved"><button data-intent="change-time" data-action="edit">Reschedule</button></main>',
+  });
+  const studio = await call('design_get_manifest', { view: 'studio', boardId: one.id, taskKind: 'extend' });
+  assert.deepEqual(studio.data.reference.actions, ['change-time', 'edit']);
+  assert.deepEqual(studio.data.reference.states, ['reserved']);
+  const design = join(root, '.design');
+  const before = readdirSync(design).sort();
+  for (const name of ['Hours.swift', 'Hours.kt'])
+    writeFileSync(
+      join(root, name),
+      '// timesAvailable\nlet timesAvailable = false // implementation details\nif(timesAvailable){}\nselection.timesAvailable = false\nrender(timesAvailable)',
+    );
+  mkdirSync(join(root, 'vendor'));
+  writeFileSync(join(root, 'vendor', 'Hidden.kt'), 'timesAvailable');
+  writeFileSync(join(root, '.hidden.swift'), 'timesAvailable');
+  symlinkSync(join(root, 'Hours.kt'), join(root, 'alias.kt'));
+  writeFileSync(join(root, 'large.kt'), 'timesAvailable'.repeat(50000));
+  for (let n = 0; n < 18; n++) writeFileSync(join(root, 'extra' + n + '.tsx'), 'timesAvailable');
+  const args = { previewOnly: true, focusTerms: ['times_available'] };
+  const result = await call('design_index_system', args);
+  assert.equal(result.data.locations.length, 12);
+  assert.equal(result.data.omitted, 8);
+  assert.equal(result.data.skipped, 1);
+  assert(!result.text.includes(root));
+  assert(!result.text.includes('implementation details'));
+  assert(!/alias|Hidden|hidden/.test(result.text));
+  for (const p of ['Hours.kt', 'Hours.swift'])
+    assert.deepEqual(result.data.locations.find((r: { path: string }) => r.path === p).lines, [
+      ['timesavailable', 2, 3, 4, 5],
+    ]);
+  assert.deepEqual(readdirSync(design).sort(), before);
+  await assert.rejects(call('design_index_system', { ...args, codeRoot: root }), /no codeRoot/);
+  await assert.rejects(call('design_index_system', { ...args, previewOnly: false }), /previewOnly/);
+  for (const focusTerms of [[], ['.*'], ['a'], Array(9).fill('choice')])
+    await assert.rejects(call('design_index_system', { ...args, focusTerms }));
+});

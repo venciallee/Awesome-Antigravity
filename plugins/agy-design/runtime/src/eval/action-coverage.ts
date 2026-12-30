@@ -83,7 +83,7 @@ export function pairedChecks(pairs: ThemePair[], input: InteractionCheck[], boar
   const checks = [...input];
   const signature = (steps: InteractionCheck[]) =>
     JSON.stringify(
-      steps.map((s) => [s.click, s.expect.map((e) => [e.ueId, e.text, e.change ?? null, e.exact ?? false])]),
+      steps.map((s) => [s.click, s.singleUseIntent ?? null, s.expect.map((e) => [e.ueId, e.text, e.change ?? null, e.exact ?? false])]),
     );
   for (const pair of pairs) {
     const light = selected.get(pair?.light),

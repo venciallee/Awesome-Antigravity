@@ -12,7 +12,7 @@ import { evaluateContrast, parseCssColor } from './contrast.js';
 import { isPackRuleApplicableToPlatform } from './static-probes.js';
 import { auditPlayback } from './playback.js';
                                                                    
-import { auditActions, isolatePreview } from './action-probes.js';
+import { auditActions, isolatePreview, exposedHiddenAction } from './action-probes.js';
 import { auditViewports } from './viewport-probes.js';
                                                            
                                                                               
@@ -22,6 +22,7 @@ import { auditViewports } from './viewport-probes.js';
                                                                                                 
                              
                         
+                                  
                                   
                                        
                                             
@@ -2783,6 +2784,14 @@ export async function runCdpProbes(
           const gaps=await client.evaluate                                       ('('+inspectLabelInsets.toString()+')()');
           boardFindings.push(...labelFindings(board.id,gaps));
         }
+        if(runLayer3 && (board.platform==='ios'||board.platform==='android'||board.platform==='web')){
+          const exposed=await client.evaluate             ('('+exposedHiddenAction.toString()+')()');
+          if(exposed)boardFindings.push({
+            id:'ACTION-HIDDEN',ueId:exposed,severity:'P0',boardId:board.id,layer:3,category:'interaction',
+            message:'A control marked hidden is still clickable: '+exposed,
+            fixHint:'Inspect CSS display rules on the control and its hidden ancestors.',
+          });
+        }
         if(opts.inspectThemes?.has(board.id))surfaces.set(board.id,await client.evaluate                ('('+readControlSurface.toString()+')()'));
         if(opts.collectRoles)frames.set(board.id,await client.evaluate               ('('+readRelationships.toString()+')()'));
 
@@ -3088,7 +3097,7 @@ export async function runCdpProbes(
             await client.send('Network.enable');
             await client.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'file://*'] });
             const preview = item.preview();
-            await auditViewports(client, board, preview, geometryChecks(true), boardFindings, viewports, opts.outputDir);
+            await auditViewports(client, board, preview, geometryChecks(true), boardFindings, viewports, opts.outputDir, item.mobileReflow, item.checks?.[0]?.click);
             if (item.checks) {
               phase = 'click';
               await client.setViewport(board.w, board.h, 2, isMobile);

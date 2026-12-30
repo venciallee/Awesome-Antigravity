@@ -4,8 +4,14 @@ import { join } from 'node:path';
                                               
 import { isolatePreview } from './action-probes.js';
                                                       
+import { measureMobileText, reachMobileControl } from './mobile-text.js';
 
 const sizes = [[390, 844], [498, 800], [768, 1024], [1440, 900]]         ;
+
+export function viewportPlan(responsive         ) {
+  const common = sizes.map(([width,height])=>({width,height,textScale:1}));
+  return responsive ? [...common, {width:320,height:740,textScale:1}, {width:320,height:740,textScale:2}] : common;
+}
 
                                  
                   
@@ -15,16 +21,22 @@ const sizes = [[390, 844], [498, 800], [768, 1024], [1440, 900]]         ;
                   
                    
                       
+                     
+                                                                   
+                                                             
                                                              
  
 
                   
-                                                            
+                                                                                                
                  
                 
  
 
 const hints = {
+  REACH: 'Check that the first task control remains enabled and reachable after scrolling. Inspect fixed overlays and clipped parents.',
+  'TEXT-SCALE': 'Use rem or --dt-scale for real text, once. Check labels in the large-text capture.',
+  REFLOW: 'Use the full available phone width without zoom. Wrap content and keep scrolling vertical.',
   OVERFLOW: 'Let the shell shrink. Confine wide content to a local scrolling region.',
   FIT: 'Check the logical board dimensions, frame and preview scale.',
   SQUEEZE: 'Stack the heading and metadata, or relax fixed columns at this width.',
@@ -59,6 +71,14 @@ function buildViewportAudit(geometry        )         {
         break;
       }
     }
+    if (mode === 'reflow' && ['ios','android'].includes(root.dataset.platform) && boardW === 320) {
+      const child = root.firstElementChild;
+      if (Math.abs(rect.width - boardW) > 1 || root.scrollWidth > root.clientWidth + 1 ||
+          Math.abs(root.offsetWidth - rect.width) > 1 ||
+          (child && (child.getBoundingClientRect().width > boardW + 1 || child.offsetWidth > boardW + 1))) {
+        defects.push({kind:'REFLOW', detail:'phone surface does not use the available layout width'});
+      }
+    }
     const clip = clippedNodes[0];
     if (clip) defects.push({kind:'CLIP', ueId:clip.ueId, detail:'clipped ' + clip.tag});
     const overlap = overlaps.find(o => o.ratio >= 0.15);
@@ -69,15 +89,17 @@ function buildViewportAudit(geometry        )         {
 
 export async function auditViewports(
   client              , board            , html        , geometry        ,
-  findings               , results                  , outputDir        ,
+  findings               , results                  , outputDir        , responsive = false, firstControl         ,
 )                {
   const audit = buildViewportAudit(geometry);
   const grouped = new Map                                             ();
   await client.navigate('about:blank');
-  for (const [index, [width, height]] of sizes.entries()) {
+  for (const [index, {width,height,textScale}] of viewportPlan(responsive).entries()) {
     await client.setViewport(width, height);
     // Resize the same preview, as when dragging the editor split.
-    if (index === 0) {
+    // Start the text stress test fresh after a reachability scroll.
+    if (index === 0 || textScale === 2) {
+      if(textScale===2) await client.navigate('about:blank');
       const isolated = isolatePreview(html);
       await client.setContent(isolated.replace('</head>', () => `<script>
         window.__agyPlans = { solve: { tried: 0, won: 0 }, replay: { tried: 0, won: 0 }, jumpWindow: { tried: 0, won: 0 } };
@@ -88,8 +110,16 @@ export async function auditViewports(
         };
       </script></head>`));
     } else await client.waitReady();
+    const textSample = textScale === 2
+      ? await client.evaluate                                               ('('+measureMobileText.toString()+')()')
+      : undefined;
     const { mode, defects } = await client.evaluate                                                     (audit);
+    if(responsive && mode!=='reflow') defects.push({kind:'REFLOW',detail:'unexpected scaled preview'});
+    if(textSample && (!textSample.sampled || textSample.scaled!==textSample.sampled)) {
+      defects.push({kind:'TEXT-SCALE',ueId:textSample.first,detail:textSample.scaled+'/'+textSample.sampled+' visible text nodes reached 200%'});
+    }
     const result                 = {
+      ...(textSample ? {textScale,textSample} : {}),
       boardId: board.id, width, height, mode, passed: !defects.length,
       issues: defects.map(d => 'VIEWPORT-' + d.kind),
     };
@@ -113,17 +143,28 @@ export async function auditViewports(
         });
       }
     }
-    if (defects.length) {
+    if (defects.length || responsive && width===320) {
       const id = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
       mkdirSync(join(outputDir, 'viewports'), { recursive: true });
-      result.screenshot = `viewports/${id}-${width}x${height}.png`;
+      result.screenshot = `viewports/${id}-${width}x${height}${textSample?'-text200':''}.png`;
       writeFileSync(join(outputDir, result.screenshot), await client.screenshot({ format: 'png' }));
+    }
+    if (responsive && width===320 && firstControl && result.screenshot) {
+      const reachable=await client.evaluate         ('('+reachMobileControl.toString()+')('+JSON.stringify(firstControl)+')');
+      const screenshot=result.screenshot.replace(/\.png$/, '-control.png');
+      writeFileSync(join(outputDir,screenshot),await client.screenshot({format:'png'}));
+      result.control={id:firstControl,reachable,screenshot};
+      if (!reachable) {
+        result.passed=false;
+        result.issues.push('VIEWPORT-REACH');
+        defects.push({kind:'REACH',ueId:firstControl,detail:'first task control is unavailable after scrolling'});
+      }
     }
     results.push(result);
     for (const defect of defects) {
       const key = defect.kind + ':' + (defect.ueId ?? '');
       const group = grouped.get(key) ?? { defect, sizes: [] };
-      group.sizes.push(width + '×' + height);
+      group.sizes.push(width + '×' + height + (textSample?' at 200%':''));
       grouped.set(key, group);
     }
   }

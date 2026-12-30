@@ -59,7 +59,7 @@ export function verifiedShots(root: string, r: Report) {
 
 function checks(r: Report) {
   const points = new Map<string, boolean>();
-  for (const v of r.viewports) points.set([v.boardId, v.mode, v.width + 'x' + v.height].join('/'), v.passed);
+  for (const v of r.viewports) points.set([v.boardId, v.mode, v.width + 'x' + v.height + (v.textScale ? '@' + v.textScale : '')].join('/'), v.passed);
   const steps = (
     title: string,
     rows: readonly (Outcome & { boardId?: string; from?: string; to?: string; click?: string })[],

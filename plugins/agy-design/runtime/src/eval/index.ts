@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { compileStandaloneBoardPreviewHtml } from '../export/board-preview.ts';
 import { validatePlayback } from './playback.ts';
 import type { PlaybackCheck, PlaybackResult } from './playback.ts';
-import type { ViewportResult } from './viewport-probes.ts';
+import { mobileReflow } from '../export/preview-layout.ts';
+import { viewportPlan, type ViewportResult } from './viewport-probes.ts';
 import { validateChecks } from './action-probes.ts';
 import type { InteractionCheck, InteractionResult } from './action-probes.ts';
 import { compileBoard, compileBoardSource } from '../compiler/index.ts';
@@ -602,6 +603,7 @@ export async function runDesignProbe(
       (hasController && /\bdata-action\s*=|<button\b|\brole=["'](?:button|radio|tab)["']/i.test(compiledHtml));
     controllerAssets.set(board.id, controllerImages(inputDir, logic));
     htmlBoardsForCdp.push({
+      mobileReflow:mobileReflow(board,compiledHtml),
       ...(testClicks ? { checks: boardChecks, playbackChecks: timeline } : {}),
       preview: () => compileStandaloneBoardPreviewHtml(workspaceRoot, board.id, {
         pluginRoot,
@@ -756,7 +758,10 @@ export async function runDesignProbe(
   const missing=[...relations.missing,...themes.missing];
   if(buildIdentity(workspaceRoot,boardIds)!==build)missing.push('inputs changed during probe');
   if(!boardIds.length)missing.push('no boards');
-  if(!cdpRes.chromiumAvailable||viewports.length!==htmlIds.size*4)missing.push('browser views');
+  if(!cdpRes.chromiumAvailable || htmlBoardsForCdp.length!==htmlIds.size ||
+    htmlBoardsForCdp.some(item=>viewportPlan(!!item.mobileReflow).some(plan=>
+      !viewports.some(v=>v.boardId===item.board.id && v.width===plan.width && v.height===plan.height &&
+        (v.textScale??1)===plan.textScale && (plan.textScale===1 || v.textSample))))) missing.push('browser views');
   if(routes.length!==journeys.reduce((n,j)=>n+j.steps.length,0))missing.push('journey steps');
   const declaredSteps=interactions.filter(c=>c.mode==='journey').length+routes.length+playback.length;
   if(profile!=='draft'&&declaredSteps===0)missing.push('no requested outcome replayed');

@@ -51,6 +51,8 @@ function inventory(root: string, board: BoardEntry) {
     layers: layerHashes(active, board),
     components,
     omittedParts: Math.max(0, parts.size - components.length),
+    actions: fields(/\s(?:data-intent|data-action)=["']([\w.-]{1,80})["']/gi),
+    states: fields(/\sdata-state=["']([\w.-]{1,80})["']/gi),
     roles: fields(/\sdata-design-role=["']([\w.-]{1,80})["']/gi),
     facts: fields(/\sdata-fact=["']([\w.-]{1,80})["']/gi),
     modes: fields(/\sdata-surface-mode=["']([\w-]{1,30})["']/gi),
@@ -165,7 +167,7 @@ export function studioContext(root: string, m: CanvasManifest, args: Record<stri
     context.task === 'edit'
       ? 'Inspect the selected instance and its dependencies. Branch frozen work. Recheck just the affected states.'
       : context.task === 'extend'
-        ? 'Inspect the reference screenshot. Reuse its real components, roles and object identity. Reflow for the new task and test the return.'
+        ? 'Inspect the reference screenshot. For an existing product with authorized source access use design_index_system with previewOnly and focusTerms. Read matching logic before deciding eligibility and competing actions. Reuse components and identities. Reflow and test the return.'
         : context.task === 'create'
           ? 'Resolve the open visual decision with distinct rendered layouts. Compare before extending. Skip exploration for a fixed direction.'
           : context.goal;

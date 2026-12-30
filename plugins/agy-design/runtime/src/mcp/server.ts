@@ -868,6 +868,7 @@ export function createDesignMcpServer(opts?: {
             type: 'string',
             description: 'Optional source code directory to scan (defaults to linked Antigravity workspace when design project is local-managed)',
           },
+          focusTerms:{type:'array',minItems:1,maxItems:8,items:{type:'string',minLength:2,maxLength:56},description:'With previewOnly:true, locate named product terms in the current or linked code workspace. Returns relative paths and line numbers only. No token import or codeRoot override.'},
           maxComponents: { type: 'number' },
           previewOnly: {type:'boolean'},
         },
@@ -879,6 +880,12 @@ export function createDesignMcpServer(opts?: {
         workspaceRoot,
         typeof args.codeRoot === 'string' ? args.codeRoot : undefined,
       );
+      if(args.focusTerms!==undefined){
+        if(args.previewOnly!==true || args.codeRoot!==undefined)throw Error('Use focusTerms only with previewOnly:true and no codeRoot.');
+        const {locateProductTerms}=await import('../indexer/scanners.ts');
+        const result=locateProductTerms(codeRoot,args.focusTerms);
+        return okResult(JSON.stringify(result),result);
+      }
       const mod = await import('../indexer/index.ts');
       const res = await mod.indexDesignSystem(workspaceRoot, {
         maxComponents: typeof args.maxComponents === 'number' ? args.maxComponents : undefined,
@@ -1243,7 +1250,7 @@ export function createDesignMcpServer(opts?: {
     {
       name: 'design_probe',
       title: 'Run Design Eval Probes',
-      description: 'Check design, preview layout at 390, 498, 768 and 1440 px, and local clicks. Layer 3 returns viewports and failure screenshots. onAction handlers receive (event, target). Use interactionChecks for ordered clicks and expected visible results. Use playbackChecks for frame-timed input and visible outcomes.',
+      description: 'Check design, previews and clicks. Phone roots with data-mobile-layout="reflow" add 320px and measured 200% text to 390, 498, 768, 1440px. Layer 3 returns viewports and failure screenshots. onAction handlers receive (event, target). Use interactionChecks for ordered clicks and expected visible results. Use playbackChecks for frame-timed input and visible outcomes.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1291,6 +1298,7 @@ export function createDesignMcpServer(opts?: {
             description: 'Ordered clicks by data-ue-id on each board. Expect visible text containing each supplied string.',
             items: { type: 'object', required: ['boardId','click','expect'], properties: {
               boardId: {type:'string'}, click: {type:'string'},
+              singleUseIntent:{type:'string',description:'Optional object-specific data-intent. Only this enabled trigger may offer that decision before the click and none afterward. Also assert the resulting state.'},
               expect: {type:'array', minItems:1, maxItems:8, items:{
                 type:'object', required:['ueId','text'], properties:{
                   ueId:{type:'string'},text:{type:'string'},exact:{type:'boolean',description:'Match the entire normalized visible text.'},
@@ -1334,6 +1342,10 @@ export function createDesignMcpServer(opts?: {
       const lines: string[] = [res.summary];
       if(res.proof)lines.push('Scope '+res.proof.profile+': '+res.proof.status+' · '+res.proof.runId+' · fit '+res.proof.fit+', reflow '+res.proof.reflow+', automatic '+res.proof.autoClicks+', declared '+res.proof.declaredSteps+'. '+res.proof.missing.join(', '));
       if(res.images&&Object.keys(res.images).length)lines.push('Inspect the actual rendered files relative to workspaceRoot: '+JSON.stringify(Object.fromEntries(Object.entries(res.images).slice(0,12))));
+      const narrow=res.viewports?.filter(v=>v.width===320&&v.screenshot)??[];
+      if(narrow.length&&res.proof)lines.push('Inspect narrow previews (browser text simulation): '+narrow.slice(0,12).map(v=>
+        '.design/.eval/'+res.proof!.runId+'/'+v.screenshot+(v.control?' control: '+v.control.screenshot+' '+(v.control.reachable?'reachable':'blocked'):'')+(v.textSample?' ('+v.textSample.scaled+'/'+v.textSample.sampled+' at 200%)':'')).join(', '));
+      else if(res.proof?.fit)lines.push('Fit scales artwork. No 320px mobile reflow or 200% text evidence.');
       if(res.savedDrafts?.length)lines.push('Draft source checkpoints: '+res.savedDrafts.slice(0,12).join(', '));
       const inset=res.findings.find(f=>f.id==='CONTROL-LABEL-INSET');
       if(inset)lines.push('Visual review: '+inset.boardId+' / '+inset.ueId+' — '+inset.message);

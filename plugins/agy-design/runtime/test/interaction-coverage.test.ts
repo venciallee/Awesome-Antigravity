@@ -360,3 +360,97 @@ for (const version of [1, 2])
     assert.throws(refresh, /independent edits/);
     assert.equal(readFileSync(css, 'utf8'), 'main { padding:24px }');
   });
+
+test(
+  'a one-time decision has a unique trigger and must become unavailable in both themes',
+  real,
+  async (t) => {
+    const root = workspace(t);
+    const create = (id: string, kind: string) =>
+      upsertBoard(root, {
+        id,
+        w: 390,
+        h: 844,
+        platform: 'ios',
+        html:
+          '<main data-surface-mode="' +
+          (id === 'day' ? 'light' : 'dark') +
+          '"><button data-ue-id="send" data-intent="reserve.seat" data-action="reserve">Book</button>' +
+          (kind === 'duplicate'
+            ? '<button data-ue-id="other" data-intent="reserve.seat" data-action="reserve">Confirm</button>'
+            : '') +
+          '<output data-ue-id="receipt">Available</output></main>',
+        css: 'main{background:' + (id === 'day' ? 'white' : '#eee') + '}button{padding:16px}',
+        logicJs:
+          'onAction("reserve",(_,el)=>{boardRoot.querySelector("output").textContent="Booked";' +
+          (kind === 'stale'
+            ? ''
+            : kind === 'late'
+              ? 'el.disabled=true;setTimeout(()=>el.disabled=false,320)'
+              : 'el.disabled=true') +
+          '})',
+      });
+    const step = {
+      boardId: 'night',
+      click: 'send',
+      singleUseIntent: 'reserve.seat',
+      expect: [{ ueId: 'receipt', text: 'Booked', change: 'updates' as const, exact: true }],
+    };
+    create('night', 'ok');
+    create('day', 'duplicate');
+    const args = { themePairs: themes, interactionChecks: [step], layers: [3] as Array<3>, saveDraft: true };
+    await assert.rejects(
+      runDesignProbe(root, {
+        ...args,
+        interactionChecks: [step, { ...step, boardId: 'day', singleUseIntent: undefined }],
+      }),
+      /same ordered/,
+    );
+    const first = await runDesignProbe(root, args);
+    assert(first.interactions!.some((s) => s.boardId === 'night' && s.mode === 'journey' && s.passed));
+    assert(first.findings.some((f) => f.id === 'ACTION-INTENT' && f.message.includes('exactly one')));
+    create('night', 'late');
+    create('day', 'stale');
+    const replay = await runDesignProbe(root, { baselineRunId: first.proof!.runId, repeatBaseline: true });
+    assert.equal(
+      replay.findings.filter((f) => f.id === 'ACTION-INTENT' && f.message.includes('remains')).length,
+      2,
+    );
+  },
+);
+
+test(
+  'an unrelated hidden action cannot be exposed by a CSS display override on initial load or after a successful click',
+  real,
+  async (t) => {
+    const root = workspace(t);
+    for (const id of ['always', 'after', 'safe']) {
+      upsertBoard(root, {
+        ...board(id),
+        html: '<main><button data-ue-id="read" data-action="show">Read</button><output data-ue-id="result">Pending</output><section hidden><button data-ue-id="discard">Discard</button></section></main>',
+        css:
+          (id === 'always'
+            ? 'section'
+            : id === 'after'
+              ? 'main.open section'
+              : 'main.open section:not([hidden])') + '{display:flex}',
+        logicJs:
+          'onAction("show",()=>{boardRoot.querySelector("main").classList.add("open");boardRoot.querySelector("output").textContent="Read"})',
+      });
+    }
+    const result = await runDesignProbe(root, {
+      layers: [3],
+      interactionChecks: ['after', 'safe'].map((boardId) => ({ ...check, boardId })),
+    });
+    assert(
+      result.findings.some((f) => f.id === 'ACTION-HIDDEN' && f.boardId === 'always' && f.ueId === 'discard'),
+    );
+    assert(
+      result.findings.some(
+        (f) => f.id === 'ACTION-HIDDEN' && f.boardId === 'after' && f.message.includes('discard'),
+      ),
+    );
+    assert(!result.findings.some((f) => f.id === 'ACTION-HIDDEN' && f.boardId === 'safe'));
+    assert(result.interactions!.some((i) => i.boardId === 'safe' && i.click === 'read' && i.passed));
+  },
+);

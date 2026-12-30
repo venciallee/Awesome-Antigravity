@@ -6,6 +6,8 @@ import { join } from 'node:path';
                                    
                   
                 
+                                                                                      
+                           
                                                                                                           
  
 
@@ -25,6 +27,8 @@ export function validateChecks(checks                    , boards             ) 
     if (!boards.has(step?.boardId)) throw new Error('interactionChecks must target a selected HTML board');
     if (
       !valid(step.click) ||
+      (step.singleUseIntent !== undefined && (typeof step.singleUseIntent !== 'string' ||
+        !/^[a-zA-Z0-9_-][a-zA-Z0-9._:-]{0,95}$/.test(step.singleUseIntent))) ||
       !Array.isArray(step.expect) ||
       !step.expect.length ||
       step.expect.length > 8 ||
@@ -35,6 +39,24 @@ export function validateChecks(checks                    , boards             ) 
       throw new Error('Each click needs 1–8 expected visible text values with ueId and text');
     }
   }
+}
+
+// CSS can override the native hidden attribute on a parent after a dialog opens.
+// Check physical hit testing, including overlay coverage. Do not infer intent from words.
+export function exposedHiddenAction() {
+  const root = document.getElementById('ag-preview-root') ?? document.body;
+  if (!root.querySelector('[hidden]')) return null;
+  for (const el of root.querySelectorAll             ('button,a[href],input,select,textarea,[role=button],[data-action]')) {
+    if (!el.closest('[hidden]:not([hidden="until-found" i])') ||
+        el.closest('[inert],:disabled,[aria-disabled=true]') ||
+        !el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+    const r=el.getBoundingClientRect();
+    const left=Math.max(0,r.left), right=Math.min(innerWidth,r.right);
+    const top=Math.max(0,r.top), bottom=Math.min(innerHeight,r.bottom);
+    if(right<=left || bottom<=top || !el.contains(document.elementFromPoint((left+right)/2,(top+bottom)/2)))continue;
+    return (el.dataset.ueId || el.localName).slice(0,120);
+  }
+  return null;
 }
 
 // Runs inside a disposable preview. Resolve by stable ID again after renders replace nodes.
@@ -78,7 +100,11 @@ function inspectActions() {
       ),
     ]);
   const normalize = (s        ) => s.replace(/\s+/g, ' ').trim();
+  const matchingIntent = (intent        ) =>
+    Array.from(root.querySelectorAll             ('[data-intent]')).filter(el=>
+      el.dataset.intent === intent && visible(el) && enabled(el));
   return {
+    matchingIntent,
     ids: buttons.map((el) => el.dataset.ueId ?? ''),
     locate(id        , expected                            ) {
       const el = find(id);
@@ -185,6 +211,7 @@ export async function auditActions(
   const steps = [...independent, ...checks];
   for (let i = 0; i < steps.length; i++) {
     const { click, expect } = steps[i] ;
+    const intent = checks[i-independent.length]?.singleUseIntent;
     const mode = expect.length ? 'journey' : 'auto';
     if (i && (mode === 'auto' || i === independent.length)) await reset();
     const target = await client.evaluate  
@@ -200,12 +227,21 @@ export async function auditActions(
       record(click, mode, 'ACTION-BLOCKED', 'Click target is missing, ambiguous, disabled, hidden or covered.');
       continue;
     }
+    if(intent && !await client.evaluate         (`(() => {
+      const {matchingIntent,find}=${inspect};
+      const matches=matchingIntent(${JSON.stringify(intent)});
+      return matches.length===1 && matches[0]===find(${JSON.stringify(click)});
+    })()`)){
+      record(click,mode,'ACTION-INTENT','Expected exactly one available trigger for '+intent+' on this screen.');
+      continue;
+    }
     const { x, y } = target;
     for (const type of ['mousePressed', 'mouseReleased']) {
       await client.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
     }
     const outcome = await client.evaluate                                  (`(async () => {
-      const {find,visible,state,normalize} = ${inspect};
+      const {find,visible,state,normalize,matchingIntent} = ${inspect};
+      const singleUse = ${JSON.stringify(intent??null)};
       const {attr,wanted,before,siblings,initial} = ${JSON.stringify(target)};
       const checks = ${JSON.stringify(expect)};
       const started = performance.now();
@@ -239,11 +275,15 @@ export async function auditActions(
           result = {code:'ACTION-EXPECT',detail:'Expected visible text on '+missing.ueId+' was not found.'+(missing.change?' Check the '+missing.change+' transition on this target.':'')};
           continue;
         }
+        if (singleUse && matchingIntent(singleUse).length) {
+          result = {code:'ACTION-INTENT',detail:'A completed decision remains available: '+singleUse};
+          continue;
+        }
         if (!wanted && state()===before) {
           result = {code:'ACTION-NO-CHANGE',detail:'No visible text or control state changed after click.'};
           continue;
         }
-        if (performance.now() - started < 120) continue;
+        if (performance.now() - started < (singleUse ? 700 : 120)) continue;
         if(checks.length && performance.now()-started < 900 && checks.some(c=>{
           const node=find(c.ueId);
           for(let cur=node;cur&&cur!==document.body;cur=cur.parentElement){
@@ -251,13 +291,18 @@ export async function auditActions(
           }
           return false;
         }))continue;
+        const exposed=(${exposedHiddenAction.toString()})();
+        if(exposed){
+          result={code:'ACTION-HIDDEN',detail:'A control marked hidden is still clickable: '+exposed+'. Check CSS on the element and its ancestors.'};
+          continue;
+        }
         return {code:'',detail:checks.length ? 'Visible results verified: '+checks.map(c=>c.ueId).join(', ') : (wanted ? attr+'='+wanted : 'UI changed')};
       } while (performance.now() < deadline);
       return result ?? {code:'ACTION-UNVERIFIED',detail:'Click timed out before observation.'};
     })()`);
     if (errors.length) record(click, mode, 'ACTION-ERROR', errors.splice(0).join(' ').slice(0, 320));
     else record(click, mode, outcome.code, outcome.detail);
-    if (mode === 'journey') {
+    if (mode === 'journey' || outcome.code==='ACTION-HIDDEN') {
       const path = 'steps/step-' + results.length + '.png';
       mkdirSync(join(outputDir, 'steps'), { recursive: true });
       writeFileSync(join(outputDir, path), await client.screenshot({ format: 'png' }));
