@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { themeDestinations } from '../storage/theme-links.ts';
 import { unionArea, visibleBounds } from './geometry.ts';
 import { listStudy } from './collection.ts';
@@ -1878,12 +1879,12 @@ export function buildDomAuditScript(
   })()`;
 }
 
-export function buildDynamicTypeClampCheckScript(boardW: number, scale = 1.35): string {
+export function buildDynamicTypeClampCheckScript(boardW: number, scale = 1.35, holdFailure = false): string {
   const pct = `${Math.round(scale * 100)}%`;
   return `(() => {
     const html = document.documentElement;
-    const prevFontSize = html.style.fontSize;
-    const prevDtScale = html.style.getPropertyValue('--dt-scale');
+    const previous = html.getAttribute('style');
+    let hold = false;
     try {
       html.style.fontSize = ${JSON.stringify(pct)};
       html.style.setProperty('--dt-scale', ${JSON.stringify(String(scale))});
@@ -1891,6 +1892,7 @@ export function buildDynamicTypeClampCheckScript(boardW: number, scale = 1.35): 
       const overflowX = sw > ${JSON.stringify(boardW)} + 2;
       let clippedCount = 0;
       let firstClippedUeId = undefined;
+      let firstClip;
       for (const el of document.querySelectorAll('*')) {
         if (!el || !(el instanceof Element)) continue;
         const cs = getComputedStyle(el);
@@ -1900,19 +1902,62 @@ export function buildDynamicTypeClampCheckScript(boardW: number, scale = 1.35): 
         if (isClamped || isEllipsis) continue;
         if ((cs.overflowY === 'hidden' || cs.overflowY === 'clip') && el.scrollHeight > el.clientHeight + 2) {
           clippedCount += 1;
-          if (!firstClippedUeId) {
+          if (!firstClip) {
             firstClippedUeId = el.getAttribute('data-ue-id') || undefined;
+            firstClip = {
+              extra: el.scrollHeight - el.clientHeight,
+              inactive: !!el.closest('[inert],[aria-hidden="true"]'),
+            };
           }
           if (clippedCount >= 5) break;
         }
       }
-      return { overflowX, scrollWidth: sw, clippedCount, firstClippedUeId };
+      hold = ${holdFailure} && (overflowX || clippedCount > 0);
+      return { overflowX, scrollWidth: sw, clippedCount, firstClippedUeId, firstClip,
+        ...(hold ? {previous} : {}) };
     } finally {
-      html.style.fontSize = prevFontSize;
-      if (prevDtScale) html.style.setProperty('--dt-scale', prevDtScale);
-      else html.style.removeProperty('--dt-scale');
+      if (!hold) {
+        if (previous === null) html.removeAttribute('style');
+        else html.setAttribute('style',previous);
+      }
     }
   })()`;
+}
+
+// Restore the original root style even if the failed rendering cannot be saved.
+export async function inspectTextScale(
+  client: RawCdpClient,
+  id: string,
+  width: number,
+  scale: number,
+  output: string,
+) {
+  const data = await client.evaluate<{
+    overflowX: boolean;
+    scrollWidth: number;
+    clippedCount: number;
+    firstClippedUeId?: string;
+    firstClip?: { extra: number; inactive: boolean };
+    previous?: string | null;
+  }>(buildDynamicTypeClampCheckScript(width, scale, true));
+  const { previous, ...result } = data;
+  let textScaleCapture: EvalFinding['textScaleCapture'];
+  if (previous !== undefined) {
+    try {
+      const percent = Math.round(scale * 100);
+      const file = 'viewports/type-' + id.replace(/[^\w-]/g, '-') + '-' + percent + '.png';
+      const bytes = await client.screenshot({ format: 'png' });
+      mkdirSync(join(output, 'viewports'), { recursive: true });
+      writeFileSync(join(output, file), bytes);
+      textScaleCapture = { file, percent, sha256: createHash('sha256').update(bytes).digest('hex') };
+    } finally {
+      await client.evaluate(`(()=>{const s=${JSON.stringify(previous)};
+        if (s===null) document.documentElement.removeAttribute('style');
+        else document.documentElement.setAttribute('style',s);
+        return true;})()`);
+    }
+  }
+  return { ...result, textScaleCapture };
 }
 
 export interface FlowOverlayCheckResult {
@@ -3099,21 +3144,19 @@ export async function runCdpProbes(
           // Dynamic Type 1.35x (html.style.fontSize = '135%') overflow & clipping check (TYPE-CLAMP-01)
           const dtScale = (item.pinned ? item.pinned.spec : opts.ueSpec)?.layoutAndTypographyGuardrails?.dynamicTypeScaleResilience ?? 1.35;
           if (!isSpecBoard && (board.platform === 'ios' || board.platform === 'android' || board.platform === 'web')) {
-            const dtRes = await client.evaluate<{
-              overflowX: boolean;
-              scrollWidth: number;
-              clippedCount: number;
-              firstClippedUeId?: string;
-            }>(buildDynamicTypeClampCheckScript(board.w, dtScale));
+            const dtRes = await inspectTextScale(client, board.id, board.w, dtScale, opts.outputDir);
             if (dtRes.overflowX || dtRes.clippedCount > 0) {
               boardFindings.push({
                 id: 'TYPE-CLAMP-01',
                 severity: dtRes.clippedCount > 0 ? 'P0' : 'P1',
                 boardId: board.id,
                 ueId: dtRes.firstClippedUeId,
+                textScaleCapture: dtRes.textScaleCapture,
                 layer: 3,
                 category: 'typography',
-                message: `At ${Math.round(dtScale * 100)}% font scale, detected ${dtRes.overflowX ? `horizontal overflow (${dtRes.scrollWidth}px > ${board.w}px)` : ''}${dtRes.overflowX && dtRes.clippedCount > 0 ? ' and ' : ''}${dtRes.clippedCount > 0 ? `${dtRes.clippedCount} clipped text container(s)` : ''}.`,
+                message: `At ${Math.round(dtScale * 100)}% font scale, detected ${dtRes.overflowX ? `horizontal overflow (${dtRes.scrollWidth}px > ${board.w}px)` : ''}${dtRes.overflowX && dtRes.clippedCount > 0 ? ' and ' : ''}${dtRes.clippedCount > 0 ? `${dtRes.clippedCount} ${dtRes.clippedCount === 1 ? 'container' : 'containers'} with clipped overflow` : ''}.`+
+                  (dtRes.firstClip ? ' First container exceeds its height by '+dtRes.firstClip.extra+'px.'+
+                    (dtRes.firstClip.inactive ? ' It is currently inert or hidden from accessibility. Inspect it again when active.' : '') : ''),
                 fixHint: 'Use rem font sizes, unitless line-height, min-height instead of rigid height, and flex-wrap: wrap.',
               });
             }

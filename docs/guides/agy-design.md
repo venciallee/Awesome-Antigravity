@@ -85,6 +85,8 @@ Where project-wide token editing is authorized, preview `design_index_system` wi
 
 To carry role bindings to an unlocked source draft, call `design_upsert_board` with `id` and `inheritRolesFrom` set to the reference board ID. The preview lists matching CSS aliases on the same platform. It considers simple top-level selectors, matching custom property names and identical scalar values tied to registered project roles. Ambiguous declarations and nested rules need manual inspection. After reviewing an authorized edit, pass the same IDs with `expectedRoleHash` set to the returned `previewHash`. Only the target CSS changes. Refresh untouched theme copies separately and check both appearances.
 
+**Recheck older workflows.** Open `design_get_manifest` with `view: "studio"` and a specific `boardId`. The `recentChecks` list can show six distinct saved plans from the latest 24 local runs, with action counts and an example failed target. A different build needs fresh checks. After an edit, use `design_probe` with each relevant `baselineRunId` and `repeatBaseline: true`. No historical action runs automatically. Keep separate plans for different routes through the same screens. An individual result only covers the selected plan. Saved reports live under `.design/.eval/` and may be absent in a project copy. Omit `layers` for the full probe or pass `[1,3]`.
+
 **Compare a list with and without a summary.** When at least three distinct short labels in a visible summary each recur in a different row, the browser can try hiding that block in a disposable preview. For a gain in space, the probe returns two local PNG paths under `.design/.eval/<run>/studies/`, the shift of the first row and counts of fully visible rows. On a verified expansion with a single group of repeated, tagged actions, the report also counts rows visible in both states and how many gained visible text nodes. Wrapping one label onto another line does not add a text node. A fact may recur below the fold. Keep the summary if it helps people decide what to open. Neither image replaces the saved draft or counts as approval evidence. The comparison runs locally for mobile and web boards with layout and interaction checks enabled.
 
 For a list, gallery or search interface, use the `collection` scene to compare a filterable overview with a layout that puts a selected object first. Check what becomes easier to find on expansion. The same study works on phones and the web. When a click after filtering or editing fails, the probe can report whether the target disappeared or moved away from the pointer before release. Check focus changes and scrolling before retrying.
@@ -104,6 +106,8 @@ With Chrome or Chromium, the default `design_probe` checks HTML previews at 390�
 **Review the rendered sequence.** Give a reviewer the brief and the run ID. Use `design_get_manifest` with `view: "review"`, `runId` and `batch: 1`, then open each batch in order. Each has up to six local images without the author’s verdict. Include `reviewHash` from the current batch when recording a visual pass. If the board or its captures changed, rerun and review again. These files can contain private content. Keep them local. Image checks alone do not establish an independent opinion.
 
 For an existing reference, run `design_probe` on the reference and request `view: "studio"` with its `referenceBoardId` and `runId`. The optional `renderedReference` samples the visible surfaces and type in that render. Compare those observations with the actual project standard. The starter palette alone cannot establish the brand.
+
+**Inspect enlarged text.** When a browser font-scale check finds clipping or horizontal overflow, the report links to the actual enlarged view. Look at the marked container again after dismissing any overlay. A container hidden from interaction can still overflow while serving as a backdrop. Failure captures are local review evidence and do not replace the normal board image.
 
 **Try a narrow phone.** For a responsive iOS or Android screen, mark the outer HTML element with `data-mobile-layout="reflow"`. Use fluid widths, rem text and a vertical scrolling region. The standalone preview narrows without zooming and keeps the authored maximum size. The probe saves two local 320×740 captures, one at normal size and one with the root font size doubled and `--dt-scale` set to 2. Inspect `textSample` to see how many sampled labels actually grew. For a declared in-board sequence, `control` records the first target after scrolling at each text size and whether its center is reachable. The click sequence runs at the authored size. Set `narrowReplay: true` on the first interaction check of a phone board to repeat its full sequence in fresh 320px previews at both text sizes. This adds clicks and local screenshots. Review `narrowScale` on results and `clip` on failed viewports for the space needed, available space and any clipped control. This is a browser simulation. Device frames and existing unmarked boards still scale as artwork.
 
@@ -383,6 +387,8 @@ studio 视图优先列出参考源码中用到的继承角色，每页最多 24 
 
 获准调整项目设计系统时，先用 `design_index_system` 传入 `roleTokens: [{"role":"label-ink","value":"#203731"}]` 预览，核对受影响的草稿和原始值。确认范围后传入相同列表、`previewOnly:false` 及取自 `previewHash` 的 `expectedHash`。在匹配的样式中使用 `var(--ag-inherited-label-ink)`。该操作会写入项目令牌文件，可能影响所有使用者。不同平台或主题应使用各自的值。
 
+**复测旧流程。** 调用 `design_get_manifest`，指定 `view: "studio"` 和 `boardId`。`recentChecks` 从本地最近 24 次运行中列出最多六套不同的已保存计划，提供操作数量和失败目标示例。版本变化后要重新验证。用 `design_probe` 分别传入各套相关的 `baselineRunId` 和 `repeatBaseline: true`，历史操作不会自动执行。相同画板上的不同路径可以各存一套计划，每次结果只覆盖本次选定的范围。记录保存在 `.design/.eval/`，复制项目后可能缺失。完整检查可省略 `layers` 或使用 `[1,3]`。
+
 **对比保留和收起摘要的列表。** 可见摘要中至少有三个不同的短标签，且每个标签都在不同列表项中单独出现时，浏览器可以在临时预览中试着收起这段摘要。如果腾出了空间，检查结果会给出两张本地图片的路径、首项上移距离和完整可见的条目数。图片保存在 `.design/.eval/<运行编号>/studies/`。展开检查通过且能识别一组重复操作时，报告还会统计展开前后均完整可见的行，以及其中增加可见文本节点的行数。同一段文字换行不会增加节点数。有些重复内容要滚动后才能看到，摘要若能帮助选择就保留。两张图都不会覆盖画板或计入审批证据。移动端和网页同时启用布局与交互检查时会在本地进行此项对照。
 
 列表、图库和搜索界面可按需加载 `collection` 场景，对比先浏览筛选和先聚焦选中对象两种构图。实际检查展开后哪些信息更容易找到。手机和网页都可用。筛选或编辑后的点击失败时，检查结果会提示目标是否在松开前消失或移出指针位置。先查看焦点变化和滚动行为。
@@ -404,6 +410,8 @@ studio 视图优先列出参考源码中用到的继承角色，每页最多 24 
 **按顺序评审实图。** 给评审者原始需求和运行 ID。用 `design_get_manifest` 传入 `view: "review"`、`runId` 和 `batch: 1`，然后逐批查看。每批最多六张本地图片，不附带作者的判断。记录视觉评审通过时还需传入本次返回的 `reviewHash`。画板或截图发生变化后请重新探测和评审。图片可能含敏感内容，请留在本地。自动检查不能代表独立评审意见。
 
 沿用参考稿时，先对它运行 `design_probe`，再用 `view: "studio"` 配合 `referenceBoardId` 和 `runId`。可选的 `renderedReference` 返回该次实际渲染的可见表面和文字样式样本。请结合项目规范使用，初始色板本身不能证明品牌风格。
+
+**查看放大字号的画面。** 浏览器发现裁切或横向溢出时，报告会提供放大时的实际截图。若发生在弹层后的非活动容器，关闭弹层后再核对内容可达性。失败截图保留在本地评审记录中，不会替换正常画板截图。
 
 **检查窄屏。** iOS 或 Android 的普通 HTML 根元素可标记 `data-mobile-layout="reflow"`，配合流式宽度、rem 字号和纵向滚动区域。独立预览在窄屏下重排，上限为画板原尺寸。探测会在本地保存两张 320×740 截图，一张是原字号，一张将根字号加倍并把 `--dt-scale` 设为 2。报告里的 `textSample` 记录实际放大的文字样本数量。声明画板内的点击序列后，`control` 还会记录两种字号下滚动到首个目标时的截图及目标中心能否触达。点击序列在画板原始尺寸下执行。给该画板第一条 `interactionChecks` 设置 `narrowReplay: true`，即可在两种字号的 320 像素预览中分别从头重放整组操作。这会增加点击次数和本地截图。用结果中的 `narrowScale` 区分字号，用失败视口的 `clip` 查看所需空间、实际空间和受影响控件。这是浏览器模拟，仍需在真机验证系统字号。设备边框和未标记的旧稿继续等比缩放。
 

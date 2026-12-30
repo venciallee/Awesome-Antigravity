@@ -12,6 +12,7 @@ export interface EvalFinding {
   readonly fixHint?: string;
   readonly layer: 0 | 1 | 3;
   readonly category?: string;
+  readonly textScaleCapture?: { file:string; percent:number; sha256:string };
 }
 
 export interface StaticProbeMetrics {

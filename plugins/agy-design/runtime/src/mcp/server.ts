@@ -3,9 +3,10 @@ import { measureScale, scaleTransfer } from '../storage/layout-scale.ts';
 import { roleTransfer } from '../storage/role-transfer.ts';
 import { bindRoles } from '../storage/role-tokens.ts';
 import { studioContext } from '../storage/studio-context.ts';
-import { directionEvidence, recoverDraft, readRun, verifiedShots, draftReference } from '../eval/revisions.ts';
+import { directionEvidence, recoverDraft, readRun, verifiedShots, draftReference, replayInputs } from '../eval/revisions.ts';
 import { designContext, saveDirection } from '../storage/direction.ts';
 import { reviewBatch, pairedReviewBatch } from '../eval/review.ts';
+import { recentChecks } from '../eval/plan-history.ts';
 import { currentProof,recordReview } from '../eval/proof.ts';
 import { layerHashes, type SourceEdit } from '../storage/source-edit.ts';
 import { checkController } from '../eval/static-probes.ts';
@@ -1004,11 +1005,25 @@ export function createDesignMcpServer(opts?: {
         const observed=ref && Object.hasOwn(images,ref) && run?.observed?.[ref];
         const targetPlatform=studio.reference?.platform ?? args.platform ?? studio.referenceSet?.[0]?.platform;
         const guidance=studioStudy(pluginRoot,workspaceRoot,{task:studio.task,platform:targetPlatform,scene:args.scene,pack:args.scenePack,profiles:studio.decisions[0]?.profiles??[]});
+        let canReplay = false;
+        if (run?.replay) {
+          try {
+            replayInputs(run);
+            canReplay = true;
+          } catch {
+            // Keep legacy captures accessible even when the plan is invalid.
+          }
+        }
+        const recent = target ? recentChecks(
+          workspaceRoot, [target.id], Object.keys(manifest.boards),
+          'build' in proof && proof.status !== 'stale' ? proof.build : undefined,
+        ) : undefined;
         const current={...studio,...guidance,
+          ...(recent?{recentChecks:recent}:{}),
           ...(observed?{renderedReference:{boardId:ref,runId:run!.proof.runId,source:'observed at authored size, not a project token definition',...observed}}:{}),
           probe:run?{runId:run.proof.runId,status:proof.status,build:run.proof.build,planHash:run.proof.planHash,
           ...(target && args.runId ? {draftSource:draftReference(workspaceRoot,run,target.id)}:{}),
-          canReplay:!!run.replay,report:'.design/.eval/'+run.proof.runId+'/report.json',
+          canReplay,report:'.design/.eval/'+run.proof.runId+'/report.json',
           screenshots:Object.fromEntries(Object.entries(images).slice(0,8)),
           missing:'missing' in proof?proof.missing:undefined}:proof};
         return okResult(JSON.stringify(current),current);
@@ -1347,7 +1362,7 @@ export function createDesignMcpServer(opts?: {
         properties: {
           workspaceRoot: { type: 'string' },
           boardIds: { type: 'array', items: { type: 'string' } },
-          layers: { type: 'array', items: { type: 'number' } },
+          layers: { type: 'array', items: { type: 'number', enum:[1,3] },description:'Use [1,3] for the complete browser probe. Omit to use defaults.' },
           playbackChecks: {
             type: 'array', maxItems: 64,
             description: 'Isolated ordered HTML preview steps. Optionally press/release one key or click a data-ue-id, then advance requestAnimationFrame time (30000 ms total). Check exact visible text or changed pixels of an element by ID. Ordinary timers are not advanced.',
@@ -1441,9 +1456,7 @@ export function createDesignMcpServer(opts?: {
         boardIds: Array.isArray(args.boardIds)
           ? args.boardIds.filter((x): x is string => typeof x === 'string')
           : undefined,
-        layers: Array.isArray(args.layers)
-          ? (args.layers.filter((x) => x === 1 || x === 3) as Array<1 | 3>)
-          : undefined,
+        layers: args.layers as Array<1 | 3> | undefined,
         activePacks: Array.isArray(args.activePacks)
           ? args.activePacks.filter((x): x is string => typeof x === 'string')
           : args.repeatBaseline===true ? undefined : manifest.activePacks,
@@ -1494,6 +1507,10 @@ export function createDesignMcpServer(opts?: {
         lines.push(id+' · text lines and controls occupy about '+c.textAndControlsPct+'% of the viewport'+(c.truncated?' (partial sample)':'')+'. Check visual hierarchy alongside density. This is not an aesthetic score.');
       }
       const runPath=res.proof ? '.design/.eval/'+res.proof.runId+'/' : '';
+      const textFrames = res.findings.flatMap(f => f.textScaleCapture ? [{
+        board:f.boardId, target:f.ueId, percent:f.textScaleCapture.percent, image:runPath+f.textScaleCapture.file,
+      }] : []);
+      if (runPath && textFrames.length) lines.push('Inspect enlarged-text failures: '+JSON.stringify(textFrames.slice(0,6)));
       const expanded = (res.interactions ?? []).filter(s => !s.narrowScale && s.expansion?.shared)
         .slice(0,4).map(s => ({board:s.boardId,step:s.click,...s.expansion}));
       if(expanded.length)lines.push('Complete rows before/after expansion and shared rows with extra visible text nodes: ' +
@@ -1577,6 +1594,12 @@ export function createDesignMcpServer(opts?: {
       if (omitted.length) {
         const remaining=omitted.reduce((n,[,count])=>n+count,0);
         lines.push(remaining+' additional findings in the saved report. '+omitted.slice(0,16).map(([id,count])=>id+' × '+count).join(', '));
+      }
+      const recent = res.proof && recentChecks(workspaceRoot, res.proof.boardIds, Object.keys(manifest.boards), res.proof.build);
+      if (recent && recent.plans.some(p => p.runId !== res.proof?.runId)) {
+        lines.push('Related historical checks. Each result covers only its own scope. ' +
+          'Repeat each relevant plan separately with baselineRunId and repeatBaseline:true. ' + JSON.stringify(recent));
+        return okResult(lines.join('\n'), { ...res, recentChecks: recent });
       }
       return okResult(lines.join('\n'), res as unknown as Record<string, unknown>);
     },

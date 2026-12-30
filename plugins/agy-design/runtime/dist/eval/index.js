@@ -176,6 +176,7 @@ export function filterPackIdsForBoardPlatform(
                          
                            
                             
+                                                              
  
 
                                        
@@ -407,6 +408,8 @@ export async function runDesignProbe(
   workspaceRoot        ,
   opts                        ,
 )                                {
+  if (opts?.layers !== undefined && (!Array.isArray(opts.layers) || !opts.layers.every(n => n===1 || n===3)))
+    throw Error('Unsupported probe layer. Use [1,3] for the complete probe, [1] for static checks or [3] for interactions.');
   const designDir = join(workspaceRoot, '.design');
   const evalRoot = join(designDir, '.eval');
   const runId = `run-${Date.now()}-${randomBytes(4).toString('hex')}`;
@@ -726,7 +729,13 @@ export async function runDesignProbe(
     const key = `${f.id}::${f.boardId}::${f.ueId ?? ''}`;
     // Different named surface colors can diverge on the same board.
     const identity = f.id === 'SYSTEM-PALETTE-01' ? key + '::' + f.message : key;
-    if (!dedup.has(identity)) dedup.set(identity, f);
+    const previous = dedup.get(identity);
+    if (!previous) dedup.set(identity, f);
+    else if (f.textScaleCapture) {
+      // Preserve both a static warning and the actual failed rendering.
+      const strongest = previous.severity < f.severity ? previous : f;
+      dedup.set(identity, {...strongest, message: previous.message+' '+f.message, textScaleCapture:f.textScaleCapture});
+    }
   }
   const uniqueFindings = Array.from(dedup.values());
 
@@ -746,6 +755,7 @@ export async function runDesignProbe(
     ...(f.ueId ? { ueId: f.ueId } : {}),
     message: f.message,
     ...(f.fixHint ? { fixHint: f.fixHint } : {}),
+    ...(f.textScaleCapture ? {textScaleCapture:f.textScaleCapture} : {}),
   }));
 
   const modeTag = cdpRes.chromiumAvailable

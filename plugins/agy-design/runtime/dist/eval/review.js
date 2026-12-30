@@ -17,7 +17,7 @@ import { join, resolve } from 'node:path';
                   
                   
                   
-                                             
+                                                                                                                                 
                                     
                                        
                                                                  
@@ -128,6 +128,10 @@ export function inspectRun(root        , report     , prior      ) {
       undefined,
       report.evidence?.[board]?.screenshotSha256,
     );
+  }
+  for (const finding of report.findings ?? []) {
+    const frame = finding.textScaleCapture;
+    if (frame && finding.boardId) capture(finding.boardId, frame.file, 'viewports', 'text-scale/' + frame.percent, frame.sha256);
   }
   for(const [board,layout] of Object.entries(report.compositions??{})){
     if(layout.cropImage)capture(board,layout.cropImage,'crops');

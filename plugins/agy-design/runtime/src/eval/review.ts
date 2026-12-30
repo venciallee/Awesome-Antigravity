@@ -17,7 +17,7 @@ export interface Run {
   passed: boolean;
   p0Count: number;
   p1Count: number;
-  findings?: readonly { severity: string }[];
+  findings?: readonly { severity: string; boardId?:string; textScaleCapture?: { file:string; percent:number; sha256:string } }[];
   metrics?: Record<string, unknown>;
   screenshots?: Record<string, string>;
   compositions?: Record<string,{crop?:string;cropImage?:string}>;
@@ -128,6 +128,10 @@ export function inspectRun(root: string, report: Run, prior?: Run) {
       undefined,
       report.evidence?.[board]?.screenshotSha256,
     );
+  }
+  for (const finding of report.findings ?? []) {
+    const frame = finding.textScaleCapture;
+    if (frame && finding.boardId) capture(finding.boardId, frame.file, 'viewports', 'text-scale/' + frame.percent, frame.sha256);
   }
   for(const [board,layout] of Object.entries(report.compositions??{})){
     if(layout.cropImage)capture(board,layout.cropImage,'crops');
