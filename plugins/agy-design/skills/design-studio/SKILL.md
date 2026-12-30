@@ -13,6 +13,19 @@ If invoked through `/design`, call `design_open_canvas` first unless the command
 - For new designs, follow the [board workflow](./references/boards.md) from project selection through final verification. Ask only about missing decisions that affect the result, such as platform, target viewport, content or output format.
 - For export or sharing, follow [export preflight](../design-export-handoff/SKILL.md) including `design_privacy_scan`.
 
+## Choose the design decision once
+
+Use the smallest workflow that resolves the request. Apply the shared safety and delivery checks throughout. Keep design notes out of the product.
+
+| Task | Start with | Carry forward |
+| --- | --- | --- |
+| Local edit | The selected instance, current layer hash and dependent views | Limit changes to this instance unless a broader change was requested. Check affected states and leave unrelated variants alone. |
+| Extend or reproduce | The nearest approved view, actual components and original assets | Preserve the hierarchy, terminology, type and relationships. Keep exact valid project values, even off a generic grid. Distinguish verified implementation from approximations. |
+| New direction | The audience, moment of use and what has to be recognizable | Resolve the open question in visual selection. Carry the chosen cue through an action, its changed state and return. |
+| Import | Identify the full project, partial delivery or static reference | Check the mapping, missing assets, links and unsupported behavior before promising editability. |
+
+Read existing evidence first. When a choice would materially change the result, ask once if someone can answer. In an unattended run, choose a reversible direction and mark it provisional. Use the project's stored decisions if available. Never assume human approval. Read only the references needed by the chosen path. Skip unrelated planning and exploration on a scoped request.
+
 ## Choose the deliverable
 
 For a host-supervised draft follow the host output contract and [runtime handoff](./references/boards.md#host-supervised-runs). For playable challenges, [prove the route and physical boundaries](./references/game-direction.md#prove-a-playable-route-before-polishing) before optional polish. For a time limit reserve a verification and delivery window using the [deadline workflow](./references/boards.md#finish-within-a-timed-run).

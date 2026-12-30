@@ -59,3 +59,7 @@ Outputs written deterministically to `<workspace>/.design/`:
 - Wiring zero-token live controls in `.design/tweaks.json`: [make-tweakable.md](./references/make-tweakable.md)
 - Format v2 topology, lifecycle freeze, `<ag-part>` reuse, 5-vector traceability & GC: [artifact-lifecycle-governance.md](./references/artifact-lifecycle-governance.md)
 - 12 layout archetypes, 4 modular scales, CJK+Latin CSS & 10 craft guardrails: [layout-grids-typography.md](../design-web-proto/references/layout-grids-typography.md)
+
+## Reconcile sources and scope
+
+Read the existing manifest before changing the system. Preview the merge of scanned code and chosen project tokens. Keep project overrides, surface conflicting values and their source, and verify the component at use size. A scanned component name alone cannot prove that a component is mounted. Use reusable local parts for known markup. Never run imported code just to improve fidelity. Review affected boards before changing a shared definition. For an approved dependency, branch and upgrade deliberately.

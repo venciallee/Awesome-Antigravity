@@ -299,3 +299,25 @@ test(
     }
   },
 );
+
+test('factorial trials keep task media fixed, hold out answers and block duplicate sessions',async t=>{
+ const {freezeMatrix,jobInput,inventoryMatrix}=await import('../../evals/ui-study/factorial.mjs');
+ const dir=mkdtempSync(join(tmpdir(),'factorial-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const image=join(dir,'cover.svg');writeFileSync(image,'<svg/>');
+ const tasks=suite.slice(0,4).map(t=>({...t,media:['cover.svg']}));
+ const matrix=freezeMatrix({...config,models:['model-a','model-b'],skills:['s1','s2'],runtimes:['r1','r2']},tasks,dir);
+ assert.equal(matrix.jobs.length,32);
+ const rows=matrix.jobs.map(job=>{
+   const input=jobInput(matrix,dir,job.id);
+   assert(!('expected' in input.author||'slot' in input.author||'manual' in input.author));
+   const peers=matrix.jobs.filter(j=>j.model===job.model&&j.skill===job.skill&&j.runtime===job.runtime);
+   assert.equal(new Set(peers.map(j=>j.slot)).size,4);
+   return {...job,inputHash:hash(input),session:job.id,result:'generated',sourceHash:hash('sample')};
+ });
+ assert.equal(inventoryMatrix(matrix,dir,rows.slice(1))[0].result,'missing');
+ assert.throws(()=>inventoryMatrix(matrix,dir,rows.map(r=>({...r,session:'same'}))),/fresh session/);
+ assert.throws(()=>inventoryMatrix(matrix,dir,rows.map(r=>({...r,result:'verified'}))),/evidence/);
+ writeFileSync(image,'<svg width="8"/>');
+ assert.throws(()=>jobInput(matrix,dir,rows[0].id),/Media changed/);
+});
