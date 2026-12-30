@@ -85,7 +85,7 @@ export function pairedChecks(pairs             , input                    , boar
     JSON.stringify(
       steps.map((s) => [
         s.click, s.narrowReplay ?? false, s.singleUseIntent ?? null, s.roundTrip?.panel ?? null, s.roundTrip?.close ?? null,
-        s.preserveVisual ?? null,
+        s.preserveVisual ?? null, s.resize?.ueId ?? null, s.resize?.axis ?? null, s.resize?.minDelta ?? null,
         s.filter?.ueId ?? null, s.filter?.text ?? null, s.filter?.list ?? null,
         s.edit?.ueId ?? null, s.edit?.text ?? null, s.edit?.position ?? 'replace',
         s.expect.map((e) => [e.ueId, e.text, e.change ?? null, e.exact ?? false, e.reveal ?? false]),

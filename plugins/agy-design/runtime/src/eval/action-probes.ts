@@ -16,6 +16,8 @@ export interface InteractionCheck {
   filter?: { ueId: string; text: string; list: string };
   /** Type a fresh synthetic marker, then verify it in visible content after the click. */
   edit?: { ueId: string; text: string; position?: 'replace' | 'start' | 'end' };
+  /** Require a real change to both rendered and unclipped viewport dimensions. */
+  resize?: { ueId: string; axis: 'width' | 'height'; minDelta: number };
   /** Stable local ID to retain visually on the same step of a baseline replay. */
   preserveVisual?: string;
   /** Inspect a temporary detail surface and click its dismiss control before continuing. */
@@ -88,6 +90,19 @@ export function validateChecks(checks: InteractionCheck[], boards: Set<string>):
         'Use a short edit marker and expect it to appear or update on a separate visible result. For a live list search, use filter with ueId, list and text before the row click.',
       );
     }
+    const resize = step?.resize;
+    if (
+      resize !== undefined &&
+      (!resize ||
+        !valid(resize.ueId) ||
+        resize.ueId.length > 160 ||
+        resize.ueId === step.click ||
+        !['width', 'height'].includes(resize.axis) ||
+        !Number.isInteger(resize.minDelta) ||
+        Math.abs(resize.minDelta) < 1 ||
+        Math.abs(resize.minDelta) > 4096)
+    )
+      throw Error('Use a distinct resize target, width or height, and a signed 1–4096 CSS pixel minimum.');
     const trip = step?.roundTrip;
     if (
       trip !== undefined &&
@@ -268,6 +283,38 @@ function inspectActions(lookup: typeof localElement) {
       if (p.getAnimations().some(active)) return true;
     return false;
   }
+  // Scrolling an unchanged surface into view is not a resize. A larger
+  // scrollHeight inside a fixed frame is not more visible space either.
+  function extent(spec?: InteractionCheck['resize']) {
+    if (!spec) return null;
+    const node = find(spec.ueId);
+    if (!node || !visible(node) || node.closest('[hidden],[inert],[aria-hidden=true]')) return null;
+    const box = node.getBoundingClientRect();
+    let left = Math.max(0, box.left),
+      right = Math.min(innerWidth, box.right);
+    let top = Math.max(0, box.top),
+      bottom = Math.min(innerHeight, box.bottom);
+    for (let p = node.parentElement; p; p = p.parentElement) {
+      const style = getComputedStyle(p);
+      if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+      const r = p.getBoundingClientRect();
+      if (style.overflowX !== 'visible') {
+        left = Math.max(left, r.left + p.clientLeft);
+        right = Math.min(right, r.left + p.clientLeft + p.clientWidth);
+      }
+      if (style.overflowY !== 'visible') {
+        top = Math.max(top, r.top + p.clientTop);
+        bottom = Math.min(bottom, r.top + p.clientTop + p.clientHeight);
+      }
+    }
+    if (
+      right <= left ||
+      bottom <= top ||
+      !node.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
+    )
+      return null;
+    return { box: box[spec.axis], span: spec.axis === 'width' ? right - left : bottom - top };
+  }
   function filteredRows(id: string) {
     const list = find(id);
     if (!list || !visible(list) || list.closest(notice)) return [];
@@ -289,9 +336,10 @@ function inspectActions(lookup: typeof localElement) {
     );
   return {
     filteredRows,
+    extent,
     matchingIntent,
     ids: buttons.map((el) => el.dataset.ueId ?? ''),
-    locate(id: string, expected: InteractionCheck['expect'], panelId?: string) {
+    locate(id: string, expected: InteractionCheck['expect'], panelId?: string, resize?: InteractionCheck['resize']) {
       const el = find(id);
       if (!el || !visible(el) || !enabled(el)) return null;
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
@@ -339,6 +387,7 @@ function inspectActions(lookup: typeof localElement) {
         before,
         siblings,
         initial,
+        size: extent(resize),
         snapshot: content(el),
         panelWasVisible: !!panel && visible(panel),
       };
@@ -592,6 +641,7 @@ export async function auditActions(
         continue;
       }
     }
+    const resize = checks[i - independent.length]?.resize;
     const target = await client.evaluate<{
       x: number;
       y: number;
@@ -602,6 +652,7 @@ export async function auditActions(
       initial: (string | null)[];
       snapshot: { text: string; feedback: string };
       panelWasVisible: boolean;
+      size: { box: number; span: number } | null;
     } | null>(
       inspect +
         '.locate(' +
@@ -609,7 +660,7 @@ export async function auditActions(
         ',' +
         JSON.stringify(expect) +
         ',' +
-        JSON.stringify(trip?.panel ?? null) +
+        JSON.stringify(trip?.panel ?? null) + ',' + JSON.stringify(resize ?? null) +
         ')',
     );
     if (!target) {
@@ -639,7 +690,10 @@ export async function auditActions(
       detail: string;
       effect?: InteractionResult['effect'];
     }>(`(async () => {
-      const {find,visible,state,normalize,matchingIntent,content,panelText,staleGraphic,settling} = ${inspect};
+      const {find,visible,state,normalize,matchingIntent,content,panelText,staleGraphic,settling,extent} = ${inspect};
+      const resize = ${JSON.stringify(resize ?? null)};
+      const size = ${JSON.stringify(target.size ?? null)};
+      let sample;
       const trip = ${JSON.stringify(trip ?? null)};
       const edit = ${JSON.stringify(edit ?? null)};
       const singleUse = ${JSON.stringify(intent ?? null)};
@@ -733,7 +787,26 @@ export async function auditActions(
           result={code:'ACTION-GRAPHIC',detail:'SVG visibility disagrees with the requested state at '+stale+'. Use toggleAttribute("hidden", ...) and a scoped display rule, then check the graphic itself.'};
           continue;
         }
-        if (!wanted && state()===before) {
+        if (resize) {
+          const now = extent(resize);
+          const threshold = Math.abs(resize.minDelta), direction = Math.sign(resize.minDelta);
+          if (!size || !now || (now.box-size.box)*direction < threshold ||
+              (now.span-size.span)*direction < threshold) {
+            sample = null;
+            const reason = !size || !now ? 'target hidden, missing or covered' :
+              'rendered change '+Math.round(now.box-size.box)+'px, visible change '+Math.round(now.span-size.span)+'px';
+            result = {code:'ACTION-RESIZE', detail:resize.ueId+' '+resize.axis+
+              ' needs a change of '+resize.minDelta+'px: '+reason+'.'};
+            continue;
+          }
+          if (!sample || Math.abs(sample.span-now.span) > 0.5 || Math.abs(sample.box-now.box) > 0.5 ||
+              settling(find(resize.ueId))) {
+            sample = now;
+            result = {code:'ACTION-RESIZE',detail:'The resized surface did not settle.'};
+            continue;
+          }
+        }
+        if (!resize && !wanted && state()===before) {
           result = {code:'ACTION-NO-CHANGE',detail:'No visible text or control state changed after click.'};
           continue;
         }
@@ -747,6 +820,8 @@ export async function auditActions(
           continue;
         }
         const current=content(el);
+        if (resize && !trip) return {code:'',detail:'Visible results verified. '+resize.ueId+' '+
+          resize.axis+' changed from '+Math.round(size.span)+' to '+Math.round(sample.span)+' CSS px.'};
         if (!trip && current.text === snapshot.text) {
           const feedback = current.feedback !== snapshot.feedback;
           return {code:'',effect:feedback?'feedback-only':'control-only',detail:feedback

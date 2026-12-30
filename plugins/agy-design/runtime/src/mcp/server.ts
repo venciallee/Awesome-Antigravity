@@ -1377,6 +1377,14 @@ export function createDesignMcpServer(opts?: {
               edit:{type:'object',additionalProperties:false,required:['ueId','text'],
                 description:'Type a fresh synthetic marker into a visible plain text field before this click. Require the marker in separate saved content via expect with appears or updates. The marker and screenshots may be stored in the local run. No real information or secrets.',
                 properties:{ueId:{type:'string'},text:{type:'string',maxLength:160},position:{type:'string',enum:['replace','start','end']}}},
+              resize: {
+                type: 'object', required: ['ueId','axis','minDelta'], additionalProperties: false,
+                description: 'Verify a signed minimum change in the rendered and visible size of an existing panel. Positive grows, negative shrinks. Keep a content expectation.',
+                properties: {
+                  ueId: {type:'string'}, axis: {type:'string',enum:['width','height']},
+                  minDelta: {type:'integer',minimum:-4096,maximum:4096},
+                },
+              },
               preserveVisual:{type:'string',description:'Optional data-ue-id of a fully visible static region after this click and before dismissal. A changed PNG for that region is a regression when replaying this baseline. Use only for intentional exact preservation.'},
               roundTrip: {type:'object',required:['panel','close'],additionalProperties:false,
                 description:'For a temporary detail view. Assert actual content inside the newly opened panel via expect. Click its close control and verify return to the same trigger in place. Counts as one ordered check.',
