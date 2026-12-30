@@ -174,6 +174,7 @@ export function reviewPanel(cases, output, model, permission, invoke = runModel)
     stable: stable && (!flow || row.continuity === votes[1].rows[i].continuity),
     ...(flow
       ? {
+          presentation: [row.order, votes[1].rows[i].order],
           continuityStable: row.continuity === votes[1].rows[i].continuity,
           continuity: row.continuity === votes[1].rows[i].continuity ? row.continuity : null,
         }

@@ -2,7 +2,7 @@ import { dirname, join, resolve } from 'node:path';
 import { currentProof } from '../../runtime/dist/eval/proof.js';
 import { readRun, compareRuns } from '../../runtime/dist/eval/revisions.js';
 import { compareFrames } from '../../runtime/dist/eval/review.js';
-import { check, digest, json, makeFlows, save } from './core.mjs';
+import { check, digest, json, makeFlows, png, save } from './core.mjs';
 import { reviewPanel } from './model-review.mjs';
 
 // The plan names visible decisions, not screenshots supplied by the revision author.
@@ -92,6 +92,42 @@ export function revisionPreference(cases, reviews, record) {
   return { decision, rows, scope: 'Selected visual states only. No approval or device verification.' };
 }
 
+// Keep each observation tied to its actual presentation. "Option 1" can
+// refer to a different version in every session, even within one panel.
+export function authorFeedback(cases, reviews, result) {
+  return {
+    kind: 'untrusted-visual-observations',
+    fingerprint: result.fingerprint,
+    decision: result.decision,
+    review: cases.map(({ id, hashes, pics, states }, i) => {
+      const { presentation, observations } = reviews[i];
+      const names = ['previous', 'current'];
+      check(
+        presentation.length === 2 &&
+          observations.length === 2 &&
+          presentation.every((order) => order.length === 2 && hashes.every((h) => order.includes(h))) &&
+          presentation[0][0] === presentation[1][1],
+        'Missing or inconsistent presentation data',
+      );
+      const files = hashes.map((h) => {
+        const side = presentation[0].indexOf(h);
+        return states.map((_, k) => 'first-' + (i + 1) + '/1-' + (side + 1) + '-' + (k + 1) + '.png');
+      });
+      return {
+        target: id,
+        states,
+        files,
+        judgement: result.rows[i],
+        frameHashes: pics.map((p) => p.frames.map((f) => f.hash)),
+        opinions: observations.map((critique, j) => ({
+          presentation: presentation[j].map((h) => names[hashes.indexOf(h)]),
+          critique,
+        })),
+      };
+    }),
+  };
+}
+
 export function reviewRevision(path, output, model, permission, fingerprint, invoke) {
   const start = prepareRevision(path);
   if (output === undefined) return { ...start.record, fingerprint: start.fingerprint };
@@ -102,6 +138,14 @@ export function reviewRevision(path, output, model, permission, fingerprint, inv
   const reviews = reviewPanel(start.cases, output, model, permission, invoke);
   check(prepareRevision(path).fingerprint === fingerprint, 'Revision changed during review');
   const result = { ...start.record, fingerprint, ...revisionPreference(start.cases, reviews, start.record) };
+  const feedback = authorFeedback(start.cases, reviews, result);
+  for (const row of feedback.review) {
+    for (const [side, frames] of row.files.entries()) {
+      for (const [index, file] of frames.entries())
+        check(png(join(output, file)).hash === row.frameHashes[side][index], 'Changed review copy');
+    }
+  }
+  save(join(output, 'feedback.json'), feedback);
   save(join(output, 'revision.json'), result);
   return result;
 }

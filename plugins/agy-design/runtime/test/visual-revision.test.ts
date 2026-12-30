@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { writeFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
-import { bundled, json } from '../../evals/visual/core.mjs';
+import { bundled, json, png } from '../../evals/visual/core.mjs';
 import { critique } from '../../evals/visual/critique.mjs';
 import { reviewRevision, revisionPreference } from '../../evals/visual/revision.mjs';
 import { upsertBoard } from '../src/storage/workspace.ts';
@@ -171,6 +171,16 @@ test(
     flow.task = 'Inspect the exhibit';
     store();
     assert.equal(check(p.fingerprint, 'ok').decision, 'tie');
+    const feedback = json(join(root, 'ok/feedback.json'));
+    const first = feedback.review[0];
+    assert.equal(feedback.fingerprint, p.fingerprint);
+    assert.deepEqual(first.opinions[0].presentation, [...first.opinions[1].presentation].reverse());
+    assert(!JSON.stringify(feedback).includes(root));
+    for (const [i, side] of ['a', 'b'].entries())
+      assert.deepEqual(
+        first.files[i].map((file: string) => png(join(root, 'ok', file)).hash),
+        p.selections[0][side].map((item: { sha256: string }) => item.sha256),
+      );
     assert(!existsSync(join(root, '.design', '.eval', now.proof!.runId, 'reviews.json')));
     assert.throws(() => check(p.fingerprint, 'stale', () => build('#440088')), /Stale/);
     assert(!existsSync(join(root, 'stale', 'revision.json')));
