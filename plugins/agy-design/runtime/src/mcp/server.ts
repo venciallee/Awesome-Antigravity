@@ -1342,9 +1342,17 @@ export function createDesignMcpServer(opts?: {
       const lines: string[] = [res.summary];
       if(res.proof)lines.push('Scope '+res.proof.profile+': '+res.proof.status+' · '+res.proof.runId+' · fit '+res.proof.fit+', reflow '+res.proof.reflow+', automatic '+res.proof.autoClicks+', declared '+res.proof.declaredSteps+'. '+res.proof.missing.join(', '));
       if(res.images&&Object.keys(res.images).length)lines.push('Inspect the actual rendered files relative to workspaceRoot: '+JSON.stringify(Object.fromEntries(Object.entries(res.images).slice(0,12))));
+      const runPath=res.proof ? '.design/.eval/'+res.proof.runId+'/' : '';
+      const failedSteps=(res.interactions??[]).filter(s=>!s.passed && s.screenshot)
+        .sort((a,b)=>Number(b.mode==='journey')-Number(a.mode==='journey'));
+      if(runPath && failedSteps.length) {
+        lines.push('Inspect failed actions before revising: '+JSON.stringify(failedSteps.slice(0,5).map(s=>({
+          board:s.boardId,click:s.click,detail:s.detail.slice(0,180),image:runPath+s.screenshot,
+        }))));
+      }
       const narrow=res.viewports?.filter(v=>v.width===320&&v.screenshot)??[];
       if(narrow.length&&res.proof)lines.push('Inspect narrow previews (browser text simulation): '+narrow.slice(0,12).map(v=>
-        '.design/.eval/'+res.proof!.runId+'/'+v.screenshot+(v.control?' control: '+v.control.screenshot+' '+(v.control.reachable?'reachable':'blocked'):'')+(v.textSample?' ('+v.textSample.scaled+'/'+v.textSample.sampled+' at 200%)':'')).join(', '));
+        runPath+v.screenshot+(v.control?' control: '+runPath+v.control.screenshot+' '+(v.control.reachable?'reachable':'blocked'):'')+(v.textSample?' ('+v.textSample.scaled+'/'+v.textSample.sampled+' at 200%)':'')).join(', '));
       else if(res.proof?.fit)lines.push('Fit scales artwork. No 320px mobile reflow or 200% text evidence.');
       if(res.savedDrafts?.length)lines.push('Draft source checkpoints: '+res.savedDrafts.slice(0,12).join(', '));
       const inset=res.findings.find(f=>f.id==='CONTROL-LABEL-INSET');

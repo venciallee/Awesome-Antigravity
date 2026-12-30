@@ -438,10 +438,20 @@ test(
           'onAction("show",()=>{boardRoot.querySelector("main").classList.add("open");boardRoot.querySelector("output").textContent="Read"})',
       });
     }
-    const result = await runDesignProbe(root, {
-      layers: [3],
-      interactionChecks: ['after', 'safe'].map((boardId) => ({ ...check, boardId })),
+    const server=createDesignMcpServer({defaultWorkspaceRoot:root});
+    const reply=await server.handleMessage({
+      jsonrpc:'2.0', id:1, method:'tools/call',
+      params:{name:'design_probe', arguments:{
+        workspaceRoot:root, layers:[3], interactionChecks:['after','safe'].map(boardId=>({...check,boardId})),
+      }},
     });
+    const payload=reply!.result as {content:{text:string}[]; structuredContent:Awaited<ReturnType<typeof runDesignProbe>>};
+    const result=payload.structuredContent;
+    const screenshot=result.interactions!.find(i=>i.boardId==='after'&&i.click==='read')?.screenshot;
+    assert.ok(screenshot);
+    const file='.design/.eval/'+result.proof!.runId+'/'+screenshot;
+    assert(payload.content[0]!.text.includes(file));
+    assert(readFileSync(join(root,file)).length>300);
     assert(
       result.findings.some((f) => f.id === 'ACTION-HIDDEN' && f.boardId === 'always' && f.ueId === 'discard'),
     );
