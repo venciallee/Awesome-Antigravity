@@ -44,6 +44,7 @@ test('scenes are discovered without eager study content and unrelated guides sta
     'mobile',
     'web',
     'reading',
+    'collection',
     'poster',
     'xiaohongshu',
     'instagram',
@@ -257,6 +258,10 @@ test('reading and optional studies follow only cataloged platform families', (t)
   const { root } = setup(t);
   const extend = (platform: string, profiles: string[]) =>
     studioStudy(pluginRoot, root, { task: 'extend', platform, profiles }).study;
+  assert.equal(extend('ios', ['collection'])?.scene, 'collection');
+  assert.equal(extend('web', ['collection'])?.scene, 'collection');
+  assert.equal(extend('3d', ['collection'])?.scene, 'cg');
+  assert(!extend('android', ['collection'])?.routes);
   assert.equal(extend('android', ['reading'])?.scene, 'reading');
   assert.equal(extend('web', ['reading'])?.scene, 'reading');
   assert.equal(extend('game', ['reading'])?.scene, 'game');
@@ -501,4 +506,96 @@ test('adopt matching scoped role aliases without restyling other appearances or 
   await assert.rejects(call('design_upsert_board', { ...args, id: 'mobile' }), /same platform/);
   await call('design_copy_board', { sourceBoardId: 'page', newBoardId: 'night', targetTheme: 'dark' });
   await assert.rejects(call('design_upsert_board', { ...args, id: 'night' }), /unlocked source/);
+});
+
+test('layout observations separate families and units, then bind one source with a stale-safe preview', async (t) => {
+  const { root, call } = setup(t);
+  const css = [
+    '.row {padding: 0 8px 0 8px; gap:8px; border-radius:8px;font-size: 1rem}',
+    '.notes {font-size:8px; margin:0.5rem; border-radius:2px}',
+    '@media (max-width: 400px){.row{padding-inline:8px 0; font-size:1rem; top:8px}}',
+    '.safe{--custom: fn(x;gap:8px;);margin:calc(8px + 1vw)}',
+    '.tag::before {content:";padding:8px;"}',
+    '@keyframes pulse {to {margin:8px}}',
+    '/* .hidden{gap:8px} */',
+  ].join('\n');
+  for (const id of ['one', 'two']) upsertBoard(root, { id, html: '<main>River</main>', css });
+  const file = join(root, '.design/boards/one.css'),
+    original = readFileSync(file, 'utf8');
+  const measure = { measureScale: ['one', 'two'], previewOnly: true };
+  const result = await call('design_index_system', measure);
+  const repeated = result.repeated.find((r) => r.family === 'space' && r.value === '8px');
+  assert.deepEqual(repeated, { family: 'space', value: '8px', uses: 8, boards: 2 });
+  assert.equal(result.repeated.filter((r) => r.value === '8px').length, 3);
+  assert.equal(readFileSync(file, 'utf8'), original);
+  await assert.rejects(call('design_index_system', { measureScale: ['one', 'two'] }));
+  await assert.rejects(call('design_index_system', { ...measure, measureScale: ['one', 'one'] }));
+  await assert.rejects(call('design_index_system', { ...measure, focusTerms: ['example'] }));
+  const roleTokens = [
+    { role: 'spacing', value: '8px' },
+    { role: 'reading', value: '1rem' },
+    { role: 'paint', value: '#333333' },
+  ];
+  const preview = await call('design_index_system', { roleTokens });
+  await call('design_index_system', { roleTokens, previewOnly: false, expectedHash: preview.previewHash });
+  const step = {
+    id: 'one',
+    scaleBindings: [
+      { family: 'space', role: 'spacing' },
+      { family: 'type', role: 'reading' },
+    ],
+  };
+  const before = await call('design_upsert_board', step);
+  assert.deepEqual(
+    before.changes.map((r) => r.uses),
+    [4, 2],
+  );
+  assert.equal(readFileSync(file, 'utf8'), original);
+  for (const invalid of [
+    { scaleBindings: [{ family: 'type', role: 'paint' }] },
+    { scaleBindings: [{ family: 'type', role: 'missing' }] },
+    { scaleBindings: [step.scaleBindings[0], step.scaleBindings[0]] },
+    { html: '<div></div>' },
+    { inheritRolesFrom: 'two' },
+    { expectedRoleHash: '0'.repeat(64) },
+  ])
+    await assert.rejects(call('design_upsert_board', { ...step, ...invalid }));
+  writeFileSync(file, original + '\n');
+  await assert.rejects(
+    call('design_upsert_board', { ...step, expectedRoleHash: before.previewHash }),
+    /changed/,
+  );
+  const next = await call('design_upsert_board', step);
+  await call('design_upsert_board', { ...step, expectedRoleHash: next.previewHash });
+  const bound = readFileSync(file, 'utf8');
+  assert.equal(bound.split('var(--ag-inherited-spacing, 8px)').length - 1, 4);
+  assert.equal(bound.split('var(--ag-inherited-reading, 1rem)').length - 1, 2);
+  assert.ok(bound.includes('border-radius:8px;') && bound.includes('font-size:8px; margin:0.5rem;'));
+  assert.ok(bound.includes('top:8px') && bound.includes('content:";padding:8px;"'));
+  assert.equal(readFileSync(join(root, '.design/boards/two.css'), 'utf8'), original);
+  assert.deepEqual((await call('design_upsert_board', step)).changes, []);
+  upsertBoard(root, { id: 'two', css: css + '\n.row{--ag-inherited-spacing:14px}' });
+  await assert.rejects(call('design_upsert_board', { ...step, id: 'two' }), /shadowed/);
+});
+
+test('layout inventory cannot count a theme twin or a locked source as another draft', async (t) => {
+  const { root, call } = setup(t);
+  const css = 'main{gap:8px}';
+  upsertBoard(root, {
+    id: 'day',
+    platform: 'ios',
+    html: '<main data-surface-mode="light">Sample</main>',
+    css,
+  });
+  await call('design_copy_board', { sourceBoardId: 'day', newBoardId: 'night', targetTheme: 'dark' });
+  const measure = () => call('design_index_system', { measureScale: ['day', 'night'], previewOnly: true });
+  await assert.rejects(measure(), /copies/);
+  const path = join(root, '.design/canvas.json');
+  const canvas = JSON.parse(readFileSync(path, 'utf8'));
+  canvas.boards.day.locked = true;
+  writeFileSync(path, JSON.stringify(canvas));
+  await assert.rejects(
+    call('design_upsert_board', { id: 'day', scaleBindings: [{ family: 'space', role: 'inset' }] }),
+    /unlocked/,
+  );
 });

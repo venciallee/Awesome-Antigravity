@@ -28,6 +28,8 @@ For responsive iOS and Android prototypes use data-mobile-layout="reflow" on the
 
 For independent destinations use a real button with stable data-ue-id and data-flow-to naming the destination. Give the return action a target too. Use a shared controller for transient state within a board. For a small set of fixed prototype choices across linked views, put data-flow-scope="exhibit" on each participating root. A button with data-flow-choice="room:west" selects the west option. Show it on the destination using data-flow-when="room:west" and give the visible default its own matching case. Use stable public option IDs only. Separate HTML previews carry those tokens in their URL fragment. Never transfer personal information or form values. A controller can listen on boardRoot for agy:choices to refresh derived labels after the selection is applied. Test a non-default choice, return, and check both the prior choice and the new value in a single journey on each theme.
 
+For a recurring spacing, typography or corner mismatch across drafts, use [layout scales](./layout-scale.md). Keep intentional exceptions local.
+
 ## Preserve the product when changing theme or state
 
 Before multiplying screens, identify the object and the decision the user is making. Separate states with conflicting actions. If an action commits work, show who can use it, its pending and completed states and the recovery path. Keep references to the same semantic value on the value itself, not on a whole screen full of unrelated text. Keep the source project's action verbs and provide a matching localized outcome. Check the context of the words in the actual screen.

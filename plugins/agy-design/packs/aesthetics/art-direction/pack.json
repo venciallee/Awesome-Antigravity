@@ -5,12 +5,14 @@
   "version": "1.0.0",
   "description": "Optional scene studies. Select a scene when making or reviewing a visual decision. No global palette or layout.",
   "sceneFamilies": {
-    "reading": ["mobile", "web"]
+    "reading": ["mobile", "web"],
+    "collection": ["mobile", "web"]
   },
   "scenes": [
     "mobile",
     "web",
     "reading",
+    "collection",
     "poster",
     "xiaohongshu",
     "instagram",

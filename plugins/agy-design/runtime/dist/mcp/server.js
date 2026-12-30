@@ -1,4 +1,5 @@
 import { themedManifest } from '../storage/theme-links.js';
+import { measureScale, scaleTransfer } from '../storage/layout-scale.js';
 import { roleTransfer } from '../storage/role-transfer.js';
 import { bindRoles } from '../storage/role-tokens.js';
 import { studioContext } from '../storage/studio-context.js';
@@ -881,6 +882,10 @@ export function createDesignMcpServer(opts
             type: 'string',
             description: 'Optional source code directory to scan (defaults to linked Antigravity workspace when design project is local-managed)',
           },
+          measureScale: {
+            type:'array',minItems:2,maxItems:32,uniqueItems:true,items:{type:'string'},
+            description:'With previewOnly:true, count repeated px/rem spacing, type and corner values across selected editable source board IDs. Omit theme copies. Returns observations only.',
+          },
           roleTokens:{type:'array',minItems:1,maxItems:96,description:'Bind existing project values to named roles. Preview first. Match source values, do not infer branding from a screenshot.',items:{type:'object',required:['role','value'],properties:{role:{type:'string'},value:{type:'string'}}}},
           expectedHash:{type:'string',description:'For an authorized project-wide role edit only. Pass previewHash with identical roleTokens and previewOnly:false.'},
           focusTerms:{type:'array',minItems:1,maxItems:8,items:{type:'string',minLength:2,maxLength:56},description:'With previewOnly:true, locate named product terms in the current or linked code workspace. Returns relative paths and line numbers only. No token import or codeRoot override.'},
@@ -895,6 +900,12 @@ export function createDesignMcpServer(opts
         workspaceRoot,
         typeof args.codeRoot === 'string' ? args.codeRoot : undefined,
       );
+      if(args.measureScale!==undefined) {
+        if(args.previewOnly!==true || Object.keys(args).some(k=>!['measureScale','workspaceRoot','previewOnly'].includes(k)))
+          throw Error('Measure layout scales separately with previewOnly:true.');
+        const result=measureScale(workspaceRoot,args.measureScale);
+        return okResult(JSON.stringify(result),result);
+      }
       if(args.roleTokens!==undefined){
         if(args.codeRoot!==undefined||args.focusTerms!==undefined)throw Error('Keep role edits separate from source scans.');
         const result=bindRoles(workspaceRoot,args);return okResult(JSON.stringify(result),result);
@@ -1059,7 +1070,14 @@ export function createDesignMcpServer(opts
           id: { type: 'string' },
           exploration:{type:'boolean',description:'Create an alternative excluded from default probes and export. Specify boardIds to render it. Promote the selected one as a draft.'},
           inheritRolesFrom:{type:'string',description:'Preview a reference board’s project role bindings for this unlocked source draft. Match only identical selectors, CSS custom property names and scalar values on the same platform. Send just id, inheritRolesFrom and workspaceRoot. No write without expectedRoleHash.'},
-          expectedRoleHash:{type:'string',pattern:'^[0-9a-f]{64}$',description:'After inspecting the proposed alias changes and confirming edit scope, pass the same id and inheritRolesFrom with this previewHash. Re-render to confirm the cascade.'},
+          scaleBindings: {
+            type:'array',minItems:1,maxItems:96,
+            description:'Preview substituting existing layout roles for equal literal CSS sizes in one source draft. Match family, value and unit. Inspect the affected properties before repeating with expectedRoleHash.',
+            items:{type:'object',additionalProperties:false,required:['family','role'],properties:{
+              family:{type:'string',enum:['type','space','radius']},role:{type:'string'},
+            }},
+          },
+          expectedRoleHash:{type:'string',pattern:'^[0-9a-f]{64}$',description:'After inspecting the proposed alias changes and confirming edit scope, repeat the same role request with this previewHash. Re-render to confirm the cascade.'},
           sourceEdit: {
             type: 'object', additionalProperties: false, required: ['layer', 'expectedHash', 'replacements'],
             description: 'Edit one existing HTML board layer instead of resending the board. Pass only id, workspaceRoot and sourceEdit. Match unique literal text against the last saved layer hash.',
@@ -1126,11 +1144,15 @@ export function createDesignMcpServer(opts
           : typeof args.height === 'number'
             ? args.height
             : undefined;
-      if (args.inheritRolesFrom !== undefined || args.expectedRoleHash !== undefined) {
-        if (opts?.createOnly || typeof args.inheritRolesFrom!=='string' ||
-          Object.keys(args).some(k=>!['workspaceRoot','id','inheritRolesFrom','expectedRoleHash'].includes(k)))
-          throw Error('Request a reference role preview separately from other edits.');
-        const {preview, edit}=roleTransfer(workspaceRoot,id,args.inheritRolesFrom);
+      if (args.inheritRolesFrom !== undefined || args.scaleBindings !== undefined || args.expectedRoleHash !== undefined) {
+        const layout = args.scaleBindings !== undefined;
+        const field = layout ? 'scaleBindings' : 'inheritRolesFrom';
+        if (opts?.createOnly || (!layout && typeof args.inheritRolesFrom!=='string') ||
+          Object.keys(args).some(k=>!['workspaceRoot','id',field,'expectedRoleHash'].includes(k)))
+          throw Error('Request one role preview separately from other edits.');
+        const {preview, edit}=layout
+          ? scaleTransfer(workspaceRoot,id,args.scaleBindings)
+          : roleTransfer(workspaceRoot,id,args.inheritRolesFrom          );
         if(args.expectedRoleHash===undefined)return okResult(JSON.stringify(preview),preview);
         if(args.expectedRoleHash!==preview.previewHash)throw Error('Role preview changed. Inspect the current target and reference again.');
         if(!preview.changes.length)throw Error('No matching unbound roles on this board.');
