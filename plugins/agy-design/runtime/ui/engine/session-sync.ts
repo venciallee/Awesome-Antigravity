@@ -146,6 +146,10 @@ export class SessionSyncController {
     }, intervalMs);
   }
 
+  public hasActiveFetches(): boolean {
+    return this.fetchingBoards.size > 0 || this.fetchingSnapshots.size > 0;
+  }
+
   public stopRevisionPoller(): void {
     if (this.pollTimer) {
       clearInterval(this.pollTimer);

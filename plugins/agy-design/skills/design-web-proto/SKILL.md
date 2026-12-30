@@ -12,7 +12,13 @@ Follow the [shared board workflow](../design-studio/references/boards.md) for pr
 
 ## Direct the decision
 
-Use [art direction](../design-studio/references/taste.md) for new work. For a site, test an unaided first read of audience, promise and next step. For interactive claims, let visitors try the relevant action. For a static brief, show the evidence in the requested still. On a workbench compare an evidence-first view with a decision-first view. Make the affected object, measured difference, consequence and next action readable in that order. Keep a single source of truth for the list, selection, detail, totals, preview and undo. Give density a purpose. A filtered-out selection must not remain silently actionable.
+Use [art direction](../design-studio/references/taste.md) for new work. For a new design, redesign or craft review, read the matching page guide before laying out the page:
+
+- **Dashboards, consoles and monitoring workbenches**: [dashboard.md](./references/dashboard.md). Compare an evidence-first view with a decision-first view. Give density a purpose.
+- **Landing pages, marketing sites and editorial launches**: [landing-page.md](./references/landing-page.md). Test an unaided first read of audience, promise and next step. For interactive claims, let visitors try the relevant action. For a static brief, show the evidence in the requested still.
+- For a landing page featuring a dashboard, use the landing guide for the page and the dashboard checks for the visible data.
+
+On a workbench make the affected object, measured difference, consequence and next action readable in that order. Keep a single source of truth for the list, selection, detail, totals, preview and undo. A filtered-out selection must not remain silently actionable.
 
 For an interactive metaphor, test two inputs that produce meaningfully different outcomes. A diagram that promises to explain a cost should reveal which part changed and how the total follows. If an illustration only signals mood, keep it subordinate to the working example. Preserve that example near the promise on narrow screens.
 
@@ -52,6 +58,8 @@ For meaningful animated changes follow [motion and touch](../design-studio/refer
 ## 4. On-Demand References
 
 - Bold art direction outside existing brands: [frontend-aesthetics.md](./references/frontend-aesthetics.md)
+- Dashboards, consoles and data-dense workbenches: [dashboard.md](./references/dashboard.md)
+- Landing pages, marketing sites and launch heroes: [landing-page.md](./references/landing-page.md)
 - High-fidelity codebase-grounded UI: [hi-fi-design.md](./references/hi-fi-design.md)
 - Low-fi wireframes & storyboards: [wireframe-storyboard.md](./references/wireframe-storyboard.md)
 - Stateful clickable prototypes: [interactive-prototype.md](./references/interactive-prototype.md)

@@ -42,6 +42,7 @@ import {
 } from '../ui/flow-layer.ts';
 import type { FlowEdge } from '../ui/flow-layer.ts';
 import { computeWebGLScissorRect, SharedThreePlane } from '../ui/three-plane.ts';
+import { Plane0Renderer } from '../ui/engine/plane0-renderer.ts';
 import {
   buildMentionedElementContextBlock,
   detectPreferredTheme,
@@ -182,6 +183,7 @@ describe('4-Tier LOD Hysteresis & Strict LRU HydrationPool', () => {
   });
 
   it('prevents mount/unmount strobe flicker on oversized heavy boards, remembered node counts, and active scroll gestures', () => {
+    // 1. Single board exceeding maxTotalDomNodes must remain stably mounted (no mount->evict->remount strobe)
     const heavyPool = new HydrationPool({ maxLiveBoards: 4, maxTotalDomNodes: 2000 });
     const centers = new Map<string, { x: number; y: number }>([
       ['heavy-overview', { x: 0, y: 0 }],
@@ -201,6 +203,7 @@ describe('4-Tier LOD Hysteresis & Strict LRU HydrationPool', () => {
     assert.deepEqual(planHeavy.toDemoteToLod1, [], 'Sole desired heavy board must not be evicted on next frame');
     assert.equal(heavyPool.isHydrated('heavy-overview'), true);
 
+    // 2. Remembered node counts stop two heavy neighbors from alternating evict/re-admit every frame
     const pairPool = new HydrationPool({ maxLiveBoards: 4, maxTotalDomNodes: 4000 });
     pairPool.recordMounted('neighbor-a', 2900, 'h_a', 100);
     pairPool.recordMounted('neighbor-b', 2900, 'h_b', 101);
@@ -226,6 +229,7 @@ describe('4-Tier LOD Hysteresis & Strict LRU HydrationPool', () => {
     assert.deepEqual(p2.toDemoteToLod1, [], 'Steady state must have zero evictions');
     assert.deepEqual(p2.toHydrate, [], 'Steady state must have zero strobe re-hydrations');
 
+    // 3. Active scroll gesture (deferCandidateEvictions) must not rip live boards out for unmounted candidates
     const scrollPool = new HydrationPool({ maxLiveBoards: 1, maxTotalDomNodes: 4000 });
     scrollPool.recordMounted('neighbor-a', 500, 'h_a', 100);
     const scrollPlan = scrollPool.reconcile({
@@ -879,9 +883,18 @@ describe('Apple x Linear Canvas-First Design Studio Shell, Presets & Antigravity
     assert.ok(html.includes('<!-- INJECT_STYLES -->'));
     assert.ok(css.length > 1000, 'Expected modular ui/styles/*.css to bundle non-empty CSS');
 
-    // Canvas-first default + empty-canvas state + floating chrome IDs
+    // Canvas-first default + empty-canvas state + loading skeleton + floating chrome IDs
     assert.ok(html.includes('id="app" data-view="canvas" data-theme="dark" data-empty-canvas="true"'));
+    assert.ok(html.includes('data-loading="true"'));
+    assert.ok(html.includes('id="canvas-loading-stage"'));
+    assert.ok(html.includes('id="canvas-loading-label"'));
     assert.ok(html.includes('id="empty-canvas-stage"'));
+    assert.match(css, /#app\[data-view="canvas"\]\[data-empty-canvas="true"\]:not\(\[data-loading="true"\]\)\s*#empty-canvas-stage/);
+    assert.match(css, /#app\[data-view="canvas"\]\[data-loading="true"\]\s*#canvas-loading-stage/);
+    assert.match(css, /@keyframes\s+ag-skeleton-shimmer/);
+    assert.match(css, /\.proj-card--skeleton/);
+    assert.match(css, /\.draft-card--skeleton/);
+    assert.match(css, /\.pager-skeleton/);
     assert.ok(html.includes('id="empty-artboard-grid"'));
     assert.ok(html.includes('data-preset="desktop"'));
     assert.ok(html.includes('data-preset="phone"'));
@@ -1204,5 +1217,75 @@ describe('Apple x Linear Canvas-First Design Studio Shell, Presets & Antigravity
       'com.google.antigravity/message': { conversationId: 'conv-new-1' },
     });
     bridge.dispose();
+  });
+
+  it('paints Plane 0 board loading shimmer sweep only while shimmerPhase is active on unmounted boards', () => {
+    let gradientCount = 0;
+    const fakeCtx = {
+      save() {},
+      restore() {},
+      setTransform() {},
+      clearRect() {},
+      fillRect() {},
+      strokeRect() {},
+      beginPath() {},
+      arc() {},
+      fill() {},
+      fillText() {},
+      measureText: (t: string) => ({ width: t.length * 6 }),
+      createPattern: () => null,
+      createLinearGradient: () => {
+        gradientCount++;
+        return { addColorStop() {} };
+      },
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      font: '',
+    };
+    const fakeCanvas = {
+      width: 0,
+      height: 0,
+      style: { width: '', height: '' },
+      getContext: () => fakeCtx,
+    };
+    const renderer = new Plane0Renderer(
+      fakeCanvas as unknown as HTMLCanvasElement,
+      new BitmapLruCache(1024 * 1024),
+    );
+    const board = {
+      id: 'b1',
+      label: 'Home',
+      x: 0,
+      y: 0,
+      w: 393,
+      h: 852,
+      minX: 0,
+      minY: 0,
+      maxX: 393,
+      maxY: 852,
+      dominantBg: '#FFFFFF',
+      contentHash: 'h1',
+    };
+    const baseParams = {
+      viewport: { w: 1200, h: 800 },
+      dpr: 1,
+      camera: { tx: 100, ty: 100, z: 0.5 },
+      surfaceMode: 'dark' as const,
+      totalBoardCount: 1,
+      visibleBoards: [board],
+      mountedBoardIds: new Set<string>(),
+      boardsById: { b1: { ...board, platform: 'ios' } },
+      fastFlows: [],
+    };
+
+    renderer.render(baseParams);
+    assert.equal(gradientCount, 0, 'Static placeholder must not create shimmer gradient without shimmerPhase');
+
+    renderer.render({ ...baseParams, shimmerPhase: 0.45 });
+    assert.equal(gradientCount, 1, 'Active shimmerPhase must paint linear sweep over unmounted placeholder');
+
+    renderer.render({ ...baseParams, mountedBoardIds: new Set(['b1']), shimmerPhase: 0.45 });
+    assert.equal(gradientCount, 1, 'Mounted boards must skip placeholder and shimmer drawing');
   });
 });

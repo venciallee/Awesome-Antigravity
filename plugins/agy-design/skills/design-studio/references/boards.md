@@ -68,7 +68,7 @@ Check the four Layer 3 `viewports` results per HTML board, including noninteract
 1. Run `design_probe` on changed IDs. Fix P0/P1 issues and any `P9-RFC-01`, `FLOW-*`, `TASTE-*`, `ASSET-GAME-01` or `ARCH-UI-LOGIC-01` findings.
 2. For new boards, multi-screen flows or visual polish, ask `design-verifier` to review the individual 2× PNGs. For a formal review require the registered agent. A missing or excluded reviewer means INCOMPLETE. Document any supplemental inspection separately. For ordinary visual feedback without a required independent review, inspect each yourself at high resolution. Skip offline suites during live design sessions. Report missing visual evidence. After any edit by you or the verifier, run `design_probe` again.
 3. When a concept was selected, run the [implementation comparison](./visual-selection.md#check-the-implementation) before presenting the result.
-4. Refresh with `design_open_canvas`. Link `.design/previews/<id>.html` and the actual run-specific shots named in `.design/.eval/latest.json`. Never link raw board fragments.
+4. Refresh with `design_open_canvas` and direct the user to the **AGY Design Canvas** (`Design Canvas` in the side pane, or click `[↗]` on the `design_open_canvas` tool call if the pane is collapsed). Keep `.design/previews/<id>.html` and `.design/.eval/` paths internal for your own probes/verification — do not link them to the user as the primary preview unless the user explicitly asks for standalone HTML files or screenshots. Never link raw board fragments.
 5. Before any export or external sharing, follow [export preflight](../../design-export-handoff/SKILL.md), including `design_privacy_scan`.
 
 ## Games and animation

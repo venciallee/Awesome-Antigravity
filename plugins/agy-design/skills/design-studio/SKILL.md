@@ -49,9 +49,9 @@ For UI, use [visual direction and craft](./references/ui-direction.md) when choo
 
 ## Complex new products
 
-Before high-fidelity work, give a short Design RFC in chat. Include the North Star metric, explicit non-goals and 2–3 divergent interaction models with a tradeoff matrix showing the benefit and cost of each. If a written RFC board is requested, use `data-doc-type="design-rfc"`, `data-rfc-section="north-star"`, `data-rfc-section="non-goals"` and one `data-rfc-option` per direction (`A`, `B` or `C`).
+Before high-fidelity work, give a short Design RFC in chat. Include the North Star metric, explicit non-goals and 2–3 divergent interaction models with a tradeoff matrix showing the benefit and cost of each. Keep the RFC in chat — **do not** create a text-only RFC board (or put one in the `01-` slot) unless the user explicitly asks for a written RFC board; only when requested, use `data-doc-type="design-rfc"`, `data-rfc-section="north-star"`, `data-rfc-section="non-goals"` and one `data-rfc-option` per direction (`A`, `B` or `C`).
 
-Start with 3–4 core screens unless the brief specifies a different scope. Show the canvas early with `design_open_canvas`. Add separate strategy or lifecycle boards only on request or after the screens are approved.
+Start with 3–4 core screens unless the brief specifies a different scope (and when comparing divergent directions visually, state clearly which option is drawn or draw the compared options side by side). Call `design_open_canvas` early before authoring and refresh after edits. Add separate strategy or lifecycle boards only on request or after the screens are approved.
 
 ## Other references
 

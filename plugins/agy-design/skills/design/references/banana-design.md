@@ -21,7 +21,7 @@ Use this workflow for `/design banana` in chat or Studio. It applies to the curr
        width="390" height="844" style="display:block;object-fit:contain">
   ```
 
-- Probe the new board IDs, check that each image loads without cropping, refresh with `design_open_canvas` and link the previews. Describe the main tradeoff of each **static concept**. Invite a choice or a mix, e.g. “Use A’s layout and B’s type.” **Stop here** unless the user already directed you to choose and implement. Do not lock a style, generate the remaining flow or treat these images as working controls.
+- Probe the new board IDs, check that each image loads without cropping, and refresh with `design_open_canvas` so the user can review the **static concepts** on the Design Canvas (only link standalone `.design/previews/<id>.html` files if the user asks for files). Describe the main tradeoff of each **static concept**. Invite a choice or a mix, e.g. “Use A’s layout and B’s type.” **Stop here** unless the user already directed you to choose and implement. Do not lock a style, generate the remaining flow or treat these images as working controls.
 
 ## Build the editable version
 
@@ -29,7 +29,7 @@ Follow [Design Studio](../../design-studio/SKILL.md) from the board workflow onw
 
 Inspect the chosen reference locally. Reuse the project design system and extract any missing type, spacing, palette and material decisions. Resume the parent's normal pack, spec, component, interaction and verification steps on a **new** board with a distinct ID outside the `banana-concept-` prefix. Keep the source concepts for comparison. Rebuild the layout with editable text and components, restore exact copy and data from the brief, and implement working controls and requested states. Use separate art assets where needed. Never promote the image wrapper, use a full-screen raster underneath hotspots or overwrite approved work.
 
-Compare the rendered result with the chosen concept at the same viewport, fix meaningful differences, and explain any intentional departures for readability or interaction. Re-probe, reopen the canvas and link the editable preview. Pass explicit final `boardIds` to exports so concept images stay out of the deliverable unless requested.
+Compare the rendered result with the chosen concept at the same viewport, fix meaningful differences, and explain any intentional departures for readability or interaction. Re-probe and refresh with `design_open_canvas` (share standalone `.design/previews/<id>.html` only if requested). Pass explicit final `boardIds` to exports so concept images stay out of the deliverable unless requested.
 
 ## Compare game or animation art
 

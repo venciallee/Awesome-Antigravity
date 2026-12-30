@@ -7,7 +7,7 @@
   <!-- INJECT_STYLES -->
 </head>
 <body>
-  <div id="app" data-view="canvas" data-theme="dark" data-empty-canvas="true">
+  <div id="app" data-view="canvas" data-theme="dark" data-empty-canvas="true" data-loading="true">
     <div id="app-shell">
       <!-- Floating Transparent Top Overlay: Ultra-Clean Apple x Linear 2-Pill Bar -->
       <header id="topbar">
@@ -78,6 +78,44 @@
           <svg id="flow-svg"></svg>
           <!-- Plane 3b: Screen-space selection boxes, 8px resize handles, redlines, comment pins -->
           <div id="overlay-layer"></div>
+
+          <!-- Centered Canvas Loading Skeleton Stage (Shown while workspace manifest loads) -->
+          <section id="canvas-loading-stage" role="status" aria-live="polite" aria-busy="true" aria-label="Loading workspace">
+            <div class="canvas-loading-inner">
+              <div class="canvas-loading-boards" aria-hidden="true">
+                <div class="canvas-skel-board canvas-skel-board--desktop">
+                  <div class="canvas-skel-board-label ag-shimmer"></div>
+                  <div class="canvas-skel-frame">
+                    <div class="canvas-skel-topbar">
+                      <div class="canvas-skel-line ag-shimmer" style="width: 34%;"></div>
+                      <div class="canvas-skel-line canvas-skel-line--sm ag-shimmer" style="width: 18%;"></div>
+                    </div>
+                    <div class="canvas-skel-hero ag-shimmer"></div>
+                    <div class="canvas-skel-grid">
+                      <div class="canvas-skel-card ag-shimmer"></div>
+                      <div class="canvas-skel-card ag-shimmer"></div>
+                      <div class="canvas-skel-card ag-shimmer"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="canvas-skel-board canvas-skel-board--phone">
+                  <div class="canvas-skel-board-label ag-shimmer"></div>
+                  <div class="canvas-skel-frame">
+                    <div class="canvas-skel-island ag-shimmer"></div>
+                    <div class="canvas-skel-line ag-shimmer" style="width: 62%;"></div>
+                    <div class="canvas-skel-hero ag-shimmer" style="height: 74px;"></div>
+                    <div class="canvas-skel-line canvas-skel-line--sm ag-shimmer" style="width: 84%;"></div>
+                    <div class="canvas-skel-line canvas-skel-line--sm ag-shimmer" style="width: 56%;"></div>
+                    <div class="canvas-skel-cta ag-shimmer"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="canvas-loading-status">
+                <span class="canvas-loading-dot" aria-hidden="true"></span>
+                <span id="canvas-loading-label">Loading workspace…</span>
+              </div>
+            </div>
+          </section>
 
           <!-- Centered Empty Canvas Artboard Picker (Shown ONLY when 0 boards exist) -->
           <section id="empty-canvas-stage" aria-label="Choose a first artboard">
