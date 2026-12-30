@@ -10,6 +10,8 @@ After checking every PNG (including its metadata) and brief for permission to sh
 node evals/visual.mjs model-review cases.json review-out MODEL_ID --share-reviewed-inputs
 ```
 
+For stateful tasks supply `"states": ["confirmed", "confirmed"]` on each case, using the actual state of each capture. Different labels stop the comparison. The matched label becomes part of the brief and therefore the ballot identity. Still check the images for an incorrect label.
+
 The command places one anonymous pair in each fresh directory. It runs each batch in two separate sessions in opposite orders, validates image read events and binds choices to the original bytes. A changed choice is withheld for that dimension. Malformed responses, missing images, reused sessions and unexpected tool use fail the review. Host permissions still apply. Only the requested model is used. Raw votes remain local in the chosen directory. Model preferences do not approve a design, prove task execution or count as human calibration.
 
 ## Start with pictures
@@ -64,7 +66,7 @@ Use the catalog directory instead of the dash for a private library. The profile
 
 从插件根目录执行上面的命令。先用 find 输入空格分隔的视觉需求词，查看匹配的图片、适用条件和风险。自备图库按内置 catalog.json 准备，补齐 source 和 rights，使用获准的同名 PNG。三组样例无预设赢家。正式验证另用未参与调试的新题。
 
-用 panel 生成全新的私有目录，打开 blind.html，分别判断视觉完成度和任务适配，写下画面依据，下载结果。刷新清空未保存选择。页面与匿名目录包含原图及元数据，只隐藏展示顺序。请勿公开。默认离线命令不联网调用模型。仅在确认图片、元数据和题面可以分享后，才用上面的 `model-review` 命令让已登录的 AGY 模型换序评审。它会发送选定的图片和需求，可能消耗模型额度。换序不一致的维度不选赢家，未读图或返回格式无效时拒绝采信。模型意见不能替代真人校准或交互验证。
+用 panel 生成全新的私有目录，打开 blind.html，分别判断视觉完成度和任务适配，写下画面依据，下载结果。刷新清空未保存选择。页面与匿名目录包含原图及元数据，只隐藏展示顺序。请勿公开。同一业务状态的对比可在每题填写 `"states": ["confirmed", "confirmed"]`，两张稿标记不同则拒绝比较。仍需核对实际画面。默认离线命令不联网调用模型。仅在确认图片、元数据和题面可以分享后，才用上面的 `model-review` 命令让已登录的 AGY 模型换序评审。它会发送选定的图片和需求，可能消耗模型额度。换序不一致的维度不选赢家，未读图或返回格式无效时拒绝采信。模型意见不能替代真人校准或交互验证。
 
 复评用 recheck，对照首轮清单检查题目原文、分组、编号、截图尺寸以及是否更新了图片。两次独立评审各自只看 first 或 reverse 目录，按表单填写图片摘要、平手或都不选。route 的数字是已修订次数。顺序影响判断时请独立复核，双双落选就重新探索，两项赢家不同时合成新稿，最多修订两轮。compare 用人工票核对换序一致性与分类别命中数。tally 用于版本复测，固定 A 为基线，B 为新版。diff 要求同尺寸和 Chromium，定位变化后仍要实测交互。
 

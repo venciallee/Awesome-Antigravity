@@ -201,3 +201,18 @@ test('model panels require opt-in and real reads, refuse session reuse, and with
   };
   assert.throws(() => reviewPanel(cases, join(root, 'reused'), 'sample', approval, reused), /new session/);
 });
+
+test('stateful comparisons reject different decisions and bind the reviewed state to the ballot', t=>{
+ const root=mkdtempSync(join(tmpdir(),'visual-state-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const trial=json(spec)[0];
+ const stateCase=(file:string,states:string[])=>{
+ const location=join(root,file+'.json');
+ save(location,[{...trial,a:join(bundled,'..',trial.a),b:join(bundled,'..',trial.b),states}]);
+ return loadCases(location);
+ };
+ assert.throws(()=>stateCase('mixed',['pending','confirmed']),/same task state/);
+ const ready=stateCase('ready',['pending','pending']),done=stateCase('done',['confirmed','confirmed']);
+ assert.notEqual(ready[0].pair,done[0].pair);
+ assert.throws(()=>checkRevision(ready,done),/exact brief/);
+});

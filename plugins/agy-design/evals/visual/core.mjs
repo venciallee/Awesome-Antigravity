@@ -83,13 +83,18 @@ export function loadCases(path) {
   const seenPairs = new Set();
   let total = 0;
   check(Array.isArray(spec) && spec.length && spec.length <= 100, 'Expected 1–100 trials');
-  return spec.map(({ id, group, task, a, b, refs }) => {
+  return spec.map(({ id, group, task, a, b, refs, states }) => {
     key(group);
     check(
       !seen.has(key(id)) && typeof task === 'string' && task.trim() && task.length <= 600,
       'Invalid trial',
     );
     seen.add(id);
+    if (states !== undefined) {
+      check(Array.isArray(states) && states.length === 2 && states.every(s => typeof s === 'string' && s.trim() && s.length <= 80), 'Identify both states');
+      check(states[0] === states[1], 'Compare the same task state before judging a design change');
+      task += '\nVisible task state: ' + states[0];
+    }
     const pics = [a, b].map((p) => png(resolve(dirname(path), p)));
     total += pics[0].url.length + pics[1].url.length;
     check(total <= 96 * 1024 * 1024, 'Split large sets into batches');
