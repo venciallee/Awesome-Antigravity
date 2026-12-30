@@ -637,6 +637,7 @@ export interface PackRule {
 
 export interface AvailablePackSummary {
   id: string;
+  scenes?: string[];
   kind: 'platform' | 'aesthetic';
   era?: string;
   extends?: string;

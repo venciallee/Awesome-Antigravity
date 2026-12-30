@@ -17,6 +17,7 @@ import {
   search,
   validate,
 } from './visual/core.mjs';
+import {reviewPanel} from './visual/model-review.mjs';
 import { page } from './visual/review.mjs';
 import { fidelity } from './visual/fidelity.mjs';
 
@@ -46,6 +47,9 @@ try {
   switch (command) {
     case 'find':
       output(search(arg, b === '-' ? bundled : b, c ? json(c) : undefined));
+      break;
+    case 'model-review':
+      output(reviewPanel(loadCases(arg), b, c, d));
       break;
     case 'panel':
       createPanel(loadCases(arg), b);
@@ -95,7 +99,7 @@ try {
       output(await fidelity(arg, b));
       break;
     default:
-      throw Error('See evals/visual/README.md: find | panel | recheck | tally | compare | route | learn | diff');
+      throw Error('See evals/visual/README.md: find | panel | model-review | recheck | tally | compare | route | learn | diff');
   }
 } catch (err) {
   console.error(err.message);

@@ -49,7 +49,12 @@ export function readSystem(root        )          {
   const tokens = read('tokens.json');
   if (!tokens) return {};
   const legacy = { tokens: JSON.parse(tokens), css: read('tokens.css'), guide: read('DESIGN.md') };
-  return read('ue-spec.json') ? { project: legacy } : read('sync-state.json') ? { code: legacy } : {};
+  const previous=read('ue-spec.json') ? { project: legacy } : read('sync-state.json') ? { code: legacy } : {};
+  // A token set can predate the first project or code index. Only carry the
+  // dedicated role group forward, never the rest of a starter palette.
+  const inherited=legacy.tokens.inherited;
+  return inherited && typeof inherited==='object' && !Array.isArray(inherited)
+    ? {...previous,overrides:{inherited}}:previous;
 }
 
 // A freshly initialized palette is not evidence of a project's brand.
@@ -59,7 +64,9 @@ export function tokenOrigin(root       , system          ) {
   let values        ;
   try {values=JSON.parse(readFileSync(file,'utf8'));}catch{return 'invalid'}
   if(isDeepStrictEqual(values,defaultTokensJson()))return 'starter-values';
-  return Object.keys(system??readSystem(root)).length?'indexed':'local-unattributed';
+  const sources=system??readSystem(root);
+  if (sources.project || sources.code) return 'indexed';
+  return sources.overrides?.inherited?'declared-roles':'local-unattributed';
 }
 
 function variables(css = '') {

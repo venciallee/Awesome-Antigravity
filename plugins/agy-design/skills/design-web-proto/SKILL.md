@@ -24,6 +24,8 @@ For an interactive metaphor, test two inputs that produce meaningfully different
 
 For interactive flows, replay the applicable steps with a non-default object by keyboard. Change sort, filter to zero, clear, retry a partial failure and undo. Check identifiers, focus and stale async responses. After undo or revocation, recheck already open receipts, copied-status labels, exports and audit details. Retain the historical event while invalidating any current approval. Compare wide and narrow views with the same content. Preserve context, full values and access to code at 200% zoom. Avoid copying a desktop panel stack onto a narrow viewport.
 
+For an open decision use design_list_packs with scene web. Tie an expressive material to the product's subject. Use one composition study for reading order and a separate control study only where needed. For an existing reference follow [reference priority](./references/reference-priority.md). Evaluate task accuracy, visual quality and reference match separately.
+
 ## Check the object and its controls
 
 Derive a recognizable interaction or visual structure from the object being changed. Keep its identity when the view reflows. Count or trace the rendered marks against the actual records, including the return state. Avoid separate hard-coded drawings for each answer.

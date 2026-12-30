@@ -1,0 +1,12 @@
+{
+  "question": "What changes in the character’s intention, and when should the viewer notice?",
+  "routes": [
+    "Start wide with the full silhouette against a clean value field. Lead with gaze, let weight cross the support, then show the consequence in the environment before settling.",
+    "Begin close on a particular gaze target or a change in grip. Reveal the full relationship by moving the camera after the action is clear. Use a contrasting eye or brow response for subtext."
+  ],
+  "preserve": "Keep the same face, proportions, materials, light source and spatial axis across shots. Preserve gaze target, planted support, force and the path of contact through the cut.",
+  "checks": [
+    "Scrub anticipation, contact, release and recovery in both directions. Check eye line and actual joint contact between the named frames.",
+    "Watch once without captions. Can the viewer infer intent and notice the change? Inspect silhouette and face separately."
+  ]
+}

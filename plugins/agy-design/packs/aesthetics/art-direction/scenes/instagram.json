@@ -1,0 +1,12 @@
+{
+  "question": "Which visual gesture will read as both a single post and the beginning of a series?",
+  "routes": [
+    "Use a strong off-center silhouette in a full-bleed portrait. Move from whole to detail to use, with one recurring accent that directs the eye.",
+    "Make a typographic cover on a quiet field. Follow it with an image-dominant spread using the same baseline and a small visual echo. End with one concrete invitation."
+  ],
+  "preserve": "Use separate layouts for feed, story or square crops when requested. A 4:5 feed master and 9:16 story are starting compositions, not platform limits. Keep identity in the shared center and recompose text outside the artwork.",
+  "checks": [
+    "Compare center square and full portrait for clipped faces, identifying details or type.",
+    "Check contrast and sequence at small size without adding platform controls. Keep one recognisable relation when moving to a taller frame."
+  ]
+}

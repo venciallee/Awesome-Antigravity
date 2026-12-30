@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, realpathSync, lstatSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type {
@@ -35,7 +35,7 @@ function findPackDirs(rootDir: string): string[] {
       if (name.startsWith('.')) continue;
       const child = join(current, name);
       try {
-        if (statSync(child).isDirectory()) {
+        if (lstatSync(child).isDirectory()) {
           stack.push(child);
         }
       } catch {
@@ -106,6 +106,7 @@ export function listAvailablePacks(
       ...(entry.manifest.era ? { era: entry.manifest.era } : {}),
       ...(entry.manifest.extends ? { extends: entry.manifest.extends } : {}),
       source: entry.source,
+      ...(sceneNames(entry).length ? { scenes: sceneNames(entry) } : {}),
     }))
     .sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -222,5 +223,65 @@ export function resolveActivePacks(
     mergedRules: [...ruleById.values(), ...anonymousRules],
     mergedGuidance: guidanceParts.join('\n\n'),
     warnings,
+  };
+}
+
+// Optional scene content stays outside pack.json so enumeration and platform
+// resolution do not load visual studies into every design task.
+const validScene = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z0-9-]{0,47}$/.test(v);
+function sceneNames(pack: DiscoveredPack) {
+  const names = pack.manifest.scenes;
+  return Array.isArray(names) ? [...new Set(names.filter(validScene))].slice(0, 64) : [];
+}
+
+export function sceneStudy(
+  pluginRoot: string,
+  workspace: string,
+  scene: unknown,
+  task: unknown = 'create',
+  packId: unknown = 'art-direction',
+) {
+  if (
+    !validScene(scene) ||
+    typeof packId !== 'string' ||
+    !['create', 'extend', 'edit', 'review'].includes(String(task)) ||
+    typeof task !== 'string'
+  )
+    throw Error('Expected a scene name, a pack and a design task');
+  const { registry } = discoverAllPacks(pluginRoot, workspace);
+  const visited = new Set<string>();
+  let pack = registry.get(packId);
+  while (pack && !sceneNames(pack).includes(scene)) {
+    if (visited.has(pack.manifest.id)) throw Error('Cyclic scene pack inheritance');
+    visited.add(pack.manifest.id);
+    pack = pack.manifest.extends ? registry.get(pack.manifest.extends) : undefined;
+  }
+  if (!pack) throw Error('Scene unavailable in this pack. List the available scenes.');
+  const folder = realpathSync(pack.dir);
+  const file = join(folder, 'scenes', scene + '.json');
+  const info = lstatSync(file);
+  if (!info.isFile() || realpathSync(file) !== file || info.size > 8192)
+    throw Error('Expected a small local scene definition.');
+  const raw = JSON.parse(readFileSync(file, 'utf8'));
+  const phrase = (v: unknown) => {
+    if (typeof v !== 'string' || !v.trim() || v.length > 320)
+      throw Error('Expected a short scene observation');
+    return v.trim();
+  };
+  const list = (x: unknown, min: number, max: number) => {
+    if (!Array.isArray(x) || x.length < min || x.length > max) throw Error('Invalid scene list');
+    return x.map(phrase);
+  };
+  const routes = list(raw.routes, 2, 3);
+  if (new Set(routes).size !== routes.length) throw Error('Expected distinct composition alternatives');
+  return {
+    scene,
+    pack: pack.manifest.id,
+    version: pack.manifest.version,
+    source: pack.source,
+    task,
+    ...(task === 'create' ? { question: phrase(raw.question), routes } : {}),
+    preserve: phrase(raw.preserve),
+    checks: list(raw.checks, 1, 4),
   };
 }

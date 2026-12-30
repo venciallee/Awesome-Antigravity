@@ -1,3 +1,4 @@
+import { readComposition,                 } from './composition.js';
 import { renderedStyles,                     } from './rendered-styles.js';
 import { inspectLabelInsets,labelFindings } from './control-layout.js';
 import { readControlSurface,                    } from './action-coverage.js';
@@ -54,6 +55,7 @@ import { auditViewports } from './viewport-probes.js';
                                               
                                                  
                                                 
+                                                 
                                  
                                         
                                               
@@ -2720,6 +2722,7 @@ export async function runCdpProbes(
   const frames=new Map                      ();
   const surfaces=new Map                       ();
   const observed=new Map                       ();
+  const compositions=new Map                    ();
   const interactions                      = [];
   const playback                   = [];
   const viewports                   = [];
@@ -2818,6 +2821,8 @@ export async function runCdpProbes(
           }
         }
 
+        if(runLayer1 && (['web','ios','android','doc'].includes(board.platform)||html.includes('data-composition')||html.includes('data-preview-crop')))
+          compositions.set(board.id,await client.evaluate             ('('+readComposition.toString()+')()'));
         if(runLayer1 && (board.platform==='ios'||board.platform==='android'||board.platform==='web')){
           observed.set(board.id,await client.evaluate                ('('+renderedStyles.toString()+')()'));
           const gaps=await client.evaluate                                       ('('+inspectLabelInsets.toString()+')()');
@@ -3184,7 +3189,7 @@ export async function runCdpProbes(
 
     return {
       chromiumAvailable: true,
-      frames,routes,surfaces,observed,
+      frames,routes,surfaces,observed,compositions,
       findings,
       screenshots,
       snapshots,

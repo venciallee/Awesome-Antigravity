@@ -51,7 +51,10 @@ export function currentProof(root        , runId         ) {
   const receipts            = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : [];
   const reviews = receipts.filter((r) => r.build === proof.build && r.planHash === proof.planHash);
   const last = (kind                 ) => reviews.filter((r) => r.kind === kind).at(-1);
-  const visual = last('visual'),
+  // An author's successful inspection must not clear an independent rejection.
+  // Old receipts without provenance remain useful notes, not independent passes.
+  const selfReview=reviews.filter(r=>r.kind==='visual'&&r.reviewer!=='independent'&&r.reviewer!=='user').at(-1);
+  const visual = reviews.filter(r=>r.kind==='visual' && (r.reviewer==='independent'||r.reviewer==='user'||r.status==='failed')).at(-1),
     device = last('device'),
     simulator = last('simulator');
   const missing = proof.missing.filter(
@@ -59,7 +62,7 @@ export function currentProof(root        , runId         ) {
       !(x === 'independent visual review' && visual?.status === 'passed') &&
       !(x === 'device replay' && device?.status === 'passed'),
   );
-  if(visual?.status==='passed' && proof.reviewHash && inventory(root,proof.runId).digest!==proof.reviewHash)
+  if(last('visual')?.status==='passed' && proof.reviewHash && inventory(root,proof.runId).digest!==proof.reviewHash)
     missing.push('changed review captures');
   const failed = proof.status === 'failed' || [visual, device, simulator].some((x) => x?.status === 'failed');
   return {
@@ -67,13 +70,15 @@ export function currentProof(root        , runId         ) {
     missing,
     status: stale ? 'stale' : failed ? 'failed' : missing.length ? 'unverified' : 'passed',
     uncovered,
-    attestations: { visual, device, simulator },
+    attestations: { visual, selfReview, device, simulator },
   };
 }
 
 // Attestations never constitute device discovery or user approval.
                           
                                           
+                                           
+                      
                 
                    
                                              
@@ -91,6 +96,7 @@ export function recordReview(root        , args                         ) {
     args.note.length > 1200
   )
     throw Error('Provide type, status and an observation');
+  if(args.reviewer!==undefined && (typeof args.reviewer!=='string'||!['author','independent','user'].includes(args.reviewer)))throw Error('Unknown review source');
   const note = args.note;
   return withBoardLock(root, 'review-' + runId, () => {
     const report = currentProof(root, runId);
@@ -109,6 +115,7 @@ export function recordReview(root        , args                         ) {
     }
     const receipt          = {
       kind: args.kind                   ,
+      ...(args.kind==='visual'?{reviewer:(args.reviewer??'author')                       , reviewHash:report.reviewHash}:{}),
       build: report.build,
       planHash: report.planHash ,
       status: args.status                     ,

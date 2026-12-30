@@ -85,7 +85,13 @@ test(
     await assert.rejects(call('design_get_manifest', { view: 'review', runId, batch: 3 }), /batch/);
     const receipt = { ...data.proof, kind: 'visual', note: 'Reviewed frames', status: 'passed' };
     assert.throws(() => recordReview(root, { ...receipt, reviewHash: 'wrong' }), /changed review/);
-    recordReview(root, receipt);
+    const self=recordReview(root, receipt);
+    assert(self.missing?.includes('independent visual review'));
+    assert.equal(self.attestations?.selfReview?.reviewer,'author');
+    assert.equal(self.attestations?.visual,undefined);
+    const reviewed=recordReview(root,{...receipt,reviewer:'independent'});
+    assert(!reviewed.missing?.includes('independent visual review'));
+    assert.equal(reviewed.attestations?.visual?.reviewer,'independent');
     const step = join(root, p1.data.images[1].file);
     const bytes = readFileSync(step);
     writeFileSync(step, readFileSync(join(root, p1.data.images[2].file)));

@@ -1,3 +1,4 @@
+import { compositionFindings,                  } from './composition.js';
 import { automaticCoverage, selectedPairs, compareThemes, missingActionFindings, pairedChecks,                                     } from './action-coverage.js';
 import { compareRuns, readRun, verifiedShots, saveDraftSources, replayInputs } from './revisions.js';
 import { compareRelationships,validateJourneys,validateNavigation,                             } from './continuity.js';
@@ -179,6 +180,7 @@ export function filterPackIdsForBoardPlatform(
 
                                        
                                          
+                                                    
                                                                                   
                                  
                                                       
@@ -654,6 +656,8 @@ export async function runDesignProbe(
 
   opts?.signal?.throwIfAborted();
   allFindings.push(...cdpRes.findings);
+  const compositions=Object.fromEntries(cdpRes.compositions??[]);
+  allFindings.push(...compositionFindings(targetBoards,cdpRes.compositions??new Map(),baseline?.compositions));
   const relations=compareRelationships(groups,cdpRes.frames??new Map(),htmlBoardsForCdp);
   allFindings.push(...relations.findings);
   for(const {light,dark} of themePairs){
@@ -781,7 +785,7 @@ export async function runDesignProbe(
   const fullReport = {
     proof,routes,geometry,checkpoint,automaticTargets,actionCoverage,
     themePairs,controls:Object.fromEntries(cdpRes.surfaces??[]),
-    observed:Object.fromEntries(cdpRes.observed??[]),
+    observed:Object.fromEntries(cdpRes.observed??[]),compositions,
     replay:opts?.saveDraft||opts?.repeatBaseline?{interactionChecks:checks,journeys,playbackChecks,activePacks:packIds,layers,evidenceProfile:profile,themePairs}:undefined,
     evidence,
     runId,
@@ -826,7 +830,7 @@ export async function runDesignProbe(
   atomicWriteJson(join(evalRoot, 'latest.json'), {...fullReport,comparison,review});
 
   return {
-    proof,routes,comparison,images,review,actionCoverage,savedDrafts:Object.keys(checkpoint??{}),
+    proof,routes,comparison,images,review,compositions,actionCoverage,savedDrafts:Object.keys(checkpoint??{}),
     reportPath,
     ...(cdpRes.contactSheetPath ? { contactSheetPath: cdpRes.contactSheetPath } : {}),
     passed:fullReport.passed,

@@ -1,0 +1,194 @@
+                                              
+                                                      
+
+// Runs in the measured document. Keep geometry and roles, never extract the copy.
+export function readComposition() {
+  const w = innerWidth,
+    h = innerHeight;
+  const visible = (el         ) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const anchors                                                                          = [];
+  const cropped           = [];
+  const splitLabels = new Set        ();
+  const cropTargets = new Set        ();
+  const crop = document.querySelector             ('[data-preview-crop]')?.dataset.previewCrop;
+  const ratio = crop?.match(/^(\d{1,4}):(\d{1,4})$/);
+  const r = ratio && Number(ratio[1]) && Number(ratio[2]) ? Number(ratio[1]) / Number(ratio[2]) : 0;
+  const dx = r ? Math.max(0, (w - h * r) / 2) : 0,
+    dy = r ? Math.max(0, (h - w / r) / 2) : 0;
+  const nodes = document.querySelectorAll             ('[data-composition],[data-crop-safe]');
+  for (const el of Array.from(nodes).slice(0, 128)) {
+    if (!visible(el)) continue;
+    const b = el.getBoundingClientRect();
+    if (!b.width || !b.height) continue;
+    const role = el.dataset.composition || '';
+    if (el.hasAttribute('data-crop-safe'))
+      cropTargets.add((el.dataset.ueId || role || el.localName).slice(0, 80));
+    if (/^[a-z][a-z0-9-]{0,39}$/.test(role))
+      anchors.push({ role, x: b.x / w, y: b.y / h, width: b.width / w, height: b.height / h });
+    if (
+      el.hasAttribute('data-crop-safe') &&
+      r &&
+      (b.left < dx - 1 || b.right > w - dx + 1 || b.top < dy - 1 || b.bottom > h - dy + 1)
+    )
+      cropped.push((el.dataset.ueId || role || el.localName).slice(0, 80));
+  }
+  // Estimate the fraction covered by text lines and controls, independently of
+  // art and section backgrounds. Adjacent equal rows must not be counted twice.
+  const rows = 96,
+    cols = 96,
+    occupied = new Uint8Array(rows * cols);
+  const mark = (b         ) => {
+    const x0 = Math.max(0, Math.floor((b.left / w) * cols)),
+      x1 = Math.min(cols, Math.ceil((b.right / w) * cols));
+    const y0 = Math.max(0, Math.floor((b.top / h) * rows)),
+      y1 = Math.min(rows, Math.ceil((b.bottom / h) * rows));
+    if (x0 >= x1 || y0 >= y1) return;
+    for (let y = y0; y < y1; y++) occupied.fill(1, y * cols + x0, y * cols + x1);
+  };
+  const all = document.body.querySelectorAll('*');
+  for (const el of Array.from(all).slice(0, 2200)) {
+    if (!(el instanceof HTMLElement) || !visible(el) || el.matches('style,script,noscript')) continue;
+    const b = el.getBoundingClientRect();
+    if (b.width === 0 || b.height === 0 || b.bottom <= 0 || b.top >= h || b.right <= 0 || b.left >= w)
+      continue;
+    if (el.matches('button,input,select,textarea,[role=button]')) mark(b);
+    else
+      for (const n of el.childNodes) {
+        if (n.nodeType !== Node.TEXT_NODE || !n.textContent?.trim()) continue;
+        const line = document.createRange();
+        line.selectNodeContents(n);
+        for (const rect of line.getClientRects()) mark(rect);
+        // Look at the painted characters around a short metadata separator.
+        // A literal in the markup alone says nothing about where it wrapped.
+        const value = n.textContent;
+        if (value.length > 160 || el.closest('pre,code,textarea,[aria-hidden=true]') || !/[·•|]/.test(value))
+          continue;
+        for (const m of value.matchAll(/\s([·•|])\s+(?=\S)/g)) {
+          const start = m.index + 1,
+            next = m.index + m[0].length;
+          if (!value.slice(0, start).trim() && !n.previousSibling?.textContent?.trim()) continue;
+          line.setStart(n, start);
+          line.setEnd(n, start + 1);
+          const separator = line.getBoundingClientRect();
+          line.setStart(n, next);
+          line.setEnd(n, next + 1);
+          const after = line.getBoundingClientRect();
+          if (separator.width && after.width && after.top >= separator.bottom - 1 && after.top < h) {
+            splitLabels.add(
+              (el.closest             ('[data-ue-id]')?.dataset.ueId || el.localName).slice(0, 96),
+            );
+          }
+        }
+      }
+  }
+  return {
+    anchors,
+    crop: r ? crop : undefined,
+    invalidCrop: crop !== undefined && !r,
+    cropped,
+    cropTargets: [...cropTargets],
+    splitLabels: [...splitLabels].slice(0, 8),
+    textAndControlsPct: Math.round((100 * occupied.reduce((v, k) => v + k, 0)) / occupied.length),
+    truncated: nodes.length > 128 || all.length > 2200,
+  };
+}
+                                                             
+
+export function compositionFindings(
+  boards              ,
+  current                          ,
+  prior                              ,
+) {
+  const findings                = [];
+  const add = (boardId        , id        , message        , fixHint        , severity              = 'P2') =>
+    findings.push({ boardId, id, message, fixHint, category: 'layout', severity, layer: 1 });
+  const unique = (s             ) =>
+    new Map(
+      s.anchors
+        .filter((a) => s.anchors.filter((b) => a.role === b.role).length === 1)
+        .map((a) => [a.role, a]),
+    );
+  const candidates = boards.filter((b) => b.zone === 'exploration');
+  for (const board of boards) {
+    const s = current.get(board.id);
+    if (!s) continue;
+    if (s.splitLabels?.length)
+      add(
+        board.id,
+        'TYPE-SPLIT-LABEL',
+        'A separator was left at the line end in ' + s.splitLabels.join(', ') + '.',
+        'Inspect the narrowest line. Put related values together, shorten redundant labels or give each value its own line without a separator.',
+      );
+    if (s.crop && !s.cropTargets?.length)
+      add(
+        board.id,
+        'CROP-UNVERIFIED',
+        'No visible crop-safe detail was marked.',
+        'Mark the identifying text or detail and visually inspect the crop.',
+      );
+    if (s.invalidCrop || s.cropped.length)
+      add(
+        board.id,
+        'CROP-BOUNDARY',
+        s.invalidCrop
+          ? 'Invalid preview crop.'
+          : 'Outside ' + s.crop + ' center crop: ' + s.cropped.slice(0, 8).join(', '),
+        'Recompose at the target aspect ratio. Protect marked text and identifying features.',
+        'P1',
+      );
+    const before = prior?.[board.id];
+    if (
+      before?.crop &&
+      (before.crop !== s.crop || before.cropTargets?.some((id) => !s.cropTargets?.includes(id)))
+    )
+      add(
+        board.id,
+        'CROP-REMOVED',
+        'The requested crop changed during revision.',
+        'Review both formats with the original crop.',
+        'P1',
+      );
+    const a = unique(s);
+    if (before && !before.truncated && !s.truncated) {
+      const lost = [...unique(before).keys()].filter((k) => !a.has(k));
+      if (lost.length)
+        add(
+          board.id,
+          'COMPOSITION-CHANGED',
+          'Previously distinct landmarks need review: ' + lost.join(', '),
+          'Compare the original cue and current task. Retain any intentional changes explicitly.',
+        );
+    }
+    if (board.zone !== 'exploration' || a.size < 2 || s.truncated) continue;
+    for (const other of candidates.slice(0, candidates.indexOf(board))) {
+      if (other.w !== board.w || other.h !== board.h || other.platform !== board.platform) continue;
+      const t = current.get(other.id);
+      if (!t || t.truncated) continue;
+      const b = unique(t);
+      if (a.size !== b.size) continue;
+      if (
+        [...a].every(([key, p]) => {
+          const q = b.get(key);
+          return (
+            q &&
+            Math.max(
+              Math.abs(p.x - q.x),
+              Math.abs(p.y - q.y),
+              Math.abs(p.width - q.width),
+              Math.abs(p.height - q.height),
+            ) <= 0.035
+          );
+        })
+      ) {
+        add(
+          board.id,
+          'COMPOSITION-SIMILAR',
+          'Landmark geometry closely matches ' + other.id + '.',
+          'Check the two renders for different reading paths. Color or texture alone does not demonstrate a second arrangement.',
+        );
+        break;
+      }
+    }
+  }
+  return findings;
+}

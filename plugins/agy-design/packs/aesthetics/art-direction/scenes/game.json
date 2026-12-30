@@ -1,0 +1,12 @@
+{
+  "question": "Which action should the player understand from the image before reading any text?",
+  "routes": [
+    "Block a navigable scene around the playable silhouette and a destination. Reserve quiet value bands for collision edges and threats. Use a foreground shape to reveal motion parallax.",
+    "Build a closer encounter around anticipation, contact and recoil. Keep the target and the recovery route visible. Group controls near the practiced movement, away from the line of action."
+  ],
+  "preserve": "Preserve collision boundaries, reachable paths, character proportions and the meaning of signals. Keep gameplay input distinct from camera motion and decoration.",
+  "checks": [
+    "Play a successful route and a failure and retry. Compare the rendered active subject with the selected design at playing scale.",
+    "Inspect planted feet, grip, support and release at contact and adjacent frames. Never substitute a painted frame for playable motion."
+  ]
+}

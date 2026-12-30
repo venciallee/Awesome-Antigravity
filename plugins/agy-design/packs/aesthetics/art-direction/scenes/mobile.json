@@ -1,0 +1,12 @@
+{
+  "question": "What does the person need to notice or decide before the next thumb movement?",
+  "routes": [
+    "Put the changing object in the top two thirds. Tie its name, value and state to its shape. Hold the reachable action still while the object changes.",
+    "Make a vertical sequence the primary surface. Align decisions on one edge and reveal the detail in place. Return to the same row and keep a receipt there."
+  ],
+  "preserve": "Keep the same object, state words, unit, type hierarchy, navigation and hit areas under both themes. Use the platform’s own safe areas and feedback.",
+  "checks": [
+    "Trace the next action after changing a non-default object, after interruption and after return.",
+    "Read the status and hit the action at narrow width and double text. A full-screen image does not prove either."
+  ]
+}

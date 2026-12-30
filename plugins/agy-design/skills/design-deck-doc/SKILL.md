@@ -10,6 +10,8 @@ Author high-craft editorial deliverables with crisp typography, zero overflow, a
 
 Follow the [shared board workflow](../design-studio/references/boards.md) for project selection, safe edits, verification and handoff. If already loaded, continue from the current step.
 
+For campaign posters, Xiaohongshu covers and image sets, Instagram feed or story artwork, use the [campaign workflow](./references/campaign.md). Choose each frame for its intended viewing context. Skip slide and print defaults for a social image.
+
 ## 1. Pick the Right Starter & Reference
 
 | Deliverable | Starter Component | Canonical Dimensions | Playbook |

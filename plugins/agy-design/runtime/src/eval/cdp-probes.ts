@@ -1,3 +1,4 @@
+import { readComposition,type Composition } from './composition.ts';
 import { renderedStyles, type ObservedStyles } from './rendered-styles.ts';
 import { inspectLabelInsets,labelFindings } from './control-layout.ts';
 import { readControlSurface,type ControlSurface } from './action-coverage.ts';
@@ -54,6 +55,7 @@ export interface CdpProbeOutcome {
   readonly frames?: Map<string,Relationships>;
   readonly surfaces?: Map<string,ControlSurface>;
   readonly observed?:Map<string,ObservedStyles>;
+  readonly compositions?:Map<string,Composition>;
   readonly routes?: StepResult[];
   readonly viewports?: ViewportResult[];
   readonly interactions?: InteractionResult[];
@@ -2720,6 +2722,7 @@ export async function runCdpProbes(
   const frames=new Map<string,Relationships>();
   const surfaces=new Map<string,ControlSurface>();
   const observed=new Map<string,ObservedStyles>();
+  const compositions=new Map<string,Composition>();
   const interactions: InteractionResult[] = [];
   const playback: PlaybackResult[] = [];
   const viewports: ViewportResult[] = [];
@@ -2818,6 +2821,8 @@ export async function runCdpProbes(
           }
         }
 
+        if(runLayer1 && (['web','ios','android','doc'].includes(board.platform)||html.includes('data-composition')||html.includes('data-preview-crop')))
+          compositions.set(board.id,await client.evaluate<Composition>('('+readComposition.toString()+')()'));
         if(runLayer1 && (board.platform==='ios'||board.platform==='android'||board.platform==='web')){
           observed.set(board.id,await client.evaluate<ObservedStyles>('('+renderedStyles.toString()+')()'));
           const gaps=await client.evaluate<ReturnType<typeof inspectLabelInsets>>('('+inspectLabelInsets.toString()+')()');
@@ -3184,7 +3189,7 @@ export async function runCdpProbes(
 
     return {
       chromiumAvailable: true,
-      frames,routes,surfaces,observed,
+      frames,routes,surfaces,observed,compositions,
       findings,
       screenshots,
       snapshots,
