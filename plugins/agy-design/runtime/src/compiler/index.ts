@@ -706,7 +706,7 @@ export function rewriteCssForShadowDom(css: string): string {
   let out = css;
 
   out = out.replace(
-    /@media\s+(?:screen\s+and\s+)?\(\s*((?:min|max)-width\s*:\s*[^)]+)\)/gi,
+    /@media(?:\s+screen\s+and)?\s*\(\s*((?:min|max)-width\s*:\s*[^)]+)\)/gi,
     '@container ag-board ($1)',
   );
 

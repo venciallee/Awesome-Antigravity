@@ -1062,7 +1062,7 @@ export function createDesignMcpServer(opts?: {
             properties: {
               layer: { type: 'string', enum: ['html', 'css', 'logicJs'] },
               expectedHash: { type: 'string', pattern: '^[0-9a-f]{64}$' },
-              replacements: { type: 'array', minItems: 1, maxItems: 32, items: {
+              replacements: { type: 'array', minItems: 1, maxItems: 32, description:'Include at least one {find,replace} pair in this array. Each find matches the original layer exactly once. Do not send an empty array or a replaceAll flag.', items: {
                 type: 'object', additionalProperties: false, required: ['find', 'replace'],
                 properties: { find: { type: 'string', minLength: 1 }, replace: { type: 'string' } },
               }},
@@ -1356,6 +1356,10 @@ export function createDesignMcpServer(opts?: {
             description: 'Ordered clicks by data-ue-id on each board. Expect visible text containing each supplied string.',
             items: { type: 'object', required: ['boardId','click','expect'], properties: {
               boardId: {type:'string'}, click: {type:'string'},
+              narrowReplay:{type:'boolean',description:'Set true on the first ordered step of a reflowing phone board to repeat its entire action sequence on fresh 320px previews at normal and 200% text, in addition to authored size.'},
+              filter:{type:'object',additionalProperties:false,required:['ueId','text','list'],
+                description:'For live search before a click. Enter a synthetic query into a plain or search input. Require the named list of actionable rows to change and the clicked row to contain the query. Use expect for the result after clicking. Do not combine with edit. Query and screenshots are stored locally.',
+                properties:{ueId:{type:'string'},text:{type:'string',maxLength:80},list:{type:'string'}}},
               edit:{type:'object',additionalProperties:false,required:['ueId','text'],
                 description:'Type a fresh synthetic marker into a visible plain text field before this click. Require the marker in separate saved content via expect with appears or updates. The marker and screenshots may be stored in the local run. No real information or secrets.',
                 properties:{ueId:{type:'string'},text:{type:'string',maxLength:160},position:{type:'string',enum:['replace','start','end']}}},
@@ -1367,6 +1371,7 @@ export function createDesignMcpServer(opts?: {
               expect: {type:'array', minItems:1, maxItems:8, items:{
                 type:'object', required:['ueId','text'], properties:{
                   ueId:{type:'string'},text:{type:'string'},exact:{type:'boolean',description:'Match the entire normalized visible text.'},
+                  reveal:{type:'boolean',description:'For an offscreen result, verify a contiguous label after scrolling to it in a separate capture. Omit for simultaneous visibility. Not for roundTrip.'},
                   change:{type:'string',enum:['appears','updates','unchanged'],description:'Check this target specifically: newly visible, visibly changed text, or stable visible text. Use the actual task result rather than a notice.'}
                 },
               }},
@@ -1408,6 +1413,8 @@ export function createDesignMcpServer(opts?: {
       if(res.proof)lines.push('Scope '+res.proof.profile+': '+res.proof.status+' · '+res.proof.runId+' · fit '+res.proof.fit+', reflow '+res.proof.reflow+', automatic '+res.proof.autoClicks+', declared '+res.proof.declaredSteps+'. '+res.proof.missing.join(', '));
       if (res.proof?.missing.some(item => item.includes(':role:')))
         lines.push('Unverified direction roles. Inspect the intended visible surfaces and their data-design-role attributes. Shared roles need matching rendered instances to compare.');
+      const narrowActions = res.interactions?.filter(s => s.narrowScale) ?? [];
+      if (narrowActions.length) lines.push('320px action replays (normal and 200% browser text): '+narrowActions.filter(s=>s.passed).length+'/'+narrowActions.length+' passed. Included in the click total.');
       const limited = res.interactions?.filter(s=>s.effect==='feedback-only'||s.effect==='control-only') ?? [];
       if (limited.length) {
         const evidence = new Map<string, Set<string>>();
@@ -1465,6 +1472,20 @@ export function createDesignMcpServer(opts?: {
         lines.push('Inspect failed actions before revising: '+JSON.stringify(failedSteps.slice(0,5).map(s=>({
           board:s.boardId,click:s.click,detail:s.detail.slice(0,180),image:runPath+s.screenshot,
         }))));
+      }
+      const failures=res.viewports?.filter(v=>!v.passed&&v.screenshot)??[];
+      if(failures.length && res.proof){
+        const samples=new Map<string,(typeof failures)[number]>();
+        for(const v of failures) {
+          const family=v.clip ? [v.clip.tag,v.clip.overX,v.clip.overY,v.clip.columnShrink,v.clip.nowrap,v.clip.control].join('/') : '';
+          const key=[v.width,v.height,v.textScale??1,v.issues.join('/'),family].join('/');
+          if(!samples.has(key))samples.set(key,v);
+        }
+        const summary=[...samples.values()].slice(0,6).map(v=>({
+          board:v.boardId, width:v.width, scale:v.textScale??1, issues:v.issues,
+          ...(v.clip?{clip:v.clip}:{}),file:runPath+v.screenshot,
+        }));
+        lines.push('Failed viewports: '+failures.length+'. Inspect a representative capture per layout problem, then repeat every affected board. '+JSON.stringify(summary));
       }
       const narrow=res.viewports?.filter(v=>v.width===320&&v.screenshot&&!v.pageEnd)??[];
       if(narrow.length&&res.proof)lines.push('Inspect narrow previews (browser text simulation): '+narrow.slice(0,12).map(v=>

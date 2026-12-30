@@ -1,4 +1,8 @@
 @layer pack {
+  /* Set the default once. Descendant platform markers must inherit a
+     large-text preview instead of resetting it at every surface. */
+  :root[data-platform="ios"] { --dt-scale: 1; }
+
   :root[data-platform="ios"],
   [data-platform="ios"] {
     /* Viewport, Safe Areas & Grid (iPhone 16 393x852pt default) */
@@ -14,9 +18,6 @@
     --touch-gap-min: 8px;
     --row-min-h: 44px;
 
-    /* Dynamic Type Scale Multiplier (1.0 Default Large; test 1.35 in AX reflow) */
-    --dt-scale: 1;
-
     /* SF Pro System Stack & Companion Families (Latin-First CJK, Zero External CDNs) */
     --font-sf: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
     --font-sf-rounded: ui-rounded, "SF Pro Rounded", "PingFang SC", var(--font-sf);
@@ -26,17 +27,17 @@
     --font-mono: var(--font-sf-mono);
 
     /* 11-Step Dynamic Type Scale (Default Large) + Exact 1/1000 em Optical Tracking */
-    --fs-large-title: calc(34px * var(--dt-scale)); --lh-large-title: calc(41px * var(--dt-scale)); --tr-large-title: -0.022em;
-    --fs-title-1:     calc(28px * var(--dt-scale)); --lh-title-1:     calc(34px * var(--dt-scale)); --tr-title-1:     -0.018em;
-    --fs-title-2:     calc(22px * var(--dt-scale)); --lh-title-2:     calc(28px * var(--dt-scale)); --tr-title-2:     -0.012em;
-    --fs-title-3:     calc(20px * var(--dt-scale)); --lh-title-3:     calc(25px * var(--dt-scale)); --tr-title-3:     -0.010em;
-    --fs-headline:    calc(17px * var(--dt-scale)); --lh-headline:    calc(22px * var(--dt-scale)); --tr-headline:    -0.008em;
-    --fs-body:        calc(17px * var(--dt-scale)); --lh-body:        calc(22px * var(--dt-scale)); --tr-body:        -0.004em;
-    --fs-callout:     calc(16px * var(--dt-scale)); --lh-callout:     calc(21px * var(--dt-scale)); --tr-callout:     -0.003em;
-    --fs-subhead:     calc(15px * var(--dt-scale)); --lh-subhead:     calc(20px * var(--dt-scale)); --tr-subhead:      0em;
-    --fs-footnote:    calc(13px * var(--dt-scale)); --lh-footnote:    calc(18px * var(--dt-scale)); --tr-footnote:     0.004em;
-    --fs-caption-1:   calc(12px * var(--dt-scale)); --lh-caption-1:   calc(16px * var(--dt-scale)); --tr-caption-1:    0.008em;
-    --fs-caption-2:   calc(11px * var(--dt-scale)); --lh-caption-2:   calc(13px * var(--dt-scale)); --tr-caption-2:    0.012em;
+    --fs-large-title: calc(34px * var(--dt-scale, 1)); --lh-large-title: calc(41px * var(--dt-scale, 1)); --tr-large-title: -0.022em;
+    --fs-title-1:     calc(28px * var(--dt-scale, 1)); --lh-title-1:     calc(34px * var(--dt-scale, 1)); --tr-title-1:     -0.018em;
+    --fs-title-2:     calc(22px * var(--dt-scale, 1)); --lh-title-2:     calc(28px * var(--dt-scale, 1)); --tr-title-2:     -0.012em;
+    --fs-title-3:     calc(20px * var(--dt-scale, 1)); --lh-title-3:     calc(25px * var(--dt-scale, 1)); --tr-title-3:     -0.010em;
+    --fs-headline:    calc(17px * var(--dt-scale, 1)); --lh-headline:    calc(22px * var(--dt-scale, 1)); --tr-headline:    -0.008em;
+    --fs-body:        calc(17px * var(--dt-scale, 1)); --lh-body:        calc(22px * var(--dt-scale, 1)); --tr-body:        -0.004em;
+    --fs-callout:     calc(16px * var(--dt-scale, 1)); --lh-callout:     calc(21px * var(--dt-scale, 1)); --tr-callout:     -0.003em;
+    --fs-subhead:     calc(15px * var(--dt-scale, 1)); --lh-subhead:     calc(20px * var(--dt-scale, 1)); --tr-subhead:      0em;
+    --fs-footnote:    calc(13px * var(--dt-scale, 1)); --lh-footnote:    calc(18px * var(--dt-scale, 1)); --tr-footnote:     0.004em;
+    --fs-caption-1:   calc(12px * var(--dt-scale, 1)); --lh-caption-1:   calc(16px * var(--dt-scale, 1)); --tr-caption-1:    0.008em;
+    --fs-caption-2:   calc(11px * var(--dt-scale, 1)); --lh-caption-2:   calc(13px * var(--dt-scale, 1)); --tr-caption-2:    0.012em;
 
     /* Pure font-size length aliases (compatible with ue-spec font-size: var(--text-*)) */
     --text-large-title: var(--fs-large-title);

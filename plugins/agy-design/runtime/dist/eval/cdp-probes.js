@@ -245,7 +245,19 @@ const geometryChecks = (preview = false) => `
         const isHeadingOrCta = /^H[1-3]$|^BUTTON$/.test(el.tagName);
         if (!isHeadingOrCta && el.clientWidth / Math.max(1, el.scrollWidth) >= 0.55) continue;
       }
+      // Keep an actionable anchor even when the clipping box itself
+      // has only a generated frame ID. Do not return copy or CSS selectors.
+      const parentStyle = ${preview} && el.parentElement && getComputedStyle(el.parentElement);
+      const column = parentStyle && parentStyle.display.includes('flex') && parentStyle.flexDirection.startsWith('column');
+      const child = ${preview} && overY && Array.from(el.querySelectorAll('button[data-ue-id],input[data-ue-id],[role=button][data-ue-id],a[data-ue-id]'))
+        .find(e=>isVisible(e) && !isIgnored(e,'clip') && e.getBoundingClientRect().bottom > el.getBoundingClientRect().bottom + 2);
       clippedNodes.push({
+        ...(parentStyle ? {
+          overX, overY, nowrap:cs.whiteSpace==='nowrap', parentLayout:parentStyle.display,
+          columnShrink: !!column && parseFloat(cs.flexShrink)>0 && !['absolute','fixed'].includes(cs.position),
+          scrollParent: ['scroll','auto'].includes(parentStyle.overflowY),
+          ...(child ? {control:getUeId(child)} : {}),
+        } : {}),
         ueId: getUeId(el),
         tag: el.tagName.toLowerCase(),
         scrollW: el.scrollWidth,
@@ -3174,7 +3186,9 @@ export async function runCdpProbes(
             await client.send('Network.enable');
             await client.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'file://*'] });
             const preview = item.preview();
-            await auditViewports(client, board, preview, geometryChecks(true), boardFindings, viewports, opts.outputDir, item.mobileReflow, item.checks?.[0]?.click, item.longForm);
+            const first = item.checks?.[0];
+            const firstControl = first?.filter?.ueId ?? first?.edit?.ueId ?? first?.click;
+            await auditViewports(client, board, preview, geometryChecks(true), boardFindings, viewports, opts.outputDir, item.mobileReflow, firstControl, item.longForm);
             if (item.checks) {
               phase = 'click';
               await client.setViewport(board.w, board.h, 2, isMobile);
@@ -3182,6 +3196,19 @@ export async function runCdpProbes(
                 client, board.id, preview, item.checks, flowIds, jsErrors,
                 boardFindings, interactions, opts.outputDir, item.priorAutomatic,
               );
+              if (item.mobileReflow && item.checks[0]?.narrowReplay) {
+                try {
+                  await client.setViewport(320, 740);
+                  for (const scale of [1, 2]         ) {
+                    await auditActions(
+                      client, board.id, preview, item.checks, flowIds, jsErrors,
+                      boardFindings, interactions, opts.outputDir, undefined, scale,
+                    );
+                  }
+                } finally {
+                  await client.setViewport(board.w, board.h, 2, isMobile);
+                }
+              }
             }
             if (item.playbackChecks?.length) {
               phase = 'playback';

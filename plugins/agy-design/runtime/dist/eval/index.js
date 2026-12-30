@@ -1,6 +1,6 @@
 import { compareDirectionLayouts, compositionFindings,                  } from './composition.js';
 import { automaticCoverage, selectedPairs, compareThemes, missingActionFindings, pairedChecks,                                     } from './action-coverage.js';
-import { compareRuns, readRun, verifiedShots, saveDraftSources, replayInputs } from './revisions.js';
+import { compareRuns, readRun, unresolvedCoverage, verifiedShots, saveDraftSources, replayInputs } from './revisions.js';
 import { compareFlowColors,compareRelationships,validateJourneys,validateNavigation,                             } from './continuity.js';
 import { buildIdentity,                        } from './proof.js';
 import { approvedRoot, readDependency } from '../storage/build-inputs.js';
@@ -604,6 +604,8 @@ export async function runDesignProbe(
     staticFindingsByBoard[board.id] = [...staticRes.findings, ...controllerIssues];
     perBoardMetrics[board.id] = staticRes.metrics;
     const boardChecks = checks.filter(c => c.boardId === board.id);
+    if (boardChecks[0]?.narrowReplay && !mobileReflow(board, surfaceHtml))
+      throw Error('narrowReplay requires a reflowing iOS or Android board: ' + board.id);
     const timeline = playbackChecks.filter(step => step.boardId === board.id);
     const testClicks = timeline.length > 0 || boardChecks.length > 0 || (inspectThemes.has(board.id) && opts?.evidenceProfile !== undefined && opts.evidenceProfile!=='draft') ||
       (hasController && (board.platform === 'game' || board.platform === 'motion' || compiledHtml.includes('<canvas'))) ||
@@ -677,7 +679,10 @@ export async function runDesignProbe(
   const playback = cdpRes.playback ?? [];
   const themes=compareThemes(themePairs,cdpRes.surfaces??new Map());
   allFindings.push(...themes.findings);
-  const {summary:actionCoverage,targets:automaticTargets}=automaticCoverage(baseline,interactions);
+  const profile=opts?.evidenceProfile??'draft';
+  const planHash=createHash('sha256').update(JSON.stringify([checks,journeys,playbackChecks,packIds,layers,profile,...(themePairs.length?[themePairs]:[])])).digest('hex');
+  const carried = baseline ? undefined : unresolvedCoverage(workspaceRoot, build, planHash, boardIds);
+  const {summary:actionCoverage,targets:automaticTargets}=automaticCoverage(baseline??carried,interactions);
   allFindings.push(...missingActionFindings(actionCoverage.lost));
   for (const id of new Set(playbackChecks.map(step => step.boardId))) {
     if (playback.filter(s => s.boardId === id).length !== playbackChecks.filter(s => s.boardId === id).length) {
@@ -754,6 +759,7 @@ export async function runDesignProbe(
     (limitedClicks ? ` Limited to feedback or a control change: ${limitedClicks}.` : '') +
     (verifiedReturns ? ` Verified detail round trips: ${verifiedReturns}.` : '') +
     (baseline ? ` Baseline: ${actionCoverage.retained}/${actionCoverage.expected} automatic targets retained, ${actionCoverage.added} new.` : '') +
+    (carried ? ' Prior coverage retained from ' + carried.runId + ' for the same build and plan.' : '') +
     (playbackChecks.length ? ` Playback: ${playback.filter(s => s.passed).length}/${playbackChecks.length}.` : '');
 
   const relToWs = (p        )         => relative(workspaceRoot, p).replace(/\\/g, '/');
@@ -774,7 +780,6 @@ export async function runDesignProbe(
       screenshotSha256: png ? createHash('sha256').update(readFileSync(png)).digest('hex') : null,
     }];
   }));
-  const profile=opts?.evidenceProfile??'draft';
   const missing=[...relations.missing,...themes.missing];
   if(buildIdentity(workspaceRoot,boardIds)!==build)missing.push('inputs changed during probe');
   if(!boardIds.length)missing.push('no boards');
@@ -782,19 +787,28 @@ export async function runDesignProbe(
     htmlBoardsForCdp.some(item=>viewportPlan(!!item.mobileReflow,item.longForm).some(plan=>
       !viewports.some(v=>v.boardId===item.board.id && v.width===plan.width && v.height===plan.height &&
         (v.textScale??1)===plan.textScale && (plan.textScale===1 || v.textSample))))) missing.push('browser views');
+  for (const check of checks.filter(c => c.narrowReplay)) {
+    const expected = checks.filter(c => c.boardId === check.boardId).map(c => c.click);
+    for (const scale of [undefined, 1, 2]) {
+      const actual = interactions.filter(s => s.mode === 'journey' && s.boardId === check.boardId && s.narrowScale === scale);
+      if (actual.length !== expected.length || actual.some((s,i) => s.click !== expected[i] || !s.screenshot))
+        missing.push('incomplete action replay ' + check.boardId + ' ' + (scale ? '320px @' + scale : 'authored'));
+    }
+  }
   if(routes.length!==journeys.reduce((n,j)=>n+j.steps.length,0))missing.push('journey steps');
   const declaredSteps=interactions.filter(c=>c.mode==='journey').length+routes.length+playback.length;
   if(profile!=='draft'&&declaredSteps===0)missing.push('no requested outcome replayed');
   if(profile==='formal'||profile==='handoff')missing.push('independent visual review');
   if(profile==='formal'&&targetBoards.some(b=>b.platform==='ios'||b.platform==='android'))missing.push('device replay');
   const proof      ={boardIds,profile,build,runId,missing,declaredSteps,
-    planHash:createHash('sha256').update(JSON.stringify([checks,journeys,playbackChecks,packIds,layers,profile,...(themePairs.length?[themePairs]:[])])).digest('hex'),
+    planHash,
     autoClicks:interactions.filter(c=>c.mode==='auto').length,
     fit:viewports.filter(v=>v.mode==='fit').length,reflow:viewports.filter(v=>v.mode==='reflow').length,
     status:!passed?'failed':missing.length?'unverified':'passed',
     visual:profile==='formal'||profile==='handoff'?'required':'not-requested'};
   const fullReport = {
     proof,routes,geometry,checkpoint,automaticTargets,actionCoverage,
+    ...(carried ? {coverageFrom:carried.runId} : {}),
     themePairs,controls:Object.fromEntries(cdpRes.surfaces??[]),
     observed:Object.fromEntries(cdpRes.observed??[]),compositions,layoutReview:layoutReview.comparisons,
     replay:opts?.saveDraft||opts?.repeatBaseline?{interactionChecks:checks,journeys,playbackChecks,activePacks:packIds,layers,evidenceProfile:profile,themePairs}:undefined,

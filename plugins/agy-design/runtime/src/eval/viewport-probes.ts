@@ -33,6 +33,7 @@ export interface ViewportResult {
   issues: string[];
   screenshot?: string;
   overflow?: ReturnType<typeof overflowEvidence>;
+  clip?: ClipEvidence;
   cutLine?: NonNullable<ReturnType<typeof findCutLine>> & { screenshot: string };
   pageEnd?: { height: number; reached: boolean; screenshot: string };
   textScale?: number;
@@ -41,7 +42,15 @@ export interface ViewportResult {
   gamePlans?: Record<string, { tried: number; won: number }>;
 }
 
+type ClipEvidence = {
+  ueId?: string; tag: string; overX: boolean; overY: boolean;
+  scrollW: number; clientW: number; scrollH: number; clientH: number;
+  parentLayout: string; nowrap: boolean; columnShrink: boolean; scrollParent: boolean;
+  control?: string;
+};
+
 interface Defect {
+  clip?: ClipEvidence;
   constraints?: ReturnType<typeof overflowEvidence>;
   kind: 'TEXT-EDGE' | 'OVERFLOW' | 'FIT' | 'SQUEEZE' | 'CLIP' | 'OVERLAP' | 'TEXT-SCALE' | 'REFLOW' | 'REACH';
   detail: string;
@@ -159,7 +168,14 @@ function buildViewportAudit(geometry: string): string {
       }
     }
     const clip = clippedNodes[0];
-    if (clip) defects.push({kind:'CLIP', ueId:clip.ueId, detail:'clipped ' + clip.tag});
+    if (clip) {
+      const extent = [
+        clip.overX && ('width '+clip.scrollW+'px in '+clip.clientW+'px'),
+        clip.overY && ('height '+clip.scrollH+'px in '+clip.clientH+'px')
+      ].filter(Boolean).join(', ');
+      const control = clip.control ? ', includes '+clip.control : '';
+      defects.push({kind:'CLIP', ueId:clip.ueId, clip, detail:'clipped ' + clip.tag + ' (' + extent + control + ')'});
+    }
     const overlap = overlaps.find(o => o.ratio >= 0.15);
     if (overlap) defects.push({kind:'OVERLAP', ueId:overlap.aUeId, detail:'text overlaps ' + (overlap.bUeId || 'another label')});
     const fitScale = mode === 'fit' && root.offsetWidth > 0 ? rect.width / root.offsetWidth : undefined;
@@ -240,6 +256,7 @@ export async function auditViewports(
     const result: ViewportResult = {
       ...(textSample ? { textScale, textSample } : {}),
       overflow: defects.find((d) => d.kind === 'OVERFLOW')?.constraints,
+      clip: defects.find((d) => d.kind === 'CLIP')?.clip,
       boardId: board.id,
       width,
       height,
@@ -354,7 +371,11 @@ export async function auditViewports(
       category: 'layout',
       layer: 3,
       message: sizes.join(', ') + ' — ' + defect.detail + ' at the first failing size.',
-      fixHint: hints[defect.kind],
+      fixHint: defect.clip?.overY && defect.clip.columnShrink && defect.clip.scrollParent
+        ? 'This group can shrink inside a vertically scrolling flex column. Check flex-shrink on the group, keep the scroll region bounded and test access to the clipped control after scrolling.'
+        : defect.clip?.overX && defect.clip.nowrap
+          ? 'This line cannot wrap. Give the title a full row or allow wrapping and vertical growth. Keep adjacent actions reachable at double text size.'
+          : hints[defect.kind],
     });
   }
 }

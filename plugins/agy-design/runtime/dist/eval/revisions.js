@@ -45,6 +45,25 @@ export function readRun(root        , runId        )         {
   return report;
 }
 
+// A second pass on the same build and plan cannot establish that a missing
+// action has been repaired. Carry evidence forward only, never run checks or
+// inputs from an implicit baseline. An explicit baseline takes precedence.
+export function unresolvedCoverage(root        , build        , planHash        , boardIds          ) {
+  const bytes = readDependency(root, '.eval/latest.json');
+  if (!bytes) return;
+  let previous        ;
+  try { previous = JSON.parse(bytes.toString()); } catch { return; }
+  const proof = previous?.proof;
+  if (!proof || !validRun(proof.runId) || proof.build !== build || proof.planHash !== planHash ||
+    !Array.isArray(proof.boardIds) || JSON.stringify(proof.boardIds) !== JSON.stringify(boardIds) ||
+    !previous.actionCoverage?.lost?.length || !Array.isArray(previous.automaticTargets)) return;
+  const ids = new Set(boardIds);
+  const targets = previous.automaticTargets.filter(t =>
+    t && ids.has(t.boardId) && typeof t.click === 'string' && t.click.length > 0 && typeof t.passed === 'boolean');
+  if (!targets.length) return;
+  return { runId:proof.runId, automaticTargets:targets, interactions:[] };
+}
+
 // A screenshot path alone is insufficient. An older preview can remain on disk after an edit.
 export function verifiedShots(root        , r        ) {
   const files                         = {};

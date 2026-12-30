@@ -25,8 +25,11 @@ export interface Run {
   interactions?: readonly {
     boardId: string;
     mode: string;
+    narrowScale?: 1 | 2;
     click: string;
     effect?: string;
+    filterScreenshot?: string;
+    revealed?: readonly {id:string; screenshot:string}[];
     returnScreenshot?: string;
     preserved?: {id:string; screenshot:string};
     passed: boolean;
@@ -71,7 +74,7 @@ function sequence(r: Run) {
   return (r.interactions ?? []).map((s) => {
     if (!s.boardId || typeof s.click !== 'string' || !['auto', 'journey'].includes(s.mode))
       throw Error('Invalid action identity');
-    return JSON.stringify([s.boardId, s.mode, s.click]);
+    return JSON.stringify([s.boardId, s.mode, s.click, ...(s.narrowScale ? [s.narrowScale] : [])]);
   });
 }
 
@@ -137,9 +140,12 @@ export function inspectRun(root: string, report: Run, prior?: Run) {
     if (!s.passed) failed.push(actions[i]!);
     if (!byBoard.has(s.boardId)) gaps.push('Uncaptured board ' + s.boardId);
     else byBoard.set(s.boardId, byBoard.get(s.boardId)! + 1);
-    if (s.mode === 'journey' || s.screenshot) capture(s.boardId, s.screenshot, 'steps', s.click);
-    if (s.preserved) capture(s.boardId, s.preserved.screenshot, 'steps', s.click + '/region/' + s.preserved.id);
-    if (s.effect === 'round-trip' || s.returnScreenshot) capture(s.boardId, s.returnScreenshot, 'steps', s.click + '/return');
+    const action = s.narrowScale ? s.click + ' @320px/' + s.narrowScale * 100 + '%' : s.click;
+    if (s.filterScreenshot) capture(s.boardId, s.filterScreenshot, 'steps', action + '/filter');
+    if (s.mode === 'journey' || s.screenshot) capture(s.boardId, s.screenshot, 'steps', action);
+    for (const item of s.revealed ?? []) capture(s.boardId,item.screenshot,'steps',action+'/reveal/'+item.id);
+    if (s.preserved) capture(s.boardId, s.preserved.screenshot, 'steps', action + '/region/' + s.preserved.id);
+    if (s.effect === 'round-trip' || s.returnScreenshot) capture(s.boardId, s.returnScreenshot, 'steps', action + '/return');
   }
   for (const s of report.routes ?? []) {
     if (!s.passed) failed.push(s.from + '/' + s.click);
@@ -262,7 +268,9 @@ function positions(run: Run, images: Image[]) {
     if (s.mode !== 'journey') continue;
     const step = (counts.get(s.boardId) ?? 0) + 1;
     counts.set(s.boardId, step);
+    put(s.boardId, 'filter', step, s.click, s.filterScreenshot);
     put(s.boardId, 'action', step, s.click, s.screenshot);
+    for (const [i, item] of (s.revealed ?? []).entries()) put(s.boardId, 'reveal', step, JSON.stringify([i,item.id]), item.screenshot);
     put(s.boardId, 'region', step, s.preserved?.id ?? '', s.preserved?.screenshot);
     put(s.boardId, 'return', step, s.click, s.returnScreenshot);
   }

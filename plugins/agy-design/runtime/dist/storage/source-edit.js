@@ -41,7 +41,9 @@ export function editSource(text        , edit            )         {
     throw Object.assign(new Error('Layer changed. Read the latest layer hash and source before editing.'), { code: 'OCC_CONFLICT' });
   }
   if (!Array.isArray(edit.replacements) || !edit.replacements.length || edit.replacements.length > 32) {
-    throw new Error('Expected 1–32 literal replacements');
+    const count = Array.isArray(edit.replacements) ? edit.replacements.length : 'a non-array';
+    throw new Error('Expected 1–32 literal replacements in sourceEdit.replacements, received ' + count +
+      '. Supply [{"find":"unique original fragment","replace":"new fragment"}]. No edits applied.');
   }
   const spans = edit.replacements.map((pair, index) => {
     if (typeof pair?.find !== 'string' || !pair.find || typeof pair.replace !== 'string') {

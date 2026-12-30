@@ -1,3 +1,4 @@
+import { measureMobileText } from './mobile-text.ts';
 import { localElement } from '../shared/lookup.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,8 +8,12 @@ import type { EvalFinding } from './static-probes.ts';
 export interface InteractionCheck {
   boardId: string;
   click: string;
+  /** On the first step only. Repeat this board's ordered checks at 320px and both text sizes. */
+  narrowReplay?: boolean;
   /** At most one visible enabled trigger for this decision, consumed by the click. */
   singleUseIntent?: string;
+  /** Type in a list filter and verify a matching result before activating it. */
+  filter?: { ueId: string; text: string; list: string };
   /** Type a fresh synthetic marker, then verify it in visible content after the click. */
   edit?: { ueId: string; text: string; position?: 'replace' | 'start' | 'end' };
   /** Stable local ID to retain visually on the same step of a baseline replay. */
@@ -20,6 +25,8 @@ export interface InteractionCheck {
     text: string;
     change?: 'appears' | 'updates' | 'unchanged';
     exact?: boolean;
+    /** Verify this item in a second capture after scrolling to it. */
+    reveal?: boolean;
   }>;
 }
 
@@ -27,8 +34,11 @@ export interface InteractionResult {
   boardId: string;
   click: string;
   mode: 'auto' | 'journey';
+  narrowScale?: 1 | 2;
   passed: boolean;
   screenshot?: string;
+  filterScreenshot?: string;
+  revealed?: { id: string; screenshot: string }[];
   returnScreenshot?: string;
   preserved?: { id: string; screenshot: string };
   effect?: 'feedback-only' | 'control-only' | 'round-trip';
@@ -38,7 +48,25 @@ export interface InteractionResult {
 export function validateChecks(checks: InteractionCheck[], boards: Set<string>): void {
   const valid = (s: unknown) => typeof s === 'string' && s.trim().length > 0;
   if (!Array.isArray(checks) || checks.length > 32) throw new Error('Expected at most 32 interactionChecks');
+  const seen = new Set<string>();
   for (const step of checks) {
+    if (
+      step?.narrowReplay !== undefined &&
+      (typeof step.narrowReplay !== 'boolean' || seen.has(step.boardId))
+    )
+      throw Error('Set narrowReplay on the first interactionCheck of a board only.');
+    if (step) seen.add(step.boardId);
+    const filter = step?.filter;
+    if (
+      filter !== undefined &&
+      (!valid(filter?.ueId) ||
+        !valid(filter?.list) ||
+        !valid(filter?.text) ||
+        filter.text.length > 80 ||
+        new Set([filter.ueId, filter.list, step.click]).size !== 3 ||
+        step.edit !== undefined)
+    )
+      throw Error('Use a short filter query, list and matching row click. Do not combine filter with edit.');
     const edit = step?.edit;
     if (
       edit !== undefined &&
@@ -56,7 +84,9 @@ export function validateChecks(checks: InteractionCheck[], boards: Set<string>):
             e.text.includes(edit.text.trim()),
         ))
     ) {
-      throw Error('Use a short edit marker and expect it to appear or update on a separate visible result.');
+      throw Error(
+        'Use a short edit marker and expect it to appear or update on a separate visible result. For a live list search, use filter with ueId, list and text before the row click.',
+      );
     }
     const trip = step?.roundTrip;
     if (
@@ -89,7 +119,8 @@ export function validateChecks(checks: InteractionCheck[], boards: Set<string>):
           !valid(e?.ueId) ||
           !valid(e?.text) ||
           (e.change !== undefined && !['appears', 'updates', 'unchanged'].includes(e.change)) ||
-          (e.exact !== undefined && typeof e.exact !== 'boolean'),
+          (e.exact !== undefined && typeof e.exact !== 'boolean') ||
+          (e.reveal !== undefined && (typeof e.reveal !== 'boolean' || !!(e.reveal && step.roundTrip))),
       )
     ) {
       throw new Error('Each click needs 1–8 expected visible text values with ueId and text');
@@ -237,11 +268,27 @@ function inspectActions(lookup: typeof localElement) {
       if (p.getAnimations().some(active)) return true;
     return false;
   }
+  function filteredRows(id: string) {
+    const list = find(id);
+    if (!list || !visible(list) || list.closest(notice)) return [];
+    return Array.from(
+      list.querySelectorAll<HTMLElement>(
+        'button[data-ue-id],[role=option][data-ue-id],[role=button][data-ue-id],[data-action][data-ue-id]',
+      ),
+    ).filter(
+      (el) =>
+        visible(el) &&
+        !el.closest('[hidden],[inert],[aria-hidden=true]') &&
+        !el.matches('input,textarea,select') &&
+        !el.closest(notice),
+    );
+  }
   const matchingIntent = (intent: string) =>
     Array.from(root.querySelectorAll<HTMLElement>('[data-intent]')).filter(
       (el) => el.dataset.intent === intent && visible(el) && enabled(el),
     );
   return {
+    filteredRows,
     matchingIntent,
     ids: buttons.map((el) => el.dataset.ueId ?? ''),
     locate(id: string, expected: InteractionCheck['expect'], panelId?: string) {
@@ -270,6 +317,7 @@ function inspectActions(lookup: typeof localElement) {
         if (!c.change) return null;
         const node = find(c.ueId);
         if (!node || !visible(node)) return null;
+        if (c.reveal) return normalize(node.innerText ?? node.textContent ?? '');
         const b = node.getBoundingClientRect();
         if (
           b.width <= 0 ||
@@ -307,6 +355,69 @@ function inspectActions(lookup: typeof localElement) {
   };
 }
 
+// Distinguish a result a reader can scroll to from a hidden/clipped item.
+// Keep ordinary checks in the post-click viewport. Never scroll through
+// overflow:hidden to manufacture visibility, or credit pre-existing rows.
+async function scrollToResult(lookup: typeof localElement, expected: InteractionCheck['expect'][number]) {
+  const root = document.getElementById('ag-preview-root')!;
+  const node = lookup(root, expected.ueId);
+  if (!node || node.closest('[hidden],[inert],[aria-hidden=true]')) return false;
+  const locked: { box: HTMLElement; x: number; y: number }[] = [];
+  for (let box = node.parentElement; box; box = box.parentElement) {
+    const s = getComputedStyle(box);
+    if (s.overflowY === 'hidden' || s.overflowX === 'hidden')
+      locked.push({
+        box,
+        x: s.overflowX === 'hidden' ? box.scrollLeft : NaN,
+        y: s.overflowY === 'hidden' ? box.scrollTop : NaN,
+      });
+  }
+  node.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+  await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+  if (
+    locked.some(
+      ({ box, x, y }) =>
+        (Number.isFinite(x) && box.scrollLeft !== x) || (Number.isFinite(y) && box.scrollTop !== y),
+    )
+  )
+    return false;
+  if (
+    node !== lookup(root, expected.ueId) ||
+    !node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+  )
+    return false;
+  const normalized = (v: string) => v.replace(/\s+/g, ' ').trim();
+  const label = normalized(node.innerText),
+    text = normalized(expected.text);
+  if (expected.exact ? label !== text : !label.includes(text)) return false;
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  for (let child = walker.nextNode(); child; child = walker.nextNode()) {
+    const el = child.parentElement!;
+    const start = child.textContent?.indexOf(expected.text) ?? -1;
+    if (start < 0 || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    const range = document.createRange();
+    range.setStart(child, start);
+    range.setEnd(child, start + expected.text.length);
+    const boxes = Array.from(range.getClientRects()).filter((b) => b.width > 0);
+    if (
+      boxes.length &&
+      boxes.every((b) => {
+        const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+        return (
+          b.height >= 2 &&
+          b.left >= -1 &&
+          b.right <= innerWidth + 1 &&
+          !!hit &&
+          node.contains(hit) &&
+          (hit.contains(el) || el.contains(hit))
+        );
+      })
+    )
+      return true;
+  }
+  return false;
+}
+
 // Reuse the same network and navigation restrictions for clicks and frame replays.
 export function isolatePreview(html: string): string {
   return html.replace(
@@ -333,6 +444,7 @@ export async function auditActions(
   results: InteractionResult[],
   outputDir: string,
   priorAutomatic: ReadonlySet<string> = new Set(),
+  narrowScale?: 1 | 2,
 ): Promise<void> {
   const inspect = '(' + inspectActions.toString() + ')(' + localElement.toString() + ')';
   const isolated = isolatePreview(html);
@@ -340,9 +452,17 @@ export async function auditActions(
     await client.navigate('about:blank');
     errors.length = 0;
     await client.setContent(isolated);
+    if (narrowScale === 2) {
+      const sample = await client.evaluate<Awaited<ReturnType<typeof measureMobileText>>>(
+        '(' + measureMobileText.toString() + ')()',
+      );
+      if (!sample.sampled || sample.sampled !== sample.scaled)
+        errors.push('Text failed to reach the requested scale before narrow replay.');
+    }
   };
   const record = (click: string, mode: InteractionResult['mode'], code: string, detail: string) => {
-    results.push({ boardId, click, mode, passed: !code, detail });
+    if (narrowScale) detail = '320px at ' + narrowScale * 100 + '%: ' + detail;
+    results.push({ boardId, click, mode, passed: !code, detail, ...(narrowScale ? { narrowScale } : {}) });
     if (code)
       findings.push({
         boardId,
@@ -358,7 +478,12 @@ export async function auditActions(
   };
   await reset();
   if (errors.length) {
-    record('', 'auto', 'ACTION-ERROR', errors.splice(0).join(' ').slice(0, 320));
+    record(
+      narrowScale ? checks[0]!.click : '',
+      narrowScale ? 'journey' : 'auto',
+      'ACTION-ERROR',
+      errors.splice(0).join(' ').slice(0, 320),
+    );
     return;
   }
   const { ids, declared } = await client.evaluate<{ ids: string[]; declared: string[] }>(`(()=>{
@@ -367,9 +492,9 @@ export async function auditActions(
   })()`);
   // Previously, a short component target also ran under its full automatic
   // ID. Repeat that independent observation for legacy comparisons.
-  const automatic = ids.filter(
-    (id) => !flowIds.has(id) && (!declared.includes(id) || priorAutomatic.has(id)),
-  );
+  const automatic = narrowScale
+    ? []
+    : ids.filter((id) => !flowIds.has(id) && (!declared.includes(id) || priorAutomatic.has(id)));
   if (automatic.length > 32)
     record(
       '',
@@ -385,6 +510,57 @@ export async function auditActions(
     const trip = checks[i - independent.length]?.roundTrip;
     const mode = expect.length ? 'journey' : 'auto';
     if (i && (mode === 'auto' || i === independent.length)) await reset();
+    const capture = async (suffix = '') => {
+      const path = 'steps/step-' + (results.length + 1) + suffix + '.png';
+      mkdirSync(join(outputDir, 'steps'), { recursive: true });
+      writeFileSync(join(outputDir, path), await client.screenshot({ format: 'png' }));
+      return path;
+    };
+    const filter = checks[i - independent.length]?.filter;
+    let filterScreenshot: string | undefined;
+    const blocked = async (code: string, detail: string) => {
+      const shot = mode === 'journey' && (checks[0]?.narrowReplay || filter) ? await capture() : undefined;
+      record(click, mode, code, detail);
+      if (shot) results[results.length - 1]!.screenshot = shot;
+      if (filterScreenshot) results[results.length - 1]!.filterScreenshot = filterScreenshot;
+    };
+    if (filter) {
+      const before = await client.evaluate<string[] | null>(`(()=>{
+        const {find,filteredRows,point}=${inspect};
+        const query=${JSON.stringify(filter)},field=find(query.ueId);
+        if(!(field instanceof HTMLInputElement) || !['text','search'].includes(field.type) ||
+           field.readOnly || field.value===query.text || field.closest('[hidden],[inert],[aria-hidden=true]'))return null;
+        field.scrollIntoView({block:'center',behavior:'instant'});
+        if(!point(field))return null;
+        field.focus({preventScroll:true});field.select();
+        return document.activeElement===field?filteredRows(query.list).map(e=>e.dataset.ueId):null;
+      })()`);
+      if (before) await client.send('Input.insertText', { text: filter.text });
+      const matched =
+        before &&
+        (await client.evaluate<boolean>(`(async()=>{
+        const {find,filteredRows,point,normalize}=${inspect};
+        const query=${JSON.stringify(filter)},before=new Set(${JSON.stringify(before)}),start=performance.now();
+        do {
+          await new Promise(r=>setTimeout(r,60));
+          const field=find(query.ueId),el=find(${JSON.stringify(click)}),rows=filteredRows(query.list);
+          if(field?.value!==query.text || !el || !rows.includes(el) ||
+             !normalize(el.innerText).toLowerCase().includes(normalize(query.text).toLowerCase()))continue;
+          if(rows.length===before.size&&rows.every(n=>before.has(n.dataset.ueId)))continue;
+          el.scrollIntoView({block:'center',behavior:'instant'});
+          if(point(el))return true;
+        } while(performance.now()-start<1400);
+        return false;
+      })()`));
+      if (!matched) {
+        await blocked(
+          'ACTION-FILTER',
+          'Expected a changed list and an accessible matching row before the click.',
+        );
+        continue;
+      }
+      filterScreenshot = await capture('-filter');
+    }
     const edit = checks[i - independent.length]?.edit;
     if (edit) {
       const ready = await client.evaluate<boolean>(`(()=>{
@@ -409,9 +585,7 @@ export async function auditActions(
         return !!f && f.value.includes(${JSON.stringify(edit.text.trim())});
       })()`));
       if (!typed) {
-        record(
-          click,
-          mode,
+        await blocked(
           'ACTION-INPUT',
           'Use a reachable editable text field and a fresh marker that fits its limits.',
         );
@@ -439,12 +613,7 @@ export async function auditActions(
         ')',
     );
     if (!target) {
-      record(
-        click,
-        mode,
-        'ACTION-BLOCKED',
-        'Click target is missing, ambiguous, disabled, hidden or covered.',
-      );
+      await blocked('ACTION-BLOCKED', 'Click target is missing, ambiguous, disabled, hidden or covered.');
       continue;
     }
     if (
@@ -455,9 +624,7 @@ export async function auditActions(
       return matches.length===1 && matches[0]===find(${JSON.stringify(click)});
     })()`))
     ) {
-      record(
-        click,
-        mode,
+      await blocked(
         'ACTION-INTENT',
         'Expected exactly one available trigger for ' + intent + ' on this screen.',
       );
@@ -522,12 +689,14 @@ export async function auditActions(
         const missing = checks.find((c,i) => {
           const node = find(c.ueId);
           if(!node || !visible(node))return true;
+          if(!c.reveal) {
           const rect=node.getBoundingClientRect();
           if(rect.bottom<=0||rect.right<=0||rect.top>=innerHeight||rect.left>=innerWidth)return true;
           const cx=(Math.max(0,rect.left)+Math.min(innerWidth,rect.right))/2;
           const cy=(Math.max(0,rect.top)+Math.min(innerHeight,rect.bottom))/2;
           const front=document.elementFromPoint(cx,cy);
           if(!front||(!node.contains(front)&&!front.contains(node)))return true;
+          }
           const actual=normalize(node.innerText ?? node.textContent ?? ''), wantedText=normalize(c.text);
           if(c.exact ? actual!==wantedText : !actual.includes(wantedText))return true;
           if(c.change==='appears')return initial[i]!==null;
@@ -572,12 +741,6 @@ export async function auditActions(
       } while (performance.now() < deadline);
       return result ?? {code:'ACTION-UNVERIFIED',detail:'Click timed out before observation.'};
     })()`);
-    const capture = async (suffix = '') => {
-      const path = 'steps/step-' + (results.length + 1) + suffix + '.png';
-      mkdirSync(join(outputDir, 'steps'), { recursive: true });
-      writeFileSync(join(outputDir, path), await client.screenshot({ format: 'png' }));
-      return path;
-    };
     let preserved: InteractionResult['preserved'];
     const focus = checks[i - independent.length]?.preserveVisual;
     if (focus && !outcome.code && !errors.length) {
@@ -654,11 +817,33 @@ export async function auditActions(
       mode === 'journey' || outcome.code === 'ACTION-HIDDEN' || outcome.effect === 'feedback-only'
         ? await capture(opened ? '-return' : '')
         : undefined;
+    const revealed: NonNullable<InteractionResult['revealed']> = [];
+    if (!outcome.code && !errors.length) {
+      for (const expected of expect.filter((c) => c.reveal)) {
+        const reached = await client.evaluate<boolean>(
+          '(' +
+            scrollToResult.toString() +
+            ')(' +
+            localElement.toString() +
+            ',' +
+            JSON.stringify(expected) +
+            ')',
+        );
+        revealed.push({ id: expected.ueId, screenshot: await capture('-reveal-' + (revealed.length + 1)) });
+        if (!reached) {
+          outcome.code = 'ACTION-REVEAL';
+          outcome.detail = 'Expected text could not be reached by scrolling to ' + expected.ueId + '.';
+          break;
+        }
+      }
+    }
     if (errors.length) record(click, mode, 'ACTION-ERROR', errors.splice(0).join(' ').slice(0, 320));
     else record(click, mode, outcome.code, outcome.detail);
     const result = results[results.length - 1]!;
     if (result.passed && outcome.effect) result.effect = outcome.effect;
+    if (revealed.length) result.revealed = revealed;
     if (preserved) result.preserved = preserved;
+    if (filterScreenshot) result.filterScreenshot = filterScreenshot;
     if (opened) result.returnScreenshot = screenshot;
     if (opened || screenshot) result.screenshot = opened ?? screenshot;
   }

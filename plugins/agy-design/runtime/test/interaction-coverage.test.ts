@@ -49,6 +49,13 @@ test(
     assert.equal(b.actionCoverage?.retained, 0);
     assert.equal(b.actionCoverage?.expected, 1);
     assert.equal(b.actionCoverage?.added, 1);
+    const unlinked = await runDesignProbe(dir, { interactionChecks: [check] });
+    assert.match(unlinked.summary, /Prior coverage retained/);
+    assert.equal(unlinked.passed,false);
+    assert(unlinked.findings.some(f=>f.id==='ACTION-LOST' && f.ueId==='snooze'));
+    assert.equal(unlinked.interactions!.length,b.interactions!.length);
+    const different = await runDesignProbe(dir, { interactionChecks: [{...check,expect:[{ueId:'result',text:'Read',exact:true}]}] });
+    assert(!different.actionCoverage?.lost.length);
     const c = await runDesignProbe(dir, { baselineRunId: b.proof!.runId, repeatBaseline: true });
     assert(c.findings.some((x) => x.id === 'ACTION-LOST' && x.ueId === 'snooze'));
     upsertBoard(dir, board('night', later));
