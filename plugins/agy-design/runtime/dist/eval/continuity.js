@@ -6,6 +6,7 @@ import { join } from 'node:path';
                                                      
                                                       
 import { isolatePreview } from './action-probes.js';
+                                                           
                                                      
 import { localLinks } from '../storage/links.js';
 import { themeDestinations } from '../storage/theme-links.js';
@@ -91,7 +92,7 @@ export function validateNavigation(items                 , edges            , id
 }
 
 // Runs inside the preview. Only declared roles and comparable facts participate.
-export function readRelationships(projectColors          , identity                     ) {
+export function readRelationships(projectColors          , identity                     , isColor                    ) {
   const visible = (el             ) =>
     el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getClientRects().length > 0;
   const nodes = Array.from(document.querySelectorAll             ('[data-design-role],[data-fact]')).filter(
@@ -116,7 +117,7 @@ export function readRelationships(projectColors          , identity             
     const colors = projectColors.filter(
       (name) =>
         /^--ag-inherited-[a-z0-9-]{1,64}$/.test(name) &&
-        /^#[0-9a-f]{3,8}$/i.test(style.getPropertyValue(name).trim()),
+        isColor(style.getPropertyValue(name).trim()),
     );
     if (colors.length) {
       const sheet = new CSSStyleSheet();

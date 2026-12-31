@@ -8,6 +8,7 @@ import { renderedStyles, type ObservedStyles } from './rendered-styles.ts';
 import { inspectLabelInsets,labelFindings } from './control-layout.ts';
 import { readControlSurface,type ControlSurface } from './action-coverage.ts';
 import { reflowSurfaceCss } from '../export/preview-layout.ts';
+import { isRoleColor } from '../shared/role-color.ts';
 import { factIdentity } from './frame-facts.ts';
 import { readRelationships, runJourneys, type Journey, type StepResult, type Relationships } from './continuity.ts';
 import { mountImages } from './preview-assets.ts';
@@ -2933,9 +2934,10 @@ export async function runCdpProbes(
         if(opts.inspectThemes?.has(board.id))surfaces.set(board.id,await client.evaluate<ControlSurface>('('+readControlSurface.toString()+')()'));
         if(opts.collectRoles) {
           const colors = item.pinned ? [] : [...new Set(
-            Array.from((opts.tokensCss??'').matchAll(/(--ag-inherited-[a-z0-9-]{1,64})\s*:\s*#[a-fA-F0-9]{3,8}\s*;/g), m=>m[1]!),
+            Array.from((opts.tokensCss??'').matchAll(/(--ag-inherited-[a-z0-9-]{1,64})\s*:\s*([^;{}]{1,96});/g))
+              .filter(m=>isRoleColor(m[2]!.trim())).map(m=>m[1]!),
           )].slice(0,96);
-          const frame = await client.evaluate<Relationships>('('+readRelationships.toString()+')('+JSON.stringify(colors)+','+factIdentity.toString()+')');
+          const frame = await client.evaluate<Relationships>('('+readRelationships.toString()+')('+JSON.stringify(colors)+','+factIdentity.toString()+','+isRoleColor.toString()+')');
           frames.set(board.id,frame);
           const stats=observed.get(board.id);
           if(stats) stats.rolePaint=frame.items.filter(i=>i.role&&i.response).map(i=>({

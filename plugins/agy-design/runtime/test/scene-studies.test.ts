@@ -599,3 +599,82 @@ test('layout inventory cannot count a theme twin or a locked source as another d
     /unlocked/,
   );
 });
+
+test('project roles keep literal alpha and reject invalid channels, names and trailing tokens', async (t) => {
+  const { root, call } = setup(t);
+  const color = 'rgba(51, 96, 151, 0.145)';
+  const roleTokens = [
+    { role: 'shade', value: color },
+    { role: 'fill', value: 'rgb(0,255,1)' },
+  ];
+  for (const value of [
+    'rgb(-1,0,0)',
+    'rgb(256,0,0)',
+    'rgba(5,1,0,2)',
+    'rgba(5,1,0,-1)',
+    'rgb(0,2,3,.3)',
+    'rgba(0,1,2)',
+    'rgba(1,2,3,.2);color:red',
+    'rgba(var(--r),2,3,.3)',
+    'rgb(0,1,2) url(x)',
+  ]) {
+    await assert.rejects(
+      call('design_index_system', { roleTokens: [roleTokens[0], { role: 'layer', value }] }),
+      /roleTokens\[1\].value/,
+    );
+  }
+  await assert.rejects(
+    call('design_index_system', { roleTokens: [{ role: 'bad.role', value: color }] }),
+    /roleTokens\[0\].role/,
+  );
+  const preview = await call('design_index_system', { roleTokens });
+  await call('design_index_system', { roleTokens, previewOnly: false, expectedHash: preview.previewHash });
+  assert(
+    readFileSync(join(root, '.design/tokens.css'), 'utf8').includes('--ag-inherited-shade: ' + color + ';'),
+  );
+  assert.equal(
+    (await call('design_index_system', { roleTokens })).changes.find(
+      (c: { role: string }) => c.role === 'shade',
+    ).previous,
+    color,
+  );
+});
+
+test(
+  'alpha fills transfer between boards and respond to a browser palette change',
+  { skip: !findChromiumBinary() },
+  async (t) => {
+    const { root, call } = setup(t),
+      value = 'rgba(18, 64, 126, 0.42)',
+      roleTokens = [{ role: 'wash', value }];
+    const preview = await call('design_index_system', { roleTokens });
+    await call('design_index_system', { roleTokens, previewOnly: false, expectedHash: preview.previewHash });
+    for (const id of ['first', 'second']) {
+      upsertBoard(root, {
+        id,
+        platform: 'web',
+        w: 400,
+        h: 600,
+        html:
+          '<main class="page"><button data-ue-id="open" data-design-role="pick" ' +
+          (id === 'first' ? 'data-flow-to="second"' : '') +
+          '>Open</button></main>',
+        css:
+          '.page{--wash:' +
+          (id === 'first' ? 'var(--ag-inherited-wash, ' + value + ')' : value) +
+          '}button{background:var(--wash);padding:18px}',
+      });
+    }
+    const p = await call('design_upsert_board', { id: 'second', inheritRolesFrom: 'first' });
+    assert.equal(p.changes.length, 1);
+    await call('design_upsert_board', {
+      id: 'second',
+      inheritRolesFrom: 'first',
+      expectedRoleHash: p.previewHash,
+    });
+    const result = await runDesignProbe(root, { boardIds: ['first', 'second'] });
+    const observed = JSON.parse(readFileSync(result.reportPath, 'utf8')).observed;
+    for (const id of ['first', 'second'])
+      assert.deepEqual(observed[id].rolePaint, [{ role: 'pick', id: 'open', text: false, fill: true }]);
+  },
+);

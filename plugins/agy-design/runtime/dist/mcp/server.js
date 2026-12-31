@@ -892,7 +892,7 @@ export function createDesignMcpServer(opts
             type:'array',minItems:2,maxItems:32,uniqueItems:true,items:{type:'string'},
             description:'With previewOnly:true, count repeated px/rem spacing, type and corner values across selected editable source board IDs. Omit theme copies. Returns observations only.',
           },
-          roleTokens:{type:'array',minItems:1,maxItems:96,description:'Bind existing project values to named roles. Preview first. Match source values, do not infer branding from a screenshot.',items:{type:'object',required:['role','value'],properties:{role:{type:'string'},value:{type:'string'}}}},
+          roleTokens:{type:'array',minItems:1,maxItems:96,description:'Preview existing project values first. Use hyphenated lowercase roles such as panel-edge. Values accept hex, comma-separated rgb or rgba (integer channels, decimal alpha) and simple dimensions. Match the source.',items:{type:'object',required:['role','value'],properties:{role:{type:'string'},value:{type:'string'}}}},
           expectedHash:{type:'string',description:'For an authorized project-wide role edit only. Pass previewHash with identical roleTokens and previewOnly:false.'},
           focusTerms:{type:'array',minItems:1,maxItems:8,items:{type:'string',minLength:2,maxLength:56},description:'With previewOnly:true, locate named product terms in the current or linked code workspace. Returns relative paths and line numbers only. No token import or codeRoot override.'},
           maxComponents: { type: 'number' },

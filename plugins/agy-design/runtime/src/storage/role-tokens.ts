@@ -1,3 +1,4 @@
+import { isRoleColor } from '../shared/role-color.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { readDependency } from './build-inputs.ts';
 import { updateSystem } from './design-system.ts';
@@ -5,15 +6,15 @@ import { applyOps } from './workspace.ts';
 import { compileTokensToCss, readManifest, sha256Hex, withBoardLock } from './topology.ts';
 
 const validRole = /^[a-z][a-z0-9-]{0,63}$/;
-const validValue =
-  /^(?:#[a-fA-F0-9]{3,4}|#[a-fA-F0-9]{6}(?:[a-fA-F0-9]{2})?|(?:0|[1-9]\d{0,4})(?:\.\d{1,6})?(?:px|rem|em|%|ms|s|deg)?)$/;
+const validValue = (value: string) =>
+  isRoleColor(value) || /^(?:0|[1-9]\d{0,4})(?:\.\d{1,6})?(?:px|rem|em|%|ms|s|deg)?$/.test(value);
 type Binding = { role: string; value: string };
 
 export function roleTokens(root: string) {
   const tokens = JSON.parse(readDependency(root, 'tokens.json')?.toString() || '{}');
   return Object.entries(tokens.inherited ?? {}).flatMap(([role, entry]) => {
     const value = (entry as { $value?: unknown } | null)?.$value;
-    return validRole.test(role) && typeof value === 'string' && validValue.test(value)
+    return validRole.test(role) && typeof value === 'string' && validValue(value)
       ? [{ role, value, cssVar: '--ag-inherited-' + role }]
       : [];
   });
@@ -50,17 +51,25 @@ export function bindRoles(root: string, args: Record<string, unknown>) {
   if (!Array.isArray(raw) || !raw.length || raw.length > 96) throw Error('Supply 1–96 role tokens');
   const names = new Set<string>();
   const rows = raw
-    .map((b: Binding) => {
+    .map((b: Binding, index) => {
       if (
         !b ||
         typeof b.role !== 'string' ||
         !validRole.test(b.role) ||
         ['constructor', 'prototype'].includes(b.role) ||
-        names.has(b.role) ||
-        typeof b.value !== 'string' ||
-        !validValue.test(b.value)
+        names.has(b.role)
       )
-        throw Error('Expected unique lowercase roles and simple color or dimension values');
+        throw Error(
+          'roleTokens[' +
+            index +
+            '].role must be unique and start with a lowercase letter. Use lowercase letters, digits and hyphens, up to 64 characters.',
+        );
+      if (typeof b.value !== 'string' || !validValue(b.value))
+        throw Error(
+          'roleTokens[' +
+            index +
+            '].value requires hex, comma-separated rgb/rgba with integer channels and optional decimal alpha, or a simple dimension.',
+        );
       names.add(b.role);
       return { role: b.role, value: b.value };
     })

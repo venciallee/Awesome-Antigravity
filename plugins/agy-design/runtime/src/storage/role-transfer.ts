@@ -79,7 +79,7 @@ export function roleTransfer(root: string, id: string, referenceId: string) {
   for (const [key, item] of declarations(css.text)) {
     const previous = originals.get(key);
     if (!previous || !item) continue;
-    const m = /^var\(\s*(--ag-inherited-[a-z0-9-]+)\s*(?:,\s*([a-zA-Z0-9#%.]+)\s*)?\)$/.exec(previous.value);
+    const m = /^var\(\s*(--ag-inherited-[a-z0-9-]+)\s*(?:,\s*([a-zA-Z0-9#%.]+|rgba?\([0-9., \t]+\))\s*)?\)$/i.exec(previous.value);
     if (!m) continue;
     const token = m[1]!,
       literal = item.value,

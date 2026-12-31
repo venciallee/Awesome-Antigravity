@@ -87,6 +87,8 @@ For animation, supply a normalized `region` inside the `changed` element of a pl
 
 The studio view returns up to 24 inherited roles per page, prioritizing bindings in the reference source. Pass `rolePage` up to `system.rolePages` to retrieve more with the same board selection. Review prominent editable headings at actual size. A long initial value may be clipped even when it can scroll during editing.
 
+Use lowercase role names with hyphens, such as `panel-edge`. Color values accept hex or comma-separated `rgb()` and `rgba()` literals with 0–255 integer channels and a 0–1 decimal opacity. Preserving the exact alpha avoids rounding translucent borders.
+
 Where project-wide token editing is authorized, preview `design_index_system` with `roleTokens: [{"role":"label-ink","value":"#203731"}]`. Inspect the affected drafts and source values, then pass the same list with `previewOnly:false` and `expectedHash` from `previewHash`. Use the returned `var(--ag-inherited-label-ink)` in matching roles. This writes project token files and may affect every consumer. Keep separate values for different themes and platforms.
 
 To carry role bindings to an unlocked source draft, call `design_upsert_board` with `id` and `inheritRolesFrom` set to the reference board ID. The preview lists matching CSS aliases on the same platform. It considers simple top-level selectors, matching custom property names and identical scalar values tied to registered project roles. Ambiguous declarations and nested rules need manual inspection. After reviewing an authorized edit, pass the same IDs with `expectedRoleHash` set to the returned `previewHash`. Only the target CSS changes. Refresh untouched theme copies separately and check both appearances.
@@ -405,6 +407,8 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 动画回放可在 `changed` 元素内指定局部区域 `region`，如 `{"x":0.2,"y":0.1,"width":0.3,"height":0.4}`。各值按元素宽高归一化。对照保存的前后两帧查看具体动作，像素变化本身不能证明姿势正确。
 
 studio 视图优先列出参考源码中用到的继承角色，每页最多 24 个。保持相同的画板选择，用 `rolePage` 翻到 `system.rolePages` 指定的最后一页。实际查看可编辑标题，留意未聚焦时长标题是否显示完整。
+
+角色名使用小写字母和连字符，例如 `panel-edge`。颜色可用十六进制，也可用逗号分隔的 `rgb()` 或 `rgba()`，通道为 0 到 255 的整数，透明度为 0 到 1 的小数。半透明边框可直接保留原始透明度。
 
 获准调整项目设计系统时，先用 `design_index_system` 传入 `roleTokens: [{"role":"label-ink","value":"#203731"}]` 预览，核对受影响的草稿和原始值。确认范围后传入相同列表、`previewOnly:false` 及取自 `previewHash` 的 `expectedHash`。在匹配的样式中使用 `var(--ag-inherited-label-ink)`。该操作会写入项目令牌文件，可能影响所有使用者。不同平台或主题应使用各自的值。
 

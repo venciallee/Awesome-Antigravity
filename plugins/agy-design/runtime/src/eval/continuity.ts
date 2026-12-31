@@ -6,6 +6,7 @@ import type { FlowEdge } from '../types.ts';
 import type { CdpBoardInput } from './cdp-probes.ts';
 import type { EvalFinding } from './static-probes.ts';
 import { isolatePreview } from './action-probes.ts';
+import type { isRoleColor } from '../shared/role-color.ts';
 import type { factIdentity } from './frame-facts.ts';
 import { localLinks } from '../storage/links.ts';
 import { themeDestinations } from '../storage/theme-links.ts';
@@ -91,7 +92,7 @@ export function validateNavigation(items: CdpBoardInput[], edges: FlowEdge[], id
 }
 
 // Runs inside the preview. Only declared roles and comparable facts participate.
-export function readRelationships(projectColors: string[], identity: typeof factIdentity) {
+export function readRelationships(projectColors: string[], identity: typeof factIdentity, isColor: typeof isRoleColor) {
   const visible = (el: HTMLElement) =>
     el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getClientRects().length > 0;
   const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-design-role],[data-fact]')).filter(
@@ -116,7 +117,7 @@ export function readRelationships(projectColors: string[], identity: typeof fact
     const colors = projectColors.filter(
       (name) =>
         /^--ag-inherited-[a-z0-9-]{1,64}$/.test(name) &&
-        /^#[0-9a-f]{3,8}$/i.test(style.getPropertyValue(name).trim()),
+        isColor(style.getPropertyValue(name).trim()),
     );
     if (colors.length) {
       const sheet = new CSSStyleSheet();
