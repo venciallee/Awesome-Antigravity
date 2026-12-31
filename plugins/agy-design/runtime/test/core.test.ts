@@ -358,6 +358,16 @@ describe('6-Stage Zero-CDN Board Compiler', () => {
 });
 
 describe('Build Bundler, Doctor & MCP JSON-RPC Server', () => {
+  it('retains meaningful whitespace when compacting type padding', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'design-padding-'));
+    try {
+      writeFileSync(join(dir,'sample.ts'), 'export const title: string = "A    B";\nexport const note: string = `line\\n  padded  文本`;');
+      const bundle=bundleDirectoryToIife(dir,['./sample.js'],'__PAD__');
+      assert.ok(bundle.includes('"A    B"') && bundle.includes('  padded  文本'));
+      assert.ok(!bundle.includes('title         ='));
+    } finally { rmSync(dir,{recursive:true,force:true}); }
+  });
+
   it('bundles ESM modules into collision-free offline IIFE via build.mjs', () => {
     const dir = makeTempDir('ag-bundle-');
     writeFileSync(

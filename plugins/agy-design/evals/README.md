@@ -218,3 +218,33 @@ node evals/game-cg/ci.mjs --base /path/to/previous/plugins/agy-design --output "
 - 缺少浏览器、运行异常、当前版本回放失败、漏题或未按预期识别 11 个故障反例中的任意一个，任务都会失败。基线个别题无法运行时会单独报告，当前版本仍须通过。
 - 用相同输入对比前后版本，摘要列出每题变化最大的画面差异比例。任一颜色或透明度通道差值超过 16（满量程 255）就计为变化像素。纯画面变化留给人工核对。在七天内下载 `game-cg` 产物查看 PNG、JSON 和 Markdown。输出目录放在仓库外。
 - CI 使用仓库内的运行时、组件和游戏设计包，不登录生成服务、不消耗模型额度、不评价审美。涉及指令和模型行为的变更仍需按前文的生成流程另行评测，固定画面未变无法证明模型输出未变。
+
+### Independent Game & CG pilot / 独立游戏与 CG 试点
+
+Keep private inputs and outputs outside the plugin. Use 24 new families, six each for
+`detail`, `optics`, `acting`, `feel`. Each JSON array entry needs a unique `id`, `family`,
+`track`, generator `brief`, neutral panel `task`, aligned `states` and `frames` as two
+equal lists of matching PNG paths relative to the file. Freeze only after checking for
+leakage. Issue a different seat to each reviewer. The offline diagnostic ballot contains
+images, never the key. Keep the assignment folder private.
+
+```sh
+node evals/game-cg/trial.mjs freeze tasks.json study-dir
+node evals/game-cg/trial.mjs issue tasks.json study-dir seat-01
+node evals/game-cg/trial.mjs receive answers.json study-dir
+node evals/game-cg/trial.mjs report predictions.json study-dir
+```
+
+Predictions are a JSON list with `id`, frozen `stamp`, evidence `arm` (A keyframes,
+B playback and event crops, C adds controlled tests, U equal-count uniform sampling),
+distinct anonymous session codes `forward`, `reverse` and their choices `first`, `second`
+(left, right, tie or neither). The first order has the original on the left.
+The report measures visual vote share only. It does not launch models or certify play,
+delivery or improvement. Missing families and order instability prevent a full estimate.
+
+私有题面与结果放在仓库外。准备 24 个独立家族，精细度、光学、表演、手感各 6 个。
+每题提供唯一编号、家族、专项、独立生成需求、中立的评审任务、状态名称和两套同尺寸对应帧。
+冻结前人工排查泄漏。每位评审单独发放随机顺序的离线页，只发 HTML，保留本地映射。
+A 看关键帧，B 增加播放和事件局部，C 再加控制实验，U 为相同帧数的均匀抽样。
+模型两种顺序使用不同会话。每题至少三名独立评审，缺题或换序不稳时不报完整一致率。
+页面只评画面，手感与表演仍需独立试玩、无提示辨认和另一批样本确认。

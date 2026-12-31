@@ -217,7 +217,15 @@ export function bundleDirectoryToIife(dir, entryCandidates, globalExportName) {
     const modId = (rel.startsWith('../') ? '' : './') + rel.replace(/\.ts$/, '.js');
     let source = readFileSync(file, 'utf8');
     if (file.endsWith('.ts')) {
-      source = stripTypeScriptTypes(source, { mode: 'strip' });
+      // Strip mode pads erased types to preserve source offsets. The inline
+      // page needs line breaks, but not columns. Leave original whitespace
+      // (including string and template content) untouched.
+      const original = source;
+      source = stripTypeScriptTypes(original, { mode: 'strip' });
+      if (source.length === original.length) {
+        source = source.replace(/ {2,}/g, (spaces, start) =>
+          original.slice(start, start + spaces.length) === spaces ? spaces : ' ');
+      }
     }
     const transformed = transformEsmToInlineModule(source, modId);
     modules.push({ modId, code: transformed });
