@@ -7,6 +7,7 @@ import { studioContext } from '../storage/studio-context.ts';
 import { directionEvidence, recoverDraft, readRun, verifiedShots, draftReference, replayInputs } from '../eval/revisions.ts';
 import { designContext, saveDirection } from '../storage/direction.ts';
 import { reviewBatch, pairedReviewBatch } from '../eval/review.ts';
+import { repairSamples } from '../eval/repair.ts';
 import { recentChecks } from '../eval/plan-history.ts';
 import { currentProof,recordReview } from '../eval/proof.ts';
 import { layerHashes, type SourceEdit } from '../storage/source-edit.ts';
@@ -1580,8 +1581,17 @@ export function createDesignMcpServer(opts?: {
         lines.push('The workspace palette matches starter values. Treat token warnings as unresolved. Inspect the actual project standard before binding styles. Do not recolor approved work or create aliases only to raise coverage.');
       const failedSteps=(res.interactions??[]).filter(s=>!s.passed && s.screenshot)
         .sort((a,b)=>Number(b.mode==='journey')-Number(a.mode==='journey'));
-      if(runPath && failedSteps.length) {
-        lines.push('Inspect failed actions before revising: '+JSON.stringify(failedSteps.slice(0,5).map(s=>({
+      const samples = runPath ? repairSamples(res.interactions ?? [], runPath) : [];
+      if (samples.length) {
+        lines.push('Compare action failures with the previous step and a passing size. Rectangles are [left, top, right, bottom] in CSS px. Trigger and before are pre-click, result is post-click. ' + JSON.stringify(samples));
+        if (samples.some(s => s.repair.kind === 'retained'))
+          lines.push('The requested phrase stayed but surrounding text changed. Inspect duplicated or conditional detail within the trigger. Preserve the complete checked value. Keep secondary evidence available without repeating it in the open summary.');
+        if (samples.some(s => s.repair.kind !== 'retained'))
+          lines.push('Compare the visible span of the trigger and its feedback with the viewport. If they cannot fit together, recompose the relationship. Keep the selector, current status and primary result in reach, with separate scrolling for a long collection or detail. Recheck at large text.');
+      }
+      const remainingSteps = failedSteps.filter(s => !s.repair);
+      if(runPath && remainingSteps.length) {
+        lines.push('Inspect failed actions before revising: '+JSON.stringify(remainingSteps.slice(0,5).map(s=>({
           board:s.boardId,click:s.click,detail:s.detail.slice(0,180),image:runPath+s.screenshot,
         }))));
       }

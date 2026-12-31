@@ -46,6 +46,15 @@ import { join } from 'node:path';
                                                  
                                                            
                                                                                      
+            
+                   
+                                                               
+                       
+                      
+                     
+                      
+                                            
+    
                  
  
 
@@ -445,11 +454,19 @@ function inspectActions(lookup                     ) {
         !el.closest(notice),
     );
   }
+  // Report CSS coordinates only. Neither the expected copy nor the full
+  // before/after text belongs in the repair summary.
+  const bounds = (node                    ) => {
+    if (!node || !visible(node)) return [];
+    const b = node.getBoundingClientRect();
+    return [b.left, b.top, b.right, b.bottom].map(n => Math.round(n));
+  };
   const matchingIntent = (intent        ) =>
     Array.from(root.querySelectorAll             ('[data-intent]')).filter(
       (el) => el.dataset.intent === intent && visible(el) && enabled(el),
     );
   return {
+    bounds,
     filteredRows,
     listWindow,
     extent,
@@ -503,6 +520,8 @@ function inspectActions(lookup                     ) {
         before,
         siblings,
         initial,
+        positions: expected.map(c => bounds(find(c.ueId))),
+        trigger: bounds(el),
         size: extent(resize),
         list: listWindow(resize),
         snapshot: content(el),
@@ -771,6 +790,8 @@ export async function auditActions(
                      
                          
                                  
+                        
+                            
                                                    
                                
                                                  
@@ -828,8 +849,9 @@ export async function auditActions(
                      
                                            
                                                  
+                                           
       (`(async () => {
-      const {find,visible,state,normalize,matchingIntent,content,panelText,staleGraphic,settling,extent,listWindow} = ${inspect};
+      const {find,bounds,visible,state,normalize,matchingIntent,content,panelText,staleGraphic,settling,extent,listWindow} = ${inspect};
       const resize = ${JSON.stringify(resize ?? null)};
       const size = ${JSON.stringify(target.size ?? null)};
       const list = ${JSON.stringify(target.list ?? null)};
@@ -837,7 +859,7 @@ export async function auditActions(
       const trip = ${JSON.stringify(trip ?? null)};
       const edit = ${JSON.stringify(edit ?? null)};
       const singleUse = ${JSON.stringify(intent ?? null)};
-      const {attr,wanted,before,siblings,initial,snapshot,panelWasVisible} = ${JSON.stringify(target)};
+      const {attr,wanted,before,siblings,initial,snapshot,panelWasVisible,trigger,positions} = ${JSON.stringify(target)};
       const checks = ${JSON.stringify(expect)};
       const started = performance.now();
       const deadline = started + 1400;
@@ -881,21 +903,25 @@ export async function auditActions(
           continue;
         }
         // Describe the first failing predicate without logging any user text.
-        let failure;
+        let failure,repair;
         for (const [i,c] of checks.entries()) {
           const node = find(c.ueId);
-          let reason;
+          let reason,kind,extra;
           if (!node) reason = 'target missing';
           else if (!visible(node)) reason = 'target hidden';
           else if (!c.reveal) {
             const rect = node.getBoundingClientRect();
             if (rect.bottom<=0 || rect.right<=0 || rect.top>=innerHeight || rect.left>=innerWidth) {
               reason = 'target outside the viewport after the action';
+              kind = 'outside';
             } else {
               const cx = (Math.max(0,rect.left)+Math.min(innerWidth,rect.right))/2;
               const cy = (Math.max(0,rect.top)+Math.min(innerHeight,rect.bottom))/2;
               const front = document.elementFromPoint(cx,cy);
-              if (!front || (!node.contains(front) && !front.contains(node))) reason = 'target covered at its center';
+              if (!front || (!node.contains(front) && !front.contains(node))) {
+                reason = 'target covered at its center';
+                kind = 'covered';
+              }
             }
           }
           if (!reason) {
@@ -904,20 +930,30 @@ export async function auditActions(
             if (c.exact ? actual!==wantedText : !actual.includes(wantedText))
               reason = c.exact ? 'visible text differs from the exact value' : 'visible text lacks the requested phrase';
             else if (c.change==='appears' && initial[i]!==null) reason = 'already visible before the action';
-            else if ((c.change==='updates' || c.change==='unchanged') && initial[i]===null)
+            else if ((c.change==='updates' || c.change==='unchanged') && initial[i]===null) {
               reason = 'no visible value before the action for '+c.change;
+              if (positions[i].length) kind = 'absent-before';
+            }
             else if (c.change==='updates' && initial[i]===actual) reason = ${filter
               ? "'visible value already matched after filtering and did not change on selection. Check the filtered view separately from the row click'"
               : "'visible value did not change'"};
-            else if (c.change==='unchanged' && initial[i]!==actual) reason = 'visible value changed unexpectedly';
+            else if (c.change==='unchanged' && initial[i]!==actual) {
+              reason = 'visible value changed unexpectedly';
+              if (initial[i].includes(wantedText)) {
+                kind = 'retained';
+                extra = initial[i].includes(actual) ? 'removed' : actual.includes(initial[i]) ? 'added' : 'changed';
+              }
+            }
           }
           if (reason) {
+            if (kind) repair = {kind,target:c.ueId,viewport:[innerWidth,innerHeight],
+              trigger,result:bounds(node),before:positions[i],extra};
             failure = 'Expectation on '+c.ueId+' failed: '+reason+'.';
             break;
           }
         }
         if (failure) {
-          result = {code:'ACTION-EXPECT',detail:failure};
+          result = {code:'ACTION-EXPECT',detail:failure,repair};
           continue;
         }
         if (singleUse && matchingIntent(singleUse).length) {
@@ -1117,6 +1153,7 @@ export async function auditActions(
     if (errors.length) record(click, mode, 'ACTION-ERROR', errors.splice(0).join(' ').slice(0, 320));
     else record(click, mode, outcome.code, outcome.detail);
     const result = results[results.length - 1] ;
+    if (!result.passed && outcome.repair) result.repair = outcome.repair;
     if (result.passed && outcome.expansion) result.expansion = outcome.expansion;
     if (result.passed && outcome.effect) result.effect = outcome.effect;
     if (revealed.length) result.revealed = revealed;
