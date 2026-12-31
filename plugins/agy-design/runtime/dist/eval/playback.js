@@ -1,5 +1,5 @@
 import { checkLiveRoles,                      } from './role-states.js';
-import { frameFinding } from './frame-facts.js';
+import { frameFindings } from './frame-facts.js';
 import { searchControls, validateRoute,                 } from './route.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -214,8 +214,8 @@ export async function auditPlayback(
     }
     if (errors.length) detail = errors.splice(0).join(' ').slice(0, 240);
     const { exposed: observedRoles, controls } = await checkLiveRoles(client, step.boardId, liveRoles, screenshot, findings);
-    const mismatch = await frameFinding(client, step.boardId, screenshot);
-    if (mismatch) findings.push(mismatch);
+    const mismatch = await frameFindings(client, step.boardId, screenshot);
+    findings.push(...mismatch);
     writeFileSync(join(outputDir, screenshot), await client.screenshot());
     results.push({ boardId: step.boardId, timeMs, screenshot, passed: !detail, detail, ...(!detail && observedRoles.length ? {observedRoles}:{}), ...(!detail && controls.length ? {controls}:{}), ...(regionImages ? {regionImages}:{}), ...(route ? { route } : {}) });
     if (detail) findings.push({

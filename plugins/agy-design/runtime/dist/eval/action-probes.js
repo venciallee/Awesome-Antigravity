@@ -1,5 +1,5 @@
 import { checkLiveRoles,                      } from './role-states.js';
-import { frameFinding } from './frame-facts.js';
+import { frameFindings } from './frame-facts.js';
 import { measureMobileText } from './mobile-text.js';
 import { localElement } from '../shared/lookup.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -676,9 +676,9 @@ export async function auditActions(
     );
     return;
   }
-  const openingConflict = await frameFinding(client, boardId,
+  const openingConflict = await frameFindings(client, boardId,
     narrowScale ? 'the opening frame at 320px and ' + narrowScale * 100 + '% text' : 'the opening frame');
-  if (openingConflict) findings.push(openingConflict);
+  findings.push(...openingConflict);
   const { ids, declared } = await client.evaluate                                       (`(()=>{
     const {ids,find}=${inspect};
     return {ids,declared:${JSON.stringify(checks.map((s) => s.click))}.map(id=>find(id)?.dataset.ueId??id)};
@@ -1111,8 +1111,8 @@ export async function auditActions(
     if (mode === 'journey' && !outcome.code && !errors.length) {
       const image = 'steps/step-' + (results.length + 1) + '.png';
       ({ exposed: observedRoles, controls } = await checkLiveRoles(client, boardId, liveRoles, image, findings));
-      const mismatch = await frameFinding(client, boardId, image);
-      if (mismatch) findings.push(mismatch);
+      const mismatch = await frameFindings(client, boardId, image);
+      findings.push(...mismatch);
     }
     let opened                    ;
     if (trip && !outcome.code && !errors.length) {

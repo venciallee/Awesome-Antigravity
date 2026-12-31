@@ -3,7 +3,11 @@ import type { BoardEntry } from '../types.ts';
 import type { EvalFinding } from './static-probes.ts';
 
 // Runs in the measured document. Keep geometry and roles, never extract the copy.
-export function readComposition(area: typeof unionArea, bounds: typeof visibleBounds) {
+export function readComposition(
+  area: typeof unionArea,
+  bounds: typeof visibleBounds,
+  measureRows?: typeof import('./row-layout.ts').measureRows,
+) {
   const w = innerWidth,
     h = innerHeight;
   const visible = (el: Element) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
@@ -138,7 +142,9 @@ export function readComposition(area: typeof unionArea, bounds: typeof visibleBo
         }
       }
   }
+  const rowGroups = measureRows?.(bounds);
   return {
+    ...(rowGroups?.length ? { rowGroups } : {}),
     anchors,
     crop: r ? crop : undefined,
     invalidCrop: crop !== undefined && !r,

@@ -4,6 +4,7 @@ import { unionArea, visibleBounds } from './geometry.js';
 import { keyboardPath } from './keyboard.js';
 import { listStudy } from './collection.js';
 import { readComposition,                 } from './composition.js';
+import { measureRows } from './row-layout.js';
 import { renderedStyles,                     } from './rendered-styles.js';
 import { inspectLabelInsets,labelFindings } from './control-layout.js';
 import { readControlSurface,                    } from './action-coverage.js';
@@ -2907,7 +2908,14 @@ export async function runCdpProbes(
         }
 
         if(runLayer1 && (['web','ios','android','doc'].includes(board.platform)||html.includes('data-composition')||html.includes('data-preview-crop')))
-          compositions.set(board.id,await client.evaluate             ('('+readComposition.toString()+')('+unionArea.toString()+','+visibleBounds.toString()+')'));
+        {
+          const includeRows = ['web','ios','android'].includes(board.platform) &&
+            /data-design-role|<article\b|<li\b|listitem/i.test(item.html);
+          const readers = [unionArea.toString(), visibleBounds.toString()];
+          if (includeRows) readers.push(measureRows.toString());
+          compositions.set(board.id, await client.evaluate             (
+            '(' + readComposition.toString() + ')(' + readers.join(',') + ')'));
+        }
         const layout=compositions.get(board.id);
         if(layout?.crop){
           const [cw,ch]=layout.crop.split(':').map(Number);

@@ -1,3 +1,4 @@
+import { actionBinding } from '../shared/board-actions.ts';
 import { createFlowChoices } from '../shared/flow-choices.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -616,12 +617,7 @@ export function buildStandaloneOfflineHtml(opts: {
         `    const boardRoot = document.querySelector('.agy-board[data-board-id=' + ${JSON.stringify(JSON.stringify(ctrl.boardId))} + ']');`,
         `    if (boardRoot) {`,
         `      ((boardRoot) => {`,
-        `        const onAction = (action, handler) => {`,
-        `          boardRoot.addEventListener('click', (event) => {`,
-        `            const target = event.target && event.target.closest ? event.target.closest('[data-action="' + action + '"]') : null;`,
-        `            if (target && boardRoot.contains(target)) handler(event, target);`,
-        `          });`,
-        `        };`,
+        actionBinding,
         safeCode,
         `      })(boardRoot);`,
         `    }`,

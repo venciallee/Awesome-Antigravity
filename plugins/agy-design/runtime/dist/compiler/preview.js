@@ -1,3 +1,4 @@
+import { actionBinding } from '../shared/board-actions.js';
 import { declaredSurfaceMode } from '../storage/html-patcher.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -86,15 +87,7 @@ export function boardControllerScript(logic        , rootId         )         {
 (() => {
   const boardRoot = ${rootId ? 'document.getElementById(' + JSON.stringify(rootId) + ')' : 'document.body'};
   if (!boardRoot) return;
-  const onAction = (actionName, handler) => {
-    boardRoot.addEventListener('click', (ev) => {
-      const target = ev.target && ev.target.closest ? ev.target.closest('[data-action]') : null;
-      if (!target || !boardRoot.contains(target)) return;
-      if (actionName === '*' || target.getAttribute('data-action') === actionName) {
-        handler(ev, target);
-      }
-    });
-  };
+  ${actionBinding}
   try {
     ${safeLogic}
   } catch (err) {

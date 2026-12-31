@@ -3,7 +3,11 @@
                                                       
 
 // Runs in the measured document. Keep geometry and roles, never extract the copy.
-export function readComposition(area                  , bounds                      ) {
+export function readComposition(
+  area                  ,
+  bounds                      ,
+  measureRows                                               ,
+) {
   const w = innerWidth,
     h = innerHeight;
   const visible = (el         ) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
@@ -138,7 +142,9 @@ export function readComposition(area                  , bounds                  
         }
       }
   }
+  const rowGroups = measureRows?.(bounds);
   return {
+    ...(rowGroups?.length ? { rowGroups } : {}),
     anchors,
     crop: r ? crop : undefined,
     invalidCrop: crop !== undefined && !r,
