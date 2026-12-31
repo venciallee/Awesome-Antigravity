@@ -1,4 +1,5 @@
 import { checkLiveRoles, type ControlEmphasis } from './role-states.ts';
+import { rowChanges, sampleRows } from './row-changes.ts';
 import { frameFindings } from './frame-facts.ts';
 import { searchControls, validateRoute, type RouteCheck } from './route.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -155,6 +156,8 @@ export async function auditPlayback(
     return client.screenshot({clip});
   };
   mkdirSync(join(outputDir, 'playback'), { recursive: true });
+  const trackRows = /data-design-role|<article\b|<li\b|listitem/i.test(html);
+  let priorRows = trackRows ? await sampleRows(client) : [];
   let timeMs = 0;
   for (const step of steps) {
     const screenshot = 'playback/frame-' + (results.length + 1) + '.png';
@@ -216,6 +219,12 @@ export async function auditPlayback(
     const { exposed: observedRoles, controls } = await checkLiveRoles(client, step.boardId, liveRoles, screenshot, findings);
     const mismatch = await frameFindings(client, step.boardId, screenshot);
     findings.push(...mismatch);
+    if (trackRows) {
+      const rows = detail ? [] : await sampleRows(client);
+      if (rows.length && priorRows.length)
+        findings.push(...rowChanges(priorRows, rows, step.boardId, screenshot));
+      priorRows = rows;
+    }
     writeFileSync(join(outputDir, screenshot), await client.screenshot());
     results.push({ boardId: step.boardId, timeMs, screenshot, passed: !detail, detail, ...(!detail && observedRoles.length ? {observedRoles}:{}), ...(!detail && controls.length ? {controls}:{}), ...(regionImages ? {regionImages}:{}), ...(route ? { route } : {}) });
     if (detail) findings.push({

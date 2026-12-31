@@ -1503,10 +1503,11 @@ export function createDesignMcpServer(opts?: {
         (a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9),
       );
       const lines: string[] = [res.summary];
-      const hidden = res.findings.find(f => f.id === 'STATE-HIDDEN-TEXT');
+      const highlights = res.review?.highlights ?? res.findings;
+      const hidden = highlights.find(f => f.id === 'STATE-HIDDEN-TEXT');
       if (hidden) lines.push('STATE-HIDDEN-TEXT ' + hidden.boardId + '/' +
         (hidden.ueId ?? 'panel') + ' ' + hidden.message + ' ' + hidden.fixHint);
-      for (const finding of res.findings.filter(f => f.id === 'SYSTEM-EMPHASIS').slice(0,4))
+      for (const finding of highlights.filter(f => f.id === 'SYSTEM-EMPHASIS').slice(0,4))
         lines.push('SYSTEM-EMPHASIS ' + finding.boardId + '/' + (finding.ueId ?? 'control') + ' ' + finding.message);
       const groups = Object.entries(res.compositions ?? {}).flatMap(([board, layout]) =>
         Object.hasOwn(res.images ?? {}, board) ? (layout.rowGroups ?? []).map(group => ({board,...group})) : []
@@ -1517,6 +1518,10 @@ export function createDesignMcpServer(opts?: {
           groups.map(g=>g.board+' '+g.role+' '+g.rows.map(r=>(r.id||'?')+' '+r.height+'/'+r.lines+'/'+r.actionWidth+' '+r.treatment+(r.shortTail?' short final fragment':'')).join(', ')).join(' | '));
         lines.push('Compare real copy, nested padding and action treatment against the reference. Keep equivalent actions recognizable. Check very short final lines. A display name can lead if the exact identifier remains accessible. Retain distinguishing text, user copy and required status. Allow needed wrapping. Do not shrink type or tap targets.');
       }
+      const rowChanges = highlights.filter(f => f.id === 'ROW-STATE-CHANGE').slice(0,4);
+      for (const item of rowChanges)
+        lines.push('ROW-STATE-CHANGE ' + item.boardId + '/' + item.ueId + ' ' + item.message);
+      if (rowChanges.length) lines.push(rowChanges[0]!.fixHint!);
       if(res.proof)lines.push('Scope '+res.proof.profile+': '+res.proof.status+' · '+res.proof.runId+' · fit '+res.proof.fit+', reflow '+res.proof.reflow+', automatic '+res.proof.autoClicks+', declared '+res.proof.declaredSteps+'. '+res.proof.missing.join(', '));
       if (res.proof?.missing.some(item => item.includes(':role:')))
         lines.push('Unverified direction roles. Inspect the intended visible surfaces and their data-design-role attributes. Shared roles need matching rendered instances to compare.');

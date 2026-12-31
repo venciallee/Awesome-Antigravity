@@ -103,6 +103,12 @@ To carry role bindings to an unlocked source draft, call `design_upsert_board` w
 
 **Inspect repeated rows before changing type.** For web and phone previews, the browser looks for fully visible, vertically aligned siblings with a shared `data-design-role` or list or article markup and a single trailing control or a whole-row action. In `compositions[board].rowGroups`, compare row heights, painted line counts, action widths and space from the start of text to the action. Measurements use the authored width and omit the words themselves. They cover up to four groups and eight rows per group. The tool highlights groups with a row over two lines, a very short wrapped fragment or different action treatments. A necessary wrap is fine. Keep the full value available if you simplify a summary, and recheck enlarged text. A verified studio reference can also include these groups.
 
+**Review the whole design.** Use the [design review guide](../../plugins/agy-design/skills/design/references/design-review.md) to distinguish the first impression and creative idea from craft, product decisions, interaction, edit control, consistency, handoff and iteration cost. Tailor the review to the medium. Mark missing evidence explicitly.
+
+**Assess reading comfort.** At the intended size, follow the focal point through the longest real label to the next action. After the action, check whether the reader can find their place again. Visual reviews allow different proportions when they improve legibility or fit. Explicit layout constraints still apply.
+
+**Compare a row after a decision.** Keep a stable `data-ue-id` on each row and a shared `data-design-role` for comparable items. During successful click journeys and playback, `ROW-STATE-CHANGE` points to a captured frame where a row grew with extra lines, gained a short final fragment or changed how it offers an action. Only comparable visible rows on the same board and viewport are matched. Inspect the status and the next action in context before changing the text. The note alone does not fail a check.
+
 **Compare the emphasis in a list.** If the summary comparison below is unavailable and at least three complete rows (at least half the visible complete rows) have small, filled text labels, a full browser probe can produce an original and a trial with the label backgrounds removed. Open the two files under `compositions[board].labelStudy.images` in the run folder. Check contrast and which items draw attention before choosing a treatment. The trial leaves the draft unchanged and stays outside acceptance evidence.
 
 **Compare a list with and without a summary.** When at least three distinct short labels in a visible summary each recur in a different row, the browser can try hiding that block in a disposable preview. For a gain in space, the probe returns two local PNG paths under `.design/.eval/<run>/studies/`, the shift of the first row and counts of fully visible rows. On a verified expansion with a single group of repeated, tagged actions, the report also counts rows visible in both states and how many gained visible text nodes. Wrapping one label onto another line does not add a text node. A fact may recur below the fold. Keep the summary if it helps people decide what to open. Neither image replaces the saved draft or counts as approval evidence. The comparison runs locally for mobile and web boards with layout and interaction checks enabled.
@@ -436,6 +442,12 @@ studio 视图优先列出参考源码中用到的继承角色，每页最多 24 
 **验证第二次点击。** 预览、离线导出和交付的控制器中，`onAction` 在一次点击分发开始时选定最近的动作。按钮在处理过程中切换用途时，下一次点击才触发新动作。浏览器回放时，若布局样式让已隐藏区域仍然显示文字，会提示 `STATE-HIDDEN-TEXT`。请检查对应画面，把显示规则限定在可见面板内。
 
 **先看同类行为什么变高。** 网页和手机预览会检查完整可见、上下对齐、有相同 `data-design-role` 或列表、文章语义且末尾只有一个控件或整行都可点击的同级行。在 `compositions[board].rowGroups` 里可以对比行高、文字实际占用的行数、操作宽度和正文起点到操作的距离。按设计原宽测量，最多四组、每组八行，测量字段不保存正文。文字超过两行、换行后只剩很短的片段或操作方式混用时会提示复核。需要换行时保留换行。精简摘要后仍需能查看完整内容，并复测大字号。工作室读取验证过的参考画板时也可以返回这些测量值。
+
+**整体评审设计。** 参照[设计评审指南](../../plugins/agy-design/skills/design/references/design-review.md)，将首稿观感和创意与视觉技法、产品决策、交互体验、修改可控性、一致性、交付和迭代成本分别评估。根据媒介补充判断依据，明确哪些方面还没有证据。
+
+**判断阅读舒适度。** 按实际使用尺寸，从第一眼看到的重点读到最长的真实文案和下一步操作。操作后检查能否自然接着读。若不同的宽高比例有助于阅读或适配，视觉评审允许保留差异。用户明确指定的布局约束仍须满足。
+
+**复核操作后的行高。** 每行保留稳定的 `data-ue-id`，同类行使用相同的 `data-design-role`。点击流程或定时回放成功后，若文字换行使行高增加、末尾出现很短的片段或操作入口形式改变，`ROW-STATE-CHANGE` 会指出对应截图。只匹配同一画板、相同视口下可见的同类行。先结合状态和下一步操作查看画面，再决定是否改文字。该提示本身不导致检查失败。
 
 **对比列表中的强调方式。** 如果无法进行下方的摘要对比，且至少三行完整可见的条目带有短文字底色标签，并占完整可见行的一半以上（含一半），完整浏览器检查可在临时页面生成原图和去掉标签底色的试验图。在运行目录打开 `compositions[board].labelStudy.images` 中的两个文件，检查对比度和阅读顺序。试验不会修改源稿，也不计入交付验收。
 

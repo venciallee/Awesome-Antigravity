@@ -179,10 +179,29 @@ export function filterPackIdsForBoardPlatform(
                                                               
  
 
+// Keep the main list in severity order. Surface only a bounded number of
+// frame observations that would otherwise be lost to the response limit.
+export function reviewHighlights(findings                               ) {
+  const pick = (id        , limit        ) => {
+    const matches = findings.filter(f => f.id === id);
+    const byBoard = new Map                            ();
+    for (const finding of matches) {
+      if (!byBoard.has(finding.boardId)) byBoard.set(finding.boardId, finding);
+    }
+    const selected = new Set(byBoard.values());
+    return [...selected, ...matches.filter(f => !selected.has(f))].slice(0, limit);
+  };
+  return [
+    ...pick('STATE-HIDDEN-TEXT',1),
+    ...pick('SYSTEM-EMPHASIS',4),
+    ...pick('ROW-STATE-CHANGE',4),
+  ];
+}
+
                                        
                                          
                                                     
-                                                                                  
+                                                                                                                     
                                  
                                                       
                                           
@@ -735,8 +754,9 @@ export async function runDesignProbe(
   for (const f of allFindings) {
     if (f.id === 'WEB-FOCUS-02' && webFocus02ClearedSet.has(f.boardId)) continue;
     const key = `${f.id}::${f.boardId}::${f.ueId ?? ''}`;
-    // Different named surface colors can diverge on the same board.
-    const identity = f.id === 'SYSTEM-PALETTE-01' ? key + '::' + f.message : key;
+    // Keep distinct palette observations and frame-specific row changes.
+    const identity = f.id === 'SYSTEM-PALETTE-01' || f.id === 'ROW-STATE-CHANGE'
+      ? key + '::' + f.message : key;
     const previous = dedup.get(identity);
     if (!previous) dedup.set(identity, f);
     else if (f.textScaleCapture) {
@@ -883,7 +903,8 @@ export async function runDesignProbe(
   atomicWriteJson(join(evalRoot, 'latest.json'), {...fullReport,comparison,review});
 
   return {
-    proof,routes,comparison,images,review,compositions,actionCoverage,savedDrafts:Object.keys(checkpoint??{}),
+    proof,routes,comparison,images,review:{...review,highlights:reviewHighlights(uniqueFindings)},
+    compositions,actionCoverage,savedDrafts:Object.keys(checkpoint??{}),
     reportPath,
     ...(cdpRes.contactSheetPath ? { contactSheetPath: cdpRes.contactSheetPath } : {}),
     passed:fullReport.passed,

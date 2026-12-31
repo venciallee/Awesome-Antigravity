@@ -1,4 +1,5 @@
 import { checkLiveRoles,                      } from './role-states.js';
+import { rowChanges, sampleRows } from './row-changes.js';
 import { frameFindings } from './frame-facts.js';
 import { measureMobileText } from './mobile-text.js';
 import { localElement } from '../shared/lookup.js';
@@ -828,6 +829,8 @@ export async function auditActions(
       );
       continue;
     }
+    const beforeRows = mode === 'journey' && /data-design-role|<article\b|<li\b|listitem/i.test(html)
+      ? await sampleRows(client) : [];
     const { x, y } = target;
     // A change/blur handler can reset the scrollport before release. Keep
     // the original pointer coordinates and the same outcome assertions.
@@ -1154,6 +1157,8 @@ export async function auditActions(
         outcome.detail = 'Verified visible panel content and return to the opener.';
       }
     }
+    const changedRows = beforeRows.length && !outcome.code && !errors.length
+      ? await sampleRows(client) : [];
     const screenshot =
       mode === 'journey' || outcome.code === 'ACTION-HIDDEN' || outcome.effect === 'feedback-only'
         ? await capture(opened ? '-return' : '')
@@ -1191,6 +1196,8 @@ export async function auditActions(
     if (filterScreenshot) result.filterScreenshot = filterScreenshot;
     if (opened) result.returnScreenshot = screenshot;
     if (opened || screenshot) result.screenshot = opened ?? screenshot;
+    if (result.passed && screenshot && changedRows.length)
+      findings.push(...rowChanges(beforeRows, changedRows, boardId, screenshot, narrowScale));
     if (result.passed && result.screenshot && !narrowScale && controls.length) result.controls = controls;
     if (result.passed && result.screenshot && observedRoles.length) result.observedRoles = observedRoles;
     if (normalOrder && result.passed && result.screenshot && order.length) {
