@@ -1,7 +1,7 @@
 import { compareDirectionLayouts, compositionFindings,                  } from './composition.js';
 import { automaticCoverage, selectedPairs, compareThemes, missingActionFindings, pairedChecks,                                     } from './action-coverage.js';
 import { compareRuns, readRun, unresolvedCoverage, verifiedShots, saveDraftSources, replayInputs } from './revisions.js';
-import { compareFlowColors,compareRelationships,validateJourneys,validateNavigation,                             } from './continuity.js';
+import { compareFlowColors,compareRelationships,uncoveredDirections,validateJourneys,validateNavigation,                             } from './continuity.js';
 import { buildIdentity,                        } from './proof.js';
 import { approvedRoot, readDependency } from '../storage/build-inputs.js';
 import { readDirections } from '../storage/direction.js';
@@ -643,6 +643,9 @@ export async function runDesignProbe(
       ? await runCdpProbes({
           signal: opts?.signal,
           boards: htmlBoardsForCdp,
+          liveRoles: new Map(htmlBoardsForCdp.map(({board}) => [board.id,
+            [...new Set(groups.filter(g => !g.boardIds.length || g.boardIds.includes(board.id)).flatMap(g=>g.roles))],
+          ])),
           journeys,collectRoles:groups.length>0 || (edges.length>0 && htmlBoardsForCdp.some(b=>b.html.includes('data-design-role'))),
           inspectThemes,
           edges,
@@ -670,7 +673,9 @@ export async function runDesignProbe(
   allFindings.push(...compositionFindings(targetBoards,cdpRes.compositions??new Map(),baseline?.compositions));
   const layoutReview=compareDirectionLayouts(groups,targetBoards,cdpRes.compositions??new Map());
   allFindings.push(...layoutReview.findings);
-  const relations=compareRelationships(groups,cdpRes.frames??new Map(),htmlBoardsForCdp);
+  if (cdpRes.frames) allFindings.push(...uncoveredDirections(groups, loaded.boards, targetBoards, cdpRes.frames));
+  const relations=compareRelationships(groups,cdpRes.frames??new Map(),htmlBoardsForCdp,
+    [...(cdpRes.interactions??[]), ...(cdpRes.playback??[])]);
   allFindings.push(...relations.findings);
   if(cdpRes.frames)allFindings.push(...compareFlowColors(cdpRes.frames,htmlBoardsForCdp,edges));
   for(const {light,dark} of themePairs){

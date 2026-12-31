@@ -1054,7 +1054,7 @@ export function createDesignMcpServer(opts?: {
 
   server.registerTool({
     name:'design_set_direction',title:'Save a project design decision',
-    description:'Record an identified cue for later views. Use provisional unless the user explicitly chose it. Read revision from design_get_manifest. Never store personal data. Scope comparisons to matching views and variants.',
+    description:'Record an identified cue for later views. Use provisional unless the user explicitly chose it. Read revision from design_get_manifest. Never store personal data. Only existing boardIds are allowed. Use references for the selected candidate and boardIds for the matching delivery drafts. If their IDs differ, create drafts before saving their scope.',
     inputSchema:{type:'object',required:['id','cue','expectedRevision'],properties:{
       workspaceRoot:{type:'string'},id:{type:'string',pattern:'^[a-zA-Z0-9_-]{1,80}$'},cue:{type:'string',minLength:1,maxLength:400},expectedRevision:{type:'integer'},
       status:{type:'string',enum:['provisional','chosen']},userSelected:{type:'boolean'},previewOnly:{type:'boolean'},
@@ -1067,7 +1067,10 @@ export function createDesignMcpServer(opts?: {
   },async(args)=>{
     const root=resolveWorkspaceRoot(args,defaultWorkspaceRoot);
     const r=saveDirection(root,args,directionEvidence(root,args));
-    return okResult('Direction '+r.item.id+(r.previewOnly?' preview':' saved'),r);
+    const boards = readManifest(root).boards;
+    const studiesOnly = r.item.boardIds.length && r.item.boardIds.every(id => boards[id]?.zone === 'exploration');
+    return okResult('Direction '+r.item.id+(r.previewOnly?' preview':' saved') +
+      (studiesOnly?' Only exploration boards in scope. Promote a selected board or include the matching delivery drafts once created.':''),r);
   });
 
   server.registerTool({

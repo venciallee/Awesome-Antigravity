@@ -120,6 +120,31 @@ export function loadFlows(path) {
   return makeFlows(json(path), dirname(path));
 }
 
+// Product comparisons are explicitly selected. A normal flow review never
+// follows extra paths supplied in a case file.
+export function loadProductFlows(path) {
+  const specs = json(path);
+  const cases = makeFlows(specs, dirname(path));
+  let total = 0;
+  return cases.map((trial, i) => {
+    const frames = specs[i].reference;
+    check(Array.isArray(frames) && frames.length === trial.states.length, 'Supply one reference per state');
+    const reference = frames.map((frame, j) => {
+      check(frame?.state === trial.states[j] && typeof frame.file === 'string' && frame.file.length,
+        'Match reference state labels in order');
+      const image = png(resolve(dirname(path), frame.file));
+      const view = trial.pics[0].frames[j];
+      check(image.w === view.w && image.h === view.h, 'Match reference viewport and scale');
+      total += image.url.length;
+      check(total <= 48 * 1024 * 1024, 'Split large reference sets');
+      return image;
+    });
+    const referenceHashes = reference.map(image => image.hash);
+    const pair = digest(JSON.stringify(['product', trial.pair, referenceHashes]));
+    return {...trial, pair, reference, referenceHashes};
+  });
+}
+
 export function makeFlows(specs, base) {
   check(Array.isArray(specs) && specs.length > 0 && specs.length <= 24, 'Expected 1–24 flows');
   const seen = new Set(), pairs = new Set();
@@ -193,7 +218,7 @@ export function validate(cases, report, actor) {
       report.rows.length === cases.length,
     'Missing or invalid ' + actor + ' report',
   );
-  return cases.map(({ pair, hashes, task }) => {
+  return cases.map(({ pair, hashes, task, referenceHashes }) => {
     const row = report.rows.find((r) => r.pair === pair);
     check(
       row &&
@@ -205,6 +230,10 @@ export function validate(cases, report, actor) {
         typeof row.why === 'string' &&
         row.why.trim() &&
         row.why.length <= (actor === 'model' ? 2000 : 500) &&
+        (!referenceHashes || (
+          JSON.stringify(row.referenceHashes)===JSON.stringify(referenceHashes) &&
+          [row.product, row.continuity].every(v=>[...hashes,...outcomes].includes(v))
+        )) &&
         [row.craft, row.task].every((v) => [...hashes, ...outcomes].includes(v)),
       'Invalid ballot or changed trial',
     );

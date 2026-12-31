@@ -13,6 +13,7 @@ import {
   learn,
   loadCases,
   loadFlows,
+  loadProductFlows,
   next,
   save,
   search,
@@ -64,6 +65,9 @@ try {
       output(agreement(load(arg),process.argv.slice(4)));
       break;
     }
+    case 'product-review':
+      output(reviewPanel(loadProductFlows(arg), b, c, d));
+      break;
     case 'flow-review':
       output(reviewPanel(loadFlows(arg), b, c, d));
       break;
@@ -118,7 +122,7 @@ try {
       output(await fidelity(arg, b));
       break;
     default:
-      throw Error('See evals/visual/README.md: find | panel | model-review | critique | revision-review | flow-review | agreement | recheck | tally | compare | route | learn | diff');
+      throw Error('See evals/visual/README.md: find | panel | model-review | critique | revision-review | product-review | flow-review | agreement | recheck | tally | compare | route | learn | diff');
   }
 } catch (err) {
   console.error(err.message);

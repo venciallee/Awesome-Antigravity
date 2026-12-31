@@ -1,3 +1,4 @@
+import { checkLiveRoles } from './role-states.js';
 import { frameFinding } from './frame-facts.js';
 import { measureMobileText } from './mobile-text.js';
 import { localElement } from '../shared/lookup.js';
@@ -46,6 +47,7 @@ import { join } from 'node:path';
                                                  
                                                            
                                                                                      
+                           
             
                    
                                                                
@@ -631,6 +633,7 @@ export async function auditActions(
   priorAutomatic                      = new Set(),
   narrowScale        ,
   normalOrder                                                                      ,
+  liveRoles                    = [],
 )                {
   const inspect = '(' + inspectActions.toString() + ')(' + localElement.toString() + ')';
   const isolated = isolatePreview(html);
@@ -1080,8 +1083,11 @@ export async function auditActions(
           return pairs;
         })()`)
       : [];
+    let observedRoles           = [];
     if (mode === 'journey' && !outcome.code && !errors.length) {
-      const mismatch = await frameFinding(client, boardId, 'steps/step-' + (results.length + 1) + '.png');
+      const image = 'steps/step-' + (results.length + 1) + '.png';
+      observedRoles = await checkLiveRoles(client, boardId, liveRoles, image, findings);
+      const mismatch = await frameFinding(client, boardId, image);
       if (mismatch) findings.push(mismatch);
     }
     let opened                    ;
@@ -1161,6 +1167,7 @@ export async function auditActions(
     if (filterScreenshot) result.filterScreenshot = filterScreenshot;
     if (opened) result.returnScreenshot = screenshot;
     if (opened || screenshot) result.screenshot = opened ?? screenshot;
+    if (result.passed && result.screenshot && observedRoles.length) result.observedRoles = observedRoles;
     if (normalOrder && result.passed && result.screenshot && order.length) {
       const file = result.screenshot;
       if (narrowScale === 1) normalOrder.set(i, order.map(pair => ({ ...pair, screenshot: file })));

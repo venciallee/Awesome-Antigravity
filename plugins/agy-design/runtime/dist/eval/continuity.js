@@ -7,6 +7,7 @@ import { join } from 'node:path';
                                                       
 import { isolatePreview } from './action-probes.js';
                                                            
+import { roleDifferences, roleHint,                   } from './role-states.js';
                                                      
 import { localLinks } from '../storage/links.js';
 import { themeDestinations } from '../storage/theme-links.js';
@@ -92,7 +93,7 @@ export function validateNavigation(items                 , edges            , id
 }
 
 // Runs inside the preview. Only declared roles and comparable facts participate.
-export function readRelationships(projectColors          , identity                     , isColor                    ) {
+export function readRelationships(projectColors          , identity                     , isColor                    , describe                     ) {
   const visible = (el             ) =>
     el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getClientRects().length > 0;
   const nodes = Array.from(document.querySelectorAll             ('[data-design-role],[data-fact]')).filter(
@@ -162,35 +163,10 @@ export function readRelationships(projectColors          , identity             
     theme: root.getAttribute('data-surface-mode'),
     truncated: nodes.length > 512,
     items: sample.map((el, index) => {
-      const d = el.dataset,
-        style = getComputedStyle(el);
-      const context = (key        ) => el.closest('[data-' + key + ']')?.getAttribute('data-' + key) || '';
-      const role = d.designRole || '';
-      const state = [
-        d.variant,
-        context('state'),
-        el.getAttribute('aria-pressed'),
-        el.getAttribute('aria-selected'),
-        el.getAttribute('aria-checked'),
-        el.getAttribute('aria-expanded'),
-        !!el.closest(':disabled,[aria-disabled=true],[inert]'),
-        context('surface-mode'),
-        context('design-region'),
-      ];
       return {
-        ueId: d.ueId,
-        role,
-        key: JSON.stringify([role, ...state]),
+        ...describe(el),
         colors: before[index] ,
         response: responses[index],
-        appearance: [
-          style.color,
-          style.backgroundColor,
-          style.borderRadius,
-          style.fontFamily,
-          style.fontSize,
-          style.fontWeight,
-        ].join('/'),
         fact: identity(el),
         value: el.innerText.trim().replace(/\s+/g, ' ').slice(0, 256),
       };
@@ -199,10 +175,40 @@ export function readRelationships(projectColors          , identity             
 }
                                                                  
 
+// A choice scoped only to study boards cannot validate a separate deliverable.
+// Surface that gap on matching drafts without assigning a direction implicitly.
+export function uncoveredDirections(
+  groups                      ,
+  all                                      ,
+  tested                                      ,
+  frames                                    ,
+) {
+  const studies = new Set(all.filter(b=>b.zone==='exploration').map(b=>b.id));
+  const unassigned = groups.filter(g=>g.comparison && g.roles.length >= 2 &&
+    g.boardIds.length && g.boardIds.every(id=>studies.has(id)));
+  const findings                = [];
+  for(const board of tested) {
+    if(board.zone==='exploration')continue;
+    const frame=frames.get(board.id);
+    if(!frame)continue;
+    const present=new Set(frame.items.map(item=>item.role));
+    const candidates=unassigned.filter(g=>g.roles.filter(role=>present.has(role)).length>=2);
+    if (!candidates.length) continue;
+    findings.push({
+      id:'DIRECTION-SCOPE',severity:'P2',boardId:board.id,layer:1,category:'continuity',
+      message:'Matching roles found, but these design decisions only cover exploration boards: '+
+        candidates.slice(0,4).map(g=>g.id).join(', ')+'. This draft was not checked against them.',
+      fixHint:'Check which direction applies. For a provisional choice, use design_set_direction with its original id, cue, current expectedRevision and the complete list of matching draft boardIds. Leave references unchanged. Never expand a user choice without approval.',
+    });
+  }
+  return findings;
+}
+
 export function compareRelationships(
   groups             ,
   frames                            ,
   boards                 ,
+  live                                                                                                                      = [],
 ) {
   const findings                = [];
   const missing           = [];
@@ -210,6 +216,7 @@ export function compareRelationships(
     const boardIds = group.boardIds.length ? group.boardIds : boards.map((b) => b.board.id);
     if (!boardIds.some((id) => boards.some((b) => b.board.id === id))) continue;
     const seen = new Map                                       ();
+    const styles = new Map                                                                  ();
     const roles = new Set        ();
     const palettes = new Map                               ();
     for (const id of boardIds) {
@@ -243,6 +250,12 @@ export function compareRelationships(
           palettes.set(key, variants);
         }
       }
+      // Preserve the opening comparison. A role that only appears after
+      // interaction also needs an actual, successful native-size capture.
+      for (const step of live) {
+        if (step.boardId !== id || !step.passed || !step.screenshot || step.narrowScale) continue;
+        for (const role of step.observedRoles ?? []) if (group.roles.includes(role)) roles.add(role);
+      }
       for (const item of frame.items) {
         const compare = (key        , value        , code        , label        ) => {
           if (!key) return;
@@ -253,12 +266,18 @@ export function compareRelationships(
         };
         if (group.roles.includes(item.role)) {
           roles.add(item.role);
-          compare(
-            JSON.stringify([board.platform, board.w, frame.theme, item.key]),
-            item.appearance,
-            'SYSTEM-ROLE-01',
-            item.role,
-          );
+          const key = JSON.stringify([board.platform, board.w, frame.theme, item.key]);
+          const ref = styles.get(key);
+          if (!ref) styles.set(key, {board: id, item});
+          else {
+            const changed = roleDifferences(ref.item.appearance, item.appearance);
+            if (changed.length) {
+              findings.push({id:'SYSTEM-ROLE-01',boardId:id,ueId:item.ueId,
+                severity:group.status==='chosen'?'P1':'P2',layer:1,category:'continuity',
+                message:item.role+' differs in '+changed.join(', ')+' between '+ref.board+'/'+(ref.item.ueId||'first instance')+
+                  ' and '+id+'/'+(item.ueId||'another instance')+' in '+group.id+'.',fixHint:roleHint});
+            }
+          }
         }
         compare(item.fact, item.value, 'FLOW-FACT-01', 'Declared fact ' + item.fact);
       }

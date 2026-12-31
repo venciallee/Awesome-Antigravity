@@ -1,3 +1,4 @@
+import { checkLiveRoles } from './role-states.ts';
 import { frameFinding } from './frame-facts.ts';
 import { searchControls, validateRoute, type RouteCheck } from './route.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -20,6 +21,7 @@ export interface PlaybackCheck {
 export interface PlaybackResult {
   boardId: string;
   timeMs: number;
+  observedRoles?: string[];
   passed: boolean;
   screenshot: string;
   regionImages?:{before:string;after:string};
@@ -113,7 +115,7 @@ function observe(ueId: string) {
 
 export async function auditPlayback(
   client: RawCdpClient, html: string, steps: PlaybackCheck[], errors: string[],
-  findings: EvalFinding[], results: PlaybackResult[], outputDir: string,
+  findings: EvalFinding[], results: PlaybackResult[], outputDir: string, liveRoles: readonly string[] = [],
 ): Promise<void> {
   if (!steps.length) return;
   await client.navigate('about:blank');
@@ -190,10 +192,11 @@ export async function auditPlayback(
       detail = String(err).slice(0, 240);
     }
     if (errors.length) detail = errors.splice(0).join(' ').slice(0, 240);
+    const observedRoles = await checkLiveRoles(client, step.boardId, liveRoles, screenshot, findings);
     const mismatch = await frameFinding(client, step.boardId, screenshot);
     if (mismatch) findings.push(mismatch);
     writeFileSync(join(outputDir, screenshot), await client.screenshot());
-    results.push({ boardId: step.boardId, timeMs, screenshot, passed: !detail, detail, ...(regionImages ? {regionImages}:{}), ...(route ? { route } : {}) });
+    results.push({ boardId: step.boardId, timeMs, screenshot, passed: !detail, detail, ...(!detail && observedRoles.length ? {observedRoles}:{}), ...(regionImages ? {regionImages}:{}), ...(route ? { route } : {}) });
     if (detail) findings.push({
       id: 'PLAYBACK-FAILED', severity: 'P0', boardId: step.boardId, layer: 3, category: 'interaction',
       message: screenshot + ' at ' + timeMs + 'ms: ' + detail,

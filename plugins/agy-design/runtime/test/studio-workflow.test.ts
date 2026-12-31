@@ -389,3 +389,55 @@ test('reference folders are opt-in and limited to one visible project directory'
  const limited=(await inspect('art')).data.referenceFiles;
  assert(limited.partial);assert.equal(limited.files.length,16);
 });
+
+test(
+  'a matching draft does not silently inherit a choice scoped only to explorations',
+  { skip: !findChromiumBinary() },
+  async (t) => {
+    const { root, call } = setup(t);
+    const html =
+      '<main><h1 data-design-role="title" data-ue-id="heading">Rooms</h1><p data-design-role="price" data-ue-id="price">Rate</p></main>';
+    for (const b of [one, two]) await call('design_upsert_board', { ...b, html, exploration: true });
+    const candidate = await call('design_probe', { boardIds: ['river', 'sky'] });
+    const choice = {
+      id: 'room',
+      cue: 'typographic title',
+      references: ['sky'],
+      roles: ['title', 'price'],
+      candidateRunId: candidate.data.proof.runId,
+      reason: 'Larger heading for quick recognition',
+      expectedRevision: 0,
+    };
+    await assert.rejects(
+      call('design_set_direction', { ...choice, boardIds: ['future'] }),
+      /Create the delivery drafts/,
+    );
+    const saved = await call('design_set_direction', { ...choice, boardIds: ['sky'] });
+    assert.match(saved.text, /Only exploration/);
+    for (const id of ['main', 'other'])
+      await call('design_upsert_board', {
+        ...one,
+        id,
+        html: id === 'main' ? html : html.replace('price', 'secondary'),
+      });
+    const probe = () => runDesignProbe(root, { boardIds: ['main', 'other'], layers: [1, 3] });
+    const before = await probe();
+    assert.deepEqual(
+      before.findings.filter((f) => f.id === 'DIRECTION-SCOPE').map((f) => f.boardId),
+      ['main'],
+    );
+    const file = join(root, '.design/directions.json'),
+      read = () => JSON.parse(readFileSync(file, 'utf8')).items[0];
+    assert.deepEqual(read().boardIds, ['sky']);
+    const update = {
+      id: choice.id,
+      cue: choice.cue,
+      expectedRevision: saved.data.revision,
+      boardIds: ['main'],
+    };
+    await call('design_set_direction', update);
+    assert.deepEqual(read().references, ['sky']);
+    assert.equal(read().comparison.runId, choice.candidateRunId);
+    assert(!(await probe()).findings.some((f) => f.id === 'DIRECTION-SCOPE'));
+  },
+);

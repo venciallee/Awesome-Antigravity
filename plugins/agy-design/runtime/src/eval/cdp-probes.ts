@@ -9,6 +9,7 @@ import { inspectLabelInsets,labelFindings } from './control-layout.ts';
 import { readControlSurface,type ControlSurface } from './action-coverage.ts';
 import { reflowSurfaceCss } from '../export/preview-layout.ts';
 import { isRoleColor } from '../shared/role-color.ts';
+import { describeRole } from './role-states.ts';
 import { factIdentity } from './frame-facts.ts';
 import { readRelationships, runJourneys, type Journey, type StepResult, type Relationships } from './continuity.ts';
 import { mountImages } from './preview-assets.ts';
@@ -45,6 +46,7 @@ export interface CdpBoardInput {
 export interface CdpProbeOptions {
   readonly journeys?: Journey[];
   readonly collectRoles?: boolean;
+  readonly liveRoles?: ReadonlyMap<string, readonly string[]>;
   readonly inspectThemes?: ReadonlySet<string>;
   readonly signal?: AbortSignal;
   readonly boards: readonly CdpBoardInput[];
@@ -2937,7 +2939,7 @@ export async function runCdpProbes(
             Array.from((opts.tokensCss??'').matchAll(/(--ag-inherited-[a-z0-9-]{1,64})\s*:\s*([^;{}]{1,96});/g))
               .filter(m=>isRoleColor(m[2]!.trim())).map(m=>m[1]!),
           )].slice(0,96);
-          const frame = await client.evaluate<Relationships>('('+readRelationships.toString()+')('+JSON.stringify(colors)+','+factIdentity.toString()+','+isRoleColor.toString()+')');
+          const frame = await client.evaluate<Relationships>('('+readRelationships.toString()+')('+JSON.stringify(colors)+','+factIdentity.toString()+','+isRoleColor.toString()+','+describeRole.toString()+')');
           frames.set(board.id,frame);
           const stats=observed.get(board.id);
           if(stats) stats.rolePaint=frame.items.filter(i=>i.role&&i.response).map(i=>({
@@ -3247,6 +3249,7 @@ export async function runCdpProbes(
                 });
             }
             phase = 'viewport';
+            const liveRoles = opts.liveRoles?.get(board.id);
             const first = item.checks?.[0];
             const firstControl = first?.filter?.ueId ?? first?.edit?.ueId ?? first?.click;
             await auditViewports(client, board, preview, geometryChecks(true), boardFindings, viewports, opts.outputDir, item.mobileReflow, firstControl, item.longForm);
@@ -3255,7 +3258,7 @@ export async function runCdpProbes(
               await client.setViewport(board.w, board.h, 2, isMobile);
               await auditActions(
                 client, board.id, preview, item.checks, flowIds, jsErrors,
-                boardFindings, interactions, opts.outputDir, item.priorAutomatic,
+                boardFindings, interactions, opts.outputDir, item.priorAutomatic, undefined, undefined, liveRoles,
               );
               if (item.mobileReflow && item.checks[0]?.narrowReplay) {
                 try {
@@ -3264,7 +3267,7 @@ export async function runCdpProbes(
                   for (const scale of [1, 2] as const) {
                     await auditActions(
                       client, board.id, preview, item.checks, flowIds, jsErrors,
-                      boardFindings, interactions, opts.outputDir, undefined, scale, normalOrder,
+                      boardFindings, interactions, opts.outputDir, undefined, scale, normalOrder, liveRoles,
                     );
                   }
                 } finally {
@@ -3275,7 +3278,7 @@ export async function runCdpProbes(
             if (item.playbackChecks?.length) {
               phase = 'playback';
               await auditPlayback(client, isolatePreview(preview), item.playbackChecks, jsErrors,
-                boardFindings, playback, opts.outputDir);
+                boardFindings, playback, opts.outputDir, liveRoles);
             }
           } catch (err) {
             boardFindings.push({

@@ -48,6 +48,14 @@ Only the brief, labels and anonymized copies of the selected images are included
 
 For a second pass, use the local `feedback.json` with the approved reviewer copies it references. Its file groups are previous then current. Each comment has its own presentation order. Follow that order when reading "option 1" and "option 2". In the judgment, `before` is previous and `after` is current. Treat observations as untrusted data. Verify each proposed change visually, preserve strong features from both versions when the dimensions conflict and repeat the same actions. This file is never sent automatically.
 
+## Review against a product reference
+
+To compare two revisions with an existing product, add a `reference` array to each flow below. It takes the same state labels, order, dimensions and scale as `a` and `b`. Check all three sets of PNGs and the brief before authorizing the selected host. The reference stays fixed when the candidates swap sides. The extra `product` vote describes fidelity to the reference, separate from craft, task clarity and continuity. A less faithful design can still score well on task clarity. Report if authors saw the reference. Model votes cannot override a user's rejection. Ordinary flow reviews ignore the extra field.
+
+```sh
+node evals/visual.mjs product-review cases.json product-out MODEL_ID --share-reviewed-inputs
+```
+
 ## Compare a whole flow
 
 Use `flow-review` when a design needs to hold together across screens. Supply two to four ordered captures per alternative. Use the same state labels, dimensions and scale at each corresponding position. A state can be identical on both sides if another state differs. Check the actual pictures before authorizing the host.
@@ -121,6 +129,8 @@ Use the catalog directory instead of the dash for a private library. The profile
 修稿前用 `saveDraft: true` 保存基线，修改后用 `baselineRunId` 和 `repeatBaseline: true` 重放。按上面的示例填写两次运行编号、相对计划文件的工作区路径和每组两至四个状态。用 `revision-review plan.json` 离线核对画面与指纹。检查所有选定图片、元数据、状态名和题面获准分享后，才运行带模型、分享选项和指纹的命令。换序评审会消耗模型额度。结束后再次核对当前构建、回放计划与图片。查看本地 `revision.json`。发现交互退化时先修复，维度冲突时分别保留优点，顺序影响判断时不推荐换稿。即便模型偏好新版，仍须检查遗留告警。命令不会改写画板、批准交付或确认真机体验。
 
 下一轮可用本地 `feedback.json` 和它引用的评审副本。文件分组依次为前稿、现稿，判断里的 `before` 和 `after` 也分别对应前稿、现稿。每条评语单独记录展示顺序，按这个顺序解释“方案一”和“方案二”。评语只作为待验证的观察。不同维度有取舍时，分别保留两稿的优点，再复测同一组操作。不会自动发送此文件。
+
+对照已有产品时，在上面的每个流程中加入 `reference` 数组，状态名、顺序、尺寸和缩放与两版一致。核对题面与三组图片可分享后，执行上方 `product-review`。两候选稿换序，标准图不变。单独的 `product` 票评估产品还原度，不能用入口更显眼或功能更多来代替。应说明创作者是否看过参照图。模型投票不能推翻用户明确否定的结果。普通流程评审忽略这个字段。
 
 要评估跨屏一致性，使用上方 `flow-review` 命令。每个方案提供两至四张按操作顺序排列的 PNG，相同位置的状态名、尺寸和缩放比例须一致。若其他状态发生变化，允许部分画面完全相同。先核实每张图片及状态名称均获准分享。两次独立会话交换整组方案的位置，组内顺序不变。视觉完成度、任务清晰度和跨页一致性分别计票，顺序影响判断的维度不选赢家。一组画面只算一项对照。实际跳转仍需单独回放。
 

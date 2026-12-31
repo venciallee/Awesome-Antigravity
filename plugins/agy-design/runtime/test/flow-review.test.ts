@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { bundled, json, loadFlows } from '../../evals/visual/core.mjs';
+import { bundled, json, loadFlows, loadProductFlows } from '../../evals/visual/core.mjs';
 import { reviewPanel } from '../../evals/visual/model-review.mjs';
 const permission = '--share-reviewed-inputs';
 function sample(t: TestContext) {
@@ -115,4 +115,59 @@ test('reverse the whole flow and withhold order-sensitive judgments on each dime
       }),
     /Missing or changed/,
   );
+});
+
+test('reference stays fixed and is checked independently of other votes', (t) => {
+  const { dir, row } = sample(t),
+    file = join(dir, 'comparison.json');
+  const prepare = (ref: unknown) => {
+    writeFileSync(file, JSON.stringify([{ ...row, reference: ref }]));
+    return loadProductFlows(file);
+  };
+  const cases = prepare(row.a);
+  assert.notEqual(cases[0].pair, loadFlows(file)[0].pair);
+  assert.notEqual(cases[0].pair, prepare(row.b)[0].pair);
+  assert.throws(() => prepare(row.a.slice(0, 1)), /reference/);
+  assert.throws(() => prepare([...row.a].reverse()), /reference state/);
+  assert.throws(() => prepare([row.a[0], { state: 'detail', file: join(bundled, 'folio.png') }]), /viewport/);
+  let n = 0;
+  const run = (id: string, mode = 'ok') =>
+    reviewPanel(cases, join(dir, id), 'mock', permission, (cwd: string, _m: string, prompt: string) => {
+      const [item] = JSON.parse(prompt.split('\n').at(-1)!);
+      assert.equal(item.reference[0].file, 'reference-1.png');
+      assert.equal(item.reference[1].file, 'reference-2.png');
+      const paths = [...item.alternatives.flatMap((v: any) => v.frames), ...item.reference].map((v) =>
+        join(cwd, v.file),
+      );
+      if (mode === 'changed') writeFileSync(paths[4], 'changed');
+      if (mode === 'omitted') paths.pop();
+      const row = {
+        index: 1,
+        product: mode === 'missing' ? undefined : '1',
+        task: 'tie',
+        craft: 'tie',
+        continuity: 'tie',
+        why: 'Observed hierarchy.',
+      };
+      return [
+        ...paths.map((Path) => ({
+          step_update: {
+            step_type: 'tool',
+            state: 'DONE',
+            tool_name: 'read_file',
+            tool_info: { parameters: { Path } },
+          },
+        })),
+        { result: { status: 'SUCCESS', conversation_id: 'case-' + ++n, response: JSON.stringify([row]) } },
+      ];
+    });
+  const [out] = run('success');
+  assert.deepEqual(out.referenceHashes, cases[0].referenceHashes);
+  assert.equal(out.product, null);
+  assert.equal(out.productStable, false);
+  assert.equal(out.stable, false);
+  assert.equal(out.craftStable, true);
+  assert.throws(() => run('a', 'changed'), /Changed reference/);
+  assert.throws(() => run('b', 'omitted'), /Missing or changed/);
+  assert.throws(() => run('c', 'missing'), /Invalid vote/);
 });
