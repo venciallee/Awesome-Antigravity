@@ -91,7 +91,7 @@ export function pairedChecks(pairs: ThemePair[], input: InteractionCheck[], boar
   const signature = (steps: InteractionCheck[]) =>
     JSON.stringify(
       steps.map((s) => [
-        s.click, s.narrowReplay ?? false, s.singleUseIntent ?? null, s.roundTrip?.panel ?? null, s.roundTrip?.close ?? null,
+        s.click, s.narrowReplay ?? false, s.requireOnEntry ?? null, s.singleUseIntent ?? null, s.roundTrip?.panel ?? null, s.roundTrip?.close ?? null,
         s.preserveVisual ?? null, s.resize?.ueId ?? null, s.resize?.axis ?? null, s.resize?.minDelta ?? null,
         s.filter?.ueId ?? null, s.filter?.text ?? null, s.filter?.list ?? null,
         s.edit?.ueId ?? null, s.edit?.text ?? null, s.edit?.position ?? 'replace',

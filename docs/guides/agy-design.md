@@ -164,6 +164,8 @@ For an existing reference, run `design_probe` on the reference and request `view
 
 **Inspect enlarged text.** When a browser font-scale check finds clipping or horizontal overflow, the report links to the actual enlarged view. Look at the marked container again after dismissing any overlay. A container hidden from interaction can still overflow while serving as a backdrop. Failure captures are local review evidence and do not replace the normal board image.
 
+If the brief requires a specific control on the first screen, add `requireOnEntry: ["first-item", "filter"]` to the board's first interaction check. Use one to eight distinct control IDs. Layer 3 captures the opening state at the authored size before scrolling or typing. With `narrowReplay:true`, the same check runs at 320 px with normal and double text. Inspect `interactions[].opening` for the screenshot, bounds status and sampled hit tests. An unavailable, clipped or obstructed required control raises `ACTION-ENTRY` even if a later click succeeds. Omit this field for content that is intended to scroll.
+
 For interactive previews, compare `viewports[].entry` before scrolling with the actual click result. The probe samples the first step’s filter, editor or trigger. Without a declared step it can sample the first enabled control in a visible `data-composition="action"` group. A partially visible or covered control merits a look at the captured opening image. A deliberate scroll can be appropriate. For detail panels, the requested words must be readable even when the document continues below the fold. During narrow replay, `ACTION-READING-ORDER` points to two screenshots when a trigger and its expected result swap vertical positions at double type. Review the sequence and any instructions that refer to the control by position.
 
 For a single responsive web page, set `data-mobile-layout="reflow"` on its outer element. In the generated standalone preview and browser review, a short page can now fill the available height while a long page keeps scrolling. The fallback leaves multi-root fragments, document templates and source-layout imports alone.
@@ -550,6 +552,8 @@ studio 视图优先列出参考源码中用到的继承角色，每页最多 24 
 沿用参考稿时，先对它运行 `design_probe`，再用 `view: "studio"` 配合 `referenceBoardId` 和 `runId`。可选的 `renderedReference` 返回该次实际渲染的可见表面和文字样式样本。请结合项目规范使用，初始色板本身不能证明品牌风格。
 
 **查看放大字号的画面。** 浏览器发现裁切或横向溢出时，报告会提供放大时的实际截图。若发生在弹层后的非活动容器，关闭弹层后再核对内容可达性。失败截图保留在本地评审记录中，不会替换正常画板截图。
+
+如果需求明确要求某些控件在首屏出现，在该画板的第一步点击检查中加上 `requireOnEntry: ["first-item", "filter"]`，填写 1 至 8 个不同的控件 ID。第 3 层在滚动和输入前按设计尺寸留图。配合 `narrowReplay:true`，还会在 320 px 原字号和双倍字号下重复检查。`interactions[].opening` 保存截图和位置、命中检查结果。如果指定控件不可用、被裁切或被遮挡，即使滚动后能点击，也会报告 `ACTION-ENTRY`。允许滚动后阅读的内容无须填写。
 
 交互预览可对照滚动前的 `viewports[].entry` 和实际点击结果。它优先检查第一步的筛选框、编辑框或触发按钮。未声明交互时，可在 `data-composition="action"` 分组中采样首个可用控件。入口被遮挡或只露出一部分时，打开首屏截图判断是否需要重排。长文可以保留先阅读再操作的顺序。详情检查要求目标短语完整可读，后文可以延伸到屏幕下方。窄屏重放时，如果触发控件与预期结果在字号加倍后上下颠倒，`ACTION-READING-ORDER` 会标出两张对应截图。检查阅读顺序和依赖位置的操作提示。
 

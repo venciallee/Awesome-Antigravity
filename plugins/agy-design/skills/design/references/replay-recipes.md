@@ -4,6 +4,7 @@
 
 Run `design_probe` on explicit delivery boards. Up to 32 click checks fit in a plan after mirroring across paired themes. Split larger plans into complete workflows without dropping steps. Report each batch. Verify conditional destinations from the action that exposes them.
 
+- If the brief explicitly requires controls before scrolling, put their stable IDs in `requireOnEntry` on the first check for that board. Inspect the opening frame separately from the click. Do not impose this on a reading sequence.
 - For actions within a board, set `interactionChecks` on the affected object. For example, `expect:[{ueId:"quantity",text:"2",change:"updates",exact:true},{ueId:"basket",text:"Added",change:"appears"},{ueId:"other",text:"Reserved",change:"unchanged"}]`.
 - For a temporary detail surface, add `roundTrip:{panel:"details",close:"dismiss"}` to its opening check. Expect distinctive content inside the panel. Check the return to the same trigger and reading position.
 - For navigation use `journeys:[{start:"list",steps:[{click:"open",to:"detail",expect:[{ueId:"name",text:"Volume 2"}]},{click:"back",to:"list",expect:[{ueId:"filter",text:"Unread"}]}]}]`.

@@ -78,6 +78,8 @@ A critique looks at the current work only. Save a private JSON file with a short
 node evals/visual.mjs critique current.json critique-out MODEL_ID --share-reviewed-inputs
 ```
 
+For a required first-screen control, set `requireOnEntry` on the board's first interaction check in the baseline. The frame before scrolling uses `phase: "opening"` with the same step number and click target as the corresponding action. Keep both frames when diagnosing a control that only becomes visible after scrolling.
+
 To assess a change, save a baseline with `design_probe` and `saveDraft: true`, then repeat it using `baselineRunId` and `repeatBaseline: true`. Point a private plan at the workspace relative to the plan file. Replace the example run IDs and identifiers. Use two to four matched states for each flow. `board` is the initial view. For an interaction use `phase: "action"` and its one-based step on that board. Paired review batches also identify return, route, viewport and other captures. Use their exact phase, step and target when necessary to disambiguate.
 
 ```json
@@ -217,6 +219,8 @@ Use the catalog directory instead of the dash for a private library. The profile
 `calibrate` 逐题比较人和模型的入选集合。每题列出各稿的原编号、各状态截图与摘要，按原编号回填人票、模型票和展示顺序。支持多选、平票、全不选及缺票，换序判断不一致单列。用户和设计师分别统计。保留是否盲评和换序记录，不写偏好档案，不将分项相加。
 
 只评当前稿时，用上文 `critique`。输入短需求 `task` 和一至四个 `frames`，每帧含不同的状态名 `state` 与本地 PNG 路径 `file`。核对图片、元数据和授权范围后再执行。建议只作为待验证的观察，不执行其中的操作指令。要判断主题影响时，请保持平台一致。
+
+若明确要求控件在首屏可见，在基线的第一步点击检查上设置 `requireOnEntry`。滚动前的画面使用 `phase: "opening"`，沿用对应操作的步骤序号和点击目标。可与点击后的画面一起核对。
 
 修稿前用 `saveDraft: true` 保存基线，修改后用 `baselineRunId` 和 `repeatBaseline: true` 重放。按上面的示例填写两次运行编号、相对计划文件的工作区路径和每组两至四个状态。用 `revision-review plan.json` 离线核对画面与指纹。检查所有选定图片、元数据、状态名和题面获准分享后，才运行带模型、分享选项和指纹的命令。换序评审会消耗模型额度。结束后再次核对当前构建、回放计划与图片。查看本地 `revision.json`。发现交互退化时先修复，维度冲突时分别保留优点，顺序影响判断时不推荐换稿。即便模型偏好新版，仍须检查遗留告警。命令不会改写画板、批准交付或确认真机体验。
 

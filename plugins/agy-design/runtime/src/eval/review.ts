@@ -29,6 +29,7 @@ export interface Run {
     narrowScale?: 1 | 2;
     click: string;
     effect?: string;
+    opening?: { screenshot: string };
     filterScreenshot?: string;
     revealed?: readonly {id:string; screenshot:string}[];
     returnScreenshot?: string;
@@ -146,6 +147,7 @@ export function inspectRun(root: string, report: Run, prior?: Run) {
     if (!byBoard.has(s.boardId)) gaps.push('Uncaptured board ' + s.boardId);
     else byBoard.set(s.boardId, byBoard.get(s.boardId)! + 1);
     const action = s.narrowScale ? s.click + ' @320px/' + s.narrowScale * 100 + '%' : s.click;
+    if (s.opening) capture(s.boardId,s.opening.screenshot,'steps',action+'/opening');
     if (s.filterScreenshot) capture(s.boardId, s.filterScreenshot, 'steps', action + '/filter');
     if (s.mode === 'journey' || s.screenshot) capture(s.boardId, s.screenshot, 'steps', action);
     for (const item of s.revealed ?? []) capture(s.boardId,item.screenshot,'steps',action+'/reveal/'+item.id);
@@ -289,6 +291,7 @@ function positions(run: Run, images: Image[]) {
     if (s.mode !== 'journey') continue;
     const step = (counts.get(s.boardId) ?? 0) + 1;
     counts.set(s.boardId, step);
+    put(s.boardId, 'opening', step, s.click, s.opening?.screenshot);
     put(s.boardId, 'filter', step, s.click, s.filterScreenshot);
     put(s.boardId, 'action', step, s.click, s.screenshot);
     for (const [i, item] of (s.revealed ?? []).entries()) put(s.boardId, 'reveal', step, JSON.stringify([i,item.id]), item.screenshot);

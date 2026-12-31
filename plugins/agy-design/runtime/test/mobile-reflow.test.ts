@@ -353,3 +353,46 @@ test(
     assert(pair.every((s) => s.passed && s.screenshot && findings[0]!.message.includes(s.screenshot)));
   },
 );
+
+test('an explicit first-view requirement survives replay without mistaking a later reachable control for a visible one', {
+  skip:!findChromiumBinary()
+}, async t=>{
+  const root = mkdtempSync(join(tmpdir(), 'on-entry-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const id='list';
+  function place(height:string){
+    upsertBoard(root,{id,platform:'ios',w:390,h:844,
+      html:'<main data-mobile-layout="reflow"><button data-ue-id="tools" data-action="tools">Tools</button>'+
+        '<div></div><button data-ue-id="read" data-action="open">View</button><output data-ue-id="result">Initial</output></main>',
+      css:'main{height:100dvh;overflow:auto;padding:60px 16px}button,output{display:block;min-height:48px;font:1rem/1.3 system-ui}div{height:'+height+'}',
+      logicJs:'onAction("tools",(_,el)=>el.textContent="Used");onAction("open",()=>boardRoot.querySelector("output").textContent="Opened")',
+    });
+  }
+  const step={boardId:id,click:'read',narrowReplay:true,requireOnEntry:['tools','read'],expect:[{ueId:'result',text:'Opened'}]};
+  place('22rem');
+  const r=await runDesignProbe(root,{interactionChecks:[step],saveDraft:true});
+  const steps=r.interactions!.filter(i=>i.mode==='journey');
+  assert.equal(steps.length,3);
+  assert.ok(steps.every(s=>s.passed));
+  assert.equal(steps[0]!.opening!.controls.length,2);
+  assert.equal(steps[1]!.opening!.controls[1]!.state,'visible');
+  assert.notEqual(steps[2]!.opening!.controls[1]!.state,'visible');
+  assert.equal(r.passed,false);
+  assert.ok(r.findings.some(f=>f.id==='ACTION-ENTRY'&&f.ueId==='read'));
+  const base=r.proof!.runId;
+  const {inventory}=await import('../src/eval/review.ts');
+  const report=inventory(root,base);
+  assert.equal(report.images.filter(i=>i.file.endsWith('-opening.png')).length,3);
+  assert.equal(report.digest,r.proof!.reviewHash);
+  place('6rem');
+  const next=await runDesignProbe(root,{baselineRunId:base,repeatBaseline:true});
+  assert.equal(next.proof!.planHash,r.proof!.planHash);
+  assert.ok(next.interactions!.filter(i=>i.mode==='journey').every(s=>s.opening?.controls.every(c=>c.state==='visible')));
+  assert.ok(!next.findings.some(f=>f.id==='ACTION-ENTRY'));
+  assert.deepEqual(next.comparison?.missing,[]);
+  const {validateChecks}=await import('../src/eval/action-probes.ts');
+  const boards=new Set([id]);
+  for(const requireOnEntry of [[],['read','read'],[''],Array.from({length:9},(_,i)=>String(i))])
+    assert.throws(()=>validateChecks([{...step,requireOnEntry}],boards),/requireOnEntry/);
+  assert.throws(()=>validateChecks([step,{...step,narrowReplay:undefined}],boards),/requireOnEntry/);
+});
