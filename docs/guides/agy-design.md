@@ -107,6 +107,8 @@ Where project-wide token editing is authorized, preview `design_index_system` wi
 
 To carry role bindings to an unlocked source draft, call `design_upsert_board` with `id` and `inheritRolesFrom` set to the reference board ID. The preview lists matching CSS aliases on the same platform. It considers simple top-level selectors, matching custom property names and identical scalar values tied to registered project roles. Ambiguous declarations and nested rules need manual inspection. After reviewing an authorized edit, pass the same IDs with `expectedRoleHash` set to the returned `previewHash`. Only the target CSS changes. Refresh untouched theme copies separately and check both appearances.
 
+In a reference with inline styles, `inline.actionGroups` keeps adjacent choices together and distinguishes buttons in a vertical stack from row actions. Compare the scope of the decision before reusing a fill. A retry for an entire page can need different emphasis from one in a panel. A neutral fill can be light or dark. For mobile checks with tracked roles, when another control appears under the simulated pointer, the probe can move it away and check the result again before measuring the replacement.
+
 **Compare visible actions and touch areas separately.** When extending a design, inspect `inline.trailingButtons` in each platform’s reference examples. It pairs dimensions with type from simple inline row buttons. If the direction names reference boards, `design_probe` can flag repeated differences in visible fill height under `rowActionReview`. It prefers rendered samples from the same row role, then unambiguous inline declarations. A visual reference can be smaller than a safe touch target. Check both in the preview before adopting a change.
 
 **Read typography in context.** When extending an existing design, inspect the size and line height together in `referenceSet[].examples[].inline.reading`. These are source declarations for text roles. For a direction with explicit target boards and references, the browser probe can compare paragraph typography with the same platform. It uses measured values for references rendered in that run, otherwise unambiguous inline samples. Relative sizes without a known base and competing paragraph styles are left unresolved. Treat a difference as a prompt to read the actual screen at normal and enlarged sizes.
@@ -490,6 +492,8 @@ studio 视图优先列出参考源码中用到的继承角色，每页最多 24 
 角色名使用小写字母和连字符，例如 `panel-edge`。颜色可用十六进制，也可用逗号分隔的 `rgb()` 或 `rgba()`，通道为 0 到 255 的整数，透明度为 0 到 1 的小数。半透明边框可直接保留原始透明度。
 
 获准调整项目设计系统时，先用 `design_index_system` 传入 `roleTokens: [{"role":"label-ink","value":"#203731"}]` 预览，核对受影响的草稿和原始值。确认范围后传入相同列表、`previewOnly:false` 及取自 `previewHash` 的 `expectedHash`。在匹配的样式中使用 `var(--ag-inherited-label-ink)`。该操作会写入项目令牌文件，可能影响所有使用者。不同平台或主题应使用各自的值。
+
+参考稿有行内样式时，`inline.actionGroups` 将并列选择保留在同一组，并区分纵向区域中的操作和列表行尾按钮。复用配色前先看操作影响范围。整页失败时的重试和面板局部失败时的重试，主次可能不同，中性色也有明暗之分。移动端回放中，若模拟指针下出现另一个有角色标记的控件，工具会在移开指针后复查操作结果，再采集替换控件的常态样式。
 
 **分开看按钮外观和可点范围。** 扩展设计时，参考画板的 `inline.trailingButtons` 会保留部分行尾按钮的尺寸、圆角和字体组合。方向里指定了参考画板时，`design_probe` 会在 `rowActionReview` 中提示多行按钮的可见填充高度差异。优先采用同平台、同用途行的实测值，其次参考高度一致的行内声明。视觉尺寸可能小于触控范围，采用前需要在预览中分别检查。
 

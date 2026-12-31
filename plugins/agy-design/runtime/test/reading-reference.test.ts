@@ -144,3 +144,25 @@ test('only designated same-platform row action drift is reported, with the hit b
   rendered.rowGroups![0]!.role='unrelated';
   assert.deepEqual(inspect(),[]);
 });
+
+test('keep peer and stacked actions out of the trailing row samples',()=>{
+  const action=(fill:string,ink:string)=>'<button style="height:42px;border-radius:11px;font-size:15px;background:'+fill+';color:'+ink+'">Private choice</button>';
+  const pair=(a:string,b:string)=>'<div style="display:flex">'+a+b+'</div>';
+  const stack=(a:string)=>'<div style="display:flex;flex-direction:column"><p>Private state</p>'+a+'</div>';
+  const soft=action('rgba(64,80,90,0.12)','#334455');
+  const strong=action('#eef1f4','#102030');
+  const sample=inlineReference(pair(soft,strong)+stack(strong)+stack(soft));
+  assert.equal(sample?.trailingButtons,undefined);
+  assert.deepEqual(sample?.actionGroups?.map(g=>[g.layout,g.buttons.map(b=>[b.fill,b.ink])]),[
+    ['peers',[['rgba(64,80,90,0.12)','#334455'],['#eef1f4','#102030']]],
+    ['stack',[['#eef1f4','#102030']]],
+    ['stack',[['rgba(64,80,90,0.12)','#334455']]],
+  ]);
+  assert.doesNotMatch(JSON.stringify(sample),/Private/);
+  assert.equal(inlineReference('<section hidden>'+pair(soft,strong)+'</section>')?.actionGroups,undefined);
+  assert.equal(inlineReference(pair('<button>Alternative</button>',strong))?.trailingButtons,undefined);
+  assert.equal(inlineReference(pair(soft,action('var(--fill)','#eee')))?.actionGroups,undefined);
+  assert.doesNotMatch(JSON.stringify(inlineReference(stack(action('#abc','var(--private)')))),/private/i);
+  assert.equal(inlineReference(pair('<button style="flex:1"><span>Details</span></button>',soft))?.trailingButtons?.[0]?.height,'42px');
+  assert.equal(inlineReference(stack(strong).repeat(12))?.actionGroups?.length,1);
+});

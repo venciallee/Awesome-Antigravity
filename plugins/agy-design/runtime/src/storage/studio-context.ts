@@ -336,6 +336,9 @@ export function studioContext(root: string, m: CanvasManifest, args: Record<stri
             'Local source samples only. For equal text roles start with the same-platform size and lineHeight pair in inline.reading. Keep scalable type. Verify the rendered reading order and adapt spacing when needed. Match each requested platform and state to its own render. Missing examples are unverified. Never average palettes or infer approval.' +
             (referenceSet.some(lane=>lane.examples.some(e=>e.inline?.trailingButtons?.length))
               ? ' For matching row actions, inline.trailingButtons pairs the declared height, radius, type and inset of the visible face. Keep the touch area independent. Confirm the rendered result.'
+              : '') +
+            (referenceSet.some(lane=>lane.examples.some(e=>e.inline?.actionGroups?.length))
+              ? ' In inline.actionGroups, compare peer choices together. For stacked actions match the task, state and surrounding surface before reusing fill and ink. A similar label alone does not establish priority.'
               : ''),
         }
       : {}),

@@ -652,6 +652,7 @@ export async function auditActions(
   normalOrder?: Map<number, { above: string; below: string; screenshot: string }[]>,
   liveRoles: readonly string[] = [],
   samples?: FlowSnapshot[],
+  mobile = false,
 ): Promise<void> {
   const inspect = '(' + inspectActions.toString() + ')(' + localElement.toString() + ')';
   const isolated = isolatePreview(html);
@@ -885,7 +886,7 @@ export async function auditActions(
     }
     const delivered = !(edit || filter) ||
       await client.evaluate<boolean>("window[Symbol.for('ag.probe.finishClick')]?.() === true");
-    const outcome = await client.evaluate<{
+    const verifyOutcome = () => client.evaluate<{
       code: string;
       detail: string;
       effect?: InteractionResult['effect'];
@@ -1102,6 +1103,23 @@ export async function auditActions(
       } while (performance.now() < deadline);
       return result ?? {code:'ACTION-UNVERIFIED',detail:'Click timed out before observation.'};
     })()`);
+    let outcome = await verifyOutcome();
+    // A new control can inherit the cursor position of the previous tap.
+    // Keep the first result, leave the pointer, then require the same checks
+    // again. A hover-only result must not count as a successful mobile tap.
+    if (mobile && mode === 'journey' && liveRoles.length && delivered && !outcome.code && !errors.length) {
+      const replacement = await client.evaluate<boolean>(`(() => {
+        const hit = document.elementFromPoint(${x},${y})?.closest('[data-design-role]');
+        const opener = ${inspect}.find(${JSON.stringify(click)});
+        return !!hit && hit.matches(':hover') && !hit.matches(':focus-within,:active') &&
+          !opener?.contains(hit) && !hit.contains(opener ?? null) &&
+          ${JSON.stringify(liveRoles)}.includes(hit.dataset.designRole);
+      })()`);
+      if (replacement) {
+        await client.send('Input.dispatchMouseEvent', { type:'mouseMoved', x:-1, y:-1, button:'none' });
+        outcome = await verifyOutcome();
+      }
+    }
     if (!delivered) {
       const lost = 'The edited field lost focus but the target received no click. Check for replaced descendants on change or blur. ';
       if (!outcome.code) outcome.code = 'ACTION-CLICK-LOST';

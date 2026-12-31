@@ -653,8 +653,7 @@ function findAttrSpanInOpenTag(
   return null;
 }
 
-// Read the declared style of a short action at the end of a horizontal
-// group. It describes the reference artwork, never the minimum hit target.
+// Read a declared button face, never a minimum hit target.
 function inlineButton(style                    ) {
   const height = style.get('height') ?? '', radius = style.get('border-radius') ?? '';
   const size = style.get('font-size') ?? '', weight = style.get('font-weight') ?? '';
@@ -681,7 +680,10 @@ export function inlineReference(source        ) {
   const tags                                                   = [];
   const reading = new Map                                                            ();
   const actions = new Map                                                      ();
-  const parents                                              = [];
+                                                                                            
+                                                                    
+  const actionGroups = new Map                    ();
+  const parents                                                                             = [];
   const ancestors           = [];
   let hiddenAt = -1;
   for (const [i, tag] of tokens.entries()) {
@@ -702,9 +704,9 @@ export function inlineReference(source        ) {
     if (!hidden && parent) parent.children++;
     if (!tag.selfClosing && !isVoidTag(name)) {
       parents.push({
-        horizontal: ['flex','inline-flex'].includes(style.get('display') ?? '') &&
-          (style.get('flex-direction') ?? 'row')==='row' && !style.has('flex-flow'),
-        children:0,
+        direction: ['flex','inline-flex'].includes(style.get('display') ?? '') && !style.has('flex-flow')
+          ? (style.get('flex-direction') ?? 'row') : '',
+        children:0, labels:0, buttons:[],
       });
       if (hidden && hiddenAt < 0) hiddenAt = ancestors.length;
       ancestors.push(name);
@@ -715,11 +717,28 @@ export function inlineReference(source        ) {
     // leading from unrelated frequency lists or emit any reference copy.
     const kind = name === 'p' ? 'paragraph' : /^h[1-6]$/.test(name) ? name : name === 'button' ? 'button' : '';
     if (!kind || !sampleSource.slice(tag.end, tokens[i+1]?.start).replace(/<!--[\s\S]*?-->/g,'').trim()) continue;
-    if (kind==='button' && parent?.horizontal && parent.children>1 &&
-        tokens[i+1]?.kind==='close' && tokens[i+1]?.tagName==='button' &&
-        tokens[i+2]?.kind==='close' && tokens[i+2]?.tagName===ancestors.at(-2)) {
+    if (kind==='button' && parent?.direction &&
+        tokens[i+1]?.kind==='close' && tokens[i+1]?.tagName==='button') {
+      // Count even unmeasurable text buttons. A missing declaration on a
+      // sibling must not turn a peer action into a row style for the product.
+      parent.labels++;
       const button = inlineButton(style);
-      if (button) actions.set(JSON.stringify(button),button);
+      if (button) {
+        const fill = style.get('background-color') ?? style.get('background') ;
+        const ink = style.get('color') ?? '';
+        parent.buttons.push({...button,fill,...(isRoleColor(ink)?{ink}:{})});
+        const last = tokens[i+2]?.kind==='close' && tokens[i+2]?.tagName===ancestors.at(-2);
+        if (last && parent.children>1 && parent.labels===parent.buttons.length) {
+          const row = parent.direction==='row';
+          if (row && parent.labels===1) actions.set(JSON.stringify(button),button);
+          else if ((row && parent.labels===parent.children) || parent.direction==='column') {
+            if (parent.labels<=4) {
+              const group              = {layout:row?'peers':'stack',buttons:parent.buttons.slice()};
+              actionGroups.set(JSON.stringify(group),group);
+            }
+          }
+        }
+      }
     }
     if (kind === 'paragraph' && ancestors.some(a => ['nav','button','code','pre'].includes(a))) continue;
     const font = style.get('font-size') ?? '', leading = style.get('line-height') ?? '';
@@ -753,6 +772,7 @@ export function inlineReference(source        ) {
         surfaces: sample(fills, 5),
         fontSizes: sample(type, 6),
         ...(actions.size ? { trailingButtons:[...actions.values()].slice(0,4) } : {}),
+        ...(actionGroups.size ? { actionGroups:[...actionGroups.values()].slice(0,3) } : {}),
         ...(reading.size ? { reading: [...reading.values()].sort((a,b)=>
           Number(b.kind==='paragraph')-Number(a.kind==='paragraph')).slice(0,8) } : {}),
       }

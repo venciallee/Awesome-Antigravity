@@ -3360,7 +3360,7 @@ export async function runCdpProbes(
               await client.setViewport(board.w, board.h, 2, isMobile);
               await auditActions(
                 client, board.id, preview, item.checks, flowIds, jsErrors,
-                boardFindings, interactions, opts.outputDir, item.priorAutomatic, undefined, undefined, liveRoles,
+                boardFindings, interactions, opts.outputDir, item.priorAutomatic, undefined, undefined, liveRoles, undefined, isMobile,
               );
               if (item.mobileReflow && item.checks[0]?.narrowReplay) {
                 try {
@@ -3372,7 +3372,7 @@ export async function runCdpProbes(
                     const samples=scale===1 ? normal : normal && [];
                     await auditActions(
                       client, board.id, preview, item.checks, flowIds, jsErrors,
-                      boardFindings, interactions, opts.outputDir, undefined, scale, normalOrder, liveRoles, samples,
+                      boardFindings, interactions, opts.outputDir, undefined, scale, normalOrder, liveRoles, samples, isMobile,
                     );
                     if (scale===2 && samples && layout && !opts.signal?.aborted) {
                       const candidate=await reflowStudy(client,board.id,preview,item.checks,samples,

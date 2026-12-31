@@ -159,3 +159,24 @@ test('printable playback keys edit only focused text fields and respect prevente
   assert.deepEqual(result.findings.filter(f=>f.id==='PLAYBACK-DOUBLE-INPUT').map(f=>f.boardId),['duplicate']);
   assert.deepEqual(result.playback?.filter(x=>!x.passed),[]);
 });
+
+test('on mobile a replacement under the pointer must still work after hover ends', {skip:!findChromiumBinary()}, async t=>{
+  const root=fixture(t), ids=['next','hover-only','desktop'];
+  for(const id of ids) upsertBoard(root,{
+    id,platform:id==='desktop'?'web':'ios',w:390,h:844,
+    html:'<main><button data-ue-id="first" data-action="swap">Begin</button>'+
+      '<button hidden data-ue-id="second" data-design-role="advance">Ready</button></main>',
+    css:'button{display:block;width:116px;height:48px;background:#f2f2f2;color:#161616;transition:background-color 120ms}button:hover{background:#1188ee}button[hidden]{display:none}',
+    logicJs:'onAction("swap",(_,el)=>{el.hidden=true;const next=boardRoot.querySelector("[hidden][data-design-role]");next.hidden=false;'+
+      (id==='hover-only'?'next.addEventListener("mouseleave",()=>{next.hidden=true})':'')+'})',
+  });
+  saveDirection(root,{...cue,boardIds:ids,emphasis:[{...compact,tone:'light'}]});
+  const r=await runDesignProbe(root,{boardIds:ids,layers:[1,3],
+    interactionChecks:ids.map(boardId=>({boardId,click:'first',expect:[{ueId:'second',text:'Ready',change:'appears'}]}))});
+  const step=(id:string)=>r.interactions?.find(s=>s.mode==='journey'&&s.boardId===id);
+  assert.equal(step('next')?.passed,true);
+  assert.equal(step('next')?.controls?.find(c=>c.role==='advance')?.tone,'light');
+  assert.equal(step('hover-only')?.passed,false);
+  assert.equal(step('desktop')?.passed,true);
+  assert.equal(step('desktop')?.controls?.some(c=>c.role==='advance')??false,false);
+});
