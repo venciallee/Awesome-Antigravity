@@ -4,10 +4,54 @@ import { mkdirSync } from 'node:fs';
 import { png, json, save, check } from './core.mjs';
 import { look, perceive } from '../../runtime/dist/eval/perception.js';
 const fields = ['task', 'platform', 'state', 'theme', 'textScale', 'width', 'height'];
+// A brief or a state name alone cannot distinguish one pending item
+// from an entire completed collection. Counts are opt-in and caller-owned.
+export function compareSurface(expected, surface) {
+  if (expected === undefined) return { status: 'unspecified' };
+  const valid = (s) => typeof s === 'string' && /^[a-zA-Z0-9._:-]{1,64}$/.test(s);
+  check(
+    Array.isArray(expected) &&
+      expected.length > 0 &&
+      expected.length <= 32 &&
+      expected.some((x) => x?.count > 0),
+    'Include a positive role count in the state description',
+  );
+  const seen = new Set();
+  for (const rule of expected) {
+    check(
+      rule &&
+        valid(rule.role) &&
+        !seen.has(rule.role) &&
+        Number.isInteger(rule.count) &&
+        rule.count >= 0 &&
+        rule.count <= 128 &&
+        Object.keys(rule).every((k) => ['role', 'count', 'states', 'fullyVisible'].includes(k)) &&
+        (rule.states === undefined ||
+          (Array.isArray(rule.states) && rule.states.length === rule.count && rule.states.every(valid))) &&
+        (rule.fullyVisible === undefined || typeof rule.fullyVisible === 'boolean'),
+      'Invalid or repeated role description',
+    );
+    seen.add(rule.role);
+  }
+  if (!surface || surface.incomplete || !surface.roles.length) return { status: 'unverified' };
+  const rows = expected.map(({ role, count, states, fullyVisible }) => {
+    const matches = surface.roles.filter((r) => r.role === role);
+    const actual = matches.map((r) => r.state);
+    const complete = matches.filter((r) => r.complete).length;
+    const agrees =
+      count === matches.length &&
+      (!states || states.every((s, i) => s === actual[i])) &&
+      (!fullyVisible || complete === count);
+    return { role, count, states, actual, complete, agrees };
+  });
+  return { status: rows.every((r) => r.agrees) ? 'matched' : 'mismatch', rows };
+}
+
 export function matchReferences(query, catalog, base, omit) {
   check(
     fields.slice(0, 4).every((k) => typeof query[k] === 'string' && query[k].trim()) &&
       [query.width, query.height].every(Number.isSafeInteger) &&
+      (query.locale === undefined || (typeof query.locale === 'string' && query.locale.trim())) &&
       Number.isFinite(query.textScale) &&
       query.textScale > 0,
     'Specify task, platform, state, theme, scale and viewport',
@@ -15,7 +59,7 @@ export function matchReferences(query, catalog, base, omit) {
   const seen = new Set([omit]),
     matched = [];
   for (const r of catalog) {
-    if (r.approved !== true || !fields.every((k) => r[k] === query[k])) continue;
+    if (r.approved !== true || r.locale !== query.locale || !fields.every((k) => r[k] === query[k])) continue;
     check(
       ['project', 'expert'].includes(r.kind) &&
         [r.source, r.strength, r.limit].every((x) => typeof x === 'string' && x.trim()),
@@ -75,7 +119,9 @@ export async function inspect(path, out) {
       scope: 'Archival pixels only. Startup, controls, DOM and behavior unverified.',
     };
   }
-  const matches = matchReferences(query, catalog, base, packet.source.sha256);
+  const alignment = compareSurface(query.roles, packet.surface);
+  const comparable = ['matched', 'unspecified'].includes(alignment.status);
+  const matches = matchReferences(query, comparable ? catalog : [], base, packet.source.sha256);
   mkdirSync(out, { mode: 0o700 });
   const subject = { ...packet, ...store(out, 'subject', image) };
   const references = [];
@@ -87,6 +133,7 @@ export async function inspect(path, out) {
   }
   const report = {
     query,
+    alignment,
     subject,
     references,
     coverage: references.some((r) => r.kind === 'expert')

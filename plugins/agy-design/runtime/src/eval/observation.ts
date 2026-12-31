@@ -7,12 +7,17 @@ export function observePage(visible: typeof visibleBounds, area: typeof unionAre
     clip = visible(w, h);
   const outline: { id: string | null; tag: string; box: number[]; disabled: boolean; hit: boolean }[] = [];
   const tracks: { id: string | null; visible: number; content: number; travel: number; mode: string }[] = [];
+  // Keep offscreen members in the inventory. A hidden or later item
+  // cannot be inferred from an identical title on another card.
+  const roles: { role: string; state: string | null; complete: boolean }[] = [];
+  const valid = (name?: string) => !!name && /^[a-zA-Z0-9._:-]{1,64}$/.test(name);
   const lines: Bounds[] = [],
     axes = new Map<string, number>(),
     type = new Map<string, number>();
   const add = (map: Map<string, number>, k: string) => map.set(k, (map.get(k) ?? 0) + 1);
   const top = (map: Map<string, number>) => [...map].sort((a, b) => b[1] - a[1]).slice(0, 10);
   const nodes = document.body.querySelectorAll<HTMLElement>('*');
+  let incomplete = nodes.length > 2000;
   const id = (el: HTMLElement) => (/^[\w.:-]{1,64}$/.test(el.dataset.ueId ?? '') ? el.dataset.ueId! : null);
   let complete = 0,
     parts = 0,
@@ -21,7 +26,28 @@ export function observePage(visible: typeof visibleBounds, area: typeof unionAre
     media = 0;
   for (const e of Array.from(nodes).slice(0, 2000)) {
     if (!(e instanceof HTMLElement) || e.matches('style,template,script,noscript')) continue;
-    const b = clip(e, e.getBoundingClientRect());
+    const rect = e.getBoundingClientRect();
+    const b = clip(e, rect);
+    if (
+      e.hasAttribute('data-design-role') &&
+      rect.width &&
+      rect.height &&
+      e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    ) {
+      const role = e.dataset.designRole,
+        state = e.dataset.state;
+      if (roles.length >= 128 || !valid(role) || (state !== undefined && !valid(state))) incomplete = true;
+      else
+        roles.push({
+          role: role!,
+          state: state ?? null,
+          complete:
+            !!b &&
+            b.right - b.left >= rect.width - 1 &&
+            b.bottom - b.top >= rect.height - 1 &&
+            e.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)),
+        });
+    }
     if (!b) continue;
     const css = getComputedStyle(e);
     if (e instanceof HTMLImageElement && (!e.complete || !e.naturalWidth)) missingImages++;
@@ -113,6 +139,7 @@ export function observePage(visible: typeof visibleBounds, area: typeof unionAre
       truncated: nodes.length > 2000 || lines.length >= 1500 || controls > 32,
     },
     outline,
+    surface: { roles, incomplete },
     reading: {
       completeFragments: complete,
       partialFragments: parts,

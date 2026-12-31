@@ -17,6 +17,22 @@ node evals/visual.mjs inspect brief.json private-report
 node evals/visual.mjs calibrate selections.json
 ```
 
+To distinguish a shared color from a matching literal, use `node evals/visual.mjs inherit bindings.json` with a trusted project and a current layer 1 probe. The local browser temporarily replaces one color declaration in the preview's tokens layer twice and checks restoration. Use separate boards as positive and negative controls. For example:
+
+```json
+{
+  "workspace": "project",
+  "boards": [
+    {"board":"night","runId":"run-1","tests":[
+      {"variable":"--ag-night-paper","role":"schedule","count":2,"property":"backgroundColor","expect":"follow"},
+      {"variable":"--ag-day-paper","role":"schedule","count":2,"property":"backgroundColor","expect":"preserve"}
+    ]}
+  ]
+}
+```
+
+Require exact role counts. Direct `color`, `backgroundColor`, `borderTopColor`, `fill` and `stroke` bindings are supported. Derived colors such as blends require separate review. A nonzero exit includes mismatches, ambiguous or unknown token sources, stale runs and unstable controls. The test measures computed styles of rendered roles, including offscreen rows. It cannot establish visibility, contrast or the quality of a palette. It never edits the source or attaches an approval.
+
 The first command creates `index.html`, lossless views and `evidence.json` in a new local directory. Open it locally and keep its files together. Use this input shape, with paths relative to the input file.
 
 ```json
@@ -26,6 +42,17 @@ The first command creates `index.html`, lossless views and `evidence.json` in a 
   "catalog": []
 }
 ```
+
+For state-sensitive comparisons declare the same `locale` on both sides. You may also set `query.roles` from an independently inspected reference. For example, a list with two available appointments and no confirmation action can use:
+
+```json
+[
+  {"role":"appointment","count":2,"states":["available","available"],"fullyVisible":true},
+  {"role":"confirm","count":0}
+]
+```
+
+The list must include a positive count. Roles and optional states correspond to `data-design-role` and `data-state` on each rendered element in DOM order. Offscreen rows still count. Hidden elements do not. Request `fullyVisible` only for items required on screen together. It checks clipping and the center hit, not every glyph. Missing, truncated or incompatible observations withhold the reference and the report explains why. Only the subject is measured. Reference annotations and locale labels are supplied by the reviewer. The check neither recognizes objects in a PNG nor validates translations. Omit roles when there is no state requirement.
 
 An archived PNG can replace workspace, board and runId with `"capture":{"file":"view.png","sha256":"..."}`. Only pixel observations are available there. A reference entry repeats the seven query fields at the top level plus file, sha256, source, strength, limit, kind (project or expert) and approved (true only with permission). Verify task and state equivalence yourself. Exact declared conditions, image hashes and proportional integer raster scale are checked. The first three matching examples are shown, expert entries first. The tool supplies no commercial examples, cannot authenticate claims and never treats a project reference as an expert vote.
 
@@ -158,6 +185,10 @@ Use the catalog directory instead of the dash for a private library. The profile
 先独立看原图，再用上方命令核对证据。请求 `design_get_manifest` 的 `view:"review", look:true, runId, boardId` 会把指定画板的四张观察图返回当前模型会话。仅在允许向该会话展示项目图片时使用。普通评审仍返回文件路径。旧记录缺少观察数据时，需重新执行包含第 1 层的探测。
 
 复核操作结果时，先读取只含路径和摘要的评审清单，再用 `look:true` 和 `captureFiles` 选取同一画板最多四个当前 `file` 值。与基线对比时增加 `baselineRunId`，从配对清单选至多两个 `after.file` 值。确认允许在当前会话展示两版素材后再使用。工具按相同计划和步骤匹配，依次返回每组的改前、改后原图，首屏的排版测量不会套用到后续状态。
+
+若文案语言影响对照，在样稿和参照上都声明相同的 `locale`。可参照上面的预约示例，把经核对的参照条件写入 `query.roles`，至少指定一项正数。工具按当前画板初始渲染的 `data-design-role` 和可选的 `data-state` 核对数量与文档顺序。滚动区域外的对象仍计入，隐藏对象不计。仅在需要同时显示时指定 `fullyVisible`，检查裁剪与中心命中。缺证据或条件不符时不并排展示。参照图状态与语言须人工核对，不能据此推断翻译质量。
+
+用 `node evals/visual.mjs inherit bindings.json` 检查共享颜色。按上方示例声明变量、角色、数量和颜色属性。`follow` 表示应随该变量变化，`preserve` 表示应保持原色。工具只在临时预览中替换两次令牌声明，核对结果并恢复。混色等间接关系需另行判断。色值响应无法证明配色和谐。来源不明、数量错误、状态不稳或颜色不符合预期时命令返回非零退出码。
 
 操作失败时也要检查对应画面。`STATE-LABEL-WRAP` 提醒复核横排操作文字是否被挤成每行一个字。它只提供观察线索，不单独阻止交付。缺少状态时可单独打开失败记录，不能据此宣布前后对照通过。
 

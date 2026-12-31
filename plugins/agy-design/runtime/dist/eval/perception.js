@@ -151,7 +151,7 @@ export async function look(root        , id        , board        ) {
     return e;
   };
   const { bytes, source, observation, probe } = check();
-  const { marks, errors, outline, reading } = observation;
+  const { marks, errors, outline, reading, surface } = observation;
   const { pictures, color, composition } = await perceive(bytes, marks.viewport[0] , marks.viewport[1] );
   if (check().source.reviewHash !== source.reviewHash) throw Error('Changed during inspection');
   const reasons           = [];
@@ -167,6 +167,7 @@ export async function look(root        , id        , board        ) {
     errors,
     outline,
     reading,
+    surface,
     color,
     composition,
     pictures: pictures.map(({ kind, width, height }) => ({ kind, width, height })),

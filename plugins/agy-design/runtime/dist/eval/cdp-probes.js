@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { themeDestinations } from '../storage/theme-links.js';
 import { unionArea, visibleBounds } from './geometry.js';
 import { keyboardPath } from './keyboard.js';
+import { widthStudy } from './width-study.js';
 import { lineStudy, trialWrap } from './line-study.js';
 import { listStudy } from './collection.js';
 import { readComposition,                 } from './composition.js';
@@ -3367,6 +3368,14 @@ export async function runCdpProbes(
               phase = 'playback';
               await auditPlayback(client, isolatePreview(preview), item.playbackChecks, jsErrors,
                 boardFindings, playback, opts.outputDir, liveRoles);
+            }
+            if (layout && item.mobileReflow && !isSpecBoard && board.w > 320 &&
+                /data-design-role[\s\S]+data-design-role/.test(html)) {
+              // A temporary responsive comparison cannot substitute for a replay.
+              const trial = await widthStudy(client, board.id, isolatePreview(preview), opts.outputDir, board.w)
+                .catch(() => undefined);
+              if (trial) layout.widthStudy = trial;
+              await client.setViewport(board.w, board.h, 2, isMobile);
             }
           } catch (err) {
             boardFindings.push({

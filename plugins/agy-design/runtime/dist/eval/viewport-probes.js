@@ -51,7 +51,7 @@ export function viewportPlan(responsive         , longForm = false) {
   
 
                   
-                   
+                                        
                       
                                                     
                                                                                                               
@@ -211,7 +211,7 @@ function buildViewportAudit(geometry        , firstControl         )         {
     if (overlap) {
       // A shrinking row may paint beyond its box with overflow:visible.
       // Inspect both sides of the collision without mutating the preview.
-      let extent = '';
+      let extent = '', zeroBasis = false;
       for (const id of [overlap.aUeId, overlap.bUeId]) {
         if (!id || extent) continue;
         const items = primitives.filter(p => p.ueId === id);
@@ -220,16 +220,23 @@ function buildViewportAudit(geometry        , firstControl         )         {
           const style = getComputedStyle(el);
           if (['fixed','absolute'].includes(style.position)) break;
           const parent = getComputedStyle(el.parentElement);
-          if (!parent.display.includes('flex') || !parent.flexDirection.startsWith('column') ||
-              !['auto','scroll'].includes(parent.overflowY) || parseFloat(style.flexShrink) <= 0) continue;
+          if (!parent.display.includes('flex') || !parent.flexDirection.startsWith('column')) continue;
           const box = el.getBoundingClientRect();
           const top = Math.min(...items.map(p=>p.top)), bottom = Math.max(...items.map(p=>p.bottom));
+          if (parseFloat(style.flexBasis) === 0 && style.overflowY === 'visible' &&
+              el.scrollHeight > el.clientHeight+2 && (top < box.top-1 || bottom > box.bottom+1)) {
+            zeroBasis = true;
+            extent = ' (' + (getUeId(el)||el.localName) + ': zero flex basis, ' + el.scrollHeight +
+              'px of content in a ' + el.clientHeight + 'px column item)';
+            break;
+          }
+          if (!['auto','scroll'].includes(parent.overflowY) || parseFloat(style.flexShrink) <= 0) continue;
           if (bottom-top > box.height+2 && (top < box.top-1 || bottom > box.bottom+1))
             extent = ' ('+id+' spans '+Math.round(bottom-top)+'px in a '+Math.round(box.height)+'px shrinkable row)';
           break;
         }
       }
-      defects.push({kind:'OVERLAP', ueId:overlap.aUeId, shrink:!!extent,
+      defects.push({kind:'OVERLAP', ueId:overlap.aUeId, shrink:!!extent, zeroBasis,
         detail:'text overlaps ' + (overlap.bUeId || 'another label') + extent});
     }
     const fitScale = mode === 'fit' && root.offsetWidth > 0 ? rect.width / root.offsetWidth : undefined;
@@ -426,7 +433,9 @@ export async function auditViewports(
       category: 'layout',
       layer: 3,
       message: sizes.join(', ') + ' — ' + defect.detail + ' at the first failing size.',
-      fixHint: defect.shrink
+      fixHint: defect.zeroBasis
+        ? 'The main flex axis is vertical. Check whether a horizontal flex shorthand now limits height. Try flex-basis:auto on the overflowing item and verify both widths without shrinking text.'
+        : defect.shrink
         ? 'Text extends beyond a flex item inside a scrolling column. Let the row grow to its content (try flex-shrink:0 on the row), keep the scrolling column bounded and recheck large text without shrinking the type.'
         : defect.clip?.overY && defect.clip.columnShrink && defect.clip.scrollParent
         ? 'This group can shrink inside a vertically scrolling flex column. Check flex-shrink on the group, keep the scroll region bounded and test access to the clipped control after scrolling.'

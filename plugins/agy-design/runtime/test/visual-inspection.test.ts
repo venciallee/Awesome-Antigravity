@@ -9,7 +9,7 @@ import { findChromiumBinary } from '../src/export/cdp.ts';
 import { createDesignMcpServer } from '../src/mcp/server.ts';
 import { look, perceive } from '../src/eval/perception.ts';
 import { calibration } from '../../evals/visual/calibration.mjs';
-import { matchReferences, inspect } from '../../evals/visual/inspect.mjs';
+import { matchReferences, inspect, compareSurface } from '../../evals/visual/inspect.mjs';
 import { png, bundled } from '../../evals/visual/core.mjs';
 const live = { skip: !findChromiumBinary() };
 const file = 'orbit.png',
@@ -33,6 +33,37 @@ const ref = {
   strength: 'One signal',
   limit: 'No action proof',
 };
+test('state comparison respects counts, component state order, locale and missing evidence', () => {
+  const required = [
+    { role: 'entry', count: 2, states: ['saved', 'new'], fullyVisible: true },
+    { role: 'submit', count: 0 },
+  ];
+  const roles = [
+    { role: 'entry', state: 'saved', complete: true },
+    { role: 'entry', state: 'new', complete: true },
+  ];
+  assert.equal(compareSurface(required, { roles }).status, 'matched');
+  assert.equal(compareSurface(required, { roles: roles.slice().reverse() }).status, 'mismatch');
+  assert.equal(compareSurface(required, { roles: [...roles, { role: 'submit' }] }).status, 'mismatch');
+  assert.equal(compareSurface(required, { roles, incomplete: true }).status, 'unverified');
+  assert.equal(compareSurface(required, undefined).status, 'unverified');
+  assert.equal(compareSurface(undefined, undefined).status, 'unspecified');
+  assert.throws(() => compareSurface([{ role: 'entry', count: 0 }], { roles }));
+  assert.throws(() => compareSurface([{ role: 'entry', count: 2, states: ['new'] }], { roles }));
+  assert.equal(
+    matchReferences({ ...query, locale: 'en' }, [{ ...ref, locale: 'fr' }], bundled, 'other').length,
+    0,
+  );
+  assert.equal(matchReferences({ ...query, locale: 'en' }, [ref], bundled, 'other').length, 0);
+  assert.equal(
+    matchReferences({ ...query, locale: 'en' }, [{ ...ref, locale: 'en' }], bundled, 'other').length,
+    1,
+  );
+  roles[1]!.complete = false;
+  assert.equal(compareSurface(required, { roles }).status, 'mismatch');
+  assert.equal(compareSurface([{ role: 'entry', count: 2 }], { roles }).status, 'matched');
+});
+
 test('references require permission, state, task, device, theme and actual dimensions', () => {
   const match = (r: object) => matchReferences(query, [r], bundled, 'other');
   assert.equal(match(ref).length, 1);
@@ -83,7 +114,7 @@ test(
       platform: 'web' as const,
       w: 320,
       h: 740,
-      html: '<main><button data-ue-id="read">Sensitive sample</button><section data-ue-id="track"><span>Text</span></section></main>',
+      html: '<main><button data-ue-id="read" data-design-role="command" data-state="ready">Sensitive sample</button><div hidden data-design-role="hidden"></div><section data-ue-id="track"><span>Text</span></section><div style="margin-top:900px" data-design-role="command" data-state="new">Offscreen</div></main>',
       css: 'main{min-height:740px;background:#234567}section{width:200px;overflow-x:auto}span{display:block;width:350px;font:12px/18px monospace}',
     };
     upsertBoard(root, board);
@@ -107,6 +138,10 @@ test(
     const packet = JSON.parse(response.content[0]!.text!);
     assert.deepEqual(packet.marks.viewport, [320, 740]);
     assert.equal(packet.outline[0].id, 'read');
+    assert.deepEqual(packet.surface.roles, [
+      { role: 'command', state: 'ready', complete: true },
+      { role: 'command', state: 'new', complete: false },
+    ]);
     assert.equal(packet.reading.tracks.find((r: { id: string }) => r.id === 'track').travel, 150);
     assert.equal(packet.reading.bands.length, 6);
     assert.equal(packet.pictures[0].width, 320);
@@ -149,7 +184,7 @@ test('standalone image cannot certify startup or supply a mismatched viewport', 
   writeFileSync(path, JSON.stringify({ query, capture }));
   const r = await inspect(path, join(root, 'out'));
   assert.equal(r.coverage, 'missing');
-  const html = readFileSync(join(root,'out','index.html'),'utf8');
+  const html = readFileSync(join(root, 'out', 'index.html'), 'utf8');
   assert.ok(html.includes('subject-blur.png') && html.includes('没有同条件参照') && !html.includes(root));
   assert.equal(r.subject.marks, undefined);
   await assert.rejects(perceive(readFileSync(capture.file), asset.w + 1, asset.h), /match/);

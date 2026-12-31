@@ -63,7 +63,7 @@ The plugin runs directly from this folder when symlinked, so keep the folder whe
 
 For a new open brief, ask for two directions with the same content and a blind review. AGY Design can search six original PNG studies by visual need, keep visual craft and task fit separate, and compare the chosen screenshot with the working preview. Small edits keep the current design. A visual comparison needs actual screenshots. The optional pixel comparison needs Chromium.
 
-For [visual inspection](../../plugins/agy-design/evals/visual/README.md#inspect-a-captured-board), compare a verified board at actual size, in miniature, in grayscale and blurred. Explicitly requesting `look: true` adds those images to this conversation. To review a later action, use `captureFiles` to select up to four saved frames or two before/after pairs. Use the offline report for private reference comparisons and historical reviewer disagreements.
+For [visual inspection](../../plugins/agy-design/evals/visual/README.md#inspect-a-captured-board), compare a verified board at actual size, in miniature, in grayscale and blurred. Explicitly requesting `look: true` adds those images to this conversation. To review a later action, use `captureFiles` to select up to four saved frames or two before/after pairs. Use the offline report for private reference comparisons and historical reviewer disagreements. With a declared locale and component states, it can flag a different action or number of items before comparison. Test whether a shared color really updates the intended components and leaves another theme alone with `inherit`.
 
 The [offline revision study](../../plugins/agy-design/evals/revision-study/README.md#english) pairs mobile reading checks with anonymous review. Its synthetic samples only test the instrument.
 
@@ -300,6 +300,8 @@ For an edit, include `"edit":{"ueId":"body","text":"Sample line","position":"sta
 
 If a long list places a result outside the initial viewport, add `reveal: true` to that expectation and use a contiguous text fragment. The probe captures the original post-click view first, scrolls to that result and saves a separate screenshot. Omit this flag to require simultaneous visibility. Use a separate step for a panel round trip.
 
+On a reflowing mobile board, the probe can show two neighboring widths where repeated rows change height together. Compare clipping and how many rows remain visible. The bounded search may miss intermediate changes. These study images do not count as acceptance evidence.
+
 The probe reports planned and automatic clicks separately. Planned counts include both requested narrow replays, even when a text-size failure stops a sequence early. Review any single-character wrapping warning on the saved action frame.
 
 If a value loses its meaning without a label, test them together. For example, `{"ueId":"times","text":"18:45","reveal":true,"alongside":[{"ueId":"station","text":"North"},{"ueId":"status","text":"Late"}]}` scrolls toward the time and checks both exact labels in the same frame. Use one to four labels. Each sample starts at the horizontal origin of its scroll area. A failure includes the scrolled screenshot. Keep an immediate check when an opening result should already be visible.
@@ -433,7 +435,7 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 开放式新设计可以要求「同一内容出两个方向，匿名看图选稿」。AGY Design 能按视觉需求检索六张原创参考图，分别比较视觉完成度与任务适配度，再对照入选稿和可操作预览。小改动沿用原设计。看图评审需要实际截图，可选的像素比较需要 Chromium。
 
-[画面验收](../../plugins/agy-design/evals/visual/README.md#画面验收与判断校准)可对照原尺寸、缩略图、灰度和模糊视图。显式请求 `look: true` 会把这四张图返回当前会话。需要检查操作后的画面时，可用 `captureFiles` 指定最多四张已保存的截图或两组改前改后对照。私有案例对照和历史评审分歧可以在本地查看。
+[画面验收](../../plugins/agy-design/evals/visual/README.md#画面验收与判断校准)可对照原尺寸、缩略图、灰度和模糊视图。显式请求 `look: true` 会把这四张图返回当前会话。需要检查操作后的画面时，可用 `captureFiles` 指定最多四张已保存的截图或两组改前改后对照。私有案例对照和历史评审分歧可以在本地查看。声明语言和组件状态后，可在并排比较前核对不同的操作和条目数量。用 `inherit` 可验证共享颜色是否作用于目标组件，并核查另一主题是否保持原色。
 
 [离线改稿评测](../../plugins/agy-design/evals/revision-study/README.md#中文)把移动端阅读回放与匿名投票分开记录。内置合成样页只用于调试。
 
@@ -654,6 +656,8 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 验证编辑时，可在保存这一步加入 `"edit":{"ueId":"body","text":"示例文字","position":"start"}`，通过 `expect` 的 `appears` 或 `updates` 核对保存后的正文。浏览器会向普通文本框输入文字，并单独确认可见结果。请使用短小、虚构且之前没有出现的文字。本地记录可能包含输入文字和截图。是否持久保存需要另行验证。
 
 如果长列表需要滚动才能看到结果，可在该条预期上设置 `reveal: true`，并使用一段连续文字。探测先保存点击后原始画面，再滚动到目标并另存截图。要求同时可见时请省略这个选项。弹层往返请单独验证。
+
+在支持重排的移动画板上，若多行高度一起突变，探测可以给出相邻宽度的对照图。查看两侧的文字截断和首屏内容量。有限采样可能漏掉中间变化，诊断图不计入验收证据。
 
 探测会分开报告计划点击与自动探索。开启窄屏复验后，两档字号的全部步骤都计入计划，即使字号检查失败而中断回放。看到单字折行提示时，请检查对应操作后的画面。
 

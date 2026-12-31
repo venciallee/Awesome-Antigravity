@@ -91,6 +91,7 @@ export function inspectionPage(report) {
  main{display:flex;align-items:start;gap:22px;overflow-x:auto}article{width:${query.width}px;flex:none}figure{margin:0;text-align:center}img{vertical-align:top}summary{cursor:pointer;font-weight:600;margin:14px 0}details{font-size:14px}i{display:inline-block;width:16px;height:16px;vertical-align:middle;margin-right:6px}ul{padding:0;list-style:none}
  </style><small>画面观察　/　${query.width} × ${query.height}　·　${escape(query.state)}　·　${query.textScale * 100}%</small>
  <h1>${escape(query.task)}</h1><p>先在原尺寸下判断画面重点与阅读顺序，再展开测量。色块面积和几何重心不能代替审美判断。</p>
+ ${report.alignment?.status === 'mismatch' ? '<p>实际内容与要求的状态不同，暂不并排比较。请核对角色数量、状态顺序及可见范围。</p>' : report.alignment?.status === 'unverified' ? '<p>缺少可核实的角色记录，本次只显示当前画面。</p>' : ''}
  <nav>${['原尺寸', '缩略图', '灰度', '模糊'].map((t, i) => '<button aria-pressed="' + (i === 0) + '">' + t + '</button>').join('')}</nav>
  <p>${{ missing: '没有同条件参照。', 'project-only': '只有项目内参照，缺少专家示例。', 'expert-supplied': '有外部标注的专家示例，仍需独立判断。' }[report.coverage]}</p>
  <p>${subject.probe ? '回放证据　' + escape(subject.probe) + '。请另查操作步骤与失败状态。' : '仅存档图片，未验证启动和交互。'}</p>

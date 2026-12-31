@@ -1002,8 +1002,12 @@ export async function auditActions(
           if (!reason) {
             const actual = normalize(node.innerText ?? node.textContent ?? '');
             const wantedText = normalize(c.text);
-            if (c.exact ? actual!==wantedText : !actual.includes(wantedText))
+            if (c.exact ? actual!==wantedText : !actual.includes(wantedText)) {
+              const folded = actual.toLowerCase(), token = wantedText.toLowerCase();
               reason = c.exact ? 'visible text differs from the exact value' : 'visible text lacks the requested phrase';
+              if (c.exact ? folded===token : folded.includes(token))
+                reason += ' (case differs; inspect text-transform and the expected capitalization)';
+            }
             else if (c.change==='appears' && initial[i]!==null) reason = 'already visible before the action';
             else if ((c.change==='updates' || c.change==='unchanged') && initial[i]===null) {
               reason = 'no visible value before the action for '+c.change;

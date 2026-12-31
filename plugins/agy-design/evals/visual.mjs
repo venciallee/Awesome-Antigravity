@@ -48,6 +48,13 @@ function saveBytes(target, i, j, img) {
 
 try {
   switch (command) {
+    case 'inherit': {
+      const {inheritance}=await import('./visual/inheritance.mjs');
+      const result=await inheritance(arg);
+      output(result);
+      if (!result.verified) process.exitCode=1;
+      break;
+    }
     case 'inspect': {
       const {inspect}=await import('./visual/inspect.mjs');
       output(await inspect(arg,b));
@@ -132,7 +139,7 @@ try {
       output(await fidelity(arg, b));
       break;
     default:
-      throw Error('See evals/visual/README.md: inspect | calibrate | find | panel | model-review | critique | revision-review | product-review | flow-review | agreement | recheck | tally | compare | route | learn | diff');
+      throw Error('See evals/visual/README.md: inspect | inherit | calibrate | find | panel | model-review | critique | revision-review | product-review | flow-review | agreement | recheck | tally | compare | route | learn | diff');
   }
 } catch (err) {
   console.error(err.message);

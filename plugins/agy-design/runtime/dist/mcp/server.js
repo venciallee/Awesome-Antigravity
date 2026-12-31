@@ -1686,6 +1686,14 @@ export function createDesignMcpServer(opts
       if (studies.length) lines.push('Inspect these paired renders (original, trial without repeated summary). ' +
         'Some individual facts may start offscreen. Compare scan order and context before editing. ' +
         'Trial files are not saved designs or review proof. ' + JSON.stringify(studies.slice(0, 4)));
+      const widths = Object.entries(res.compositions ?? {}).flatMap(([board,c]) => {
+        if (!runPath || !c.widthStudy) return [];
+        const {role,changed,extra,frames}=c.widthStudy;
+        return [{board,role,changed,extra,frames:frames.map(f=>({
+          width:f.width,heights:f.heights,truncated:f.truncated,image:runPath+f.file
+        }))}];
+      });
+      if (widths.length) lines.push('Compare adjacent widths. Several rows grew together while text or controls may be clipped on the wider side. Inspect both screenshots. Consider wrapping only rows that run out of text space. Keep type, actions and intentional layout changes. Diagnostic only. '+JSON.stringify(widths.slice(0,3)));
       const labels = Object.entries(res.compositions ?? {}).flatMap(([board, c]) => {
         const study = c.labelStudy;
         return study && runPath ? [{ board, labels: study.labels, complete: study.complete,
