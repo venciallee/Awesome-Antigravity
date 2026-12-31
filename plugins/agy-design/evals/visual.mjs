@@ -68,6 +68,17 @@ try {
     case 'find':
       output(search(arg, b === '-' ? bundled : b, c ? json(c) : undefined));
       break;
+    case 'revision-panel': {
+      const {issueRevision}=await import('./visual/revision-panel.mjs');
+      check(process.argv.length===7, 'Use revision-panel PLAN KEY_DIR REVIEWER OUT_HTML');
+      output(issueRevision(arg,b,c,d));
+      break;
+    }
+    case 'revision-tally': {
+      const {tallyRevision}=await import('./visual/revision-panel.mjs');
+      output(tallyRevision(arg,b,process.argv.slice(5)));
+      break;
+    }
     case 'revision-review': {
       const {reviewRevision} = await import('./visual/revision.mjs');
       output(reviewRevision(arg,b,c,d,e));
@@ -139,7 +150,7 @@ try {
       output(await fidelity(arg, b));
       break;
     default:
-      throw Error('See evals/visual/README.md: inspect | inherit | calibrate | find | panel | model-review | critique | revision-review | product-review | flow-review | agreement | recheck | tally | compare | route | learn | diff');
+      throw Error('See evals/visual/README.md: inspect | inherit | calibrate | find | panel | model-review | critique | revision-panel | revision-tally | revision-review | product-review | flow-review | agreement | recheck | tally | compare | route | learn | diff');
   }
 } catch (err) {
   console.error(err.message);

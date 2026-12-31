@@ -13,6 +13,8 @@ function screen(items, token, reading) {
     step,
     result;
   const answers = [];
+  const expand = $('expand');
+  if (expand) expand.onchange = () => $('frames').classList.toggle('expanded', expand.checked);
   const names = {
     craft: '整体视觉更好',
     task: '更利于完成任务',
@@ -46,6 +48,12 @@ function screen(items, token, reading) {
     renderFrames(x);
     fields(['craft', 'task', 'delivery']);
     $('go').textContent = '锁定选择，继续分项评价';
+    $('go').disabled = true;
+    Promise.all(Array.from(document.images, im => im.decode())).then(() => {
+      $('go').disabled = false;
+    }).catch(() => {
+      $('go').textContent = '图片加载失败，无法提交';
+    });
   }
   function fields(keys) {
     const group = $('fields');
@@ -78,6 +86,7 @@ function screen(items, token, reading) {
         const im = new Image();
         im.src = side[j];
         im.alt = label;
+        im.title = label;
         figure.append(im);
       }
       $('frames').append(figure);
@@ -124,7 +133,7 @@ function screen(items, token, reading) {
   };
   next();
 }
-export function page(items, token, reading) {
+export function page(items, token, reading, responsive = false) {
   const safe = (x) => JSON.stringify(x).replaceAll('<', '\\u003c');
   return `<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';script-src 'unsafe-inline';form-action 'none'">
@@ -134,7 +143,8 @@ export function page(items, token, reading) {
  figure{margin:16px 0 32px;text-align:center;overflow:auto;white-space:nowrap}img{vertical-align:top;margin:5px;border-radius:8px}
  fieldset{border:0;border-top:1px solid #ced3ce;padding:12px 0;margin:10px 0}legend{font-weight:600}label{display:inline-block;margin:5px 16px 6px 0}
  input,button,a{font:inherit;padding:12px}button,a{background:#194d45;color:white;border:0;border-radius:9px;display:inline-block;margin-top:12px}
- </style><main id="app"><header id="title"></header><div id="frames"></div><form id="form"><div id="fields"></div><button id="go"></button></form></main>
+ ${responsive ? 'main{max-width:1080px}figure{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}figcaption{grid-column:1/-1;white-space:normal}figure img{display:block;max-width:100%;margin:0 auto}header{z-index:1}#frames.expanded figure{display:block}#frames.expanded img{max-width:none;margin:8px auto}' : ''}
+ </style><main id="app"><header id="title"></header>${responsive ? '<label><input type="checkbox" id="expand"> 逐张查看原图</label>' : ''}<div id="frames"></div><form id="form"><div id="fields"></div><button id="go"></button></form></main>
  <script>(${screen.toString()})(${safe(items)},${safe(token)},${reading})</script></html>`;
 }
 export function issue(dir, person, kind, entries, out) {
@@ -167,7 +177,7 @@ export function issue(dir, person, kind, entries, out) {
   }
   check(items.length, 'No eligible pairs');
   save(join(keys, token + '.json'), { token, person, kind, map });
-  save(out, page(items, token, kind === 'reading'));
+  save(out, page(items, token, kind === 'reading', entries.every(e=>e.arm==='revision')));
   return token;
 }
 export function decode(key, response) {

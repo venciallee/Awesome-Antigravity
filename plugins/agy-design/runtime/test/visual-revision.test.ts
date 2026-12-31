@@ -1,8 +1,9 @@
+import { issueRevision, tallyRevision } from '../../evals/visual/revision-panel.mjs';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { writeFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, rmSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { bundled, json, png } from '../../evals/visual/core.mjs';
 import { critique } from '../../evals/visual/critique.mjs';
 import { reviewRevision, revisionPreference } from '../../evals/visual/revision.mjs';
@@ -140,6 +141,38 @@ test(
     const p = reviewRevision(file);
     assert.equal(p.declaredSteps, 1);
     assert(p.selections[0].a[1].file.includes('/steps/'));
+    const folder = join(root, 'anonymous'),
+      ballotFile = join(root, 'review.html');
+    const issued = issueRevision(file, folder, 'seat-1', ballotFile);
+    assert.equal(issued.fingerprint, p.fingerprint);
+    const html = readFileSync(ballotFile, 'utf8');
+    assert.ok(html.includes('data:image/png;base64,'));
+    for (const hidden of [p.fingerprint, baselineRunId, now.proof!.runId, root, 'seat-1', 'steps/'])
+      assert.ok(!html.includes(hidden));
+    const assignment = json(join(folder, 'keys', readdirSync(join(folder, 'keys'))[0]!));
+    const { ticket, swap } = assignment.map[0];
+    const response = join(root, 'ballot.json');
+    writeFileSync(
+      response,
+      JSON.stringify({
+        token: assignment.token,
+        answers: [
+          {
+            ticket,
+            first: { craft: '0', task: '2', delivery: '3' },
+            second: { color: '1', type: '2' },
+          },
+        ],
+      }),
+    );
+    const tally = tallyRevision(file, folder, [response]);
+    assert.equal(tally.reviewers, 1);
+    assert.equal(tally.counts[0]!.totals.craft[swap ? 'after' : 'before'], 1);
+    assert.equal(tally.counts[0]!.totals.delivery.neither, 1);
+    assert.equal(tally.counts[0]!.totals.task.tie, 1);
+    assert.equal(tally.counts[0]!.totals.color[swap ? 'before' : 'after'], 1);
+    assert.throws(() => tallyRevision(file, folder, [response, response]), /Duplicate/);
+    assert.throws(() => issueRevision(file, folder, 'seat-1', join(root, 'duplicate.html')), /Separate/);
     let calls = 0;
     const check = (hash: string, out: string, onRead?: () => void) =>
       reviewRevision(
@@ -166,6 +199,7 @@ test(
       );
     flow.task = 'Changed brief';
     store();
+    assert.throws(() => tallyRevision(file, folder, [response]), /match this revision/);
     assert.throws(() => check(p.fingerprint, 'no'), /fingerprint/);
     assert.equal(calls, 0);
     flow.task = 'Inspect the exhibit';
