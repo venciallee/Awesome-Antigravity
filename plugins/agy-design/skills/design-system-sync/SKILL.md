@@ -8,6 +8,8 @@ description: >-
 
 Use the selected project's `workspaceRoot` for local indexing and sync. Keep source code and tokens local. When creating or editing boards, follow the [board workflow](../design-studio/references/boards.md) for safe edits and verification. Reuse existing indexing results from this task.
 
+For an existing product with unresolved bindings, use [project roles](../design/references/layout-scale.md#project-roles). For repeated spacing, type or corner values use the [layout scale preview](../design/references/layout-scale.md) before changing the system.
+
 ## 0. Collaborative Custom-First UE Spec Gate (Before Drawing Screens)
 
 This gate is **NOT** about forcing built-in presets onto a project—it guides the user and the agent to **co-author THIS project's own custom UE specification** so every screen and downstream production code share one exact token/variable system:

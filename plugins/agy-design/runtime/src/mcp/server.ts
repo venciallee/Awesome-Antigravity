@@ -1558,6 +1558,14 @@ export function createDesignMcpServer(opts?: {
         (a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9),
       );
       const lines: string[] = [res.summary];
+      // Only point to specialized guidance when this run has evidence for it.
+      if (res.interactions?.some(step => !step.passed) ||
+          sortedFindings.some(f => ['STATE-ROW-OVERLAP','ROW-STATE-CHANGE','ACTION-READING-ORDER'].includes(f.id))) {
+        lines.push('For the affected step or row, see skills/design/references/replay-recipes.md in the plugin.');
+      }
+      if (sortedFindings.some(f => f.id === 'L1-TOK-DTAR')) {
+        lines.push('For unresolved project bindings, see skills/design/references/layout-scale.md in the plugin. Preview changes and preserve scope.');
+      }
       for (const difference of res.scopeDifferences ?? []) {
         const relaxed=difference.changed.filter(c=>c.sizeChange?.relaxed);
         if (relaxed.length) lines.push('An earlier size requirement was reduced or removed. This result cannot establish a repair under the earlier plan. ' +

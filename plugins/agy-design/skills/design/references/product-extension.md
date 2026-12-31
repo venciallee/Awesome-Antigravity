@@ -18,4 +18,4 @@ Use the real product's components, terms, assets, tokens and navigation. Give th
 
 Use `design_set_direction` with the related board IDs and references. For roles with clear evidence, record supported `emphasis` fields such as `[{role:"continue",fill:"neutral",tone:"light",width:"wide"}]`. Inspect later states through clicks or playback. Review SYSTEM-EMPHASIS at the cited state. Compare visual fidelity and usability separately.
 
-For unresolved bindings or a shared-system change, consult [project roles](./layout-scale.md#project-roles). For repeated dimensions see [shared dimensions](./layout-scale.md). Never substitute starter defaults for the product.
+Use existing role bindings first. Review their effect across drafts when a change is needed. Only edit shared tokens when that scope is authorized. Never substitute starter defaults for the product.

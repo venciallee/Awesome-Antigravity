@@ -72,7 +72,7 @@ Try `node plugins/agy-design/evals/visual.mjs find "mobile focus"` from the repo
 
 ### Choose a scene
 
-Tell the agent which decision is open and which elements are settled. For an existing product, name the screen and state to preserve. The [UI workflow](../../plugins/agy-design/skills/design/references/studio-loop.md) points to [replay examples](../../plugins/agy-design/skills/design/references/replay-recipes.md) for specific checks. [Playable and timed scenes](../../plugins/agy-design/skills/design-studio/references/playable-review.md) have a separate guide. The host decides which files actually enter context.
+Tell the agent which decision is open and which elements are settled. For an existing product, name the screen and state to preserve. The [UI workflow](../../plugins/agy-design/skills/design/references/studio-loop.md) points to [replay examples](../../plugins/agy-design/skills/design/references/replay-recipes.md) for specific checks. [Playable and timed scenes](../../plugins/agy-design/skills/design-studio/references/playable-review.md) have a separate guide. The probe points to replay instructions when a step fails and to layout scales for unresolved token coverage. A link does not load a guide automatically. The host decides which files actually enter context.
 
 For a specific design decision, add up to three `practices` to `design_list_packs`, for example `["frontend","glass","parallax"]` for a layered exhibit. The [practice catalog](../../plugins/agy-design/packs/aesthetics/art-direction/PRACTICES.md) covers ten methods and custom packs. It uses local notes. It does not install providers, add global instructions or require web access. Select a material only when the brief calls for it.
 
@@ -463,7 +463,7 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 ### 选择场景
 
-说明哪些决定还可以探索，哪些已经确认。扩展现有产品时，指出要保留的页面和状态。[界面设计流程](../../plugins/agy-design/skills/design/references/studio-loop.md)按需引用[交互复验示例](../../plugins/agy-design/skills/design/references/replay-recipes.md)。[游戏与定时动画](../../plugins/agy-design/skills/design-studio/references/playable-review.md)有单独的指南。实际载入哪些文件由宿主决定。
+说明哪些决定还可以探索，哪些已经确认。扩展现有产品时，指出要保留的页面和状态。[界面设计流程](../../plugins/agy-design/skills/design/references/studio-loop.md)按需引用[交互复验示例](../../plugins/agy-design/skills/design/references/replay-recipes.md)。[游戏与定时动画](../../plugins/agy-design/skills/design-studio/references/playable-review.md)有单独的指南。操作失败时，检查结果会给出复验指南入口。令牌覆盖不足时，会提示如何核对尺寸和样式。链接本身不会自动加载文档，实际读取哪些文件由宿主决定。
 
 针对具体决策，可以在 `design_list_packs` 中指定最多三项 `practices`。例如分层展览网页可用 `["frontend","glass","parallax"]`。[方法目录](../../plugins/agy-design/packs/aesthetics/art-direction/PRACTICES.md)列出十项来源和扩展方式。只按需读取本地内容，不自动安装外部工具或添加全局规则。玻璃等材质只在需求明确时选择。
 

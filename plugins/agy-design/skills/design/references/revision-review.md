@@ -2,6 +2,8 @@
 
 ## Edit only the requested scope
 
+For a failed action or reading check, use the matching [replay recipe](./replay-recipes.md). For a shared token mismatch, inspect [role bindings](./layout-scale.md#project-roles) before editing. Keep the original task, checks and scope.
+
 Start with the affected instance, layer hash and neighboring states. Prefer instance parameters or detach a single occurrence. Preview shared component changes with previewOnly and supply the returned baseHash as expectedHash. Branch approved work. Preserve manual changes. A copy edit does not require a fresh creative study.
 
 When only part of a view needs work, identify what to keep from the actual render. For an exact, static region visible after a click add preserveVisual with its data-ue-id to the baseline interactionCheck before editing. When the task requires reflow or deliberate visual change, compare the images without pinning that region.
