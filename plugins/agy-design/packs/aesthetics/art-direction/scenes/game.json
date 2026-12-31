@@ -8,5 +8,10 @@
   "checks": [
     "Play a successful route and a failure and retry. Compare the rendered active subject with the selected design at playing scale.",
     "Inspect planted feet, grip, support and release at contact and adjacent frames. Never substitute a painted frame for playable motion."
-  ]
+  ],
+  "focus": {
+    "create": ["20.03","22.01"],
+    "extend": ["11.09","21.01"],
+    "review": ["21.05","10.05"]
+  }
 }

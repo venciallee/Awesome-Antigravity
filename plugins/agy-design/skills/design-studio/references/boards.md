@@ -2,6 +2,8 @@
 
 Use the local `agy-design` MCP server. Keep each project's work in its own `<workspaceRoot>/.design/`. Reuse the root from the selected project or canvas on every call. Use `design_create_project` for a new named project and switch to its returned root.
 
+For a product UI request already in the studio loop or an artwork already in the campaign workflow, return to that workflow. Read further only for a specific missing board operation.
+
 ## Before editing
 
 - Read `design_get_manifest` before board source. Match the requested page, board and element. For an `approved` board or `ERR_BOARD_FROZEN`, call `design_branch_board` and edit the draft only. Patch the requested `data-ue-id` with `design_patch_board`. Preserve unrelated work.

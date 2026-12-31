@@ -10,7 +10,7 @@ Build deterministic, offline CSP-safe motion pieces and 3D product showcases ins
 
 Follow the [shared board workflow](../design-studio/references/boards.md) for project selection, safe edits, verification and handoff. If already loaded, continue from the current step.
 
-Use design_list_packs with scene cg for an acting or camera choice. Use game for a playable action. Keep a gameplay camera distinct from a cinematic cut. Compare the first move, contact and recovery of the actual subject under the intended lighting with the selected direction.
+Use design_list_packs with scene cg for an acting or camera choice. Use game for a playable action. For Chinese briefs request quality:"scene" at the relevant stage. Test contact through adjacent frames. Assess tension, release and player control in real time. Record physical feedback as unverified until tried on a supported device. Keep a gameplay camera distinct from a cinematic cut. Compare the first move, contact and recovery of the actual subject under the intended lighting with the selected direction.
 
 For an explicit Remotion deliverable load the `remotion` practice. Use [the frame handoff](./references/remotion.md). Keep other motion tasks in the current editor.
 

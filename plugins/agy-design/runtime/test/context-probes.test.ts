@@ -110,6 +110,17 @@ test('section runs and fallback findings stay local', () => {
   assert.ok(check('.foo{font-family:var(--font-sans)} .bar{font-family:"Example Sans"}').some(f => f.id === 'SLOP-GENERIC-FONT'));
 });
 
+test('a labelled subject needs diagram evidence before applying connector rules', () => {
+  const art = '<svg data-composition="subject">' + '<rect width="800" height="610"/>'.repeat(4) +
+    '<line x1="10" y1="50" x2="150" y2="10"/><line x1="10" y1="10" x2="150" y2="50"/></svg>';
+  const warning = (markup: string) => check('',markup).some(f => f.id === 'DIAG-SVG-01');
+  assert.equal(warning(art),false);
+  assert.equal(warning(art.replace('<svg','<svg data-diagram="true"')),true);
+  assert.equal(warning(art.replace('</svg>','<text>Start</text></svg>')),true);
+  assert.equal(warning(art.replace('width="800" height="610"', 'width="110" height="45"')),true);
+  assert.equal(warning(art.replace('data-composition="subject"','')),true);
+});
+
 test('rendered hierarchy checks use the actual reading group, action and gap axis', { skip: !findChromiumBinary() }, async () => {
   const client = new RawCdpClient({ width: board.w, height: board.h, timeoutMs: 18000 });
   const audit = buildDomAuditScript(board, [], []);
@@ -144,12 +155,25 @@ test('rendered hierarchy checks use the actual reading group, action and gap axi
       const report = await client.evaluate<{hierarchyFindings:{id:string;severity:string}[]}>(audit);
       return report.hierarchyFindings.find(f => f.id === 'HIER-SPACE-01')?.severity;
     };
+    const scene = '<p>Beginning</p><svg style="position:absolute;top:0" data-composition="subject" role="img" aria-label="Still life" width="800" height="640">' +
+      '<rect width="800" height="640" fill="navy"/><circle cx="390" cy="320" r="150" fill="yellow"/></svg><p style="position:absolute;bottom:5px">End</p>';
+    assert(!(await inspect(scene)).includes('HIER-HOLLOW-01'));
+    assert((await inspect(scene.replace('<circle','<circle opacity="0"'))).includes('HIER-HOLLOW-01'));
+    assert((await inspect(scene.replace('cx="390"', 'cx="1300"'))).includes('HIER-HOLLOW-01'));
     assert.equal(await density(photo), 'P2');
     assert.equal(await density('<a href="#item">' + photo + '</a>'), 'P1');
     const drawing = '<svg role="img" aria-label="Pattern" width="800" height="640"><rect width="800" height="640"/></svg>';
     const framed = (art: string) => '<figure style="margin:0">' + art + '</figure>';
     assert.equal(await density(framed(drawing)), 'P2');
     assert.equal(await density('<section data-composition="subject">' + drawing + '</section>'), 'P2');
+    const wrapper = '<div data-composition="subject" aria-label="Pattern">' +
+      drawing.replace('role="img" aria-label="Pattern"', '') + '</div>';
+    assert.equal(await density(wrapper), 'P2');
+    assert.equal(await density(wrapper.replace('aria-label="Pattern"', '')), 'P1');
+    assert.equal(await density(wrapper.replace('<svg', '<svg role="button"')), 'P1');
+    assert.equal(await density(wrapper.replace('<rect', '<rect onclick="return false"')), 'P1');
+    assert.equal(await density(wrapper.replace('<svg', '<button>Next</button><svg')), 'P1');
+    assert.equal(await density(wrapper.replace('<rect', '<rect opacity="0"')), 'P1');
     assert.equal(await density(drawing), 'P1');
     assert.equal(await density(framed(drawing.replace('role="img"', 'role="button"'))), 'P1');
     assert.equal(await density(framed(drawing.replace('<rect', '<rect data-action="pick"'))), 'P1');

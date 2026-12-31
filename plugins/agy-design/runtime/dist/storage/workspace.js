@@ -490,7 +490,7 @@ export function copyBoard(
   workspaceRoot        ,
   sourceBoardId        ,
   newBoardId        ,
-  opts                                                                                                                                    ,
+  opts                                                                                                                                                           ,
 )                                                  {
   const manifest = readManifest(workspaceRoot);
   const src = manifest.boards[sourceBoardId];
@@ -531,7 +531,7 @@ export function copyBoard(
     locked: false,
     hidden: false,
     themePair:mode?{sourceId:src.id,sourceUid:src.uid,mode}:undefined,
-    zone: src.zone === 'exploration' ? 'exploration' : 'canonical',
+    zone: opts?.exploration || src.zone === 'exploration' ? 'exploration' : 'canonical',
     id: newBoardId,
     uid: makeBoardUid(newBoardId),
     label: opts?.label ?? (mode ? `${src.label} · ${mode}` : `${src.label} Copy`),
@@ -639,7 +639,7 @@ export async function setBoardStatus(
 export async function branchBoard(
   workspaceRoot        ,
   sourceBoardId        ,
-  opts                                                             ,
+  opts                                                                                    ,
 )                                   {
   const manifest = readManifest(workspaceRoot);
   const src = manifest.boards[sourceBoardId];
@@ -653,6 +653,7 @@ export async function branchBoard(
   }
 
   const { manifest: updated, board } = copyBoard(workspaceRoot, sourceBoardId, targetId, {
+    exploration: opts?.exploration,
     label: opts?.label ?? `${src.label} (Branch)`,
     x: opts?.x,
     y: opts?.y,

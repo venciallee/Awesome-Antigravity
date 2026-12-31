@@ -61,6 +61,49 @@ test('scenes are discovered without eager study content and unrelated guides sta
   assert.deepEqual(initial, readFileSync(join(root, '.design', 'canvas.json')));
 });
 
+test('quality handbook exposes titles separately from bounded questions and evidence', async t => {
+  const { call, root } = setup(t);
+  const { quality: chapters } = await call('design_list_packs',{ quality:'index' });
+  assert.equal(chapters.length,26);
+  assert.equal(chapters[0].id,'01');
+  const ids: string[] = [];
+  for (const c of chapters) {
+    assert.deepEqual(Object.keys(c),['id','name']);
+    const { quality: titles } = await call('design_list_packs',{ quality:c.id });
+    for (const row of titles) {
+      assert.deepEqual(Object.keys(row),['id','title']);
+      assert.ok(row.id.startsWith(c.id+'.') && row.title);
+      ids.push(row.id);
+    }
+  }
+  assert.equal(new Set(ids).size,189);
+  for (let i=0;i<ids.length;i+=3) {
+    const { quality } = await call('design_list_packs',{quality:ids.slice(i,i+3)});
+    assert.deepEqual(quality.map((r:{id:string})=>r.id),ids.slice(i,i+3));
+    for (const row of quality) assert.ok(row.title && row.goal && row.proof);
+  }
+  for (const quality of ['99','__proto__',[],['../file'],['00.01'],['11.04','11.04'],ids.slice(0,4),[null],'scene'])
+    await assert.rejects(call('design_list_packs',{quality}));
+  const before = readFileSync(join(root,'.design','canvas.json'));
+  for (const scene of listAvailablePacks(pluginRoot,root).find(p=>p.id==='art-direction')!.scenes!) {
+    const get = (taskKind:string) => call('design_list_packs',{scene,taskKind,quality:'scene'});
+    const study = await get('create');
+    assert.equal(study.quality.length,2);
+    assert.deepEqual((await get('recompose')).quality,study.quality);
+    for (const task of ['extend','review']) {
+      const result = await get(task);
+      assert(!result.study.routes);
+      assert.notDeepEqual(result.quality,study.quality);
+      assert.equal(result.quality.length,2);
+    }
+    const edit = await call('design_list_packs',{scene,taskKind:'edit'});
+    assert(!edit.quality && !edit.study.focus && !edit.study.routes);
+    const plain = await call('design_list_packs',{scene,taskKind:'create'});
+    assert(!plain.quality && !JSON.stringify(plain).includes(study.quality[0].goal));
+  }
+  assert.deepEqual(readFileSync(join(root,'.design','canvas.json')),before);
+});
+
 test('workspace scene additions, fallback, isolation, cycles and invalid data', (t) => {
   const { root } = setup(t),
     folder = join(root, '.design/packs/local');
@@ -88,6 +131,12 @@ test('workspace scene additions, fallback, isolation, cycles and invalid data', 
   assert.equal(get('exhibit').source, 'workspace');
   assert(!('script' in get('exhibit')));
   assert.equal(get('mobile').pack, 'art-direction');
+  const sceneFile = join(folder, 'scenes/exhibit.json');
+  writeFileSync(sceneFile, JSON.stringify({ ...body, focus: { create: ['11.04'] } }));
+  assert.deepEqual(get('exhibit').focus, ['11.04']);
+  writeFileSync(sceneFile, JSON.stringify({ ...body, focus: { create: ['../file'] } }));
+  assert.throws(() => get('exhibit'), /criterion/);
+  writeFileSync(sceneFile, JSON.stringify(body));
   assert.throws(() => get('../mobile'));
   symlinkSync(join(folder, 'scenes/exhibit.json'), join(folder, 'scenes/alias.json'));
   assert.throws(() => get('alias'));

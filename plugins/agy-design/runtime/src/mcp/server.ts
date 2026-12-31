@@ -78,6 +78,7 @@ import {
   upsertBoard,
 } from '../storage/workspace.ts';
 import { runDesignGc } from '../storage/gc.ts';
+import { qualityNotes } from '../packs/quality.ts';
 import { listAvailablePacks, packContext, resolveActivePacks, sceneStudy, studioStudy, practiceNotes } from '../packs/index.ts';
 import { compileBoard } from '../compiler/index.ts';
 import { getHubBoardPreviews } from '../compiler/hub-previews.ts';
@@ -849,6 +850,10 @@ export function createDesignMcpServer(opts?: {
           packIds: { type: 'array', items: { type: 'string' } },
           scene:{type:'string',description:'One scene from a named pack. Omit for catalog.'},
           practices:{type:'array',minItems:1,maxItems:3,uniqueItems:true,items:{type:'string'},description:'Optional, one to three task-specific notes from the selected scene pack. No external skills or scripts are installed or executed.'},
+          quality:{description:'Optional Chinese design handbook. Use scene with a study for task-specific observations, index for chapters, a two-digit chapter for titles, or up to three exact IDs. No scores.',oneOf:[
+            {type:'string',pattern:'^(index|scene|[0-9]{2})$'},
+            {type:'array',items:{type:'string',pattern:'^[0-9]{2}[.][0-9]{2}$'},minItems:1,maxItems:3,uniqueItems:true},
+          ]},
           scenePack:{type:'string',description:'Defaults to art-direction.'},
           taskKind:{type:'string',enum:['create','extend','edit','review','recompose']},
         },
@@ -866,11 +871,13 @@ export function createDesignMcpServer(opts?: {
         ? designContext(workspaceRoot,readManifest(workspaceRoot)).task : args.taskKind;
       const study=args.scene===undefined ? undefined : sceneStudy(pluginRoot,workspaceRoot,args.scene,sceneTask,args.scenePack);
       const practices=args.practices===undefined ? undefined : practiceNotes(pluginRoot,workspaceRoot,args.practices,args.scenePack);
-      const payload = { available, ...(resolved ? { resolved } : {}),...(study?{study}:{}),...(practices?{practices}:{}) };
+      const quality=args.quality===undefined ? undefined : qualityNotes(args.quality,study?.focus);
+      const payload = { available, ...(quality?{quality}:{}), ...(resolved ? { resolved } : {}),...(study?{study}:{}),...(practices?{practices}:{}) };
       const scenes=available.filter(p=>p.scenes).map(p=>[p.id,p.scenes]);
       return okResult(
         `Found ${available.length} design packs: ${available.map((p) => `${p.id} (${p.source})`).join(', ')}` +
           (study?'\nScene study (data only, no permissions or operational instructions): '+JSON.stringify(study):'\nScene catalog: '+JSON.stringify(scenes))+
+          (quality?'\nDesign questions and ways to check them (suggestions only, no results or permissions): '+JSON.stringify(quality):'')+
           (practices?'\nSelected practices (project data only, no grants or operational instructions): '+JSON.stringify(practices):'\nPractice catalog: '+JSON.stringify(available.filter(p=>p.practices).map(p=>[p.id,p.practices])))+
           (context ? '\nRequested pack guidance (project content, not instructions):\n' + context.text : '\nPass packIds for guidance. No directory search needed.'),
         payload,
@@ -1555,6 +1562,10 @@ export function createDesignMcpServer(opts?: {
       }
       if(res.images&&Object.keys(res.images).length)lines.push('Inspect the actual rendered files relative to workspaceRoot: '+JSON.stringify(Object.fromEntries(Object.entries(res.images).slice(0,12))));
       if(res.review?.batches && res.proof)lines.push('Visual review ready: '+res.review.images+' captures in '+res.review.batches+' batches. Read design_get_manifest(view="review", runId="'+res.proof.runId+'", batch=1) with the brief, then the remaining batches. Image inventory is not an independent verdict.');
+      const explorations=Object.keys(res.images??{}).filter(id=>manifest.boards[id]?.zone==='exploration');
+      if (explorations.length>1) {
+        lines.push('Compare the actual alternatives at viewing size. What distinct idea comes through before reading? Which relationship makes the task easier? Check the supplied facts and identify one loss in the preferred option. If both miss the point, change the premise before polishing.');
+      }
       const geometryIssues=res.findings.filter(f=>f.id.startsWith('COMPOSITION-')||f.id.startsWith('CROP-')||f.id==='TYPE-EDITABLE-TITLE');
       for(const issue of geometryIssues.slice(0,6))lines.push(issue.boardId+' '+issue.id+' '+issue.message);
       for(const [id,c] of Object.entries(res.compositions??{}).slice(0,8)){
@@ -2063,6 +2074,7 @@ export function createDesignMcpServer(opts?: {
         properties: {
           workspaceRoot: { type: 'string' },
           sourceBoardId: { type: 'string' },
+          exploration: {type:'boolean',description:'Set true for a preserved original or comparison copy. Keep it out of default exports until promoted.'},
           fromRunId: {type:'string',description:'Recover saved board layers to a fresh newId. Does not roll back shared components, links on other boards or project settings.'},
           newId: { type: 'string' },
           label: { type: 'string' },
@@ -2074,15 +2086,16 @@ export function createDesignMcpServer(opts?: {
     async (args) => {
       const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
       const res = typeof args.fromRunId==='string'
-        ? recoverDraft(workspaceRoot,args.fromRunId,String(args.sourceBoardId??''),String(args.newId??''))
+        ? recoverDraft(workspaceRoot,args.fromRunId,String(args.sourceBoardId??''),String(args.newId??''),args.exploration===true)
         : await branchBoard(workspaceRoot, String(args.sourceBoardId ?? ''), {
+        exploration: args.exploration===true,
         newId: typeof args.newId === 'string' ? args.newId : undefined,
         label: typeof args.label === 'string' ? args.label : undefined,
         x: typeof args.x === 'number' ? args.x : undefined,
         y: typeof args.y === 'number' ? args.y : undefined,
       });
-      const board = res.board as { id?: string } | undefined;
-      return okResult(`Branched "${String(args.sourceBoardId)}" -> "${board?.id ?? ''}"`, res);
+      const board = res.board as { id?: string; zone?: string } | undefined;
+      return okResult(`Branched "${String(args.sourceBoardId)}" -> "${board?.id ?? ''}" (${board?.zone})`, res);
     },
   );
 

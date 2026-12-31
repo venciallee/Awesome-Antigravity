@@ -8,5 +8,10 @@
   "checks": [
     "Verify the host actually produced a readable file. Report denied, unavailable or partial output accurately.",
     "Compare reference and reconstruction at the same size. Check real controls and task outcomes independently from image fidelity."
-  ]
+  ],
+  "focus": {
+    "create": ["26.02","26.03"],
+    "extend": ["26.05","26.06"],
+    "review": ["26.04","26.07"]
+  }
 }

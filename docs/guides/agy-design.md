@@ -83,6 +83,10 @@ Ask for a mobile task, a web composition, a poster, a Xiaohongshu cover, Instagr
 
 Use `design_list_packs` with `scene` and `taskKind` to load one study. Use `create` for new concepts. For a layout redesign use `recompose` to compare routes with the current references. Ordinary `extend`, `edit` and `review` requests stay focused on continuity and checks. [Add a scene](../../plugins/agy-design/packs/SCHEMA.md#optional-scene-studies) without changing the runtime. Use the same `data-composition` names for the subject, title, evidence or action on comparable explorations. For a centered square crop use `data-preview-crop="1:1"` on the root and `data-crop-safe` on essential details. Review the actual image too. Geometry cannot identify a face or decide taste.
 
+To keep an editable original for comparison, use `design_branch_board` with `exploration:true`. This excludes the copy from default exports until promotion. Explicit board selections can still include it.
+
+For a Chinese-language brief, request `quality:"scene"` on the same `design_list_packs` call to see two questions from the design handbook. A new game starts with meaningful choices and setting. A review looks at tension, release and sensory timing. Use `quality:"index"` for the chapter list, `quality:"11"` for the physics topics or `quality:["11.04","21.05"]` for contact and intensity. The suggestions describe what to examine. Confirm motion in playback and haptics on a device. A screenshot alone leaves both open.
+
 In a mixed project, use a web board for specifications read online, even when they describe a phone. The preview reports when a board was scaled down. Inspect responsive text separately from fixed artwork.
 
 When extending a project, request the target platforms together, for example `platforms: ["ios","android","web"]` in the studio view. Check each example against its rendered state. The samples describe inline values and may omit inherited styles. When you pick a composition, keep the same named landmarks so the next review can show which disappeared or moved. A change of aspect ratio allows reflow. Inspect the saved center crops alongside the full images.
@@ -424,6 +428,10 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 可指定手机任务、网页、海报、小红书封面、Instagram 物料、游戏或 CG 镜头。例如「用同一件静物做海报、竖版封面和故事图，方裁后仍能读清活动名」。需要在线素材或概念图时可指定 Banana。模型是否可用取决于宿主。沿用项目的品牌与已验证交互。
 
 用 `design_list_packs` 的 `scene` 和 `taskKind` 按需读取一份指导。新设计用 `create`。重排现有设计用 `recompose`，在保留项目参考的同时比较不同构图。`extend`、`edit` 和 `review` 聚焦已有设计。可直接[添加新场景](../../plugins/agy-design/packs/SCHEMA.md#添加场景)。给可比较的备选稿用相同的 `data-composition` 标记主体、标题、依据或操作。在根元素设置 `data-preview-crop="1:1"`，给方形居中裁切后仍需保留的元素添加 `data-crop-safe`。几何检查无法判断画面美感或图片中的主体，还需要查看实图。
+
+想保留可编辑的对照原稿，可在 `design_branch_board` 中加 `exploration:true`。转为正式画板前，默认导出会略过该副本，显式指定画板时仍能包含它。
+
+中文需求可在同一次 `design_list_packs` 中带上 `quality:"scene"`，按场景和阶段读取两条设计要求。比如游戏构思时关注选择和情境，评审时看刺激与释放以及多感官反馈是否同步。用 `quality:"index"` 看章节，`quality:"11"` 查看物理相关标题，`quality:["11.04","21.05"]` 精读接触约束与刺激节奏。每次最多精读三条。返回的验证建议需要实际执行。运动要回放，触感要上真机，截图无法证明这两项。
 
 混合项目中，在线阅读的说明页应使用 Web 画板，即使它介绍的是手机界面。检查结果会标明画板缩小后的显示比例。单独检查文字重排和固定尺寸的美术稿。
 

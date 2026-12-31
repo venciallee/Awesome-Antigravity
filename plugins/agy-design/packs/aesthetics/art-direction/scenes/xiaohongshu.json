@@ -8,5 +8,10 @@
   "checks": [
     "Read at feed-thumbnail size and inspect the center crop. Check that the next image answers the cover.",
     "Remove repeated badges and fake platform chrome. Compare first, interior and last cards side by side."
-  ]
+  ],
+  "focus": {
+    "create": ["19.03","03.07"],
+    "extend": ["13.05","04.08"],
+    "review": ["19.01","19.06"]
+  }
 }

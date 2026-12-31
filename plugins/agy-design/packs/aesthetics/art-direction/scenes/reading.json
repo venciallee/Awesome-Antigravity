@@ -10,5 +10,10 @@
     "Inspect the longest title, a long unbroken term and the final line at double text size. Confirm the pinned action never blocks the end.",
     "Change text in the middle of the body and verify the changed passage in the result. Check that the next step still describes the selected item.",
     "Move secondary settings out of the reading column when they compete with the first meaningful passage. Keep edit and return discoverable."
-  ]
+  ],
+  "focus": {
+    "create": ["04.05","05.04"],
+    "extend": ["05.06","13.03"],
+    "review": ["05.03","08.06"]
+  }
 }

@@ -8,5 +8,10 @@
   "checks": [
     "Compare center square and full portrait for clipped faces, identifying details or type.",
     "Check contrast and sequence at small size without adding platform controls. Keep one recognisable relation when moving to a taller frame."
-  ]
+  ],
+  "focus": {
+    "create": ["19.04","03.04"],
+    "extend": ["13.05","04.08"],
+    "review": ["06.06","19.06"]
+  }
 }

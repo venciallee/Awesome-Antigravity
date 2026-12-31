@@ -8,6 +8,8 @@ import { join, resolve } from 'node:path';
                       
                      
 
+import { sceneFocus } from './quality.js';
+
                           
                          
               
@@ -362,6 +364,7 @@ export function sceneStudy(
     return x.map(phrase);
   };
   const routes = list(raw.routes, 2, 3);
+  const focus = sceneFocus(raw.focus, task);
   if (new Set(routes).size !== routes.length) throw Error('Expected distinct composition alternatives');
   return {
     scene,
@@ -370,6 +373,7 @@ export function sceneStudy(
     source: pack.source,
     task,
     ...(task === 'create' || task === 'recompose' ? { question: phrase(raw.question), routes } : {}),
+    ...(focus ? { focus } : {}),
     preserve: phrase(raw.preserve),
     checks: list(raw.checks, 1, 4),
   };

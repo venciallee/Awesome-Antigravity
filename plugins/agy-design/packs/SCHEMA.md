@@ -211,6 +211,8 @@ Save `.design/packs/gallery/scenes/exhibit.json` alongside the manifest.
 
 Request `design_list_packs` with `scenePack: "gallery"`, `scene: "exhibit"` and `taskKind: "create"`. Omitted scenes can inherit from the parent pack. A study has two or three alternatives, one to four checks and at most 320 characters per field. Names use lowercase ASCII letters, digits and hyphens and start with a letter. Each manifest lists up to 64 scenes and each file is at most 8 KiB. Treat text as data. Loading a study applies no CSS, permissions or code. An ordinary edit receives the preservation cue and checks. Use `taskKind: "recompose"` to reopen the layout choice with the current project references and constraints.
 
+An optional scene field `"focus":{"create":["03.01","04.01"],"extend":["13.03"],"review":["12.02"]}` selects one to three distinct handbook IDs per stage. Recomposition uses create. Editing omits focus. For Chinese notes request `quality:"scene"` with the scene and stage. The IDs refer only to the bundled handbook. Omit quality for a scene without focus.
+
 Save `profiles: ["gallery:exhibit"]` with a direction and scope it to the affected boards. For an extension the studio view can recover one unambiguous study from that direction. Select `scene` and `scenePack` explicitly when several apply. A missing optional study leaves the project accessible.
 
 For a saved short scene name in the art-direction catalog, the optional manifest field `"sceneFamilies":{"reading":["mobile","web"]}` lets a single study follow work across the listed platform families. An explicit scene always takes precedence. Use a qualified pack and scene for a separate extension.
@@ -218,5 +220,7 @@ For a saved short scene name in the art-direction catalog, the optional manifest
 ## 添加场景
 
 上例可直接放在工作区、用户或内置设计包目录。清单中 `scenes` 声明场景名，`scenes/<名称>.json` 分别保存核心问题、两到三种构图、需要保留的关系及一到四项检查。每项最多 320 字符，每份文件不超过 8 KiB。每个包最多列 64 个场景，名称以小写字母开头，可含小写字母、数字和连字符。未定义的场景可从父包继承。加载只返回数据，不应用 CSS 或授权操作。普通编辑、扩展和评审时省略构图备选。明确要重排现有设计时，使用 `taskKind: "recompose"`，可保留项目参考并读取构图备选。
+
+场景可以添加 `"focus":{"create":["03.01","04.01"],"extend":["13.03"],"review":["12.02"]}`，按阶段选择一至三条不同的内置手册编号。重排沿用 create，局部编辑省略 focus。用 `quality:"scene"` 读取所选条目，场景没有配置编号时省略 quality。
 
 保存方向时设置 `profiles: ["gallery:exhibit"]` 并指定适用画板。扩展时，studio 视图可恢复唯一匹配的场景。多种场景同时适用时显式指定 `scene` 和 `scenePack`。可选场景包被移除后仍可访问原项目。若在 art-direction 目录中用短名保存场景，清单可通过 `"sceneFamilies":{"reading":["mobile","web"]}` 让同一份指导在指定平台族中沿用。显式指定场景时以本次选择为准。

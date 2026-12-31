@@ -240,7 +240,7 @@ export function draftReference(root: string, run: Report, id: string) {
   return { file: '.design/' + file, sha256: run.checkpoint[id] };
 }
 
-export function recoverDraft(root: string, runId: string, id: string, newId: string) {
+export function recoverDraft(root: string, runId: string, id: string, newId: string, exploration = false) {
   if (!validId(id) || !validId(newId) || id === newId) throw Error('Use a new safe draft ID');
   const report = readRun(root, runId);
   const data = readDependency(root, '.eval/' + runId + '/sources/' + id + '.json');
@@ -258,6 +258,7 @@ export function recoverDraft(root: string, runId: string, id: string, newId: str
   const { board } = upsertBoard(root, {
     id: newId,
     createOnly: true,
+    exploration,
     html: snap.html,
     css: snap.css,
     logicJs: snap.logicJs,

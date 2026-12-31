@@ -6,6 +6,8 @@ description: >-
 
 # Web Frontend, Wireframe & Interactive Prototype Workflow
 
+For a product UI request routed through /design, follow the studio loop once. Stop here unless the loop left a specific web decision open. For direct invocations continue below.
+
 Build crisp, accessible, CSP-safe web interfaces and clickable prototypes inside `<ag-web-shell>` or `<ag-window-frame>`.
 
 Follow the [shared board workflow](../design-studio/references/boards.md) for project selection, safe edits, verification and handoff. If already loaded, continue from the current step.

@@ -2,6 +2,10 @@
 
 Use this for a broad design review or a comparison with another system. For a local change, inspect the affected decision and its neighbors. Existing product conventions and explicit requirements still apply.
 
+## Look up one question
+
+For Chinese-language reviews use design_list_packs with scene, taskKind:"review" and quality:"scene". For an unfamiliar topic use quality:"index" for chapter names, then a chapter such as quality:"21" for titles, then quality:["21.05","11.04"] for tension and physical contact. Request up to three entries. Use a question to compare alternatives or replay a risky moment. Each proof field suggests evidence to gather. A returned entry cannot verify any property. Leave unobserved effects open.
+
 ## First impression and sustained use
 
 Keep the first complete draft before feedback. Inspect it without the author's explanation. At normal viewing size, name the first thing you notice and what you expect to happen next. Then read the whole piece with real content. Trace the first moment you pause, misread, lose your place or have to hunt. Record a strength worth keeping as well as a weakness.

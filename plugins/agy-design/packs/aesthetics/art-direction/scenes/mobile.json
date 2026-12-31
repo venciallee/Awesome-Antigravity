@@ -11,5 +11,10 @@
     "For frequent tasks, show the current decision and its consequence together. Compare the compact state with the expanded editor. Keep required choices discoverable. Avoid a stranded last chip or repeated helper text.",
     "Read the settled screen in isolation. Can you identify the state and next action before the supporting detail? Remove repeated assurances, decorative panels and unrelated sample content. Compare equivalent actions side by side.",
     "Read the status and hit the action at narrow width and double text. A full-screen image does not prove either."
-  ]
+  ],
+  "focus": {
+    "create": ["01.02","17.01"],
+    "extend": ["13.04","05.03"],
+    "review": ["08.04","17.05"]
+  }
 }

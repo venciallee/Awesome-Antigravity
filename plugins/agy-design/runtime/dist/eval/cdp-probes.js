@@ -958,16 +958,28 @@ export function buildDomAuditScript(
       // An illustration has the same role whether embedded as an image
       // or drawn inline. Never infer artwork from an SVG box alone.
       const interactiveMedia = 'a, button, [role="button"], [role="link"], [role="slider"], [data-action], [tabindex], [onclick]';
+      const artDetails = new Map();
       function isContentImage(media) {
         if (game || !media.closest('figure, picture, [data-role="hero-stage"], [data-composition="subject"]') ||
             media.closest(interactiveMedia)) return false;
         if (media.tagName === 'IMG') return media.naturalWidth > 0;
-        if (media.localName !== 'svg' || media.getAttribute('role') !== 'img' ||
-            !(media.getAttribute('aria-label')?.trim() || media.querySelector('title')?.textContent?.trim()) ||
+        if (media.localName !== 'svg' ||
             media.querySelector(interactiveMedia + ',foreignObject,animate,animateTransform,animateMotion')) return false;
+        // The author may identify a single illustration on its enclosing frame.
+        // Keep the same restrictions on controls, painted shapes and visibility.
+        const frame = media.parentElement;
+        const role = media.getAttribute('role');
+        const namedImage = role === 'img' &&
+          (media.getAttribute('aria-label')?.trim() || media.querySelector('title')?.textContent?.trim());
+        const namedFrame = !role && frame?.matches('figure,[role="img"],[data-composition="subject"]') &&
+          frame.getAttribute('aria-label')?.trim() && !frame.matches('[role]:not([role="img"]):not([role="figure"])') &&
+          frame.childElementCount === 1 && !Array.from(frame.childNodes).some(node => node.nodeType === 3 && node.textContent.trim());
+        if (!namedImage && !namedFrame) return false;
         const bounds = media.getBoundingClientRect();
         const painted = (value, opacity) =>
           value !== 'none' && !(value.startsWith('rgba(') && value.endsWith(', 0)')) && Number(opacity) > 0;
+        let hasPaint = false;
+        const details = [];
         for (const shape of media.querySelectorAll('rect,circle,ellipse,polygon,path')) {
           if (shape.closest('defs,clipPath,mask,pattern,symbol') || !isVisible(shape) ||
               !shape.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
@@ -975,10 +987,19 @@ export function buildDomAuditScript(
           if (!painted(style.fill, style.fillOpacity) &&
               !(painted(style.stroke, style.strokeOpacity) && parseFloat(style.strokeWidth) > 0)) continue;
           const box = shape.getBoundingClientRect();
-          if (box.left < bounds.right && box.right > bounds.left &&
-              box.top < bounds.bottom && box.bottom > bounds.top) return true;
+          if (box.left >= bounds.right || box.right <= bounds.left ||
+              box.top >= bounds.bottom || box.bottom <= bounds.top) continue;
+          hasPaint = true;
+          if (bounds.height < boardH * 0.8) break;
+          // Count visible details of a large illustration, never its outer
+          // viewport or a flat background, when estimating vertical gaps.
+          if (box.width < 24 || box.height < 12 || box.height >= boardH * 0.8) continue;
+          const clipped = clipBox(shape, box);
+          if (clipped) details.push(clipped);
+          if (details.length >= 128) break;
         }
-        return false;
+        if (details.length) artDetails.set(media, details);
+        return hasPaint;
       }
       for (const media of document.querySelectorAll('img, svg, canvas, video, button, input, select, textarea, [role=button]')) {
         if (sceneMedia.has(media) || !isVisible(media) || media.closest('[data-ue-chrome="true"]')) continue;
@@ -1007,7 +1028,7 @@ export function buildDomAuditScript(
           layer: 1,
           category: 'layout',
           message:
-            'Open negative space (' +
+            'Area outside measured text, control and media boxes (' +
             negSpacePct +
             '%) falls ' +
             (severe ? 'severely ' : '') +
@@ -1193,6 +1214,10 @@ export function buildDomAuditScript(
             const y1 = Math.max(safeTop, Math.min(safeBottom, bottom));
             if (y1 - y0 >= 2) intervals.push([y0, y1]);
           };
+          for (const [media, boxes] of artDetails) {
+            if (!scopeRoot.contains(media) || isIgnored(media, 'hollow')) continue;
+            for (const box of boxes) pushRect(box.top, box.bottom);
+          }
           for (const scene of sceneMedia) {
             if (scopeRoot.contains(scene)) {
               const r = scene.getBoundingClientRect();

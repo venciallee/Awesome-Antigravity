@@ -1825,6 +1825,12 @@ function checkTechnicalDiagramStatic(board: BoardEntry, html: string): EvalFindi
       }
     }
 
+    // A background, a frame and decorative strokes can intersect inside an
+    // illustration. Require actual nodes or diagram semantics in this case.
+    const subject = /\bdata-composition\s*=\s*["']subject["']/i.test(svgAttrs);
+    const diagramMarks = /<(?:text|marker|foreignObject)\b|\b(?:marker-(?:end|start)|data-(?:node|edge))\s*=/i;
+    if (!isExplicitDiagram && subject && !nodeRects.length && !diagramMarks.test(svgInner)) continue;
+
     const lines: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
     const lineRe = /<line\b([^>]*)>/gi;
     let lm: RegExpExecArray | null;

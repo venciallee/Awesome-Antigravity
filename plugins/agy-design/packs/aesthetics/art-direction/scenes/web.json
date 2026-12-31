@@ -1,12 +1,17 @@
 {
-  "question": "Is the visitor here to understand a promise or act on a difference?",
+  "question": "What can someone see or do here that would make the promise convincing without descriptive copy?",
   "routes": [
-    "Make the actual input and its changing output the dominant figure. Use a shared axis, tabular numbers and one emphasized exception. Collapse to a vertical comparison on a phone.",
-    "Use an asymmetric editorial spread. Put the promise in a short, optically aligned type column and make one art-directed scene demonstrate the consequence. Keep its action and proof visible together."
+    "Start from a consequence the visitor can change. Make the input act directly on the evidence. Does the relationship still read without panels, labels or a diagram explaining it?",
+    "Start from the visitor’s situation. Use a particular point of view, material or scale to show the moment before a decision. Let the evidence lead into the action."
   ],
-  "preserve": "Preserve reference geometry for a selected concept, the relationship between control and evidence, keyboard focus and data identity. Isolate texture in the subject and quiet the surrounding interface.",
+  "preserve": "Keep the chosen relationship between action and evidence as the frame changes. Preserve keyboard access, data identity and the source of each claim.",
   "checks": [
     "Trace a change from input to output, including keyboard activation and undo.",
-    "Cover the headline. Does the visual explain this particular task? At narrow width keep the explanation and action adjacent."
-  ]
+    "Compare the scene before and after the decision at phone size. Check scale, light falloff and contact shadows where relevant. Remove unsupported claims, specifications and decorative controls."
+  ],
+  "focus": {
+    "create": ["03.02","18.07"],
+    "extend": ["18.01","13.03"],
+    "review": ["02.03","07.02"]
+  }
 }

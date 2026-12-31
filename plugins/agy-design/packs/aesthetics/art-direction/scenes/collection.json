@@ -10,5 +10,10 @@
     "Try finding an item outside the first group. When navigation would help, make it act on the same records as the list. Check a combined view, a subset and return. Derive totals from the visible scope.",
     "Compare the first glance with the expanded view. Make room for a new decision. Keep the identifying clue in the compact row, then expose comparable evidence or a group action. Check the last item and the route back.",
     "Test a long label beside a short one. Keep the differentiating part readable with larger text and a keyboard. Verify the active filter and the empty result separately."
-  ]
+  ],
+  "focus": {
+    "create": ["02.03","07.03"],
+    "extend": ["07.04","13.02"],
+    "review": ["02.01","07.02"]
+  }
 }

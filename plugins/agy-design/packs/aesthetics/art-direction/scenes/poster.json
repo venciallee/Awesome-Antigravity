@@ -1,12 +1,17 @@
 {
   "question": "What single relationship should be legible from a distance?",
   "routes": [
-    "Build the silhouette from one oversized word or number. Let a cropped subject interrupt its rhythm at one edge. Keep the event facts on an aligned second plane.",
-    "Give a physical subject the frame. Use raking light, texture or an unexpected scale change as the idea. Let its negative space contain the title, then place time and venue on one quiet line."
+    "Make the headline perform the idea through its shape, counterspace or interaction with the subject. Can someone still read it at a glance?",
+    "Stage a particular moment, with a cause and a visible reaction. Change the point of view so the relationship carries the idea even with the title covered."
   ],
   "preserve": "Keep title, date, location and credits editable. Preserve the subject’s silhouette and the order of information across derivatives. Respect the supplied print size and bleed.",
   "checks": [
-    "Inspect a small thumbnail and full size. Can a stranger name the subject and event?",
+    "Look at the thumbnail without reading. Can a viewer see the intended relationship or only name the object? Check the key gesture at full size.",
     "Verify exact facts and line breaks. Check crop, print margin and contrast on the actual artwork."
-  ]
+  ],
+  "focus": {
+    "create": ["03.01","19.02"],
+    "extend": ["13.05","04.08"],
+    "review": ["03.08","06.06"]
+  }
 }

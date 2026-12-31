@@ -71,6 +71,12 @@ for (const v of [1, 2])
       await call('design_upsert_board', { ...one, html: '<ag-part src="frame"></ag-part>' + one.html });
       const ui = await call('design_get_manifest', { view: 'studio', taskKind: 'extend', platform: 'web' });
       const c = JSON.parse(ui.text);
+      const branch = await call('design_branch_board', {
+        sourceBoardId: 'river', newId: 'source-copy', exploration: true,
+      });
+      assert.equal(branch.data.board.zone, 'exploration');
+      assert.equal(readManifest(root).boards.river?.zone, 'canonical');
+      assert.equal(readManifest(root).boards['source-copy']?.zone, 'exploration');
       assert.equal(c.reference.id, 'river');
       assert.equal(c.directionRevision, 0);
       assert.deepEqual(
@@ -206,6 +212,12 @@ test(
     const current = readFileSync(join(root, '.design/boards/sky.html'), 'utf8');
     await call('design_branch_board', { sourceBoardId: 'sky', newId: 'recovered', fromRunId: baselineRunId });
     assert.equal(readFileSync(join(root, '.design/boards/sky.html'), 'utf8'), current);
+    const keep = await call('design_branch_board', {
+      sourceBoardId: 'sky', newId: 'prior', fromRunId: baselineRunId, exploration: true,
+    });
+    assert.equal(keep.data.board.zone, 'exploration');
+    assert(!Object.hasOwn(computeSourceHashes(root).boards, 'prior'));
+    assert(Object.hasOwn(computeSourceHashes(root).boards, 'recovered'));
     assert.equal(readFileSync(join(root, '.design/boards/recovered.html'), 'utf8').trim(), detail.html);
     assert.throws(() => recoverDraft(root, baselineRunId, 'sky', 'river'), /in use/);
     writeFileSync(join(root, '.design/.eval', baselineRunId, 'sources/sky.json'), '{}');
