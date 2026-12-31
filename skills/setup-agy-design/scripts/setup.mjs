@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import {
   cpSync,
@@ -5,6 +6,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -49,7 +51,7 @@ function usage() {
     '',
     'Options:',
     '  --check               Verify the installed plugin without changing files',
-    '  --source <path>       Path to plugins/agy-design (or an Awesome-Antigravity checkout)',
+    '  --source <path>       Plugin directory or checkout. With --check, compare installed runtime and design inputs.',
     '  --plugins-dir <path>  Antigravity plugins directory (default: ~/.gemini/config/plugins)',
     '  --install-dir <path>  Managed checkout directory used when no local repo is found',
     '  --copy                Copy plugin files into plugins-dir instead of creating a symlink',
@@ -253,6 +255,38 @@ function installIntoPluginsDir({ sourceDir, pluginsDir, copy, force }) {
   return { target, mode: 'symlink', action: 'linked' };
 }
 
+// Compare only the shipped inputs of the selected plugin. No Git checkout,
+// project files, runtime source tree or account information are required.
+function compareSource(installed, source) {
+  const groups = [
+    'plugin.json', 'mcp_config.json', 'hooks.json', 'runtime/package.json', 'runtime/dist', 'skills',
+    'agents', 'packs', 'assets', 'scripts', 'starters', 'templates',
+  ];
+  const digest = data => createHash('sha256').update(data).digest('hex');
+  function fingerprint(root) {
+    function visit(rel) {
+      const file = join(root, rel);
+      const info = lstatSync(file, { throwIfNoEntry: false });
+      if (!info) return null;
+      if (info.isFile()) return digest(readFileSync(file));
+      if (!info.isDirectory()) throw new Error('Unexpected link or special file inside plugin inputs');
+      return digest(JSON.stringify(readdirSync(file).filter(n=>n!=='.DS_Store').sort()
+        .map(name=>[name,visit(join(rel,name))])));
+    }
+    if (lstatSync(join(root, 'runtime')).isSymbolicLink())
+      throw new Error('Unexpected link inside plugin inputs');
+    return groups.map(visit);
+  }
+  const current = fingerprint(installed);
+  const expected = fingerprint(realpathSync(source));
+  const changed = groups.filter((_, i) => current[i] !== expected[i]);
+  return {
+    matches: changed.length === 0, changed,
+    fingerprint: digest(JSON.stringify(current)),
+    expected: digest(JSON.stringify(expected)),
+  };
+}
+
 function runDoctorCheck(pluginDir) {
   const doctorPath = join(pluginDir, 'runtime', 'dist', 'doctor.js');
   const out = runCommand(process.execPath, [doctorPath, '--json'], { timeout: 15000 });
@@ -379,6 +413,7 @@ function formatHumanSummary(summary) {
   if (summary.resolvedSource && summary.resolvedSource !== summary.target) {
     lines.push(`  Linked source: ${summary.resolvedSource}`);
   }
+  if (summary.sourceCheck) lines.push('  Matched plugin inputs ' + summary.sourceCheck.fingerprint);
   if (summary.installAction) {
     lines.push(`  Action:        ${summary.installAction}`);
   }
@@ -495,6 +530,21 @@ async function main() {
     throw new Error(validation.reason);
   }
 
+  let sourceCheck;
+  if (values.check && values.source !== undefined) {
+    if (!values.source.trim()) throw new Error('Provide a source directory to compare');
+    sourceCheck = compareSource(resolvedSource, detectLocalSource(values.source));
+    if (!sourceCheck.matches) {
+      if (values.json) {
+        console.log(JSON.stringify({ok:false,mode:'check',version:validation.version,sourceCheck},null,2));
+      } else {
+        console.error('Installed AGY Design differs from the selected source in ' + sourceCheck.changed.join(', ') + '.');
+        console.error('No plugin process was started and no files were changed.');
+      }
+      process.exitCode = 1;
+      return;
+    }
+  }
   const doctor = runDoctorCheck(resolvedSource);
   if (!doctor?.ok) {
     throw new Error(`AGY Design doctor reported an unsupported environment: Node.js ${doctor?.node?.version ?? 'unknown'}`);
@@ -510,6 +560,7 @@ async function main() {
     resolvedSource,
     installMode,
     installAction,
+    ...(sourceCheck ? {sourceCheck} : {}),
     doctor,
     mcp,
   };

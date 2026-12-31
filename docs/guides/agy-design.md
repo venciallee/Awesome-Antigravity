@@ -24,6 +24,7 @@ The script links `~/.gemini/config/plugins/agy-design` to this repository, check
 
 - Pass `--copy` to copy the plugin into `~/.gemini/config/plugins/agy-design` if you plan to move or delete the repository folder later.
 - Pass `--check` at any time to verify an existing installation without modifying files.
+- From the checkout you tested, run `node skills/setup-agy-design/scripts/setup.mjs --check --source .` to compare the installed files with that build. It compares the manifests, compiled runtime, skills, agents, packs, templates, scripts, assets and starters. This works for copies and symlinks even when both versions have the same number. On a mismatch it lists the changed groups and stops before launching the plugin. A match tests a fresh local process. Reload existing sessions separately.
 - Existing conflicting files or symlinks are preserved unless you pass `--force`.
 
 #### Option 2: Install with the `/setup-agy-design` skill
@@ -412,6 +413,7 @@ node skills/setup-agy-design/scripts/setup.mjs
 
 - 如果后续想移动或删除本仓库目录，可加 `--copy` 参数，改为复制安装。
 - 随时可运行 `node skills/setup-agy-design/scripts/setup.mjs --check` 只做体检不改文件。
+- 在验证过的仓库根目录运行 `node skills/setup-agy-design/scripts/setup.mjs --check --source .`，对照安装目录中的清单、编译后运行时、技能、代理、设计包、模板、脚本、素材和起始项目。复制安装和软链接均可检查，版本号相同也能发现差异。如有不一致，脚本会列出有差异的分组并在启动插件前退出。通过时验证的是新启动的本地进程，已打开的会话仍需单独重载。
 - 如果目标路径已存在冲突目录或不同软链，脚本默认保留原样不会覆盖；确认需要替换时再加 `--force`。
 
 #### 方式二：通过 `/setup-agy-design` Skill 让 Agent 安装
