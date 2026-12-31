@@ -12,11 +12,15 @@ import {
   json,
   learn,
   loadCases,
+  loadFlows,
+  loadProductFlows,
   next,
   save,
   search,
   validate,
 } from './visual/core.mjs';
+import {critique} from './visual/critique.mjs';
+import {reviewPanel} from './visual/model-review.mjs';
 import { page } from './visual/review.mjs';
 import { fidelity } from './visual/fidelity.mjs';
 
@@ -44,8 +48,59 @@ function saveBytes(target, i, j, img) {
 
 try {
   switch (command) {
+    case 'inherit': {
+      const {inheritance}=await import('./visual/inheritance.mjs');
+      const result=await inheritance(arg);
+      output(result);
+      if (!result.verified) process.exitCode=1;
+      break;
+    }
+    case 'inspect': {
+      const {inspect}=await import('./visual/inspect.mjs');
+      output(await inspect(arg,b));
+      break;
+    }
+    case 'calibrate': {
+      const {calibrate}=await import('./visual/calibration.mjs');
+      output(calibrate(arg));
+      break;
+    }
     case 'find':
       output(search(arg, b === '-' ? bundled : b, c ? json(c) : undefined));
+      break;
+    case 'revision-panel': {
+      const {issueRevision}=await import('./visual/revision-panel.mjs');
+      check(process.argv.length===7, 'Use revision-panel PLAN KEY_DIR REVIEWER OUT_HTML');
+      output(issueRevision(arg,b,c,d));
+      break;
+    }
+    case 'revision-tally': {
+      const {tallyRevision}=await import('./visual/revision-panel.mjs');
+      output(tallyRevision(arg,b,process.argv.slice(5)));
+      break;
+    }
+    case 'revision-review': {
+      const {reviewRevision} = await import('./visual/revision.mjs');
+      output(reviewRevision(arg,b,c,d,e));
+      break;
+    }
+    case 'critique':
+      output(critique(arg,b,c,d));
+      break;
+    case 'agreement': {
+      const {agreement} = await import('./visual/agreement.mjs');
+      const load=Array.isArray(json(arg)?.[0]?.a)?loadFlows:loadCases;
+      output(agreement(load(arg),process.argv.slice(4)));
+      break;
+    }
+    case 'product-review':
+      output(reviewPanel(loadProductFlows(arg), b, c, d));
+      break;
+    case 'flow-review':
+      output(reviewPanel(loadFlows(arg), b, c, d));
+      break;
+    case 'model-review':
+      output(reviewPanel(loadCases(arg), b, c, d));
       break;
     case 'panel':
       createPanel(loadCases(arg), b);
@@ -95,7 +150,7 @@ try {
       output(await fidelity(arg, b));
       break;
     default:
-      throw Error('See evals/visual/README.md: find | panel | recheck | tally | compare | route | learn | diff');
+      throw Error('See evals/visual/README.md: inspect | inherit | calibrate | find | panel | model-review | critique | revision-panel | revision-tally | revision-review | product-review | flow-review | agreement | recheck | tally | compare | route | learn | diff');
   }
 } catch (err) {
   console.error(err.message);

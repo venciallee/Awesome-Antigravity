@@ -1,0 +1,17 @@
+# Revisions and regression checks
+
+## Edit only the requested scope
+
+For a failed action or reading check, use the matching [replay recipe](./replay-recipes.md). For a shared token mismatch, inspect [role bindings](./layout-scale.md#project-roles) before editing. Keep the original task, checks and scope.
+
+Start with the affected instance, layer hash and neighboring states. Prefer instance parameters or detach a single occurrence. Preview shared component changes with previewOnly and supply the returned baseHash as expectedHash. Branch approved work. Preserve manual changes. A copy edit does not require a fresh creative study.
+
+When only part of a view needs work, identify what to keep from the actual render. For an exact, static region visible after a click add preserveVisual with its data-ue-id to the baseline interactionCheck before editing. When the task requires reflow or deliberate visual change, compare the images without pinning that region.
+
+First separate the visual change from the behavior it must retain. In the previous report collect failed controls, including automatically stamped IDs. For a control without a handler, keep the same element, identity and meaning. Use an in-project prototype outcome a person can inspect, dismiss and retry. For unavailable device or remote operations show a truthful limitation or a cancellable preview. Avoid simulated success, system side effects, blanket notifications and added chrome. Do not hide controls, replace them with drawings, or remove their semantics to clear a warning. Report a user-requested removal as a scope change.
+
+Keep assertions about content intact through a reflow. Prefer wrapping the original words and punctuation at natural boundaries. If an approved change requires different text, replay the previous plan first and explain which contract changed. Run the new plan separately.
+
+Before editing a board, inspect recentChecks in the studio context requested with its boardId. Each distinct plan can cover a different workflow. Identify the relevant plans, including failures not in the latest run. Use only authorized test data. Keep the same scope and report any plan that was not replayed.
+
+After editing, replay the original saved plan with design_probe using baselineRunId, repeatBaseline: true and no other scope or check arguments. If canReplay is false, repeat the same explicit checks with baselineRunId. Check additional pages separately. Do not run a shorter auto-only probe as a replacement for a previous user journey. Compare the same states through design_get_manifest with view review, baselineRunId, runId and batch. Open the relevant pairs. Judge the initial screen, each affected selection, detail and return on their own. If a fix weakens another state, recover just that state's stronger composition and keep the working behavior. With view studio, boardId and a saved runId, probe.draftSource points to the verified original layers when available. A regression, incomparable evidence or a worse visual result cannot justify replacing the original. Recover saved source to a fresh ID with design_branch_board and fromRunId when useful. Shared definitions and other boards' links remain live. Never replace approved work or claim that recovery is an approval. Stop after two automatic revision rounds. Give the user the working result and remaining limitations. Never treat a probe as a vote.

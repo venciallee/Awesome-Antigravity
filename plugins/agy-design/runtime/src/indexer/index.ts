@@ -1,3 +1,5 @@
+import { updateSystem } from '../storage/design-system.ts';
+import { readManifest, writeManifestBack, shortHash, isWorkspaceInitialized } from '../storage/topology.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -17,6 +19,8 @@ export type {
 } from './traceability.ts';
 
 export interface IndexDesignSystemResult {
+  readonly conflicts?: ReturnType<typeof updateSystem>['conflicts'];
+  readonly previewOnly?: boolean;
   readonly tokensPath: string;
   readonly tokensCssPath: string;
   readonly designMdPath: string;
@@ -217,7 +221,7 @@ function buildTokenSnapshotMap(tokens: readonly ScannedToken[]): Record<string, 
 
 export async function indexDesignSystem(
   workspaceRoot: string,
-  opts?: { maxComponents?: number; codeRoot?: string },
+  opts?: { maxComponents?: number; codeRoot?: string; previewOnly?: boolean },
 ): Promise<IndexDesignSystemResult> {
   const sourceRoot = opts?.codeRoot ? resolve(opts.codeRoot) : workspaceRoot;
   const scan = scanWorkspaceDesignSystem(sourceRoot, opts);
@@ -231,7 +235,6 @@ export async function indexDesignSystem(
   const syncStatePath = join(designDir, 'sync-state.json');
 
   const dtcgObj = buildDtcgTokensJson(scan.tokens, scan.stacksDetected);
-  const tokensJsonStr = `${JSON.stringify(dtcgObj, null, 2)}\n`;
   const tokensCssStr = buildTokensCss(scan.tokens);
   const componentsJsonStr = `${JSON.stringify(
     {
@@ -244,10 +247,15 @@ export async function indexDesignSystem(
   )}\n`;
   const designMdStr = buildCompactDesignMd(scan.tokens, scan.components, scan.stacksDetected);
 
-  atomicWriteText(tokensPath, tokensJsonStr);
-  atomicWriteText(tokensCssPath, tokensCssStr);
+  const {conflicts}=updateSystem(workspaceRoot,{code:{tokens:dtcgObj,css:tokensCssStr,guide:designMdStr}},opts?.previewOnly);
+  if(opts?.previewOnly) return {previewOnly:true,conflicts,tokensPath,tokensCssPath,designMdPath,tokenCount:scan.tokens.length,componentCount:scan.components.length,stacksDetected:[...scan.stacksDetected]};
   atomicWriteText(componentsPath, componentsJsonStr);
-  atomicWriteText(designMdPath, designMdStr);
+  if (isWorkspaceInitialized(workspaceRoot)) {
+    const manifest=readManifest(workspaceRoot);
+    manifest.tokensHash=shortHash(readFileSync(tokensPath));
+    manifest.rev++;
+    writeManifestBack(workspaceRoot,manifest,{projectDirty:true,touchedBoardIds:[]});
+  }
 
   const sourceFileHashes: Record<string, string> = {};
   for (const relPath of scan.scannedFiles) {
@@ -265,12 +273,13 @@ export async function indexDesignSystem(
     stacksDetected: [...scan.stacksDetected],
     sourceFileHashes,
     tokenSnapshot: buildTokenSnapshotMap(scan.tokens),
-    tokensJsonHash: sha256(tokensJsonStr),
+    tokensJsonHash: sha256(readFileSync(tokensPath,'utf8')),
     boardHashes: hashBoardFiles(designDir),
   };
   atomicWriteText(syncStatePath, `${JSON.stringify(syncState, null, 2)}\n`);
 
   return {
+    conflicts,
     tokensPath,
     tokensCssPath,
     designMdPath,

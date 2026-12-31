@@ -96,3 +96,17 @@ The two-sided exact sign tests for craft and task condition on decisive task maj
 使用这套工具比较同题首稿。公开题集覆盖 7 类、24 题，每个版本每题默认独立生成 3 次。正式验证请用独立保密题集。先冻结版本、模型、预算、输入、顺序和标准。将生成任务与评委隔离，每份原始返回值独立留存。失败、超时、缺证和重试分开记录。只有受信任的本地模拟页面才能运行回放。
 
 分别看基础正确性、任务体验、信息组织、设计工艺与整体体验。用颜色、动画、布局、字体、设计感、美感、间距、一致性和触感解释原因。两份反向盲评单独判断工艺和任务。每个维度可以持平、均不合格或缺证。每题三轮至少两轮一致才能判胜。分歧和未完成样本保留在报告中。查看同版本对照、领域退步和成本。多项诊断来自同一作品，不能当成独立样本，也不能用通过率代替真实用户偏好。
+
+## Cross Skill and runtime versions · 交叉对照
+
+Use a fresh local directory with a config containing `models`, `skills` and `runtimes` arrays of exact version IDs, a common `contract` and `budgetSeconds`. Use two different snapshots per axis and one or more models. Each task may include a `media` list of files in the directory. Keep the plan, inventory and execution logs private.
+
+```sh
+node evals/ui-study/cli.mjs matrix study freeze config.json tasks.json
+node evals/ui-study/cli.mjs matrix study input JOB_ID
+node evals/ui-study/cli.mjs matrix study inventory results.json
+```
+
+The host loads the specified snapshots and gives only the author section and matching media to a fresh model session. Each result needs id, inputHash, model, skill, runtime, session and result (failed, generated or verified). Include sourceHash for generated work and the full probe proof for verified work. Inventory checks supplied metadata, not provider identity. Never pool model strata or expose the private slot map during judging.
+
+用独立目录冻结任务和素材，指定两个 Skill 版本、两个运行时版本及一个或多个模型。每个模型独立平衡四个展示位置。宿主按指定版本加载，在新会话中只发送 author 部分和对应素材。此命令不调用模型、不切换供应商。清点时保留失败和缺失任务，分模型报告结果。盲评期间保密原始计划、清单和位置映射。

@@ -1,3 +1,5 @@
+import { actionBinding } from '../shared/board-actions.js';
+import { declaredSurfaceMode } from '../storage/html-patcher.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sanitizeLogicJsForClassicScript } from '../export/standalone-html.js';
@@ -44,11 +46,8 @@ function computePreviewColorLuminance(raw         )                {
 }
 
 export function resolvePreviewSurfaceMode(html        , dominantBg         )                   {
-  const explicit = /\bdata-surface-mode\s*=\s*["'](light|dark)["']/i.exec(html);
-  if (explicit?.[1]) return explicit[1].toLowerCase() === 'dark' ? 'dark' : 'light';
-  const frameMode =
-    /<ag-(?:ios|android|miniprogram|window)-frame\b[^>]*\b(?:theme|appearance)\s*=\s*["'](light|dark)["']/i.exec(html);
-  if (frameMode?.[1]) return frameMode[1].toLowerCase() === 'dark' ? 'dark' : 'light';
+  const declared=declaredSurfaceMode(html);
+  if(declared)return declared;
   const lum = computePreviewColorLuminance(dominantBg);
   if (lum !== null) return lum < 0.4 ? 'dark' : 'light';
   return 'light';
@@ -88,15 +87,7 @@ export function boardControllerScript(logic        , rootId         )         {
 (() => {
   const boardRoot = ${rootId ? 'document.getElementById(' + JSON.stringify(rootId) + ')' : 'document.body'};
   if (!boardRoot) return;
-  const onAction = (actionName, handler) => {
-    boardRoot.addEventListener('click', (ev) => {
-      const target = ev.target && ev.target.closest ? ev.target.closest('[data-action]') : null;
-      if (!target || !boardRoot.contains(target)) return;
-      if (actionName === '*' || target.getAttribute('data-action') === actionName) {
-        handler(ev, target);
-      }
-    });
-  };
+  ${actionBinding}
   try {
     ${safeLogic}
   } catch (err) {

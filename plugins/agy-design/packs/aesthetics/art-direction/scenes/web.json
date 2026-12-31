@@ -1,0 +1,17 @@
+{
+  "question": "What can someone see or do here that would make the promise convincing without descriptive copy?",
+  "routes": [
+    "Start from a consequence the visitor can change. Make the input act directly on the evidence. Does the relationship still read without panels, labels or a diagram explaining it?",
+    "Start from the visitor’s situation. Use a particular point of view, material or scale to show the moment before a decision. Let the evidence lead into the action."
+  ],
+  "preserve": "Keep the chosen relationship between action and evidence as the frame changes. Preserve keyboard access, data identity and the source of each claim.",
+  "checks": [
+    "Trace a change from input to output, including keyboard activation and undo.",
+    "Compare the scene before and after the decision at phone size. Check scale, light falloff and contact shadows where relevant. Remove unsupported claims, specifications and decorative controls."
+  ],
+  "focus": {
+    "create": ["03.02","18.07"],
+    "extend": ["18.01","13.03"],
+    "review": ["02.03","07.02"]
+  }
+}

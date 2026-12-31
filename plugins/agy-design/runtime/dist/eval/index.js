@@ -1,5 +1,15 @@
+import { readingReferences, rowActionReferences, sourceStyles } from './reading-reference.js';
+import { recentChecks } from './plan-history.js';
+import { carryTargets,                      } from './revision-scope.js';
+import { compareStudies, compareDirectionLayouts, compositionFindings,                  } from './composition.js';
+import { automaticCoverage, plannedClicks, selectedPairs, compareThemes, missingActionFindings, pairedChecks,                                     } from './action-coverage.js';
+import { compareRuns, readRun, unresolvedCoverage, verifiedShots, saveDraftSources, replayInputs } from './revisions.js';
+import { compareFlowColors,compareRelationships,uncoveredDirections,validateJourneys,validateNavigation,                             } from './continuity.js';
+import { buildIdentity,                        } from './proof.js';
+import { approvedRoot, readDependency } from '../storage/build-inputs.js';
+import { readDirections } from '../storage/direction.js';
 import { controllerImages } from './preview-assets.js';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { boardControllerScript, collectReferencedStarterScripts } from '../compiler/preview.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
@@ -7,7 +17,9 @@ import { fileURLToPath } from 'node:url';
 import { compileStandaloneBoardPreviewHtml } from '../export/board-preview.js';
 import { validatePlayback } from './playback.js';
                                                                    
-                                                           
+import { inspectRun, compareFrames } from './review.js';
+import { mobileReflow, previewLayout } from '../export/preview-layout.js';
+import { viewportPlan,                     } from './viewport-probes.js';
 import { validateChecks } from './action-probes.js';
                                                                               
 import { compileBoard, compileBoardSource } from '../compiler/index.js';
@@ -145,7 +157,14 @@ export function filterPackIdsForBoardPlatform(
 }
 
                                         
+                                 
+                                   
+                                   
+                              
                                 
+                                     
+                                
+                                 
                                                   
                                             
                                
@@ -161,9 +180,43 @@ export function filterPackIdsForBoardPlatform(
                          
                            
                             
+                                                              
  
 
+// Keep the main list in severity order. Surface only a bounded number of
+// frame observations that would otherwise be lost to the response limit.
+export function reviewHighlights(findings                               ) {
+  const pick = (id        , limit        ) => {
+    const matches = findings.filter(f => f.id === id);
+    const byBoard = new Map                            ();
+    for (const finding of matches) {
+      if (!byBoard.has(finding.boardId)) byBoard.set(finding.boardId, finding);
+    }
+    const selected = new Set(byBoard.values());
+    return [...selected, ...matches.filter(f => !selected.has(f))].slice(0, limit);
+  };
+  return [
+    ...pick('STATE-HIDDEN-TEXT',1),
+    ...pick('STATE-LABEL-WRAP',2),
+    ...pick('STATE-ROW-OVERLAP',2),
+    ...pick('SYSTEM-EMPHASIS',4),
+    ...pick('ROW-STATE-CHANGE',4),
+  ];
+}
+
                                        
+                                         
+                                                    
+                                                                                                                     
+                                 
+                                                      
+                                          
+                                                
+                                                                    
+                                                                
+                                                       
+                        
+                                
                                         
                                               
                                        
@@ -174,6 +227,7 @@ export function filterPackIdsForBoardPlatform(
                            
                            
                                           
+                                                  
  
 
 function defaultPluginRoot()         {
@@ -321,8 +375,9 @@ function loadProbeWorkspace(designDir        )                              {
         if (typeof meta['status'] === 'string') {
           boardStatuses[id] = meta['status'];
         }
-        if (!boardMap.has(id)) {
+        {
           boardMap.set(id, {
+            ...(meta                       ),
             id,
             label: typeof meta['label'] === 'string' ? meta['label'] : id,
             file,
@@ -351,7 +406,8 @@ function loadProbeWorkspace(designDir        )                              {
           ? (parsed              )
           : parsed && typeof parsed === 'object' && Array.isArray((parsed                           )['edges'])
             ? ((parsed                           )['edges']              )
-            : [];
+            : parsed && typeof parsed === 'object' && (parsed                           ).edges
+              ? Object.values((parsed                                    ).edges) : [];
         for (const edge of list) {
           if (edge && typeof edge.id === 'string') edgeMap.set(edge.id, edge);
         }
@@ -371,6 +427,7 @@ function loadProbeWorkspace(designDir        )                              {
 
 function isExcludedByDefault(board            , status         )          {
   const normFile = board.file.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (board.zone==='exploration'||board.zone==='archive') return true;
   if (normFile.startsWith('archive/') || normFile.startsWith('explorations/')) return true;
   if (status === 'archived' || status === 'deprecated') return true;
   return false;
@@ -380,12 +437,21 @@ export async function runDesignProbe(
   workspaceRoot        ,
   opts                        ,
 )                                {
+  if (opts?.layers !== undefined && (!Array.isArray(opts.layers) || !opts.layers.every(n => n===1 || n===3)))
+    throw Error('Unsupported probe layer. Use [1,3] for the complete probe, [1] for static checks or [3] for interactions.');
   const designDir = join(workspaceRoot, '.design');
   const evalRoot = join(designDir, '.eval');
-  const runId = `run-${Date.now()}`;
+  const runId = `run-${Date.now()}-${randomBytes(4).toString('hex')}`;
   const runDir = join(evalRoot, runId);
   mkdirSync(runDir, { recursive: true });
 
+  const baseline=opts?.baselineRunId?readRun(workspaceRoot,opts.baselineRunId):undefined;
+  if(opts?.repeatBaseline){
+    if(!baseline)throw Error('Supply baselineRunId for an exact replay.');
+    if([opts.boardIds,opts.layers,opts.journeys,opts.interactionChecks,opts.playbackChecks,opts.activePacks,opts.evidenceProfile,opts.themePairs].some(v=>v!==undefined))
+      throw Error('Repeat the saved plan without overrides, or supply your own plan without repeatBaseline.');
+    opts={...opts,...replayInputs(baseline)};
+  }
   const loaded = loadProbeWorkspace(designDir);
   if (!loaded) {
     const emptyReportPath = join(runDir, 'report.json');
@@ -414,9 +480,20 @@ export async function runDesignProbe(
     ? loaded.boards.filter((b) => explicitBoardIds.has(b.id))
     : loaded.boards.filter((b) => !isExcludedByDefault(b, loaded.boardStatuses[b.id]));
 
-  const checks = opts?.interactionChecks === undefined ? [] : opts.interactionChecks;
+  const requested = opts?.interactionChecks === undefined ? [] : opts.interactionChecks;
+  const themePairs=selectedPairs(opts?.themePairs??[],targetBoards);
+  const inspectThemes=new Set(themePairs.flatMap(p=>[p.light,p.dark]));
   const htmlIds = new Set(targetBoards.filter(b => b.renderMode !== 'webgl-3d' && !b.file.endsWith('.scene.json')).map(b => b.id));
+  validateChecks(requested,htmlIds);
+  const checks=pairedChecks(themePairs,requested,targetBoards.filter(b=>htmlIds.has(b.id)));
   validateChecks(checks, htmlIds);
+  const journeys=opts?.journeys??[];
+  validateJourneys(journeys,htmlIds);
+  const groups=readDirections(workspaceRoot).items;
+  const boardIds=targetBoards.map(b=>b.id);
+  const build=buildIdentity(workspaceRoot,boardIds);
+  const checkpoint=opts?.saveDraft?saveDraftSources(workspaceRoot,targetBoards,runId):undefined;
+  const geometry=Object.fromEntries(targetBoards.map(b=>[b.id,[b.platform,b.w,b.h,b.frameChrome].join('/')]))
   const playbackChecks = opts?.playbackChecks === undefined ? [] : opts.playbackChecks;
   validatePlayback(playbackChecks, htmlIds);
   const packIds = opts?.activePacks ?? loaded.activePacks;
@@ -474,7 +551,15 @@ export async function runDesignProbe(
   };
 
   for (const board of targetBoards) {
-    const boardPath = resolve(designDir, board.file);
+    const root = approvedRoot(workspaceRoot, board);
+    const inputDir = join(root, '.design');
+    const boardPath = resolve(inputDir, board.file);
+    const snapshot = (rel        ) => JSON.parse(readDependency(root,rel)?.toString() ?? 'null');
+    const pinned = root === workspaceRoot ? undefined : {
+      tokensCss: readDependency(root,'tokens.css')?.toString() ?? '',
+      tweaks: snapshot('tweaks.json')                       ,
+      spec: snapshot('ue-spec.json')                     ,
+    };
     if (!existsSync(boardPath)) {
       allFindings.push({
         id: 'L0-BOARD-MISSING',
@@ -500,6 +585,7 @@ export async function runDesignProbe(
     let logic = '';
     let controllerTag = '';
     let compiledHtml = rawContent;
+    let surfaceHtml = rawContent;
     let hasController = Boolean('logicFile' in board && board.logicFile);
     try {
       let compiled;
@@ -519,6 +605,7 @@ export async function runDesignProbe(
         ? [compiled.layers.componentsCss, compiled.layers.boardCss].filter(Boolean).join('\n\n')
         : compiled.css;
       const styleBlock = boardCss.trim() ? `<style>\n${boardCss}\n</style>\n` : '';
+      surfaceHtml = compiled.html;
       compiledHtml = styleBlock + compiled.html;
       logic = compiled.js;
       controllerTag = boardControllerScript(logic);
@@ -529,35 +616,48 @@ export async function runDesignProbe(
       compiledHtml = rawContent;
     }
 
-    const scopedPacks = getScopedPacksForBoard(board.platform);
+    const pack = pinned && snapshot('approved-pack.json');
+    const scopedPacks = pack ? {
+      mergedPackCss: pack.css          ,
+      rules: (pack.rules              ).filter(r => isPackRuleApplicableToPlatform(r, board.platform)),
+    } : getScopedPacksForBoard(board.platform);
 
     const staticRes = runStaticProbesForBoard({
       board,
       html: compiledHtml + controllerTag,
       rawSource: rawContent,
-      tokensCss,
-      tokenValues,
+      tokensCss: pinned?.tokensCss ?? tokensCss,
+      tokenValues: pinned ? extractTokenValues(join(inputDir,'tokens.json')) : tokenValues,
       activeRules: scopedPacks.rules,
-      ueSpec,
+      ueSpec: pinned ? pinned.spec : ueSpec,
     });
-    const controllerIssues = checkController(board.id, logic);
+    const controllerIssues = checkController(board.id, logic, surfaceHtml);
     allFindings.push(...staticRes.findings, ...controllerIssues);
     staticFindingsByBoard[board.id] = [...staticRes.findings, ...controllerIssues];
     perBoardMetrics[board.id] = staticRes.metrics;
     const boardChecks = checks.filter(c => c.boardId === board.id);
+    const narrowWeb = !!boardChecks[0]?.narrowReplay && board.platform === 'web' &&
+      !previewLayout(board, surfaceHtml).fit;
+    const reflow = mobileReflow(board, surfaceHtml) || narrowWeb;
+    if (boardChecks[0]?.narrowReplay && !reflow)
+      throw Error('narrowReplay requires a reflowing iOS, Android or web board: ' + board.id);
     const timeline = playbackChecks.filter(step => step.boardId === board.id);
-    const testClicks = timeline.length > 0 || boardChecks.length > 0 ||
+    const testClicks = timeline.length > 0 || boardChecks.length > 0 || (inspectThemes.has(board.id) && opts?.evidenceProfile !== undefined && opts.evidenceProfile!=='draft') ||
       (hasController && (board.platform === 'game' || board.platform === 'motion' || compiledHtml.includes('<canvas'))) ||
       (hasController && /\bdata-action\s*=|<button\b|\brole=["'](?:button|radio|tab)["']/i.test(compiledHtml));
-    controllerAssets.set(board.id, controllerImages(designDir, logic));
+    controllerAssets.set(board.id, controllerImages(inputDir, logic));
     htmlBoardsForCdp.push({
+      priorAutomatic:new Set(baseline?.automaticTargets?.filter(t=>t.boardId===board.id).map(t=>t.click)),
+      mobileReflow:reflow,
+      longForm:(board.platform==='web'||board.platform==='doc') && board.h>=2*844 && !previewLayout(board,surfaceHtml).fit,
       ...(testClicks ? { checks: boardChecks, playbackChecks: timeline } : {}),
       preview: () => compileStandaloneBoardPreviewHtml(workspaceRoot, board.id, {
         pluginRoot,
-        transformController: js => inlineControllerArtForProbe(designDir, js),
+        transformController: js => inlineControllerArtForProbe(inputDir, js),
       }).html,
       board,
-      html: inlineLocalAssetsForCdpProbe(designDir, compiledHtml) + starterTag + controllerTag,
+      pinned,
+      html: inlineLocalAssetsForCdpProbe(inputDir, compiledHtml) + starterTag + controllerTag,
       activeRules: scopedPacks.rules,
       mergedPackCss: scopedPacks.mergedPackCss,
     });
@@ -566,11 +666,18 @@ export async function runDesignProbe(
   const layers = opts?.layers ?? [1, 3];
   const staticOnlyRequested = !layers.includes(3);
   const edges             = loaded.edges;
-  const cdpRes =
+  allFindings.push(...validateNavigation(htmlBoardsForCdp,edges,new Set(loaded.boards.map(b=>b.id))));
+  const cdpRes                                           =
     htmlBoardsForCdp.length > 0 && !staticOnlyRequested
       ? await runCdpProbes({
           signal: opts?.signal,
+          reflowStudy: opts?.reflowStudy,
           boards: htmlBoardsForCdp,
+          liveRoles: new Map(htmlBoardsForCdp.map(({board}) => [board.id,
+            [...new Set(groups.filter(g => !g.boardIds.length || g.boardIds.includes(board.id)).flatMap(g=>g.roles))],
+          ])),
+          journeys,collectRoles:groups.length>0 || (edges.length>0 && htmlBoardsForCdp.some(b=>b.html.includes('data-design-role'))),
+          inspectThemes,
           edges,
           tokensCss,
           mergedPackCss: resolvedPacks.mergedTokensCss,
@@ -592,9 +699,45 @@ export async function runDesignProbe(
 
   opts?.signal?.throwIfAborted();
   allFindings.push(...cdpRes.findings);
+  const referenceStyles=sourceStyles(workspaceRoot);
+  const readingReview=readingReferences(workspaceRoot,loaded.boards,groups,cdpRes.observed,referenceStyles);
+  const rowActionReview=rowActionReferences(loaded.boards,groups,referenceStyles,cdpRes.compositions);
+  const compositions=Object.fromEntries(cdpRes.compositions??[]);
+  allFindings.push(...compositionFindings(targetBoards,cdpRes.compositions??new Map(),baseline?.compositions));
+  const layoutReview=compareDirectionLayouts(groups,targetBoards,cdpRes.compositions??new Map());
+  allFindings.push(...layoutReview.findings);
+  if (cdpRes.frames) allFindings.push(...uncoveredDirections(groups, loaded.boards, targetBoards, cdpRes.frames));
+  const relations=compareRelationships(groups,cdpRes.frames??new Map(),htmlBoardsForCdp,
+    [...(cdpRes.interactions??[]), ...(cdpRes.playback??[])]);
+  allFindings.push(...relations.findings);
+  if(cdpRes.frames)allFindings.push(...compareFlowColors(cdpRes.frames,htmlBoardsForCdp,edges));
+  for(const {light,dark} of themePairs){
+    if(cdpRes.screenshots[light]&&cdpRes.screenshots[dark]&&readFileSync(cdpRes.screenshots[light] ).equals(readFileSync(cdpRes.screenshots[dark] ))){
+      allFindings.push({boardId:light,id:'THEME-IDENTICAL-01',severity:'P1',layer:3,category:'continuity',message:'Both theme variants render identically: '+light+' / '+dark,fixHint:'Check the CSS color roles on the two outer surfaces.'});
+    }
+  }
+  const routes=cdpRes.routes??[];
+  for (const failure of routes.filter(r=>!r.passed))allFindings.push({boardId:failure.from,ueId:failure.click,id:'FLOW-DESTINATION-01',layer:3,severity:'P0',message:failure.reason+' → '+failure.to});
   const viewports = cdpRes.viewports ?? [];
   const interactions = cdpRes.interactions ?? [];
   const playback = cdpRes.playback ?? [];
+  const themes=compareThemes(themePairs,cdpRes.surfaces??new Map());
+  allFindings.push(...themes.findings);
+  const profile=opts?.evidenceProfile??'draft';
+  const planHash=createHash('sha256').update(JSON.stringify([checks,journeys,playbackChecks,packIds,layers,profile,...(themePairs.length?[themePairs]:[])])).digest('hex');
+  const carried = baseline ? undefined : unresolvedCoverage(workspaceRoot, build, planHash, boardIds);
+  const {summary:actionCoverage,targets:automaticTargets}=automaticCoverage(baseline??carried,interactions);
+  allFindings.push(...missingActionFindings(actionCoverage.lost));
+  const identities = new Map(targetBoards.map(b => [b.id, b.uid]));
+  // A changed assertion is a separate test. Keep its result, but report the
+  // earlier task and any controls now unaccounted for, even after an unrelated run.
+  const history = !baseline && !carried && checks.length && cdpRes.chromiumAvailable && !staticOnlyRequested
+    ? recentChecks(workspaceRoot, boardIds, boardIds, build, { boards: identities, checks, steps: interactions })
+    : undefined;
+  const scopeDifferences = history?.plans.flatMap(p => p.difference ?? []) ?? [];
+  const omissions = scopeDifferences.filter(s => s.missing.length);
+  const scrollChange = scopeDifferences.find(s=>s.changed.some(c=>c.nowAllowsScroll));
+  const scope = scopeDifferences.length ? {scopeDifferences} : {};
   for (const id of new Set(playbackChecks.map(step => step.boardId))) {
     if (playback.filter(s => s.boardId === id).length !== playbackChecks.filter(s => s.boardId === id).length) {
       allFindings.push({
@@ -635,7 +778,16 @@ export async function runDesignProbe(
   for (const f of allFindings) {
     if (f.id === 'WEB-FOCUS-02' && webFocus02ClearedSet.has(f.boardId)) continue;
     const key = `${f.id}::${f.boardId}::${f.ueId ?? ''}`;
-    if (!dedup.has(key)) dedup.set(key, f);
+    // Keep distinct palette observations and frame-specific row changes.
+    const identity = f.id === 'SYSTEM-PALETTE-01' || f.id === 'ROW-STATE-CHANGE'
+      ? key + '::' + f.message : key;
+    const previous = dedup.get(identity);
+    if (!previous) dedup.set(identity, f);
+    else if (f.textScaleCapture) {
+      // Preserve both a static warning and the actual failed rendering.
+      const strongest = previous.severity < f.severity ? previous : f;
+      dedup.set(identity, {...strongest, message: previous.message+' '+f.message, textScaleCapture:f.textScaleCapture});
+    }
   }
   const uniqueFindings = Array.from(dedup.values());
 
@@ -646,6 +798,8 @@ export async function runDesignProbe(
 
   const priority = { P0: 0, P1: 1, P2: 2 };
   uniqueFindings.sort((a, b) => priority[a.severity] - priority[b.severity]);
+  const findingTotals                         = Object.create(null);
+  for (const finding of uniqueFindings) findingTotals[finding.id] = (findingTotals[finding.id] ?? 0) + 1;
   const compactFindings                       = uniqueFindings.slice(0, 40).map((f) => ({
     id: f.id,
     severity: f.severity,
@@ -653,6 +807,7 @@ export async function runDesignProbe(
     ...(f.ueId ? { ueId: f.ueId } : {}),
     message: f.message,
     ...(f.fixHint ? { fixHint: f.fixHint } : {}),
+    ...(f.textScaleCapture ? {textScaleCapture:f.textScaleCapture} : {}),
   }));
 
   const modeTag = cdpRes.chromiumAvailable
@@ -660,9 +815,21 @@ export async function runDesignProbe(
     : staticOnlyRequested
       ? 'static-only'
       : `static-only(${cdpRes.degradedReason ?? 'degraded'})`;
+  const planned = plannedClicks(checks);
+  const scripted = interactions.filter(i => i.mode === 'journey');
+  const automatic = interactions.filter(i => i.mode === 'auto');
+  const limitedClicks = interactions.filter(s => s.effect === 'feedback-only' || s.effect === 'control-only').length;
+  const verifiedReturns = interactions.filter(s => s.effect === 'round-trip').length;
   const summary = `${passed ? 'PASS' : 'FAIL'} [${modeTag}] — ${targetBoards.length} board(s): ${p0Count} P0, ${p1Count} P1, ${p2Count} P2.` +
     (viewports.length ? ` Viewports: ${viewports.filter(v => v.passed).length}/${viewports.length} passed.` : ' No preview viewports verified.') +
-    (interactions.length ? ` Clicks: ${interactions.filter(i => i.passed).length}/${interactions.length} passed.` : ' No clicks verified.') +
+    (planned ? ` Planned clicks: ${scripted.filter(i => i.passed).length}/${planned} passed.` : '') +
+    (automatic.length ? ` Automatic clicks: ${automatic.filter(i => i.passed).length}/${automatic.length} passed.` : '') +
+    (!interactions.length ? ' No clicks verified.' : '') +
+    (limitedClicks ? ` Limited to feedback or a control change: ${limitedClicks}.` : '') +
+    (verifiedReturns ? ` Verified detail round trips: ${verifiedReturns}.` : '') +
+    (baseline ? ` Baseline: ${actionCoverage.retained}/${actionCoverage.expected} automatic targets retained, ${actionCoverage.added} new.` : '') +
+    (scopeDifferences.length ? ' Earlier checks for the same actions differ. Compare the original plan before claiming a repair.' : '') +
+    (carried ? ' Prior coverage retained from ' + carried.runId + ' for the same build and plan.' : '') +
     (playbackChecks.length ? ` Playback: ${playback.filter(s => s.passed).length}/${playbackChecks.length}.` : '');
 
   const relToWs = (p        )         => relative(workspaceRoot, p).replace(/\\/g, '/');
@@ -674,16 +841,51 @@ export async function runDesignProbe(
   const reportPath = join(runDir, 'report.json');
   // Bind each shot to the input actually sent to the browser, not just the raw board fragment.
   const shots                         = cdpRes.screenshots;
-  const evidence = Object.fromEntries(htmlBoardsForCdp.map(({ board, html, mergedPackCss }) => {
+  const evidence = Object.fromEntries(htmlBoardsForCdp.map(({ board, html, mergedPackCss, pinned }) => {
     const png = shots[board.id];
     const rasterDigests = Array.from(controllerAssets.get(board.id) ?? [], ([path, image]) => [path, image.digest]);
-    const input = JSON.stringify([board.w, board.h, board.platform, tokensCss, mergedPackCss, tweaks, html, rasterDigests]);
+    const input = JSON.stringify([board.w, board.h, board.platform, pinned?.tokensCss ?? tokensCss, mergedPackCss, pinned ? pinned.tweaks : tweaks, html, rasterDigests]);
     return [board.id, {
       inputSha256: createHash('sha256').update(input).digest('hex'),
       screenshotSha256: png ? createHash('sha256').update(readFileSync(png)).digest('hex') : null,
     }];
   }));
+  const missing=[...relations.missing,...themes.missing];
+  if(buildIdentity(workspaceRoot,boardIds)!==build)missing.push('inputs changed during probe');
+  if(!boardIds.length)missing.push('no boards');
+  if(!cdpRes.chromiumAvailable || htmlBoardsForCdp.length!==htmlIds.size ||
+    htmlBoardsForCdp.some(item=>viewportPlan(!!item.mobileReflow,item.longForm).some(plan=>
+      !viewports.some(v=>v.boardId===item.board.id && v.width===plan.width && v.height===plan.height &&
+        (v.textScale??1)===plan.textScale && (plan.textScale===1 || v.textSample))))) missing.push('browser views');
+  for (const check of checks.filter(c => c.narrowReplay)) {
+    const expected = checks.filter(c => c.boardId === check.boardId).map(c => c.click);
+    for (const scale of [undefined, 1, 2]) {
+      const actual = interactions.filter(s => s.mode === 'journey' && s.boardId === check.boardId && s.narrowScale === scale);
+      if (actual.length !== expected.length || actual.some((s,i) => s.click !== expected[i] || !s.screenshot))
+        missing.push('incomplete action replay ' + check.boardId + ' ' + (scale ? '320px @' + scale : 'authored'));
+    }
+  }
+  if(routes.length!==journeys.reduce((n,j)=>n+j.steps.length,0))missing.push('journey steps');
+  const declaredSteps=planned+journeys.reduce((n,j)=>n+j.steps.length,0)+playbackChecks.length;
+  if (scripted.length !== planned) missing.push('incomplete planned clicks');
+  if(profile!=='draft' && scripted.length+routes.length+playback.length===0)missing.push('no requested outcome replayed');
+  if(profile==='formal'||profile==='handoff')missing.push('independent visual review');
+  if(profile==='formal'&&targetBoards.some(b=>b.platform==='ios'||b.platform==='android'))missing.push('device replay');
+  const proof      ={boardIds,profile,build,runId,missing,declaredSteps,
+    planHash,
+    autoClicks:interactions.filter(c=>c.mode==='auto').length,
+    fit:viewports.filter(v=>v.mode==='fit').length,reflow:viewports.filter(v=>v.mode==='reflow').length,
+    status:!passed?'failed':missing.length?'unverified':'passed',
+    visual:profile==='formal'||profile==='handoff'?'required':'not-requested'};
   const fullReport = {
+    proof,routes,geometry,checkpoint,actionCoverage,readingReview,rowActionReview,...scope,
+    automaticTargets:carryTargets(automaticTargets, omissions),
+    ...(targetBoards.every(b=>b.uid) ? {boardUids:Object.fromEntries(targetBoards.map(b=>[b.id,b.uid ]))} : {}),
+    ...(carried ? {coverageFrom:carried.runId} : {}),
+    themePairs,controls:Object.fromEntries(cdpRes.surfaces??[]),
+    observations:Object.fromEntries(cdpRes.observations??[]),
+    observed:Object.fromEntries(cdpRes.observed??[]),compositions,layoutReview:layoutReview.comparisons,
+    replay:opts?.saveDraft||opts?.repeatBaseline?{interactionChecks:checks,journeys,playbackChecks,activePacks:packIds,layers,evidenceProfile:profile,themePairs}:undefined,
     evidence,
     runId,
     checkedAt: new Date().toISOString(),
@@ -707,19 +909,57 @@ export async function runDesignProbe(
     contactSheetPath: cdpRes.contactSheetPath ? relToWs(cdpRes.contactSheetPath) : null,
     findings: uniqueFindings,
   };
-  atomicWriteJson(reportPath, fullReport);
-  atomicWriteJson(join(evalRoot, 'latest.json'), fullReport);
+  const packet=inspectRun(workspaceRoot,fullReport);
+  proof.reviewHash=packet.digest;
+  let frames                                           ;
+  if (baseline) {
+    try {
+      frames=compareFrames(workspaceRoot,baseline.proof.runId,fullReport,packet);
+    } catch (err) {
+      frames={pairs:[],missing:[err instanceof Error ? err.message : 'unavailable review evidence']};
+    }
+  }
+  const comparison=baseline?compareRuns(workspaceRoot,baseline,fullReport,frames):undefined;
+  if(comparison && (comparison.status==='incomparable'||comparison.status==='regressed')){
+    // A locally clean subset cannot certify the revision against the requested baseline.
+    proof.missing.push('baseline comparison '+comparison.status);
+    proof.status=comparison.status==='regressed'||proof.status==='failed'?'failed':'unverified';
+    fullReport.passed=false;
+    fullReport.summary=(passed?'UNVERIFIED revision. Current checks: ':'')+summary+' Revision: '+comparison.status+'.';
+  }
+  if (omissions.length || scrollChange) {
+    if (omissions.length) proof.missing.push('prior controls unverified for the same task');
+    if (scrollChange) proof.missing.push('previously required in-view outcomes now allow scrolling');
+    if (proof.status === 'passed') proof.status='unverified';
+    fullReport.passed=false;
+    fullReport.summary=(passed?'UNVERIFIED revision. Current checks: ':'')+summary+
+      (omissions.length?' Missing prior controls.':'')+
+      (scrollChange?' Some outcomes now allow scrolling. Immediate visibility is unverified.':'')+
+      ' Replay '+(scrollChange ?? omissions[0] ).runId+' or document the scope change.';
+  }
+  const review={images:packet.images.length,batches:packet.batches,digest:packet.digest,gaps:packet.gaps};
+  if(packet.gaps.some(g=>g!=='No explicit journey') && cdpRes.chromiumAvailable && !staticOnlyRequested){
+    proof.missing.push('incomplete review evidence');
+    if(proof.status==='passed')proof.status='unverified';
+  }
+  const images=verifiedShots(workspaceRoot,fullReport);
+  const studies=compareStudies(targetBoards,cdpRes.compositions??new Map(),images);
+  const studyData=studies.length ? {studies} : {};
+  atomicWriteJson(reportPath, {...fullReport,comparison,review,...studyData});
+  atomicWriteJson(join(evalRoot, 'latest.json'), {...fullReport,comparison,review,...studyData});
 
   return {
+    proof,routes,comparison,images,...studyData,review:{...review,highlights:reviewHighlights(uniqueFindings)},
+    compositions,readingReview,rowActionReview,actionCoverage,...scope,savedDrafts:Object.keys(checkpoint??{}),
     reportPath,
     ...(cdpRes.contactSheetPath ? { contactSheetPath: cdpRes.contactSheetPath } : {}),
-    passed,
+    passed:fullReport.passed,
     p0Count,
     p1Count,
-    summary,
+    summary:fullReport.summary,
     viewports,
     interactions,
     playback,
-    findings: compactFindings,
+    findings: compactFindings, findingTotals,
   };
 }

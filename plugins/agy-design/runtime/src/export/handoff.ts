@@ -1,3 +1,4 @@
+import { actionBinding } from '../shared/board-actions.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -183,12 +184,7 @@ export function wrapBoardLogicController(boardId: string, logicCode: string): st
     ` */`,
     `export function mountBoardController(root = document) {`,
     `  const boardRoot = root.querySelector('[data-board-id="${safeId}"]') || root;`,
-    `  const onAction = (action, handler) => {`,
-    `    boardRoot.addEventListener('click', (event) => {`,
-    `      const target = event.target && event.target.closest ? event.target.closest('[data-action="' + action + '"]') : null;`,
-    `      if (target && boardRoot.contains(target)) handler(event, target);`,
-    `    });`,
-    `  };`,
+    actionBinding,
     indented,
     `  return { boardId: ${JSON.stringify(safeId)}, boardRoot, onAction };`,
     `}`,

@@ -128,7 +128,7 @@ export function probeFfmpeg()                  {
 
 export function runDoctor()               {
   const nodeMajor = Number(process.versions.node.split('.')[0] ?? 0);
-  const hasStrip = typeof (nodeModule                           ).stripTypeScriptTypes === 'function';
+  const hasStrip = typeof (nodeModule                                      ).stripTypeScriptTypes === 'function';
   const chromium = probeChromium();
   const blender = probeBlender();
   const ffmpeg = probeFfmpeg();

@@ -1,0 +1,19 @@
+{
+  "question": "What should someone be able to read and act on without losing their place?",
+  "routes": [
+    "Lead with a typeset page. Let a multi-line title, short lead, and consecutive paragraphs share one text edge. Keep tools secondary until the reader selects or edits a passage.",
+    "Lead with an annotated object and a short interpretation. Let the reader move from a compact outline to a focused passage and return to the same annotation."
+  ],
+  "preserve": "Carry the selected object, edits and destination through preview and return. Preserve the reading line, section hierarchy, and platform controls across appearance changes.",
+  "checks": [
+    "Read a paragraph at actual size. Fit supporting metadata around the text. Give a new section more space above its heading than below it.",
+    "Inspect the longest title, a long unbroken term and the final line at double text size. Confirm the pinned action never blocks the end.",
+    "Change text in the middle of the body and verify the changed passage in the result. Check that the next step still describes the selected item.",
+    "Move secondary settings out of the reading column when they compete with the first meaningful passage. Keep edit and return discoverable."
+  ],
+  "focus": {
+    "create": ["04.05","05.04"],
+    "extend": ["05.06","13.03"],
+    "review": ["05.03","08.06"]
+  }
+}

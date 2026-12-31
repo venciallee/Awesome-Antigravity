@@ -205,6 +205,8 @@ export function transformEsmToInlineModule(rawCode, moduleId) {
 
 export function bundleDirectoryToIife(dir, entryCandidates, globalExportName) {
   const files = walk(dir).filter((f) => !f.endsWith('.d.ts') && (f.endsWith('.ts') || f.endsWith('.js')));
+  // The preview and the pager must interpret the same declarative choices.
+  if (resolve(dir) === uiDir) files.push(join(srcDir, 'shared', 'flow-choices.ts'));
   if (files.length === 0) {
     return `/* No modules found in ${relative(pluginRoot, dir)} */`;
   }
@@ -212,7 +214,7 @@ export function bundleDirectoryToIife(dir, entryCandidates, globalExportName) {
   const modules = [];
   for (const file of files) {
     const rel = relative(dir, file).split('\\').join('/');
-    const modId = `./${rel.replace(/\.ts$/, '.js')}`;
+    const modId = (rel.startsWith('../') ? '' : './') + rel.replace(/\.ts$/, '.js');
     let source = readFileSync(file, 'utf8');
     if (file.endsWith('.ts')) {
       source = stripTypeScriptTypes(source, { mode: 'strip' });

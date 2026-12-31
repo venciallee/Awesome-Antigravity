@@ -1,0 +1,24 @@
+{
+  "id": "art-direction",
+  "name": "Composition studies",
+  "kind": "aesthetic",
+  "version": "1.0.0",
+  "description": "Optional scene studies. Select a scene when making or reviewing a visual decision. No global palette or layout.",
+  "practices": ["frontend","identity","glass","extract","parallax","brief","web","accessibility","banana","remotion"],
+  "sceneFamilies": {
+    "reading": ["mobile", "web"],
+    "collection": ["mobile", "web"]
+  },
+  "scenes": [
+    "mobile",
+    "web",
+    "reading",
+    "collection",
+    "poster",
+    "xiaohongshu",
+    "instagram",
+    "game",
+    "cg",
+    "banana"
+  ]
+}

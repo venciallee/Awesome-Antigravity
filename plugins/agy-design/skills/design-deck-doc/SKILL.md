@@ -6,6 +6,8 @@ description: >-
 
 # Slide Decks, Documents, Emails & Maps Workflow
 
+For a campaign, poster or social post go directly to the [campaign workflow](./references/campaign.md). Stop there. For other deliverables continue below.
+
 Author high-craft editorial deliverables with crisp typography, zero overflow, and deterministic export fidelity to PowerPoint and PDF.
 
 Follow the [shared board workflow](../design-studio/references/boards.md) for project selection, safe edits, verification and handoff. If already loaded, continue from the current step.

@@ -33,6 +33,8 @@ export interface InspectorPanelHost {
   onSetBoardStatus: (boardId: string, status: BoardLifecycleStatus) => void;
   onBranchBoard: (boardId: string) => void;
   onOpenDiff: (boardId: string) => void;
+  onCompareCandidate: (left: string, right: string) => void;
+  onPromoteCandidate: (boardId: string) => void;
   onTransformBoard: (boardId: string, patch: { x?: number; y?: number; w?: number; h?: number }) => void;
   onApplyStyle: (boardId: string, ueId: string, styles: Record<string, string>, flush: 'immediate' | 'debounced') => void;
   onApplyTweak: (key: string, value: string | number | boolean, flush: 'immediate' | 'debounced') => void;
@@ -129,7 +131,32 @@ export class InspectorPanelController {
     statusSel.addEventListener('change', () => {
       this.host.onSetBoardStatus(board.id, statusSel.value as BoardLifecycleStatus);
     });
-    lifeSec.appendChild(statusSel);
+    if (board.zone==='exploration') {
+      const note = document.createElement('p');
+      note.className='prop-label';
+      note.textContent='Exploration · excluded from default export';
+      lifeSec.appendChild(note);
+      const peers=this.host.getBoards().filter(b=>b.zone==='exploration'&&b.id!==board.id&&b.platform===board.platform&&!b.hidden);
+      if(peers.length){
+        const compare=document.createElement('select');
+        compare.className='prop-input';
+        compare.setAttribute('aria-label','Compare with another exploration');
+        compare.appendChild(new Option('Compare with…',''));
+        for(const peer of peers) compare.appendChild(new Option(peer.label,peer.id));
+        compare.addEventListener('change',()=>{
+          if(compare.value)this.host.onCompareCandidate(board.id,compare.value);
+          compare.value='';
+        });
+        lifeSec.appendChild(compare);
+      }
+      const use=document.createElement('button');
+      use.className='tb-btn';
+      use.textContent='Use as draft';
+      use.addEventListener('click',()=>this.host.onPromoteCandidate(board.id));
+      lifeSec.appendChild(use);
+    } else {
+      lifeSec.appendChild(statusSel);
+    }
 
     const actionsRow = document.createElement('div');
     actionsRow.style.cssText = 'display:flex;gap:6px;margin-top:8px;';
@@ -139,6 +166,16 @@ export class InspectorPanelController {
     diffBtn.textContent = 'Diff';
     diffBtn.addEventListener('click', () => this.host.onOpenDiff(board.id));
     actionsRow.appendChild(diffBtn);
+    const twin = this.host.getBoards().find((other) =>
+      !other.hidden && other.status!=='archived' &&
+      (other.themePair?.sourceId===board.id || board.themePair?.sourceId===other.id));
+    if(twin){
+      const compare = document.createElement('button');
+      compare.className = 'tb-btn';
+      compare.textContent = 'Compare themes';
+      compare.addEventListener('click',()=>this.host.onCompareCandidate(board.id,twin.id));
+      actionsRow.appendChild(compare);
+    }
 
     if (isFrozen) {
       const banner = document.createElement('div');

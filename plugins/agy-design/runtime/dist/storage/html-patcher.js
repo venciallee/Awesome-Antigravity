@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { escapeHtmlAttr, escapeHtmlText } from '../shared/escape.js';
+import { isRoleColor } from '../shared/role-color.js';
                                                                                                                
 import { inferMimeType } from './preview-svg.js';
 import { assertBoardMutable, readBoardSource, resolveDesignPath, shortHash } from './topology.js';
@@ -23,7 +24,11 @@ const RAW_TEXT_TAGS = new Set(['script', 'style']);
                              
  
 
-                      
+export function isVoidTag(tag        ) {
+  return VOID_TAGS.has(tag);
+}
+
+                             
                          
                   
                 
@@ -138,7 +143,7 @@ function parseTagAt(html        , pos        )                    {
  * Skips `<!-- ... -->`, `<!DOCTYPE ...>`, `<![CDATA[...]]>`, and raw-text `<script>`/`<style>` bodies
  * so comments like `<!-- </div> -->` or `>` inside attribute quotes never corrupt tag depth.
  */
-function scanHtmlTags(html        , startPos = 0)               {
+export function scanHtmlTags(html        , startPos = 0)               {
   const tags               = [];
   const len = html.length;
   let i = startPos;
@@ -346,6 +351,14 @@ function findCssRuleSpan(
   cssBody        ,
   targetSelector        ,
 )                                                                                    {
+  for (const { selector, ...span } of cssRuleSpans(cssBody)) {
+    if (selector === targetSelector) return span;
+  }
+  return null;
+}
+
+// Keep declaration locations in the original source. Nested blocks stay opaque.
+export function* cssRuleSpans(cssBody        ) {
   const len = cssBody.length;
   let i = 0;
 
@@ -450,12 +463,8 @@ function findCssRuleSpan(
 
     const bodyEnd = braceDepth === 0 ? i - 1 : i;
     const ruleEnd = i;
-    if (selectorText === targetSelector) {
-      return { ruleStart, bodyStart, bodyEnd, ruleEnd };
-    }
+    yield { selector: selectorText, ruleStart, bodyStart, bodyEnd, ruleEnd };
   }
-
-  return null;
 }
 
 export function extractUeNodeMap(html        )                                                            {
@@ -582,8 +591,9 @@ export async function getDiffPair(
   return result                                      ;
 }
 
-function findStyleAttrSpanInOpenTag(
+function findAttrSpanInOpenTag(
   openTag        ,
+  name        ,
 )                                                                                         {
   const len = openTag.length;
   let i = 1; // skip '<'
@@ -636,11 +646,170 @@ function findStyleAttrSpanInOpenTag(
       }
     }
 
-    if (attrName === 'style') {
+    if (attrName === name) {
       return { attrStart, attrEnd: i, quote, rawValue };
     }
   }
   return null;
+}
+
+// Read a declared button face, never a minimum hit target.
+function inlineButton(style                    ) {
+  const height = style.get('height') ?? '', radius = style.get('border-radius') ?? '';
+  const size = style.get('font-size') ?? '', weight = style.get('font-weight') ?? '';
+  const fill = style.get('background-color') ?? style.get('background') ?? '';
+  const px = /^\d{1,3}(?:\.\d{1,4})?px$/;
+  if (!px.test(height) || !parseFloat(height) || !px.test(radius) || !px.test(size) || !parseFloat(size) ||
+      !isRoleColor(fill) || /^rgba\(.*,\s*0(?:\.0+)?\s*\)$|^#(?:[\da-f]{3}0|[\da-f]{6}00)$/i.test(fill) ||
+      style.has('background-clip') || style.has('min-height') || style.has('max-height')) return;
+  const padding = /^(?:0|0px)\s+(\d{1,3}(?:\.\d{1,4})?px)$/.exec(style.get('padding') ?? '');
+  return {height,radius,size,...(/^[1-9]00$/.test(weight)?{weight}:{}),
+    ...(padding?{inset:padding[1]}:{})};
+}
+
+// Imported fragments often have no named tokens. Report a bounded sample of
+// literal styles on real opening tags, never the page text or arbitrary CSS.
+export function inlineReference(source        ) {
+  const hex = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
+  const size = /^\d{1,4}(?:\.\d{1,5})?(?:px|rem|em)$/;
+  const fills = new Map                (),
+    type = new Map                ();
+  const remember = (m                     , key        ) => m.set(key, (m.get(key) ?? 0) + 1);
+  const sampleSource = source.slice(0, 262144);
+  const tokens = scanHtmlTags(sampleSource);
+  const tags                                                   = [];
+  const reading = new Map                                                            ();
+  const actions = new Map                                                      ();
+                                                                                            
+                                                                    
+  const actionGroups = new Map                    ();
+  const parents                                                                             = [];
+  const ancestors           = [];
+  let hiddenAt = -1;
+  for (const [i, tag] of tokens.entries()) {
+    if (tags.length >= 600) break;
+    const name = tag.tagName;
+    if (tag.kind === 'close') {
+      const start = ancestors.lastIndexOf(name);
+      if (start !== -1) parents.length = ancestors.length = start;
+      if (hiddenAt >= ancestors.length) hiddenAt = -1;
+      continue;
+    }
+    if (RAW_TEXT_TAGS.has(name)) continue;
+    const style = parseCssDeclarations(tag.attrs.get('style') ?? '');
+    const hidden = hiddenAt >= 0 || ['template','noscript','svg'].includes(name) ||
+      tag.attrs.has('hidden') || tag.attrs.get('aria-hidden') === 'true' ||
+      style.get('display') === 'none' || style.get('visibility') === 'hidden' || style.get('opacity') === '0';
+    const parent = parents.at(-1);
+    if (!hidden && parent) parent.children++;
+    if (!tag.selfClosing && !isVoidTag(name)) {
+      parents.push({
+        direction: ['flex','inline-flex'].includes(style.get('display') ?? '') && !style.has('flex-flow')
+          ? (style.get('flex-direction') ?? 'row') : '',
+        children:0, labels:0, buttons:[],
+      });
+      if (hidden && hiddenAt < 0) hiddenAt = ancestors.length;
+      ancestors.push(name);
+    }
+    if (hidden) continue;
+    tags.push({tag,style});
+    // Keep measures from one declaration together. Never assemble a font and
+    // leading from unrelated frequency lists or emit any reference copy.
+    const kind = name === 'p' ? 'paragraph' : /^h[1-6]$/.test(name) ? name : name === 'button' ? 'button' : '';
+    if (!kind || !sampleSource.slice(tag.end, tokens[i+1]?.start).replace(/<!--[\s\S]*?-->/g,'').trim()) continue;
+    if (kind==='button' && parent?.direction &&
+        tokens[i+1]?.kind==='close' && tokens[i+1]?.tagName==='button') {
+      // Count even unmeasurable text buttons. A missing declaration on a
+      // sibling must not turn a peer action into a row style for the product.
+      parent.labels++;
+      const button = inlineButton(style);
+      if (button) {
+        const fill = style.get('background-color') ?? style.get('background') ;
+        const ink = style.get('color') ?? '';
+        parent.buttons.push({...button,fill,...(isRoleColor(ink)?{ink}:{})});
+        const last = tokens[i+2]?.kind==='close' && tokens[i+2]?.tagName===ancestors.at(-2);
+        if (last && parent.children>1 && parent.labels===parent.buttons.length) {
+          const row = parent.direction==='row';
+          if (row && parent.labels===1) actions.set(JSON.stringify(button),button);
+          else if ((row && parent.labels===parent.children) || parent.direction==='column') {
+            if (parent.labels<=4) {
+              const group              = {layout:row?'peers':'stack',buttons:parent.buttons.slice()};
+              actionGroups.set(JSON.stringify(group),group);
+            }
+          }
+        }
+      }
+    }
+    if (kind === 'paragraph' && ancestors.some(a => ['nav','button','code','pre'].includes(a))) continue;
+    const font = style.get('font-size') ?? '', leading = style.get('line-height') ?? '';
+    if (!size.test(font) || !parseFloat(font) || !parseFloat(leading) ||
+        !(size.test(leading) || /^\d(?:\.\d{1,5})?$/.test(leading) || /^\d{1,3}(?:\.\d{1,5})?%$/.test(leading))) continue;
+    reading.set([kind,font,leading].join('/'), {kind,size:font,lineHeight:leading});
+  }
+  const body = tags.findIndex(t => t.tag.tagName === 'body');
+  let canvas                    , ink                    ;
+  for (const {tag,style} of tags.slice(Math.max(0,body))) {
+    const fill = style.get('background-color') ?? style.get('background') ?? '',
+      radius = style.get('border-radius') ?? '';
+    const color = style.get('color') ?? '',
+      font = style.get('font-size') ?? '';
+    if (tag === tags[0]?.tag || tag === tags[body]?.tag || tag === tags[body + 1]?.tag) {
+      if (hex.test(fill)) canvas ??= fill;
+      if (hex.test(color)) ink ??= color;
+    }
+    if (hex.test(fill) && size.test(radius)) remember(fills, fill + ' ' + radius);
+    if (size.test(font)) remember(type, font);
+  }
+  const sample = (m                     , limit        ) =>
+    [...m]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit)
+      .map(([v]) => v);
+  return canvas || ink || fills.size || type.size
+    ? {
+        ...(canvas ? { canvas } : {}),
+        ...(ink ? { ink } : {}),
+        surfaces: sample(fills, 5),
+        fontSizes: sample(type, 6),
+        ...(actions.size ? { trailingButtons:[...actions.values()].slice(0,4) } : {}),
+        ...(actionGroups.size ? { actionGroups:[...actionGroups.values()].slice(0,3) } : {}),
+        ...(reading.size ? { reading: [...reading.values()].sort((a,b)=>
+          Number(b.kind==='paragraph')-Number(a.kind==='paragraph')).slice(0,8) } : {}),
+      }
+    : undefined;
+}
+
+/** Resolve only document or outer element attributes, never selectors, comments or nested examples. */
+export function declaredSurfaceMode(source       )                          {
+  const elements=scanHtmlTags(source).filter(t=>t.kind==='open'&&!RAW_TEXT_TAGS.has(t.tagName));
+  const body=elements.findIndex(t=>t.tagName==='body');
+  const candidates=body>=0?[elements.find(t=>t.tagName==='html'),elements[body],elements[body+1]]:[elements[0]];
+  for(const el of candidates) {
+    if(!el)continue;
+    const mode=el.attrs.get('data-surface-mode')??(/^ag-(ios|android|miniprogram|window)-frame$/.test(el.tagName)
+      ? el.attrs.get('theme')??el.attrs.get('appearance'):undefined);
+    if(mode?.toLowerCase()==='dark')return 'dark';
+    if(mode?.toLowerCase()==='light')return 'light';
+  }
+}
+
+/** Only the outer surface can request a mobile layout. Ignore embedded demos and quoted markup. */
+export function requestsMobileReflow(source        )          {
+  if (!source.includes('data-mobile-layout')) return false;
+  const first = scanHtmlTags(source).find(tag => tag.kind === 'open' && !RAW_TEXT_TAGS.has(tag.tagName));
+  return !!first && !first.tagName.startsWith('ag-') && first.attrs.get('data-mobile-layout') === 'reflow';
+}
+
+/** Change the actual outer attribute, leaving nested media, comments and quoted text alone. */
+export function themeMarkup(source        , mode                  )         {
+  const first = scanHtmlTags(source).find(tag => tag.kind === 'open' && !['style', 'script'].includes(tag.tagName));
+  if (!first) throw Error('Expected a board root with data-surface-mode.');
+  const span = findAttrSpanInOpenTag(source.slice(first.start, first.end), 'data-surface-mode');
+  if (!span || !/^(light|dark)$/i.test(span.rawValue) || span.rawValue.toLowerCase() === mode) {
+    throw Error('Provide an opposite data-surface-mode on the board root and styles for both themes.');
+  }
+  const end = first.start + span.attrEnd - span.quote.length;
+  return source.slice(0, end - span.rawValue.length) + mode + source.slice(end);
 }
 
 /**
@@ -658,7 +827,7 @@ function syncInlineStyleAttributeInHtml(
   if (!span || !span.attrs.has('style')) return html;
 
   const openTag = html.slice(span.openStart, span.openEnd);
-  const styleAttr = findStyleAttrSpanInOpenTag(openTag);
+  const styleAttr = findAttrSpanInOpenTag(openTag, 'style');
   if (!styleAttr) return html;
 
   const inlineDecls = parseCssDeclarations(styleAttr.rawValue);

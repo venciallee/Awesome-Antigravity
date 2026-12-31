@@ -1,3 +1,4 @@
+import { readManifest, collectReferencedComponentNames } from '../storage/workspace.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CompileDiagnostic, ComponentMeta } from '../types.ts';
@@ -13,6 +14,8 @@ import {
   resolveDesignPath,
   shortHash,
 } from '../storage/workspace.ts';
+
+import { withBoardLock, sha256Hex } from '../storage/topology.ts';
 
 const MAX_PART_DEPTH = 6;
 
@@ -61,35 +64,49 @@ function extractPropsAndSlots(html: string): { props: string[]; slots: string[] 
   return { props: [...props].sort(), slots: [...slots].sort() };
 }
 
-export function upsertComponent(
-  workspaceRoot: string,
-  input: {
+interface ComponentEdit {
+    expectedHash?: string;
     name: string;
     html: string;
     css?: string;
     codeRef?: string;
     version?: number;
-  },
-): { meta: ComponentMeta; dependentBoardIds: string[]; cssFile?: string } {
+    styleScope?: 'global' | 'consumers';
+    previewOnly?: boolean;
+}
+
+export function upsertComponent(workspaceRoot: string, input: ComponentEdit) {
+  if (input.previewOnly) return writeComponent(workspaceRoot, input);
   ensureDesignWorkspace(workspaceRoot);
+  return withBoardLock(workspaceRoot, 'component-' + sanitizeComponentName(input.name),
+    () => writeComponent(workspaceRoot, input));
+}
+
+function writeComponent(workspaceRoot: string, input: ComponentEdit) {
   const safeName = sanitizeComponentName(input.name);
   const compPath = getComponentPath(workspaceRoot, safeName);
   const compCssPath = getComponentCssPath(workspaceRoot, safeName);
   const metaPath = getComponentMetaPath(workspaceRoot, safeName);
 
+  const baseHash = sha256Hex(JSON.stringify([compPath, compCssPath, metaPath].map(file =>
+    existsSync(file) ? sha256Hex(readFileSync(file)) : null)));
+  if (input.expectedHash !== undefined && input.expectedHash !== baseHash) {
+    throw Error('Component changed. Preview the impact again before saving.');
+  }
+  const hadStyle = existsSync(compCssPath);
   const prevMeta = existsSync(metaPath)
     ? (JSON.parse(readFileSync(metaPath, 'utf8')) as ComponentMeta)
     : null;
 
   const content = input.html.endsWith('\n') ? input.html : `${input.html}\n`;
-  atomicWriteFile(compPath, content);
+  let newCss: string | undefined;
 
   let cssFile: string | undefined;
   let cssContentForHash = '';
   if (typeof input.css === 'string') {
     const trimmedCss = input.css.trim();
     const cssOut = trimmedCss ? `${trimmedCss}\n` : '';
-    atomicWriteFile(compCssPath, cssOut);
+    newCss = cssOut;
     cssFile = `components/${safeName}.css`;
     cssContentForHash = cssOut;
   } else if (existsSync(compCssPath)) {
@@ -101,6 +118,7 @@ export function upsertComponent(
   const meta: ComponentMeta = {
     name: safeName,
     file: `components/${safeName}.html`,
+    styleScope: input.styleScope ?? prevMeta?.styleScope ?? (prevMeta || hadStyle ? 'global' : 'consumers'),
     version: input.version ?? (prevMeta ? prevMeta.version + 1 : 1),
     contentHash: shortHash(cssContentForHash ? `${content}\n/*css*/\n${cssContentForHash}` : content),
     ...(input.codeRef ?? prevMeta?.codeRef ? { codeRef: input.codeRef ?? prevMeta?.codeRef } : {}),
@@ -108,11 +126,21 @@ export function upsertComponent(
     slots,
     updatedAt: new Date().toISOString(),
   };
-  atomicWriteJson(metaPath, meta);
-
-  const deps = readPartDeps(workspaceRoot);
-  const dependentBoardIds = [...(deps[safeName] ?? [])].sort();
-  return { meta, dependentBoardIds, ...(cssFile ? { cssFile } : {}) };
+  const dependentBoardIds = Object.values(readManifest(workspaceRoot).boards).filter(b => {
+    if (b.approvedBuild && (b.status === 'approved' || b.status === 'implemented')) return false;
+    const file = resolveDesignPath(workspaceRoot,b.file);
+    if (!existsSync(file)) return false;
+    const wasGlobal = hadStyle && prevMeta?.styleScope !== 'consumers';
+    const global = !!cssFile && meta.styleScope === 'global';
+    if (global !== wasGlobal || (global && input.css !== undefined)) return true;
+    return collectReferencedComponentNames(workspaceRoot,readFileSync(file,'utf8')).includes(safeName);
+  }).map(b=>b.id).sort();
+  if (!input.previewOnly) {
+    atomicWriteFile(compPath, content);
+    if (newCss !== undefined) atomicWriteFile(compCssPath, newCss);
+    atomicWriteJson(metaPath, meta);
+  }
+  return { meta, baseHash, dependentBoardIds, ...(cssFile ? { cssFile } : {}) };
 }
 
 export function listComponents(workspaceRoot: string): ComponentMeta[] {

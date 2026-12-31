@@ -34,6 +34,8 @@ Run read-only checks without modifying files:
 node "<skill-dir>/scripts/setup.mjs" --check
 ```
 
+When verifying a particular local build, run `node "<skill-dir>/scripts/setup.mjs" --check --source "<checkout-or-plugin>"`. It compares the runtime and bundled design inputs before starting a fresh MCP process. A mismatch leaves the installation unchanged. An already running session may still use an older build.
+
 Then finish in Antigravity:
 
 1. Reopen Antigravity (or reload plugins) so it loads `~/.gemini/config/plugins/agy-design`.

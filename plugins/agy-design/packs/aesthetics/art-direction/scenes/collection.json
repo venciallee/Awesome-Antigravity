@@ -1,0 +1,19 @@
+{
+  "question": "What tells someone where to look, which result is theirs and what they can do with it?",
+  "routes": [
+    "Lead with a compact index of the whole set. Let a category or query narrow one continuous list. Align the clues people compare and make the matching part of the name easy to scan.",
+    "Lead with a selected object and the reason it matters. Keep the rest in a quiet inventory. On wide layouts show its evidence beside the inventory, on narrow layouts open it from the same position."
+  ],
+  "preserve": "Preserve the set, its order, the selected object and the way back. Adapt the controls to the host platform. Keep one visual hierarchy across appearances.",
+  "checks": [
+    "Cover the header. Can a reader still distinguish the object, its type and the fact that changes the next action? Spend the strongest contrast on that fact or the name. When a summary repeats row labels, reclaim that space for the results.",
+    "Try finding an item outside the first group. When navigation would help, make it act on the same records as the list. Check a combined view, a subset and return. Derive totals from the visible scope.",
+    "Compare the first glance with the expanded view. Make room for a new decision. Keep the identifying clue in the compact row, then expose comparable evidence or a group action. Check the last item and the route back.",
+    "Test a long label beside a short one. Keep the differentiating part readable with larger text and a keyboard. Verify the active filter and the empty result separately."
+  ],
+  "focus": {
+    "create": ["02.03","07.03"],
+    "extend": ["07.04","13.02"],
+    "review": ["02.01","07.02"]
+  }
+}

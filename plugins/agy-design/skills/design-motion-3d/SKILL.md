@@ -10,11 +10,15 @@ Build deterministic, offline CSP-safe motion pieces and 3D product showcases ins
 
 Follow the [shared board workflow](../design-studio/references/boards.md) for project selection, safe edits, verification and handoff. If already loaded, continue from the current step.
 
+Use design_list_packs with scene cg for an acting or camera choice. Use game for a playable action. For Chinese briefs request quality:"scene" at the relevant stage. Test contact through adjacent frames. Assess tension, release and player control in real time. Record physical feedback as unverified until tried on a supported device. Keep a gameplay camera distinct from a cinematic cut. Compare the first move, contact and recovery of the actual subject under the intended lighting with the selected direction.
+
+For an explicit Remotion deliverable load the `remotion` practice. Use [the frame handoff](./references/remotion.md). Keep other motion tasks in the current editor.
+
 ## Direct the action
 
 In a wide shot, keep the face, hands and soles clear of the set at the turning point. Keep a patch of ground below the character. On a close-up, let the viewer see what triggered the reaction. Compare the two strongest expressions with labels covered. Use one intention across brows, upper and lower lids, cheeks, mouth, neck and shoulders. Give the audience time to see the change.
 
-Keep the eyes on the established target while the head follows and the expression changes. Preserve the support, grip and handoff poses. For an expressive performance, stage the impulse, the attempt to control it and what remains. Check the silent face with the take name hidden, then recheck the whole body. For a time limit follow the [deadline workflow](../design-studio/references/boards.md#finish-within-a-timed-run).
+Keep the eyes on the established target while the head follows and the expression changes. Preserve the support, grip and handoff poses. For an expressive performance, stage the impulse, the attempt to control it and what remains. Check the silent face with the take name hidden, then recheck the whole body. For a time limit follow the [deadline workflow](../design-studio/references/playable-review.md#finish-within-a-timed-run).
 
 For a control or transition in a working UI, use [motion and touch](../design-studio/references/ui-craft.md#motion-and-touch-in-a-working-preview) with the matching web or mobile workflow. Test actual input and interruption. Reserve timeline stages for timed deliverables.
 

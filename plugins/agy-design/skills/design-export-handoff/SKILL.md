@@ -10,6 +10,8 @@ Compile `<workspace>/.design/` boards into production deliverables using `design
 
 Reuse the selected project's `workspaceRoot` for every call. Read `design_get_manifest` and confirm the target board IDs before compiling. Keep outputs local unless the user explicitly requests sharing.
 
+For an interactive handoff, use `evidenceProfile: "handoff"` with explicit action outcomes. Use `formal` for formal acceptance. Check `design_get_manifest` with the run ID for the relevant build, missing evidence and uncovered boards. A requested local draft export can proceed with limitations disclosed. Only report readiness for the scope independently verified. A receipt is an observation and never grants consent to share.
+
 ## 1. Pre-Export Preflight & Privacy Gate
 
 1. Run `design_doctor` once if Chromium/Blender availability is unknown so you can set accurate expectations (every exporter degrades gracefully if Chromium or Blender is absent).

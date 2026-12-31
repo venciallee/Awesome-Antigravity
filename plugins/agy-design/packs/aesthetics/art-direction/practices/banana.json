@@ -1,0 +1,9 @@
+{
+  "name": "Nano Banana 3 Prompting Guide",
+  "source": "https://cloud.google.com/blog/products/ai-machine-learning/ultimate-prompting-guide-for-nano-banana",
+  "actions": [
+    "Define the subject, action, framing, viewing angle and light source. Reserve a quiet region for actual live copy. Match aspect ratio to the final crop and the subject to the intended physical material.",
+    "For an edit, distinguish what must stay fixed from one local change. Specify references by function. Use transparent cutouts or separate layers only when the host supports them and check edges against both themes.",
+    "Compare actual output against the brief. Check geometry, material continuity, critical type and brand colors in the final composition. Keep required text editable. Record the real model ID if known."
+  ]
+}

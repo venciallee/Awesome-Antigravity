@@ -10848,6 +10848,8 @@ class AntigravityCanvasApp {
         if (b) void this.triggerBranchBoard(b);
       },
       onOpenDiff: (bid) => void this.openDiffModal({ mode: 'git', boardId: bid, gitRef: 'HEAD' }),
+      onCompareCandidate: (left,right) => void this.openDiffModal({mode:'boards',boardId:left,compareBoardId:right}),
+      onPromoteCandidate: (bid) => void this.persistLifecycle([bid],'promote'),
       onTransformBoard: (bid, patch) => {
         const b = this.manifest.boards[bid];
         if (!b) return;
@@ -12149,7 +12151,7 @@ class AntigravityCanvasApp {
           },
           layerName: layer?.name ?? board.label,
           rect,
-          styleSummary: `board=${board.w}x${board.h}; platform=${board.platform}`,
+          styleSummary: `board=${board.w}x${board.h}; platform=${board.platform}; ${this.selectionScope(boardId, ueId)}`,
         });
         const projBlock = this.buildActiveProjectContextBlock();
         const blocks                      = projBlock ? [projBlock, block] : [block];
@@ -12379,6 +12381,19 @@ class AntigravityCanvasApp {
     }
   }
 
+          selectionScope(boardId        , ueId                )         {
+    const board = this.manifest.boards[boardId];
+    const el = ueId ? this.boardMounter.getMounted(boardId)?.shadow.querySelector(
+      `[data-ue-id="${CSS.escape(ueId)}"]`) : null;
+    const tag = (value                ) => value?.match(/^[a-zA-Z0-9_-]{1,64}$/)?.[0];
+    return JSON.stringify({
+      selection: ueId ? 'instance' : 'board',
+      status: tag(board?.status), page: tag(board?.pageId),
+      role: tag(el?.getAttribute('data-design-role')),
+      variant: tag(el?.getAttribute('data-variant')),
+    });
+  }
+
           formatPromptWithContext(prompt        )         {
     if (!this.selectedBoardId) return prompt;
     const board = this.manifest.boards[this.selectedBoardId];
@@ -12386,7 +12401,7 @@ class AntigravityCanvasApp {
     const target = this.selectedUeId
       ? `${board.label} (${board.id}, ${board.w}×${board.h}, element: ${this.selectedUeId})`
       : `${board.label} (${board.id}, ${board.w}×${board.h})`;
-    return `${prompt}\n\n[AGY Design · Active board: ${target}]`;
+    return `${prompt}\n\n[AGY Design · Active board: ${target}]\n${this.selectionScope(board.id, this.selectedUeId)}`;
   }
 
           async handlePromptAgent(rawPrompt        )                   {
@@ -13233,20 +13248,48 @@ class AntigravityCanvasApp {
   }
 
           async bulkSetBoardStatus(boardIds          , status                      )                {
-    const ops             = [];
-    for (const id of boardIds) {
-      const b = this.manifest.boards[id];
-      if (!b) continue;
-      const prev = normalizeBoardStatus(b.status);
-      b.status = status;
-      ops.push({ opId: createOpId('st'), type: 'board.setStatus', boardId: id, payload: { status }, inverse: { status: prev } });
-    }
-    if (ops.length > 0) {
-      this.persistence.enqueue(ops, 'immediate');
-      this.syncLibraryData();
-      this.inspector.renderDesignInspector();
-      this.scheduleRender();
-      this.chrome.showToast(`Updated ${ops.length} board(s) -> ${status}`);
+    await this.persistLifecycle(boardIds,status);
+  }
+
+  // Approvals need the server's actual saved layers. A queued edit or an optimistic badge cannot freeze them.
+          async persistLifecycle(boardIds         , status                               )               {
+    const workspaceRoot=this.activeWorkspaceRoot;
+    const projectId=this.manifest.projectId;
+    const unchanged=()=>this.activeWorkspaceRoot===workspaceRoot&&projectId===this.manifest.projectId;
+    let saved=0;
+    try{
+      if(!this.bridge.isConnected())throw Error('Connect the canvas before changing board status.');
+      await this.persistence.flushNow();
+      let expectedRev=this.persistence.getRev();
+      for(const boardId of new Set(boardIds)){
+        if(!unchanged())return;
+        if(this.persistence.isSaving())throw Error('Finish saving edits before changing board status.');
+        const board=this.manifest.boards[boardId];
+        if(!board)throw Error('Board removed. Refresh the canvas.');
+        if(status===board.status)continue;
+        if(status==='promote'&&board.zone!=='exploration')throw Error('Select an exploration to use as draft.');
+        if((status==='draft'||status==='in-review')&&isFrozenBoardStatus(board.status))throw Error('Branch frozen work to make an editable copy.');
+        const promote=status==='promote';
+        const result=await this.scheduler.schedule('write',()=>this.bridge.callServerTool(
+          promote?'design_promote_exploration':'design_set_board_status',
+          {...(workspaceRoot?{workspaceRoot}:{}),boardId,expectedRev,...(promote?{explorationSlug:'canvas'}:{status,by:'user'})}
+        ));
+        const rev=result.structuredContent?.rev;
+        if(result.isError||typeof rev!=='number'||rev<=expectedRev)throw Error('Update not confirmed. Check the current revision and try again.');
+        if(!unchanged())return;
+        saved++;
+        expectedRev=rev;
+        this.persistence.setRev(rev);
+      }
+      if(saved)this.chrome.showToast(status==='promote'?'Exploration added to drafts':`Updated ${saved} board(s) → ${status}`);
+    }catch(error){
+      if(unchanged())this.chrome.showToast((saved?`Saved ${saved}. `:'')+(error instanceof Error?error.message:'Status update failed'));
+    }finally{
+      if(unchanged()){
+        if(this.bridge.isConnected())await this.reloadWorkspaceManifest();
+        this.inspector.renderDesignInspector();
+        this.syncLibraryData();
+      }
     }
   }
 
@@ -13521,7 +13564,11 @@ const { escapeHtml } = __agReq("./ue/dom-utils.js");
                               
  
 
+                                                             
+
                                   
+                           
+                            
                                   
                     
                      
@@ -14025,8 +14072,8 @@ class DiffViewController {
       const wrap = document.createElement('div');
       wrap.style.cssText = 'display:flex;gap:24px;align-items:flex-start;padding:16px;';
       wrap.append(
-        this.buildFramedLayer(this.payload.leftLabel, this.payload.leftHtml, this.payload.leftCss, this.payload.leftImageDataUri, w, h),
-        this.buildFramedLayer(this.payload.rightLabel, this.payload.rightHtml, this.payload.rightCss, this.payload.rightImageDataUri, w, h),
+        this.buildFramedLayer(this.payload.leftLabel, this.payload.leftHtml, this.payload.leftCss, this.payload.leftImageDataUri, w, h, this.payload.leftSurface),
+        this.buildFramedLayer(this.payload.rightLabel, this.payload.rightHtml, this.payload.rightCss, this.payload.rightImageDataUri, w, h, this.payload.rightSurface),
       );
       stageEl.appendChild(wrap);
       return;
@@ -14041,11 +14088,11 @@ class DiffViewController {
     const stack = document.createElement('div');
     stack.style.cssText = `position:relative;width:${Math.round(w * this.zoom)}px;height:${Math.round(h * this.zoom)}px;box-shadow:0 8px 28px rgba(0,0,0,0.16);border-radius:6px;overflow:hidden;`;
 
-    const baseLayer = this.buildContentSurface(this.payload.leftHtml, this.payload.leftCss, this.payload.leftImageDataUri, w, h);
+    const baseLayer = this.buildContentSurface(this.payload.leftHtml, this.payload.leftCss, this.payload.leftImageDataUri, w, h, undefined, this.payload.leftSurface);
     baseLayer.style.position = 'absolute';
     baseLayer.style.inset = '0';
 
-    const topLayer = this.buildContentSurface(this.payload.rightHtml, this.payload.rightCss, this.payload.rightImageDataUri, w, h);
+    const topLayer = this.buildContentSurface(this.payload.rightHtml, this.payload.rightCss, this.payload.rightImageDataUri, w, h, undefined, this.payload.rightSurface);
     topLayer.id = 'diff-top-layer';
     topLayer.style.position = 'absolute';
     topLayer.style.inset = '0';
@@ -14150,6 +14197,7 @@ class DiffViewController {
     imgUri                    ,
     w        ,
     h        ,
+    surface             ,
   )              {
     const col = document.createElement('div');
     col.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
@@ -14159,7 +14207,7 @@ class DiffViewController {
     const hasContent = Boolean((html && html.trim().length > 0) || imgUri);
     const frame = document.createElement('div');
     frame.style.cssText = `position:relative;width:${Math.round(w * this.zoom)}px;height:${Math.round(h * this.zoom)}px;box-shadow:0 6px 20px rgba(0,0,0,0.16);border-radius:8px;overflow:hidden;background:${hasContent ? '#FFF' : 'var(--ag-surface-2)'};`;
-    frame.appendChild(this.buildContentSurface(html, css, imgUri, w, h, label));
+    frame.appendChild(this.buildContentSurface(html, css, imgUri, w, h, label, surface));
     col.append(cap, frame);
     return col;
   }
@@ -14171,6 +14219,7 @@ class DiffViewController {
     w        ,
     h        ,
     emptyContextLabel         ,
+    surface             ,
   )              {
     const hasHtml = Boolean(html && html.trim().length > 0);
     if (!hasHtml && !imgUri) {
@@ -14199,6 +14248,11 @@ class DiffViewController {
       img.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block;';
       wrap.appendChild(img);
       return wrap;
+    }
+    if(surface){
+      wrap.dataset.surfaceMode=surface.mode;
+      wrap.dataset.boardId=surface.boardId;
+      wrap.style.background=surface.mode==='dark'?'#101113':'#fff';
     }
     const shadow = wrap.attachShadow({ mode: 'open' });
     if (css) {
@@ -17411,6 +17465,10 @@ function normalizeServerDiffPair(
     mode,
     leftLabel: typeof left.label === 'string' && left.label ? left.label : fallback.leftLabel,
     rightLabel: typeof right.label === 'string' && right.label ? right.label : fallback.rightLabel,
+    ...(typeof left.boardId==='string'&&(left.surfaceMode==='dark'||left.surfaceMode==='light')
+      ?{leftSurface:{boardId:left.boardId,mode:left.surfaceMode}}:{}),
+    ...(typeof right.boardId==='string'&&(right.surfaceMode==='dark'||right.surfaceMode==='light')
+      ?{rightSurface:{boardId:right.boardId,mode:right.surfaceMode}}:{}),
     leftHtml: typeof left.html === 'string' ? left.html : undefined,
     rightHtml: mode === 'live' && rightImg ? undefined : typeof right.html === 'string' ? right.html : undefined,
     leftCss: typeof left.css === 'string' ? left.css : undefined,
@@ -18063,6 +18121,8 @@ exports["SESSION_SNAPSHOT_BATCH_SIZE"] = SESSION_SNAPSHOT_BATCH_SIZE;
                                                                                                         
                                  
                                 
+                                             
+                                                                        
                   
               
                         
@@ -20366,6 +20426,7 @@ exports["DESKTOP_SMALL_WORKSPACE_LOD2_CAP"] = DESKTOP_SMALL_WORKSPACE_LOD2_CAP;
  *
  * Zero external CDN, zero browser storage, zero dynamic eval.
  */
+const { createFlowChoices } = __agReq("../src/shared/flow-choices.js");
 const { clampNumber, projectWorldRectToScreen } = __agReq("./camera.js");
 const { escapeHtml, formatElementDisplayName, formatPlatformLabel } = __agReq("./ue/dom-utils.js");
 const { getThemeToggleIcon } = __agReq("./ue/presets.js");
@@ -20379,6 +20440,7 @@ class MobileUiController {
           lastContextBarTop = 64;
           pagerOpen = false;
           pagerPlayMode = false;
+          pagerChoices = createFlowChoices();
           pagerBoardId                = null;
           pagerTouchStart                 = null;
           zoomBadgeTimer                                       = null;
@@ -21398,6 +21460,7 @@ class MobileUiController {
     this.host.onBeforeOpenOverlay?.('pager');
     this.pagerOpen = true;
     this.pagerPlayMode = playMode;
+    this.pagerChoices = createFlowChoices();
     this.pagerBoardId = boardId && this.host.getBoardById(boardId) ? boardId : boards[0] .id;
     const overlay = document.getElementById('focus-pager-overlay');
     if (overlay) {
@@ -21416,6 +21479,7 @@ class MobileUiController {
          closeFocusPager()       {
     this.pagerOpen = false;
     this.pagerPlayMode = false;
+    this.pagerChoices = createFlowChoices();
     const overlay = document.getElementById('focus-pager-overlay');
     if (overlay) overlay.dataset.open = 'false';
     this.host.onRequestRender();
@@ -21507,6 +21571,7 @@ class MobileUiController {
       shadow.append(style, wrap);
 
       if (this.pagerPlayMode) {
+        this.pagerChoices.mount(wrap);
         const outgoing = this.host.getFlowEdgesForBoard(board.id);
         shadow.addEventListener('click', (ev) => {
           const path = ev.composedPath();
@@ -21514,10 +21579,15 @@ class MobileUiController {
             if (!(node instanceof Element)) continue;
             const ueId = node.getAttribute('data-ue-id');
             if (!ueId) continue;
-            const edge = outgoing.find((e) => e.sourceUeId === ueId);
-            const targetId = edge?.branches[0]?.targetBoardId;
+            if (node.closest('[disabled],[aria-disabled=true],[inert],[hidden]')) return;
+            const matches = outgoing.filter((e) => e.sourceUeId === ueId && e.trigger === 'tap');
+            if (matches.length !== 1 || matches[0] .branches.length !== 1) continue;
+            const branch = matches[0] .branches[0] ;
+            if (branch.condition) continue;
+            const targetId = branch.targetBoardId;
             const targetBoard = targetId ? this.host.getBoardById(targetId) : undefined;
             if (targetId && targetBoard) {
+              ev.preventDefault();
               this.pagerBoardId = targetId;
               this.renderFocusPagerBoard();
               this.host.onShowToast(`→ ${targetBoard.label}`);
@@ -21553,6 +21623,7 @@ class MobileUiController {
       'click',
       () => {
         this.pagerPlayMode = !this.pagerPlayMode;
+        this.pagerChoices = createFlowChoices();
         this.renderFocusPagerBoard();
       },
       sig,
@@ -23122,6 +23193,10 @@ class EagerPersistenceQueue {
 
          getPendingCount()         {
     return this.pendingOps.length;
+  }
+
+         isSaving()          {
+    return this.inFlight || this.pendingOps.length > 0 || this.quarantinedOps.length > 0;
   }
 
          getConsecutiveFailures()         {
@@ -25099,7 +25174,32 @@ class InspectorPanelController {
     statusSel.addEventListener('change', () => {
       this.host.onSetBoardStatus(board.id, statusSel.value                        );
     });
-    lifeSec.appendChild(statusSel);
+    if (board.zone==='exploration') {
+      const note = document.createElement('p');
+      note.className='prop-label';
+      note.textContent='Exploration · excluded from default export';
+      lifeSec.appendChild(note);
+      const peers=this.host.getBoards().filter(b=>b.zone==='exploration'&&b.id!==board.id&&b.platform===board.platform&&!b.hidden);
+      if(peers.length){
+        const compare=document.createElement('select');
+        compare.className='prop-input';
+        compare.setAttribute('aria-label','Compare with another exploration');
+        compare.appendChild(new Option('Compare with…',''));
+        for(const peer of peers) compare.appendChild(new Option(peer.label,peer.id));
+        compare.addEventListener('change',()=>{
+          if(compare.value)this.host.onCompareCandidate(board.id,compare.value);
+          compare.value='';
+        });
+        lifeSec.appendChild(compare);
+      }
+      const use=document.createElement('button');
+      use.className='tb-btn';
+      use.textContent='Use as draft';
+      use.addEventListener('click',()=>this.host.onPromoteCandidate(board.id));
+      lifeSec.appendChild(use);
+    } else {
+      lifeSec.appendChild(statusSel);
+    }
 
     const actionsRow = document.createElement('div');
     actionsRow.style.cssText = 'display:flex;gap:6px;margin-top:8px;';
@@ -25109,6 +25209,16 @@ class InspectorPanelController {
     diffBtn.textContent = 'Diff';
     diffBtn.addEventListener('click', () => this.host.onOpenDiff(board.id));
     actionsRow.appendChild(diffBtn);
+    const twin = this.host.getBoards().find((other) =>
+      !other.hidden && other.status!=='archived' &&
+      (other.themePair?.sourceId===board.id || board.themePair?.sourceId===other.id));
+    if(twin){
+      const compare = document.createElement('button');
+      compare.className = 'tb-btn';
+      compare.textContent = 'Compare themes';
+      compare.addEventListener('click',()=>this.host.onCompareCandidate(board.id,twin.id));
+      actionsRow.appendChild(compare);
+    }
 
     if (isFrozen) {
       const banner = document.createElement('div');
@@ -28466,6 +28576,97 @@ class ProjectsHubController {
 exports["formatRelativeTime"] = formatRelativeTime;
 exports["normalizeHubProject"] = normalizeHubProject;
 exports["ProjectsHubController"] = ProjectsHubController;
+
+  });
+  __agDef("../src/shared/flow-choices.js", function(exports, __agReq, module) {
+// Browser-only helper used by Play, exported HTML and the isolated journey
+// runner. Carry named mock options only. No form values, cookies or storage.
+function createFlowChoices(fragment = '') {
+  const word = /^[a-z][a-z0-9_-]{0,31}$/;
+  const pair = /^([a-z][a-z0-9_-]{0,31}):([a-z][a-z0-9_-]{0,31})$/;
+  const groups = new Map                             ();
+  const bound = new WeakSet         ();
+  const prefix = '#agy-choice/';
+  if (fragment.startsWith(prefix) && fragment.length <= 1100) {
+    const [name, ...parts] = fragment.slice(prefix.length).split('/');
+    if (name && word.test(name) && parts.length <= 16 && parts.every((x) => pair.test(x))) {
+      const values = new Map                ();
+      for (const part of parts) {
+        const [, key, value] = pair.exec(part) ;
+        values.set(key , value );
+      }
+      if (values.size === parts.length) groups.set(name, values);
+    }
+  }
+
+  function scope(root         ) {
+    const nodes = root.querySelectorAll             ('[data-flow-scope]');
+    if (nodes.length !== 1) return;
+    const el = nodes[0] ,
+      name = el.dataset.flowScope;
+    if (name && word.test(name)) return { el, name };
+  }
+
+  function mount(root         ) {
+    const s = scope(root);
+    if (!s) return;
+    const { el, name } = s;
+    let state = groups.get(name);
+    if (!state) {
+      state = new Map();
+      groups.set(name, state);
+    }
+    const choices = state;
+    function apply() {
+      const nodes = el.querySelectorAll             ('[data-flow-choice],[data-flow-when]');
+      const available = new Set(Array.from(nodes, (n) => n.dataset.flowWhen));
+      const options = new Set(Array.from(nodes, (n) => n.dataset.flowChoice));
+      for (const node of nodes) {
+        const option = pair.exec(node.dataset.flowChoice ?? '');
+        const value = option && choices.get(option[1] );
+        if (option && value && options.has(option[1] + ':' + value)) {
+          const selected = value === option[2];
+          const attr = node.matches('[role=radio]')
+            ? 'aria-checked'
+            : node.matches('[role=option],[role=tab]')
+              ? 'aria-selected'
+              : 'aria-pressed';
+          if (node.hasAttribute(attr)) node.setAttribute(attr, String(selected));
+        }
+        const when = pair.exec(node.dataset.flowWhen ?? '');
+        if (!when) continue;
+        const current = choices.get(when[1] );
+        if (current && available.has(when[1] + ':' + current)) node.hidden = when[2] !== current;
+      }
+      el.dispatchEvent(new CustomEvent('agy:choices', { bubbles: true }));
+    }
+    apply();
+    if (bound.has(el)) return;
+    bound.add(el);
+    el.addEventListener('click', (event) => {
+      const entry =
+        event.target instanceof Element ? event.target.closest             ('[data-flow-choice]') : null;
+      if (!entry || !el.contains(entry) || entry.closest('[disabled],[aria-disabled=true],[hidden],[inert]'))
+        return;
+      const option = pair.exec(entry.dataset.flowChoice ?? '');
+      if (entry.matches('input,textarea,select,[contenteditable]')) return;
+      if (!option || (choices.size >= 16 && !choices.has(option[1] ))) return;
+      choices.set(option[1] , option[2] );
+      apply();
+    });
+  }
+
+  function route(root         ) {
+    const s = scope(root);
+    if (!s) return '';
+    const values = groups.get(s.name);
+    if (!values?.size) return '';
+    return prefix + s.name + '/' + Array.from(values, ([k, v]) => k + ':' + v).join('/');
+  }
+  return { mount, route };
+}
+
+exports["createFlowChoices"] = createFlowChoices;
 
   });
   window["__AG_CANVAS_APP__"] = __agReq("./canvas-app.js");

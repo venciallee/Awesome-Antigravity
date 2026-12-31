@@ -11,6 +11,7 @@ export interface CdpLaunchOptions {
   deviceScaleFactor?: number;
   timeoutMs?: number;
   enableWebGL?: boolean;
+  stableRaster?: boolean;
 }
 
 export interface CdpClipRect {
@@ -204,6 +205,7 @@ export class RawCdpClient {
       deviceScaleFactor: opts.deviceScaleFactor ?? 1,
       timeoutMs: opts.timeoutMs ?? 20000,
       enableWebGL: opts.enableWebGL ?? false,
+      stableRaster: opts.stableRaster ?? false,
     };
   }
 
@@ -244,6 +246,10 @@ export class RawCdpClient {
 
     if (process.platform === 'linux') {
       args.push('--no-sandbox', '--disable-dev-shm-usage');
+    }
+    // Avoid GPU tile and incremental repaint variations for exact static crops.
+    if (this.opts.stableRaster) {
+      args.push('--disable-gpu-rasterization', '--disable-partial-raster');
     }
     if (this.opts.enableWebGL) {
       args.push('--use-gl=angle', '--enable-unsafe-swiftshader');

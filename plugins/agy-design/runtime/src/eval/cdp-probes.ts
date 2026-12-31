@@ -1,3 +1,23 @@
+import {observePage,type Observation} from './observation.ts';
+import { createHash } from 'node:crypto';
+import { themeDestinations } from '../storage/theme-links.ts';
+import { unionArea, visibleBounds } from './geometry.ts';
+import { keyboardPath } from './keyboard.ts';
+import {reflowStudy, type FlowSnapshot} from './reflow-study.ts';
+import { widthStudy } from './width-study.ts';
+import { lineStudy, trialWrap } from './line-study.ts';
+import { listStudy } from './collection.ts';
+import { readComposition,type Composition } from './composition.ts';
+import { actionSpacing } from './action-spacing.ts';
+import { measureRows } from './row-layout.ts';
+import { renderedStyles, type ObservedStyles } from './rendered-styles.ts';
+import { inspectLabelInsets,labelFindings } from './control-layout.ts';
+import { readControlSurface,type ControlSurface } from './action-coverage.ts';
+import { reflowSurfaceCss } from '../export/preview-layout.ts';
+import { isRoleColor } from '../shared/role-color.ts';
+import { describeRole } from './role-states.ts';
+import { factIdentity } from './frame-facts.ts';
+import { readRelationships, runJourneys, type Journey, type StepResult, type Relationships } from './continuity.ts';
 import { mountImages } from './preview-assets.ts';
 import { expandHostSelectorsForLightDom } from '../compiler/index.ts';
 import { resolvePreviewSurfaceMode } from '../compiler/preview.ts';
@@ -9,24 +29,33 @@ import { evaluateContrast, parseCssColor } from './contrast.ts';
 import { isPackRuleApplicableToPlatform } from './static-probes.ts';
 import { auditPlayback } from './playback.ts';
 import type { PlaybackCheck, PlaybackResult } from './playback.ts';
-import { auditActions, isolatePreview } from './action-probes.ts';
+import { auditActions, isolatePreview, exposedHiddenAction } from './action-probes.ts';
 import { auditViewports } from './viewport-probes.ts';
 import type { ViewportResult } from './viewport-probes.ts';
 import type { InteractionCheck, InteractionResult } from './action-probes.ts';
 import type { EvalFinding, UeSpecData } from './static-probes.ts';
 
 export interface CdpBoardInput {
+  readonly pinned?: { tokensCss: string; tweaks: TweaksConfig | null; spec: UeSpecData | null };
   readonly board: BoardEntry;
   readonly html: string;
   readonly preview?: () => string;
+  readonly mobileReflow?: boolean;
+  readonly longForm?: boolean;
   readonly checks?: InteractionCheck[];
+  readonly priorAutomatic?:ReadonlySet<string>;
   readonly playbackChecks?: PlaybackCheck[];
   readonly activeRules?: readonly PackRule[];
   readonly mergedPackCss?: string;
 }
 
 export interface CdpProbeOptions {
+  readonly journeys?: Journey[];
+  readonly collectRoles?: boolean;
+  readonly liveRoles?: ReadonlyMap<string, readonly string[]>;
+  readonly inspectThemes?: ReadonlySet<string>;
   readonly signal?: AbortSignal;
+  readonly reflowStudy?: boolean;
   readonly boards: readonly CdpBoardInput[];
   readonly edges: readonly FlowEdge[];
   readonly tokensCss?: string;
@@ -41,6 +70,12 @@ export interface CdpProbeOptions {
 }
 
 export interface CdpProbeOutcome {
+  readonly frames?: Map<string,Relationships>;
+  readonly surfaces?: Map<string,ControlSurface>;
+  readonly observations?: Map<string, Observation>; // Initial frame only.
+  readonly observed?:Map<string,ObservedStyles>;
+  readonly compositions?:Map<string,Composition>;
+  readonly routes?: StepResult[];
   readonly viewports?: ViewportResult[];
   readonly interactions?: InteractionResult[];
   readonly playback?: PlaybackResult[];
@@ -82,6 +117,7 @@ interface RawDomAuditPayload {
   readonly overlaps: Array<{ aUeId?: string; bUeId?: string; ratio: number; kind: 'text-text' | 'text-ctrl' | 'card-card' }>;
   readonly textColorSamples: Array<{ ueId?: string; fg: string; bg: string; fontSize: number; fontWeight: number; dynamicBg: boolean }>;
   readonly packFindings: Array<{ id: string; severity: 'P0' | 'P1' | 'P2'; ueId?: string; message: string; fixHint?: string; layer: 1 | 3; category?: string }>;
+  readonly density?: Composition['density'];
   readonly hierarchyFindings: Array<{ id: string; severity: 'P0' | 'P1' | 'P2'; ueId?: string; message: string; fixHint?: string; layer: 1 | 3; category?: string }>;
   readonly tableFindings: Array<{ id: string; severity: 'P0' | 'P1' | 'P2'; ueId?: string; message: string; fixHint?: string; layer: 1 | 3; category?: string }>;
   readonly deadFlowTriggers: Array<{ edgeId: string; ueId: string; reason: string }>;
@@ -122,12 +158,20 @@ ${expandHostSelectorsForLightDom(tweaksCss)}
     return `${cascadeStyle}\n${boardHtml}`;
   }
 
+  // A short fragment can leave part of the authored artboard exposed. Use
+  // its backdrop as in the standalone viewer, below all authored styles.
+  // Never interpolate arbitrary metadata into the probe stylesheet.
+  const fill = typeof board.dominantBg === 'string' ? parseCssColor(board.dominantBg) : null;
+  const backdrop = fill && [fill.r, fill.g, fill.b, fill.a].every(Number.isFinite)
+    ? `rgba(${fill.r},${fill.g},${fill.b},${fill.a})` : mode === 'dark' ? '#0D0E12' : '#FFFFFF';
   return `<!doctype html>
 <html lang="en" data-platform="${board.platform}" data-surface-mode="${mode}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=${board.w}, initial-scale=1" />
-<style>html, body { margin: 0; padding: 0; width: ${board.w}px; min-height: ${board.h}px; }</style>
+<style>${reflowSurfaceCss(board)}
+@layer reset { :where(html) { background-color: ${backdrop}; } }
+html, body { margin: 0; padding: 0; width: ${board.w}px; min-height: ${board.h}px; }</style>
 ${cascadeStyle}
 </head>
 <body class="ag-board-root" data-platform="${board.platform}" data-surface-mode="${mode}">
@@ -136,6 +180,22 @@ ${boardHtml}
 </html>`;
 }
 
+// Measure hardware independently from the logical content, including slotted overflow.
+function contentWidth(){
+ const frames=Array.from(document.querySelectorAll<HTMLElement>('ag-ios-frame,ag-android-frame')).filter(el=>el.shadowRoot?.querySelector('.hardware'));
+ const restore=frames.map(el=>el.getAttribute('style'));
+ let width=0;
+ try{
+  for(const el of frames){
+   const panel=el.shadowRoot?.querySelector<HTMLElement>('[part=viewport]');
+   if(panel && panel.scrollWidth>panel.clientWidth+1)width=Math.max(width,document.documentElement.clientWidth+panel.scrollWidth-panel.clientWidth);
+   el.style.setProperty('overflow','clip','important');
+  }
+  return Math.max(width,document.documentElement.scrollWidth,document.body?.scrollWidth||0);
+ }finally{
+  frames.forEach((el,i)=>{const value=restore[i];if(value==null)el.removeAttribute('style');else el.setAttribute('style',value)});
+ }
+}
 const geometryChecks = (preview = false) => `
     const isVisible = (el) => {
       if (!el || !(el instanceof Element)) return false;
@@ -167,14 +227,14 @@ const geometryChecks = (preview = false) => `
     };
 
     // 1. Horizontal overflow
-    const scrollWidth = Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0);
+    const scrollWidth = (${contentWidth.toString()})();
     const overflowX = scrollWidth > boardW + 1;
 
     // 2. Broken images, empty SVGs, failed fonts
     const brokenImages = [];
     for (const img of document.querySelectorAll('img')) {
       if (!isVisible(img)) continue;
-      if (!img.complete || img.naturalWidth === 0) {
+      if (!img.complete || img.naturalWidth === 0 || (img.naturalWidth === 1 && img.naturalHeight === 1 && img.getBoundingClientRect().width >= 48 && img.getBoundingClientRect().height >= 48 && !isIgnored(img, 'media'))) {
         brokenImages.push({ ueId: getUeId(img), src: (img.getAttribute('src') || '').slice(0, 80) });
       }
     }
@@ -212,7 +272,19 @@ const geometryChecks = (preview = false) => `
         const isHeadingOrCta = /^H[1-3]$|^BUTTON$/.test(el.tagName);
         if (!isHeadingOrCta && el.clientWidth / Math.max(1, el.scrollWidth) >= 0.55) continue;
       }
+      // Keep an actionable anchor even when the clipping box itself
+      // has only a generated frame ID. Do not return copy or CSS selectors.
+      const parentStyle = ${preview} && el.parentElement && getComputedStyle(el.parentElement);
+      const column = parentStyle && parentStyle.display.includes('flex') && parentStyle.flexDirection.startsWith('column');
+      const child = ${preview} && overY && Array.from(el.querySelectorAll('button[data-ue-id],input[data-ue-id],[role=button][data-ue-id],a[data-ue-id]'))
+        .find(e=>isVisible(e) && !isIgnored(e,'clip') && e.getBoundingClientRect().bottom > el.getBoundingClientRect().bottom + 2);
       clippedNodes.push({
+        ...(parentStyle ? {
+          overX, overY, nowrap:cs.whiteSpace==='nowrap', parentLayout:parentStyle.display,
+          columnShrink: !!column && parseFloat(cs.flexShrink)>0 && !['absolute','fixed'].includes(cs.position),
+          scrollParent: ['scroll','auto'].includes(parentStyle.overflowY),
+          ...(child ? {control:getUeId(child)} : {}),
+        } : {}),
         ueId: getUeId(el),
         tag: el.tagName.toLowerCase(),
         scrollW: el.scrollWidth,
@@ -408,6 +480,22 @@ export function buildDomAuditScript(
       });
     };
 
+    // Layout coordinates include rows beyond the visible part of a list.
+    // Only a real scrollport entirely clear of this inset can protect a
+    // descendant. Out-of-flow elements can escape ancestor clipping.
+    const protectedByScrollport = (el, edge, limit) => {
+      for (let p = el; p && p !== document.body; p = p.parentElement) {
+        const style = getComputedStyle(p);
+        if (p !== el && /^(auto|scroll)$/.test(style.overflowY) &&
+            p.clientHeight > 0 && p.scrollHeight > p.clientHeight) {
+          const rect = p.getBoundingClientRect();
+          if (edge === 'top' ? rect.top >= limit : rect.bottom <= limit) return true;
+        }
+        if (style.position === 'fixed' || style.position === 'absolute') break;
+      }
+      return false;
+    };
+
     for (const rule of cdpRules) {
       const c = rule.check || {};
       const type = c.type;
@@ -417,7 +505,7 @@ export function buildDomAuditScript(
           if (!isVisible(el) || isIgnored(el, 'safe-area')) continue;
           if (c.excludeSelector && el.closest(c.excludeSelector)) continue;
           const r = el.getBoundingClientRect();
-          if (r.top < (c.minInsetPx || 44) - 0.5) {
+          if (r.top < (c.minInsetPx || 44) - 0.5 && !protectedByScrollport(el, 'top', c.minInsetPx || 44)) {
             pushRule(rule, getUeId(el), 'top=' + Math.round(r.top) + 'px < ' + c.minInsetPx + 'px');
             break;
           }
@@ -429,7 +517,7 @@ export function buildDomAuditScript(
           if (!isVisible(el) || isIgnored(el, 'safe-area')) continue;
           if (c.excludeSelector && el.closest(c.excludeSelector)) continue;
           const r = el.getBoundingClientRect();
-          if (r.bottom > safeBottom + 0.5) {
+          if (r.bottom > safeBottom + 0.5 && !protectedByScrollport(el, 'bottom', safeBottom)) {
             pushRule(rule, getUeId(el), 'bottom=' + Math.round(r.bottom) + 'px > ' + safeBottom + 'px');
             break;
           }
@@ -540,14 +628,18 @@ export function buildDomAuditScript(
     // 7. FlowEdge source trigger existence check
     const deadFlowTriggers = [];
     for (const edge of boardEdges) {
-      const target = document.querySelector('[data-ue-id="' + edge.sourceUeId + '"]');
-      if (!target || !isVisible(target)) {
-        deadFlowTriggers.push({ edgeId: edge.id, ueId: edge.sourceUeId, reason: 'trigger element missing or hidden' });
+      const targets = document.querySelectorAll('[data-ue-id='+CSS.escape(edge.sourceUeId)+']');
+      const target = targets[0];
+      if (targets.length !== 1 || !isVisible(target) || !target.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) ||
+          target.closest(':disabled,[hidden],[inert],[aria-disabled=true]')) {
+        deadFlowTriggers.push({ edgeId: edge.id, ueId: edge.sourceUeId,
+          reason: targets.length===1?'trigger unavailable on entry':'trigger missing or ambiguous' });
       }
     }
 
     // 8. Layout, Visual Hierarchy & Composition Guardrails (HIER-*)
     const hierarchyFindings = [];
+    let density;
     const parseRgbSat = (cssColor) => {
       const m = /rgba?\\(\\s*([0-9.]+)[,\\s]+([0-9.]+)[,\\s]+([0-9.]+)(?:[,/\\s]+([0-9.]+))?/.exec(cssColor || '');
       if (!m) return { sat: 0, alpha: 0 };
@@ -859,69 +951,73 @@ export function buildDomAuditScript(
         }
       }
 
-      // 8f. HIER-SPACE-01: negative space floor (16x16 rasterized occupancy union)
-      const gridCols = 16;
-      const gridRows = 16;
-      const occupied = new Uint8Array(gridCols * gridRows);
-      const cellW = Math.max(1, boardW / gridCols);
-      const cellH = Math.max(1, boardH / gridRows);
+      // 8f. HIER-SPACE-01: clipped union of text lines and interactive boxes.
+      // Keep noninteractive content images separate from surrounding controls.
+      const clipBox = (${visibleBounds.toString()})(boardW,boardH);
+      const areaOf = ${unionArea.toString()};
+      const uiBoxes = [], artBoxes = [];
       for (const p of primitives) {
-        if (sceneMedia.has(p.el) || p.bottom <= 0 || p.top >= boardH || p.right <= 0 || p.left >= boardW) continue;
-        const x0 = Math.max(0, Math.min(gridCols - 1, Math.floor(p.left / cellW)));
-        const x1 = Math.max(0, Math.min(gridCols - 1, Math.floor(p.right / cellW)));
-        const y0 = Math.max(0, Math.min(gridRows - 1, Math.floor(p.top / cellH)));
-        const y1 = Math.max(0, Math.min(gridRows - 1, Math.floor(p.bottom / cellH)));
-        for (let gy = y0; gy <= y1; gy++) {
-          for (let gx = x0; gx <= x1; gx++) occupied[gy * gridCols + gx] = 1;
-        }
+        if (sceneMedia.has(p.el)) continue;
+        const box = clipBox(p.el,p,true);
+        if(box)uiBoxes.push(box);
       }
-      // Track content imagery separately. Its bounding box says nothing
-      // about the negative space within the image. Text and controls on
-      // top of that image still count, as do interactive media and HUDs.
-      const uiCells = occupied.slice();
       const game = cdpRules.some(rule => rule.id === 'GAME-TARGET-01');
-      for (const media of document.querySelectorAll('img, svg, canvas, video, button, input')) {
-        if (sceneMedia.has(media) || !isVisible(media) || media.closest('[data-ue-chrome="true"]')) continue;
-        const r = media.getBoundingClientRect();
-        // A texture atlas in a clipped preload container can have a large
-        // intrinsic box. Only its visible bounds occupy space in the HUD.
-        if (sceneMedia.size && media.tagName === 'IMG') {
-          for (let parent = media.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
-            const style = getComputedStyle(parent);
-            if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
-            const clip = parent.getBoundingClientRect();
-            if (style.overflowX !== 'visible') {
-              const right = Math.min(r.right, clip.right);
-              r.x = Math.max(r.left, clip.left);
-              r.width = Math.max(0, right - r.x);
-            }
-            if (style.overflowY !== 'visible') {
-              const bottom = Math.min(r.bottom, clip.bottom);
-              r.y = Math.max(r.top, clip.top);
-              r.height = Math.max(0, bottom - r.y);
-            }
-          }
-          if (r.width <= 0 || r.height <= 0) continue;
+      // An illustration has the same role whether embedded as an image
+      // or drawn inline. Never infer artwork from an SVG box alone.
+      const interactiveMedia = 'a, button, [role="button"], [role="link"], [role="slider"], [data-action], [tabindex], [onclick]';
+      const artDetails = new Map();
+      function isContentImage(media) {
+        if (game || !media.closest('figure, picture, [data-role="hero-stage"], [data-composition="subject"]') ||
+            media.closest(interactiveMedia)) return false;
+        if (media.tagName === 'IMG') return media.naturalWidth > 0;
+        if (media.localName !== 'svg' ||
+            media.querySelector(interactiveMedia + ',foreignObject,animate,animateTransform,animateMotion')) return false;
+        // The author may identify a single illustration on its enclosing frame.
+        // Keep the same restrictions on controls, painted shapes and visibility.
+        const frame = media.parentElement;
+        const role = media.getAttribute('role');
+        const namedImage = role === 'img' &&
+          (media.getAttribute('aria-label')?.trim() || media.querySelector('title')?.textContent?.trim());
+        const namedFrame = !role && frame?.matches('figure,[role="img"],[data-composition="subject"]') &&
+          frame.getAttribute('aria-label')?.trim() && !frame.matches('[role]:not([role="img"]):not([role="figure"])') &&
+          frame.childElementCount === 1 && !Array.from(frame.childNodes).some(node => node.nodeType === 3 && node.textContent.trim());
+        if (!namedImage && !namedFrame) return false;
+        const bounds = media.getBoundingClientRect();
+        const painted = (value, opacity) =>
+          value !== 'none' && !(value.startsWith('rgba(') && value.endsWith(', 0)')) && Number(opacity) > 0;
+        let hasPaint = false;
+        const details = [];
+        for (const shape of media.querySelectorAll('rect,circle,ellipse,polygon,path')) {
+          if (shape.closest('defs,clipPath,mask,pattern,symbol') || !isVisible(shape) ||
+              !shape.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+          const style = getComputedStyle(shape);
+          if (!painted(style.fill, style.fillOpacity) &&
+              !(painted(style.stroke, style.strokeOpacity) && parseFloat(style.strokeWidth) > 0)) continue;
+          const box = shape.getBoundingClientRect();
+          if (box.left >= bounds.right || box.right <= bounds.left ||
+              box.top >= bounds.bottom || box.bottom <= bounds.top) continue;
+          hasPaint = true;
+          if (bounds.height < boardH * 0.8) break;
+          // Count visible details of a large illustration, never its outer
+          // viewport or a flat background, when estimating vertical gaps.
+          if (box.width < 24 || box.height < 12 || box.height >= boardH * 0.8) continue;
+          const clipped = clipBox(shape, box);
+          if (clipped) details.push(clipped);
+          if (details.length >= 128) break;
         }
-        if (r.top >= boardH || r.bottom <= 0 || r.left >= boardW || r.right <= 0) continue;
-        const contentImage = !game && media.tagName === 'IMG' && media.naturalWidth > 0 &&
-          media.closest('figure, picture, [data-role="hero-stage"]') &&
-          !media.closest('a, button, [role="button"], [data-action], [tabindex]');
-        const x0 = Math.max(0, Math.min(gridCols - 1, Math.floor(r.left / cellW)));
-        const x1 = Math.max(0, Math.min(gridCols - 1, Math.floor(r.right / cellW)));
-        const y0 = Math.max(0, Math.min(gridRows - 1, Math.floor(r.top / cellH)));
-        const y1 = Math.max(0, Math.min(gridRows - 1, Math.floor(r.bottom / cellH)));
-        for (let gy = y0; gy <= y1; gy++) {
-          for (let gx = x0; gx <= x1; gx++) {
-            const index = gy * gridCols + gx;
-            occupied[index] = 1;
-            if (!contentImage) uiCells[index] = 1;
-          }
-        }
+        if (details.length) artDetails.set(media, details);
+        return hasPaint;
       }
-      let filledCells = 0;
-      for (let i = 0; i < occupied.length; i++) filledCells += occupied[i];
-      const negSpacePct = Math.round((1 - filledCells / occupied.length) * 100);
+      for (const media of document.querySelectorAll('img, svg, canvas, video, button, input, select, textarea, [role=button]')) {
+        if (sceneMedia.has(media) || !isVisible(media) || media.closest('[data-ue-chrome="true"]')) continue;
+        const box=clipBox(media,media.getBoundingClientRect());
+        if(box) (isContentImage(media)?artBoxes:uiBoxes).push(box);
+      }
+      const frameArea = Math.max(1, boardW * boardH);
+      const used=areaOf(uiBoxes);
+      const total=artBoxes.length?areaOf(uiBoxes.concat(artBoxes)):used;
+      const negSpacePct = Math.round(100*(1-total/frameArea));
+      const uiSpacePct = Math.round(100*(1-used/frameArea));
       const minSpaceMap = guardrails.minNegativeSpacePct || {};
       const minSpaceFloor =
         platform === 'ios' || platform === 'android' || platform === 'miniprogram'
@@ -929,9 +1025,9 @@ export function buildDomAuditScript(
           : platform === 'deck' || platform === 'doc'
             ? (minSpaceMap.editorial ?? 35)
             : (minSpaceMap.saasBento ?? 24);
-      if (filledCells > 0 && negSpacePct < minSpaceFloor) {
+      density={ openPct:negSpacePct,excludingArtworkPct:uiSpacePct,floorPct:minSpaceFloor,partial:primitives.length>=400 };
+      if (total > 0 && negSpacePct < minSpaceFloor) {
         const severeFloor = Math.round(minSpaceFloor * 0.6);
-        const uiSpacePct = Math.round((1 - uiCells.reduce((sum, n) => sum + n, 0) / uiCells.length) * 100);
         const severe = uiSpacePct < severeFloor;
         hierarchyFindings.push({
           id: 'HIER-SPACE-01',
@@ -939,7 +1035,7 @@ export function buildDomAuditScript(
           layer: 1,
           category: 'layout',
           message:
-            'Open negative space (' +
+            'Area outside measured text, control and media boxes (' +
             negSpacePct +
             '%) falls ' +
             (severe ? 'severely ' : '') +
@@ -947,7 +1043,7 @@ export function buildDomAuditScript(
             minSpaceFloor +
             '% for ' +
             platform +
-            ').',
+            ').' + (uiSpacePct > negSpacePct ? ' Excluding noninteractive artwork bounds: ' + uiSpacePct + '% open.' : ''),
           fixHint: uiSpacePct > negSpacePct
             ? 'Inspect the composition inside the image. Check legibility of the surrounding controls separately.'
             : 'Check separation between groups and the visibility of the main action.',
@@ -1022,6 +1118,16 @@ export function buildDomAuditScript(
         }
         const innerLeftSamples = [];
         const innerRightSamples = [];
+        // A trailing button does not create a text rail at its container's
+        // empty leading edge. Measure the occupied edge of a flex row.
+        const rowExtent = (el, css) => {
+          if (!css.display.includes('flex') || !css.flexDirection.startsWith('row') ||
+              Array.from(el.childNodes).some(n => n.nodeType === 3 && n.textContent.trim())) return null;
+          const rects = Array.from(el.children).filter(k => isVisible(k) &&
+            !['absolute', 'fixed'].includes(getComputedStyle(k).position)).map(k => k.getBoundingClientRect());
+          if (!rects.length) return null;
+          return { left: Math.min(...rects.map(r => r.left)), right: Math.max(...rects.map(r => r.right)) };
+        };
         for (const item of stacked) {
           const padL = parseFloat(item.cs.paddingLeft) || 0;
           const padR = parseFloat(item.cs.paddingRight) || 0;
@@ -1039,8 +1145,9 @@ export function buildDomAuditScript(
               const kcs = getComputedStyle(k);
               const kPadL = parseFloat(kcs.paddingLeft) || 0;
               const kBorderL = parseFloat(kcs.borderLeftWidth) || 0;
-              const inset = (kr.left + kBorderL + kPadL) - item.r.left;
-              if (inset >= 4 && inset <= 48) kidLefts.push(kr.left + kBorderL + kPadL);
+              const edge = rowExtent(k, kcs)?.left ?? kr.left + kBorderL + kPadL;
+              const inset = edge - item.r.left;
+              if (inset >= 4 && inset <= 48) kidLefts.push(edge);
             }
             if (kidLefts.length > 0) railL = Math.min(...kidLefts);
           }
@@ -1054,8 +1161,9 @@ export function buildDomAuditScript(
               const kcs = getComputedStyle(k);
               const kPadR = parseFloat(kcs.paddingRight) || 0;
               const kBorderR = parseFloat(kcs.borderRightWidth) || 0;
-              const inset = item.r.right - (kr.right - kBorderR - kPadR);
-              if (inset >= 4 && inset <= 48) kidRights.push(kr.right - kBorderR - kPadR);
+              const edge = rowExtent(k, kcs)?.right ?? kr.right - kBorderR - kPadR;
+              const inset = item.r.right - edge;
+              if (inset >= 4 && inset <= 48) kidRights.push(edge);
             }
             if (kidRights.length > 0) railR = Math.max(...kidRights);
           }
@@ -1125,6 +1233,10 @@ export function buildDomAuditScript(
             const y1 = Math.max(safeTop, Math.min(safeBottom, bottom));
             if (y1 - y0 >= 2) intervals.push([y0, y1]);
           };
+          for (const [media, boxes] of artDetails) {
+            if (!scopeRoot.contains(media) || isIgnored(media, 'hollow')) continue;
+            for (const box of boxes) pushRect(box.top, box.bottom);
+          }
           for (const scene of sceneMedia) {
             if (scopeRoot.contains(scene)) {
               const r = scene.getBoundingClientRect();
@@ -1205,8 +1317,8 @@ export function buildDomAuditScript(
             ueId: hollowHit.ueId,
             layer: 1,
             category: 'hierarchy',
-            message: 'Hollow dead-space detected in ' + hollowHit.scopeLabel + ': largest contiguous empty void is ' + hollowHit.maxGapPx + 'px (' + hollowHit.voidPct + '% of viewport, max ' + Math.round(maxVoidRatioLimit * 100) + '%; vertical content coverage ' + hollowHit.covPct + '%).',
-            fixHint: 'Populate the screen with authentic domain modules (summary metrics, activity feed, secondary controls, or contextual detail cards) so the viewport does not leave a giant blank half-screen.',
+            message: 'Check vertical spacing in ' + hollowHit.scopeLabel + ': largest gap is ' + hollowHit.maxGapPx + 'px (' + hollowHit.voidPct + '% of usable height, threshold ' + Math.round(maxVoidRatioLimit * 100) + '%; vertical content coverage ' + hollowHit.covPct + '%).',
+            fixHint: 'Check for missing content, a fixed spacer or an unreachable action. For a single decision or transient state, compare the focal group and its next action at short and tall sizes. Keep deliberate space. Never add unrelated content to meet a coverage target.',
           });
         }
       }
@@ -1818,6 +1930,7 @@ export function buildDomAuditScript(
       overlaps,
       textColorSamples,
       packFindings,
+      density,
       hierarchyFindings,
       tableFindings,
       deadFlowTriggers,
@@ -1825,19 +1938,20 @@ export function buildDomAuditScript(
   })()`;
 }
 
-export function buildDynamicTypeClampCheckScript(boardW: number, scale = 1.35): string {
+export function buildDynamicTypeClampCheckScript(boardW: number, scale = 1.35, holdFailure = false): string {
   const pct = `${Math.round(scale * 100)}%`;
   return `(() => {
     const html = document.documentElement;
-    const prevFontSize = html.style.fontSize;
-    const prevDtScale = html.style.getPropertyValue('--dt-scale');
+    const previous = html.getAttribute('style');
+    let hold = false;
     try {
       html.style.fontSize = ${JSON.stringify(pct)};
       html.style.setProperty('--dt-scale', ${JSON.stringify(String(scale))});
-      const sw = Math.max(html.scrollWidth, document.body ? document.body.scrollWidth : 0);
+      const sw = (${contentWidth.toString()})();
       const overflowX = sw > ${JSON.stringify(boardW)} + 2;
       let clippedCount = 0;
       let firstClippedUeId = undefined;
+      let firstClip;
       for (const el of document.querySelectorAll('*')) {
         if (!el || !(el instanceof Element)) continue;
         const cs = getComputedStyle(el);
@@ -1847,19 +1961,62 @@ export function buildDynamicTypeClampCheckScript(boardW: number, scale = 1.35): 
         if (isClamped || isEllipsis) continue;
         if ((cs.overflowY === 'hidden' || cs.overflowY === 'clip') && el.scrollHeight > el.clientHeight + 2) {
           clippedCount += 1;
-          if (!firstClippedUeId) {
+          if (!firstClip) {
             firstClippedUeId = el.getAttribute('data-ue-id') || undefined;
+            firstClip = {
+              extra: el.scrollHeight - el.clientHeight,
+              inactive: !!el.closest('[inert],[aria-hidden="true"]'),
+            };
           }
           if (clippedCount >= 5) break;
         }
       }
-      return { overflowX, scrollWidth: sw, clippedCount, firstClippedUeId };
+      hold = ${holdFailure} && (overflowX || clippedCount > 0);
+      return { overflowX, scrollWidth: sw, clippedCount, firstClippedUeId, firstClip,
+        ...(hold ? {previous} : {}) };
     } finally {
-      html.style.fontSize = prevFontSize;
-      if (prevDtScale) html.style.setProperty('--dt-scale', prevDtScale);
-      else html.style.removeProperty('--dt-scale');
+      if (!hold) {
+        if (previous === null) html.removeAttribute('style');
+        else html.setAttribute('style',previous);
+      }
     }
   })()`;
+}
+
+// Restore the original root style even if the failed rendering cannot be saved.
+export async function inspectTextScale(
+  client: RawCdpClient,
+  id: string,
+  width: number,
+  scale: number,
+  output: string,
+) {
+  const data = await client.evaluate<{
+    overflowX: boolean;
+    scrollWidth: number;
+    clippedCount: number;
+    firstClippedUeId?: string;
+    firstClip?: { extra: number; inactive: boolean };
+    previous?: string | null;
+  }>(buildDynamicTypeClampCheckScript(width, scale, true));
+  const { previous, ...result } = data;
+  let textScaleCapture: EvalFinding['textScaleCapture'];
+  if (previous !== undefined) {
+    try {
+      const percent = Math.round(scale * 100);
+      const file = 'viewports/type-' + id.replace(/[^\w-]/g, '-') + '-' + percent + '.png';
+      const bytes = await client.screenshot({ format: 'png' });
+      mkdirSync(join(output, 'viewports'), { recursive: true });
+      writeFileSync(join(output, file), bytes);
+      textScaleCapture = { file, percent, sha256: createHash('sha256').update(bytes).digest('hex') };
+    } finally {
+      await client.evaluate(`(()=>{const s=${JSON.stringify(previous)};
+        if (s===null) document.documentElement.removeAttribute('style');
+        else document.documentElement.setAttribute('style',s);
+        return true;})()`);
+    }
+  }
+  return { ...result, textScaleCapture };
 }
 
 export interface FlowOverlayCheckResult {
@@ -2687,10 +2844,16 @@ export async function runCdpProbes(
   const findings: EvalFinding[] = [];
   const screenshots: Record<string, string> = {};
   const snapshots: Record<string, string> = {};
+  const frames=new Map<string,Relationships>();
+  const surfaces=new Map<string,ControlSurface>();
+  const observations=new Map<string,Observation>();
+  const observed=new Map<string,ObservedStyles>();
+  const compositions=new Map<string,Composition>();
   const interactions: InteractionResult[] = [];
   const playback: PlaybackResult[] = [];
   const viewports: ViewportResult[] = [];
   const webFocus02ClearedBoardIds: string[] = [];
+  const onEntry = new Map<EvalFinding, string>();
   const contactItems: Array<{ boardId: string; label: string; imageBase64: string; p0: number; p1: number }> = [];
 
   const shotsDir = join(opts.outputDir, 'shots');
@@ -2700,7 +2863,8 @@ export async function runCdpProbes(
   }
 
   const tweaksCss = buildTweaksLayerCss(opts.tweaks);
-  const client = new RawCdpClient({ chromePath, width: 1280, height: 720, timeoutMs: 18000 });
+  const stableRaster = opts.boards.some(item => item.checks?.some(check => check.preserveVisual));
+  const client = new RawCdpClient({ chromePath, width: 1280, height: 720, timeoutMs: 18000, stableRaster });
   const stop = () => { void client.close().catch(() => {}); };
   opts.signal?.throwIfAborted();
   opts.signal?.addEventListener('abort', stop, { once: true });
@@ -2711,15 +2875,20 @@ export async function runCdpProbes(
       await client.send('Accessibility.enable').catch(() => {});
     }
 
-    for (const item of opts.boards) {
+    for (const [index,item] of opts.boards.entries()) {
       opts.signal?.throwIfAborted();
+      // Replacing frame content does not clear the previous document's scroll
+      // position, global callbacks or pending animation work.
+      if(index>0)await client.navigate('about:blank');
       const { board, html } = item;
       const boardFindings: EvalFinding[] = [];
       const jsErrors: string[] = [];
+      const errorKinds=new Set<string>();
       let mounted: Awaited<ReturnType<typeof mountImages>> | undefined;
 
       const offExc = client.on('Runtime.exceptionThrown', (params) => {
         const details = params['exceptionDetails'] as { text?: string; exception?: {description?: string} } | undefined;
+        errorKinds.add('exception');
         jsErrors.push(details?.exception?.description?.split('\n')[0] ?? details?.text ?? 'Uncaught runtime exception');
       });
       const offConsole = client.on('Runtime.consoleAPICalled', (params) => {
@@ -2727,6 +2896,7 @@ export async function runCdpProbes(
           (params['args'] as Array<{value?: string}>)?.[0]?.value === '[AGY Preview logic]')) {
           const args = params['args'] as Array<{ value?: unknown; description?: string }> | undefined;
           const msg = args?.map((a) => String(a.value ?? a.description ?? '')).join(' ') ?? 'console.error';
+          errorKinds.add('console');
           jsErrors.push(msg);
         }
       });
@@ -2734,6 +2904,9 @@ export async function runCdpProbes(
       try {
         const isMobile = board.platform === 'ios' || board.platform === 'android' || board.platform === 'miniprogram';
         await client.setViewport(board.w, board.h, 2, isMobile);
+        // CDP keeps the pointer position across document replacements. The last
+        // click on one board must not paint the next board in its hover state.
+        await client.send('Input.dispatchMouseEvent', {type:'mouseMoved',x:-1,y:-1,buttons:0});
         const boardPackCss = item.mergedPackCss ?? opts.mergedPackCss ?? '';
         const boardRules = (item.activeRules ?? opts.activeRules).filter(
           (r) =>
@@ -2743,14 +2916,111 @@ export async function runCdpProbes(
         const docHtml = wrapBoardHtmlForProbe(
           board,
           html,
-          opts.tokensCss ?? '',
+          item.pinned?.tokensCss ?? opts.tokensCss ?? '',
           boardPackCss,
-          tweaksCss,
+          item.pinned ? buildTweaksLayerCss(item.pinned.tweaks) : tweaksCss,
         );
         const images = controllerAssets.get(board.id);
         if (images?.size) mounted = await mountImages(client, images);
         const page = mounted ? docHtml.replace(/<head\b[^>]*>/i, tag => tag + mounted!.base) : docHtml;
         await client.setContent(page);
+        // Capture authored colors before temporary font and theme checks can change the DOM.
+        // Capture 2x Retina lossless PNG screenshot to disk
+        const shotBuf = await client.screenshot({ format: 'png' });
+        const shotPath = join(shotsDir, `${board.id}.png`);
+        writeFileSync(shotPath, shotBuf);
+        screenshots[board.id] = shotPath;
+        // Keep optional visual observations out of the scoring and action paths.
+        if (runLayer1) {
+          try {
+            const facts = await client.evaluate<ReturnType<typeof observePage>>(
+              '(' + observePage.toString() + ')(' + visibleBounds.toString() + ',' + unionArea.toString() + ')',
+            );
+            observations.set(board.id, { ...facts, errors: { count: jsErrors.length, kinds: [...errorKinds] } });
+          } catch {
+            // A missing observation blocks inspection without invalidating unrelated checks.
+          }
+        }
+
+        // Auto-persist crisp lossless PNG thumbnail + contentHash sidecar into .design/snapshots/
+        if (opts.snapshotsDir) {
+          try {
+            const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
+            const targetW = 480;
+            const baseScale = Math.min(1, targetW / Math.max(1, board.w));
+            const thumbBuf =
+              board.w <= 480
+                ? shotBuf
+                : await client.screenshot({
+                    format: 'png',
+                    clip: { x: 0, y: 0, width: board.w, height: board.h, scale: baseScale },
+                  });
+            const snapPath = join(opts.snapshotsDir, `${safeId}.png`);
+            writeFileSync(snapPath, thumbBuf);
+            if (board.contentHash) {
+              writeFileSync(join(opts.snapshotsDir, `${safeId}.hash`), `${board.contentHash}\n`, 'utf8');
+            }
+            snapshots[board.id] = snapPath;
+          } catch {
+            // Non-fatal thumbnail persistence error; probe still succeeds
+          }
+        }
+
+        if(runLayer1 && (['web','ios','android','doc'].includes(board.platform)||html.includes('data-composition')||html.includes('data-preview-crop')))
+        {
+          const includeRows = ['web','ios','android'].includes(board.platform) &&
+            /data-design-role|<article\b|<li\b|listitem/i.test(item.html);
+          const readers = [unionArea.toString(), visibleBounds.toString()];
+          if (includeRows) readers.push(measureRows.toString());
+          if (['web','ios','android'].includes(board.platform) && /<svg\b|<img\b/i.test(item.html)) {
+            if (!includeRows) readers.push('undefined');
+            readers.push(actionSpacing.toString());
+          }
+          compositions.set(board.id, await client.evaluate<Composition>(
+            '(' + readComposition.toString() + ')(' + readers.join(',') + ')'));
+        }
+        const layout=compositions.get(board.id);
+        const hasShortLines = () => client.evaluate<boolean>(
+          'Boolean(('+trialWrap.toString()+')(false)?.length)',
+        ).catch(()=>false);
+        const tryLines = runLayer3 && layout && ['web','ios','android'].includes(board.platform) && await hasShortLines();
+        if(layout?.crop){
+          const [cw,ch]=layout.crop.split(':').map(Number);
+          const ratio=cw!/ch!;
+          const width=Math.max(1,Math.round(Math.min(board.w,board.h*ratio)));
+          const height=Math.max(1,Math.round(Math.min(board.h,board.w/ratio)));
+          const clip={width,height,x:Math.floor((board.w-width)/2),y:Math.floor((board.h-height)/2)};
+          const file='crops/'+board.id.replace(/[^a-zA-Z0-9_-]/g,'-')+'.png';
+          mkdirSync(join(opts.outputDir,'crops'),{recursive:true});
+          writeFileSync(join(opts.outputDir,file),await client.screenshot({format:'png',clip}));
+          layout.cropImage=file;
+        }
+        if(runLayer1 && (board.platform==='ios'||board.platform==='android'||board.platform==='web')){
+          observed.set(board.id,await client.evaluate<ObservedStyles>('('+renderedStyles.toString()+')()'));
+          const gaps=await client.evaluate<ReturnType<typeof inspectLabelInsets>>('('+inspectLabelInsets.toString()+')()');
+          boardFindings.push(...labelFindings(board.id,gaps));
+        }
+        if(runLayer3 && (board.platform==='ios'||board.platform==='android'||board.platform==='web')){
+          const exposed=await client.evaluate<string|null>('('+exposedHiddenAction.toString()+')()');
+          if(exposed)boardFindings.push({
+            id:'ACTION-HIDDEN',ueId:exposed,severity:'P0',boardId:board.id,layer:3,category:'interaction',
+            message:'A control marked hidden is still clickable: '+exposed,
+            fixHint:'Inspect CSS display rules on the control and its hidden ancestors.',
+          });
+        }
+        if(opts.inspectThemes?.has(board.id))surfaces.set(board.id,await client.evaluate<ControlSurface>('('+readControlSurface.toString()+')()'));
+        if(opts.collectRoles) {
+          const colors = item.pinned ? [] : [...new Set(
+            Array.from((opts.tokensCss??'').matchAll(/(--ag-inherited-[a-z0-9-]{1,64})\s*:\s*([^;{}]{1,96});/g))
+              .filter(m=>isRoleColor(m[2]!.trim())).map(m=>m[1]!),
+          )].slice(0,96);
+          const frame = await client.evaluate<Relationships>('('+readRelationships.toString()+')('+JSON.stringify(colors)+','+factIdentity.toString()+','+isRoleColor.toString()+','+describeRole.toString()+')');
+          frames.set(board.id,frame);
+          const stats=observed.get(board.id);
+          if(stats) stats.rolePaint=frame.items.filter(i=>i.role&&i.response).map(i=>({
+            role:i.role.slice(0,80),id:i.ueId?.slice(0,80),text:i.response![0]!,fill:i.response![1]!,
+          })).slice(0,64);
+        }
 
         if (jsErrors.length > 0 && runLayer1) {
           boardFindings.push({
@@ -2768,8 +3038,10 @@ export async function runCdpProbes(
 
         if (runLayer1) {
           const audit = await client.evaluate<RawDomAuditPayload>(
-            buildDomAuditScript(board, boardRules, opts.edges, opts.ueSpec),
+            buildDomAuditScript(board, boardRules, opts.edges, item.pinned ? item.pinned.spec : opts.ueSpec),
           );
+          const measured = compositions.get(board.id);
+          if (measured && audit.density) measured.density = audit.density;
           if (audit.hasTopStickyHeader === false) {
             clearWebFocus02ForBoard = true;
           }
@@ -2914,7 +3186,7 @@ export async function runCdpProbes(
           }
 
           for (const dead of audit.deadFlowTriggers) {
-            boardFindings.push({
+            const failure: EvalFinding = {
               id: 'L3-FLOW-MISSING',
               severity: 'P1',
               boardId: board.id,
@@ -2922,8 +3194,10 @@ export async function runCdpProbes(
               layer: 3,
               category: 'flows',
               message: `FlowEdge '${dead.edgeId}' source trigger '${dead.ueId}': ${dead.reason}.`,
-              fixHint: 'Ensure the board renders a visible interactive control matching data-ue-id.',
-            });
+              fixHint: 'Check the trigger ID. For a conditional action, replay its opening step, tap and visible destination in one journey.',
+            };
+            boardFindings.push(failure);
+            if (dead.reason==='trigger unavailable on entry') onEntry.set(failure,dead.edgeId);
           }
         }
 
@@ -2958,72 +3232,47 @@ export async function runCdpProbes(
           }
 
           // Dynamic Type 1.35x (html.style.fontSize = '135%') overflow & clipping check (TYPE-CLAMP-01)
-          const dtScale = opts.ueSpec?.layoutAndTypographyGuardrails?.dynamicTypeScaleResilience ?? 1.35;
+          const dtScale = (item.pinned ? item.pinned.spec : opts.ueSpec)?.layoutAndTypographyGuardrails?.dynamicTypeScaleResilience ?? 1.35;
           if (!isSpecBoard && (board.platform === 'ios' || board.platform === 'android' || board.platform === 'web')) {
-            const dtRes = await client.evaluate<{
-              overflowX: boolean;
-              scrollWidth: number;
-              clippedCount: number;
-              firstClippedUeId?: string;
-            }>(buildDynamicTypeClampCheckScript(board.w, dtScale));
+            const dtRes = await inspectTextScale(client, board.id, board.w, dtScale, opts.outputDir);
             if (dtRes.overflowX || dtRes.clippedCount > 0) {
               boardFindings.push({
                 id: 'TYPE-CLAMP-01',
                 severity: dtRes.clippedCount > 0 ? 'P0' : 'P1',
                 boardId: board.id,
                 ueId: dtRes.firstClippedUeId,
+                textScaleCapture: dtRes.textScaleCapture,
                 layer: 3,
                 category: 'typography',
-                message: `At ${Math.round(dtScale * 100)}% font scale, detected ${dtRes.overflowX ? `horizontal overflow (${dtRes.scrollWidth}px > ${board.w}px)` : ''}${dtRes.overflowX && dtRes.clippedCount > 0 ? ' and ' : ''}${dtRes.clippedCount > 0 ? `${dtRes.clippedCount} clipped text container(s)` : ''}.`,
+                message: `At ${Math.round(dtScale * 100)}% font scale, detected ${dtRes.overflowX ? `horizontal overflow (${dtRes.scrollWidth}px > ${board.w}px)` : ''}${dtRes.overflowX && dtRes.clippedCount > 0 ? ' and ' : ''}${dtRes.clippedCount > 0 ? `${dtRes.clippedCount} ${dtRes.clippedCount === 1 ? 'container' : 'containers'} with clipped overflow` : ''}.`+
+                  (dtRes.firstClip ? ' First container exceeds its height by '+dtRes.firstClip.extra+'px.'+
+                    (dtRes.firstClip.inactive ? ' It is currently inert or hidden from accessibility. Inspect it again when active.' : '') : ''),
                 fixHint: 'Use rem font sizes, unitless line-height, min-height instead of rigid height, and flex-wrap: wrap.',
               });
             }
           }
 
-          // Dark mode contrast sanity check when supported
-          await client.send('Emulation.setEmulatedMedia', {
-            features: [{ name: 'prefers-color-scheme', value: 'dark' }],
-          }).catch(() => {});
-          await client.evaluate(`(() => {
-            document.documentElement.setAttribute('data-surface-mode', 'dark');
-            if (document.body) document.body.setAttribute('data-surface-mode', 'dark');
-            return true;
-          })()`).catch(() => {});
-          await client.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
-          await client.evaluate(`(() => {
-            document.documentElement.setAttribute('data-surface-mode', 'light');
-            if (document.body) document.body.setAttribute('data-surface-mode', 'light');
-            return true;
-          })()`).catch(() => {});
-        }
-
-        // Capture 2x Retina lossless PNG screenshot to disk
-        const shotBuf = await client.screenshot({ format: 'png' });
-        const shotPath = join(shotsDir, `${board.id}.png`);
-        writeFileSync(shotPath, shotBuf);
-        screenshots[board.id] = shotPath;
-
-        // Auto-persist crisp lossless PNG thumbnail + contentHash sidecar into .design/snapshots/
-        if (opts.snapshotsDir) {
+          // Restore a missing attribute as missing, including on full HTML imports.
+          const original = await client.evaluate<(string|null)[]>(
+            "[document.documentElement,document.body].map(el=>el?.getAttribute('data-surface-mode')??null)",
+          );
           try {
-            const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
-            const targetW = 480;
-            const baseScale = Math.min(1, targetW / Math.max(1, board.w));
-            const thumbBuf =
-              board.w <= 480
-                ? shotBuf
-                : await client.screenshot({
-                    format: 'png',
-                    clip: { x: 0, y: 0, width: board.w, height: board.h, scale: baseScale },
-                  });
-            const snapPath = join(opts.snapshotsDir, `${safeId}.png`);
-            writeFileSync(snapPath, thumbBuf);
-            if (board.contentHash) {
-              writeFileSync(join(opts.snapshotsDir, `${safeId}.hash`), `${board.contentHash}\n`, 'utf8');
-            }
-            snapshots[board.id] = snapPath;
-          } catch {
-            // Non-fatal thumbnail persistence error; probe still succeeds
+            await client.send('Emulation.setEmulatedMedia', {
+              features: [{ name: 'prefers-color-scheme', value: 'dark' }],
+            }).catch(() => {});
+            await client.evaluate(`(() => {
+              for(const el of [document.documentElement,document.body])el?.setAttribute('data-surface-mode','dark');
+              return true;
+            })()`);
+          } finally {
+            await client.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
+            await client.evaluate(`(() => {
+              const original=${JSON.stringify(original)};
+              [document.documentElement,document.body].forEach((el,i)=>original[i]===null
+                ? el?.removeAttribute('data-surface-mode')
+                : el?.setAttribute('data-surface-mode',original[i]));
+              return true;
+            })()`);
           }
         }
 
@@ -3054,23 +3303,104 @@ export async function runCdpProbes(
             await client.send('Network.enable');
             await client.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'file://*'] });
             const preview = item.preview();
-            await auditViewports(client, board, preview, geometryChecks(true), boardFindings, viewports, opts.outputDir);
+            if (layout && !isSpecBoard && ['web', 'ios', 'android'].includes(board.platform)) {
+              // Run the optional comparison in isolation. Never replace source
+              // shots, shadow existing failures or count a trial as a state.
+              const study = await listStudy(client, board.id, isolatePreview(preview), opts.outputDir)
+                .catch(() => undefined);
+              if (study && 'labels' in study) layout.labelStudy = study;
+              else if (study) layout.listStudy = study;
+              if (tryLines) {
+                const alternative = await lineStudy(client, board.id, isolatePreview(preview), opts.outputDir)
+                  .catch(()=>undefined);
+                if (alternative) layout.lineStudy=alternative;
+              }
+            }
+            if (!isSpecBoard && /\bdata-keyboard-check(?:\s|=|>)/i.test(html)) {
+              phase = 'keyboard';
+              const path = await keyboardPath(client, preview);
+              if (layout) layout.keyboard = path;
+              if (path.missing.length || path.hiddenStops || path.escapedDialog)
+                boardFindings.push({
+                  id:'KEYBOARD-PATH', boardId:board.id, severity:'P1', category:'accessibility',layer:3,
+                  message:'Keyboard path: '+path.reached.length+'/'+path.required.length+' marked controls reached, '+
+                    path.hiddenStops+' hidden stops, dialog escape '+path.escapedDialog+'.'+(path.capped?' Reached the 24-step cap.':''),
+                  fixHint:'Check native semantics, hidden controls and modal focus. Verify the visible ring, keyboard activation and return manually.',
+                });
+            }
+            phase = 'viewport';
+            const liveRoles = opts.liveRoles?.get(board.id);
+            const first = item.checks?.[0];
+            const firstControl = first?.filter?.ueId ?? first?.edit?.ueId ?? first?.click;
+            let wrapSize: [number, number, number] | undefined;
+            const considerWidth = layout && !isSpecBoard &&
+              ['web','ios','android'].includes(board.platform) ? async (width:number,height:number,scale:number) => {
+                if (width === 320 && item.mobileReflow && /<svg\b|<img\b/i.test(item.html)) {
+                  const tails = await client.evaluate<ReturnType<typeof actionSpacing>['tails']>(
+                    '(' + actionSpacing.toString() + ')(' + visibleBounds.toString() + ').tails',
+                  );
+                  if (tails.length) (layout.narrowTails ??= []).push({width,scale,tails});
+                }
+                if (!layout.lineStudy && !wrapSize && (width !== board.w || scale>1) && await hasShortLines())
+                  wrapSize=[width,height,scale];
+              } : undefined;
+            await auditViewports(client, board, preview, geometryChecks(true), boardFindings, viewports, opts.outputDir, item.mobileReflow, firstControl, item.longForm, considerWidth);
+            if (layout && wrapSize) {
+              try {
+                const [width,height,scale]=wrapSize;
+                await client.setViewport(width,height);
+                const alternative = await lineStudy(client, board.id, isolatePreview(preview), opts.outputDir,scale);
+                if (alternative) layout.lineStudy = alternative;
+              } catch {
+                // Never replace or invalidate actual viewport evidence with a trial.
+              }
+            }
             if (item.checks) {
               phase = 'click';
               await client.setViewport(board.w, board.h, 2, isMobile);
               await auditActions(
                 client, board.id, preview, item.checks, flowIds, jsErrors,
-                boardFindings, interactions, opts.outputDir,
+                boardFindings, interactions, opts.outputDir, item.priorAutomatic, undefined, undefined, liveRoles, undefined, isMobile,
               );
+              if (item.mobileReflow && item.checks[0]?.narrowReplay) {
+                try {
+                  await client.setViewport(320, 740);
+                  const normalOrder = new Map<number, { above: string; below: string; screenshot: string }[]>();
+                  const normal:FlowSnapshot[]|undefined=opts.reflowStudy && layout ? [] : undefined;
+                  for (const scale of [1, 2] as const) {
+                    const start=interactions.length;
+                    const samples=scale===1 ? normal : normal && [];
+                    await auditActions(
+                      client, board.id, preview, item.checks, flowIds, jsErrors,
+                      boardFindings, interactions, opts.outputDir, undefined, scale, normalOrder, liveRoles, samples, isMobile,
+                    );
+                    if (scale===2 && samples && layout && !opts.signal?.aborted) {
+                      const candidate=await reflowStudy(client,board.id,preview,item.checks,samples,
+                        interactions.slice(start),opts.outputDir,jsErrors,normal,liveRoles).catch(()=>undefined);
+                      if(candidate)layout.reflowStudy=candidate;
+                    }
+                  }
+                } finally {
+                  await client.setViewport(board.w, board.h, 2, isMobile);
+                }
+              }
             }
             if (item.playbackChecks?.length) {
               phase = 'playback';
               await auditPlayback(client, isolatePreview(preview), item.playbackChecks, jsErrors,
-                boardFindings, playback, opts.outputDir);
+                boardFindings, playback, opts.outputDir, liveRoles);
+            }
+            if (layout && item.mobileReflow && !isSpecBoard && board.w > 320 &&
+                /data-design-role[\s\S]+data-design-role/.test(html)) {
+              // A temporary responsive comparison cannot substitute for a replay.
+              const trial = await widthStudy(client, board.id, isolatePreview(preview), opts.outputDir, board.w,opts.reflowStudy)
+                .catch(() => undefined);
+              if (trial) layout.widthStudy = trial;
+              await client.setViewport(board.w, board.h, 2, isMobile);
             }
           } catch (err) {
             boardFindings.push({
-              id: phase === 'playback' ? 'PLAYBACK-UNVERIFIED' : phase === 'click' ? 'ACTION-UNVERIFIED' : 'VIEWPORT-UNVERIFIED',
+              id: phase === 'keyboard' ? 'KEYBOARD-UNVERIFIED' : phase === 'playback' ? 'PLAYBACK-UNVERIFIED' : phase === 'click' ? 'ACTION-UNVERIFIED' : 'VIEWPORT-UNVERIFIED',
               severity: 'P0', boardId: board.id, layer: 3, category: phase === 'viewport' ? 'layout' : 'interaction',
               message: 'Could not finish preview ' + phase + ' checks: ' + String(err).slice(0, 240),
             });
@@ -3103,6 +3433,32 @@ export async function runCdpProbes(
       }
     }
 
+    let routes:StepResult[]=[];
+    if(opts.journeys?.length){
+      await client.send('Network.enable');
+      await client.send('Network.setBlockedURLs',{urls:['http://*','https://*','file://*']});
+      routes=await runJourneys(client,opts.boards,opts.journeys,opts.outputDir);
+      await client.send('Network.disable');
+    }
+    // A control hidden at rest is only confirmed by a successful journey
+    // through the opening state and the exact, unambiguous destination.
+    if (routes.length && onEntry.size) {
+      const paired = themeDestinations(opts.boards.map(b=>b.board), opts.edges);
+      for (const [issue,edgeId] of onEntry) {
+        const candidates=opts.edges.filter(e=>e.sourceBoardId===issue.boardId && e.sourceUeId===issue.ueId);
+        const edge=candidates[0];
+        if (candidates.length!==1 || !edge?.inferred || edge.id!==edgeId || edge.trigger!=='tap' ||
+            edge.branches.length!==1 || edge.branches[0]?.condition) continue;
+        const dest=paired.get(edgeId)??edge.branches[0]?.targetBoardId;
+        if (!routes.some(s=>s.passed && s.screenshot && s.afterLocalAction && s.from===issue.boardId &&
+            s.click===issue.ueId && s.to===dest)) continue;
+        const index=findings.indexOf(issue);
+        if(index===-1) continue;
+        findings.splice(index,1);
+        const item=contactItems.find(t=>t.boardId===issue.boardId);
+        if(item) item.p1=Math.max(0,item.p1-1);
+      }
+    }
     // Generate 2x Retina (2560x1920) lossless PNG contact sheet when >= 2 boards captured
     let contactSheetPath: string | undefined;
     if (contactItems.length >= 2) {
@@ -3118,6 +3474,7 @@ export async function runCdpProbes(
 
     return {
       chromiumAvailable: true,
+      frames,routes,surfaces,observed,observations,compositions,
       findings,
       screenshots,
       snapshots,
