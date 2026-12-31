@@ -1499,6 +1499,7 @@ export function createDesignMcpServer(opts?: {
             description: 'Ordered clicks by data-ue-id with visible text expectations. Limit 32 after paired theme expansion. For large plans, group intact workflows into separate probes and keep all steps.',
             items: { type: 'object', required: ['boardId','click','expect'], properties: {
               boardId: {type:'string'}, click: {type:'string'},
+              requireOnEntry:{type:'array',minItems:1,maxItems:8,uniqueItems:true,items:{type:'string',minLength:1,maxLength:160},description:'Optional on the first step per board. Only for controls the brief explicitly requires in view before scrolling. Check IDs at the authored size and on each narrowReplay pass. Keep ordinary reading flows scrollable.'},
               narrowReplay:{type:'boolean',description:'Set true on the first ordered step of a reflowing phone or web board to repeat its entire action sequence on fresh 320px previews at normal and 200% text, in addition to authored size.'},
               filter:{type:'object',additionalProperties:false,required:['ueId','text','list'],
                 description:'For live search before a click. Enter a synthetic query into a plain or search input. Require the named list of actionable rows to change and the clicked row to contain the query. Measure changes from the filtered state immediately before clicking. Assert selection or detail separately from the list count. Do not combine with edit. Query and screenshots are stored locally.',

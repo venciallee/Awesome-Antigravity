@@ -11,11 +11,42 @@ import { join } from 'node:path';
 import type { RawCdpClient } from '../export/cdp.ts';
 import type { EvalFinding } from './static-probes.ts';
 
+// Observe before any reachability scroll. A below-fold control can still be
+// correct for a reading flow. Keep this separate from blocking defects.
+export function entryVisibility(root: HTMLElement, lookup: typeof localElement, declared?: string, requireControl = false) {
+  const selector = 'button,a[href],input,select,textarea,[role=button],[role=tab],[role=radio],[data-action]';
+  const available = (item: HTMLElement) =>
+    item.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+    !item.closest(':disabled,[inert],[aria-disabled=true]');
+  const el = declared
+    ? lookup(root, declared)
+    : Array.from(root.querySelectorAll<HTMLElement>(
+        `[data-composition="action"]:is(${selector}), [data-composition="action"] :is(${selector})`,
+      )).find(available);
+  if (!el && !declared) return undefined;
+  const source = declared ? 'journey' : 'landmark';
+  const id = declared || el?.dataset.ueId?.slice(0, 96) || 'action';
+  if (!el || !available(el) || (requireControl && (!el.matches(selector) || el.closest('[hidden],[aria-hidden=true]'))))
+    return { id, source, state: 'unavailable' };
+  const r = el.getBoundingClientRect();
+  const top = Math.round(r.top);
+  if (r.width <= 0 || r.height <= 0) return { id, source, state: 'unavailable' };
+  if (r.top >= innerHeight) return { id, source, state: 'below', top };
+  if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1)
+    return { id, source, state: 'clipped', top };
+  const hit = (x: number, y: number) =>
+    el.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y));
+  const clear = hit(.5, .5) && hit(.15, .5) && hit(.85, .5) && hit(.5, .15) && hit(.5, .85);
+  return { id, source, state: clear ? 'visible' : 'obstructed', top };
+}
+
 export interface InteractionCheck {
   boardId: string;
   click: string;
   /** On the first step only. Repeat this board's ordered checks at 320px and both text sizes. */
   narrowReplay?: boolean;
+  /** Controls the brief explicitly requires on entry, before any reachability scroll. */
+  requireOnEntry?: string[];
   /** At most one visible enabled trigger for this decision, consumed by the click. */
   singleUseIntent?: string;
   /** Type in a list filter and verify a matching result before activating it. */
@@ -46,6 +77,7 @@ export interface InteractionResult {
   narrowScale?: 1 | 2;
   passed: boolean;
   screenshot?: string;
+  opening?: { screenshot:string; controls:NonNullable<ReturnType<typeof entryVisibility>>[] };
   filterScreenshot?: string;
   revealed?: { id: string; screenshot: string; context?: 'visible' | 'lost' }[];
   returnScreenshot?: string;
@@ -77,6 +109,11 @@ export function validateChecks(checks: InteractionCheck[], boards: Set<string>):
       (typeof step.narrowReplay !== 'boolean' || seen.has(step.boardId))
     )
       throw Error('Set narrowReplay on the first interactionCheck of a board only.');
+    const required = step?.requireOnEntry;
+    if (required !== undefined && (
+      seen.has(step.boardId) || !Array.isArray(required) || required.length < 1 || required.length > 8 ||
+      required.some(id=>!valid(id)||id.length>160) || new Set(required).size!==required.length
+    )) throw Error('Set requireOnEntry to 1–8 distinct control IDs on the first interactionCheck of a board.');
     if (step) seen.add(step.boardId);
     const filter = step?.filter;
     if (
@@ -728,10 +765,31 @@ export async function auditActions(
       return path;
     };
     const filter = checks[i - independent.length]?.filter;
+    let opening: InteractionResult['opening'];
+    const required = checks[i-independent.length]?.requireOnEntry;
+    if (required && !errors.length) {
+      const controls = await client.evaluate<NonNullable<InteractionResult['opening']>['controls']>(`(() => {
+        const root=document.getElementById('ag-preview-root');
+        const observe=${entryVisibility.toString()}, lookup=${localElement.toString()};
+        return ${JSON.stringify(required)}.map(id=>observe(root,lookup,id,true));
+      })()`);
+      const screenshot = await capture('-opening');
+      opening = {controls,screenshot};
+      for (const c of controls) {
+        if (c.state==='visible') continue;
+        findings.push({
+          id:'ACTION-ENTRY',boardId,ueId:c.id,severity:'P1',layer:3,category:'interaction',
+          message: (narrowScale ? '320px at '+narrowScale*100+'% text' : 'Authored viewport')+
+            ' — required opening control is '+c.state+' before scrolling. See '+screenshot+'.',
+          fixHint:'Inspect the initial frame, fixed chrome and preceding content. Preserve type and target size. A later click only proves reachability.',
+        });
+      }
+    }
     let filterScreenshot: string | undefined;
     const blocked = async (code: string, detail: string) => {
       const shot = mode === 'journey' && (checks[0]?.narrowReplay || filter) ? await capture() : undefined;
       record(click, mode, code, detail);
+      if (opening) results[results.length - 1]!.opening = opening;
       if (shot) results[results.length - 1]!.screenshot = shot;
       if (filterScreenshot) results[results.length - 1]!.filterScreenshot = filterScreenshot;
     };
@@ -1314,6 +1372,7 @@ export async function auditActions(
     if (result.passed && outcome.effect) result.effect = outcome.effect;
     if (revealed.length) result.revealed = revealed;
     if (preserved) result.preserved = preserved;
+    if (opening) result.opening = opening;
     if (filterScreenshot) result.filterScreenshot = filterScreenshot;
     if (opened) result.returnScreenshot = screenshot;
     if (opened || screenshot) result.screenshot = opened ?? screenshot;

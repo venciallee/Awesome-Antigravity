@@ -3,11 +3,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
                                                      
                                               
-import { isolatePreview } from './action-probes.js';
+import { entryVisibility, isolatePreview } from './action-probes.js';
                                                       
 import { findCutLine } from './reading-surface.js';
 import { sceneViewport } from './game-cg.js';
 import { measureMobileText, reachMobileControl } from './mobile-text.js';
+
+export { entryVisibility };
 
 const sizes = [
   [390, 844],
@@ -132,35 +134,6 @@ export function overflowEvidence(root             ) {
     if (result.length === 4) break;
   }
   return result;
-}
-
-// Observe before any reachability scroll. A below-fold control can still be
-// correct for a reading flow. Keep this separate from blocking defects.
-export function entryVisibility(root             , lookup                     , declared         ) {
-  const selector = 'button,a[href],input,select,textarea,[role=button],[role=tab],[role=radio],[data-action]';
-  const available = (item             ) =>
-    item.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
-    !item.closest(':disabled,[inert],[aria-disabled=true]');
-  const el = declared
-    ? lookup(root, declared)
-    : Array.from(root.querySelectorAll             (
-        `[data-composition="action"]:is(${selector}), [data-composition="action"] :is(${selector})`,
-      )).find(available);
-  if (!el && !declared) return undefined;
-  const source = declared ? 'journey' : 'landmark';
-  const id = declared || el?.dataset.ueId?.slice(0, 96) || 'action';
-  if (!el || !available(el))
-    return { id, source, state: 'unavailable' };
-  const r = el.getBoundingClientRect();
-  const top = Math.round(r.top);
-  if (r.width <= 0 || r.height <= 0) return { id, source, state: 'unavailable' };
-  if (r.top >= innerHeight) return { id, source, state: 'below', top };
-  if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1)
-    return { id, source, state: 'clipped', top };
-  const hit = (x        , y        ) =>
-    el.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y));
-  const clear = hit(.5, .5) && hit(.15, .5) && hit(.85, .5) && hit(.5, .15) && hit(.5, .85);
-  return { id, source, state: clear ? 'visible' : 'obstructed', top };
 }
 
 function buildViewportAudit(geometry        , firstControl         )         {
