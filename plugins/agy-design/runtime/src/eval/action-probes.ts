@@ -1,3 +1,4 @@
+import {flowSnapshot,type FlowSnapshot} from './reflow-study.ts';
 import { readInContext } from './reading-context.ts';
 import { checkLiveRoles, type ControlEmphasis } from './role-states.ts';
 import { rowChanges, sampleRows } from './row-changes.ts';
@@ -650,6 +651,7 @@ export async function auditActions(
   narrowScale?: 1 | 2,
   normalOrder?: Map<number, { above: string; below: string; screenshot: string }[]>,
   liveRoles: readonly string[] = [],
+  samples?: FlowSnapshot[],
 ): Promise<void> {
   const inspect = '(' + inspectActions.toString() + ')(' + localElement.toString() + ')';
   const isolated = isolatePreview(html);
@@ -1173,6 +1175,13 @@ export async function auditActions(
         ({ exposed: observedRoles, controls } = await checkLiveRoles(client, boardId, liveRoles, image, findings));
       const mismatch = await frameFindings(client, boardId, image);
       findings.push(...mismatch);
+      if (samples && narrowScale) {
+        const list = mismatch.find(f => f.id==='STATE-ROW-OVERLAP')?.ueId;
+        const expansion = outcome.code==='ACTION-RESIZE' && resize?.axis==='height' && resize.minDelta>0
+          ? resize.ueId : undefined;
+        const frame = await flowSnapshot(client, i - independent.length, list, expansion).catch(()=>undefined);
+        if (frame) samples.push(frame);
+      }
     }
     // Check the actual receipt or panel before a round trip can hide it.
     // Preserve the click outcome and flag page overflow separately. A local

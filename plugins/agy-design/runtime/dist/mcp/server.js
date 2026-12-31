@@ -1449,6 +1449,7 @@ export function createDesignMcpServer(opts
         properties: {
           workspaceRoot: { type: 'string' },
           boardIds: { type: 'array', items: { type: 'string' } },
+          reflowStudy: {type:'boolean',description:'Optional. With layers 1 and 3 try content-driven layout at a repeated row breakpoint. For narrowReplay, also try repairing a list collision or a clipped expansion by replaying the same 320 px journey once at double text. Local diagnostic only. Does not edit or approve.'},
           layers: { type: 'array', items: { type: 'number', enum:[1,3] },description:'Use [1,3] for the complete browser probe. Omit to use defaults.' },
           playbackChecks: {
             type: 'array', maxItems: 64,
@@ -1536,6 +1537,7 @@ export function createDesignMcpServer(opts
       const res = await mod.runDesignProbe(workspaceRoot, {
         signal: opts?.probeSignal,
         repeatBaseline:args.repeatBaseline===true,
+        reflowStudy:args.reflowStudy===true,
         themePairs:args.themePairs                                                              ,
         saveDraft:args.saveDraft===true,baselineRunId:typeof args.baselineRunId==='string'?args.baselineRunId:undefined,
         evidenceProfile:args.evidenceProfile                                                ,
@@ -1689,10 +1691,22 @@ export function createDesignMcpServer(opts
       if (studies.length) lines.push('Inspect these paired renders (original, trial without repeated summary). ' +
         'Some individual facts may start offscreen. Compare scan order and context before editing. ' +
         'Trial files are not saved designs or review proof. ' + JSON.stringify(studies.slice(0, 4)));
+      const reflows=Object.entries(res.compositions??{}).flatMap(([board,c])=>{
+        const trial=c.reflowStudy;
+        return !trial||!runPath?[]:[{board,step:trial.step,click:trial.click,checks:trial.checked,
+          images:trial.images.map(pic=>runPath+pic.file),css:runPath+trial.cssFile}];
+      });
+      if(reflows.length)lines.push('Temporary layouts replayed the same 320px journey at double text. Compare original and trial, inspect the CSS, and check other sizes before adopting. These are diagnostics only. The original result stands. '+JSON.stringify(reflows.slice(0,4)));
+      if (args.reflowStudy!==true && res.proof && (args.saveDraft || args.repeatBaseline) &&
+          res.interactions?.some(s=>s.mode==='journey' && s.narrowScale===2) &&
+          (res.findingTotals?.['STATE-ROW-OVERLAP'] || res.findingTotals?.['ACTION-RESIZE']))
+        lines.push('For a local CSS trial, repeat this saved plan with baselineRunId='+res.proof.runId+
+          ', repeatBaseline:true and reflowStudy:true. Compare the failing state first. A trial cannot change the original verdict.');
       const widths = Object.entries(res.compositions ?? {}).flatMap(([board,c]) => {
         if (!runPath || !c.widthStudy) return [];
-        const {role,changed,extra,frames}=c.widthStudy;
-        return [{board,role,changed,extra,frames:frames.map(f=>({
+        const {role,changed,extra,frames,fit}=c.widthStudy;
+        const trial=fit?{css:runPath+fit.cssFile,images:fit.frames.map(f=>runPath+f.file),changes:fit.changes}:undefined;
+        return [{board,role,changed,extra,trial,frames:frames.map(f=>({
           width:f.width,heights:f.heights,truncated:f.truncated,image:runPath+f.file
         }))}];
       });

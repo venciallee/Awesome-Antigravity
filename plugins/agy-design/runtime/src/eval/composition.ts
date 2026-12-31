@@ -161,6 +161,7 @@ export type Composition = ReturnType<typeof readComposition> & {
   keyboard?: import('./keyboard.ts').FocusPath;
   listStudy?: import('./collection.ts').ListStudy;
   lineStudy?: Awaited<ReturnType<typeof import('./line-study.ts').lineStudy>>;
+  reflowStudy?: Awaited<ReturnType<typeof import('./reflow-study.ts').reflowStudy>>;
   widthStudy?: Awaited<ReturnType<typeof import('./width-study.ts').widthStudy>>;
   labelStudy?: import('./collection.ts').LabelStudy;
   cropImage?: string;

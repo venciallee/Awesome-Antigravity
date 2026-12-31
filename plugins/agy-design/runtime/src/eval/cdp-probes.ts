@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { themeDestinations } from '../storage/theme-links.ts';
 import { unionArea, visibleBounds } from './geometry.ts';
 import { keyboardPath } from './keyboard.ts';
+import {reflowStudy, type FlowSnapshot} from './reflow-study.ts';
 import { widthStudy } from './width-study.ts';
 import { lineStudy, trialWrap } from './line-study.ts';
 import { listStudy } from './collection.ts';
@@ -53,6 +54,7 @@ export interface CdpProbeOptions {
   readonly liveRoles?: ReadonlyMap<string, readonly string[]>;
   readonly inspectThemes?: ReadonlySet<string>;
   readonly signal?: AbortSignal;
+  readonly reflowStudy?: boolean;
   readonly boards: readonly CdpBoardInput[];
   readonly edges: readonly FlowEdge[];
   readonly tokensCss?: string;
@@ -3353,11 +3355,19 @@ export async function runCdpProbes(
                 try {
                   await client.setViewport(320, 740);
                   const normalOrder = new Map<number, { above: string; below: string; screenshot: string }[]>();
+                  const normal:FlowSnapshot[]|undefined=opts.reflowStudy && layout ? [] : undefined;
                   for (const scale of [1, 2] as const) {
+                    const start=interactions.length;
+                    const samples=scale===1 ? normal : normal && [];
                     await auditActions(
                       client, board.id, preview, item.checks, flowIds, jsErrors,
-                      boardFindings, interactions, opts.outputDir, undefined, scale, normalOrder, liveRoles,
+                      boardFindings, interactions, opts.outputDir, undefined, scale, normalOrder, liveRoles, samples,
                     );
+                    if (scale===2 && samples && layout && !opts.signal?.aborted) {
+                      const candidate=await reflowStudy(client,board.id,preview,item.checks,samples,
+                        interactions.slice(start),opts.outputDir,jsErrors,normal,liveRoles).catch(()=>undefined);
+                      if(candidate)layout.reflowStudy=candidate;
+                    }
                   }
                 } finally {
                   await client.setViewport(board.w, board.h, 2, isMobile);
@@ -3372,7 +3382,7 @@ export async function runCdpProbes(
             if (layout && item.mobileReflow && !isSpecBoard && board.w > 320 &&
                 /data-design-role[\s\S]+data-design-role/.test(html)) {
               // A temporary responsive comparison cannot substitute for a replay.
-              const trial = await widthStudy(client, board.id, isolatePreview(preview), opts.outputDir, board.w)
+              const trial = await widthStudy(client, board.id, isolatePreview(preview), opts.outputDir, board.w,opts.reflowStudy)
                 .catch(() => undefined);
               if (trial) layout.widthStudy = trial;
               await client.setViewport(board.w, board.h, 2, isMobile);

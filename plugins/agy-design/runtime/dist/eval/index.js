@@ -164,6 +164,7 @@ export function filterPackIdsForBoardPlatform(
                                 
                                      
                                 
+                                 
                                                   
                                             
                                
@@ -669,6 +670,7 @@ export async function runDesignProbe(
     htmlBoardsForCdp.length > 0 && !staticOnlyRequested
       ? await runCdpProbes({
           signal: opts?.signal,
+          reflowStudy: opts?.reflowStudy,
           boards: htmlBoardsForCdp,
           liveRoles: new Map(htmlBoardsForCdp.map(({board}) => [board.id,
             [...new Set(groups.filter(g => !g.boardIds.length || g.boardIds.includes(board.id)).flatMap(g=>g.roles))],

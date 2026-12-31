@@ -302,6 +302,10 @@ If a long list places a result outside the initial viewport, add `reveal: true` 
 
 On a reflowing mobile board, the probe can show two neighboring widths where repeated rows change height together. Compare clipping and how many rows remain visible. The bounded search may miss intermediate changes. These study images do not count as acceptance evidence.
 
+With both browser layers enabled, `reflowStudy:true` can also try wrapping each row according to its content when several rows grow together at a breakpoint. This initial-screen trial needs no clicks. It samples the two adjacent widths, the design width up to 480 px and 320 px at normal and double text. Check the resulting `widthStudy.fit` images for awkward breaks or visual crowding. A shorter group alone cannot establish better readability.
+
+For a scrolling list that overlaps or expands too little at double text, try `design_probe` with `reflowStudy:true` on a saved `narrowReplay` journey. Include both browser layers. The optional study can run one extra copy of that board’s 320 px double-text journey in a temporary local preview. For eligible layouts it tries natural row heights, restores measured side spacing and can give wrapped header metadata its own line. A candidate includes the CSS and a before/after capture in the local run’s `studies/` directory. The check compares rendered text nodes, their font sizes and control identities at each sampled step. It cannot assess every state, gesture or visual tradeoff. If the identified issue remains or the replay fails, no CSS is offered. The original design and verification result stay unchanged. Review both images and recheck the edited project against the same plan before accepting anything.
+
 Check the original plan before accepting a change. The probe flags a smaller or removed resize minimum on a matching journey. A different acceptance test cannot prove the original issue is fixed. Inspect overlapping text in expanded, scrollable rows even when the container has grown.
 
 The probe reports planned and automatic clicks separately. Planned counts include both requested narrow replays, even when a text-size failure stops a sequence early. Review any single-character wrapping warning on the saved action frame.
@@ -660,6 +664,10 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 如果长列表需要滚动才能看到结果，可在该条预期上设置 `reveal: true`，并使用一段连续文字。探测先保存点击后原始画面，再滚动到目标并另存截图。要求同时可见时请省略这个选项。弹层往返请单独验证。
 
 在支持重排的移动画板上，若多行高度一起突变，探测可以给出相邻宽度的对照图。查看两侧的文字截断和首屏内容量。有限采样可能漏掉中间变化，诊断图不计入验收证据。
+
+启用两层浏览器检查和 `reflowStudy:true` 后，如果多行在同一宽度一起变高，工具也可在首屏按内容逐行试排，无须点击。它采样断点两侧、设计宽度（最多 480 px）及 320 px 的普通和双倍字号。在 `widthStudy.fit` 里查看对照图，注意断行和拥挤程度。行组变矮本身无法证明阅读体验更好。
+
+双倍字号下，滚动列表行重叠或展开后显示空间不足时，可用 `design_probe` 在包含两层浏览器检查的 `narrowReplay` 计划上启用 `reflowStudy:true`。它会在临时本地预览中对符合条件的画板额外回放一次 320 px 双倍字号流程。试排会按内容调整行高，参考原字号下的边距，必要时将标题栏的辅助信息放到独立一行。工具在各采样步骤核对可见文字节点、字号和控件标识。检查仍失败时不提供 CSS。可用候选与对照图保存在该次运行的 `studies/` 目录。原稿和原验收结果保持不变。采样无法证明所有状态、手势和美感。查看两张图，采用后仍需在实际工程中按原计划复验。
 
 同一路径降低或取消最小尺寸变化要求时，探测会提示复查之前的计划。新标准下通过不能证明原问题已解决。即使展开区域确实变高，也要检查滚动列表里的相邻行文字是否重叠。
 

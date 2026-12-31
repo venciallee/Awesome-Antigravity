@@ -1,3 +1,4 @@
+import {tryRowFlow} from './row-flow.js';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -83,6 +84,7 @@ export async function widthStudy(
   html        ,
   output        ,
   width        ,
+  trial=false,
 ) {
   const max = Math.min(480, Math.floor(width));
   if (max <= 320) return;
@@ -152,7 +154,8 @@ export async function widthStudy(
         sha256: createHash('sha256').update(bytes).digest('hex'),
       };
     });
-    return { ...change, frames };
+    const fit=trial ? await tryRowFlow(client,html,output,prefix,change.role,lo,hi,max).catch(()=>undefined) : undefined;
+    return { ...change, frames,...(fit?{fit}:{}) };
   } finally {
     await client.navigate('about:blank');
   }
