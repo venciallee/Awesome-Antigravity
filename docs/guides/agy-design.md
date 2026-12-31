@@ -300,6 +300,8 @@ For an edit, include `"edit":{"ueId":"body","text":"Sample line","position":"sta
 
 If a long list places a result outside the initial viewport, add `reveal: true` to that expectation and use a contiguous text fragment. The probe captures the original post-click view first, scrolls to that result and saves a separate screenshot. Omit this flag to require simultaneous visibility. Use a separate step for a panel round trip.
 
+If a value loses its meaning without a label, test them together. For example, `{"ueId":"times","text":"18:45","reveal":true,"alongside":[{"ueId":"station","text":"North"},{"ueId":"status","text":"Late"}]}` scrolls toward the time and checks both exact labels in the same frame. Use one to four labels. Each sample starts at the horizontal origin of its scroll area. A failure includes the scrolled screenshot. Keep an immediate check when an opening result should already be visible.
+
 Use expectations such as `{"ueId":"quantity","text":"2","change":"updates","exact":true}` to require a visible value to change to precisely 2. Use `appears` for a newly visible destination and `unchanged` for a value that must stay put. Only use a notification as evidence when notification is the intended outcome.
 
 Linked views can display identical colors while only one follows the palette. The browser probe temporarily varies registered inherited hex colors in its isolated document, restores the originals and compares matching roles. Review `observed.*.rolePaint` for text and fill responses. This detects different responses, not the intended meaning of a token. When a link appears after a local action, include the opening step, tap and expected destination in one `journeys` sequence. Inspect the result even when the control starts hidden.
@@ -650,6 +652,8 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 验证编辑时，可在保存这一步加入 `"edit":{"ueId":"body","text":"示例文字","position":"start"}`，通过 `expect` 的 `appears` 或 `updates` 核对保存后的正文。浏览器会向普通文本框输入文字，并单独确认可见结果。请使用短小、虚构且之前没有出现的文字。本地记录可能包含输入文字和截图。是否持久保存需要另行验证。
 
 如果长列表需要滚动才能看到结果，可在该条预期上设置 `reveal: true`，并使用一段连续文字。探测先保存点击后原始画面，再滚动到目标并另存截图。要求同时可见时请省略这个选项。弹层往返请单独验证。
+
+如果读到某个值时还需要上文，可以在同一个预期里指定一到四个标签。例如 `{"ueId":"times","text":"18:45","reveal":true,"alongside":[{"ueId":"station","text":"North"},{"ueId":"status","text":"Late"}]}` 会滚动到发车时间，同时核实站名和状态在同一画面完整可见。每次从滚动区域的横向起点开始。失败时检查滚动后的截图。打开时就应看到的内容仍要单独验证。
 
 用 `{"ueId":"quantity","text":"2","change":"updates","exact":true}` 验证数量实际变成 2。需要新内容出现时用 `appears`，其他对象应保持原值时用 `unchanged`。只有通知本身就是任务目标时，才用弹出提示作为完成证据。
 

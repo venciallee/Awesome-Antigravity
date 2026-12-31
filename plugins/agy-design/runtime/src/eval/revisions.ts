@@ -26,7 +26,7 @@ interface Report {
   };
   proof: Proof;
   viewports: readonly ViewportResult[];
-  interactions: readonly (Outcome & { boardId: string; mode: string; click: string })[];
+  interactions: readonly (Outcome & { boardId: string; mode: string; click: string; revealed?: import('./action-probes.ts').InteractionResult['revealed'] })[];
   playback: readonly (Outcome & { boardId: string })[];
   routes: readonly (Outcome & { from: string; to: string; click: string })[];
   findings: readonly { severity: string; boardId: string; id: string; ueId?: string }[];
@@ -98,6 +98,11 @@ function checks(r: Report) {
     'action',
     r.interactions.filter((x) => x.mode === 'journey'),
   );
+  r.interactions.filter(s => s.mode === 'journey').forEach((step, i) => {
+    step.revealed?.forEach((item, j) => {
+      if (item.context) points.set(['reading', i, step.boardId, j, item.id].join('/'), item.context === 'visible');
+    });
+  });
   steps('playback', r.playback);
   return points;
 }

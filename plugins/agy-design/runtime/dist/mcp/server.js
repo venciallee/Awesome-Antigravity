@@ -1510,6 +1510,8 @@ export function createDesignMcpServer(opts
               expect: {type:'array', minItems:1, maxItems:8, items:{
                 type:'object', required:['ueId','text'], properties:{
                   ueId:{type:'string'},text:{type:'string'},exact:{type:'boolean',description:'Match the entire normalized visible text.'},
+                  alongside:{type:'array',minItems:1,maxItems:4,description:'With reveal:true only. These exact labels must remain readable in the same frame when the requested value comes into view. Use for row identity, units or a status mark. No second scroll.',
+                    items:{type:'object',required:['ueId','text'],properties:{ueId:{type:'string'},text:{type:'string'}}}},
                   reveal:{type:'boolean',description:'For an offscreen result, verify a contiguous label after scrolling to it in a separate capture. Omit for simultaneous visibility. Not for roundTrip.'},
                   change:{type:'string',enum:['appears','updates','unchanged'],description:'Check this target specifically: newly visible, visibly changed text, or stable visible text. Use the actual task result rather than a notice.'}
                 },
@@ -1721,6 +1723,12 @@ export function createDesignMcpServer(opts
         if (samples.some(s => s.repair.kind !== 'retained'))
           lines.push('Compare the visible span of the trigger and its feedback with the viewport. If they cannot fit together, recompose the relationship. Keep the selector, current status and primary result in reach, with separate scrolling for a long collection or detail. Recheck at large text.');
       }
+      const lostContext = failedSteps.flatMap(s => (s.revealed ?? [])
+        .filter(row => row.context === 'lost')
+        .map(row => ({board:s.boardId,click:s.click,value:row.id,scale:s.narrowScale,image:runPath+row.screenshot})));
+      if (runPath && lostContext.length)
+        lines.push('Inspect the scrolled images. Read the value and its labels in one frame. Preserve content and text scale. ' +
+          JSON.stringify(lostContext.slice(0,6)));
       const remainingSteps = failedSteps.filter(s => !s.repair);
       if(runPath && remainingSteps.length) {
         lines.push('Inspect failed actions before revising: '+JSON.stringify(remainingSteps.slice(0,5).map(s=>({

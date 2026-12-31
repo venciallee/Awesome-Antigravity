@@ -26,7 +26,7 @@ import { buildIdentity,            } from './proof.js';
     
                
                                        
-                                                                                        
+                                                                                                                                                               
                                                        
                                                                              
                                                                                         
@@ -98,6 +98,11 @@ function checks(r        ) {
     'action',
     r.interactions.filter((x) => x.mode === 'journey'),
   );
+  r.interactions.filter(s => s.mode === 'journey').forEach((step, i) => {
+    step.revealed?.forEach((item, j) => {
+      if (item.context) points.set(['reading', i, step.boardId, j, item.id].join('/'), item.context === 'visible');
+    });
+  });
   steps('playback', r.playback);
   return points;
 }

@@ -1,3 +1,4 @@
+import { readInContext } from './reading-context.ts';
 import { checkLiveRoles, type ControlEmphasis } from './role-states.ts';
 import { rowChanges, sampleRows } from './row-changes.ts';
 import { frameFindings } from './frame-facts.ts';
@@ -33,6 +34,7 @@ export interface InteractionCheck {
     exact?: boolean;
     /** Verify this item in a second capture after scrolling to it. */
     reveal?: boolean;
+    alongside?: Array<{ ueId: string; text: string }>;
   }>;
 }
 
@@ -44,7 +46,7 @@ export interface InteractionResult {
   passed: boolean;
   screenshot?: string;
   filterScreenshot?: string;
-  revealed?: { id: string; screenshot: string }[];
+  revealed?: { id: string; screenshot: string; context?: 'visible' | 'lost' }[];
   returnScreenshot?: string;
   preserved?: { id: string; screenshot: string };
   effect?: 'feedback-only' | 'control-only' | 'round-trip';
@@ -134,6 +136,14 @@ export function validateChecks(checks: InteractionCheck[], boards: Set<string>):
       throw new Error(
         'A roundTrip requires distinct opener, panel and close IDs and cannot consume the opener',
       );
+    }
+    if (Array.isArray(step?.expect)) for (const e of step.expect) {
+      const labels = e?.alongside;
+      if (labels === undefined) continue;
+      if (!e.reveal || !Array.isArray(labels) || labels.length < 1 || labels.length > 4 ||
+          labels.some(l => !valid(l?.ueId) || l.ueId.length > 160 || !valid(l?.text) || l.text.length > 160) ||
+          new Set([e.ueId, ...labels.map(l => l.ueId)]).size !== labels.length + 1)
+        throw Error('Use alongside only with reveal:true and 1–4 distinct short context labels.');
     }
     if (!boards.has(step?.boardId)) throw new Error('interactionChecks must target a selected HTML board');
     if (
@@ -1236,7 +1246,11 @@ export async function auditActions(
     const revealed: NonNullable<InteractionResult['revealed']> = [];
     if (!outcome.code && !errors.length) {
       for (const expected of expect.filter((c) => c.reveal)) {
-        const reached = await client.evaluate<boolean>(
+        const context = expected.alongside
+          ? await client.evaluate<string>('(' + readInContext.toString() + ')(' + localElement.toString() + ',' +
+            visibleBounds.toString() + ',' + JSON.stringify(expected) + ')')
+          : '';
+        const reached = expected.alongside ? !context : await client.evaluate<boolean>(
           '(' +
             scrollToResult.toString() +
             ')(' +
@@ -1245,12 +1259,17 @@ export async function auditActions(
             JSON.stringify(expected) +
             ')',
         );
-        revealed.push({ id: expected.ueId, screenshot: await capture('-reveal-' + (revealed.length + 1)) });
-        if (!reached) {
-          outcome.code = 'ACTION-REVEAL';
-          outcome.detail = 'Expected text could not be reached by scrolling to ' + expected.ueId + '.';
-          break;
+        revealed.push({
+          id: expected.ueId,
+          screenshot: await capture('-reveal-' + (revealed.length + 1)),
+          ...(expected.alongside ? { context: reached ? 'visible' as const : 'lost' as const } : {}),
+        });
+        // Keep matching frame positions for later rows even if the first one failed.
+        if (!reached && !outcome.code) {
+          outcome.code = expected.alongside ? 'ACTION-CONTEXT' : 'ACTION-REVEAL';
+          outcome.detail = context || 'Expected text could not be reached by scrolling to ' + expected.ueId + '.';
         }
+        if (!reached && !expected.alongside) break;
       }
     }
     if (displacement && outcome.code)
