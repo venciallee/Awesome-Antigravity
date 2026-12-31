@@ -31,7 +31,7 @@ When the user supplies the project-root DESIGN.md, pass `designDocument:"project
 
 ## Product UI
 
-For an existing product, ground the design in its actual screens and design system before choosing a new treatment. Match the navigation, text hierarchy, surfaces, content density and meaning of colors on each platform. Standalone visual exploration without the product context is an unbranded study. Label it as such. Evaluate fidelity separately from ease of finding a control. A user rejection takes precedence over model votes.
+For an existing product, ground the design in its actual screens and design system before choosing a new treatment. Match navigation, hierarchy, density and color roles by platform. From another workflow inherit recurring structure and the emphasis of equivalent controls. Check which roles get a filled surface, a small tint or neutral text. Leave its sample data, dialogs and actions behind unless the brief connects them. Standalone visual exploration without the product context is an unbranded study. Label it as such. Evaluate fidelity separately from ease of finding a control. A user rejection takes precedence over model votes.
 
 For an ordinary self-contained design, use the AGY Design tools directly and open the rendered files with the host image reader. Work inside the selected design project. No shell commands, environment discovery, dependency checks, package installs or external asset fetches are needed. Read tool schemas on demand. When the brief calls for local illustration, author SVG shapes, textures and typography in the board. Preserve supplied assets and respect explicit media requests. Do not invoke a code or media tool the user has ruled out.
 

@@ -1,24 +1,8 @@
-# Apple iOS 26 — Liquid Glass Era (`apple-ios@26-liquid-glass`)
+# iOS 26 Liquid Glass
 
-Extends `apple-ios-base` with WWDC25's **Hierarchy, Harmony, and Consistency** design system. Set `data-ios-version="26"` on `<ag-ios-frame>`.
+Extends `apple-ios-base`. Set `data-ios-version="26"` on the device frame.
 
-## Two-Plane Z-Architecture & Liquid Glass Rules
-
-1. **Strict Two-Plane Split:**
-   - **Z-Layer 2 (Floating Functional Controls ONLY):** Navigation bar circular glass pills (`< Back`, actions), floating capsule Tab Bar + detached circular Search island, floating toolbars, and primary floating controls use Liquid Glass (`.ag-glass-pill`).
-   - **Z-Layer 0 (Content Layer):** Lists, inset grouped cards, feeds, tables, and reading backgrounds stay on opaque semantic surfaces (`--bg-primary`, `--bg-grouped`, `--bg-grouped-card`). **NEVER apply Liquid Glass to content cards or list rows.**
-2. **Zero Glass-on-Glass Stacking:** Strictly **one** active `backdrop-filter` plane per Z-group. Never nest a glass pill inside a glass container, and keep `.ag-scroll-edge-top` / `.ag-scroll-edge-bottom` as **pure soft gradient fades** (no second `backdrop-filter` behind glass chrome).
-3. **Material Variants:**
-   - **`.regular` (Default):** Standard floating navigation/tab/toolbar chrome over scrolling lists and text.
-   - **`.clear` (`data-glass-variant="clear"`):** Small floating controls over **rich visual media ONLY** (photos, video, maps), paired with a `~36%` dark scrim (`--glass-clear-scrim`) whenever underlying media is bright.
-   - **`.prominent` (`data-glass-variant="prominent"`):** Limit to **1 accent-tinted primary CTA** per visible toolbar/sheet.
-4. **Three-Shape Concentricity:** Match nested radii to outer curvature and inset padding: `r_inner = max(8px, r_outer - padding)` (e.g., `38px` sheet → `12px` pad → `26px` nested panel; `26px` card → `12px` pad → `14px` inset frame). Use **Capsules (`9999px`)** for touch buttons, tab bars, and floating pills.
-5. **No Opaque Chrome Slabs & Mandatory Fallbacks:** Keep floating nav/tab dock wrappers transparent (`pointer-events: none` outside pills) so content scrolls visibly beneath them and Scroll Edge fade works cleanly. Always retain `@media (prefers-reduced-transparency: reduce)` opaque fallbacks.
-
-## 80 -> 95 Craft Elevation (ADA 2026 & Mobbin Benchmarks)
-
-- **Borderless-First & Radical Subtraction:** Lead with a single **35–50% Hero Focal Anchor** and dramatic display scale (`56–104px` tight-tracking hero metrics like pace, temperature, or balance vs. restrained `12–13px` captions) plus `>= 35–45%` open breathing room. Replace stacked `1px` gray rounded cards ("Card-Soup") with borderless open typography and generous grouped rhythm.
-- **Lighting, Depth & Luminous Materiality:** Sculpt physical depth via ambient + directional key shadows, **directional top-edge `1px` inner specular rim highlights** on floating glass/elevated surfaces (strictly ban stark uniform `1px` wireframe outlines around glass pills, docks, or compasses), and cohesive domain materiality (full-bleed canvases like `grug`, twilight-adaptive gradients like `Moonlitt`, feathered media like `Primary`, matte stoneware with micro-grain rather than shiny radial-gradient CSS ovals) while keeping single-plane Liquid Glass strictly on Z-Layer 2 chrome. Ban flat dead `#0B0D10` wire boxes, muddy olive/brown gradients + clashing cyan bars, dim gray dark-mode `h1` titles (`< 85%` lightness), and low-contrast near-white active tab pills on warm linen/paper canvases.
-- **Floating Dock Margins, Icon Deduplication & Data Integrity:** Keep floating bottom docks and pills `>= 16px` inset from left/right viewport edges (`IOS-DOCK-MARGIN-01`) and `>= 34pt` above the Home Indicator. Never duplicate the same destination across top-right header links and bottom tabs or reuse one icon silhouette for unrelated concepts. Keep displayed hero totals arithmetically consistent with visible holding/breakdown sums, never duplicate the same holding card back-to-back, and never plot the exact same 7-day dataset twice in stacked charts on one screen.
-- **Bespoke SF-Style Micro-Iconography & Tactile Motion:** Never ship text-only floating capsule Tab Bars or iconless grouped rows — pair crisp `18–20px` SF-style inline SVG icons with semantic status glyphs (`>= 44pt` hit areas), spring-physics curves (`cubic-bezier(0.22, 1, 0.36, 1)`), and press feedback (`transform: scale(0.97)` + subtle rim glow), respecting `prefers-reduced-motion: reduce`.
-- **Tactile Domain Controls, Living Pre-Data Previews & Dual-Channel Clarity:** Replace bare static progress bars and unlabeled polylines with domain-native tactile controls (ruler wheels, compass/orbital indicators, focal value markers, `tabular-nums`), elevate empty/calibrating/locked views with translucent spatial previews or ambient glow + domain icons (`Origin` / `Ultrahuman`), and pair color cues with numerals/icons/audio affordances (`Guitar Wiz`).
+- Keep text, tables and list rows on opaque semantic surfaces. Use glass for floating navigation and controls, with one backdrop filter per plane. Use a gradient alone for scroll edge fades. Keep areas between floating controls transparent to taps.
+- Use regular glass for tools over text. Use clear only over media with a contrast scrim when needed. Limit prominent tint to one primary action in a bar or sheet. Provide opaque alternatives for reduced transparency.
+- Match nested corners to the inset. Follow the product’s existing control silhouette. Keep a repeated control in the same place across state changes.
+- Let the content decide the emphasis. A featured image or a single measurement can lead a showcase. In a working view keep the object being read or edited and its next action visible together. Check contrast over the lightest and darkest scroll positions.

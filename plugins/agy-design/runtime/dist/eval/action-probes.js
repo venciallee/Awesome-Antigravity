@@ -831,6 +831,21 @@ export async function auditActions(
     // A change/blur handler can reset the scrollport before release. Keep
     // the original pointer coordinates and the same outcome assertions.
     let displacement = '';
+    // A field's change handler can paint the expected result and replace the
+    // pressed descendant without moving the button. Verify actual delivery.
+    if (edit || filter) {
+      await client.evaluate(`(()=>{
+        const target=${inspect}.find(${JSON.stringify(click)});
+        let delivered=false;
+        const listener=e=>{if(e.isTrusted && e.composedPath().includes(target))delivered=true};
+        window.addEventListener('click',listener,true);
+        window[Symbol.for('ag.probe.finishClick')]=()=>{
+          window.removeEventListener('click',listener,true);
+          delete window[Symbol.for('ag.probe.finishClick')];
+          return delivered;
+        };
+      })()`);
+    }
     await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
     try {
       if (filter || edit) {
@@ -847,6 +862,8 @@ export async function auditActions(
     } finally {
       await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
     }
+    const delivered = !(edit || filter) ||
+      await client.evaluate         ("window[Symbol.for('ag.probe.finishClick')]?.() === true");
     const outcome = await client.evaluate  
                    
                      
@@ -1023,6 +1040,11 @@ export async function auditActions(
       } while (performance.now() < deadline);
       return result ?? {code:'ACTION-UNVERIFIED',detail:'Click timed out before observation.'};
     })()`);
+    if (!delivered) {
+      const lost = 'The edited field lost focus but the target received no click. Check for replaced descendants on change or blur. ';
+      if (!outcome.code) outcome.code = 'ACTION-CLICK-LOST';
+      outcome.detail = lost + outcome.detail;
+    }
     let preserved                                ;
     const focus = checks[i - independent.length]?.preserveVisual;
     if (focus && !outcome.code && !errors.length) {

@@ -224,3 +224,12 @@ test('G28 checks the actual support after separation even with correct mass and 
   assert.ok(assess({ ...landed, transferContinuous: true }).review.includes('delivery.transferContinuous'));
   assert.equal(checkFixture(['ok', 'human', true], { ok: 'unknown' }), 'MISSING');
 });
+
+test('literal handlers on control IDs still need a matching action', () => {
+  const logic = "onAction('go', () => {});";
+  const markup = '<button data-ue-id="go">Go</button>';
+  assert.deepEqual(checkController('a', logic, markup).map(f=>f.id), ['FLOW-BINDING-01']);
+  assert.deepEqual(checkController('a', logic, '<button data-action="go" data-ue-id="go">Go</button>'), []);
+  assert.deepEqual(checkController('a', logic, '<p data-ue-id="go">Title</p>'), []);
+  assert.deepEqual(checkController('a', logic + "el.dataset.action='go';", markup), []);
+});

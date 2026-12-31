@@ -204,6 +204,8 @@ describe('HIER-AXIS-01 & HIER-HOLLOW-01 Deterministic CDP Probes', { skip: !HAS_
 
     assert.equal(badHits.length, 1, `Expected HIER-HOLLOW-01 on hollow-bad, got: ${JSON.stringify(res.findings)}`);
     assert.equal(badHits[0]?.severity, 'P1');
+    assert.match(badHits[0]?.fixHint ?? '', /unreachable action/);
+    assert.doesNotMatch(badHits[0]?.fixHint ?? '', /activity feed|detail cards/);
     assert.equal(deckHits.length, 0, 'Deck slides must be exempt from HIER-HOLLOW-01');
     assert.equal(emptyHits.length, 0, 'Explicit [data-role="empty-state"] screens must be exempt from HIER-HOLLOW-01');
   });

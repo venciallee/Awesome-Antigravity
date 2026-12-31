@@ -1272,8 +1272,8 @@ export function buildDomAuditScript(
             ueId: hollowHit.ueId,
             layer: 1,
             category: 'hierarchy',
-            message: 'Hollow dead-space detected in ' + hollowHit.scopeLabel + ': largest contiguous empty void is ' + hollowHit.maxGapPx + 'px (' + hollowHit.voidPct + '% of viewport, max ' + Math.round(maxVoidRatioLimit * 100) + '%; vertical content coverage ' + hollowHit.covPct + '%).',
-            fixHint: 'Populate the screen with authentic domain modules (summary metrics, activity feed, secondary controls, or contextual detail cards) so the viewport does not leave a giant blank half-screen.',
+            message: 'Check vertical spacing in ' + hollowHit.scopeLabel + ': largest gap is ' + hollowHit.maxGapPx + 'px (' + hollowHit.voidPct + '% of usable height, threshold ' + Math.round(maxVoidRatioLimit * 100) + '%; vertical content coverage ' + hollowHit.covPct + '%).',
+            fixHint: 'Check for missing content, a fixed spacer or an unreachable action. For a single decision or transient state, compare the focal group and its next action at short and tall sizes. Keep deliberate space. Never add unrelated content to meet a coverage target.',
           });
         }
       }

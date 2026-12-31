@@ -86,3 +86,27 @@ test(
     assert.equal(result.findings.filter((x) => x.id === 'ACTION-INPUT').length, 5);
   },
 );
+
+test('a blur update cannot stand in for a click lost to a replaced descendant', {
+  skip: !findChromiumBinary(),
+}, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'click-after-edit-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const ids = ['stable', 'replaced'];
+  for (const id of ids) upsertBoard(dir, {
+    id, platform: 'web', w: 480, h: 700,
+    html: '<input data-ue-id="draft"><button data-action="save" data-ue-id="save"><span>Save</span></button><p data-ue-id="saved">Before</p>',
+    css: 'button span {display:block;padding:24px}',
+    logicJs: `const field=boardRoot.querySelector('input');
+      field.onchange=()=>{
+        boardRoot.querySelector('p').textContent=field.value;
+        ${id==='replaced' ? 'boardRoot.querySelector("button").innerHTML="<span>Save</span>";' : ''}
+      };
+      onAction("save",()=>{boardRoot.querySelector("p").textContent=field.value;});`,
+  });
+  const result = await runDesignProbe(dir, {
+    layers: [3], boardIds: ids, interactionChecks: ids.map(boardId => ({ ...check, boardId })),
+  });
+  assert.deepEqual(result.interactions!.filter(x=>x.passed).map(x=>x.boardId), ['stable']);
+  assert.ok(result.findings.some(x=>x.id==='ACTION-CLICK-LOST' && x.boardId==='replaced'));
+});

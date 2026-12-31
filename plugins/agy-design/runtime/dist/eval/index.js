@@ -602,7 +602,7 @@ export async function runDesignProbe(
       activeRules: scopedPacks.rules,
       ueSpec: pinned ? pinned.spec : ueSpec,
     });
-    const controllerIssues = checkController(board.id, logic);
+    const controllerIssues = checkController(board.id, logic, surfaceHtml);
     allFindings.push(...staticRes.findings, ...controllerIssues);
     staticFindingsByBoard[board.id] = [...staticRes.findings, ...controllerIssues];
     perBoardMetrics[board.id] = staticRes.metrics;

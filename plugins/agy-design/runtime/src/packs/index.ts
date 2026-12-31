@@ -143,11 +143,41 @@ function readPackRules(packDir: string, packId: string, warnings: string[]): Arr
   }
 }
 
-export function resolveActivePacks(
+export function resolveActivePacks(pluginRoot: string, workspaceRoot: string, packIds: string[]): ResolvedPacksResult {
+  return resolveSources(pluginRoot, workspaceRoot, packIds).resolved;
+}
+
+// Allocate short notes first, then divide the remaining text budget between
+// the longer sources. Keep source boundaries from discovery, including extends.
+export function packContext(pluginRoot: string, workspaceRoot: string, packIds: string[]) {
+  const { resolved, guidanceParts } = resolveSources(pluginRoot, workspaceRoot, packIds);
+  const limit = 4000;
+  if (resolved.mergedGuidance.length <= limit) return { resolved, text: resolved.mergedGuidance };
+  const count = guidanceParts.length;
+  let remaining = limit - 2 * (count - 1);
+  if (remaining < count * 80) return { resolved, text: 'Too many guidance sources. Request fewer packIds at a time.' };
+  const notes = new Array<string>(count);
+  const ordered = guidanceParts.map((part, index) => ({ part, index })).sort((a,b) => a.part.length - b.part.length);
+  const suffix = '\n[excerpt]';
+  for (const [i, { part, index }] of ordered.entries()) {
+    const share = Math.floor(remaining / (count - i));
+    let note = part;
+    if (part.length > share) {
+      const prefix = part.slice(0, share - suffix.length);
+      const end = Math.max(prefix.lastIndexOf('\n'), prefix.lastIndexOf('. ') + 1, prefix.lastIndexOf('。') + 1, prefix.lastIndexOf(' '));
+      note = (end >= prefix.length * 0.65 ? prefix.slice(0, end) : prefix.replace(/[\uD800-\uDBFF]$/, '')).trimEnd() + suffix;
+    }
+    notes[index] = note;
+    remaining -= note.length;
+  }
+  return { resolved, text: notes.join('\n\n') };
+}
+
+function resolveSources(
   pluginRoot: string,
   workspaceRoot: string,
   packIds: string[],
-): ResolvedPacksResult {
+) {
   const { registry, warnings } = discoverAllPacks(pluginRoot, workspaceRoot);
   const orderedPacks: DiscoveredPack[] = [];
   const resolvedSet = new Set<string>();
@@ -218,13 +248,14 @@ export function resolveActivePacks(
     }
   }
 
-  return {
+  const resolved: ResolvedPacksResult = {
     packs,
     mergedTokensCss: cssParts.join('\n'),
     mergedRules: [...ruleById.values(), ...anonymousRules],
     mergedGuidance: guidanceParts.join('\n\n'),
     warnings,
   };
+  return { resolved, guidanceParts };
 }
 
 // Optional scene content stays outside pack.json so enumeration and platform

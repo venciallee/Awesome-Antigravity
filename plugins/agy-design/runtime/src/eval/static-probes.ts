@@ -2489,11 +2489,33 @@ export function runStaticProbesForBoard(ctx: StaticProbeContext): StaticProbeBoa
 }
 
 /** Advisory only. A replay of the delivered board decides whether an action works. */
-export function checkController(boardId: string, logic: string): EvalFinding[] {
+export function checkController(boardId: string, logic: string, html = ''): EvalFinding[] {
   const findings: EvalFinding[] = [];
   const warn = (id: string, message: string, fixHint: string) => {
     findings.push({ boardId, id, layer: 0, category: 'interaction', severity: 'P2', message, fixHint });
   };
+  // Only flag the concrete mismatch between a static control and a literal
+  // registration. Dynamic actions must still be exercised in the browser.
+  if (html && logic.includes('onAction') && !/dataset\.action\s*=|data-action/i.test(logic)) {
+    const actions = new Set<string>();
+    const controls = new Set<string>();
+    for (const tag of scanHtmlTags(html)) {
+      if (tag.kind === 'close') continue;
+      const action = tag.attrs.get('data-action');
+      const id = tag.attrs.get('data-ue-id');
+      if (action) actions.add(action);
+      if (id && (tag.tagName === 'button' || tag.attrs.get('role') === 'button')) controls.add(id);
+    }
+    const missing = new Set<string>();
+    for (const match of logic.matchAll(/^\s*onAction\(\s*['"]([\w:.-]{1,96})['"]\s*,/gm)) {
+      const name = match[1]!;
+      if (controls.has(name) && !actions.has(name)) missing.add(name);
+    }
+    if (missing.size) {
+      warn('FLOW-BINDING-01', 'Matching control IDs have no matching data-action for ' + [...missing].slice(0,5).join(', ') + '.',
+        'Add data-action matching onAction to the trigger. data-ue-id alone identifies a layer. Replay each click.');
+    }
+  }
   const handler = /^\s*onAction\(\s*['"][^'"]+['"]\s*,\s*(?:async\s+)?\(?\s*(\w+)\s*\)?\s*=>\s*\{?([^{}]{0,400})/gm;
   for (const match of logic.matchAll(handler)) {
     const first = match[1];

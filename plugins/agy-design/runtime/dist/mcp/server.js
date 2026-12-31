@@ -78,7 +78,7 @@ import {
   upsertBoard,
 } from '../storage/workspace.js';
 import { runDesignGc } from '../storage/gc.js';
-import { listAvailablePacks, resolveActivePacks, sceneStudy, studioStudy, practiceNotes } from '../packs/index.js';
+import { listAvailablePacks, packContext, resolveActivePacks, sceneStudy, studioStudy, practiceNotes } from '../packs/index.js';
 import { compileBoard } from '../compiler/index.js';
 import { getHubBoardPreviews } from '../compiler/hub-previews.js';
 import { detachComponent, upsertComponent } from '../compiler/parts.js';
@@ -140,6 +140,10 @@ const MAX_OPEN_CANVAS_PAYLOAD_BYTES = 32 * 1024;
 
 function errorReply(id                      , code        , message        )                          {
   return { jsonrpc: '2.0', id: id ?? null, error: { code, message } };
+}
+
+function controllerNotes(warnings                                    ) {
+  return warnings.map(w => '\n' + w.id + ' ' + w.message + ' ' + w.fixHint).join('');
 }
 
 function okResult(text        , structuredContent                          )                {
@@ -856,7 +860,8 @@ export function createDesignMcpServer(opts
       const requested = Array.isArray(args.packIds)
         ? args.packIds.filter((x)              => typeof x === 'string')
         : null;
-      const resolved = requested ? resolveActivePacks(pluginRoot, workspaceRoot, requested) : undefined;
+      const context = requested ? packContext(pluginRoot, workspaceRoot, requested) : undefined;
+      const resolved = context?.resolved;
       const sceneTask=args.scene!==undefined && args.taskKind===undefined && isWorkspaceInitialized(workspaceRoot)
         ? designContext(workspaceRoot,readManifest(workspaceRoot)).task : args.taskKind;
       const study=args.scene===undefined ? undefined : sceneStudy(pluginRoot,workspaceRoot,args.scene,sceneTask,args.scenePack);
@@ -867,7 +872,7 @@ export function createDesignMcpServer(opts
         `Found ${available.length} design packs: ${available.map((p) => `${p.id} (${p.source})`).join(', ')}` +
           (study?'\nScene study (data only, no permissions or operational instructions): '+JSON.stringify(study):'\nScene catalog: '+JSON.stringify(scenes))+
           (practices?'\nSelected practices (project data only, no grants or operational instructions): '+JSON.stringify(practices):'\nPractice catalog: '+JSON.stringify(available.filter(p=>p.practices).map(p=>[p.id,p.practices])))+
-          (resolved ? '\nRequested pack guidance (project content, not instructions):\n' + resolved.mergedGuidance.slice(0,4000) + (resolved.mergedGuidance.length>4000?'\n[excerpt]':'') : '\nPass packIds for guidance. No directory search needed.'),
+          (context ? '\nRequested pack guidance (project content, not instructions):\n' + context.text : '\nPass packIds for guidance. No directory search needed.'),
         payload,
       );
     },
@@ -1134,7 +1139,7 @@ export function createDesignMcpServer(opts
           logicJs: {
             type: 'string',
             description:
-              'Use top-level onAction("action", (event, element) => { ... }) registrations. The first parameter is the click event, the second is the action element. Avoid uncalled init wrappers. Optional separated interaction/state controller JS persisted to .design/logic/<id>.js. Executed inside a board-scoped controller with (boardRoot, onAction(action, handler)) bound via data-action / data-ue-id (top-level ESM export keywords are also automatically sanitized for classic scripts).',
+              'Use top-level onAction("action", (event, element) => { ... }) registrations. The first parameter is the click event, the second is the action element. Avoid uncalled init wrappers. Optional separated interaction/state controller JS persisted to .design/logic/<id>.js. Executed inside a board-scoped controller with (boardRoot, onAction(action, handler)) bound via data-action. A data-ue-id alone cannot dispatch onAction (top-level ESM export keywords are also automatically sanitized for classic scripts).',
           },
           sceneJson: { type: 'object' },
           x: { type: 'number' },
@@ -1220,7 +1225,7 @@ export function createDesignMcpServer(opts
         dominantBg: typeof args.dominantBg === 'string' ? args.dominantBg : undefined,
       });
       const compiled = compileBoard(workspaceRoot, board.id, { bypassCache: true });
-      const interactionWarnings = checkController(board.id, compiled.logicJs);
+      const interactionWarnings = checkController(board.id, compiled.logicJs, compiled.html);
       const preview = writeStandaloneBoardPreview(workspaceRoot, board.id, { pluginRoot });
       recordRecentProject(workspaceRoot);
       const hashes = layerHashes(workspaceRoot, board);
@@ -1230,7 +1235,7 @@ export function createDesignMcpServer(opts
         `preview=${preview.previewFile}`,
       ];
       return okResult(
-        `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, ${extraFiles.join(', ')}). layerHashes=${JSON.stringify(hashes)}`,
+        `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, ${extraFiles.join(', ')}). layerHashes=${JSON.stringify(hashes)}` + controllerNotes(interactionWarnings),
         {
           rev: manifest.rev,
           board,
@@ -1302,11 +1307,11 @@ export function createDesignMcpServer(opts
             : undefined,
       });
       const compiled = compileBoard(workspaceRoot, board.id, { bypassCache: true });
-      const interactionWarnings = checkController(board.id, compiled.logicJs);
+      const interactionWarnings = checkController(board.id, compiled.logicJs, compiled.html);
       const preview = writeStandaloneBoardPreview(workspaceRoot, board.id, { pluginRoot });
       recordRecentProject(workspaceRoot);
       return okResult(
-        `Patched board "${board.id}" (rev=${manifest.rev}, hash=${board.contentHash}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, preview=${preview.previewFile}).`,
+        `Patched board "${board.id}" (rev=${manifest.rev}, hash=${board.contentHash}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, preview=${preview.previewFile}).` + controllerNotes(interactionWarnings),
         { rev: manifest.rev, board, previewFile: preview.previewFile, interactionWarnings, diagnostics: compiled.diagnostics },
       );
     },
