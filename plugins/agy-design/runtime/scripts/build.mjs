@@ -321,6 +321,12 @@ function buildCanvasHtml() {
   const indexPath = join(uiDir, 'index.html');
   let html = existsSync(indexPath) ? readFileSync(indexPath, 'utf8') : getFallbackHtmlShell();
 
+  // Ship the example artwork inside the existing offline Studio document.
+  html = html.replace(/\{\{cg:([a-z]+)\}\}/g, (_, name) => {
+    const image = readFileSync(join(uiDir, 'cg', name + '.webp'));
+    return 'data:image/webp;base64,' + image.toString('base64');
+  });
+
   if (html.includes('<!-- INJECT_STYLES -->')) {
     const stylesCss = bundleUiStyles(uiDir);
     const stylesTag = stylesCss ? `<style>\n${stylesCss}\n</style>` : '';

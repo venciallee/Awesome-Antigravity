@@ -37,10 +37,12 @@ an edit. Keep the original and any user edits. Follow the [board workflow](../de
 2. For people or animals, use [locomotion](references/locomotion.md) and
    [performance](../design-studio/references/character-performance.md).
    For materials and lighting, use [render checks](references/render.md).
-   Use the host image generator only for requested art under the
-   [Banana sharing rules](../design/references/banana-design.md). Do not send
-   selected boards, private source or local paths by default. A concept image
-   cannot substitute for the moving or playable result.
+   When the brief requests **Banana Design**, first generate concept art with
+   the host image generator under the [Banana sharing rules](../design/references/banana-design.md).
+   Use the result to guide composition, materials and lighting, then build the
+   playable game or replayable animation. If the user asks to choose a direction
+   first, wait for their choice. Without a request for concept art, go straight
+   to the build. Do not send selected boards, private source or local paths by default.
 3. Watch at normal speed before reading the technical findings. When available,
    keep a single native browser agent on the isolated preview for exploration.
    Ask for a short action sequence, the first unexpected result and the relevant

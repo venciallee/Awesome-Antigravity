@@ -1118,7 +1118,33 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
       await cdp.evaluate(`(() => {
         const doc = document.getElementById('studio').contentDocument;
         const input = doc.getElementById('ask-agent-input');
+        const picker = doc.getElementById('ask-workflow');
+        const examples = [...doc.querySelectorAll('[data-cg-example]')];
+        if (doc.getElementById('canvas-dock').offsetWidth || examples.length !== 3) throw Error('Duplicate dock or missing examples');
+        for (const item of examples) {
+          const b = item.getBoundingClientRect();
+          if (!item.querySelector('img').naturalWidth || !item.contains(doc.elementFromPoint(b.x+b.width/2,b.y+b.height/2)))
+            throw Error('Unusable example: ' + item.dataset.cgExample);
+          item.click();
+          if (input.value !== item.dataset.brief || doc.activeElement !== input || picker.value !== item.dataset.cgExample)
+            throw Error('Wrong sample or lost keyboard focus');
+        }
+        input.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', shiftKey:true, bubbles:true}));
+        if (window.__E2E_LOG__.some(e => e.method === 'ui/message' || e.params?.name === 'design_app_prompt_agent'))
+          throw Error('Examples and line breaks must not send');
+      })()`);
+      await maybeShot('game-cg-sample.png');
+      await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const input = doc.getElementById('ask-agent-input');
         input.value = 'Move the light';
+        input.dispatchEvent(new Event('input'));
+        doc.querySelector('[data-cg-example="game"]').click();
+        if (input.value !== 'Move the light') throw Error('Sample replaced custom text');
+        doc.getElementById('ask-cg-close').click();
+        if (!doc.getElementById('canvas-dock').offsetWidth || doc.activeElement.id !== 'btn-ask-agent') throw Error('Close did not restore Ask');
+        doc.getElementById('btn-open-hub').click();
+        doc.getElementById('hub-btn-game-cg').click();
         input.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
         if (!doc.getElementById('ask-popover').hidden || doc.getElementById('ask-workflow').value ||
             !doc.getElementById('empty-artboard-grid').offsetWidth) throw Error('Escape leaked mode or hid normal presets');
@@ -1128,15 +1154,25 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
         picker.value = 'cg';
         picker.dispatchEvent(new Event('change'));
         if (input.value !== 'Move the light' || !input.placeholder.includes('shot')) throw Error('Lost draft or stale hint');
+        const hint = doc.getElementById('ask-banana-hint');
+        if (doc.getElementById('ask-banana-label').textContent !== 'Banana Design' || !hint.hidden)
+          throw Error('Banana Design label or default state changed');
         doc.getElementById('ask-banana').click();
-        doc.getElementById('ask-agent-submit').click();
+        if (hint.hidden || !hint.textContent.includes('online') ||
+            window.__E2E_LOG__.some(e => e.method === 'ui/message' || e.params?.name === 'design_app_prompt_agent'))
+          throw Error('Enabling Banana must disclose online generation and wait for Send');
       })()`);
+      await cdp.evaluate(`Promise.all(document.getElementById('studio').contentDocument.getElementById('ask-popover')
+        .getAnimations().map(animation => animation.finished)).then(() => true)`);
+      await maybeShot('game-cg-banana.png');
+      await cdp.evaluate(`document.getElementById('studio').contentDocument.getElementById('ask-agent-submit').click()`);
       await sleep(230);
       const offline = await cdp.evaluate(`(() => {
         const doc = document.getElementById('studio').contentDocument;
         const prompts = window.__E2E_LOG__.filter(e => e.params?.name === 'design_app_prompt_agent');
         return prompts.length === 1 && prompts[0].params.arguments.prompt.startsWith('/design-cg cg Move the light') &&
-          prompts[0].params.arguments.prompt.includes('Use Banana') && !doc.getElementById('ask-copy-btn').hidden;
+          prompts[0].params.arguments.prompt.includes('Use Banana Design to generate concept art first. Then build') &&
+          !doc.getElementById('ask-copy-btn').hidden;
       })()`);
       if (!offline) throw Error('Standalone prompt not available for copying');
       await cdp.setViewport(390, 844, 2);
@@ -1154,12 +1190,26 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
       if (bounds[0] < 0 || bounds[1] > bounds[2] || bounds[1] <= bounds[0]) throw Error('Game & CG entry outside viewport');
       await sleep(280);
       await maybeShot('game-cg-mobile.png');
+      await cdp.evaluate(`document.getElementById('studio').contentDocument.querySelector('[data-cg-example="transition"]').click()`);
       await cdp.setViewport(320, 640, 1);
       await sleep(200);
+      await maybeShot('game-cg-small.png');
+      await cdp.evaluate(`document.getElementById('studio').contentDocument.getElementById('ask-banana').click()`);
+      await maybeShot('game-cg-small-on.png');
       await cdp.evaluate(`(() => {
         const doc = document.getElementById('studio').contentDocument;
         const picker = doc.getElementById('ask-workflow');
-        if (picker.value !== 'auto' || doc.getElementById('ask-popover').hidden) throw Error('Current canvas not in Game & CG');
+        const label = doc.getElementById('ask-banana-label');
+        const toggle = doc.getElementById('ask-banana').getBoundingClientRect();
+        const mode = picker.getBoundingClientRect();
+        if (toggle.top < mode.top || toggle.bottom > mode.bottom) throw Error('Mode and Banana Design should share a row');
+        if (!label.offsetWidth || label.getBoundingClientRect().right > doc.getElementById('ask-agent-submit').getBoundingClientRect().left)
+          throw Error('Banana Design covers Send');
+        doc.getElementById('ask-banana').click();
+        if (picker.value !== 'transition' || doc.getElementById('ask-popover').hidden) throw Error('Sample lost on resize');
+        const brief = doc.getElementById('ask-agent-input');
+        if (brief.scrollHeight > brief.clientHeight + 1 || doc.getElementById('ask-popover').scrollWidth >
+            doc.getElementById('ask-popover').clientWidth) throw Error('Clipped example on narrow screen');
         picker.value = 'game';
         picker.dispatchEvent(new Event('change'));
         if (!doc.getElementById('ask-agent-input').placeholder.includes('player')) throw Error('Missing game prompt');

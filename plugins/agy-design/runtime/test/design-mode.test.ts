@@ -15,5 +15,11 @@ test('route only explicit Game & CG modes, leaving normal Ask and Banana intact'
   assert.equal(designPrompt('/design banana tea', 'cg', true), '/design banana tea');
   assert.equal(designPrompt('/design-cg game Run', 'cg', false), '/design-cg game Run');
   assert.equal(designPrompt('/design-cg', 'cg', true), '/design-cg');
-  assert.match(designPrompt('跑步', 'game', true), /^\/design-cg game 跑步\nUse Banana /);
+  for (const mode of ['auto', 'game', 'cg', 'transition'] as const) {
+    const ordinary = designPrompt('跑步', mode, false);
+    assert.doesNotMatch(ordinary, /Banana/);
+    const enabled = designPrompt('跑步', mode, true);
+    assert.ok(enabled.startsWith(ordinary + '\nUse Banana Design to generate concept art first.'));
+    assert.match(enabled, /Then build the playable game or replayable animation/);
+  }
 });

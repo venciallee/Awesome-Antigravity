@@ -3,7 +3,7 @@ export const cgModes = {
   auto: { label: 'Game & CG', placeholder: 'Describe a game, scene or action…' },
   game: { label: 'Game', placeholder: 'What should the player do?' },
   cg: { label: 'CG animation', placeholder: 'Describe the shot, movement or light…' },
-  transition: { label: 'Cutscene to gameplay', placeholder: 'When does the player take control?' },
+  transition: { label: 'CG → Game', placeholder: 'When does the player take control?' },
 };
 export type CgMode = keyof typeof cgModes;
 export type AskMode = { mode?: CgMode; banana: boolean };
@@ -25,5 +25,7 @@ export function designPrompt(brief: string, mode: CgMode | undefined, banana: bo
   const body = text.replace(/^\/design(?:-cg)?(?:\s+|$)/i, '');
   const prefix = explicit || mode === 'auto' ? '/design-cg' : '/design-cg ' + mode;
   const request = [prefix, body].filter(Boolean).join(' ');
-  return banana && body ? request + '\nUse Banana for concept art only. Keep the result playable or replayable.' : request;
+  return banana && body
+    ? request + '\nUse Banana Design to generate concept art first. Then build the playable game or replayable animation using that visual direction.'
+    : request;
 }
