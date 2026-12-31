@@ -3,7 +3,7 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
-import { findChromiumBinary } from '../src/export/cdp.ts';
+import { findChromiumBinary, RawCdpClient } from '../src/export/cdp.ts';
 import { createDesignMcpServer } from '../src/mcp/server.ts';
 import { runDesignProbe, type RunDesignProbeResult } from '../src/eval/index.ts';
 import { inventory } from '../src/eval/review.ts';
@@ -118,5 +118,44 @@ test(
     assert.match(issues.find((f) => f.boardId === 'click')!.message, /steps\/step-/);
     assert.match(issues.find((f) => f.boardId === 'shortcut')!.message, /playback\//);
     assert(r.interactions!.filter((s) => s.mode === 'journey').every((s) => s.passed));
+  },
+);
+
+test(
+  'review captures keep the authored background below short content without painting over the page',
+  browser,
+  async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'canvas-fill-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    ensureDesignWorkspace(root, { activePacks: [] });
+    const boardIds = ['dark', 'custom'];
+    for (const id of boardIds)
+      upsertBoard(root, {
+        id,
+        platform: 'web',
+        w: 400,
+        h: 400,
+        dominantBg: '#123456',
+        html: '<main style="height:80px;background:#fafafa">Collection</main>',
+        css: id === 'custom' ? 'body{background:#654321}' : '',
+      });
+    const r = await runDesignProbe(root, { boardIds, layers: [1, 3], saveDraft: true });
+    const client = new RawCdpClient({ width: 400, height: 400 });
+    await client.launch();
+    try {
+      for (const id of boardIds) {
+        const path = join(root, '.design/.eval', r.proof!.runId, 'shots', id + '.png');
+        const data = readFileSync(path).toString('base64');
+        const colors = await client.evaluate(`(async()=>{
+        const image=new Image();image.src='data:image/png;base64,${data}';await image.decode();
+        const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;
+        const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);
+        return [30,image.height-30].map(y=>Array.from(ctx.getImageData(image.width-30,y,1,1).data).slice(0,3));
+      })()`);
+        assert.deepEqual(colors, [[250, 250, 250], id === 'custom' ? [101, 67, 33] : [18, 52, 86]]);
+      }
+    } finally {
+      await client.close();
+    }
   },
 );

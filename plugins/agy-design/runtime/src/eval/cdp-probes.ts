@@ -146,12 +146,19 @@ ${expandHostSelectorsForLightDom(tweaksCss)}
     return `${cascadeStyle}\n${boardHtml}`;
   }
 
+  // A short fragment can leave part of the authored artboard exposed. Use
+  // its backdrop as in the standalone viewer, below all authored styles.
+  // Never interpolate arbitrary metadata into the probe stylesheet.
+  const fill = typeof board.dominantBg === 'string' ? parseCssColor(board.dominantBg) : null;
+  const backdrop = fill && [fill.r, fill.g, fill.b, fill.a].every(Number.isFinite)
+    ? `rgba(${fill.r},${fill.g},${fill.b},${fill.a})` : mode === 'dark' ? '#0D0E12' : '#FFFFFF';
   return `<!doctype html>
 <html lang="en" data-platform="${board.platform}" data-surface-mode="${mode}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=${board.w}, initial-scale=1" />
-<style>html, body { margin: 0; padding: 0; width: ${board.w}px; min-height: ${board.h}px; }</style>
+<style>@layer reset { :where(html) { background-color: ${backdrop}; } }
+html, body { margin: 0; padding: 0; width: ${board.w}px; min-height: ${board.h}px; }</style>
 ${cascadeStyle}
 </head>
 <body class="ag-board-root" data-platform="${board.platform}" data-surface-mode="${mode}">
