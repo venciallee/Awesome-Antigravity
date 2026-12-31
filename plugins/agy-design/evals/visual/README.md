@@ -116,6 +116,12 @@ node evals/visual.mjs revision-tally plan.json "$work/assignments" "$work/vote-1
 
 Use a fresh anonymous code and a new HTML file per person. The offline page shuffles pairs and sides, keeping each sequence together. Reviewers lock craft, task and delivery votes before comparing color and typography. They save a JSON file from the page. Supply the actual paths of the returned files together to the last command. It reads the keys and rechecks the current build, plan and images. Each dimension has separate before, after, tie and neither counts. Check participant independence yourself. The report keeps regressions visible and cannot approve a draft.
 
+### Inspect a dropped action without accepting the change
+
+If a previously working automatic target disappeared, ordinary revision review stays blocked. For local diagnosis only, make a separate copy of the plan with `"diagnostic": true` at the top level. Use the same `revision-panel` and `revision-tally` commands with a separate private assignment directory. The source builds must still have the same plan, geometry, ordered states and intact captures. Other evidence gaps prevent this comparison.
+
+The reviewer compares the selected pictures for craft and task fit, then color and typography. There is no delivery vote. The coordinator sees `blocked: true`, outstanding gaps and regressions. Keep these drafts in the failed task count. The page cannot register a pass or be used with `revision-review`.
+
 ## Review against a product reference
 
 To compare two revisions with an existing product, add a `reference` array to each flow below. It takes the same state labels, order, dimensions and scale as `a` and `b`. Check all three sets of PNGs and the brief before authorizing the selected host. The reference stays fixed when the candidates swap sides. The extra `product` vote describes fidelity to the reference, separate from craft, task clarity and continuity. A less faithful design can still score well on task clarity. Report if authors saw the reference. Model votes cannot override a user's rejection. Ordinary flow reviews ignore the extra field.
@@ -215,6 +221,8 @@ Use the catalog directory instead of the dash for a private library. The profile
 修稿前用 `saveDraft: true` 保存基线，修改后用 `baselineRunId` 和 `repeatBaseline: true` 重放。按上面的示例填写两次运行编号、相对计划文件的工作区路径和每组两至四个状态。用 `revision-review plan.json` 离线核对画面与指纹。检查所有选定图片、元数据、状态名和题面获准分享后，才运行带模型、分享选项和指纹的命令。换序评审会消耗模型额度。结束后再次核对当前构建、回放计划与图片。查看本地 `revision.json`。发现交互退化时先修复，维度冲突时分别保留优点，顺序影响判断时不推荐换稿。即便模型偏好新版，仍须检查遗留告警。命令不会改写画板、批准交付或确认真机体验。
 
 人工盲评可沿用同一计划。按上方 `revision-panel` 示例，为每人使用独立匿名编号和新的 HTML 文件。每组方案的左右顺序随机，组内按相同操作顺序展示。核对中性题面、状态名和截图的分享授权后，只分发对应的 HTML。每人先锁定整体、任务和交付选择，再看配色和排版，最后保存 JSON。把返回文件的实际路径一起传给 `revision-tally`。工具在本地读取私有对应表，复核当前构建、计划和截图，分项列出前稿、改稿、相当和都不选的票数。评审者是否独立需要另行确认。选票不能抵消回归或自动批准交付。请将输出目录放在仓库外。
+
+如果曾经通过的自动操作在新稿里消失，常规改稿评审仍会阻断。需要排查设计差异时，复制一份计划，在顶层设置 `"diagnostic": true`，用单独的私有对应表目录运行 `revision-panel` 和 `revision-tally`。只有原计划、画板尺寸、操作顺序和截图仍能核对，且没有其他证据缺口时，才能在本地比较整体、任务、配色和排版。此模式没有交付票，汇总保留 `blocked: true` 和原有回归。失败样本仍计入分母，诊断结果不能登记通过，也不能用于 `revision-review`。
 
 下一轮可用本地 `feedback.json` 和它引用的评审副本。文件分组依次为前稿、现稿，判断里的 `before` 和 `after` 也分别对应前稿、现稿。每条评语单独记录展示顺序，按这个顺序解释“方案一”和“方案二”。评语只作为待验证的观察。不同维度有取舍时，分别保留两稿的优点，再复测同一组操作。不会自动发送此文件。
 

@@ -329,6 +329,27 @@ export function compareFrames(
   packet                                ,
 ) {
   const before = load(root, baseId);
+  return matchPositions(before, current, checkedFrames(root, before), checkedFrames(root, current, packet));
+}
+
+// An offline diagnostic can inspect intact screens after a lost automatic
+// action. Do not use this for acceptance, proof, or external review.
+export function lostActionPictures(root        , baseId        , current     ) {
+  const before = load(root, baseId);
+  const packet = inspectRun(root, current);
+  if (current.passed || !current.actionCoverage?.lost.length ||
+      !current.proof?.reviewHash || packet.digest !== current.proof.reviewHash ||
+      packet.gaps.length !== 1 || packet.gaps[0] !== 'Automatic targets removed')
+    throw Error('Expected a blocked run with intact review evidence and only lost automatic actions.');
+  const matched = matchPositions(before, current, checkedFrames(root, before), positions(current, packet.images));
+  if (matched.missing.length) throw Error('Missing diagnostic state captures');
+  return { blocked: true, pictures: matched.pairs };
+}
+
+function matchPositions(
+  before     , current     , old                              , now                              ,
+) {
+  const baseId = before.runId;
   const a = before.proof,
     b = current.proof;
   if (
@@ -341,8 +362,6 @@ export function compareFrames(
     a.boardIds.some((id) => !before.geometry?.[id] || before.geometry[id] !== current.geometry?.[id])
   )
     throw Error('Review requires two runs of the same plan, boards and geometry');
-  const old = checkedFrames(root, before),
-    now = checkedFrames(root, current, packet);
   const file = (run        , i       ) => ({ file: '.design/.eval/' + run + '/' + i.file, sha256: i.sha256 });
   const missing           = [];
   const pairs = [];

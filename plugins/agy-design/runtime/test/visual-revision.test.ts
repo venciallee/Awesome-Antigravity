@@ -220,3 +220,55 @@ test(
     assert(!existsSync(join(root, 'stale', 'revision.json')));
   },
 );
+
+test('a lost action can be diagnosed locally without a delivery vote or a passing comparison', {
+  skip:!findChromiumBinary()
+},async t=>{
+  const root=setup(t);
+  ensureDesignWorkspace(root);
+  const board={id:'catalog',platform:'web' as const,w:520,h:510,
+    css:'button{padding:12px}main{padding:18px}',logicJs:'onAction("read",()=>boardRoot.querySelector("output").textContent="Complete");onAction("undo",(_,e)=>e.textContent="Restored")'};
+  const html='<main><button data-ue-id="read" data-action="read">Open</button><output data-ue-id="status">Pending</output></main>';
+  upsertBoard(root,{...board,html:html+'<button data-ue-id="undo" data-action="undo">Undo</button>'});
+  const base=await runDesignProbe(root,{saveDraft:true,boardIds:['catalog'],interactionChecks:[
+    {boardId:'catalog',click:'read',expect:[{ueId:'status',text:'Complete'}]}]});
+  const baselineRunId=base.proof!.runId;
+  upsertBoard(root,{...board,html});
+  const current=await runDesignProbe(root,{baselineRunId,repeatBaseline:true});
+  assert.equal(current.comparison?.status,'regressed');
+  const plan={workspace:'.',baselineRunId,runId:current.proof!.runId,flows:[{id:'visit',group:'web',task:'Locate the result',frames:[
+    {board:'catalog',state:'List'},{board:'catalog',state:'Detail',phase:'action',step:1,target:'read'}]}]};
+  const file=join(root,'plan.json'),folder=join(root,'assign'),page=join(root,'blind.html');
+  const save=(extra:object)=>writeFileSync(file,JSON.stringify({...plan,...extra}));
+  save({});
+  assert.throws(()=>issueRevision(file,folder,'seat-1',page),/review evidence/);
+  save({diagnostic:true});
+  assert.throws(()=>reviewRevision(file),/review evidence|diagnostic/i);
+  const packet=issueRevision(file,folder,'seat-1',page);
+  assert.equal(packet.diagnostic,true);
+  assert.equal(packet.blocked,true);
+  assert.ok(packet.regressions.includes('catalog/auto/undo'));
+  const source=readFileSync(page,'utf8');
+  assert.ok(!source.includes('catalog/auto/undo')&&!source.includes(plan.runId));
+  const key=json(join(folder,'keys',readdirSync(join(folder,'keys'))[0]!));
+  const vote=join(root,'vote.json');
+  const {ticket,swap}=key.map[0],after=String(1-swap);
+  writeFileSync(vote,JSON.stringify({token:key.token,answers:[{ticket,first:{craft:after,task:after},second:{color:after,type:after}}]}));
+  const forged = json(vote);
+  forged.answers[0].first.delivery=after;
+  const invalid=join(root,'invalid.json');
+  writeFileSync(invalid,JSON.stringify(forged));
+  assert.throws(()=>tallyRevision(file,folder,[invalid]),/delivery vote/);
+  const result=tallyRevision(file,folder,[vote]);
+  assert.equal(result.counts[0]!.totals.craft.after,1);
+  assert.equal(result.counts[0]!.totals.delivery,undefined);
+  assert.equal(result.blocked,true);
+  assert.ok(result.regressions.includes('catalog/auto/undo'));
+  assert.throws(()=>reviewRevision(file),/review evidence|diagnostic/i);
+  save({});
+  assert.throws(()=>tallyRevision(file,folder,[vote]));
+  save({diagnostic:true});
+  writeFileSync(join(root,'.design','.eval',baselineRunId,'shots','catalog.png'),'altered');
+  assert.throws(()=>tallyRevision(file,folder,[vote]),/evidence|capture|image/i);
+  assert.ok(!existsSync(join(root,'.design','.eval',plan.runId,'reviews.json')));
+});

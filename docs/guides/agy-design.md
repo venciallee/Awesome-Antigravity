@@ -311,6 +311,8 @@ On a reflowing mobile board, the probe can show two neighboring widths where rep
 
 For independent feedback on a saved revision, create [offline paired ballots](../../plugins/agy-design/evals/visual/README.md#human-review-of-a-saved-revision) for the same states in both builds. Review the images and task for sensitive information first. Share only the assigned HTML with authorized reviewers and keep the answer mapping private.
 
+If a previously working automatic action disappeared, [local diagnosis](../../plugins/agy-design/evals/visual/README.md#inspect-a-dropped-action-without-accepting-the-change) can compare intact matching states without a delivery vote. The regression remains a blocker.
+
 When a result changes away from the selector, try two consecutive choices with enlarged text. Check that both the previous and the new selection are readable at the time of each change. For a possible diagram warning, check whether the lines really connect nodes before changing the artwork. Deliberate crossings can carry information in a map or plot.
 
 For a row of icons, `design_probe` can compare the gaps between icon boxes with the gap to nearby text. It also reports trailing icons that wrap onto a line of their own in supported flex layouts, including at 320 px during a clean mobile reflow check. Inspect the screenshot before changing the layout. SVG boxes may include empty space. Preserve separate touch targets when adjusting visible button sizes.
@@ -686,6 +688,8 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 在支持重排的移动画板上，若多行高度一起突变，探测可以给出相邻宽度的对照图。查看两侧的文字截断和首屏内容量。有限采样可能漏掉中间变化，诊断图不计入验收证据。
 
 可为同一组操作的前稿和改稿生成[离线盲评页](../../plugins/agy-design/evals/visual/README.md#human-review-of-a-saved-revision)。先核对题面和画面中的敏感信息。只向获准的评审者提供各自的 HTML，保留私有的选项对应表。
+
+如果原来能用的自动操作在改稿中消失，可用[本地诊断](../../plugins/agy-design/evals/visual/README.md#inspect-a-dropped-action-without-accepting-the-change)比较证据完整的匹配画面。该模式不设交付票，操作回归仍阻止交付。
 
 当选择控件和结果分开显示时，放大文字后连续切换两次，核对每次操作前后能否看清原选择和新结果。如果工具提示疑似图表连线交叉，请先确认线条是否连接节点。地图和曲线图中的交叉可能表达必要的信息。
 

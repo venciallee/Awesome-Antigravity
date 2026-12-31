@@ -6,7 +6,7 @@ import { dimensions } from './analysis.mjs';
 import { hash } from './baseline.mjs';
 
 // Embed a presentation only. The mapping and the answers remain with the coordinator.
-function screen(items, token, reading) {
+function screen(items, token, reading, diagnostic) {
   const $ = (id) => document.getElementById(id);
   let i = 0,
     started,
@@ -46,7 +46,7 @@ function screen(items, token, reading) {
       return;
     }
     renderFrames(x);
-    fields(['craft', 'task', 'delivery']);
+    fields(diagnostic ? ['craft','task'] : ['craft', 'task', 'delivery']);
     $('go').textContent = '锁定选择，继续分项评价';
     $('go').disabled = true;
     Promise.all(Array.from(document.images, im => im.decode())).then(() => {
@@ -133,7 +133,7 @@ function screen(items, token, reading) {
   };
   next();
 }
-export function page(items, token, reading, responsive = false) {
+export function page(items, token, reading, responsive = false, diagnostic = false) {
   const safe = (x) => JSON.stringify(x).replaceAll('<', '\\u003c');
   return `<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';script-src 'unsafe-inline';form-action 'none'">
@@ -144,8 +144,8 @@ export function page(items, token, reading, responsive = false) {
  fieldset{border:0;border-top:1px solid #ced3ce;padding:12px 0;margin:10px 0}legend{font-weight:600}label{display:inline-block;margin:5px 16px 6px 0}
  input,button,a{font:inherit;padding:12px}button,a{background:#194d45;color:white;border:0;border-radius:9px;display:inline-block;margin-top:12px}
  ${responsive ? 'main{max-width:1080px}figure{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}figcaption{grid-column:1/-1;white-space:normal}figure img{display:block;max-width:100%;margin:0 auto}header{z-index:1}#frames.expanded figure{display:block}#frames.expanded img{max-width:none;margin:8px auto}' : ''}
- </style><main id="app"><header id="title"></header>${responsive ? '<label><input type="checkbox" id="expand"> 逐张查看原图</label>' : ''}<div id="frames"></div><form id="form"><div id="fields"></div><button id="go"></button></form></main>
- <script>(${screen.toString()})(${safe(items)},${safe(token)},${reading})</script></html>`;
+ </style><main id="app">${diagnostic?'<small>仅比较画面和任务信息，不用于交付验收。</small>':''}<header id="title"></header>${responsive ? '<label><input type="checkbox" id="expand"> 逐张查看原图</label>' : ''}<div id="frames"></div><form id="form"><div id="fields"></div><button id="go"></button></form></main>
+ <script>(${screen.toString()})(${safe(items)},${safe(token)},${reading},${diagnostic})</script></html>`;
 }
 export function issue(dir, person, kind, entries, out) {
   check(
@@ -177,7 +177,8 @@ export function issue(dir, person, kind, entries, out) {
   }
   check(items.length, 'No eligible pairs');
   save(join(keys, token + '.json'), { token, person, kind, map });
-  save(out, page(items, token, kind === 'reading', entries.every(e=>e.arm==='revision')));
+  const diagnostic = entries.every(e=>e.arm==='diagnostic');
+  save(out, page(items, token, kind === 'reading', diagnostic || entries.every(e=>e.arm==='revision'),diagnostic));
   return token;
 }
 export function decode(key, response) {
@@ -196,6 +197,10 @@ export function decode(key, response) {
     }
     const labels = m.swap ? ['after', 'before', 'tie', 'neither'] : ['before', 'after', 'tie', 'neither'];
     for (const [i, k] of dimensions.entries()) {
+      if (m.arm==='diagnostic' && k==='delivery') {
+        check(first?.delivery === undefined, 'A diagnostic cannot include a delivery vote');
+        continue;
+      }
       const v = (i < 3 ? first : second)?.[k];
       check(['0', '1', '2', '3'].includes(v), 'Expected locked primary and secondary choices');
       record[k] = labels[Number(v)];

@@ -1,22 +1,37 @@
 import { dirname, join, resolve } from 'node:path';
 import { currentProof } from '../../runtime/dist/eval/proof.js';
 import { readRun, compareRuns } from '../../runtime/dist/eval/revisions.js';
-import { compareFrames } from '../../runtime/dist/eval/review.js';
+import { compareFrames, lostActionPictures } from '../../runtime/dist/eval/review.js';
 import { check, digest, json, makeFlows, png, save } from './core.mjs';
 import { reviewPanel } from './model-review.mjs';
 
 // The plan names visible decisions, not screenshots supplied by the revision author.
 // Resolve both sides from the same positions in two verified probe inventories.
 export function revisionEvidence(path) {
-  const { workspace, baselineRunId, runId, flows } = json(path);
+  return evidence(path, false);
+}
+
+function evidence(path, diagnostic) {
+  const { workspace, baselineRunId, runId, flows, diagnostic: requested } = json(path);
+  check((requested ?? false) === diagnostic, 'Diagnostic plans are only for offline human diagnosis');
   check(typeof workspace === 'string' && workspace.trim(), 'Expected a local workspace');
   const root = resolve(dirname(path), workspace);
   const before = readRun(root, baselineRunId),
     after = readRun(root, runId);
   check(currentProof(root, runId).status !== 'stale', 'Stale revision. Repeat the saved plan.');
-  const visual = compareFrames(root, baselineRunId, after);
+  const visual = diagnostic
+    ? { pairs: lostActionPictures(root, baselineRunId, after).pictures, missing: [] }
+    : compareFrames(root, baselineRunId, after);
   const comparison = compareRuns(root, before, after, visual);
-  check(!comparison.missing.length, 'Incomparable runs. Inspect missing checks and captures.');
+  if (diagnostic) {
+    check(comparison.status === 'regressed' && after.actionCoverage.lost.every(target =>
+      target.passed && comparison.regressions.includes(target.boardId + '/auto/' + target.click) &&
+      before.interactions.some(step=>step.mode==='auto' && step.passed &&
+        step.boardId===target.boardId && step.click===target.click)
+    ), 'Expected a previously working automatic action to be lost');
+    check(comparison.missing.every(gap=>gap==='incomplete review evidence'),
+      'Additional evidence gaps prevent diagnosis');
+  } else check(!comparison.missing.length, 'Incomparable runs. Inspect missing checks and captures.');
   check(Array.isArray(flows) && flows.length && flows.length <= 24, 'Expected 1–24 flows');
   const selections = flows.map(({ id, group, task, frames }) => {
     check(Array.isArray(frames) && frames.length >= 2 && frames.length <= 4, 'Choose 2–4 states');
@@ -36,6 +51,7 @@ export function revisionEvidence(path) {
     return { id, group, task, a: side('before'), b: side('after') };
   });
   const record = {
+    ...(diagnostic ? {diagnostic:true, blocked:true, missing:comparison.missing} : {}),
     baselineRunId,
     runId,
     planHash: after.proof.planHash,
@@ -53,7 +69,14 @@ export function revisionEvidence(path) {
 }
 
 export function prepareRevision(path) {
-  const { root, record, fingerprint } = revisionEvidence(path);
+  return loadCases(revisionEvidence(path));
+}
+
+export function prepareDiagnostic(path) {
+  return loadCases(evidence(path, true));
+}
+
+function loadCases({ root, record, fingerprint }) {
   const { selections } = record;
   const cases = makeFlows(selections, root);
   for (const [i, sample] of cases.entries()) {
