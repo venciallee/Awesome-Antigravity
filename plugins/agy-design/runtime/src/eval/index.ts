@@ -870,6 +870,7 @@ export async function runDesignProbe(
     ...(targetBoards.every(b=>b.uid) ? {boardUids:Object.fromEntries(targetBoards.map(b=>[b.id,b.uid!]))} : {}),
     ...(carried ? {coverageFrom:carried.runId} : {}),
     themePairs,controls:Object.fromEntries(cdpRes.surfaces??[]),
+    observations:Object.fromEntries(cdpRes.observations??[]),
     observed:Object.fromEntries(cdpRes.observed??[]),compositions,layoutReview:layoutReview.comparisons,
     replay:opts?.saveDraft||opts?.repeatBaseline?{interactionChecks:checks,journeys,playbackChecks,activePacks:packIds,layers,evidenceProfile:profile,themePairs}:undefined,
     evidence,

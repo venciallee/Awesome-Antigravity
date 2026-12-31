@@ -20,6 +20,12 @@ Decide what feeling belongs to the audience and situation. A quiet technical dec
 
 Use a reference to understand the decisions that create its effect. Different proportions can preserve or improve that effect. Keep viewports comparable for a fair test. If the brief explicitly requires exact dimensions, check those separately.
 
+## Inspect a captured board
+
+For a requested visual inspection, open the saved screenshot first. Record the dominant element and the reading obstacle before consulting diagnostics. With the same run and board, use `design_get_manifest` with `view:"review", look:true, runId, boardId` when those project images may be shown in this conversation. Verify the work loaded. The four views show one initial state. Compare the thumbnail, grayscale and blur with the full-size image. A busy contrast region or a shift in text density suggests where to inspect. Neither implies a defect. Check the actual action and scrolled states separately.
+
+For an approved reference compare the same task, viewport, text scale, theme and state. Identify a specific strength and a tradeoff. Distinguish a project reference from expert evidence. With no match, state that gap. Keep the blind review independent of this diagnostic pass. Compare model and human decisions by dimension after votes are locked.
+
 ## What supports a conclusion
 
 Use these questions as starting points. Extend them for the medium, audience, content and constraints. Keep evidence of real operation separate from the visual judgment.

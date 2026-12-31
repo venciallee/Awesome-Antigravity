@@ -3,6 +3,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 export interface Run {
+  observations?: Record<string, import('./observation.ts').Observation>; // Absent on older runs.
   geometry?: Record<string, string>;
   runId: string;
   proof?: {
@@ -201,7 +202,11 @@ export function inspectRun(root: string, report: Run, prior?: Run) {
     report.findings?.some((f) => ['P0', 'P1'].includes(f.severity))
   )
     failed.push('probe');
-  const digest = hash(JSON.stringify([runId, report.proof?.build, report.proof?.planHash, images]));
+  // Historical inventories did not include DOM observations.
+  const digest = hash(JSON.stringify([
+    runId, report.proof?.build, report.proof?.planHash, images,
+    ...(report.observations ? [report.observations] : []),
+  ]));
   if (report.proof?.reviewHash && report.proof.reviewHash !== digest) gaps.push('Changed review captures');
   return {
     runId,
@@ -214,6 +219,18 @@ export function inspectRun(root: string, report: Run, prior?: Run) {
     digest,
     batches: Math.ceil(images.length / batchSize),
   };
+}
+
+export function initialEvidence(root:string,id:string,board:string){
+  const report=load(root,id),packet=inspectRun(root,report);
+  if(!report.proof?.reviewHash||packet.digest!==report.proof.reviewHash||!report.proof.boardIds.includes(board))
+    throw Error('Missing or changed review evidence. Repeat the probe.');
+  const shot=packet.images.find(pic=>pic.board===board&&pic.file==='shots/'+board+'.png');
+  const observation=report.observations?.[board];
+  if(!shot||!observation) throw Error('Missing initial observations. Run design_probe with layer 1 and Chrome.');
+  const bytes=readFileSync(local(runDir(root,id),shot.file));
+  if(hash(bytes)!==shot.sha256)throw Error('Changed initial screenshot');
+  return {bytes,observation,source:{runId:id,board,build:report.proof.build,planHash:report.proof.planHash,reviewHash:packet.digest,sha256:shot.sha256},probe:packet.status};
 }
 
 export function inventory(root: string, id: string, previousId?: string) {

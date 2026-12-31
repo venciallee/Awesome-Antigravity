@@ -1,3 +1,4 @@
+import {observePage,type Observation} from './observation.ts';
 import { createHash } from 'node:crypto';
 import { themeDestinations } from '../storage/theme-links.ts';
 import { unionArea, visibleBounds } from './geometry.ts';
@@ -67,6 +68,7 @@ export interface CdpProbeOptions {
 export interface CdpProbeOutcome {
   readonly frames?: Map<string,Relationships>;
   readonly surfaces?: Map<string,ControlSurface>;
+  readonly observations?: Map<string, Observation>; // Initial frame only.
   readonly observed?:Map<string,ObservedStyles>;
   readonly compositions?:Map<string,Composition>;
   readonly routes?: StepResult[];
@@ -2828,6 +2830,7 @@ export async function runCdpProbes(
   const snapshots: Record<string, string> = {};
   const frames=new Map<string,Relationships>();
   const surfaces=new Map<string,ControlSurface>();
+  const observations=new Map<string,Observation>();
   const observed=new Map<string,ObservedStyles>();
   const compositions=new Map<string,Composition>();
   const interactions: InteractionResult[] = [];
@@ -2864,10 +2867,12 @@ export async function runCdpProbes(
       const { board, html } = item;
       const boardFindings: EvalFinding[] = [];
       const jsErrors: string[] = [];
+      const errorKinds=new Set<string>();
       let mounted: Awaited<ReturnType<typeof mountImages>> | undefined;
 
       const offExc = client.on('Runtime.exceptionThrown', (params) => {
         const details = params['exceptionDetails'] as { text?: string; exception?: {description?: string} } | undefined;
+        errorKinds.add('exception');
         jsErrors.push(details?.exception?.description?.split('\n')[0] ?? details?.text ?? 'Uncaught runtime exception');
       });
       const offConsole = client.on('Runtime.consoleAPICalled', (params) => {
@@ -2875,6 +2880,7 @@ export async function runCdpProbes(
           (params['args'] as Array<{value?: string}>)?.[0]?.value === '[AGY Preview logic]')) {
           const args = params['args'] as Array<{ value?: unknown; description?: string }> | undefined;
           const msg = args?.map((a) => String(a.value ?? a.description ?? '')).join(' ') ?? 'console.error';
+          errorKinds.add('console');
           jsErrors.push(msg);
         }
       });
@@ -2908,6 +2914,17 @@ export async function runCdpProbes(
         const shotPath = join(shotsDir, `${board.id}.png`);
         writeFileSync(shotPath, shotBuf);
         screenshots[board.id] = shotPath;
+        // Keep optional visual observations out of the scoring and action paths.
+        if (runLayer1) {
+          try {
+            const facts = await client.evaluate<ReturnType<typeof observePage>>(
+              '(' + observePage.toString() + ')(' + visibleBounds.toString() + ',' + unionArea.toString() + ')',
+            );
+            observations.set(board.id, { ...facts, errors: { count: jsErrors.length, kinds: [...errorKinds] } });
+          } catch {
+            // A missing observation blocks inspection without invalidating unrelated checks.
+          }
+        }
 
         // Auto-persist crisp lossless PNG thumbnail + contentHash sidecar into .design/snapshots/
         if (opts.snapshotsDir) {
@@ -3415,7 +3432,7 @@ export async function runCdpProbes(
 
     return {
       chromiumAvailable: true,
-      frames,routes,surfaces,observed,compositions,
+      frames,routes,surfaces,observed,observations,compositions,
       findings,
       screenshots,
       snapshots,

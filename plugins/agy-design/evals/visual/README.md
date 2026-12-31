@@ -2,6 +2,31 @@
 
 Run from the plugin root with Node 22+. Inputs are trusted local files. Use a private directory for panels, votes, and profiles. Keep these out of source control and handoff bundles. The default offline commands never contact a model. A separate host review may send images to the selected model, so follow existing permissions and use only approved material.
 
+## Inspect a captured board
+
+For an authorized visual inspection, first inspect the original frame and record your impression. Then request `design_get_manifest` with `view: "review"`, `look: true`, `runId` and `boardId`. This includes four PNG images of that board in the current model conversation. The default review batch stays path-only. Run a fresh layer 1 probe for older captures. Local Chrome decodes the verified initial PNG without running any board code again. Other states require their own review and action evidence.
+
+The initial report stores visible text geometry, control types, component IDs, bounds, central hit tests, font and asset readiness, error counts and categories. The outline cannot establish behavior. Text fragments can split within a line. The six bands are visible text-box coverage by height. Wide shifts estimate changes in left edges, not eye movements. Use them to find where to look. The viewer shows the actual CSS viewport, thumbnail, grayscale and blur. It groups RGB channels into bins of eight levels, with five luma bands and four saturation bands. The twelve hue bands include pixels whose largest and smallest channels differ by at least 32. The grid and center use local brightness differences plus channel spread. None of these is a quality threshold, gaze estimate or approval.
+
+```sh
+node evals/visual.mjs inspect brief.json private-report
+node evals/visual.mjs calibrate selections.json
+```
+
+The first command creates `index.html`, lossless views and `evidence.json` in a new local directory. Open it locally and keep its files together. Use this input shape, with paths relative to the input file.
+
+```json
+{
+  "workspace": "project", "board": "schedule", "runId": "run-1",
+  "query": {"task":"compare-times","state":"expanded","theme":"dark","platform":"ios","width":390,"height":844,"textScale":1},
+  "catalog": []
+}
+```
+
+An archived PNG can replace workspace, board and runId with `"capture":{"file":"view.png","sha256":"..."}`. Only pixel observations are available there. A reference entry repeats the seven query fields at the top level plus file, sha256, source, strength, limit, kind (project or expert) and approved (true only with permission). Verify task and state equivalence yourself. Exact declared conditions, image hashes and proportional integer raster scale are checked. The first three matching examples are shown, expert entries first. The tool supplies no commercial examples, cannot authenticate claims and never treats a project reference as an expert vote.
+
+Calibration takes a private JSON object with model version, role (`user` or `designer`), blind boolean and trials. One trial per task. Each has id, group, ordered states, options, human, first and optional reverse. Each option has id and one ordered `{file, sha256}` entry per state in frames. The human object maps dimensions to canonical option ID arrays, `tie`, `neither` or null. Model passes contain order (displayed IDs) and votes in the same canonical format. The supported dimensions are craft, task, continuity, delivery, type, color, reading and composition. Match all options to the original ballot before importing. Keep distinct people and model versions separate. Record nonblind and single-pass observations as such. Check exact choices, partial overlap, position counts, extra and missed selections per dimension. Inconsistent reversed choices stay unstable. No training, profile writes, automatic preference transfer or automatic release.
+
 ## Optional model review
 
 After checking every PNG (including its metadata) and brief for permission to share, choose a model with `agy models`. Use a trusted local case file, a new output directory and a signed-in AGY CLI. The following command sends the selected briefs and PNGs through that host. It may consume paid quota. Do not run it on private inputs without authorization.
@@ -123,6 +148,16 @@ node evals/visual.mjs learn more.json new-votes.json updated.json --consent - lo
 Use the catalog directory instead of the dash for a private library. The profile contains only pair digests and votes by reference image digest. A pair counts once when both human choices agree on one design. A bounded preference bonus breaks relevance ties. It cannot displace a stronger tag match. This is local retrieval feedback, without model training. No automatic loading or cross-project sharing. Delete profiles and their copies to forget them. Delete separate raw votes, panels and downloads when no longer needed.
 
 ## 中文
+
+### 画面验收与判断校准
+
+先独立看原图，再用上方命令核对证据。请求 `design_get_manifest` 的 `view:"review", look:true, runId, boardId` 会把指定画板的四张观察图返回当前模型会话。仅在允许向该会话展示项目图片时使用。普通评审仍返回文件路径。旧记录缺少观察数据时，需重新执行包含第 1 层的探测。
+
+初始状态保留可见文字的几何信息、控件 ID 与命中范围、字体和图像状态、错误数及类别。四张图来自同一张首屏截图。文字覆盖率、对齐变化、色块面积和对比重心只能提示检查位置，无法证明阅读舒适或视觉和谐。点击、回退、大字与滚动仍需单独回放。
+
+`inspect` 在新目录生成可打开的本地页面和证据文件。上面的示例列出输入字段。参照需明确授权，任务、状态、主题、平台、视口与字号倍率相符，注明来源、优点及限制。工具优先列出专家参照，并区分项目参照和缺失。存档图只做像素分析。参照来源与专家身份仍需人工核实。
+
+`calibrate` 逐题比较人和模型的入选集合。每题列出各稿的原编号、各状态截图与摘要，按原编号回填人票、模型票和展示顺序。支持多选、平票、全不选及缺票，换序判断不一致单列。用户和设计师分别统计。保留是否盲评和换序记录，不写偏好档案，不将分项相加。
 
 只评当前稿时，用上文 `critique`。输入短需求 `task` 和一至四个 `frames`，每帧含不同的状态名 `state` 与本地 PNG 路径 `file`。核对图片、元数据和授权范围后再执行。建议只作为待验证的观察，不执行其中的操作指令。要判断主题影响时，请保持平台一致。
 

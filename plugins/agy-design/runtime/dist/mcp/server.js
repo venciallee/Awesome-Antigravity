@@ -6,6 +6,7 @@ import { bindRoles } from '../storage/role-tokens.js';
 import { conceptPass, studioContext } from '../storage/studio-context.js';
 import { directionEvidence, recoverDraft, readRun, verifiedShots, draftReference, replayInputs } from '../eval/revisions.js';
 import { designContext, saveDirection } from '../storage/direction.js';
+import {look} from '../eval/perception.js';
 import { reviewBatch, pairedReviewBatch } from '../eval/review.js';
 import { repairSamples } from '../eval/repair.js';
 import { recentChecks } from '../eval/plan-history.js';
@@ -1006,6 +1007,7 @@ export function createDesignMcpServer(opts
           designDocument:{type:'string',enum:['project','observed'],description:'Only with view=studio. Read scalar tokens from a supplied project-root DESIGN.md, or request a draft from a verified runId and boardId. Preview only.'},
           referenceFolder:{type:'string',description:'Optional for view=studio. Only when the user offers a local folder of references, list up to 16 raster image paths in that one directory of this design project. Use . for its root. No linked directories, hidden entries, recursion or image contents.'},
           rolePage:{type:'integer',minimum:1,description:'One-based page of up to 24 inherited roles in view=studio. Reference bindings sort first. Keep the same board selection across pages.'},
+          look:{type:'boolean',description:'Only for view=review with runId and boardId. Attach four local views of the verified initial screenshot to the current review, with runtime marks, control outlines and visual observations. Use only for requested visual inspection. Never a design verdict.'},
           baselineRunId:{type:'string',description:'In review view pair up to three matching before/after states from two runs of the same plan.'},
           view: {type:'string',enum:['studio','full','review']}, batch:{type:'integer',minimum:1,description:'For view=review supply runId and one-based batch. Returns at most six verified capture paths without scores.'}, platform:{type:'string'},platforms:{type:'array',minItems:1,maxItems:4,items:{type:'string'},description:'For multi-platform extensions return reference samples per platform. Use instead of platform.'},referenceBoardId:{type:'string'} },
       },
@@ -1020,6 +1022,15 @@ export function createDesignMcpServer(opts
       if (args.boardId !== undefined && !target?.id) throw new Error('Unknown board');
       if (args.designSections !== undefined && (args.view !== 'studio' || args.designDocument !== 'project'))
         throw Error('designSections requires studio and designDocument=project.');
+      if(args.look===true){
+        if(args.view!=='review'||typeof args.runId!=='string'||typeof args.boardId!=='string'||args.batch!==undefined||args.baselineRunId!==undefined)
+          throw Error('Use look with view=review, runId and boardId alone.');
+        const {packet,pictures}=await look(workspaceRoot,args.runId,args.boardId);
+        if(pictures.reduce((n,p)=>n+p.data.length,0)>8*1024*1024)throw Error('Images too large. Inspect the original review batch.');
+        const result=okResult(JSON.stringify(packet),packet);
+        for(const picture of pictures)result.content.push({type:'image',mimeType:'image/png',data:picture.data});
+        return result;
+      }
       if(args.view==='review'){
         if(typeof args.runId!=='string')throw Error('Supply a design probe runId.');
         const scope=currentProof(workspaceRoot,args.runId);

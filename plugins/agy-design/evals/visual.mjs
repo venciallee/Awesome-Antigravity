@@ -48,6 +48,16 @@ function saveBytes(target, i, j, img) {
 
 try {
   switch (command) {
+    case 'inspect': {
+      const {inspect}=await import('./visual/inspect.mjs');
+      output(await inspect(arg,b));
+      break;
+    }
+    case 'calibrate': {
+      const {calibrate}=await import('./visual/calibration.mjs');
+      output(calibrate(arg));
+      break;
+    }
     case 'find':
       output(search(arg, b === '-' ? bundled : b, c ? json(c) : undefined));
       break;
@@ -122,7 +132,7 @@ try {
       output(await fidelity(arg, b));
       break;
     default:
-      throw Error('See evals/visual/README.md: find | panel | model-review | critique | revision-review | product-review | flow-review | agreement | recheck | tally | compare | route | learn | diff');
+      throw Error('See evals/visual/README.md: inspect | calibrate | find | panel | model-review | critique | revision-review | product-review | flow-review | agreement | recheck | tally | compare | route | learn | diff');
   }
 } catch (err) {
   console.error(err.message);
