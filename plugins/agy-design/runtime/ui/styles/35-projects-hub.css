@@ -335,10 +335,6 @@
   flex-shrink: 0;
 }
 
-#hub-btn-game-cg { white-space: nowrap; }
-#hub-cg-current { overflow-wrap: anywhere; height: auto; min-height: 34px; }
-.hub-modal-field[hidden] { display: none; }
-
 @media (max-width: 840px) {
   .hub-topbar {
     flex-wrap: wrap;

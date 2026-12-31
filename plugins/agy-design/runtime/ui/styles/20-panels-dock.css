@@ -432,6 +432,28 @@
   animation: ag-spring-center-up var(--ag-dur-med) var(--ag-ease-spring) both;
 }
 
+/* Keep the existing composer over the canvas. Only replace the empty artboard choices. */
+#ask-cg-title { display: none; }
+#ask-popover[data-cg] { background: var(--ag-bg-panel); }
+#ask-popover[data-cg] #ask-agent-input::placeholder { color: var(--ag-ink-secondary); }
+#app[data-view="canvas"][data-empty-canvas="true"]:has(#ask-popover[data-cg]:not([hidden])) #empty-canvas-stage {
+  display: none;
+}
+#app[data-view="canvas"][data-empty-canvas="true"] #ask-popover[data-cg] {
+  top: 50%;
+  bottom: auto;
+  translate: 0 -50%;
+}
+#app[data-view="canvas"][data-empty-canvas="true"] #ask-popover[data-cg] #ask-cg-title {
+  display: block;
+  position: absolute;
+  bottom: calc(100% + 20px);
+  left: 0;
+  width: 100%;
+  text-align: center;
+  font-size: clamp(18px, 3vw, 22px);
+}
+
 .ask-input-row {
   display: flex;
   align-items: center;
@@ -451,6 +473,8 @@
 }
 
 #ask-workflow {
+  field-sizing: content;
+  cursor: pointer;
   background: var(--ag-surface-2);
   color: var(--ag-ink);
   font: 550 12px var(--ag-font);
@@ -461,7 +485,7 @@
 }
 
 @media (max-width: 450px) {
-  #ask-workflow { flex: 1 1 100%; min-height: 36px; }
+  #ask-workflow, .ask-mode-row .banana-mode { min-height: 36px; }
 }
 
 .banana-mode {

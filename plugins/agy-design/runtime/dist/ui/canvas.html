@@ -1460,6 +1460,28 @@ html, body {
   animation: ag-spring-center-up var(--ag-dur-med) var(--ag-ease-spring) both;
 }
 
+/* Keep the existing composer over the canvas. Only replace the empty artboard choices. */
+#ask-cg-title { display: none; }
+#ask-popover[data-cg] { background: var(--ag-bg-panel); }
+#ask-popover[data-cg] #ask-agent-input::placeholder { color: var(--ag-ink-secondary); }
+#app[data-view="canvas"][data-empty-canvas="true"]:has(#ask-popover[data-cg]:not([hidden])) #empty-canvas-stage {
+  display: none;
+}
+#app[data-view="canvas"][data-empty-canvas="true"] #ask-popover[data-cg] {
+  top: 50%;
+  bottom: auto;
+  translate: 0 -50%;
+}
+#app[data-view="canvas"][data-empty-canvas="true"] #ask-popover[data-cg] #ask-cg-title {
+  display: block;
+  position: absolute;
+  bottom: calc(100% + 20px);
+  left: 0;
+  width: 100%;
+  text-align: center;
+  font-size: clamp(18px, 3vw, 22px);
+}
+
 .ask-input-row {
   display: flex;
   align-items: center;
@@ -1479,6 +1501,8 @@ html, body {
 }
 
 #ask-workflow {
+  field-sizing: content;
+  cursor: pointer;
   background: var(--ag-surface-2);
   color: var(--ag-ink);
   font: 550 12px var(--ag-font);
@@ -1489,7 +1513,7 @@ html, body {
 }
 
 @media (max-width: 450px) {
-  #ask-workflow { flex: 1 1 100%; min-height: 36px; }
+  #ask-workflow, .ask-mode-row .banana-mode { min-height: 36px; }
 }
 
 .banana-mode {
@@ -2414,10 +2438,6 @@ html, body {
   gap: 8px;
   flex-shrink: 0;
 }
-
-#hub-btn-game-cg { white-space: nowrap; }
-#hub-cg-current { overflow-wrap: anywhere; height: auto; min-height: 34px; }
-.hub-modal-field[hidden] { display: none; }
 
 @media (max-width: 840px) {
   .hub-topbar {
@@ -5335,8 +5355,9 @@ html, body {
 
           <!-- Single-Layer Borderless Ask Antigravity Popover (Hidden by default) -->
           <div id="ask-popover" hidden role="dialog" aria-label="Ask Antigravity">
+            <h1 class="empty-stage-title" id="ask-cg-title">What would you like to create?</h1>
             <div class="ask-input-row">
-              <input id="ask-agent-input" type="text" placeholder="Describe a screen, layout, or change..." autocomplete="off" />
+              <input id="ask-agent-input" type="text" aria-label="Design request" placeholder="Describe a screen, layout, or change..." autocomplete="off" />
               <button type="button" class="ask-submit-btn" id="ask-agent-submit" title="Send to Antigravity" aria-label="Send prompt">
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="13" x2="8" y2="3.5"/><polyline points="4 7.5 8 3.5 12 7.5"/></svg>
               </button>
@@ -5347,7 +5368,7 @@ html, body {
               </select>
               <label class="banana-mode">
                 <input type="checkbox" id="ask-banana" aria-describedby="ask-banana-hint" />
-                Banana Design
+                <span id="ask-banana-label">Banana Design</span>
               </label>
               <span id="ask-banana-hint">Compare two concepts via online image generation</span>
             </div>
@@ -24017,12 +24038,7 @@ class ChromeController {
       sendBtn.style.display = 'inline-flex';
       sendBtn.textContent = isLiveChat ? 'Send' : 'Copy';
     }
-    const askInput = document.getElementById('ask-agent-input')                           ;
-    if (askInput) {
-      askInput.placeholder = isLiveChat
-        ? 'Describe a screen, layout, or change...'
-        : 'Describe a design (use /design side pane for live AI)...';
-    }
+    this.syncWorkflowHint();
   }
 
          syncSurfaceModeButton()       {
@@ -24107,20 +24123,33 @@ class ChromeController {
     const picker = document.getElementById('ask-workflow')                            ;
     if (picker) {
       if (!nextOpen || startBanana || mode) picker.value = nextOpen && mode ? mode : '';
-      this.syncWorkflowHint(picker.value);
+      this.syncWorkflowHint();
     }
     if (nextOpen) {
       const input = document.getElementById('ask-agent-input')                           ;
-      if ((startBanana || mode) && input) input.value = '';
+      if (startBanana && input) input.value = '';
       input?.focus();
     }
   }
 
-          syncWorkflowHint(value        )       {
+          syncWorkflowHint()       {
+    const picker = document.getElementById('ask-workflow')                            ;
+    const mode = cgMode(picker?.value ?? '');
+    document.getElementById('ask-popover')?.toggleAttribute('data-cg', !!mode);
+    const input = document.getElementById('ask-agent-input')                           ;
+    if (input) {
+      input.placeholder = mode ? cgModes[mode].placeholder
+        : document.getElementById('app')?.dataset.liveChat === 'true'
+          ? 'Describe a screen, layout, or change...'
+          : 'Describe a design (use /design side pane for live AI)...';
+    }
+    const label = document.getElementById('ask-banana-label');
+    if (label) label.textContent = mode ? 'Banana · Online art' : 'Banana Design';
     const hint = document.getElementById('ask-banana-hint');
-    if (hint) hint.textContent = cgMode(value)
-      ? 'Optional online concept art for this scene'
-      : 'Compare two concepts via online image generation';
+    if (hint) {
+      hint.hidden = !!mode;
+      hint.textContent = mode ? 'Generate concept art online when you send' : 'Compare two concepts online';
+    }
   }
 
          setAskBusy(busy         )       {
@@ -24252,9 +24281,9 @@ class ChromeController {
     const picker = byId('ask-workflow')                            ;
     if (picker) {
       picker.options.length = 1;
-      for (const [mode, label] of Object.entries(cgModes)) picker.add(new Option(label, mode));
+      for (const [mode, { label }] of Object.entries(cgModes)) picker.add(new Option(label, mode));
       picker.addEventListener('change', () => {
-        this.syncWorkflowHint(picker.value);
+        this.syncWorkflowHint();
         this.setAskStatus(null);
         byId('ask-agent-input')?.focus();
       }, { signal });
@@ -24496,9 +24525,10 @@ exports["ChromeController"] = ChromeController;
   __agDef("./ue/design-mode.js", function(exports, __agReq, module) {
 // The choice belongs to the current brief. It must not change a project's platform.
 const cgModes = {
-  game: 'Game',
-  cg: 'CG animation',
-  transition: 'Cutscene to gameplay',
+  auto: { label: 'Game & CG', placeholder: 'Describe a game, scene or action…' },
+  game: { label: 'Game', placeholder: 'What should the player do?' },
+  cg: { label: 'CG animation', placeholder: 'Describe the shot, movement or light…' },
+  transition: { label: 'Cutscene to gameplay', placeholder: 'When does the player take control?' },
 };
 function cgMode(value        )                     {
   return Object.hasOwn(cgModes, value) ? value           : undefined;
@@ -24513,7 +24543,7 @@ function designPrompt(brief        , mode                    , banana         ) 
     return banana ? '/design banana ' + text.replace(/^\/design(?:\s+|$)/i, '') : text;
   }
   const body = text.replace(/^\/design(?:-cg)?(?:\s+|$)/i, '');
-  const prefix = explicit ? '/design-cg' : '/design-cg ' + mode;
+  const prefix = explicit || mode === 'auto' ? '/design-cg' : '/design-cg ' + mode;
   const request = [prefix, body].filter(Boolean).join(' ');
   return banana && body ? request + '\nUse Banana for concept art only. Keep the result playable or replayable.' : request;
 }
@@ -25065,7 +25095,7 @@ exports["EMPTY_ARTBOARD_PRESETS"] = EMPTY_ARTBOARD_PRESETS;
 const { copyTextToClipboard, escapeHtml, escapeHtmlAttr, formatPlatformLabel } = __agReq("./ue/dom-utils.js");
 const { CSS_CASCADE_LAYER_ORDER } = __agReq("./engine/constants.js");
 const { resolveBoardSurfaceMode } = __agReq("./engine/board-mounter.js");
-const { cgMode, cgModes,                                                  } = __agReq("./ue/design-mode.js");
+const { cgModes,                       } = __agReq("./ue/design-mode.js");
 
                                            
                                                                                                  
@@ -25645,7 +25675,7 @@ class ProjectsHubController {
     await this.refreshData();
   }
 
-         openNewProjectModal(mode         )       {
+         openNewProjectModal()       {
     if (!this.openState) {
       this.openState = true;
       this.root.dataset.open = 'true';
@@ -25659,7 +25689,7 @@ class ProjectsHubController {
     }
     this.modal = {
       kind: 'new-project',
-      intent: { banana: false, mode },
+      banana: false,
       name: '',
       storage: 'standalone',
       linkedWorkspacePath: this.currentAntigravityWorkspace ?? '',
@@ -25866,7 +25896,7 @@ class ProjectsHubController {
             </svg>
           </button>
           <button type="button" class="hub-icon-btn" id="hub-btn-theme" aria-label="Toggle theme" title="Toggle Dark / Light"></button>
-          <button type="button" class="hub-ghost-btn" id="hub-btn-game-cg">Game &amp; CG</button>
+          <button type="button" class="hub-ghost-btn" id="hub-btn-game-cg" title="Open Game &amp; CG in the current canvas">${escapeHtml(cgModes.auto.label)}</button>
           <button type="button" class="hub-primary-btn" id="hub-btn-new-project">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M8 3.25V12.75M3.25 8H12.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
@@ -25901,7 +25931,11 @@ class ProjectsHubController {
       this.syncThemeButton();
     }, { signal });
     this.root.querySelector('#hub-btn-new-project')?.addEventListener('click', () => this.openNewProjectModal(), { signal });
-    this.root.querySelector('#hub-btn-game-cg')?.addEventListener('click', () => this.openNewProjectModal('game'), { signal });
+
+    this.root.querySelector('#hub-btn-game-cg')?.addEventListener('click', () => {
+      this.close();
+      this.host.onOpenDesign({ mode: 'auto', banana: false });
+    }, { signal });
 
     const searchInput = this.root.querySelector                  ('#hub-search-input');
     const clearBtn = this.root.querySelector                   ('#hub-search-clear');
@@ -27019,7 +27053,6 @@ class ProjectsHubController {
     const state = this.modal;
 
     if (state.kind === 'new-project') {
-      const current = state.intent.mode && this.projects.find(p => !p.archived && p.rootPath === this.host.getCurrentWorkspaceRoot());
       const agOptionsHtml = [
         `<option value=""${!state.linkedWorkspacePath ? ' selected' : ''}>None (Unlinked Draft)</option>`,
         ...this.antigravityProjects.map(
@@ -27030,19 +27063,10 @@ class ProjectsHubController {
 
       backdrop.innerHTML = `
         <div class="hub-modal-card" role="dialog" aria-modal="true" aria-label="Create Design Project">
-          <h2 class="hub-modal-title">${state.intent.mode ? 'Game &amp; CG Designer' : 'New Design Project'}</h2>
-          ${state.intent.mode ? `
+          <h2 class="hub-modal-title">New Design Project</h2>
           <label class="hub-modal-field">
-            <span>Workflow</span>
-            <select id="hub-cg-mode" class="hub-modal-input" ${state.busy ? 'disabled' : ''}>
-              ${Object.entries(cgModes).map(([id, label]) =>
-                `<option value="${id}" ${id === state.intent.mode ? 'selected' : ''}>${label}</option>`).join('')}
-            </select>
-          </label>
-          ${current ? `<button type="button" class="hub-ghost-btn" id="hub-cg-current" ${state.busy ? 'disabled' : ''}>Continue in ${escapeHtml(current.title)}</button>` : ''}` : ''}
-          <label class="hub-modal-field">
-            <span>${state.intent.mode ? 'New project name' : 'Project name'}</span>
-            <input id="hub-new-proj-name" class="hub-modal-input" type="text" placeholder="${state.intent.mode ? 'e.g. Forest at dusk' : 'e.g. Billing Console Redesign'}" value="${escapeHtmlAttr(state.name)}" />
+            <span>Project name</span>
+            <input id="hub-new-proj-name" class="hub-modal-input" type="text" placeholder="e.g. Billing Console Redesign" value="${escapeHtmlAttr(state.name)}" />
           </label>
           ${
             this.antigravityProjects.length > 0
@@ -27059,7 +27083,7 @@ class ProjectsHubController {
               <button type="button" class="hub-chip" data-new-storage="repo" data-active="${state.storage === 'repo'}">Store in Repo .design/</button>
             </div>
           </div>
-          <div class="hub-modal-field" ${state.intent.mode ? 'hidden' : ''}>
+          <div class="hub-modal-field">
             <span>Primary platform (optional)</span>
             <div class="hub-filters" role="group" aria-label="Platform">
               <button type="button" class="hub-chip" data-new-plat="" data-active="${state.platform === ''}">Auto</button>
@@ -27071,10 +27095,10 @@ class ProjectsHubController {
           </div>
           <div class="hub-modal-field">
             <label class="banana-mode">
-              <input type="checkbox" id="hub-new-banana" aria-describedby="hub-banana-hint" ${state.intent.banana ? 'checked' : ''} ${state.busy ? 'disabled' : ''} />
+              <input type="checkbox" id="hub-new-banana" aria-describedby="hub-banana-hint" ${state.banana ? 'checked' : ''} ${state.busy ? 'disabled' : ''} />
               Banana Design
             </label>
-            <span id="hub-banana-hint">${state.intent.mode ? 'Open Ask to describe your scene. Check Banana for online concept art when you send your brief.' : 'Open Ask to describe your first two concepts. Online generation starts only when you send a brief.'}</span>
+            <span id="hub-banana-hint">Open Ask to describe your first two concepts. Online generation starts only when you send a brief.</span>
           </div>
           <div class="hub-modal-footer">
             <button type="button" class="hub-ghost-btn" id="hub-modal-cancel">Cancel</button>
@@ -27084,15 +27108,6 @@ class ProjectsHubController {
       `;
 
       const nameInput = backdrop.querySelector                  ('#hub-new-proj-name');
-      const picker = backdrop.querySelector                   ('#hub-cg-mode');
-      picker?.addEventListener('change', () => {
-        state.intent.mode = cgMode(picker.value) ?? state.intent.mode;
-      });
-      backdrop.querySelector('#hub-cg-current')?.addEventListener('click', () => {
-        if (!state.intent.mode || !current || state.busy || this.host.getCurrentWorkspaceRoot() !== current.rootPath) return;
-        this.close();
-        this.host.onOpenDesign(state.intent);
-      });
       const agSelect = backdrop.querySelector                   ('#hub-new-proj-ag');
       agSelect?.addEventListener('change', () => {
         if (this.modal?.kind === 'new-project') {
@@ -27101,7 +27116,7 @@ class ProjectsHubController {
       });
       const banana = backdrop.querySelector                  ('#hub-new-banana');
       banana?.addEventListener('change', () => {
-        state.intent.banana = banana.checked;
+        state.banana = banana.checked;
       });
       nameInput?.focus();
       nameInput?.addEventListener('input', () => {
@@ -27542,7 +27557,7 @@ class ProjectsHubController {
       if (this.modal !== creating) return;
       this.modal = null;
       this.close();
-      if (creating.intent.mode || creating.intent.banana) this.host.onOpenDesign(creating.intent);
+      if (creating.banana) this.host.onOpenDesign({ banana: true });
     } else {
       if (this.modal?.kind === 'new-project') {
         this.modal.busy = false;

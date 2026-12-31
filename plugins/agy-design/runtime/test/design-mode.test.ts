@@ -8,6 +8,8 @@ test('route only explicit Game & CG modes, leaving normal Ask and Banana intact'
   }
   for (const text of ['unknown', '__proto__', 'constructor', '']) assert.equal(cgMode(text), undefined);
   assert.equal(designPrompt('  ', 'game', true), '');
+  assert.equal(designPrompt('Follow a running dog', cgMode('auto'), false), '/design-cg Follow a running dog');
+  assert.equal(designPrompt('/design-cg cg Turn', 'auto', false), '/design-cg cg Turn');
   assert.equal(designPrompt('/design Move left', undefined, true), '/design banana Move left');
   assert.equal(designPrompt('Move left', undefined, false), 'Move left');
   assert.equal(designPrompt('/design banana tea', 'cg', true), '/design banana tea');

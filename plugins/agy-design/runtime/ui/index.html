@@ -217,8 +217,9 @@
 
           <!-- Single-Layer Borderless Ask Antigravity Popover (Hidden by default) -->
           <div id="ask-popover" hidden role="dialog" aria-label="Ask Antigravity">
+            <h1 class="empty-stage-title" id="ask-cg-title">What would you like to create?</h1>
             <div class="ask-input-row">
-              <input id="ask-agent-input" type="text" placeholder="Describe a screen, layout, or change..." autocomplete="off" />
+              <input id="ask-agent-input" type="text" aria-label="Design request" placeholder="Describe a screen, layout, or change..." autocomplete="off" />
               <button type="button" class="ask-submit-btn" id="ask-agent-submit" title="Send to Antigravity" aria-label="Send prompt">
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="13" x2="8" y2="3.5"/><polyline points="4 7.5 8 3.5 12 7.5"/></svg>
               </button>
@@ -229,7 +230,7 @@
               </select>
               <label class="banana-mode">
                 <input type="checkbox" id="ask-banana" aria-describedby="ask-banana-hint" />
-                Banana Design
+                <span id="ask-banana-label">Banana Design</span>
               </label>
               <span id="ask-banana-hint">Compare two concepts via online image generation</span>
             </div>

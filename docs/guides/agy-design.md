@@ -87,7 +87,7 @@ Start by typing `/design` to open the side-pane canvas immediately, or send a fu
 
 #### Games and animation
 
-Start with `/design-cg` in chat or **Game & CG** in Design Studio. Choose **Game**, **CG animation** or **Cutscene to gameplay**. Continue in the current canvas or name a new project. You can also choose a workflow in **Ask**. The choice applies to one request. Banana is optional and uses online generation for concept art. Opening the dialog sends nothing. If Studio cannot send, copy the request to Antigravity chat.
+Use `/design-cg` in chat or click **Game & CG** in Design Studio to open **Ask** on the current canvas. Describe what you want and send it. Studio leaves the choice of medium to the agent unless you select **Game**, **CG animation** or **Cutscene to gameplay** in Ask. To start a separate project, use **New Project** first, then select **Game & CG** in Ask. Each choice applies to one request. Banana is optional and requests online concept art only when you send. If Studio cannot send, copy the request to Antigravity chat.
 
 - `/design-cg game` Make a bell game. Miss once, then ring two bells without resetting.
 - `/design-cg cg` Show a dog moving from a trot to a stop. Keep the paws and shoulder motion visible.
@@ -286,7 +286,7 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 #### 游戏与动画
 
-在聊天中输入 `/design-cg`，或从 Design Studio 的 **Game & CG** 进入。可选游戏、CG 动画或过场转操控，继续当前项目或新建项目。已有画板也能在 **Ask** 中切换模式。选择只对本次请求生效。勾选 Banana 后，发送需求时才会请求在线生成概念图。工作台无法发送时可复制请求到 Antigravity 聊天。
+在聊天中输入 `/design-cg`，或点 Design Studio 的 **Game & CG**，直接在当前画布的 **Ask** 里描述需求。默认由模型根据描述判断类型，也可以在 Ask 里指定游戏、CG 动画或过场转操控。想单独建项目，先点 **New Project**，再在新画布的 Ask 里选 **Game & CG**。选择只对本次请求生效。勾选 Banana 后，发送需求时才会请求在线生成概念图。工作台无法发送时可复制请求到 Antigravity 聊天。
 
 - `/design-cg game` 做一个敲铃游戏，挥空一次后不重置，接着敲响两只铃。
 - `/design-cg cg` 让狗从小跑到停稳，能看到爪子着地和肩部运动。

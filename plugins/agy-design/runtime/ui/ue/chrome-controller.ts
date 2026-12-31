@@ -112,12 +112,7 @@ export class ChromeController {
       sendBtn.style.display = 'inline-flex';
       sendBtn.textContent = isLiveChat ? 'Send' : 'Copy';
     }
-    const askInput = document.getElementById('ask-agent-input') as HTMLInputElement | null;
-    if (askInput) {
-      askInput.placeholder = isLiveChat
-        ? 'Describe a screen, layout, or change...'
-        : 'Describe a design (use /design side pane for live AI)...';
-    }
+    this.syncWorkflowHint();
   }
 
   public syncSurfaceModeButton(): void {
@@ -202,20 +197,33 @@ export class ChromeController {
     const picker = document.getElementById('ask-workflow') as HTMLSelectElement | null;
     if (picker) {
       if (!nextOpen || startBanana || mode) picker.value = nextOpen && mode ? mode : '';
-      this.syncWorkflowHint(picker.value);
+      this.syncWorkflowHint();
     }
     if (nextOpen) {
       const input = document.getElementById('ask-agent-input') as HTMLInputElement | null;
-      if ((startBanana || mode) && input) input.value = '';
+      if (startBanana && input) input.value = '';
       input?.focus();
     }
   }
 
-  private syncWorkflowHint(value: string): void {
+  private syncWorkflowHint(): void {
+    const picker = document.getElementById('ask-workflow') as HTMLSelectElement | null;
+    const mode = cgMode(picker?.value ?? '');
+    document.getElementById('ask-popover')?.toggleAttribute('data-cg', !!mode);
+    const input = document.getElementById('ask-agent-input') as HTMLInputElement | null;
+    if (input) {
+      input.placeholder = mode ? cgModes[mode].placeholder
+        : document.getElementById('app')?.dataset.liveChat === 'true'
+          ? 'Describe a screen, layout, or change...'
+          : 'Describe a design (use /design side pane for live AI)...';
+    }
+    const label = document.getElementById('ask-banana-label');
+    if (label) label.textContent = mode ? 'Banana · Online art' : 'Banana Design';
     const hint = document.getElementById('ask-banana-hint');
-    if (hint) hint.textContent = cgMode(value)
-      ? 'Optional online concept art for this scene'
-      : 'Compare two concepts via online image generation';
+    if (hint) {
+      hint.hidden = !!mode;
+      hint.textContent = mode ? 'Generate concept art online when you send' : 'Compare two concepts online';
+    }
   }
 
   public setAskBusy(busy: boolean): void {
@@ -347,9 +355,9 @@ export class ChromeController {
     const picker = byId('ask-workflow') as HTMLSelectElement | null;
     if (picker) {
       picker.options.length = 1;
-      for (const [mode, label] of Object.entries(cgModes)) picker.add(new Option(label, mode));
+      for (const [mode, { label }] of Object.entries(cgModes)) picker.add(new Option(label, mode));
       picker.addEventListener('change', () => {
-        this.syncWorkflowHint(picker.value);
+        this.syncWorkflowHint();
         this.setAskStatus(null);
         byId('ask-agent-input')?.focus();
       }, { signal });
