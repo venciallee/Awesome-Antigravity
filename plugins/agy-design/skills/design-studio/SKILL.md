@@ -28,11 +28,11 @@ Read existing evidence first. When a choice would materially change the result, 
 
 ## Choose the deliverable
 
-For a host-supervised draft follow the host output contract and [runtime handoff](./references/boards.md#host-supervised-runs). For playable challenges, [prove the route and physical boundaries](./references/game-direction.md#prove-a-playable-route-before-polishing) before optional polish. For a time limit reserve a verification and delivery window using the [deadline workflow](./references/boards.md#finish-within-a-timed-run).
+For a host-supervised draft follow the host output contract and [runtime handoff](./references/playable-review.md#host-supervised-runs). For playable challenges, [prove the route and physical boundaries](./references/game-direction.md#prove-a-playable-route-before-polishing) before optional polish. For a time limit reserve a verification and delivery window using the [deadline workflow](./references/playable-review.md#finish-within-a-timed-run).
 
 For a game or cinematic brief use design_list_packs with scene game or cg and taskKind. Keep the existing world, character and gameplay guides as the implementation references. For games and CG, privately map each verb, count, order, style, device and prohibition in the brief to a visible event or playable input. Check those exact conditions again at delivery. Give the subject and its necessary controls the frame. Omit unrequested scoreboards, explanatory overlays, side quests and demo modes. Keep a required second style, variant or replay independently usable. During a guessing task never disclose a solution through the selected state, layout or accent of a control. Put trial configuration outside the decision view.
 
-For games and CG, follow the [first playable save](./references/boards.md#first-playable-save) before adding optional layers. Build the full physical action before facial polish. Keep the player view free of debugging panels, lesson text and labels that reveal the outcome.
+For games and CG, follow the [first playable save](./references/playable-review.md#first-playable-save) before adding optional layers. Build the full physical action before facial polish. Keep the player view free of debugging panels, lesson text and labels that reveal the outcome.
 
 Read only the matching skill. Keep the same project and run the shared board steps once per task.
 
