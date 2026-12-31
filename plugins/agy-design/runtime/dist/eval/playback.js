@@ -1,3 +1,4 @@
+import { frameFinding } from './frame-facts.js';
 import { searchControls, validateRoute,                 } from './route.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -189,6 +190,8 @@ export async function auditPlayback(
       detail = String(err).slice(0, 240);
     }
     if (errors.length) detail = errors.splice(0).join(' ').slice(0, 240);
+    const mismatch = await frameFinding(client, step.boardId, screenshot);
+    if (mismatch) findings.push(mismatch);
     writeFileSync(join(outputDir, screenshot), await client.screenshot());
     results.push({ boardId: step.boardId, timeMs, screenshot, passed: !detail, detail, ...(regionImages ? {regionImages}:{}), ...(route ? { route } : {}) });
     if (detail) findings.push({

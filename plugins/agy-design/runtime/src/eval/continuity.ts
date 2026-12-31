@@ -6,6 +6,7 @@ import type { FlowEdge } from '../types.ts';
 import type { CdpBoardInput } from './cdp-probes.ts';
 import type { EvalFinding } from './static-probes.ts';
 import { isolatePreview } from './action-probes.ts';
+import type { factIdentity } from './frame-facts.ts';
 import { localLinks } from '../storage/links.ts';
 import { themeDestinations } from '../storage/theme-links.ts';
 
@@ -90,7 +91,7 @@ export function validateNavigation(items: CdpBoardInput[], edges: FlowEdge[], id
 }
 
 // Runs inside the preview. Only declared roles and comparable facts participate.
-export function readRelationships(projectColors: string[] = []) {
+export function readRelationships(projectColors: string[], identity: typeof factIdentity) {
   const visible = (el: HTMLElement) =>
     el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getClientRects().length > 0;
   const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-design-role],[data-fact]')).filter(
@@ -189,17 +190,7 @@ export function readRelationships(projectColors: string[] = []) {
           style.fontSize,
           style.fontWeight,
         ].join('/'),
-        fact:
-          d.fact && context('entity')
-            ? JSON.stringify([
-                context('entity'),
-                d.fact,
-                context('revision'),
-                context('filter'),
-                context('unit'),
-                context('locale'),
-              ])
-            : '',
+        fact: identity(el),
         value: el.innerText.trim().replace(/\s+/g, ' ').slice(0, 256),
       };
     }),

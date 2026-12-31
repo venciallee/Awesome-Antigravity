@@ -7,6 +7,7 @@ import { readComposition,type Composition } from './composition.ts';
 import { renderedStyles, type ObservedStyles } from './rendered-styles.ts';
 import { inspectLabelInsets,labelFindings } from './control-layout.ts';
 import { readControlSurface,type ControlSurface } from './action-coverage.ts';
+import { factIdentity } from './frame-facts.ts';
 import { readRelationships, runJourneys, type Journey, type StepResult, type Relationships } from './continuity.ts';
 import { mountImages } from './preview-assets.ts';
 import { expandHostSelectorsForLightDom } from '../compiler/index.ts';
@@ -2925,7 +2926,7 @@ export async function runCdpProbes(
           const colors = item.pinned ? [] : [...new Set(
             Array.from((opts.tokensCss??'').matchAll(/(--ag-inherited-[a-z0-9-]{1,64})\s*:\s*#[a-fA-F0-9]{3,8}\s*;/g), m=>m[1]!),
           )].slice(0,96);
-          const frame = await client.evaluate<Relationships>('('+readRelationships.toString()+')('+JSON.stringify(colors)+')');
+          const frame = await client.evaluate<Relationships>('('+readRelationships.toString()+')('+JSON.stringify(colors)+','+factIdentity.toString()+')');
           frames.set(board.id,frame);
           const stats=observed.get(board.id);
           if(stats) stats.rolePaint=frame.items.filter(i=>i.role&&i.response).map(i=>({
@@ -3219,7 +3220,8 @@ export async function runCdpProbes(
               // shots, shadow existing failures or count a trial as a state.
               const study = await listStudy(client, board.id, isolatePreview(preview), opts.outputDir)
                 .catch(() => undefined);
-              if (study) layout.listStudy = study;
+              if (study && 'labels' in study) layout.labelStudy = study;
+              else if (study) layout.listStudy = study;
             }
             if (!isSpecBoard && /\bdata-keyboard-check(?:\s|=|>)/i.test(html)) {
               phase = 'keyboard';

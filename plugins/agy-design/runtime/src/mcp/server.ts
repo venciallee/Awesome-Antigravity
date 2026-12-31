@@ -1544,6 +1544,14 @@ export function createDesignMcpServer(opts?: {
       if (studies.length) lines.push('Inspect these paired renders (original, trial without repeated summary). ' +
         'Some individual facts may start offscreen. Compare scan order and context before editing. ' +
         'Trial files are not saved designs or review proof. ' + JSON.stringify(studies.slice(0, 4)));
+      const labels = Object.entries(res.compositions ?? {}).flatMap(([board, c]) => {
+        const study = c.labelStudy;
+        return study && runPath ? [{ board, labels: study.labels, complete: study.complete,
+          images: study.images.map(i => runPath + i.file) }] : [];
+      });
+      if (labels.length) lines.push('Compare original and temporary plain labels at actual size. Check scan order and contrast. ' +
+        'Keep emphasis where it helps identify a decision or exception. Source unchanged. Trials are outside review evidence. ' +
+        JSON.stringify(labels.slice(0, 4)));
       const cropFiles=Object.entries(res.compositions??{}).filter(([,c])=>c.cropImage);
       if(runPath&&cropFiles.length)lines.push('Inspect actual center crops: '+JSON.stringify(cropFiles.slice(0,8).map(([id,c])=>({id,ratio:c.crop,file:runPath+c.cropImage}))));
       const obscured = res.viewports?.filter(v => v.entry && v.entry.state !== 'visible') ?? [];

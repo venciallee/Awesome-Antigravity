@@ -18,9 +18,15 @@ import { join } from 'node:path';
                                              
  
 
+                             
+                   
+                 
+                              
+ 
+
 // Serialized for a disposable browser document. Never return the text, selectors,
 // fields or item identities. Do not use class names or language to infer a summary.
-export function measureList(bounds                      , compact = false) {
+export function measureList(bounds                      , compact = false, trialLabels = false) {
   const body = document.body;
   const rendered = (el         ) =>
     !el.closest('[hidden],[aria-hidden="true"],[inert]') &&
@@ -82,6 +88,71 @@ export function measureList(bounds                      , compact = false) {
       )
     )
       continue;
+    if (trialLabels) {
+      // Try removing just the fill of repeated text chips, leaving icons,
+      // controls, copy, padding, border geometry and the original board intact.
+      const complete = rows.filter((row) => hits(row) === 2);
+      if (complete.length < 3) continue;
+      const tags                = [];
+      for (const row of complete) {
+        const leaves = row.querySelectorAll             ('span,small,b,strong,em,mark');
+        if (leaves.length > 64) continue;
+        const r = row.getBoundingClientRect();
+        const tag = Array.from(leaves).find((el) => {
+          const value = el.textContent?.trim();
+          const owner = el.closest(controls);
+          if (
+            !value ||
+            value.length > 32 ||
+            el.childElementCount ||
+            (owner && owner !== row && row.contains(owner)) ||
+            !rendered(el) ||
+            hits(el) !== 2
+          )
+            return false;
+          const css = getComputedStyle(el),
+            b = el.getBoundingClientRect();
+          return (
+            b.width < r.width * 0.52 &&
+            b.height < r.height * 0.8 &&
+            b.top >= r.top - 1 &&
+            b.bottom <= r.bottom + 1 &&
+            css.backgroundImage === 'none' &&
+            css.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+            parseFloat(css.borderTopLeftRadius) > 0 &&
+            parseFloat(css.paddingLeft) > 0 &&
+            getComputedStyle(el, '::before').content === 'none' &&
+            getComputedStyle(el, '::after').content === 'none'
+          );
+        });
+        if (tag) tags.push(tag);
+      }
+      if (tags.length < 3 || tags.length * 2 < complete.length) continue;
+      if (compact) {
+        const rects = tags.map((tag) => tag.getBoundingClientRect());
+        const copy = body.innerText;
+        for (const tag of tags) {
+          tag.style.setProperty('transition', 'none', 'important');
+          tag.style.setProperty('background-color', 'transparent', 'important');
+        }
+        if (
+          body.innerText !== copy ||
+          tags.some((tag, i) => {
+            const a = rects[i] ,
+              b = tag.getBoundingClientRect();
+            return (
+              a.x !== b.x ||
+              a.y !== b.y ||
+              a.width !== b.width ||
+              a.height !== b.height ||
+              getComputedStyle(tag).backgroundColor !== 'rgba(0, 0, 0, 0)'
+            );
+          })
+        )
+          return null;
+      }
+      return { labels: tags.length, complete: complete.length };
+    }
     const scope = first.closest('dialog,[role=dialog],main,[role=main],[data-mobile-layout]') ?? body;
     const normalize = (s        ) => s.replace(/\s+/g, ' ').trim();
     const labels = new Map                     ();
@@ -166,10 +237,10 @@ export async function listStudy(
   id        ,
   html        ,
   output        ,
-)                                 {
-  const run = (compact         ) =>
-    client.evaluate                    (
-      '(' + measureList.toString() + ')(' + visibleBounds.toString() + ',' + compact + ')',
+)                                              {
+  const run = (compact         , labels = false) =>
+    client.evaluate                                (
+      '(' + measureList.toString() + ')(' + visibleBounds.toString() + ',' + compact + ',' + labels + ')',
     );
   // Avoid replaying unrelated controllers. The live audit document can
   // contain dynamically populated rows, but its font and scroll position
@@ -190,12 +261,15 @@ export async function listStudy(
   await client.navigate('about:blank');
   try {
     await client.setContent(html);
-    const original = await run(false);
+    const original = (await run(false)) ?? (await run(false, true));
     if (!original) return;
     const before = await client.screenshot({ format: 'png' });
-    const compact = await run(true);
-    if (
-      !compact ||
+    const compact = await run(true, original.labels !== undefined);
+    if (!compact) return;
+    if (original.labels !== undefined) {
+      if (compact.labels !== original.labels || compact.complete !== original.complete) return;
+    } else if (
+      compact.labels !== undefined ||
       compact.rows !== original.rows ||
       compact.summaryMatches !== original.summaryMatches ||
       compact.firstY >= original.firstY - 2 ||
@@ -206,11 +280,16 @@ export async function listStudy(
     if (before.equals(after)) return;
     mkdirSync(join(output, 'studies'), { recursive: true });
     const images = [before, after].map((bytes, i) => {
-      const file = 'studies/' + id.replace(/[^a-zA-Z0-9_-]/g, '-') + (i ? '-compact.png' : '-original.png');
+      const file =
+        'studies/' +
+        id.replace(/[^a-zA-Z0-9_-]/g, '-') +
+        (i ? (original.labels !== undefined ? '-plain.png' : '-compact.png') : '-original.png');
       writeFileSync(join(output, file), bytes);
       return { file, sha256: createHash('sha256').update(bytes).digest('hex') };
     });
-    return { original, compact, images };
+    if (original.labels !== undefined)
+      return { labels: original.labels, complete: original.complete, images };
+    if (compact.labels === undefined) return { original, compact, images };
   } finally {
     await client.navigate('about:blank');
   }

@@ -154,6 +154,7 @@ export function readComposition(area: typeof unionArea, bounds: typeof visibleBo
 export type Composition = ReturnType<typeof readComposition> & {
   keyboard?: import('./keyboard.ts').FocusPath;
   listStudy?: import('./collection.ts').ListStudy;
+  labelStudy?: import('./collection.ts').LabelStudy;
   cropImage?: string;
   density?: { openPct: number; excludingArtworkPct: number; floorPct: number; partial: boolean };
 };
