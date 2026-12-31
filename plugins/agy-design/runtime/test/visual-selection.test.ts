@@ -154,3 +154,65 @@ test('only attributed, aligned human votes affect relevant retrieval, once per i
   assert.deepEqual(search('unknown', bundled, profile), []);
   assert.equal(search('图表')[0].id, 'delta');
 });
+
+test('model panels require opt-in and real reads, refuse session reuse, and withhold position-sensitive winners', async (t) => {
+  const { reviewPanel } = await import('../../evals/visual/model-review.mjs');
+  const root = mkdtempSync(join(tmpdir(), 'study-votes-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const approval = '--share-reviewed-inputs';
+  let count = 0;
+  function mock(dir: string, _model: string, prompt: string) {
+    count++;
+    assert(!prompt.includes(root) && !prompt.includes('orbit.png'));
+    const items = JSON.parse(prompt.split('\n').at(-1)!);
+    const seen = items.flatMap((row: any) =>
+      row.files.map((f: string) => ({
+        step_update: {
+          state: 'DONE',
+          step_type: 'tool',
+          tool_name: 'read_file',
+          tool_info: { parameters: { Path: join(dir, f) } },
+        },
+      })),
+    );
+    const response = JSON.stringify(
+      items.map(({ index }: { index: number }) => ({
+        index,
+        craft: '1',
+        task: 'tie',
+        why: 'A stable baseline.',
+      })),
+    );
+    return [...seen, { result: { status: 'SUCCESS', conversation_id: String(count), response } }];
+  }
+  assert.throws(() => reviewPanel(cases, join(root, 'none'), 'sample', undefined, mock), /authorize/);
+  assert.equal(count, 0);
+  const a = reviewPanel(cases, join(root, 'accepted'), 'sample', approval, mock);
+  assert.equal(count, cases.length * 2);
+  assert(a.every((r: any) => !r.stable && r.taskStable && r.craft === null && r.task === 'tie'));
+  const skip = (...args: Parameters<typeof mock>) => mock(...args).slice(1);
+  assert.throws(
+    () => reviewPanel(cases, join(root, 'missing'), 'sample', approval, skip),
+    /Missing or changed/,
+  );
+  const reused = (...args: Parameters<typeof mock>) => {
+    count = 0;
+    return mock(...args);
+  };
+  assert.throws(() => reviewPanel(cases, join(root, 'reused'), 'sample', approval, reused), /new session/);
+});
+
+test('stateful comparisons reject different decisions and bind the reviewed state to the ballot', t=>{
+ const root=mkdtempSync(join(tmpdir(),'visual-state-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const trial=json(spec)[0];
+ const stateCase=(file:string,states:string[])=>{
+ const location=join(root,file+'.json');
+ save(location,[{...trial,a:join(bundled,'..',trial.a),b:join(bundled,'..',trial.b),states}]);
+ return loadCases(location);
+ };
+ assert.throws(()=>stateCase('mixed',['pending','confirmed']),/same task state/);
+ const ready=stateCase('ready',['pending','pending']),done=stateCase('done',['confirmed','confirmed']);
+ assert.notEqual(ready[0].pair,done[0].pair);
+ assert.throws(()=>checkRevision(ready,done),/exact brief/);
+});

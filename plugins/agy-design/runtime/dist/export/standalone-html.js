@@ -1,3 +1,4 @@
+import { createFlowChoices } from '../shared/flow-choices.js';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, resolve, relative } from 'node:path';
@@ -724,6 +725,7 @@ ${glbTags.join('\n')}
   let pendingPin = null;
   const historyStack = [];
   const sections = Array.from(document.querySelectorAll('.agy-board'));
+  const choices = ${boardSections.some(s=>/\sdata-flow-scope\s*=/i.test(s))?'('+createFlowChoices.toString()+')()':'null'};
   const titleEl = document.getElementById('agy-title');
   const counterEl = document.getElementById('agy-counter');
   const notesEl = document.getElementById('agy-notes');
@@ -754,6 +756,7 @@ ${glbTags.join('\n')}
       return;
     }
     const active = sections[idx];
+    choices?.mount(sections[idx]);
     const meta = BOARDS[idx];
     if (!active || !meta) return;
     const stage = document.getElementById('agy-stage');
@@ -811,14 +814,22 @@ ${glbTags.join('\n')}
       }
     }
 
-    const hit = ev.target.closest('[data-ue-id]');
-    if (!hit) return;
-    const ueId = hit.getAttribute('data-ue-id');
     const curId = BOARDS[idx] && BOARDS[idx].id;
-    const edge = FLOWS.find(f => f.fromBoard === curId && f.triggerUeId === ueId);
-    if (!edge) return;
-    const target = edge.toBoard || (edge.branches && edge.branches[0] && edge.branches[0].toBoard);
-    if (target) showById(target);
+    for (const node of ev.composedPath()) {
+      if (!(node instanceof Element)) continue;
+      const ueId = node.getAttribute('data-ue-id');
+      if (!ueId) continue;
+      const routes = FLOWS.filter(f => f.fromBoard === curId && f.triggerUeId === ueId && (!f.event || f.event === 'tap'));
+      if (!routes.length) continue;
+      if (node.closest('[disabled],[aria-disabled=true],[inert],[hidden]')) return;
+      ev.preventDefault();
+      const edge = routes[0];
+      if (routes.length !== 1 || edge.condition) return;
+      if (edge.branches && (edge.branches.length !== 1 || edge.branches[0].condition)) return;
+      const target = edge.toBoard || edge.branches?.[0]?.toBoard;
+      if (target) showById(target);
+      return;
+    }
   });
 
   if (REVIEW_MODE) {
@@ -894,6 +905,7 @@ ${glbTags.join('\n')}
 
   /* === Layer 4: Separated Board Controllers === */
 ${controllerInitCode}
+  if (sections[idx]) choices?.mount(sections[idx]);
 })();
 </script>
 </body>

@@ -1,0 +1,12 @@
+{
+  "question": "Is the output a finished illustration, a composition reference or an isolated asset for editable work?",
+  "routes": [
+    "For a concept, plan subject scale, camera, light direction, space for type and the interaction it should frame. Compare two genuinely different reading orders with the same content.",
+    "For an asset, request only the subject and material, with clean separation, deliberate light and room for crop. Keep lettering, data, controls and interactive state in the editable work."
+  ],
+  "preserve": "Use only the selected concept to govern the layout. Preserve its crop, light and dominant proportion. Keep source media separate from the editable result and keep the user’s approved facts.",
+  "checks": [
+    "Verify the host actually produced a readable file. Report denied, unavailable or partial output accurately.",
+    "Compare reference and reconstruction at the same size. Check real controls and task outcomes independently from image fidelity."
+  ]
+}

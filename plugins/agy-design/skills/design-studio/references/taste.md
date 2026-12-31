@@ -5,7 +5,7 @@ Use this for new visual work or an explicit craft review. Keep small edits scope
 ## Choose a point of view
 
 1. Name the person, the moment and the decision or physical event the first view must explain. Identify a visual cue whose removal would make that decision harder. Preserve any supplied brand, reference and platform constraints.
-2. For an open brief compare two genuinely different compositions with the same content. Give each a job, a risk and a reason to reject it. One might foreground a consequence, another the object being changed. A palette swap cannot test this choice. Show the alternatives in the existing RFC. For a formal P9 review render both at use size. Follow Banana's explicit selection checkpoint when in that mode.
+2. Use the [visual selection](./visual-selection.md) route once. Give each serious alternative a job, a risk and a reason to reject it. Use the existing RFC if one is required. Follow the Banana selection checkpoint in that mode.
 3. When uncertain, hold the composition and subject fixed and vary one factor, such as viewpoint, subject scale, reading order or key light. Pair every render with its actual source and settings, not a position in a grid. Compare without labels. Record what lost, the visible reason, and one property to preserve in the winner. If a change hurts another state, revise the hypothesis.
 4. Keep user decisions separate from reviewer suggestions and model inferences. A preference inferred from one choice stays local and provisional. Never record an inferred preference as a user quote, a standing rule or permission. No cross-project memory. Retire a workaround once its original failure no longer reproduces.
 

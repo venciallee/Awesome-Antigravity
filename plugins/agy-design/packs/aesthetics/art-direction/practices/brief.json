@@ -1,0 +1,9 @@
+{
+  "name": "Enhance Prompt",
+  "source": "https://github.com/google-labs-code/stitch-skills/blob/main/plugins/stitch-utilities/skills/enhance-prompt/SKILL.md",
+  "actions": [
+    "For an ambiguous request, outline the audience, the single decision, the visible consequence and the available evidence. Mark assumptions separately.",
+    "Preserve the user’s language, fixed values and constraints. Fill gaps with reversible choices. Do not invent achievements, brand rules, logos or customer quotes.",
+    "Map the task to one scene and decide what should be visible at first glance, what follows interaction and what can be omitted. Keep the working brief local and short."
+  ]
+}

@@ -1,3 +1,6 @@
+import { rewriteBoardLinks } from '../storage/links.js';
+import { compileStandaloneBoardPreviewHtml } from '../export/board-preview.js';
+import { pluginDirectory } from '../storage/build-inputs.js';
 import {
   existsSync,
   readdirSync,
@@ -684,7 +687,7 @@ function makePlaceholderSvgDataUri(altText        )         {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-function replaceWebFontFamiliesInCss(css        , diagnostics                     )         {
+function replaceWebFontFamiliesInCss(css        , diagnostics                     , preserveStack=false)         {
   let replaced = false;
   // Strip @import url("https://...")
   let out = css.replace(/@import\s+(?:url\(\s*)?["']?https?:\/\/[^"')\s;]+["']?\s*\)?[^;]*;/gi, (m) => {
@@ -709,6 +712,12 @@ function replaceWebFontFamiliesInCss(css        , diagnostics                   
   // Replace webfont font-family values with Latin-first CJK-safe system stacks
   out = out.replace(/(font-family\s*:\s*)([^;{}]+)(;?)/gi, (_m, prefix, rawVal, semi) => {
     const val = String(rawVal).trim();
+    // Preserve the authored metrics of self-contained project boards. Remote loaders are stripped separately.
+    if(preserveStack && /,\s*(sans-serif|serif|monospace|cursive|fantasy|ui-rounded)\s*(!important)?$/i.test(val))return _m;
+    // A local fallback is already a complete offline solution. Keep its order and metrics.
+    if (/(?:^|,)\s*(?:system-ui|-apple-system|BlinkMacSystemFont|ui-(?:sans-serif|serif|monospace)|Arial|Menlo|Georgia|Helvetica)\s*(?:,|$)/i.test(val)) {
+      return _m;
+    }
     if (WEBFONT_MONO_RE.test(val)) {
       replaced = true;
       return `${prefix}${SYSTEM_MONO_STACK}${semi}`;
@@ -1064,7 +1073,7 @@ export function unwrapClaudeDcHtml(rawHtml        , diagnostics                 
  */
 export function sanitizeClaudeHtmlForAgy(
   rawHtml        ,
-  opts                                                                            ,
+  opts                                                                                                         ,
 )                           {
   const diagnostics                      = [];
   let remotePlaceholdersInserted = 0;
@@ -1157,14 +1166,16 @@ export function sanitizeClaudeHtmlForAgy(
 
   // Step 2: Normalize <style> blocks (strip @import / remote @font-face / map Google Fonts)
   html = html.replace(/<style\b([^>]*)>([\s\S]*?)<\/style>/gi, (_m, attrs, css) => {
-    const cleanCss = replaceWebFontFamiliesInCss(String(css), diagnostics);
+    const cleanCss = replaceWebFontFamiliesInCss(String(css), diagnostics,opts?.preserveFontStack);
     return `<style${attrs}>${cleanCss}</style>`;
   });
 
   // Also normalize inline style="font-family: ..."
   html = html.replace(/\bstyle\s*=\s*(["'])([\s\S]*?)\1/gi, (_m, q, styleVal) => {
-    const cleanStyle = replaceWebFontFamiliesInCss(String(styleVal), diagnostics);
-    return `style=${q}${cleanStyle}${q}`;
+    const cleanStyle = replaceWebFontFamiliesInCss(String(styleVal), diagnostics,opts?.preserveFontStack);
+    // A quoted font name must never close the surrounding HTML attribute.
+    const encoded = cleanStyle.replaceAll(q, q === '"' ? '&quot;' : '&#39;');
+    return `style=${q}${encoded}${q}`;
   });
 
   // Step 4: Script sanitization (block eval(), shim localStorage, stub window.claude.complete, strip host editmode bridge)
@@ -1306,6 +1317,8 @@ export function sanitizeClaudeHtmlForAgy(
  
 
                                    
+                      
+                           
                     
                 
                
@@ -1775,6 +1788,10 @@ function extractBoardsFromClaudeHtml(
                           
                              
                                                     
+                                                       
+                            
+                                          
+                                            
      
     
  
@@ -2025,7 +2042,31 @@ function computeNextBranchId(existingIds             , baseId        )         {
                 
  
 
+// Project exports encode section titles as spatial annotations. A heading
+// may describe several columns on a page, but a board crossing boundaries
+// or sitting below two competing titles has no reliable section.
+export function inferSection(
+  board                                       ,
+  headings                                                        ,
+) {
+  const { x, y, w } = board;
+  if (x === undefined || y === undefined || ![x, y, w].every(Number.isFinite) || w <= 0) return;
+  let nearest                                       ;
+  let tied = false;
+  for (const h of headings) {
+    if (![h.x, h.y, h.w].every(Number.isFinite) || h.w <= 0 || h.y >= y || h.x >= x + w || h.x + h.w <= x)
+      continue;
+    if (!nearest || h.y > nearest.y) {
+      nearest = h;
+      tied = false;
+    } else if (h.y === nearest.y) tied = true;
+  }
+  if (!tied && nearest && nearest.x <= x && nearest.x + nearest.w >= x + w) return nearest.id;
+}
+
                                   
+                                                    
+                  
                                    
                                            
                                                
@@ -2275,7 +2316,9 @@ export async function importFromClaudeDesign(
 
   const candidates                            = [];
   const declaredPages               = [];
-  const incomingSections                                = {};
+  const incomingSections                                = Object.create(null);
+  const headingKeys                        = Object.create(null);
+  const headingHashes                        = Object.create(null);
   const preSectionsCreated = new Set        ();
   const combinedCssSources           = [];
   const combinedTweakSources           = [];
@@ -2396,6 +2439,13 @@ export async function importFromClaudeDesign(
         ? (canvasJsonHit.data                          )
         : null;
 
+    if (canvasDoc?.boards && !canvasDoc.artboards && !Array.isArray(canvasDoc.boards)) {
+      const table = canvasDoc.boards;
+      const ids = [...new Set([...(Array.isArray(canvasDoc.order)?canvasDoc.order:[]),...Object.keys(table)])];
+      const native = ids.filter(k=>typeof k==='string' && Object.hasOwn(table,k) && /\.dc\.html$/i.test(k))
+        .map(file=>({...table[file] ,file}));
+      if(native.length) canvasDoc.artboards=native;
+    }
     if (canvasDoc && Array.isArray(canvasDoc.artboards) && canvasDoc.artboards.length > 0) {
       const prefix = canvasJsonHit .prefix;
       const claudePageNameById = new Map                ();
@@ -2426,8 +2476,7 @@ export async function importFromClaudeDesign(
         const cleanFile = ab.file.replace(/^\.\//, '').trim();
         const fileBuf =
           bundleLookup.get(`${prefix}${cleanFile}`) ??
-          bundleLookup.get(cleanFile) ??
-          bundleLookup.get(basename(cleanFile));
+          bundleLookup.get(cleanFile);
         if (!fileBuf) {
           warnings.push(`canvas.json references missing artboard file: ${ab.file}`);
           continue;
@@ -2451,6 +2500,9 @@ export async function importFromClaudeDesign(
           basename(cleanFile).replace(/\.(?:dc\.)?(html?|htm)$/i, '');
 
         const cand                          = {
+          nativePath:posix.normalize(cleanFile),
+          frameChrome: 'none',
+          tags: ['source-layout'],
           sourceKey: sync.syncBoardId ?? baseKey,
           label,
           html: withoutStickies,
@@ -2466,13 +2518,20 @@ export async function importFromClaudeDesign(
           stickyNotes: inlineStickies,
         };
         candidates.push(cand);
-        if (rawPageId) {
+        if (rawPageId && typeof ab.w === 'number' && ab.w > 0) {
           const list = candidatesByRawPage.get(rawPageId) ?? [];
           list.push(cand);
           candidatesByRawPage.set(rawPageId, list);
         }
       }
 
+      const headings = new Map                         ();
+      const prior = existsSync(getDesignDir(workspaceRoot)) ? readManifest(workspaceRoot) : undefined;
+      const previous = prior ? readLocalImportMap(workspaceRoot).imports[sourceKeyHash] : undefined;
+      const legacyIds = new Set(previous?.headingKeys ? [] : (previous?.headingIds ?? []));
+      const counts = new Map                ();
+      const fingerprint = (s               ) =>
+        shortHash(JSON.stringify([s.title, s.x, s.y, s.w, s.h, s.color]));
       // Process Claude canvas.json annotations (title1 -> CanvasSection; notes -> CommentThread on nearest artboard)
       if (Array.isArray(canvasDoc.annotations)) {
         for (let i = 0; i < canvasDoc.annotations.length; i += 1) {
@@ -2481,7 +2540,32 @@ export async function importFromClaudeDesign(
           if (!ann || !text) continue;
           const rawPage = typeof ann.page === 'string' ? ann.page.trim() : '';
           if (ann.kind === 'title1') {
-            const secId = slugify(ann.id ?? `claude-sec-${i + 1}`, `claude-sec-${i + 1}`);
+            const baseId = slugify(ann.id ?? `claude-sec-${i + 1}`, `claude-sec-${i + 1}`);
+            const rawKey = JSON.stringify([rawPage, ann.id ?? baseId]);
+            const index = counts.get(rawKey) ?? 0;
+            counts.set(rawKey, index + 1);
+            const key = shortHash(JSON.stringify([rawKey, index]));
+            const known = previous?.headingKeys?.[key];
+            let secId = known ?? baseId;
+            let attempt = 0;
+            // Reuse headings from this source. Never overwrite a local section
+            // merely because it happens to have the same slug.
+            while (
+              Object.hasOwn(incomingSections, secId) ||
+              (prior?.sections &&
+                Object.hasOwn(prior.sections, secId) &&
+                secId !== known &&
+                !legacyIds.has(secId) &&
+                !(
+                  previous &&
+                  !previous.headingIds &&
+                  prior.sections[secId]?.title === text &&
+                  prior.sections[secId]?.x === ann.x &&
+                  prior.sections[secId]?.y === ann.y
+                ))
+            ) {
+              secId = baseId + '-' + shortHash(JSON.stringify([sourceKeyHash, key, attempt++])).slice(0, 8);
+            }
             incomingSections[secId] = {
               id: secId,
               title: text,
@@ -2491,6 +2575,26 @@ export async function importFromClaudeDesign(
               h: 80,
               color: '#D97757',
             };
+            headingKeys[key] = secId;
+            const local = prior?.sections?.[secId];
+            const original = previous?.headingHashes?.[secId];
+            if (local && original && fingerprint(local) !== original) {
+              // Compare to the last managed value again next time. A second
+              // sync must not silently reclaim a manually edited heading.
+              headingHashes[secId] = original;
+              incomingSections[secId] = local;
+            } else headingHashes[secId] = fingerprint(incomingSections[secId] );
+            if (
+              rawPage &&
+              Number.isFinite(ann.x) &&
+              Number.isFinite(ann.y) &&
+              Number.isFinite(ann.maxW ?? ann.w) &&
+              incomingSections[secId] .w > 0
+            ) {
+              const row = headings.get(rawPage) ?? [];
+              row.push(incomingSections[secId] );
+              headings.set(rawPage, row);
+            }
             preSectionsCreated.add(text);
           } else if (importStickiesFlag) {
             const pageBoards = (rawPage ? candidatesByRawPage.get(rawPage) : undefined) ?? candidates;
@@ -2514,6 +2618,10 @@ export async function importFromClaudeDesign(
         }
       }
 
+      for (const [page, group] of candidatesByRawPage) {
+        const titles = headings.get(page);
+        if (titles) for (const c of group) c.inferredSection = inferSection(c, titles);
+      }
       diagnostics.push({
         level: 'info',
         code: 'IMPORT_CLAUDE_CANVAS_JSON',
@@ -2711,6 +2819,8 @@ export async function importFromClaudeDesign(
     : { schemaVersion: 1         , imports: {} };
   const syncLedger = hasExistingDesign ? readClaudeSyncLedger(workspaceRoot) : {};
   const priorSourceEntries = localImportMap.imports[sourceKeyHash]?.boards ?? {};
+  const inferredSections                             = { ...localImportMap.imports[sourceKeyHash]?.inferredSections };
+  const sectionUpdates = new Map                         ();
 
   if (!dryRun) {
     ensureDesignWorkspace(workspaceRoot);
@@ -2826,8 +2936,19 @@ export async function importFromClaudeDesign(
   const updatedLedgerEntries                                        = { ...priorSourceEntries };
   let latestRev = workingManifest?.rev ?? 0;
 
+  const links={mapped:0,unresolved:0,unsupportedScripts:0};
+  const targets=new Map               (), reserved=new Set        ();
+  const nativeSources=new Map               ();
+  for(const c of candidates){
+    if(!c.nativePath)continue;
+    if(reserved.has(slugify(c.sourceKey)))c.sourceKey=slugify(c.sourceKey)+'-'+shortHash(c.nativePath).slice(0,8);
+    reserved.add(slugify(c.sourceKey));
+    const previous=findMatchedExistingBoard(initialManifest,c,priorSourceEntries,syncLedger);
+    targets.set(c.nativePath,previous?.board.id??slugify(c.sourceKey));
+  }
   for (const candidate of candidates) {
     const sanitized = sanitizeClaudeHtmlForAgy(candidate.html, {
+      preserveFontStack: !!candidate.nativePath,
       workspaceRoot,
       dryRun,
       fetchRemoteAssets,
@@ -2839,7 +2960,9 @@ export async function importFromClaudeDesign(
       else assetsIngested += 1;
     }
 
-    const cleanHtml = sanitized.html;
+    if(sanitized.diagnostics.some(d=>d.code==='IMPORT_STRIP_DC_SCRIPT_DYNAMIC'))links.unsupportedScripts++;
+    const cleanHtml = candidate.nativePath?rewriteBoardLinks(sanitized.html,candidate.nativePath,targets,links):sanitized.html;
+    if(candidate.nativePath)nativeSources.set(candidate.nativePath,sanitized.html);
     const incomingHash = shortHash(cleanHtml);
     const boardWarnings = sanitized.diagnostics
       .filter((d) => d.level === 'warning' || d.level === 'error')
@@ -2865,7 +2988,12 @@ export async function importFromClaudeDesign(
     if (matched) {
       const existing = matched.board;
       const isFrozen = existing.status === 'approved' || existing.status === 'implemented';
+      if (candidate.nativePath) {
+        candidate.tags = [...new Set([...(existing.tags ?? []), 'source-layout'])];
+        candidate.frameChrome = existing.frameChrome ?? candidate.frameChrome;
+      }
       const needsMetaUpdate =
+        Boolean(candidate.nativePath && !isFrozen && !existing.tags?.includes('source-layout')) ||
         Boolean(resolvedPageId && existing.pageId !== resolvedPageId) ||
         Boolean(candidate.label && candidate.label !== existing.label) ||
         Boolean(
@@ -2903,6 +3031,7 @@ export async function importFromClaudeDesign(
             w: candidate.w,
             h: candidate.h,
             ...(resolvedPageId ? { pageId: resolvedPageId } : {}),
+            ...(candidate.frameChrome ? {frameChrome:candidate.frameChrome} : {}),
             ...(candidate.tags ? { tags: candidate.tags } : {}),
             allowOverlap: true,
           });
@@ -2948,6 +3077,7 @@ export async function importFromClaudeDesign(
             w: candidate.w,
             h: candidate.h,
             ...(resolvedPageId ? { pageId: resolvedPageId } : {}),
+            ...(candidate.frameChrome ? {frameChrome:candidate.frameChrome} : {}),
             ...(candidate.tags ? { tags: candidate.tags } : {}),
             allowOverlap: true,
           });
@@ -2981,6 +3111,7 @@ export async function importFromClaudeDesign(
             w: candidate.w,
             h: candidate.h,
             ...(resolvedPageId ? { pageId: resolvedPageId } : {}),
+            ...(candidate.frameChrome ? {frameChrome:candidate.frameChrome} : {}),
             ...(candidate.tags ? { tags: candidate.tags } : {}),
             ...(isFrozen && !preserveApproved ? { forceReopen: true } : {}),
           });
@@ -3072,6 +3203,25 @@ export async function importFromClaudeDesign(
       commentsImported += candidate.stickyNotes.length;
     }
 
+    // Repair missing metadata on legacy imports without rewriting the
+    // board source. A local reassignment (including ungrouping) wins.
+    if (candidate.nativePath) {
+      const board = workingManifest?.boards[targetBoardId];
+      const wasManaged = Object.hasOwn(inferredSections, targetBoardId);
+      const priorId = wasManaged ? (inferredSections[targetBoardId] ?? undefined) : undefined;
+      if (
+        action === 'created' ||
+        (board &&
+          !board.locked &&
+          board.status === 'draft' &&
+          board.sectionId === priorId &&
+          (wasManaged || priorSourceEntries[candidate.sourceKey]?.boardId === board.id))
+      ) {
+        const nextId = candidate.inferredSection;
+        if (board && board.sectionId !== nextId) sectionUpdates.set(board.id, nextId);
+        inferredSections[targetBoardId] = nextId ?? null;
+      }
+    }
     boardResults.push({
       sourceKey: candidate.sourceKey,
       boardId: targetBoardId,
@@ -3090,6 +3240,57 @@ export async function importFromClaudeDesign(
     });
   }
 
+  if (!dryRun && sectionUpdates.size) {
+    const live = readManifest(workspaceRoot);
+    const touchedBoardIds           = [];
+    for (const [id, sectionId] of sectionUpdates) {
+      const board = live.boards[id],
+        previous = workingManifest?.boards[id];
+      if (
+        !board ||
+        !previous ||
+        board.uid !== previous.uid ||
+        board.sectionId !== previous.sectionId ||
+        board.status !== 'draft' ||
+        board.locked ||
+        (sectionId && !Object.hasOwn(live.sections, sectionId))
+      )
+        continue;
+      if (sectionId) board.sectionId = sectionId;
+      else delete board.sectionId;
+      touchedBoardIds.push(id);
+    }
+    if (touchedBoardIds.length) {
+      live.rev += 1;
+      writeManifestBack(workspaceRoot, live, { touchedBoardIds, projectDirty: false });
+      workingManifest = live;
+      latestRev = live.rev;
+    }
+  }
+
+  // Resolve the actual destination after conflict branches and ID allocations.
+  const nativeBoards=candidates.flatMap((c,i)=>c.nativePath?[{key:c.sourceKey,path:c.nativePath,id:boardResults[i] .boardId}]:[]);
+  for(const b of nativeBoards)targets.set(b.path,b.id);
+  if(!dryRun&&nativeBoards.length){
+    for(const b of nativeBoards){
+      const entry=workingManifest?.boards[b.id];
+      if(!entry || entry.status==='approved'||entry.status==='implemented')continue;
+      const markup=rewriteBoardLinks(nativeSources.get(b.path) ,b.path,targets,{mapped:0,unresolved:0,unsupportedScripts:0});
+      const ledger=updatedLedgerEntries[b.key];
+      if(ledger && entry.contentHash===ledger.lastImportedContentHash && entry.contentHash!==shortHash(markup)){
+        const up=upsertBoard(workspaceRoot,{id:b.id,html:markup,allowOverlap:true});
+        workingManifest=up.manifest;
+        latestRev=up.manifest.rev;
+        ledger.lastImportedContentHash=up.board.contentHash;
+        ledger.sha256=sha256Hex(markup);
+      }
+    }
+    for(const b of nativeBoards){
+      const view=compileStandaloneBoardPreviewHtml(workspaceRoot,b.id,{pluginRoot:pluginDirectory});
+      atomicWriteFile(join(getDesignDir(workspaceRoot),view.previewRelPath),view.html);
+    }
+  }
+  if(links.unresolved)warnings.push(String(links.unresolved)+' internal links have no matching destination in this import.');
   // Apply batched sticky-note comments once
   if (!dryRun && allCommentOps.length > 0) {
     const res = applyOps(workspaceRoot, allCommentOps);
@@ -3102,6 +3303,10 @@ export async function importFromClaudeDesign(
       sourceLabel,
       lastImportedAt: new Date().toISOString(),
       boards: updatedLedgerEntries,
+      inferredSections,
+      headingIds:Object.keys(incomingSections),
+      headingKeys,
+      headingHashes,
     };
     atomicWriteJson(getLocalImportMapPath(workspaceRoot), localImportMap);
   }
@@ -3112,6 +3317,7 @@ export async function importFromClaudeDesign(
     detectedMode,
     rev: latestRev,
     boards: boardResults,
+    links,
     pagesSynced: pageSync.pagesSynced,
     sectionsCreated: Array.from(sectionsCreated),
     tokensExtracted: extractedTokens.count,

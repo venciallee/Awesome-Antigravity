@@ -43,7 +43,7 @@ It taps through your app on a simulator while you watch live.
 
 **[Design UI, mobile UE and decks locally (AGY Design)](docs/guides/agy-design.md#english)**
 
-Design on a local canvas, check accessibility and export to PPTX, PDF or Figma. Optional [Banana Design](docs/guides/agy-design.md#banana-design) lets you compare online image concepts before building editable screens.
+Design interfaces, campaign artwork, game scenes and motion on a local canvas. [Extend the scene library](docs/guides/agy-design.md#choose-a-scene), check accessibility and export to PPTX, PDF or Figma. Optional [Banana Design](docs/guides/agy-design.md#banana-design) lets you compare online image concepts before building editable screens.
 
 **Works in:** Antigravity<br>
 **Needs:** Node.js 22+. Chrome, Blender and ffmpeg are optional.
@@ -203,7 +203,7 @@ Gemini 写代码，你的 Agent 负责验收，没过就发回去返工。
 
 **[本地画移动端 UE、前端与 PPT 设计稿（AGY Design）](docs/guides/agy-design.md#中文)**
 
-在本地画布设计界面与演示文稿，检查可访问性并导出 PPTX、PDF 或 Figma。也可用 [Banana Design](docs/guides/agy-design.md#banana-design-zh) 在线生成概念图，选定后再制作可编辑画板。
+在本地画布设计界面、运营海报、游戏场景与动效。可[扩展场景库](docs/guides/agy-design.md#选择场景)、检查可访问性并导出 PPTX、PDF 或 Figma。也可用 [Banana Design](docs/guides/agy-design.md#banana-design-zh) 在线生成概念图，选定后再制作可编辑画板。
 
 **在哪里用**：Antigravity<br>
 **还需要**：Node.js 22 及以上；Chrome、Blender 和 ffmpeg 可选

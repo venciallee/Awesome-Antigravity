@@ -1,0 +1,9 @@
+{
+  "name": "Extract Design MD",
+  "source": "https://github.com/google-labs-code/stitch-skills/blob/main/plugins/stitch-design/skills/extract-design-md/SKILL.md",
+  "actions": [
+    "Inspect only authorized code or an existing local preview. For a supplied website, use a permitted browser inspection or a provided export. Do not add remote access.",
+    "Probe real representative states. Request designDocument observed with runId and boardId. Compare the resulting draft with code, aliases, intended usage, applicable themes and component variants.",
+    "Review candidate scales and component roles before promotion. Leave uncertain values unassigned. Keep the source document and its exceptions intact."
+  ]
+}

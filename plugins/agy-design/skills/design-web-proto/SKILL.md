@@ -24,6 +24,10 @@ For an interactive metaphor, test two inputs that produce meaningfully different
 
 For interactive flows, replay the applicable steps with a non-default object by keyboard. Change sort, filter to zero, clear, retry a partial failure and undo. Check identifiers, focus and stale async responses. After undo or revocation, recheck already open receipts, copied-status labels, exports and audit details. Retain the historical event while invalidating any current approval. Compare wide and narrow views with the same content. Preserve context, full values and access to code at 200% zoom. Avoid copying a desktop panel stack onto a narrow viewport.
 
+For an open decision use design_list_packs with scene web. Tie an expressive material to the product's subject. Use one composition study for reading order and a separate control study only where needed. For an existing reference follow [reference priority](./references/reference-priority.md). Evaluate task accuracy, visual quality and reference match separately.
+
+For modern CSS or a browser support question, request the `web` practice. For an access review select `accessibility`. Mark the intended initial Tab stops with `data-keyboard-check` and stable data-ue-id values on the focusable elements. Run the full probe and review its keyboard sample. Use at most 16 targets in the first 24 stops. Exercise Enter, Escape, the focus ring and any dynamic controls separately. Use narrowReplay on the first interaction check to repeat the sequence at 320px with normal and double text on a reflowing web board.
+
 ## Check the object and its controls
 
 Derive a recognizable interaction or visual structure from the object being changed. Keep its identity when the view reflows. Count or trace the rendered marks against the actual records, including the return state. Avoid separate hard-coded drawings for each answer.

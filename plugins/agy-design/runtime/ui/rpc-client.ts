@@ -1460,6 +1460,10 @@ export class EagerPersistenceQueue {
     return this.pendingOps.length;
   }
 
+  public isSaving(): boolean {
+    return this.inFlight || this.pendingOps.length > 0 || this.quarantinedOps.length > 0;
+  }
+
   public getConsecutiveFailures(): number {
     return this.consecutiveFailures;
   }

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { matrixCommand } from './factorial.mjs';
 import { join } from 'node:path';
 import { check, json, save } from '../visual/core.mjs';
 import { freeze, generationInput, prompt, suite, verify } from './plan.mjs';
@@ -10,7 +11,8 @@ import { report } from './report.mjs';
 const [command, root, ...args] = process.argv.slice(2);
 const output = (data) => console.log(JSON.stringify(data, null, 2));
 try {
-  if (command === 'list') {
+  if(command==='matrix') output(matrixCommand(root,args));
+  else if (command === 'list') {
     output(suite.map(({ id, group, viewport, question }) => ({ id, group, viewport, question })));
   } else if (command === 'freeze') {
     const plan = freeze(json(args[0]), args[1] ? json(args[1]) : suite);

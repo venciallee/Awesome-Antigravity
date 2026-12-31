@@ -1,3 +1,5 @@
+import { checkLiveRoles } from './role-states.ts';
+import { frameFinding } from './frame-facts.ts';
 import { searchControls, validateRoute, type RouteCheck } from './route.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,15 +15,31 @@ export interface PlaybackCheck {
   route?: RouteCheck;
   expect?: { ueId: string; text: string };
   changed?: string;
+  region?: {x:number; y:number; width:number; height:number};
 }
 
 export interface PlaybackResult {
   boardId: string;
   timeMs: number;
+  observedRoles?: string[];
   passed: boolean;
   screenshot: string;
+  regionImages?:{before:string;after:string};
   detail: string;
   route?: { path: string[] | null; attempts: number };
+}
+
+// Accept a literal unmodified shortcut as well as a physical key code.
+// Keep the saved input intact so older plans still hash and replay exactly.
+export function playbackCode(value: unknown): string {
+  if (typeof value === 'string') {
+    if (/^[a-z]$/.test(value)) return 'Key' + value.toUpperCase();
+    if (/^[0-9]$/.test(value)) return 'Digit' + value;
+    if (/^(Key[A-Z]|Digit[0-9]|Space|Enter|Arrow(Left|Right|Up|Down))$/.test(value)) return value;
+  }
+  throw Error(
+    'Use one lowercase letter or digit, KeyA–KeyZ, Digit0–Digit9, Space, Enter or an arrow key such as ArrowUp.',
+  );
 }
 
 export function validatePlayback(checks: PlaybackCheck[], boards: Set<string>): void {
@@ -40,9 +58,15 @@ export function validatePlayback(checks: PlaybackCheck[], boards: Set<string>): 
       throw new Error('advanceMs must be a non-negative integer');
     }
     duration += step.advanceMs ?? 0;
+    if(step.region!==undefined){
+      const r=step.region;
+      if(!step.changed||!r||typeof r!=='object'||![r.x,r.y,r.width,r.height].every(Number.isFinite)||
+          r.x<0||r.y<0||r.width<=0||r.height<=0||r.x+r.width>1+1e-9||r.y+r.height>1+1e-9)
+        throw Error('A playback region requires changed and a rectangle inside the unit square');
+    }
     const keys = [step.keyDown, step.keyUp].filter(k => k !== undefined);
+    for (const key of keys) playbackCode(key);
     if (duration > 30000 || keys.length + Number(step.click !== undefined) > 1 ||
-        keys.some(k => typeof k !== 'string' || !/^(Key[A-Z]|Digit[0-9]|Space|Enter|Arrow(Left|Right|Up|Down))$/.test(k)) ||
         (step.click !== undefined && !valid(step.click)) || (step.changed !== undefined && !valid(step.changed)) ||
         (step.expect !== undefined && (!valid(step.expect?.ueId) || !valid(step.expect?.text))) ||
         (!keys.length && !step.click && !step.changed && !step.expect)) {
@@ -91,7 +115,7 @@ function observe(ueId: string) {
 
 export async function auditPlayback(
   client: RawCdpClient, html: string, steps: PlaybackCheck[], errors: string[],
-  findings: EvalFinding[], results: PlaybackResult[], outputDir: string,
+  findings: EvalFinding[], results: PlaybackResult[], outputDir: string, liveRoles: readonly string[] = [],
 ): Promise<void> {
   if (!steps.length) return;
   await client.navigate('about:blank');
@@ -118,25 +142,34 @@ export async function auditPlayback(
     }
     return true;
   };
-  const frame = async (id: string) => {
+  const frame = async (id: string, region?:PlaybackCheck['region']) => {
     const { x, y, width, height } = await locate(id);
-    return client.screenshot({ clip: { x, y, width, height } });
+    if(!region)return client.screenshot({clip:{x,y,width,height}});
+    const clip={x:x+width*region.x,y:y+height*region.y,width:width*region.width,height:height*region.height};
+    const visible=await client.evaluate<boolean>(`(()=>{
+      const b=${JSON.stringify(clip)};
+      return b.width>=2 && b.height>=2 && b.x>=0 && b.y>=0 && b.x+b.width<=innerWidth+0.5 && b.y+b.height<=innerHeight+0.5;
+    })()`);
+    if(!visible)throw Error('Playback crop is too small or outside the current viewport');
+    return client.screenshot({clip});
   };
   mkdirSync(join(outputDir, 'playback'), { recursive: true });
   let timeMs = 0;
   for (const step of steps) {
     const screenshot = 'playback/frame-' + (results.length + 1) + '.png';
     let route: PlaybackResult['route'];
+    let regionImages:PlaybackResult['regionImages'];
     let detail = '';
     try {
-      const before = step.changed ? await frame(step.changed) : null;
+      const before = step.changed ? await frame(step.changed,step.region) : null;
       if (step.route) {
         route = await searchControls(step.route, press, async id => (await locate(id)).text);
         if (!route.path) detail = 'No winning route in ' + route.attempts + ' bounded candidates';
       }
       if (step.click) await press(step.click);
-      const code = step.keyDown ?? step.keyUp;
-      if (code) {
+      const input = step.keyDown ?? step.keyUp;
+      if (input !== undefined) {
+        const code = playbackCode(input);
         const key = code === 'Space' ? ' ' : code.replace(/^Key|^Digit/, '').toLowerCase();
         await client.send('Input.dispatchKeyEvent', {
           type: step.keyDown ? 'keyDown' : 'keyUp', code, key: code.startsWith('Arrow') || code === 'Enter' ? code : key,
@@ -146,13 +179,24 @@ export async function auditPlayback(
       if (step.expect && (await locate(step.expect.ueId)).text !== step.expect.text.trim()) {
         detail = 'Wrong visible text at ' + step.expect.ueId;
       }
-      if (before && step.changed && before.equals(await frame(step.changed))) detail = 'No frame change at ' + step.changed;
+      if(before && step.changed){
+        const after=await frame(step.changed,step.region);
+        if(step.region){
+          regionImages={before:screenshot.replace('.png','-before.png'),after:screenshot.replace('.png','-after.png')};
+          writeFileSync(join(outputDir,regionImages.before),before);
+          writeFileSync(join(outputDir,regionImages.after),after);
+        }
+        if(before.equals(after))detail='No frame change at '+step.changed+(step.region?' in the requested region':'');
+      }
     } catch (err) {
       detail = String(err).slice(0, 240);
     }
     if (errors.length) detail = errors.splice(0).join(' ').slice(0, 240);
+    const observedRoles = await checkLiveRoles(client, step.boardId, liveRoles, screenshot, findings);
+    const mismatch = await frameFinding(client, step.boardId, screenshot);
+    if (mismatch) findings.push(mismatch);
     writeFileSync(join(outputDir, screenshot), await client.screenshot());
-    results.push({ boardId: step.boardId, timeMs, screenshot, passed: !detail, detail, ...(route ? { route } : {}) });
+    results.push({ boardId: step.boardId, timeMs, screenshot, passed: !detail, detail, ...(!detail && observedRoles.length ? {observedRoles}:{}), ...(regionImages ? {regionImages}:{}), ...(route ? { route } : {}) });
     if (detail) findings.push({
       id: 'PLAYBACK-FAILED', severity: 'P0', boardId: step.boardId, layer: 3, category: 'interaction',
       message: screenshot + ' at ' + timeMs + 'ms: ' + detail,

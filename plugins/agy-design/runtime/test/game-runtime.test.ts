@@ -60,9 +60,9 @@ test('literal patch checks every span against the original and rejects bad contr
   const patch = (...pairs) => editSource(text, { layer: 'css', expectedHash: sha256Hex(text),
     replacements: pairs.map(([find, replace]) => ({ find, replace })) });
   assert.equal(patch(['cd', '$&'], ['ab', 'cd']), 'aacd$&');
-  assert.throws(() => patch(['aa', '0']), /one exact/);
+  assert.throws(() => patch(['aa', '0']), /one exact.*Replacement 1 has multiple matches/);
   assert.throws(() => patch(['ab', '0'], ['bc', '1']), /Overlapping/);
-  assert.throws(() => patch(['ab', '0'], ['missing', '1']), /one exact/);
+  assert.throws(() => patch(['ab', '0'], ['missing', '1']), /one exact.*Replacement 2 has no match/);
   for (const replace of ['const bad = ;', 'eval("x")', 'new Function("")']) {
     assert.throws(() => editSource(text, { layer: 'logicJs', expectedHash: sha256Hex(text),
       replacements: [{ find: text, replace }] }));

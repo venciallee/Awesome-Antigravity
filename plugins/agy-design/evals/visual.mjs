@@ -12,11 +12,15 @@ import {
   json,
   learn,
   loadCases,
+  loadFlows,
+  loadProductFlows,
   next,
   save,
   search,
   validate,
 } from './visual/core.mjs';
+import {critique} from './visual/critique.mjs';
+import {reviewPanel} from './visual/model-review.mjs';
 import { page } from './visual/review.mjs';
 import { fidelity } from './visual/fidelity.mjs';
 
@@ -46,6 +50,29 @@ try {
   switch (command) {
     case 'find':
       output(search(arg, b === '-' ? bundled : b, c ? json(c) : undefined));
+      break;
+    case 'revision-review': {
+      const {reviewRevision} = await import('./visual/revision.mjs');
+      output(reviewRevision(arg,b,c,d,e));
+      break;
+    }
+    case 'critique':
+      output(critique(arg,b,c,d));
+      break;
+    case 'agreement': {
+      const {agreement} = await import('./visual/agreement.mjs');
+      const load=Array.isArray(json(arg)?.[0]?.a)?loadFlows:loadCases;
+      output(agreement(load(arg),process.argv.slice(4)));
+      break;
+    }
+    case 'product-review':
+      output(reviewPanel(loadProductFlows(arg), b, c, d));
+      break;
+    case 'flow-review':
+      output(reviewPanel(loadFlows(arg), b, c, d));
+      break;
+    case 'model-review':
+      output(reviewPanel(loadCases(arg), b, c, d));
       break;
     case 'panel':
       createPanel(loadCases(arg), b);
@@ -95,7 +122,7 @@ try {
       output(await fidelity(arg, b));
       break;
     default:
-      throw Error('See evals/visual/README.md: find | panel | recheck | tally | compare | route | learn | diff');
+      throw Error('See evals/visual/README.md: find | panel | model-review | critique | revision-review | product-review | flow-review | agreement | recheck | tally | compare | route | learn | diff');
   }
 } catch (err) {
   console.error(err.message);

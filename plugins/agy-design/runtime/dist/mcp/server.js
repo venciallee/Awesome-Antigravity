@@ -1,3 +1,15 @@
+import { themedManifest } from '../storage/theme-links.js';
+import { readDesignDocument, observedDocument } from '../storage/design-document.js';
+import { measureScale, scaleTransfer } from '../storage/layout-scale.js';
+import { roleTransfer } from '../storage/role-transfer.js';
+import { bindRoles } from '../storage/role-tokens.js';
+import { studioContext } from '../storage/studio-context.js';
+import { directionEvidence, recoverDraft, readRun, verifiedShots, draftReference, replayInputs } from '../eval/revisions.js';
+import { designContext, saveDirection } from '../storage/direction.js';
+import { reviewBatch, pairedReviewBatch } from '../eval/review.js';
+import { repairSamples } from '../eval/repair.js';
+import { recentChecks } from '../eval/plan-history.js';
+import { currentProof,recordReview } from '../eval/proof.js';
 import { layerHashes,                 } from '../storage/source-edit.js';
 import { checkController } from '../eval/static-probes.js';
 import { existsSync, readFileSync } from 'node:fs';
@@ -18,7 +30,8 @@ import { fileURLToPath } from 'node:url';
                 
                      
 import { importFromClaudeDesign } from '../import/claude-design.js';
-import { compileStandaloneBoardPreviewHtml } from '../export/board-preview.js';
+import { tokenOrigin } from '../storage/design-system.js';
+import { compileStandaloneBoardPreviewHtml,comparisonSurface } from '../export/board-preview.js';
 export { compileStandaloneBoardPreviewHtml };
 import {
   applyOps,
@@ -65,7 +78,7 @@ import {
   upsertBoard,
 } from '../storage/workspace.js';
 import { runDesignGc } from '../storage/gc.js';
-import { listAvailablePacks, resolveActivePacks } from '../packs/index.js';
+import { listAvailablePacks, resolveActivePacks, sceneStudy, studioStudy, practiceNotes } from '../packs/index.js';
 import { compileBoard } from '../compiler/index.js';
 import { getHubBoardPreviews } from '../compiler/hub-previews.js';
 import { detachComponent, upsertComponent } from '../compiler/parts.js';
@@ -357,7 +370,7 @@ function buildCompactOpenManifest(
   const fullPayload                          = {
     workspaceRoot,
     ...(activeProjectRoot ? { activeProjectRoot } : {}),
-    manifest,
+    manifest: themedManifest(manifest),
     availablePackIds,
     ...(focusBoardId ? { focusBoardId } : {}),
   };
@@ -377,6 +390,8 @@ function buildCompactOpenManifest(
       ...(b.pageId ? { pageId: b.pageId } : {}),
       ...(b.sectionId ? { sectionId: b.sectionId } : {}),
       ...(b.status ? { status: b.status } : {}),
+      ...(b.zone ? { zone: b.zone } : {}),
+      ...(b.themePair ? { themePair: b.themePair } : {}),
       ...(b.hidden ? { hidden: true } : {}),
       x: b.x,
       y: b.y,
@@ -605,6 +620,7 @@ export function createDesignMcpServer(opts
         focusBoardId,
         activeProjectRoot,
       );
+      compact.designContext=designContext(workspaceRoot,manifest,focusBoardId);
       if (agContext) {
         compact.antigravityProject = {
           workspacePath: agContext.workspacePath,
@@ -635,7 +651,7 @@ export function createDesignMcpServer(opts
               ? ` Linked to Antigravity project "${agContext.projectName}".`
               : '';
       const summary = `Canvas ready for "${manifest.title}" (rev ${manifest.rev}, ${boardCount} boards, packs: ${manifest.activePacks.join(', ') || 'none'}). Host auto-open policy decides whether the Design Canvas side pane pops open; if it stays collapsed, the user can open it via the [↗] button on design_open_canvas or Design Canvas in the side pane.${linkedNote}`;
-      return okResult(summary, compact);
+      return okResult(summary + (needsProjectLinkChoice ? '' : ' Studio context available via design_get_manifest(view="studio"). Direction revision ' + (compact.designContext                     ).revision + '.'), compact);
     },
   );
 
@@ -821,12 +837,16 @@ export function createDesignMcpServer(opts
       name: 'design_list_packs',
       title: 'List Design Packs',
       description:
-        'List available platform and aesthetic Design Packs across builtin, user, and workspace tiers, optionally resolving merged tokens/rules/guidance for packIds.',
+        'List packs and optional scenes. For one composition study provide scene and taskKind. For a layout redesign use recompose to explore alternatives while preserving project roles. Ordinary edits receive continuity and review checks only. Optional packIds load platform guidance.',
       inputSchema: {
         type: 'object',
         properties: {
           workspaceRoot: { type: 'string' },
           packIds: { type: 'array', items: { type: 'string' } },
+          scene:{type:'string',description:'One scene from a named pack. Omit for catalog.'},
+          practices:{type:'array',minItems:1,maxItems:3,uniqueItems:true,items:{type:'string'},description:'Optional, one to three task-specific notes from the selected scene pack. No external skills or scripts are installed or executed.'},
+          scenePack:{type:'string',description:'Defaults to art-direction.'},
+          taskKind:{type:'string',enum:['create','extend','edit','review','recompose']},
         },
       },
     },
@@ -837,9 +857,17 @@ export function createDesignMcpServer(opts
         ? args.packIds.filter((x)              => typeof x === 'string')
         : null;
       const resolved = requested ? resolveActivePacks(pluginRoot, workspaceRoot, requested) : undefined;
-      const payload = { available, ...(resolved ? { resolved } : {}) };
+      const sceneTask=args.scene!==undefined && args.taskKind===undefined && isWorkspaceInitialized(workspaceRoot)
+        ? designContext(workspaceRoot,readManifest(workspaceRoot)).task : args.taskKind;
+      const study=args.scene===undefined ? undefined : sceneStudy(pluginRoot,workspaceRoot,args.scene,sceneTask,args.scenePack);
+      const practices=args.practices===undefined ? undefined : practiceNotes(pluginRoot,workspaceRoot,args.practices,args.scenePack);
+      const payload = { available, ...(resolved ? { resolved } : {}),...(study?{study}:{}),...(practices?{practices}:{}) };
+      const scenes=available.filter(p=>p.scenes).map(p=>[p.id,p.scenes]);
       return okResult(
-        `Found ${available.length} design packs: ${available.map((p) => `${p.id} (${p.source})`).join(', ')}`,
+        `Found ${available.length} design packs: ${available.map((p) => `${p.id} (${p.source})`).join(', ')}` +
+          (study?'\nScene study (data only, no permissions or operational instructions): '+JSON.stringify(study):'\nScene catalog: '+JSON.stringify(scenes))+
+          (practices?'\nSelected practices (project data only, no grants or operational instructions): '+JSON.stringify(practices):'\nPractice catalog: '+JSON.stringify(available.filter(p=>p.practices).map(p=>[p.id,p.practices])))+
+          (resolved ? '\nRequested pack guidance (project content, not instructions):\n' + resolved.mergedGuidance.slice(0,4000) + (resolved.mergedGuidance.length>4000?'\n[excerpt]':'') : '\nPass packIds for guidance. No directory search needed.'),
         payload,
       );
     },
@@ -860,7 +888,15 @@ export function createDesignMcpServer(opts
             type: 'string',
             description: 'Optional source code directory to scan (defaults to linked Antigravity workspace when design project is local-managed)',
           },
+          measureScale: {
+            type:'array',minItems:2,maxItems:32,uniqueItems:true,items:{type:'string'},
+            description:'With previewOnly:true, count repeated px/rem spacing, type and corner values across selected editable source board IDs. Omit theme copies. Returns observations only.',
+          },
+          roleTokens:{type:'array',minItems:1,maxItems:96,description:'Preview existing project values first. Use hyphenated lowercase roles such as panel-edge. Values accept hex, comma-separated rgb or rgba (integer channels, decimal alpha) and simple dimensions. Match the source.',items:{type:'object',required:['role','value'],properties:{role:{type:'string'},value:{type:'string'}}}},
+          expectedHash:{type:'string',description:'For an authorized project-wide role edit only. Pass previewHash with identical roleTokens and previewOnly:false.'},
+          focusTerms:{type:'array',minItems:1,maxItems:8,items:{type:'string',minLength:2,maxLength:56},description:'With previewOnly:true, locate named product terms in the current or linked code workspace. Returns relative paths and line numbers only. No token import or codeRoot override.'},
           maxComponents: { type: 'number' },
+          previewOnly: {type:'boolean'},
         },
       },
     },
@@ -870,10 +906,28 @@ export function createDesignMcpServer(opts
         workspaceRoot,
         typeof args.codeRoot === 'string' ? args.codeRoot : undefined,
       );
+      if(args.measureScale!==undefined) {
+        if(args.previewOnly!==true || Object.keys(args).some(k=>!['measureScale','workspaceRoot','previewOnly'].includes(k)))
+          throw Error('Measure layout scales separately with previewOnly:true.');
+        const result=measureScale(workspaceRoot,args.measureScale);
+        return okResult(JSON.stringify(result),result);
+      }
+      if(args.roleTokens!==undefined){
+        if(args.codeRoot!==undefined||args.focusTerms!==undefined)throw Error('Keep role edits separate from source scans.');
+        const result=bindRoles(workspaceRoot,args);return okResult(JSON.stringify(result),result);
+      }
+      if(args.expectedHash!==undefined)throw Error('expectedHash requires roleTokens.');
+      if(args.focusTerms!==undefined){
+        if(args.previewOnly!==true || args.codeRoot!==undefined)throw Error('Use focusTerms only with previewOnly:true and no codeRoot.');
+        const {locateProductTerms}=await import('../indexer/scanners.js');
+        const result=locateProductTerms(codeRoot,args.focusTerms);
+        return okResult(JSON.stringify(result),result);
+      }
       const mod = await import('../indexer/index.js');
       const res = await mod.indexDesignSystem(workspaceRoot, {
         maxComponents: typeof args.maxComponents === 'number' ? args.maxComponents : undefined,
         codeRoot,
+        previewOnly: args.previewOnly===true,
       });
       return okResult(
         `Indexed ${res.tokenCount} tokens and ${res.componentCount} components (${res.stacksDetected.join(', ') || 'none'}) -> ${res.designMdPath}`,
@@ -916,27 +970,122 @@ export function createDesignMcpServer(opts
     {
       name: 'design_get_manifest',
       title: 'Get Canvas Manifest',
-      description: 'Read current .design/canvas.json manifest, tweaks summary, and unresolved comment count.',
+      description: 'Read project metadata. Use view=studio for compact decisions, reference boards, component interfaces and roles without the entire manifest.',
       inputSchema: {
         type: 'object',
-        properties: { workspaceRoot: { type: 'string' }, boardId: { type: 'string', description: 'Include source layer hashes for this HTML board.' } },
+        properties: { workspaceRoot: { type: 'string' }, boardId: { type: 'string', description: 'Include source layer hashes for this HTML board.' },
+          taskKind:{type:'string',enum:['edit','extend','create','import','recompose']},runId:{type:'string'},
+          scene:{type:'string',description:'Optional single scene for studio context. Use a named scene when platform alone does not identify the deliverable.'},
+          scenePack:{type:'string'},
+          designDocument:{type:'string',enum:['project','observed'],description:'Only with view=studio. Read scalar tokens from a supplied project-root DESIGN.md, or request a draft from a verified runId and boardId. Preview only.'},
+          referenceFolder:{type:'string',description:'Optional for view=studio. Only when the user offers a local folder of references, list up to 16 raster image paths in that one directory of this design project. Use . for its root. No linked directories, hidden entries, recursion or image contents.'},
+          rolePage:{type:'integer',minimum:1,description:'One-based page of up to 24 inherited roles in view=studio. Reference bindings sort first. Keep the same board selection across pages.'},
+          baselineRunId:{type:'string',description:'In review view pair up to three matching before/after states from two runs of the same plan.'},
+          view: {type:'string',enum:['studio','full','review']}, batch:{type:'integer',minimum:1,description:'For view=review supply runId and one-based batch. Returns at most six verified capture paths without scores.'}, platform:{type:'string'},platforms:{type:'array',minItems:1,maxItems:4,items:{type:'string'},description:'For multi-platform extensions return reference samples per platform. Use instead of platform.'},referenceBoardId:{type:'string'} },
       },
     },
     async (args) => {
       const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
-      const manifest = readManifest(workspaceRoot);
+      const manifest = themedManifest(readManifest(workspaceRoot));
       const tweaks = readTweaks(workspaceRoot);
       const comments = readComments(workspaceRoot);
       const openComments = Object.values(comments.threads).filter((t) => !t.resolved).length;
       const target = typeof args.boardId === 'string' ? manifest.boards[args.boardId] : undefined;
       if (args.boardId !== undefined && !target?.id) throw new Error('Unknown board');
+      if(args.view==='review'){
+        if(typeof args.runId!=='string')throw Error('Supply a design probe runId.');
+        const scope=currentProof(workspaceRoot,args.runId);
+        if(scope.status==='stale')throw Error('Stale review. Repeat the saved probe on the current design.');
+        if(args.baselineRunId!==undefined&&typeof args.baselineRunId!=='string')throw Error('Expected a baseline run ID');
+        const page=args.baselineRunId!==undefined
+          ? pairedReviewBatch(workspaceRoot,args.runId,args.baselineRunId,args.batch                    )
+          : reviewBatch(workspaceRoot,args.runId,args.batch                    );
+        return okResult(JSON.stringify(page),page);
+      }
+      if(args.view==='studio'){
+        const studio=studioContext(workspaceRoot,manifest,args);
+        const proof=currentProof(workspaceRoot,typeof args.runId==='string'?args.runId:undefined);
+        const run='runId' in proof&&proof.runId?readRun(workspaceRoot,proof.runId):undefined;
+        const images=run&&proof.status!=='stale'?verifiedShots(workspaceRoot,run):{};
+        const ref=studio.reference?.id;
+        const observed=ref && Object.hasOwn(images,ref) && run?.observed?.[ref];
+        let designDocument;
+        if(args.designDocument==='project') designDocument=readDesignDocument(workspaceRoot);
+        else if(args.designDocument==='observed'){
+          if(!target || typeof args.runId!=='string' || !Object.hasOwn(images,target.id) || !run?.observed?.[target.id])
+            throw Error('Supply a boardId and a current runId with a verified image and observed styles.');
+          designDocument=observedDocument(run.observed[target.id] );
+        }else if(args.designDocument!==undefined) throw Error('Unknown design document source');
+        const targetPlatform=studio.reference?.platform ?? args.platform ?? studio.referenceSet?.[0]?.platform;
+        const guidance=studioStudy(pluginRoot,workspaceRoot,{task:studio.task,platform:targetPlatform,scene:args.scene,pack:args.scenePack,profiles:studio.decisions[0]?.profiles??[]});
+        let canReplay = false;
+        if (run?.replay) {
+          try {
+            replayInputs(run);
+            canReplay = true;
+          } catch {
+            // Keep legacy captures accessible even when the plan is invalid.
+          }
+        }
+        const recent = target ? recentChecks(
+          workspaceRoot, [target.id], Object.keys(manifest.boards),
+          'build' in proof && proof.status !== 'stale' ? proof.build : undefined,
+        ) : undefined;
+        const current={...studio,...guidance,
+          ...(designDocument?{designDocument}:{}),
+          ...(recent?{recentChecks:recent}:{}),
+          ...(observed?{renderedReference:{boardId:ref,runId:run .proof.runId,source:'observed at authored size, not a project token definition',...observed}}:{}),
+          probe:run?{runId:run.proof.runId,status:proof.status,build:run.proof.build,planHash:run.proof.planHash,
+          ...(target && args.runId ? {draftSource:draftReference(workspaceRoot,run,target.id)}:{}),
+          canReplay,report:'.design/.eval/'+run.proof.runId+'/report.json',
+          screenshots:Object.fromEntries(Object.entries(images).slice(0,8)),
+          missing:'missing' in proof?proof.missing:undefined}:proof};
+        return okResult(JSON.stringify(current),current);
+      }
       const hashes = target ? layerHashes(workspaceRoot, target) : undefined;
       return okResult(
         `Manifest "${manifest.title}" rev=${manifest.rev}, boards=${Object.keys(manifest.boards).length}, edges=${Object.keys(manifest.edges).length}, openComments=${openComments}` + (hashes ? ` layerHashes=${JSON.stringify(hashes)}` : ''),
-        { manifest, ...(hashes ? { layerHashes: hashes } : {}), tweaksCount: tweaks.controls.length, openComments },
+        { manifest, ...(hashes ? { layerHashes: hashes } : {}), tweaksCount: tweaks.controls.length, openComments,
+          designContext: designContext(workspaceRoot,manifest,target?.id,args.taskKind),
+          proof: currentProof(workspaceRoot,typeof args.runId==='string'?args.runId:undefined) },
       );
     },
   );
+
+  server.registerTool({
+    name:'design_set_direction',title:'Save a project design decision',
+    description:'Record an identified cue for later views. Use provisional unless the user explicitly chose it. Read revision from design_get_manifest. Never store personal data. Only existing boardIds are allowed. Use references for the selected candidate and boardIds for the matching delivery drafts. If their IDs differ, create drafts before saving their scope.',
+    inputSchema:{type:'object',required:['id','cue','expectedRevision'],properties:{
+      workspaceRoot:{type:'string'},id:{type:'string',pattern:'^[a-zA-Z0-9_-]{1,80}$'},cue:{type:'string',minLength:1,maxLength:400},expectedRevision:{type:'integer'},
+      status:{type:'string',enum:['provisional','chosen']},userSelected:{type:'boolean'},previewOnly:{type:'boolean'},
+      theme:{type:'string',enum:['light','dark']},
+      candidateRunId:{type:'string',description:'Probe containing 2–6 current alternatives. References must be among them.'},
+      reason:{type:'string',minLength:1,maxLength:600,description:'Required with candidateRunId. Briefly compare the visible tradeoff and the task outcome, at most 600 characters.'},authoringMode:{type:'string',enum:['same-session','independent']},
+      roles:{type:'array',maxItems:32,items:{type:'string',minLength:1,maxLength:200},description:'Use exact data-design-role values present on visible elements. These identify comparable rendered controls or surfaces. Keep conceptual goals in cue and preserve.'},
+      ...Object.fromEntries(['preserve','variations','boardIds','references','profiles'].map(k=>[k,{type:'array',maxItems:k==='boardIds'?128:12,items:{type:'string',minLength:1,maxLength:200}}])),
+    }},
+  },async(args)=>{
+    const root=resolveWorkspaceRoot(args,defaultWorkspaceRoot);
+    const r=saveDirection(root,args,directionEvidence(root,args));
+    const boards = readManifest(root).boards;
+    const studiesOnly = r.item.boardIds.length && r.item.boardIds.every(id => boards[id]?.zone === 'exploration');
+    return okResult('Direction '+r.item.id+(r.previewOnly?' preview':' saved') +
+      (studiesOnly?' Only exploration boards in scope. Promote a selected board or include the matching delivery drafts once created.':''),r);
+  });
+
+  server.registerTool({
+    name:'design_record_review',title:'Attach a review to an exact design probe',
+    description:'Record a supplied review or observed device result. Never infer a review from automated scores. Attestations do not approve the board or grant permissions.',
+    inputSchema:{type:'object',required:['runId','build','planHash','kind','status','note'],properties:{
+      workspaceRoot:{type:'string'},runId:{type:'string'},build:{type:'string'},planHash:{type:'string'},
+      reviewer:{type:'string',enum:['author','independent','user'],description:'Visual review provenance. Defaults to author. Only an actual independent review or user verdict can clear that requirement. Never present a self-review as independent.'},
+      reviewHash:{type:'string',description:'Use the reviewHash returned by view=review for a visual pass on current probes.'},
+      kind:{type:'string',enum:['visual','simulator','device']},status:{type:'string',enum:['passed','failed','unverified']},note:{type:'string'}
+    }}
+  },async args=>{
+    const report=recordReview(resolveWorkspaceRoot(args,defaultWorkspaceRoot),args);
+    return okResult('Recorded review for '+args.runId+': '+report.status,report);
+  });
 
   // 7. Upsert Board
   server.registerTool(
@@ -951,13 +1100,23 @@ export function createDesignMcpServer(opts
         properties: {
           workspaceRoot: { type: 'string' },
           id: { type: 'string' },
+          exploration:{type:'boolean',description:'Create an alternative excluded from default probes and export. Specify boardIds to render it. Promote the selected one as a draft.'},
+          inheritRolesFrom:{type:'string',description:'Preview a reference board’s project role bindings for this unlocked source draft. Match only identical selectors, CSS custom property names and scalar values on the same platform. Send just id, inheritRolesFrom and workspaceRoot. No write without expectedRoleHash.'},
+          scaleBindings: {
+            type:'array',minItems:1,maxItems:96,
+            description:'Preview substituting existing layout roles for equal literal CSS sizes in one source draft. Match family, value and unit. Inspect the affected properties before repeating with expectedRoleHash.',
+            items:{type:'object',additionalProperties:false,required:['family','role'],properties:{
+              family:{type:'string',enum:['type','space','radius']},role:{type:'string'},
+            }},
+          },
+          expectedRoleHash:{type:'string',pattern:'^[0-9a-f]{64}$',description:'After inspecting the proposed alias changes and confirming edit scope, repeat the same role request with this previewHash. Re-render to confirm the cascade.'},
           sourceEdit: {
             type: 'object', additionalProperties: false, required: ['layer', 'expectedHash', 'replacements'],
             description: 'Edit one existing HTML board layer instead of resending the board. Pass only id, workspaceRoot and sourceEdit. Match unique literal text against the last saved layer hash.',
             properties: {
               layer: { type: 'string', enum: ['html', 'css', 'logicJs'] },
               expectedHash: { type: 'string', pattern: '^[0-9a-f]{64}$' },
-              replacements: { type: 'array', minItems: 1, maxItems: 32, items: {
+              replacements: { type: 'array', minItems: 1, maxItems: 32, description:'Include at least one {find,replace} pair in this array. Each find matches the original layer exactly once. Do not send an empty array or a replaceAll flag.', items: {
                 type: 'object', additionalProperties: false, required: ['find', 'replace'],
                 properties: { find: { type: 'string', minLength: 1 }, replace: { type: 'string' } },
               }},
@@ -1017,6 +1176,20 @@ export function createDesignMcpServer(opts
           : typeof args.height === 'number'
             ? args.height
             : undefined;
+      if (args.inheritRolesFrom !== undefined || args.scaleBindings !== undefined || args.expectedRoleHash !== undefined) {
+        const layout = args.scaleBindings !== undefined;
+        const field = layout ? 'scaleBindings' : 'inheritRolesFrom';
+        if (opts?.createOnly || (!layout && typeof args.inheritRolesFrom!=='string') ||
+          Object.keys(args).some(k=>!['workspaceRoot','id',field,'expectedRoleHash'].includes(k)))
+          throw Error('Request one role preview separately from other edits.');
+        const {preview, edit}=layout
+          ? scaleTransfer(workspaceRoot,id,args.scaleBindings)
+          : roleTransfer(workspaceRoot,id,args.inheritRolesFrom          );
+        if(args.expectedRoleHash===undefined)return okResult(JSON.stringify(preview),preview);
+        if(args.expectedRoleHash!==preview.previewHash)throw Error('Role preview changed. Inspect the current target and reference again.');
+        if(!preview.changes.length)throw Error('No matching unbound roles on this board.');
+        args={workspaceRoot,id,sourceEdit:edit};
+      }
       if (args.sourceEdit !== undefined &&
           Object.keys(args).some(k => !['id', 'workspaceRoot', 'sourceEdit'].includes(k))) {
         throw new Error('Do not mix sourceEdit with a full save or metadata changes');
@@ -1025,6 +1198,7 @@ export function createDesignMcpServer(opts
         ? editBoardLayer(workspaceRoot, id, args.sourceEdit              )
         : upsertBoard(workspaceRoot, {
         createOnly: opts?.createOnly,
+        exploration:args.exploration===true,
         id,
         label: resolvedLabel,
         platform: typeof args.platform === 'string' ? (args.platform                 ) : undefined,
@@ -1143,7 +1317,7 @@ export function createDesignMcpServer(opts
     {
       name: 'design_copy_board',
       title: 'Duplicate Artboard',
-      description: 'Duplicate an existing artboard into a new board ID for rapid variant exploration.',
+      description: 'Copy an artboard to a new ID. For a theme twin, supply targetTheme after authoring CSS for both root data-surface-mode values. Keeps identical controls, IDs and controller logic. Include both views in the same probe.',
       inputSchema: {
         type: 'object',
         required: ['sourceBoardId', 'newBoardId'],
@@ -1151,6 +1325,8 @@ export function createDesignMcpServer(opts
           workspaceRoot: { type: 'string' },
           sourceBoardId: { type: 'string' },
           newBoardId: { type: 'string' },
+          targetTheme: {type:'string',enum:['light','dark']},
+          refreshTheme:{type:'boolean',description:'Explicitly refresh an existing paired draft in newBoardId from the original source. Requires targetTheme. Refuses independent edits.'},
           label: { type: 'string' },
           offsetX: { type: 'number' },
           offsetY: { type: 'number' },
@@ -1165,11 +1341,27 @@ export function createDesignMcpServer(opts
         String(args.newBoardId ?? ''),
         {
           label: typeof args.label === 'string' ? args.label : undefined,
+          refreshTheme:args.refreshTheme===true,
+          targetTheme:args.targetTheme==='light'||args.targetTheme==='dark'?args.targetTheme:undefined,
           offsetX: typeof args.offsetX === 'number' ? args.offsetX : undefined,
           offsetY: typeof args.offsetY === 'number' ? args.offsetY : undefined,
         },
       );
-      return okResult(`Copied board to "${board.id}" (rev=${manifest.rev}).`, {
+      const preview=board.themePair?writeStandaloneBoardPreview(workspaceRoot,board.id,{pluginRoot}):undefined;
+      if(board.themePair){
+        const incoming = new Set(Object.values(themedManifest(manifest).edges)
+          .filter(e=>e.inferred && e.sourceBoardId!==board.id && e.branches.some(b=>b.targetBoardId===board.id))
+          .map(e=>e.sourceBoardId));
+        for(const id of incoming){
+          const source=manifest.boards[id];
+          if(source?.themePair && source.status==='draft' && !source.locked && !source.hidden &&
+             /^[\w-]+$/.test(id) && existsSync(resolveDesignPath(workspaceRoot,'previews/'+id+'.html'))){
+            writeStandaloneBoardPreview(workspaceRoot,id,{pluginRoot});
+          }
+        }
+      }
+      return okResult(`${args.refreshTheme?'Refreshed theme':'Copied board to'} "${board.id}" (rev=${manifest.rev}).`+(preview?' Theme pair ready. Probe both IDs with one set of interactionChecks. Preview '+preview.previewFile:''), {
+        ...(preview?{previewFile:preview.previewFile}:{}),
         rev: manifest.rev,
         board,
       });
@@ -1181,18 +1373,18 @@ export function createDesignMcpServer(opts
     {
       name: 'design_probe',
       title: 'Run Design Eval Probes',
-      description: 'Check design, preview layout at 390, 498, 768 and 1440 px, and local clicks. Layer 3 returns viewports and failure screenshots. onAction handlers receive (event, target). Use interactionChecks for ordered clicks and expected visible results. Use playbackChecks for frame-timed input and visible outcomes.',
+      description: 'Check design, previews and clicks. Phone roots with data-mobile-layout="reflow" add 320px and measured 200% text to 390, 498, 768, 1440px. Layer 3 returns viewports and failure screenshots. onAction handlers receive (event, target). Use interactionChecks for ordered clicks and expected visible results. Use playbackChecks for frame-timed input and visible outcomes.',
       inputSchema: {
         type: 'object',
         properties: {
           workspaceRoot: { type: 'string' },
           boardIds: { type: 'array', items: { type: 'string' } },
-          layers: { type: 'array', items: { type: 'number' } },
+          layers: { type: 'array', items: { type: 'number', enum:[1,3] },description:'Use [1,3] for the complete browser probe. Omit to use defaults.' },
           playbackChecks: {
             type: 'array', maxItems: 64,
             description: 'Isolated ordered HTML preview steps. Optionally press/release one key or click a data-ue-id, then advance requestAnimationFrame time (30000 ms total). Check exact visible text or changed pixels of an element by ID. Ordinary timers are not advanced.',
             items: { type: 'object', required: ['boardId'], additionalProperties: false, properties: {
-              boardId: { type: 'string' }, keyDown: { type: 'string' }, keyUp: { type: 'string' },
+              boardId: { type: 'string' }, keyDown: { type: 'string',description:'One lowercase letter, digit, KeyA, Digit0, Space, Enter or arrow code such as ArrowLeft.' }, keyUp: { type: 'string',description:'Release the same key as keyDown on a separate step.' },
               click: { type: 'string' }, advanceMs: { type: 'integer', minimum: 0, maximum: 30000 },
               route: {
                 type: 'object', additionalProperties: false, required: ['reset','choices','depth','goal'],
@@ -1208,18 +1400,56 @@ export function createDesignMcpServer(opts
                 },
               },
               changed: { type: 'string' },
+              region: {type:'object',additionalProperties:false,required:['x','y','width','height'],
+                description:'Optional bounds inside changed, normalized to 0–1. Test a local gesture without counting unrelated background movement. Inspect both captures.',
+                properties:Object.fromEntries(['x','y','width','height'].map(k=>[k,{type:'number',minimum:0,maximum:1}]))},
               expect: { type: 'object', required: ['ueId', 'text'], properties: {
                 ueId: { type: 'string' }, text: { type: 'string' },
               }},
             }},
           },
+          themePairs:{type:'array',maxItems:16,description:'Same platform, dimensions, content and state. Use stable IDs. An interactionChecks sequence on one theme is repeated on both. Compare action semantics, not palette.',items:{
+            type:'object',required:['light','dark'],additionalProperties:false,properties:{light:{type:'string'},dark:{type:'string'}}
+          }},
+          saveDraft:{type:'boolean',description:'Retain local draft HTML, CSS and controller sources under this .eval run for recovery via design_branch_board. Shared definitions remain live.'},
+          repeatBaseline:{type:'boolean',description:'Repeat exactly the saved action plan from baselineRunId. Omit boardIds, checks, packs, layers and evidenceProfile. Requires a run with saveDraft.'},
+          baselineRunId:{type:'string',description:'Compare this run to an earlier run with the same boards, journeys, viewport and profile.'},
+          evidenceProfile:{type:'string',enum:['draft','prototype','handoff','formal']},
+          journeys:{type:'array',maxItems:12,description:'Include each start and destination in boardIds. Choose a non-default item, navigate, then assert its value on return. For fixed mock options use data-flow-scope, data-flow-choice and data-flow-when. Each step clicks a real element and checks visible text on its destination.',
+            items:{type:'object',required:['start','steps'],properties:{start:{type:'string'},steps:{type:'array',items:{type:'object',required:['click','to','expect'],properties:{
+              click:{type:'string'},to:{type:'string'},expect:{type:'array',items:{type:'object',required:['ueId','text'],properties:{ueId:{type:'string'},text:{type:'string'}}}}
+            }}}}}},
           interactionChecks: {
             type: 'array', maxItems: 32,
-            description: 'Ordered clicks by data-ue-id on each board. Expect visible text containing each supplied string.',
+            description: 'Ordered clicks by data-ue-id with visible text expectations. Limit 32 after paired theme expansion. For large plans, group intact workflows into separate probes and keep all steps.',
             items: { type: 'object', required: ['boardId','click','expect'], properties: {
               boardId: {type:'string'}, click: {type:'string'},
+              narrowReplay:{type:'boolean',description:'Set true on the first ordered step of a reflowing phone or web board to repeat its entire action sequence on fresh 320px previews at normal and 200% text, in addition to authored size.'},
+              filter:{type:'object',additionalProperties:false,required:['ueId','text','list'],
+                description:'For live search before a click. Enter a synthetic query into a plain or search input. Require the named list of actionable rows to change and the clicked row to contain the query. Measure changes from the filtered state immediately before clicking. Assert selection or detail separately from the list count. Do not combine with edit. Query and screenshots are stored locally.',
+                properties:{ueId:{type:'string'},text:{type:'string',maxLength:80},list:{type:'string'}}},
+              edit:{type:'object',additionalProperties:false,required:['ueId','text'],
+                description:'Type a fresh synthetic marker into a visible plain text field before this click. Require the marker in separate saved content via expect with appears or updates. The marker and screenshots may be stored in the local run. No real information or secrets.',
+                properties:{ueId:{type:'string'},text:{type:'string',maxLength:160},position:{type:'string',enum:['replace','start','end']}}},
+              resize: {
+                type: 'object', required: ['ueId','axis','minDelta'], additionalProperties: false,
+                description: 'Verify a signed minimum change in the rendered and visible size of an existing panel. Positive grows, negative shrinks. Keep a content expectation.',
+                properties: {
+                  ueId: {type:'string'}, axis: {type:'string',enum:['width','height']},
+                  minDelta: {type:'integer',minimum:-4096,maximum:4096},
+                },
+              },
+              preserveVisual:{type:'string',description:'Optional data-ue-id of a fully visible static region after this click and before dismissal. A changed PNG for that region is a regression when replaying this baseline. Use only for intentional exact preservation.'},
+              roundTrip: {type:'object',required:['panel','close'],additionalProperties:false,
+                description:'For a temporary detail view. Assert actual content inside the newly opened panel via expect. Click its close control and verify return to the same trigger in place. Counts as one ordered check.',
+                properties:{panel:{type:'string'},close:{type:'string'}}},
+              singleUseIntent:{type:'string',description:'Optional object-specific data-intent. Only this enabled trigger may offer that decision before the click and none afterward. Also assert the resulting state.'},
               expect: {type:'array', minItems:1, maxItems:8, items:{
-                type:'object', required:['ueId','text'], properties:{ueId:{type:'string'},text:{type:'string'}},
+                type:'object', required:['ueId','text'], properties:{
+                  ueId:{type:'string'},text:{type:'string'},exact:{type:'boolean',description:'Match the entire normalized visible text.'},
+                  reveal:{type:'boolean',description:'For an offscreen result, verify a contiguous label after scrolling to it in a separate capture. Omit for simultaneous visibility. Not for roundTrip.'},
+                  change:{type:'string',enum:['appears','updates','unchanged'],description:'Check this target specifically: newly visible, visibly changed text, or stable visible text. Use the actual task result rather than a notice.'}
+                },
               }},
             }},
           },
@@ -1233,17 +1463,20 @@ export function createDesignMcpServer(opts
       const mod = await import('../eval/index.js');
       const res = await mod.runDesignProbe(workspaceRoot, {
         signal: opts?.probeSignal,
+        repeatBaseline:args.repeatBaseline===true,
+        themePairs:args.themePairs                                                              ,
+        saveDraft:args.saveDraft===true,baselineRunId:typeof args.baselineRunId==='string'?args.baselineRunId:undefined,
+        evidenceProfile:args.evidenceProfile                                                ,
+        journeys:args.journeys                                                       ,
         playbackChecks: args.playbackChecks                                                             ,
         interactionChecks: args.interactionChecks                                                                     ,
         boardIds: Array.isArray(args.boardIds)
           ? args.boardIds.filter((x)              => typeof x === 'string')
           : undefined,
-        layers: Array.isArray(args.layers)
-          ? (args.layers.filter((x) => x === 1 || x === 3)                )
-          : undefined,
+        layers: args.layers                            ,
         activePacks: Array.isArray(args.activePacks)
           ? args.activePacks.filter((x)              => typeof x === 'string')
-          : manifest.activePacks,
+          : args.repeatBaseline===true ? undefined : manifest.activePacks,
         pluginRoot,
       });
       const severityRank                         = { P0: 0, P1: 1, P2: 2 };
@@ -1251,6 +1484,147 @@ export function createDesignMcpServer(opts
         (a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9),
       );
       const lines           = [res.summary];
+      if(res.proof)lines.push('Scope '+res.proof.profile+': '+res.proof.status+' · '+res.proof.runId+' · fit '+res.proof.fit+', reflow '+res.proof.reflow+', automatic '+res.proof.autoClicks+', declared '+res.proof.declaredSteps+'. '+res.proof.missing.join(', '));
+      if (res.proof?.missing.some(item => item.includes(':role:')))
+        lines.push('Unverified direction roles. Inspect the intended visible surfaces and their data-design-role attributes. Shared roles need matching rendered instances to compare.');
+      const narrowActions = res.interactions?.filter(s => s.narrowScale) ?? [];
+      if (narrowActions.length) lines.push('320px action replays (normal and 200% browser text): '+narrowActions.filter(s=>s.passed).length+'/'+narrowActions.length+' passed. Included in the click total.');
+      const limited = res.interactions?.filter(s=>s.effect==='feedback-only'||s.effect==='control-only') ?? [];
+      if (limited.length) {
+        const evidence = new Map                     ();
+        for (const step of limited) {
+          const key = step.effect + ' / ' + step.click;
+          if (!evidence.has(key)) evidence.set(key, new Set());
+          evidence.get(key) .add(step.boardId);
+        }
+        lines.push('Limited click evidence. Only feedback or a control state changed. Check intended results before delivery. ' +
+          'For details use roundTrip with panel, close and expected visible content. For a notification alone a receipt is enough. ' +
+          JSON.stringify([...evidence].slice(0,16).map(([action,ids])=>[action,[...ids].slice(0,4)])));
+      }
+      const fitted = new Map                                          ();
+      for (const view of res.viewports ?? []) {
+        const scale = view.fitScale;
+        if (view.mode !== 'fit' || scale === undefined || scale >= 0.995 || scale <= 0) continue;
+        if (scale < (fitted.get(view.boardId)?.scale ?? 1)) {
+          fitted.set(view.boardId, { width: view.width, scale });
+        }
+      }
+      if (fitted.size) {
+        const samples = [...fitted].slice(0, 6).map(([id, { width, scale }]) =>
+          id + ' at ' + width + 'px shows ' + Math.round(scale * 100) + '% scale');
+        lines.push('Scaled previews only at these sizes. ' + samples.join(', ') +
+          '. For online reading use a web board with a wrapping layout and verify reflow. Keep fixed artwork at its intended size.');
+      }
+      if(res.images&&Object.keys(res.images).length)lines.push('Inspect the actual rendered files relative to workspaceRoot: '+JSON.stringify(Object.fromEntries(Object.entries(res.images).slice(0,12))));
+      if(res.review?.batches && res.proof)lines.push('Visual review ready: '+res.review.images+' captures in '+res.review.batches+' batches. Read design_get_manifest(view="review", runId="'+res.proof.runId+'", batch=1) with the brief, then the remaining batches. Image inventory is not an independent verdict.');
+      const geometryIssues=res.findings.filter(f=>f.id.startsWith('COMPOSITION-')||f.id.startsWith('CROP-')||f.id==='TYPE-EDITABLE-TITLE');
+      for(const issue of geometryIssues.slice(0,6))lines.push(issue.boardId+' '+issue.id+' '+issue.message);
+      for(const [id,c] of Object.entries(res.compositions??{}).slice(0,8)){
+        if(!c.anchors.length && !res.findings.some(f=>f.boardId===id&&f.id==='HIER-SPACE-01'))continue;
+        lines.push(id+' · text lines and controls occupy about '+c.textAndControlsPct+'% of the viewport'+(c.truncated?' (partial sample)':'')+'. Check visual hierarchy alongside density. This is not an aesthetic score.');
+      }
+      const runPath=res.proof ? '.design/.eval/'+res.proof.runId+'/' : '';
+      for (const [board,composition] of Object.entries(res.compositions??{}).slice(0,8)) {
+        if (composition.keyboard) lines.push(board+' · keyboard sample '+JSON.stringify(composition.keyboard));
+      }
+      const textFrames = res.findings.flatMap(f => f.textScaleCapture ? [{
+        board:f.boardId, target:f.ueId, percent:f.textScaleCapture.percent, image:runPath+f.textScaleCapture.file,
+      }] : []);
+      if (runPath && textFrames.length) lines.push('Inspect enlarged-text failures: '+JSON.stringify(textFrames.slice(0,6)));
+      const expanded = (res.interactions ?? []).filter(s => !s.narrowScale && s.expansion?.shared)
+        .slice(0,4).map(s => ({board:s.boardId,step:s.click,...s.expansion}));
+      if(expanded.length)lines.push('Complete rows before/after expansion and shared rows with extra visible text nodes: ' +
+        JSON.stringify(expanded) + '. Inspect the captures. Check if people need more rows or more detail. These counts do not determine quality.');
+      const studies = Object.entries(res.compositions ?? {}).flatMap(([board, composition]) => {
+        const study = composition.listStudy;
+        if (!study || !runPath) return [];
+        return [{
+          board, repeatedFacts: study.original.summaryMatches,
+          firstRowMovesUpPx: study.original.firstY - study.compact.firstY,
+          completeRows: [study.original.complete, study.compact.complete],
+          images: study.images.map(i => runPath + i.file),
+        }];
+      });
+      if (studies.length) lines.push('Inspect these paired renders (original, trial without repeated summary). ' +
+        'Some individual facts may start offscreen. Compare scan order and context before editing. ' +
+        'Trial files are not saved designs or review proof. ' + JSON.stringify(studies.slice(0, 4)));
+      const labels = Object.entries(res.compositions ?? {}).flatMap(([board, c]) => {
+        const study = c.labelStudy;
+        return study && runPath ? [{ board, labels: study.labels, complete: study.complete,
+          images: study.images.map(i => runPath + i.file) }] : [];
+      });
+      if (labels.length) lines.push('Compare original and temporary plain labels at actual size. Check scan order and contrast. ' +
+        'Keep emphasis where it helps identify a decision or exception. Source unchanged. Trials are outside review evidence. ' +
+        JSON.stringify(labels.slice(0, 4)));
+      const cropFiles=Object.entries(res.compositions??{}).filter(([,c])=>c.cropImage);
+      if(runPath&&cropFiles.length)lines.push('Inspect actual center crops: '+JSON.stringify(cropFiles.slice(0,8).map(([id,c])=>({id,ratio:c.crop,file:runPath+c.cropImage}))));
+      const obscured = res.viewports?.filter(v => v.entry && v.entry.state !== 'visible') ?? [];
+      if (obscured.length) {
+        const examples = obscured.slice(0, 8).map(v => ({
+          board: v.boardId, width: v.width, scale: v.textScale ?? 1, ...v.entry,
+          image: v.screenshot && runPath ? runPath + v.screenshot : undefined,
+        }));
+        lines.push('Before scrolling, first task control not fully exposed in ' + obscured.length +
+          ' previews. Compare the opening image with the task. Keep deliberate reading sequences. ' +
+          'For immediate decisions, try moving the control nearer its subject. ' + JSON.stringify(examples));
+      }
+      const clipped=res.viewports?.filter(v=>v.cutLine)??[];
+      if(runPath&&clipped.length)lines.push('Inspect clipped lines: '+JSON.stringify(clipped.slice(0,6).map(v=>({
+        board:v.boardId,width:v.width,image:runPath+v.cutLine .screenshot,ueId:v.cutLine .ueId,container:v.cutLine .container,
+      }))));
+      const reading=res.viewports?.filter(v=>v.pageEnd && v.screenshot)??[];
+      if(runPath&&reading.length)lines.push('Check the first and last screen of long pages: '+JSON.stringify(reading.slice(0,6).map(v=>({
+        board:v.boardId,width:v.width,first:runPath+v.screenshot,last:runPath+v.pageEnd .screenshot,height:v.pageEnd .height,reached:v.pageEnd .reached,
+      }))));
+      const failedViews=res.viewports?.filter(v=>!v.passed && v.screenshot && v.width!==320)??[];
+      if(runPath && failedViews.length)lines.push('Inspect failing widths: '+JSON.stringify(failedViews.slice(0,6).map(v=>({
+        board:v.boardId,width:v.width,image:runPath+v.screenshot,constraints:v.overflow?.slice(0,3),
+      }))));
+      if(sortedFindings.some(f=>f.id==='L1-TOK-DTAR') && tokenOrigin(workspaceRoot)==='starter-values')
+        lines.push('The workspace palette matches starter values. Treat token warnings as unresolved. Inspect the actual project standard before binding styles. Do not recolor approved work or create aliases only to raise coverage.');
+      const failedSteps=(res.interactions??[]).filter(s=>!s.passed && s.screenshot)
+        .sort((a,b)=>Number(b.mode==='journey')-Number(a.mode==='journey'));
+      const samples = runPath ? repairSamples(res.interactions ?? [], runPath) : [];
+      if (samples.length) {
+        lines.push('Compare action failures with the previous step and a passing size. Rectangles are [left, top, right, bottom] in CSS px. Trigger and before are pre-click, result is post-click. ' + JSON.stringify(samples));
+        if (samples.some(s => s.repair.kind === 'retained'))
+          lines.push('The requested phrase stayed but surrounding text changed. Inspect duplicated or conditional detail within the trigger. Preserve the complete checked value. Keep secondary evidence available without repeating it in the open summary.');
+        if (samples.some(s => s.repair.kind !== 'retained'))
+          lines.push('Compare the visible span of the trigger and its feedback with the viewport. If they cannot fit together, recompose the relationship. Keep the selector, current status and primary result in reach, with separate scrolling for a long collection or detail. Recheck at large text.');
+      }
+      const remainingSteps = failedSteps.filter(s => !s.repair);
+      if(runPath && remainingSteps.length) {
+        lines.push('Inspect failed actions before revising: '+JSON.stringify(remainingSteps.slice(0,5).map(s=>({
+          board:s.boardId,click:s.click,detail:s.detail.slice(0,180),image:runPath+s.screenshot,
+        }))));
+      }
+      const failures=res.viewports?.filter(v=>!v.passed&&v.screenshot)??[];
+      if(failures.length && res.proof){
+        const samples=new Map                                  ();
+        for(const v of failures) {
+          const family=v.clip ? [v.clip.tag,v.clip.overX,v.clip.overY,v.clip.columnShrink,v.clip.nowrap,v.clip.control].join('/') : '';
+          const key=[v.width,v.height,v.textScale??1,v.issues.join('/'),family].join('/');
+          if(!samples.has(key))samples.set(key,v);
+        }
+        const summary=[...samples.values()].slice(0,6).map(v=>({
+          board:v.boardId, width:v.width, scale:v.textScale??1, issues:v.issues,
+          ...(v.clip?{clip:v.clip}:{}),file:runPath+v.screenshot,
+        }));
+        lines.push('Failed viewports: '+failures.length+'. Inspect a representative capture per layout problem, then repeat every affected board. '+JSON.stringify(summary));
+      }
+      const narrow=res.viewports?.filter(v=>v.width===320&&v.screenshot&&!v.pageEnd)??[];
+      if(narrow.length&&res.proof)lines.push('Inspect narrow previews (browser text simulation): '+narrow.slice(0,12).map(v=>
+        runPath+v.screenshot+(v.control?' control: '+runPath+v.control.screenshot+' '+(v.control.reachable?'reachable':'blocked'):'')+(v.textSample?' ('+v.textSample.scaled+'/'+v.textSample.sampled+' at 200%)':'')).join(', '));
+      else if(res.proof?.fit)lines.push('Fit scales artwork. No 320px mobile reflow or 200% text evidence.');
+      if(res.savedDrafts?.length)lines.push('Draft source checkpoints: '+res.savedDrafts.slice(0,12).join(', '));
+      const inset=res.findings.find(f=>f.id==='CONTROL-LABEL-INSET');
+      if(inset)lines.push('Visual review: '+inset.boardId+' / '+inset.ueId+' — '+inset.message);
+      if(res.actionCoverage?.lost.length) lines.push('Prior automatic targets missing: '+JSON.stringify(res.actionCoverage.lost.slice(0,12)));
+      if(res.comparison){
+        const c=res.comparison;
+        if(c.states?.total)lines.push('Matched '+c.states.total+' visual states, '+c.states.changed+' changed, '+c.states.preserved+' preserved regions unchanged. Inspect design_get_manifest(view="review", baselineRunId="'+c.before+'", runId="'+c.after+'", batch=1) and subsequent batches. Judge each state independently before accepting edits.');
+        lines.push('Revision '+c.status+' against '+c.before+'. '+JSON.stringify({changed:c.changed.slice(0,12),regressions:c.regressions.slice(0,12),missing:c.missing.slice(0,12),prior:Object.fromEntries(Object.entries(c.prior).slice(0,12))}));
+      }
       if (res.contactSheetPath) {
         lines.push(`Contact sheet: ${res.contactSheetPath}`);
       }
@@ -1260,8 +1634,19 @@ export function createDesignMcpServer(opts
         const fixPart = f.fixHint ? ` — Fix: ${f.fixHint}` : '';
         lines.push(`- [${f.severity}] ${f.boardId} ${f.id}${uePart}: ${f.message}${fixPart}`);
       }
-      if (sortedFindings.length > maxInlineFindings) {
-        lines.push(`...and ${sortedFindings.length - maxInlineFindings} more in .design/.eval/latest.json`);
+      const other = new Map(Object.entries(res.findingTotals ?? {}));
+      for (const f of sortedFindings.slice(0,maxInlineFindings))
+        other.set(f.id,(other.get(f.id) ?? 1)-1);
+      const omitted = [...other].filter(([,count])=>count>0);
+      if (omitted.length) {
+        const remaining=omitted.reduce((n,[,count])=>n+count,0);
+        lines.push(remaining+' additional findings in the saved report. '+omitted.slice(0,16).map(([id,count])=>id+' × '+count).join(', '));
+      }
+      const recent = res.proof && recentChecks(workspaceRoot, res.proof.boardIds, Object.keys(manifest.boards), res.proof.build);
+      if (recent && recent.plans.some(p => p.runId !== res.proof?.runId)) {
+        lines.push('Related historical checks. Each result covers only its own scope. ' +
+          'Repeat each relevant plan separately with baselineRunId and repeatBaseline:true. ' + JSON.stringify(recent));
+        return okResult(lines.join('\n'), { ...res, recentChecks: recent });
       }
       return okResult(lines.join('\n'), res                                      );
     },
@@ -1594,6 +1979,7 @@ export function createDesignMcpServer(opts
           workspaceRoot: { type: 'string' },
           boardId: { type: 'string' },
           status: { type: 'string', enum: ['draft', 'in-review', 'approved', 'implemented', 'archived'] },
+          expectedRev:{type:'integer'},
           by: { type: 'string' },
           note: { type: 'string' },
           forceReopen: { type: 'boolean' },
@@ -1613,6 +1999,7 @@ export function createDesignMcpServer(opts
         String(args.status ?? 'draft')               ,
         {
           by: typeof args.by === 'string' ? args.by : undefined,
+          expectedRev:typeof args.expectedRev==='number'?args.expectedRev:undefined,
           note: typeof args.note === 'string' ? args.note : undefined,
           forceReopen: args.forceReopen === true,
           reason: typeof args.reason === 'string' ? args.reason : undefined,
@@ -1638,6 +2025,7 @@ export function createDesignMcpServer(opts
         properties: {
           workspaceRoot: { type: 'string' },
           sourceBoardId: { type: 'string' },
+          fromRunId: {type:'string',description:'Recover saved board layers to a fresh newId. Does not roll back shared components, links on other boards or project settings.'},
           newId: { type: 'string' },
           label: { type: 'string' },
           x: { type: 'number' },
@@ -1647,7 +2035,9 @@ export function createDesignMcpServer(opts
     },
     async (args) => {
       const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
-      const res = await branchBoard(workspaceRoot, String(args.sourceBoardId ?? ''), {
+      const res = typeof args.fromRunId==='string'
+        ? recoverDraft(workspaceRoot,args.fromRunId,String(args.sourceBoardId??''),String(args.newId??''))
+        : await branchBoard(workspaceRoot, String(args.sourceBoardId ?? ''), {
         newId: typeof args.newId === 'string' ? args.newId : undefined,
         label: typeof args.label === 'string' ? args.label : undefined,
         x: typeof args.x === 'number' ? args.x : undefined,
@@ -1670,6 +2060,7 @@ export function createDesignMcpServer(opts
         properties: {
           workspaceRoot: { type: 'string' },
           explorationSlug: { type: 'string' },
+          expectedRev:{type:'integer'},
           boardId: { type: 'string' },
         },
       },
@@ -1680,6 +2071,7 @@ export function createDesignMcpServer(opts
         workspaceRoot,
         String(args.explorationSlug ?? ''),
         String(args.boardId ?? ''),
+        typeof args.expectedRev==='number'?args.expectedRev:undefined,
       );
       return okResult(`Promoted exploration "${String(args.explorationSlug)}" / "${String(args.boardId)}"`, res);
     },
@@ -1733,6 +2125,8 @@ export function createDesignMcpServer(opts
             description: 'Optional separated component stylesheet persisted to .design/components/<name>.css',
           },
           codeRef: { type: 'string' },
+          expectedHash: { type: 'string', description: 'baseHash returned by impact preview' },
+          previewOnly:{type:'boolean'},styleScope:{type:'string',enum:['consumers','global']},
           version: { type: 'number' },
         },
       },
@@ -1744,11 +2138,15 @@ export function createDesignMcpServer(opts
         html: String(args.html ?? ''),
         css: typeof args.css === 'string' ? args.css : undefined,
         codeRef: typeof args.codeRef === 'string' ? args.codeRef : undefined,
+        previewOnly:args.previewOnly===true,
+        expectedHash: typeof args.expectedHash === 'string' ? args.expectedHash : undefined,
+        styleScope:args.styleScope==='global'||args.styleScope==='consumers'?args.styleScope:undefined,
         version: typeof args.version === 'number' ? args.version : undefined,
       });
       const cssNote = res.cssFile ? `, css=${res.cssFile}` : '';
       return okResult(
-        `Saved component "${res.meta.name}" v${res.meta.version}${cssNote} (dependent boards: ${res.dependentBoardIds.length}).`,
+        `${args.previewOnly?"Preview":"Saved"} component "${res.meta.name}" v${res.meta.version}${cssNote} (dependent boards: ${res.dependentBoardIds.length}).` +
+          (args.previewOnly ? ' baseHash='+res.baseHash+' consumers='+JSON.stringify(res.dependentBoardIds.slice(0,32)) : ''),
         res                                      ,
       );
     },
@@ -2406,6 +2804,15 @@ export function createDesignMcpServer(opts
         liveScreenshotPath:
           typeof args.liveScreenshotPath === 'string' ? args.liveScreenshotPath : undefined,
       });
+      if(mode==='boards'){
+        const scene=(id       )=>{
+          const {html,css,mode:surfaceMode}=comparisonSurface(workspaceRoot,id,pluginRoot);
+          return {html,css,surfaceMode,boardId:id};
+        };
+        Object.assign(res.before          ,scene(String(args.compareBoardId)));
+        Object.assign(res.after          ,scene(String(args.boardId)));
+        if(Buffer.byteLength(JSON.stringify(res))>900*1024)throw Error('Compare the full previews locally. The pair exceeds the canvas payload limit.');
+      }
       return okResult(`Prepared ${mode} diff pair for "${String(args.boardId)}"`, res);
     },
   );

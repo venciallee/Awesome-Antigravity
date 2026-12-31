@@ -23,7 +23,11 @@ const RAW_TEXT_TAGS = new Set(['script', 'style']);
                              
  
 
-                      
+export function isVoidTag(tag        ) {
+  return VOID_TAGS.has(tag);
+}
+
+                             
                          
                   
                 
@@ -138,7 +142,7 @@ function parseTagAt(html        , pos        )                    {
  * Skips `<!-- ... -->`, `<!DOCTYPE ...>`, `<![CDATA[...]]>`, and raw-text `<script>`/`<style>` bodies
  * so comments like `<!-- </div> -->` or `>` inside attribute quotes never corrupt tag depth.
  */
-function scanHtmlTags(html        , startPos = 0)               {
+export function scanHtmlTags(html        , startPos = 0)               {
   const tags               = [];
   const len = html.length;
   let i = startPos;
@@ -346,6 +350,14 @@ function findCssRuleSpan(
   cssBody        ,
   targetSelector        ,
 )                                                                                    {
+  for (const { selector, ...span } of cssRuleSpans(cssBody)) {
+    if (selector === targetSelector) return span;
+  }
+  return null;
+}
+
+// Keep declaration locations in the original source. Nested blocks stay opaque.
+export function* cssRuleSpans(cssBody        ) {
   const len = cssBody.length;
   let i = 0;
 
@@ -450,12 +462,8 @@ function findCssRuleSpan(
 
     const bodyEnd = braceDepth === 0 ? i - 1 : i;
     const ruleEnd = i;
-    if (selectorText === targetSelector) {
-      return { ruleStart, bodyStart, bodyEnd, ruleEnd };
-    }
+    yield { selector: selectorText, ruleStart, bodyStart, bodyEnd, ruleEnd };
   }
-
-  return null;
 }
 
 export function extractUeNodeMap(html        )                                                            {
@@ -582,8 +590,9 @@ export async function getDiffPair(
   return result                                      ;
 }
 
-function findStyleAttrSpanInOpenTag(
+function findAttrSpanInOpenTag(
   openTag        ,
+  name        ,
 )                                                                                         {
   const len = openTag.length;
   let i = 1; // skip '<'
@@ -636,11 +645,88 @@ function findStyleAttrSpanInOpenTag(
       }
     }
 
-    if (attrName === 'style') {
+    if (attrName === name) {
       return { attrStart, attrEnd: i, quote, rawValue };
     }
   }
   return null;
+}
+
+// Imported fragments often have no named tokens. Report a bounded sample of
+// literal styles on real opening tags, never the page text or arbitrary CSS.
+export function inlineReference(source        ) {
+  const hex = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
+  const size = /^\d{1,4}(?:\.\d{1,5})?(?:px|rem|em)$/;
+  const fills = new Map                (),
+    type = new Map                ();
+  const remember = (m                     , key        ) => m.set(key, (m.get(key) ?? 0) + 1);
+  const tags = scanHtmlTags(source.slice(0, 262144)).filter(
+    (t) => t.kind === 'open' && !RAW_TEXT_TAGS.has(t.tagName),
+  );
+  const body = tags.findIndex((t) => t.tagName === 'body');
+  let canvas                    , ink                    ;
+  for (const tag of tags.slice(Math.max(0, body), Math.max(0, body) + 600)) {
+    const raw = tag.attrs.get('style');
+    if (!raw || tag.attrs.has('hidden') || tag.attrs.get('aria-hidden') === 'true') continue;
+    const style = parseCssDeclarations(raw);
+    if (style.get('display') === 'none' || style.get('visibility') === 'hidden') continue;
+    const fill = style.get('background-color') ?? style.get('background') ?? '',
+      radius = style.get('border-radius') ?? '';
+    const color = style.get('color') ?? '',
+      font = style.get('font-size') ?? '';
+    if (tag === tags[0] || tag === tags[body] || tag === tags[body + 1]) {
+      if (hex.test(fill)) canvas ??= fill;
+      if (hex.test(color)) ink ??= color;
+    }
+    if (hex.test(fill) && size.test(radius)) remember(fills, fill + ' ' + radius);
+    if (size.test(font)) remember(type, font);
+  }
+  const sample = (m                     , limit        ) =>
+    [...m]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit)
+      .map(([v]) => v);
+  return canvas || ink || fills.size || type.size
+    ? {
+        ...(canvas ? { canvas } : {}),
+        ...(ink ? { ink } : {}),
+        surfaces: sample(fills, 5),
+        fontSizes: sample(type, 6),
+      }
+    : undefined;
+}
+
+/** Resolve only document or outer element attributes, never selectors, comments or nested examples. */
+export function declaredSurfaceMode(source       )                          {
+  const elements=scanHtmlTags(source).filter(t=>t.kind==='open'&&!RAW_TEXT_TAGS.has(t.tagName));
+  const body=elements.findIndex(t=>t.tagName==='body');
+  const candidates=body>=0?[elements.find(t=>t.tagName==='html'),elements[body],elements[body+1]]:[elements[0]];
+  for(const el of candidates) {
+    if(!el)continue;
+    const mode=el.attrs.get('data-surface-mode')??(/^ag-(ios|android|miniprogram|window)-frame$/.test(el.tagName)
+      ? el.attrs.get('theme')??el.attrs.get('appearance'):undefined);
+    if(mode?.toLowerCase()==='dark')return 'dark';
+    if(mode?.toLowerCase()==='light')return 'light';
+  }
+}
+
+/** Only the outer surface can request a mobile layout. Ignore embedded demos and quoted markup. */
+export function requestsMobileReflow(source        )          {
+  if (!source.includes('data-mobile-layout')) return false;
+  const first = scanHtmlTags(source).find(tag => tag.kind === 'open' && !RAW_TEXT_TAGS.has(tag.tagName));
+  return !!first && !first.tagName.startsWith('ag-') && first.attrs.get('data-mobile-layout') === 'reflow';
+}
+
+/** Change the actual outer attribute, leaving nested media, comments and quoted text alone. */
+export function themeMarkup(source        , mode                  )         {
+  const first = scanHtmlTags(source).find(tag => tag.kind === 'open' && !['style', 'script'].includes(tag.tagName));
+  if (!first) throw Error('Expected a board root with data-surface-mode.');
+  const span = findAttrSpanInOpenTag(source.slice(first.start, first.end), 'data-surface-mode');
+  if (!span || !/^(light|dark)$/i.test(span.rawValue) || span.rawValue.toLowerCase() === mode) {
+    throw Error('Provide an opposite data-surface-mode on the board root and styles for both themes.');
+  }
+  const end = first.start + span.attrEnd - span.quote.length;
+  return source.slice(0, end - span.rawValue.length) + mode + source.slice(end);
 }
 
 /**
@@ -658,7 +744,7 @@ function syncInlineStyleAttributeInHtml(
   if (!span || !span.attrs.has('style')) return html;
 
   const openTag = html.slice(span.openStart, span.openEnd);
-  const styleAttr = findStyleAttrSpanInOpenTag(openTag);
+  const styleAttr = findAttrSpanInOpenTag(openTag, 'style');
   if (!styleAttr) return html;
 
   const inlineDecls = parseCssDeclarations(styleAttr.rawValue);

@@ -1,5 +1,6 @@
                                                         
 import { evaluateContrast, parseCssColor, wcagRelativeLuminance } from './contrast.js';
+import { scanHtmlTags, isVoidTag } from '../storage/html-patcher.js';
 import { motionChecker } from './motion-values.js';
 
                               
@@ -11,6 +12,7 @@ import { motionChecker } from './motion-values.js';
                             
                             
                              
+                                                                             
  
 
                                      
@@ -302,6 +304,9 @@ function computeDtar(
   const declRegex = /([a-z-]+)\s*:\s*([^;{}]+?)(?:;|(?=\s*\}))/gi;
   let total = 0;
   let bound = 0;
+  let variableUses = 0;
+  let literalMatches = 0;
+  const unmatched = { paint: 0, spacing: 0, radius: 0, type: 0 };
   let m                        ;
 
   while ((m = declRegex.exec(cleaned)) !== null) {
@@ -327,7 +332,12 @@ function computeDtar(
 
     if (usesVar || matchesKnownToken || onSpacingGrid) {
       bound += 1;
-    }
+      if (usesVar) variableUses++;
+      else if (matchesKnownToken) literalMatches++;
+    } else if (prop.startsWith('font-')) unmatched.type++;
+    else if (prop === 'border-radius') unmatched.radius++;
+    else if (/^(padding|margin)|gap$/.test(prop)) unmatched.spacing++;
+    else unmatched.paint++;
   }
 
   if (total < 4) return { findings, dtar: null };
@@ -341,11 +351,42 @@ function computeDtar(
       layer: 0,
       category: 'tokens',
       message: `Design Token Adherence Rate (DTAR) is ${Math.round(dtar * 100)}% (target >= 90% when tokens are indexed).`,
-      fixHint: 'Replace hard-coded color, spacing, radius, and type literals with var(--token) from .design/tokens.css.',
+      fixHint: [
+        'Unmatched declarations: ' + Object.entries(unmatched).map(([key,n]) => key+' '+n).join(', ') + '.',
+        'Of '+total+', '+variableUses+' use variables and '+literalMatches+' match token values literally.',
+        'Neither proves inheritance. Compare the relevant project roles and test a theme change before rebinding.',
+      ].join(' '),
     });
   }
 
   return { findings, dtar };
+}
+
+// Count siblings within their actual list, control or conditional panel.
+// A button's label must not become a peer of unrelated badges outside it.
+function largestBadgeGroup(html        ) {
+  const stack                                      =[];
+  const base={count:0};
+  let max=0;
+  for(const tag of scanHtmlTags(html)) {
+    const {tagName:name,attrs}=tag;
+    if(tag.kind==='close'){
+      while(stack.length && stack.pop() .tag!==name) { /* close nested elements */ }
+      continue;
+    }
+    const parent=stack.at(-1)?.group ?? base;
+    const role=attrs.get('role')?.toLowerCase();
+    const control= /^(button|a|select|summary)$/.test(name) ||
+      attrs.has('data-action') || attrs.has('tabindex') || attrs.has('data-flow-to') ||
+      /^(button|link|checkbox|radio|switch|tab|option)$/.test(role ?? '');
+    const boundary=control || attrs.has('hidden') || /^(main|section|article|li|tr|dialog|template)$/.test(name) ||
+      /^(dialog|group|radiogroup|tablist|listitem|tabpanel|row)$/.test(role ?? '');
+    const group=boundary ? {count:0} : parent;
+    if(!control && !role && /^(span|div|small)$/.test(name) &&
+      /\b(?:badge|pill|chip|tag)\b/i.test(attrs.get('class')??'')) max=Math.max(max,++group.count);
+    if(!tag.selfClosing&&!isVoidTag(name))stack.push({tag:name,group});
+  }
+  return max;
 }
 
 function checkAntiSlop(
@@ -421,9 +462,7 @@ function checkAntiSlop(
 
   // Compare passive badges within a group. A toolbar full of toggles
   // and independent tags across unrelated sections are different cases.
-  const badgeCounts = stripScriptAndStyle(html).split(/<\/?(?:main|section|article|li|tr)\b[^>]*>/i).map(group =>
-    (group.match(/<(?:span|div|small)\b(?![^>]*\b(?:role|data-action|tabindex)\s*=)[^>]*\bclass\s*=\s*["'][^"']*\b(?:badge|pill|chip|tag)\b[^"']*["']/gi) ?? []).length);
-  const badgeCount = badgeCounts.reduce((max, n) => Math.max(max, n), 0);
+  const badgeCount = largestBadgeGroup(html);
   if (badgeCount >= 8) {
     slopFlags++;
     findings.push({
