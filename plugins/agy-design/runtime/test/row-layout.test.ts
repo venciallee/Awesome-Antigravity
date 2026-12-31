@@ -35,13 +35,19 @@ test('authored row measurements group visible siblings and preserve the real lin
   `;
   upsertBoard(root,{id:'reading',platform:'web',w:520,h:680,
     html:'<main data-ue-id="list">'+item('one','<br>private-example')+item('two')+
-      '<div hidden>'+item('hidden')+'</div></main>',css});
+      '<div hidden>'+item('hidden')+'</div></main>',css:css+
+    'button{box-sizing:border-box;background:#ccc;padding:0;border-block:4px solid transparent;background-clip:padding-box}'+
+    '[data-ue-id=more-two]{padding-block:3px;background-clip:content-box}'});
   const {rows,summary}=await probe('reading');
   assert.equal(rows?.length,1);
   assert.equal(rows[0].group,'list');
   assert.deepEqual(rows[0].rows.map((x:{id:string;lines:number})=>[x.id,x.lines]),[['one',3],['two',2]]);
   assert.equal(rows[0].rows[0].height-rows[0].rows[1].height,16);
   assert.equal(rows[0].rows[0].actionWidth,64);
+  assert.equal(rows[0].rows[0].actionHeight,44);
+  assert.equal(rows[0].rows[0].fillHeight,36);
+  assert.equal(rows[0].rows[1].fillHeight,30);
+  assert.match(summary,/box height 44 fill 36/);
   assert.match(summary,/Review compact rows/);
   assert.doesNotMatch(JSON.stringify(rows),/private-example|Sample|Show/);
   assert.doesNotMatch(summary.split('\n').find(line=>line.startsWith('Review compact rows'))!,/private-example/);

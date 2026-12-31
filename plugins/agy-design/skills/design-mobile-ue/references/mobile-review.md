@@ -25,7 +25,7 @@ Record both viewport and content bounds. Where a fixed preview stage clips the b
 3. **Hard Mobile Guardrails**:
    - Leave the 87×32px MiniProgram capsule clear and avoid stacking iOS glass layers. Keep floating docks at least 16px from the sides and 28px from the bottom.
    - Respect `--safe-top` / `--safe-bottom` (`--ag-safe-*`) and exclusion rects (`getExclusionRects()`).
-   - Enforce `>= 44×44pt` touch targets on iOS/MiniProgram and `>= 48×48dp` on Android.
+   - Enforce `>= 44×44pt` touch targets on iOS/MiniProgram and `>= 48×48dp` on Android. Compare the fill, glyph and clickable bounds separately. Keep neighboring targets distinct. Verify center and edge taps and pressed feedback after reflow.
    - Choose layout patterns from the task. Consult templates/ue-spec/layout-archetypes-12.json when helpful. Protect hierarchy, related spacing, typography, honest states and reach. Treat generic density and component-count heuristics as review questions.
    - **Optical Rail Alignment (`HIER-AXIS-01`) & Full-Viewport Density (`HIER-HOLLOW-01`)**: Keep one consistent horizontal card padding token (e.g. `16px`) across all vertically stacked cards and list rows so inner text and trailing values share a single vertical optical rail (`<= 3.5px` drift). Investigate unexplained voids for missing content or displaced actions. Keep deliberate pauses free of filler.
    - **Authentic Native Navigation Bars (Never Fake `"Back"` Pills)**: On iOS detail screens, use an authentic `< ParentTitle` chevron back button (or circular Liquid Glass chevron button in iOS 26) flush to the navigation rail; on Android M3 detail screens, use a `48×48dp` `←` leading icon TopAppBar with aligned title/actions. Never render generic grey rounded pill buttons labeled `"Back"`.

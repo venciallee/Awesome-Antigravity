@@ -1090,7 +1090,7 @@ export function createDesignMcpServer(opts
           ...(recent?.plans.some(p=>p.automatic) ? {
             actionReview:'The selected board has earlier automatic failures. Preserve IDs and semantic controls. Inspect the actual result of each click and repeat the saved plan. Do not hide an inactive control to clear a finding.',
           } : {}),
-          ...(observed?{renderedReference:{boardId:ref,runId:run .proof.runId,source:'observed at authored size, not a project token definition',...observed,rowGroups:run .compositions?.[ref]?.rowGroups}}:{}),
+          ...(observed?{renderedReference:{boardId:ref,runId:run .proof.runId,source:'observed at authored size, not a project token definition',...observed,rowGroups:run .compositions?.[ref]?.rowGroups,actionSpacing:run .compositions?.[ref]?.actionSpacing}}:{}),
           probe:run?{runId:run.proof.runId,status:proof.status,build:run.proof.build,planHash:run.proof.planHash,
           ...(target && args.runId ? {draftSource:draftReference(workspaceRoot,run,target.id)}:{}),
           canReplay,report:'.design/.eval/'+run.proof.runId+'/report.json',
@@ -1591,14 +1591,24 @@ export function createDesignMcpServer(opts
         (hidden.ueId ?? 'panel') + ' ' + hidden.message + ' ' + hidden.fixHint);
       for (const finding of highlights.filter(f => f.id === 'SYSTEM-EMPHASIS').slice(0,4))
         lines.push('SYSTEM-EMPHASIS ' + finding.boardId + '/' + (finding.ueId ?? 'control') + ' ' + finding.message);
+      const spacing = Object.entries(res.compositions ?? {}).flatMap(([board, layout]) => {
+        const observations = layout.actionSpacing;
+        if (!Object.hasOwn(res.images ?? {}, board)) return [];
+        const groups = (observations?.groups ?? []).filter(g =>
+          g.labelGap !== undefined && g.gaps.every(gap => gap > g.labelGap ));
+        const tails = observations?.tails ?? [];
+        const narrow = layout.narrowTails;
+        return groups.length || tails.length || narrow?.length ? [{board, groups, tails, narrow}] : [];
+      });
+      if (spacing.length) lines.push('Inspect grouping at the reported widths. An adjacent label is closer than the gaps between icon boxes, or a trailing icon wraps alone. Compare with the reference and the rest of the screen. Keep hit areas usable and distinct. SVG boxes may include padding. Geometry in px, not a verdict: '+JSON.stringify(spacing.slice(0,3)));
       const groups = Object.entries(res.compositions ?? {}).flatMap(([board, layout]) =>
         Object.hasOwn(res.images ?? {}, board) ? (layout.rowGroups ?? []).map(group => ({board,...group})) : []
       ).filter(group => group.rows.some(row => row.lines > 2 || row.shortTail ||
         row.treatment !== group.rows[0]?.treatment)).slice(0,4);
       if (groups.length) {
         lines.push('Review compact rows at authored width (height px / text lines / trailing control or indicator width px): '+
-          groups.map(g=>g.board+' '+g.role+' '+g.rows.map(r=>(r.id||'?')+' '+r.height+'/'+r.lines+'/'+r.actionWidth+' '+r.treatment+(r.shortTail?' short final fragment':'')).join(', ')).join(' | '));
-        lines.push('Compare real copy, nested padding and action treatment against the reference. Keep equivalent actions recognizable. Check very short final lines. A display name can lead if the exact identifier remains accessible. Retain distinguishing text, user copy and required status. Allow needed wrapping. Do not shrink type or tap targets.');
+          groups.map(g=>g.board+' '+g.role+' '+g.rows.map(r=>(r.id||'?')+' '+r.height+'/'+r.lines+'/'+r.actionWidth+' '+r.treatment+(r.actionHeight?' box height '+r.actionHeight+(r.fillHeight?' fill '+r.fillHeight:''):'')+(r.shortTail?' short final fragment':'')).join(', ')).join(' | '));
+        lines.push('Compare real copy, nested padding and action treatment against the reference. Check button fill height separately from the control box. Keep equivalent actions recognizable. Check very short final lines. A display name can lead if the exact identifier remains accessible. Retain distinguishing text, user copy and required status. Allow needed wrapping. Do not shrink type or tap targets.');
       }
       const rowChanges = highlights.filter(f => f.id === 'ROW-STATE-CHANGE').slice(0,4);
       for (const item of rowChanges)

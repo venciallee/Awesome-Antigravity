@@ -21,7 +21,7 @@
 
 ## Navigation, Modality & Touch Targets
 
-- **Touch Targets**: Every interactive control MUST have a hit box `>= 44×44pt` with `>= 8pt` separation between adjacent primary actions.
+- **Touch Targets**: Keep a hit box `>= 44×44pt`. Give adjacent primary actions clear separation. For compact secondary groups, inspect the spacing of the visible marks independently of their hit boxes.
 - **Navigation Bar (`<ag-ios-navbar>`)**: Root views use Large Title (`34pt`) collapsing to inline (`17pt` semibold) on scroll; child views use left chevron back + concise title + at most 1–2 trailing actions.
 - **Tab Bar (`<ag-ios-tabbar>`)**: 3–5 top-level destinations; never overload tabs with actions (use toolbar buttons or sheets instead).
 - **Sheets (`<ag-ios-sheet>`)**: Use `medium` (`~50%`) or `large` (`~92%`) detents with top grabber (`36×5px`), `>= 24px` top corner radius, and clear dismiss affordance.

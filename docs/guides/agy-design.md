@@ -302,6 +302,8 @@ If a long list places a result outside the initial viewport, add `reveal: true` 
 
 On a reflowing mobile board, the probe can show two neighboring widths where repeated rows change height together. Compare clipping and how many rows remain visible. The bounded search may miss intermediate changes. These study images do not count as acceptance evidence.
 
+For a row of icons, `design_probe` can compare the gaps between icon boxes with the gap to nearby text. It also reports trailing icons that wrap onto a line of their own in supported flex layouts, including at 320 px during a clean mobile reflow check. Inspect the screenshot before changing the layout. SVG boxes may include empty space. Preserve separate touch targets when adjusting visible button sizes.
+
 With both browser layers enabled, `reflowStudy:true` can also try wrapping each row according to its content when several rows grow together at a breakpoint. This initial-screen trial needs no clicks. It samples the two adjacent widths, the design width up to 480 px and 320 px at normal and double text. Check the resulting `widthStudy.fit` images for awkward breaks or visual crowding. A shorter group alone cannot establish better readability.
 
 For a scrolling list that overlaps or expands too little at double text, try `design_probe` with `reflowStudy:true` on a saved `narrowReplay` journey. Include both browser layers. The optional study can run one extra copy of that board’s 320 px double-text journey in a temporary local preview. For eligible layouts it tries natural row heights, restores measured side spacing and can give wrapped header metadata its own line. A candidate includes the CSS and a before/after capture in the local run’s `studies/` directory. The check compares rendered text nodes, their font sizes and control identities at each sampled step. It cannot assess every state, gesture or visual tradeoff. If the identified issue remains or the replay fails, no CSS is offered. The original design and verification result stay unchanged. Review both images and recheck the edited project against the same plan before accepting anything.
@@ -664,6 +666,8 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 如果长列表需要滚动才能看到结果，可在该条预期上设置 `reveal: true`，并使用一段连续文字。探测先保存点击后原始画面，再滚动到目标并另存截图。要求同时可见时请省略这个选项。弹层往返请单独验证。
 
 在支持重排的移动画板上，若多行高度一起突变，探测可以给出相邻宽度的对照图。查看两侧的文字截断和首屏内容量。有限采样可能漏掉中间变化，诊断图不计入验收证据。
+
+对并排图标，`design_probe` 可以比较图标框之间的空隙和它们到旁边文字的距离。对支持的弹性布局，工具也会提示单独换到下一行的尾部图标，覆盖通过移动端重排检查的 320 px 视图。SVG 图标框可能自带留白，调整前请查看截图。改变可见按钮大小时要保留独立的触控范围。
 
 启用两层浏览器检查和 `reflowStudy:true` 后，如果多行在同一宽度一起变高，工具也可在首屏按内容逐行试排，无须点击。它采样断点两侧、设计宽度（最多 480 px）及 320 px 的普通和双倍字号。在 `widthStudy.fit` 里查看对照图，注意断行和拥挤程度。行组变矮本身无法证明阅读体验更好。
 

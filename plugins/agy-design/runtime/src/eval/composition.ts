@@ -7,6 +7,7 @@ export function readComposition(
   area: typeof unionArea,
   bounds: typeof visibleBounds,
   measureRows?: typeof import('./row-layout.ts').measureRows,
+  actionSpacing?: typeof import('./action-spacing.ts').actionSpacing,
 ) {
   const w = innerWidth,
     h = innerHeight;
@@ -143,7 +144,9 @@ export function readComposition(
       }
   }
   const rowGroups = measureRows?.(bounds);
+  const spacing = actionSpacing?.(bounds);
   return {
+    ...(spacing && (spacing.groups.length || spacing.tails.length) ? { actionSpacing: spacing } : {}),
     ...(rowGroups?.length ? { rowGroups } : {}),
     anchors,
     crop: r ? crop : undefined,
@@ -158,6 +161,7 @@ export function readComposition(
   };
 }
 export type Composition = ReturnType<typeof readComposition> & {
+  narrowTails?: { width:number; scale:number; tails: ReturnType<typeof import('./action-spacing.ts').actionSpacing>['tails'] }[];
   keyboard?: import('./keyboard.ts').FocusPath;
   listStudy?: import('./collection.ts').ListStudy;
   lineStudy?: Awaited<ReturnType<typeof import('./line-study.ts').lineStudy>>;

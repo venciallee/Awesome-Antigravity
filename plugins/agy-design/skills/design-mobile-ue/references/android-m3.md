@@ -23,7 +23,7 @@
 
 ## Touch Targets, Typography & Shape Scale
 
-- **Minimum Touch Target**: **`48 × 48 dp`** (strictly larger than iOS's `44pt`!) with `>= 8dp` gap between targets.
+- **Minimum Touch Target**: Keep a **`48 × 48 dp`** minimum hit area. Use the project’s visual spacing for the control group. Check the space between glyphs before adding gaps to already padded buttons.
 - **Type Scale (Roboto / M3 Expressive Variable)**:
   - `Display` (`57 / 45 / 36sp`), `Headline` (`32 / 28 / 24sp`), `Title` (`22 / 16 / 14sp`), `Body` (`16 / 14 / 12sp`), `Label` (`14 / 12 / 11sp`). Emphasized M3 Expressive variants pair heavier display weights with crisp regular body copy.
 - **Shape Scale**: `Extra Small (4dp)`, `Small (8dp)`, `Medium (12dp)`, `Large (16dp)`, `Extra Large (28dp)`, `Full (9999px)` for pills, FABs, and active nav indicators.

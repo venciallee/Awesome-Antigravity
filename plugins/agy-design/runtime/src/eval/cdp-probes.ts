@@ -8,6 +8,7 @@ import { widthStudy } from './width-study.ts';
 import { lineStudy, trialWrap } from './line-study.ts';
 import { listStudy } from './collection.ts';
 import { readComposition,type Composition } from './composition.ts';
+import { actionSpacing } from './action-spacing.ts';
 import { measureRows } from './row-layout.ts';
 import { renderedStyles, type ObservedStyles } from './rendered-styles.ts';
 import { inspectLabelInsets,labelFindings } from './control-layout.ts';
@@ -2971,6 +2972,10 @@ export async function runCdpProbes(
             /data-design-role|<article\b|<li\b|listitem/i.test(item.html);
           const readers = [unionArea.toString(), visibleBounds.toString()];
           if (includeRows) readers.push(measureRows.toString());
+          if (['web','ios','android'].includes(board.platform) && /<svg\b|<img\b/i.test(item.html)) {
+            if (!includeRows) readers.push('undefined');
+            readers.push(actionSpacing.toString());
+          }
           compositions.set(board.id, await client.evaluate<Composition>(
             '(' + readComposition.toString() + ')(' + readers.join(',') + ')'));
         }
@@ -3328,9 +3333,15 @@ export async function runCdpProbes(
             const first = item.checks?.[0];
             const firstControl = first?.filter?.ueId ?? first?.edit?.ueId ?? first?.click;
             let wrapSize: [number, number, number] | undefined;
-            const considerWidth = layout && !layout.lineStudy && !isSpecBoard &&
+            const considerWidth = layout && !isSpecBoard &&
               ['web','ios','android'].includes(board.platform) ? async (width:number,height:number,scale:number) => {
-                if (!wrapSize && (width !== board.w || scale>1) && await hasShortLines())
+                if (width === 320 && item.mobileReflow && /<svg\b|<img\b/i.test(item.html)) {
+                  const tails = await client.evaluate<ReturnType<typeof actionSpacing>['tails']>(
+                    '(' + actionSpacing.toString() + ')(' + visibleBounds.toString() + ').tails',
+                  );
+                  if (tails.length) (layout.narrowTails ??= []).push({width,scale,tails});
+                }
+                if (!layout.lineStudy && !wrapSize && (width !== board.w || scale>1) && await hasShortLines())
                   wrapSize=[width,height,scale];
               } : undefined;
             await auditViewports(client, board, preview, geometryChecks(true), boardFindings, viewports, opts.outputDir, item.mobileReflow, firstControl, item.longForm, considerWidth);

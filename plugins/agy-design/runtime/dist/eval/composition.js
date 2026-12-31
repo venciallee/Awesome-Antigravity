@@ -7,6 +7,7 @@ export function readComposition(
   area                  ,
   bounds                      ,
   measureRows                                               ,
+  actionSpacing                                                     ,
 ) {
   const w = innerWidth,
     h = innerHeight;
@@ -143,7 +144,9 @@ export function readComposition(
       }
   }
   const rowGroups = measureRows?.(bounds);
+  const spacing = actionSpacing?.(bounds);
   return {
+    ...(spacing && (spacing.groups.length || spacing.tails.length) ? { actionSpacing: spacing } : {}),
     ...(rowGroups?.length ? { rowGroups } : {}),
     anchors,
     crop: r ? crop : undefined,
@@ -158,6 +161,7 @@ export function readComposition(
   };
 }
                                                                 
+                                                                                                                                 
                                                
                                                   
                                                                               

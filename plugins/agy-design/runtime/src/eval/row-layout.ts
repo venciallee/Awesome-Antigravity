@@ -51,6 +51,26 @@ export function measureRows(bounds: typeof import('./geometry.ts').visibleBounds
       else if (!owner.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2))) return;
     }
     const button=action?.getBoundingClientRect();
+    // The target, a nested painted capsule and the label can all have
+    // different dimensions. Report a solid fill box only when observable.
+    function fillHeight(owner:Element) {
+      for (const surface of [owner, owner.childElementCount===1 ? owner.firstElementChild : null]) {
+        if (!surface || !surface.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+        const css=getComputedStyle(surface);
+        if (css.backgroundImage!=='none' || css.transform!=='none' || css.display==='inline') return;
+        if (['transparent','rgba(0, 0, 0, 0)'].includes(css.backgroundColor)) continue;
+        const rect=surface.getBoundingClientRect();
+        const clip=visible(surface,rect);
+        if (!clip || clip.bottom-clip.top < rect.height-1) return;
+        let height=rect.height;
+        if (!['content-box','padding-box','border-box'].includes(css.backgroundClip)) return;
+        if (css.backgroundClip!=='border-box')
+          height-=parseFloat(css.borderTopWidth)+parseFloat(css.borderBottomWidth);
+        if (css.backgroundClip==='content-box')
+          height-=parseFloat(css.paddingTop)+parseFloat(css.paddingBottom);
+        if(height>0) return round(height);
+      }
+    }
     const walker=document.createTreeWalker(row,NodeFilter.SHOW_TEXT);
     const fragments:{top:number;bottom:number}[]=[];
     let textLeft=Infinity, textRight=-Infinity, shortTail=false;
@@ -92,6 +112,7 @@ export function measureRows(bounds: typeof import('./geometry.ts').visibleBounds
     return {id:clean(row.dataset.ueId),height:round(box.height),lines:lines.length,
       treatment:trailing.length ? 'control' : button ? 'indicator' : 'row',
       actionWidth:button ? round(button.width) : 0,
+      ...(trailing.length && button && action ? {actionHeight:round(button.height),fillHeight:fillHeight(action)} : {}),
       textToAction:space===undefined ? undefined : round(space),
       ...(shortTail ? {shortTail:true} : {})};
   }
