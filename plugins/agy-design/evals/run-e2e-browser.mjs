@@ -1096,6 +1096,83 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
       return 'New project, global, live, prefix deduplication, reset and copy fallback OK';
     });
 
+    await runCheck('B3cg', 'Game & CG starts in Ask, supports live and offline prompts and resets mode', async () => {
+      await cdp.navigate(`${baseUrl}/?mode=global&theme=dark&promptFallback=1`);
+      await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        doc.getElementById('btn-open-hub').click();
+        doc.getElementById('hub-btn-game-cg').click();
+        const picker = doc.getElementById('hub-cg-mode');
+        picker.value = 'cg';
+        picker.dispatchEvent(new Event('change'));
+        const name = doc.getElementById('hub-new-proj-name');
+        name.value = 'Lighting study';
+        name.dispatchEvent(new Event('input'));
+        doc.getElementById('hub-new-banana').click();
+      })()`);
+      await sleep(300);
+      await maybeShot('game-cg-hub.png');
+      await cdp.evaluate(`document.getElementById('studio').contentDocument.getElementById('hub-modal-submit').click()`);
+      await sleep(360);
+      const ready = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        return !doc.getElementById('ask-popover').hidden && doc.getElementById('ask-workflow').value === 'cg' &&
+          doc.getElementById('ask-banana').checked && !window.__E2E_LOG__.some(e =>
+            e.method === 'ui/message' || e.params?.name === 'design_app_prompt_agent');
+      })()`);
+      if (!ready) throw Error('Opening the project should prepare the CG brief without sending it');
+      await maybeShot('game-cg-ask.png');
+      await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        doc.getElementById('ask-agent-input').value = 'Move the light';
+        doc.getElementById('ask-agent-submit').click();
+      })()`);
+      await sleep(230);
+      const offline = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const prompts = window.__E2E_LOG__.filter(e => e.params?.name === 'design_app_prompt_agent');
+        return prompts.length === 1 && prompts[0].params.arguments.prompt.startsWith('/design-cg cg Move the light') &&
+          prompts[0].params.arguments.prompt.includes('Use Banana') && !doc.getElementById('ask-copy-btn').hidden;
+      })()`);
+      if (!offline) throw Error('Standalone prompt not available for copying');
+      await cdp.setViewport(390, 844, 2);
+      await cdp.navigate(`${baseUrl}/?mode=aux_pane&theme=light`);
+      await cdp.evaluate(`document.getElementById('studio').contentDocument.getElementById('btn-open-hub').click()`);
+      await sleep(300);
+      const bounds = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const button = doc.getElementById('hub-btn-game-cg');
+        const b = button.getBoundingClientRect();
+        button.click();
+        return [b.left,b.right,doc.documentElement.clientWidth];
+      })()`);
+      if (bounds[0] < 0 || bounds[1] > bounds[2] || bounds[1] <= bounds[0]) throw Error('Game & CG entry outside viewport');
+      await sleep(280);
+      await maybeShot('game-cg-mobile.png');
+      await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        doc.getElementById('hub-cg-current').click();
+        const picker = doc.getElementById('ask-workflow');
+        if (picker.value !== 'game' || doc.getElementById('ask-popover').hidden) throw Error('Current project not in game mode');
+        picker.value = 'transition';
+        picker.dispatchEvent(new Event('change'));
+        doc.getElementById('ask-agent-input').value = 'Land and turn';
+        doc.getElementById('ask-agent-submit').click();
+      })()`);
+      await sleep(240);
+      const sent = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        doc.getElementById('btn-ask-agent').click();
+        return [doc.getElementById('ask-workflow').value, ...window.__E2E_LOG__.filter(e => e.method==='ui/message')
+          .map(e => e.params.content[0].text)];
+      })()`);
+      if (JSON.stringify(sent) !== JSON.stringify(['', '/design-cg transition Land and turn'])) {
+        throw Error('Unexpected CG dispatch or leaked mode: ' + JSON.stringify(sent));
+      }
+      await cdp.setViewport(1280, 800, 2);
+      return 'New and current projects, optional art, clipboard fallback, transition and one-request scope OK';
+    });
+
     await runCheck('B3c', 'Projects Hub Start Chat (global fallback modal, aux_pane new-chat _meta, toast above hub)', async () => {
       // 1) Global standalone fallback: clicking Start Chat must show fallback modal + visible toast above #projects-hub-overlay
       await cdp.navigate(`${baseUrl}/?mode=global&theme=dark&promptFallback=1`);

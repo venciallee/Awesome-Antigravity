@@ -10,6 +10,8 @@ test('game and CG prompts exclude evaluator notes and the lighting change reques
   assert.deepEqual(cases.map(item => item.id), ids);
   for (const item of cases) {
     const brief = gameCgPrompt(item.id);
+    const mode = item.id.startsWith('G') ? 'game' : item.id.startsWith('C') ? 'cg' : 'transition';
+    assert.equal(gameCgPrompt(item.id, false, true), brief.replace('/design ', '/design-cg ' + mode + ' '));
     assert.ok(brief.startsWith('/design ') && brief.includes(item.prompt) && brief.includes(item.style));
     for (const key of ['exercise', 'expected', 'negativeControl', 'blindQuestion', 'evidence']) {
       assert.ok(item.review[key]?.trim() && !brief.includes(item.review[key]));

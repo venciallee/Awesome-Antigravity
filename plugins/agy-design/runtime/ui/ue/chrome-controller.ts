@@ -13,6 +13,7 @@ import { TOAST_DEFAULT_DURATION_MS } from '../engine/constants.ts';
 import type { ToolMode } from '../engine/types.ts';
 import { copyTextToClipboard } from './dom-utils.ts';
 import { getThemeToggleIcon } from './presets.ts';
+import { cgMode, cgModes, designPrompt, type CgMode } from './design-mode.ts';
 
 export interface ChromeControllerHost {
   isMobileLayout: () => boolean;
@@ -185,7 +186,7 @@ export class ChromeController {
             : 'Retry');
   }
 
-  public toggleAskPopover(forceOpen?: boolean, startBanana = false): void {
+  public toggleAskPopover(forceOpen?: boolean, startBanana = false, mode?: CgMode): void {
     const popover = document.getElementById('ask-popover') as HTMLDivElement | null;
     if (!popover) return;
     const nextOpen = forceOpen !== undefined ? forceOpen : popover.hidden;
@@ -197,12 +198,24 @@ export class ChromeController {
     }
     popover.hidden = !nextOpen;
     const banana = document.getElementById('ask-banana') as HTMLInputElement | null;
-    if (banana && (!nextOpen || startBanana)) banana.checked = nextOpen && startBanana;
+    if (banana && (!nextOpen || startBanana || mode)) banana.checked = nextOpen && startBanana;
+    const picker = document.getElementById('ask-workflow') as HTMLSelectElement | null;
+    if (picker) {
+      if (!nextOpen || startBanana || mode) picker.value = nextOpen && mode ? mode : '';
+      this.syncWorkflowHint(picker.value);
+    }
     if (nextOpen) {
       const input = document.getElementById('ask-agent-input') as HTMLInputElement | null;
-      if (startBanana && input) input.value = '';
+      if ((startBanana || mode) && input) input.value = '';
       input?.focus();
     }
+  }
+
+  private syncWorkflowHint(value: string): void {
+    const hint = document.getElementById('ask-banana-hint');
+    if (hint) hint.textContent = cgMode(value)
+      ? 'Optional online concept art for this scene'
+      : 'Compare two concepts via online image generation';
   }
 
   public setAskBusy(busy: boolean): void {
@@ -211,6 +224,8 @@ export class ChromeController {
     if (btn) btn.disabled = busy;
     const banana = document.getElementById('ask-banana') as HTMLInputElement | null;
     if (banana) banana.disabled = busy;
+    const picker = document.getElementById('ask-workflow') as HTMLSelectElement | null;
+    if (picker) picker.disabled = busy;
   }
 
   public setAskStatus(
@@ -254,9 +269,8 @@ export class ChromeController {
     const brief = input?.value.trim() ?? '';
     if (!brief) return;
     const banana = document.getElementById('ask-banana') as HTMLInputElement | null;
-    const text = banana?.checked && !/^\/design\s+banana(?:\s|$)/i.test(brief)
-      ? '/design banana ' + brief.replace(/^\/design(?:\s+|$)/i, '')
-      : brief;
+    const picker = document.getElementById('ask-workflow') as HTMLSelectElement | null;
+    const text = designPrompt(brief, cgMode(picker?.value ?? ''), !!banana?.checked);
     this.setAskStatus(null);
     this.setAskBusy(true);
     try {
@@ -330,6 +344,16 @@ export class ChromeController {
     byId('btn-new-design')?.addEventListener('click', () => this.toggleAskPopover(true), { signal });
     byId('btn-ask-agent')?.addEventListener('click', () => this.toggleAskPopover(), { signal });
     byId('ask-agent-submit')?.addEventListener('click', () => void this.submitAskPopover(), { signal });
+    const picker = byId('ask-workflow') as HTMLSelectElement | null;
+    if (picker) {
+      picker.options.length = 1;
+      for (const [mode, label] of Object.entries(cgModes)) picker.add(new Option(label, mode));
+      picker.addEventListener('change', () => {
+        this.syncWorkflowHint(picker.value);
+        this.setAskStatus(null);
+        byId('ask-agent-input')?.focus();
+      }, { signal });
+    }
     byId('ask-banana')?.addEventListener('change', () => {
       this.setAskStatus(null);
       byId('ask-agent-input')?.focus();

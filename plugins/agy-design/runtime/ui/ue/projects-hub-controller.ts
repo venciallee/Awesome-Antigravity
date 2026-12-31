@@ -16,6 +16,7 @@
 import { copyTextToClipboard, escapeHtml, escapeHtmlAttr, formatPlatformLabel } from './dom-utils.ts';
 import { CSS_CASCADE_LAYER_ORDER } from '../engine/constants.ts';
 import { resolveBoardSurfaceMode } from '../engine/board-mounter.ts';
+import { cgMode, cgModes, type CgMode, type AskMode, type OpenDesignPrompt } from './design-mode.ts';
 
 export type HubTab = 'projects' | 'drafts';
 export type HubSourceFilter = 'all' | 'linked' | 'unlinked' | 'repo' | 'standalone' | 'archived';
@@ -153,7 +154,7 @@ export interface ProjectsHubHost {
   onOpenProjectCanvas: (project: HubProjectItem, focusBoardId?: string) => Promise<void>;
   onBindProjectToChat: (project: HubProjectItem) => Promise<void>;
   onStartChatForProject: (project: HubProjectItem) => Promise<HubStartChatResult | void>;
-  onOpenBananaDesign: () => void;
+  onOpenDesign: OpenDesignPrompt;
   onCreateProject: (params: {
     name: string;
     storage: 'standalone' | 'repo';
@@ -192,7 +193,7 @@ type ActiveModalState =
       storage: 'standalone' | 'repo';
       linkedWorkspacePath: string;
       platform: string;
-      banana: boolean;
+      intent: AskMode;
       busy?: boolean;
     }
   | {
@@ -598,7 +599,7 @@ export class ProjectsHubController {
     await this.refreshData();
   }
 
-  public openNewProjectModal(): void {
+  public openNewProjectModal(mode?: CgMode): void {
     if (!this.openState) {
       this.openState = true;
       this.root.dataset.open = 'true';
@@ -612,7 +613,7 @@ export class ProjectsHubController {
     }
     this.modal = {
       kind: 'new-project',
-      banana: false,
+      intent: { banana: false, mode },
       name: '',
       storage: 'standalone',
       linkedWorkspacePath: this.currentAntigravityWorkspace ?? '',
@@ -819,6 +820,7 @@ export class ProjectsHubController {
             </svg>
           </button>
           <button type="button" class="hub-icon-btn" id="hub-btn-theme" aria-label="Toggle theme" title="Toggle Dark / Light"></button>
+          <button type="button" class="hub-ghost-btn" id="hub-btn-game-cg">Game &amp; CG</button>
           <button type="button" class="hub-primary-btn" id="hub-btn-new-project">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M8 3.25V12.75M3.25 8H12.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
@@ -853,6 +855,7 @@ export class ProjectsHubController {
       this.syncThemeButton();
     }, { signal });
     this.root.querySelector('#hub-btn-new-project')?.addEventListener('click', () => this.openNewProjectModal(), { signal });
+    this.root.querySelector('#hub-btn-game-cg')?.addEventListener('click', () => this.openNewProjectModal('game'), { signal });
 
     const searchInput = this.root.querySelector<HTMLInputElement>('#hub-search-input');
     const clearBtn = this.root.querySelector<HTMLButtonElement>('#hub-search-clear');
@@ -1970,6 +1973,7 @@ export class ProjectsHubController {
     const state = this.modal;
 
     if (state.kind === 'new-project') {
+      const current = state.intent.mode && this.projects.find(p => !p.archived && p.rootPath === this.host.getCurrentWorkspaceRoot());
       const agOptionsHtml = [
         `<option value=""${!state.linkedWorkspacePath ? ' selected' : ''}>None (Unlinked Draft)</option>`,
         ...this.antigravityProjects.map(
@@ -1980,10 +1984,19 @@ export class ProjectsHubController {
 
       backdrop.innerHTML = `
         <div class="hub-modal-card" role="dialog" aria-modal="true" aria-label="Create Design Project">
-          <h2 class="hub-modal-title">New Design Project</h2>
+          <h2 class="hub-modal-title">${state.intent.mode ? 'Game &amp; CG Designer' : 'New Design Project'}</h2>
+          ${state.intent.mode ? `
           <label class="hub-modal-field">
-            <span>Project name</span>
-            <input id="hub-new-proj-name" class="hub-modal-input" type="text" placeholder="e.g. Billing Console Redesign" value="${escapeHtmlAttr(state.name)}" />
+            <span>Workflow</span>
+            <select id="hub-cg-mode" class="hub-modal-input" ${state.busy ? 'disabled' : ''}>
+              ${Object.entries(cgModes).map(([id, label]) =>
+                `<option value="${id}" ${id === state.intent.mode ? 'selected' : ''}>${label}</option>`).join('')}
+            </select>
+          </label>
+          ${current ? `<button type="button" class="hub-ghost-btn" id="hub-cg-current" ${state.busy ? 'disabled' : ''}>Continue in ${escapeHtml(current.title)}</button>` : ''}` : ''}
+          <label class="hub-modal-field">
+            <span>${state.intent.mode ? 'New project name' : 'Project name'}</span>
+            <input id="hub-new-proj-name" class="hub-modal-input" type="text" placeholder="${state.intent.mode ? 'e.g. Forest at dusk' : 'e.g. Billing Console Redesign'}" value="${escapeHtmlAttr(state.name)}" />
           </label>
           ${
             this.antigravityProjects.length > 0
@@ -2000,7 +2013,7 @@ export class ProjectsHubController {
               <button type="button" class="hub-chip" data-new-storage="repo" data-active="${state.storage === 'repo'}">Store in Repo .design/</button>
             </div>
           </div>
-          <div class="hub-modal-field">
+          <div class="hub-modal-field" ${state.intent.mode ? 'hidden' : ''}>
             <span>Primary platform (optional)</span>
             <div class="hub-filters" role="group" aria-label="Platform">
               <button type="button" class="hub-chip" data-new-plat="" data-active="${state.platform === ''}">Auto</button>
@@ -2012,10 +2025,10 @@ export class ProjectsHubController {
           </div>
           <div class="hub-modal-field">
             <label class="banana-mode">
-              <input type="checkbox" id="hub-new-banana" aria-describedby="hub-banana-hint" ${state.banana ? 'checked' : ''} ${state.busy ? 'disabled' : ''} />
+              <input type="checkbox" id="hub-new-banana" aria-describedby="hub-banana-hint" ${state.intent.banana ? 'checked' : ''} ${state.busy ? 'disabled' : ''} />
               Banana Design
             </label>
-            <span id="hub-banana-hint">Open Ask to describe your first two concepts. Online generation starts only when you send a brief.</span>
+            <span id="hub-banana-hint">${state.intent.mode ? 'Open Ask to describe your scene. Check Banana for online concept art when you send your brief.' : 'Open Ask to describe your first two concepts. Online generation starts only when you send a brief.'}</span>
           </div>
           <div class="hub-modal-footer">
             <button type="button" class="hub-ghost-btn" id="hub-modal-cancel">Cancel</button>
@@ -2025,6 +2038,15 @@ export class ProjectsHubController {
       `;
 
       const nameInput = backdrop.querySelector<HTMLInputElement>('#hub-new-proj-name');
+      const picker = backdrop.querySelector<HTMLSelectElement>('#hub-cg-mode');
+      picker?.addEventListener('change', () => {
+        state.intent.mode = cgMode(picker.value) ?? state.intent.mode;
+      });
+      backdrop.querySelector('#hub-cg-current')?.addEventListener('click', () => {
+        if (!state.intent.mode || !current || state.busy || this.host.getCurrentWorkspaceRoot() !== current.rootPath) return;
+        this.close();
+        this.host.onOpenDesign(state.intent);
+      });
       const agSelect = backdrop.querySelector<HTMLSelectElement>('#hub-new-proj-ag');
       agSelect?.addEventListener('change', () => {
         if (this.modal?.kind === 'new-project') {
@@ -2033,7 +2055,7 @@ export class ProjectsHubController {
       });
       const banana = backdrop.querySelector<HTMLInputElement>('#hub-new-banana');
       banana?.addEventListener('change', () => {
-        state.banana = banana.checked;
+        state.intent.banana = banana.checked;
       });
       nameInput?.focus();
       nameInput?.addEventListener('input', () => {
@@ -2474,7 +2496,7 @@ export class ProjectsHubController {
       if (this.modal !== creating) return;
       this.modal = null;
       this.close();
-      if (creating.banana) this.host.onOpenBananaDesign();
+      if (creating.intent.mode || creating.intent.banana) this.host.onOpenDesign(creating.intent);
     } else {
       if (this.modal?.kind === 'new-project') {
         this.modal.busy = false;

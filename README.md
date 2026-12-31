@@ -115,7 +115,7 @@ node skills/setup-gemini-app-mcp/scripts/setup.mjs claude /path/to/your-repo
 mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/mobile-use" ~/.gemini/config/plugins/mobile-use
 ```
 
-**Design UI, mobile UE and decks locally (AGY Design).** Needs Node.js 22 or later. Links the plugin, checks Node and optional engines, and runs a local MCP smoke check. See [the install guide](docs/guides/agy-design.md#set-up) for `/setup-agy-design` skill setup, `--copy` and manual steps.
+**Design UI, mobile UE and decks locally (AGY Design).** Needs Node.js 22 or later. Links the plugin, checks Node and optional engines, and runs a local MCP smoke check. See [the install guide](docs/guides/agy-design.md#set-up) for `/setup-agy-design` skill setup, `--copy` and manual steps. Use [`/design-cg`](docs/guides/agy-design.md#games-and-animation) for games and animation.
 
 ```sh
 node skills/setup-agy-design/scripts/setup.mjs
@@ -275,7 +275,7 @@ node skills/setup-gemini-app-mcp/scripts/setup.mjs claude /path/to/your-repo
 mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/mobile-use" ~/.gemini/config/plugins/mobile-use
 ```
 
-**本地画移动端 UE、前端与 PPT 设计稿（AGY Design）。** 需要 Node.js 22 或更高版本。脚本会自动链接插件、检查 Node 与可选引擎并跑通本地 MCP 探针；使用 `/setup-agy-design` Skill、`--copy` 或手动安装见[安装说明](docs/guides/agy-design.md#安装)。
+**本地画移动端 UE、前端与 PPT 设计稿（AGY Design）。** 需要 Node.js 22 或更高版本。脚本会自动链接插件、检查 Node 与可选引擎并跑通本地 MCP 探针；使用 `/setup-agy-design` Skill、`--copy` 或手动安装见[安装说明](docs/guides/agy-design.md#安装)。 游戏与动画请用 [`/design-cg`](docs/guides/agy-design.md#游戏与动画)。
 
 ```sh
 node skills/setup-agy-design/scripts/setup.mjs

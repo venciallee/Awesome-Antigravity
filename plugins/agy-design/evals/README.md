@@ -139,6 +139,7 @@ Running a brief in Antigravity uses the host model and its normal permissions.
 ```sh
 node evals/run-eval.mjs --game-cg
 node evals/run-eval.mjs --game-cg --prompt G01
+node evals/run-eval.mjs --game-cg --designer-prompt G01
 node evals/run-eval.mjs --game-cg --follow-up C05
 node evals/run-eval.mjs --game-cg --reviews reviews.json
 ```
@@ -187,6 +188,15 @@ node evals/run-eval.mjs --game-cg --calibrate ballot.json
 4. 各维度按表中顺序填写 4 项。1 分对应反例、3 分对应合格、5 分对应正例，2 和 4 分用于相邻两档之间。每组已评分项必须记录证据。缺证保留 null，不适用保留预填的 na。本套题静音，视觉特效可单评。仅 C05 明确要求第二轮创作。情感与趣味性、惊喜、辨识度需要在 panel 中引用独立体验记录。
 5. 每维四项等分权重，题型重点项权重乘 1.25，再对适用项归一化。此系数为试评假设。诊断均分仅统计有证据的权重，覆盖率分母包含全部适用权重。区间上下界分别将缺证项按 1 分和 5 分代入。作品总分要求证据完整且通过 L0，Agent 总分要求证据完整。维度汇总时有证据的每题一票，含失败作品，附题数与观察项数。作品和 Agent 不合并为一个分数。
 6. 校准时保留答案，分开发放两份乱序对照表。填 A、B、tie 或 null 后重组原始文件。输出统计正确选择次数和交换位置后仍选同一内容的题数。平票计为已答，不算正确或一致。文字校准题用于核对判断规则，不能代替真实玩家或视觉专家的标注。
+
+Use `--designer-prompt` to compare `/design-cg` with the same `--prompt` brief. Freeze the original first.
+Require natural anatomy, gait and light transport by default. Only grant a specific exception declared in the
+brief or approved direction before the review. Log its scope and keep all unrelated checks.
+See [local measurements](game-cg/measure.md) for fixed-camera support and lighting comparisons.
+
+用 `--designer-prompt` 与原有 `--prompt` 做同题对照，先冻结原稿。默认按真实解剖、步态与光学验收。
+只有题面或评审前确定的设计方向要求夸张时，才放宽明确指定的部分。不能事后以风格化解释缺陷。
+固定机位下的支撑点与高光对照见[局部测量](game-cg/measure.md)。
 
 ## Automatic game and CG regressions / 游戏和 CG 自动回归
 

@@ -450,6 +450,20 @@
   color: var(--ag-ink-secondary);
 }
 
+#ask-workflow {
+  background: var(--ag-surface-2);
+  color: var(--ag-ink);
+  font: 550 12px var(--ag-font);
+  padding: 5px 8px;
+  min-height: 30px;
+  border: 1px solid var(--ag-hairline);
+  border-radius: 8px;
+}
+
+@media (max-width: 450px) {
+  #ask-workflow { flex: 1 1 100%; min-height: 36px; }
+}
+
 .banana-mode {
   display: inline-flex;
   width: fit-content;

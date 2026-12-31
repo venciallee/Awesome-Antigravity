@@ -743,7 +743,7 @@ export class AntigravityCanvasApp {
           ),
         onBindProjectToChat: (proj) => this.bindActiveProjectToChat(proj, { toast: true }),
         onStartChatForProject: (proj) => this.startChatForProject(proj),
-        onOpenBananaDesign: () => this.chrome.toggleAskPopover(true, true),
+        onOpenDesign: ({ mode, banana }) => this.chrome.toggleAskPopover(true, banana, mode),
         onCreateProject: (params) => this.createDesignProject(params),
         onLinkProject: (params) => this.linkDesignProject(params),
         onManageProject: (params) => this.manageDesignProject(params),

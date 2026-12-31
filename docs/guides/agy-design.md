@@ -87,6 +87,14 @@ Start by typing `/design` to open the side-pane canvas immediately, or send a fu
 
 #### Games and animation
 
+Start with `/design-cg` in chat or **Game & CG** in Design Studio. Choose **Game**, **CG animation** or **Cutscene to gameplay**. Continue in the current canvas or name a new project. You can also choose a workflow in **Ask**. The choice applies to one request. Banana is optional and uses online generation for concept art. Opening the dialog sends nothing. If Studio cannot send, copy the request to Antigravity chat.
+
+- `/design-cg game` Make a bell game. Miss once, then ring two bells without resetting.
+- `/design-cg cg` Show a dog moving from a trot to a stop. Keep the paws and shoulder motion visible.
+- `/design-cg transition` Let the player turn immediately after a vault.
+
+People and animals default to natural anatomy, gait and contact. Specify any intentional exaggeration and its scope. For instance, a double jump can change airborne motion while planted feet still need to hold. Ask for the original replay and the same checks after a revision. A still image cannot verify input recovery or player feel.
+
 Ask for a change such as “Keep the camera and poses fixed. Change only the light, then replay the same movement.” An HTML board can update one source layer at a time. If another edit changed that layer, reload it before applying the change. With a short button puzzle, ask for the exact controls that reach the winning message from reset. A search that runs out of moves leaves longer solutions open. Ask to see the planted heel and toe against the same floor seam, and try jumping two frames early and late. A timed Node host can save a playable pass before refinement and reserve time to verify it. If interrupted, reopen the last saved preview. A generator that never returned a complete pass leaves nothing to recover. This requires [host integration](../../plugins/agy-design/runtime/game.md).
 
 For two expressions, ask to see the first reaction before the character tries to hide it. For a game, try “Play through each level with the normal controls. Show me a near miss and what happens after a loss.” A saved preview can still have an unreachable goal. Under a time limit, ask for the last working preview and a list of checks still open.
@@ -277,6 +285,14 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 <a id="banana-design-zh"></a>
 
 #### 游戏与动画
+
+在聊天中输入 `/design-cg`，或从 Design Studio 的 **Game & CG** 进入。可选游戏、CG 动画或过场转操控，继续当前项目或新建项目。已有画板也能在 **Ask** 中切换模式。选择只对本次请求生效。勾选 Banana 后，发送需求时才会请求在线生成概念图。工作台无法发送时可复制请求到 Antigravity 聊天。
+
+- `/design-cg game` 做一个敲铃游戏，挥空一次后不重置，接着敲响两只铃。
+- `/design-cg cg` 让狗从小跑到停稳，能看到爪子着地和肩部运动。
+- `/design-cg transition` 角色翻墙后落地立即响应转向。
+
+人物和动物默认遵循真实解剖结构、步态与接触关系。需要夸张时请明确范围。例如二段跳可改变空中运动，落地支撑脚仍需站稳。可要求按相同输入复验原稿与改稿。静帧不能证明控制已恢复或手感良好。
 
 可以说「固定镜头和姿势，只改灯光，按原动作再播一次」。HTML 画板支持一次只改一层源码。该层有并发改动时，先重新读取再修改。按钮解谜关卡可以要求列出从重置到出现胜利提示的按键顺序。搜完指定步数仍未通关，可能还有更长的解法。可以要求对着同一条地缝检查后跟和前脚掌，再把起跳提前或推迟两帧。接入[限时接口](../../plugins/agy-design/runtime/game.md)的 Node 宿主可以先保存能玩的版本，再精修并留出验收时间。中断后可重开最后一次保存的预览。生成器一直未返回完整稿时仍无稿可恢复。
 
