@@ -123,7 +123,8 @@ export function readRelationships(projectColors          , identity             
     if (colors.length) {
       const sheet = new CSSStyleSheet();
       const rules = colors.map((name, i) => name + ':rgb(197,' + (i + 1) + ',143)!important').join(';');
-      sheet.replaceSync(':root,.ag-board-root{' + rules + '}*{transition:none!important}');
+      const freeze = '*,*::before,*::after{transition:none!important}';
+      sheet.replaceSync(':root,.ag-board-root{' + rules + '}' + freeze);
       let changed                                          ;
       try {
         document.adoptedStyleSheets = [...originalSheets, sheet];
@@ -132,7 +133,14 @@ export function readRelationships(projectColors          , identity             
         );
         if (applied) changed = readPaint();
       } finally {
-        document.adoptedStyleSheets = originalSheets;
+        // Restore the real palette while transitions are still disabled.
+        // Flush descendants too, including labels outside the role sample.
+        try {
+          sheet.replaceSync(freeze);
+          void document.documentElement.offsetHeight;
+        } finally {
+          document.adoptedStyleSheets = originalSheets;
+        }
       }
       const restored = readPaint();
       if (changed)

@@ -118,7 +118,14 @@ test('a labelled subject needs diagram evidence before applying connector rules'
   assert.equal(warning(art.replace('<svg','<svg data-diagram="true"')),true);
   assert.equal(warning(art.replace('</svg>','<text>Start</text></svg>')),true);
   assert.equal(warning(art.replace('width="800" height="610"', 'width="110" height="45"')),true);
-  assert.equal(warning(art.replace('data-composition="subject"','')),true);
+  const inferred = art.replace('data-composition="subject"','');
+  assert.equal(warning(inferred),true);
+  const cue = (svg:string) => check('',svg).find(f=>f.id==='DIAG-SVG-01')!;
+  assert.equal(cue(inferred).severity,'P1');
+  assert.match(cue(inferred).message,/Possible diagram/);
+  assert.match(cue(inferred).fixHint!,/intentional intersections/);
+  assert.doesNotMatch(cue(inferred).fixHint!,/palette|80\/20/);
+  assert.match(cue(art.replace('<svg','<svg data-diagram="true"')).message,/crossing diagram edge/);
 });
 
 test('rendered hierarchy checks use the actual reading group, action and gap axis', { skip: !findChromiumBinary() }, async () => {

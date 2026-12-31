@@ -156,6 +156,37 @@ test(
     }
     assert(!JSON.stringify(group).includes('Internal-Example'));
     assert.match(content[0]!.text, /Compare action failures/);
+    assert.match(content[0]!.text, /two consecutive changes/);
     assert.match(content[0]!.text, /surrounding text/);
   },
 );
+
+test('boxless ancestors do not crop a result or its expansion, but their scroll parent still can', {
+  skip: !findChromiumBinary(),
+}, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'result-window-'));
+  t.after(() => rmSync(root,{recursive:true,force:true}));
+  const ids = ['flat', 'expanded', 'boxed', 'outer'];
+  for (const id of ids) {
+    upsertBoard(root,{
+      id,platform:'web',w:520,h:620,
+      html:'<main><button data-ue-id="show" data-action="test">Next</button>'+
+        '<section><aside><div data-ue-id="notice">Before</div></aside></section></main>',
+      css:'button{height:50px}aside{display:contents;overflow:hidden;position:relative}div{height:50px}' +
+        (id==='boxed'?'aside{display:block;height:12px}':'') +
+        (id==='outer'?'section{height:12px;overflow:hidden}aside{position:absolute}':''),
+      logicJs:'onAction("test",()=>{const el=boardRoot.querySelector("div");el.textContent="After";el.style.height="130px";})',
+    });
+  }
+  const server = createDesignMcpServer({defaultWorkspaceRoot:root});
+  const response = await server.handleMessage({id:1,jsonrpc:'2.0',method:'tools/call',params:{
+    name:'design_probe',arguments:{workspaceRoot:root,boardIds:ids,layers:[1,3],
+      interactionChecks:ids.map(boardId=>({boardId,click:'show',expect:[{ueId:'notice',text:'After'}],
+        ...(boardId==='expanded'?{resize:{ueId:'notice',axis:'height',minDelta:64}}:{})})),
+    },
+  }});
+  const result=response?.result as {structuredContent:{interactions:InteractionResult[]}};
+  const steps=result.structuredContent.interactions.filter(s=>s.mode==='journey');
+  assert.deepEqual(ids.map(id=>steps.find(s=>s.boardId===id)?.passed),[true,true,false,false],
+    JSON.stringify(steps.map(s=>[s.boardId,s.detail])));
+});

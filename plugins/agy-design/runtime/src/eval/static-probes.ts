@@ -1853,19 +1853,20 @@ function checkTechnicalDiagramStatic(board: BoardEntry, html: string): EvalFindi
         }
       }
     }
+    const declaredGraph = isExplicitDiagram || /\sdata-(?:edge|node)\s*=/i.test(svgInner);
     if (crossingPairs > 0) {
-      reasons.push(`${crossingPairs} crossing diagram edge pair(s)`);
+      reasons.push(`${crossingPairs} crossing ${declaredGraph ? 'diagram edge' : 'line'} pair(s)`);
     }
 
     const piercingCount = lines.filter((seg) =>
       nodeRects.some((rect) => segmentPiercesRectInterior(seg, rect)),
     ).length;
     if (piercingCount > 0) {
-      reasons.push(`${piercingCount} edge line(s) piercing through node rectangle interiors`);
+      reasons.push(`${piercingCount} line(s) crossing rectangle interiors`);
     }
 
     if (saturatedHueBuckets.size >= 4) {
-      reasons.push(`${saturatedHueBuckets.size} distinct high-saturation rainbow node fills (violates 80/20 color restraint)`);
+      reasons.push(`${saturatedHueBuckets.size} distinct high-saturation hue bands across rectangles`);
     }
 
     if (reasons.length > 0) {
@@ -1877,9 +1878,12 @@ function checkTechnicalDiagramStatic(board: BoardEntry, html: string): EvalFindi
         ...(ueId ? { ueId } : {}),
         layer: 0,
         category: 'diagram',
-        message: `Technical SVG diagram craft violation: ${reasons.join('; ')}.`,
-        fixHint:
-          'Use orthogonal zero-crossing corridors, keep edges outside node interiors, apply an 80/20 muted palette with 1-2 semantic focal hues, and add paint-order stroke halos to edge labels.',
+        message: `${declaredGraph ? 'Diagram' : 'Possible diagram'} review: ${reasons.join('; ')}.`,
+        fixHint: [
+          !declaredGraph && 'Confirm which shapes actually communicate connections. Preserve intentional intersections in illustrations, maps and plots.',
+          (crossingPairs || piercingCount) && 'Trace related nodes in the render. Reroute ambiguous connectors without changing their meaning.',
+          saturatedHueBuckets.size >= 4 && 'Check whether the fills compete for attention. Keep meaningful categories distinguishable.',
+        ].filter(Boolean).join(' '),
       });
       break;
     }

@@ -26,6 +26,8 @@ Run `design_probe` with explicit output boardIds. Count up to 32 click checks af
 
 If the probe shows a sudden change in repeated rows at neighboring widths, inspect both images. Try the longest and shortest real labels. Let the actual text and action share space when they fit. Keep purposeful layout transitions. Never mask an important identifier to save a line.
 
+For a choice that changes a separate result, try two successive choices at large text. Can the reader still see what changed and which choice it replaced? Keep the summary near the action or in view without covering another target.
+
 When reading across a row requires scrolling, keep its identity and meaning visible beside the value. Follow a long row to the far edge and back. For disclosure or return, preserve the reader's place in context. Inspect the actual body of the result at large text. Nested scroll regions can hide most of a section despite a generous outer layout. Choose wrapping, a pinned column or a focused reading surface according to the content. Avoid a fixed fraction of screen height for important text. Distinguish an immediately visible result from details reached by scrolling. For a scrolled value, add `alongside:[{ueId:"row-key",text:"B4"}]` to its `reveal:true` expectation if the label must remain visible. Keep the immediate assertion separate.
 
 When several rows change height at one breakpoint, inspect the adjacent renders and any `widthStudy.fit` trial from `reflowStudy:true`. Check for an isolated suffix or arrow. Compare the visible spacing of related icons with the distance to unrelated metadata separately from their hit boxes. Review the whole screen before keeping a more compact group.

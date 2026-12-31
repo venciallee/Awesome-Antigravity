@@ -1765,6 +1765,9 @@ export function createDesignMcpServer(opts?: {
         lines.push('Compare action failures with the previous step and a passing size. Rectangles are [left, top, right, bottom] in CSS px. Trigger and before are pre-click, result is post-click. ' + JSON.stringify(samples));
         if (samples.some(s=>s.repair.readingWindow && s.repair.readingWindow.span>s.repair.readingWindow.available))
           lines.push('The full result boxes span more height than their shared scroll area. Inspect readingWindow. Keep identity, choice and change visible together. Try a compact comparison area with details in a separate reading flow. Do not duplicate facts, reduce type or add reveal to clear the result.');
+        if (samples.some(({repair:r})=>r.kind==='absent-before' ||
+            (r.kind==='outside' && r.before && (r.before[3]!<=0 || r.before[1]!>=r.viewport[1]!))))
+          lines.push('The previous result was already out of view or unavailable before the tap. Test two consecutive changes. Keep the current choice and the new result in view during selection. Scrolling to the result only after a tap can still leave the previous value invisible at the next tap.');
         if (samples.some(s => s.repair.kind === 'retained'))
           lines.push('The requested phrase stayed but surrounding text changed. Inspect duplicated or conditional detail within the trigger. Preserve the complete checked value. Keep secondary evidence available without repeating it in the open summary.');
         if (samples.some(s => s.repair.kind !== 'retained'))

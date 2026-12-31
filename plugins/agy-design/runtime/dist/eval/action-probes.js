@@ -360,7 +360,7 @@ function inspectActions(lookup                     ) {
       bottom = Math.min(innerHeight, box.bottom);
     for (let p = node.parentElement; p; p = p.parentElement) {
       const style = getComputedStyle(p);
-      if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+      if (style.display === 'contents' || (style.overflowX === 'visible' && style.overflowY === 'visible')) continue;
       const r = p.getBoundingClientRect();
       if (style.overflowX !== 'visible') {
         left = Math.max(left, r.left + p.clientLeft);

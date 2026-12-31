@@ -51,6 +51,13 @@ export function visibleBounds(width: number, height: number) {
     if (hit) return hit;
     const css = getComputedStyle(el),
       parent = el.parentElement;
+    // A display:contents ancestor contributes no clipping or positioning
+    // box. Keep traversing to any real scrollport above it.
+    if (css.display === 'contents') {
+      const inherited = parent ? boundary(parent) : frame;
+      cache.set(el, inherited);
+      return inherited;
+    }
     const prior = parent && !['fixed', 'absolute'].includes(css.position) ? boundary(parent) : frame;
     const box = { ...prior };
     if (css.overflowX !== 'visible' || css.overflowY !== 'visible') {

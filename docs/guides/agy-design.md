@@ -304,6 +304,8 @@ If a long list places a result outside the initial viewport, add `reveal: true` 
 
 On a reflowing mobile board, the probe can show two neighboring widths where repeated rows change height together. Compare clipping and how many rows remain visible. The bounded search may miss intermediate changes. These study images do not count as acceptance evidence.
 
+When a result changes away from the selector, try two consecutive choices with enlarged text. Check that both the previous and the new selection are readable at the time of each change. For a possible diagram warning, check whether the lines really connect nodes before changing the artwork. Deliberate crossings can carry information in a map or plot.
+
 For a row of icons, `design_probe` can compare the gaps between icon boxes with the gap to nearby text. It also reports trailing icons that wrap onto a line of their own in supported flex layouts, including at 320 px during a clean mobile reflow check. Inspect the screenshot before changing the layout. SVG boxes may include empty space. Preserve separate touch targets when adjusting visible button sizes.
 
 With both browser layers enabled, `reflowStudy:true` can also try wrapping each row according to its content when several rows grow together at a breakpoint. This initial-screen trial needs no clicks. It samples the two adjacent widths, the design width up to 480 px and 320 px at normal and double text. The study reloads both layouts so initial scrolling runs with their final styles. Check `widthStudy.fit` for the number of complete rows and the first row’s missing height in CSS pixels, in original and trial order. Review the images for awkward breaks or visual crowding. A shorter group alone cannot establish better readability.
@@ -670,6 +672,8 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 如果长列表需要滚动才能看到结果，可在该条预期上设置 `reveal: true`，并使用一段连续文字。探测先保存点击后原始画面，再滚动到目标并另存截图。要求同时可见时请省略这个选项。弹层往返请单独验证。
 
 在支持重排的移动画板上，若多行高度一起突变，探测可以给出相邻宽度的对照图。查看两侧的文字截断和首屏内容量。有限采样可能漏掉中间变化，诊断图不计入验收证据。
+
+当选择控件和结果分开显示时，放大文字后连续切换两次，核对每次操作前后能否看清原选择和新结果。如果工具提示疑似图表连线交叉，请先确认线条是否连接节点。地图和曲线图中的交叉可能表达必要的信息。
 
 对并排图标，`design_probe` 可以比较图标框之间的空隙和它们到旁边文字的距离。对支持的弹性布局，工具也会提示单独换到下一行的尾部图标，覆盖通过移动端重排检查的 320 px 视图。SVG 图标框可能自带留白，调整前请查看截图。改变可见按钮大小时要保留独立的触控范围。
 
