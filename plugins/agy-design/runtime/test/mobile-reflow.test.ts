@@ -282,3 +282,49 @@ test(
     );
   },
 );
+
+test(
+  'narrow replay flags a reversed trigger and result, but allows a wrapped row',
+  { skip: !findChromiumBinary() },
+  async (t) => {
+    const ws = mkdtempSync(join(tmpdir(), 'reading-order-'));
+    t.after(() => rmSync(ws, { recursive: true, force: true }));
+    const boardIds = ['reverse', 'wrap', 'stable'];
+    for (const id of boardIds) {
+      upsertBoard(ws, {
+        id,
+        platform: 'android',
+        w: 390,
+        h: 844,
+        html: '<main data-mobile-layout="reflow"><div><button data-ue-id="save" data-action="commit">Save</button><span data-ue-id="value">Draft</span></div></main>',
+        css:
+          'main{container-type:inline-size}div{display:flex;flex-direction:' +
+          (id === 'wrap' ? 'row' : 'column') +
+          ';gap:10px}button,span{font:1rem/1.4 sans-serif;padding:12px}@container (max-width:15rem){div{flex-direction:' +
+          (id === 'stable' ? 'column' : 'column-reverse') +
+          '}}',
+        logicJs: 'onAction("commit",(_,el)=>{el.disabled=true;boardRoot.querySelector("span").textContent="Saved"})',
+      });
+    }
+    const r = await runDesignProbe(ws, {
+      boardIds,
+      layers: [3],
+      saveDraft: true,
+      interactionChecks: boardIds.map((boardId) => ({
+        boardId,
+        click: 'save',
+        narrowReplay: true,
+        expect: [{ ueId: 'value', text: 'Saved' }],
+      })),
+    });
+    const findings = r.findings.filter((f) => f.id === 'ACTION-READING-ORDER');
+    assert.deepEqual(
+      findings.map((f) => f.boardId),
+      ['reverse'],
+    );
+    assert.equal(findings[0]!.severity, 'P2');
+    const pair = r.interactions!.filter((s) => s.boardId === 'reverse' && s.narrowScale);
+    assert.equal(pair.length, 2);
+    assert(pair.every((s) => s.passed && s.screenshot && findings[0]!.message.includes(s.screenshot)));
+  },
+);

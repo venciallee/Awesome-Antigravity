@@ -610,6 +610,7 @@ export async function auditActions(
   outputDir: string,
   priorAutomatic: ReadonlySet<string> = new Set(),
   narrowScale?: 1 | 2,
+  normalOrder?: Map<number, { above: string; below: string; screenshot: string }[]>,
 ): Promise<void> {
   const inspect = '(' + inspectActions.toString() + ')(' + localElement.toString() + ')';
   const isolated = isolatePreview(html);
@@ -1011,6 +1012,34 @@ export async function auditActions(
         outcome.detail = 'Cannot capture the full visible region ' + focus + ' before returning.';
       }
     }
+    // Compare the same successful action before dismissal or any reveal
+    // scroll. Keep the step index because a journey may reuse the trigger.
+    const order = normalOrder && narrowScale && !outcome.code && !errors.length
+      ? await client.evaluate<{ above: string; below: string }[]>(`(()=>{
+          const {find,visible}=${inspect};
+          // A successful action may disable its button while keeping it
+          // visible as the selected or confirmed state.
+          const rect = el => {
+            if(!el || !visible(el))return null;
+            const b=el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint((b.left+b.right)/2,(b.top+b.bottom)/2)) ? b : null;
+          };
+          const trigger=find(${JSON.stringify(click)}), a=rect(trigger), pairs=[];
+          if(!a)return [];
+          for(const id of ${JSON.stringify([...new Set(expect.filter(e => !e.reveal).map(e => e.ueId))])}) {
+            const node=find(id);
+            if(!node || trigger.contains(node) || node.contains(trigger))continue;
+            const b=rect(node);
+            if(!b)continue;
+            // Only compare stacked elements sharing a column. A wrapping
+            // side-by-side row has no prior vertical order.
+            if(Math.min(a.right,b.right)-Math.max(a.left,b.left)<Math.min(a.width,b.width)/2)continue;
+            if(a.bottom<=b.top)pairs.push({above:${JSON.stringify(click)},below:id});
+            else if(b.bottom<=a.top)pairs.push({above:id,below:${JSON.stringify(click)}});
+          }
+          return pairs;
+        })()`)
+      : [];
     let opened: string | undefined;
     if (trip && !outcome.code && !errors.length) {
       opened = await capture();
@@ -1087,5 +1116,18 @@ export async function auditActions(
     if (filterScreenshot) result.filterScreenshot = filterScreenshot;
     if (opened) result.returnScreenshot = screenshot;
     if (opened || screenshot) result.screenshot = opened ?? screenshot;
+    if (normalOrder && result.passed && result.screenshot && order.length) {
+      const file = result.screenshot;
+      if (narrowScale === 1) normalOrder.set(i, order.map(pair => ({ ...pair, screenshot: file })));
+      if (narrowScale === 2) {
+        const reversed = normalOrder.get(i)?.find(a => order.some(b => a.above === b.below && a.below === b.above));
+        if (reversed) findings.push({
+          id: 'ACTION-READING-ORDER', severity: 'P2', boardId, ueId: click, category: 'layout', layer: 3,
+          message: 'At 320px, ' + reversed.above + ' moves from above ' + reversed.below +
+            ' to below it at 200% text. Compare ' + reversed.screenshot + ' and ' + file + '.',
+          fixHint: 'Check the visual sequence against keyboard order. Keep the action and result together. Avoid hints that rely on their relative positions.',
+        });
+      }
+    }
   }
 }

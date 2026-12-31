@@ -3247,10 +3247,11 @@ export async function runCdpProbes(
               if (item.mobileReflow && item.checks[0]?.narrowReplay) {
                 try {
                   await client.setViewport(320, 740);
+                  const normalOrder = new Map<number, { above: string; below: string; screenshot: string }[]>();
                   for (const scale of [1, 2] as const) {
                     await auditActions(
                       client, board.id, preview, item.checks, flowIds, jsErrors,
-                      boardFindings, interactions, opts.outputDir, undefined, scale,
+                      boardFindings, interactions, opts.outputDir, undefined, scale, normalOrder,
                     );
                   }
                 } finally {
