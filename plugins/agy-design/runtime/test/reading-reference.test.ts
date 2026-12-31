@@ -9,7 +9,7 @@ import { ensureDesignWorkspace, upsertBoard } from '../src/storage/workspace.ts'
 import { readDirections, saveDirection } from '../src/storage/direction.ts';
 import { studioContext } from '../src/storage/studio-context.ts';
 import type { ObservedStyles } from '../src/eval/rendered-styles.ts';
-import { readingReferences } from '../src/eval/reading-reference.ts';
+import { readingReferences, rowActionReferences, sourceStyles } from '../src/eval/reading-reference.ts';
 import { runDesignProbe } from '../src/eval/index.ts';
 import { findChromiumBinary } from '../src/export/cdp.ts';
 
@@ -74,5 +74,73 @@ test('a measured paragraph is independent from a frequent label style and scoped
   upsertBoard(root,{id:'ios-ref',platform:'ios',html:paragraph('15px','20px')+paragraph('14px','21px')});
   assert.deepEqual(inspect(),[]);
   upsertBoard(root,{id:'ios-ref',platform:'ios',html:paragraph('16px','150%')});
+  assert.deepEqual(inspect(),[]);
+});
+
+function actionPair(height:number) {
+  return '<div style="display:flex"><span>Private label</span>'+
+    '<button style="height:'+height+'px;padding:0 13px;border-radius:8px;background:rgba(20,30,40,0.2);font-size:14px;font-weight:500">Private action</button></div>';
+}
+
+test('a trailing action preserves its declared style without requiring line height or returning copy',()=>{
+  const valid=actionPair(33);
+  const sample=inlineReference(valid+valid);
+  assert.deepEqual(sample?.trailingButtons,[{height:'33px',radius:'8px',size:'14px',weight:'500',inset:'13px'}]);
+  assert.equal(sample?.reading,undefined);
+  assert.doesNotMatch(JSON.stringify(sample),/Private/);
+  for (const other of [
+    '<template>'+valid+'</template>', '<div hidden>'+valid+'</div>', '<!--'+valid+'-->',
+    valid.replace('display:flex','display:flex;flex-direction:column'),
+    valid.replace('33px','var(--unknown)'),valid.replace('0.2','0'),
+    valid.replace('Private action','<svg></svg>'),
+    valid.replace('Private action','<span>Private action</span>'),
+    valid.replace('</div>','<span>After</span></div>'),
+    valid.replace('<span>Private label</span>',''),
+    valid.replace('height:', 'min-height:'),
+    valid.replace('font-weight:500','font-weight:500;background-clip:padding-box'),
+  ]) assert.equal(inlineReference(other)?.trailingButtons,undefined,other);
+});
+
+test('only designated same-platform row action drift is reported, with the hit box kept distinct',{
+  skip:!findChromiumBinary()
+},async t=>{
+  const root=setup(t);
+  const row='<article data-design-role="option"><span>Information</span><button>Choose</button></article>';
+  const css='article{height:62px;display:flex;align-items:center;justify-content:space-between}button{width:90px;height:48px;box-sizing:border-box;background:#abc;border:0;border-radius:12px}';
+  for(const platform of ['ios','android'] as const){
+    upsertBoard(root,{id:platform+'-ref',platform,html:actionPair(platform==='ios'?34:40)});
+    upsertBoard(root,{id:platform+'-target',platform,w:390,h:844,html:'<main>'+row.repeat(3)+'</main>',
+      css:css+(platform==='ios'?'button{border-block:7px solid transparent;background-clip:padding-box}':'')});
+  }
+  const references=['ios-ref','android-ref'],boardIds=['ios-target','android-target'];
+  saveDirection(root,{id:'view',expectedRevision:0,cue:'Compare alternatives',boardIds,references});
+  const manifest=readManifest(root);
+  const studio=studioContext(root,manifest,{taskKind:'extend',platforms:['ios','android'],referenceBoardId:'ios-ref'});
+  assert.match(studio.referencePolicy!,/trailingButtons/);
+  const r=await runDesignProbe(root,{boardIds,layers:[1,3]});
+  assert.equal(r.rowActionReview?.length,1);
+  const review=r.rowActionReview![0]!;
+  assert.equal(review.boardId,'android-target');
+  assert.equal(review.reference,40);
+  assert.equal(review.basis,'inline');
+  assert.deepEqual(review.from,['android-ref']);
+  assert.deepEqual(review.rows.map(v=>[v.fill,v.box]),[[48,48],[48,48],[48,48]]);
+  const report=JSON.parse(readFileSync(r.reportPath,'utf8'));
+  assert.deepEqual(report.rowActionReview,JSON.parse(JSON.stringify(r.rowActionReview)));
+  assert.doesNotMatch(JSON.stringify(review),/Private|Choose|Information/);
+  const groups=readDirections(root).items;
+  const layouts=new Map(Object.entries(r.compositions!));
+  const inspect=()=>rowActionReferences(Object.values(readManifest(root).boards),groups,sourceStyles(root),layouts);
+  upsertBoard(root,{id:'android-ref',platform:'android',html:actionPair(32)+actionPair(40)});
+  assert.deepEqual(inspect(),[]);
+  upsertBoard(root,{id:'android-ref',platform:'android',html:actionPair(48)});
+  assert.deepEqual(inspect(),[]);
+  const rendered=structuredClone(layouts.get('ios-target')!);
+  layouts.set('android-ref',rendered);
+  assert.equal(inspect()[0]?.basis,'rendered');
+  assert.equal(inspect()[0]?.reference,34);
+  rendered.rowGroups![0]!.rows[1]!.fillHeight=30;
+  assert.deepEqual(inspect(),[]);
+  rendered.rowGroups![0]!.role='unrelated';
   assert.deepEqual(inspect(),[]);
 });

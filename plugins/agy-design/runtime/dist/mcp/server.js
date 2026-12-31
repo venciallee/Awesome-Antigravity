@@ -1568,6 +1568,9 @@ export function createDesignMcpServer(opts
           difference.missing.length+' automatic controls untested. Repeat with baselineRunId and repeatBaseline:true. '+
           JSON.stringify({changed:difference.changed.slice(0,6),missing:difference.missing.slice(0,8)}));
       }
+      if (res.rowActionReview?.length) {
+        lines.push('Repeated row actions differ from a same-platform source. Compare the reference height (rendered or inline) with the current fill and control box in CSS px. For matching roles preserve the visual size inside a separate accessible target. Check labels, edge taps and large text before adopting. ' + JSON.stringify(res.rowActionReview.slice(0,4)));
+      }
       if (res.readingReview?.length) {
         lines.push('Paragraph size/line-height in CSS px against the selected same-platform reference: ' +
           JSON.stringify(res.readingReview.slice(0,8)) +

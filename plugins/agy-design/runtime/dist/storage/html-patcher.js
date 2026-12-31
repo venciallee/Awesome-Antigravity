@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { escapeHtmlAttr, escapeHtmlText } from '../shared/escape.js';
+import { isRoleColor } from '../shared/role-color.js';
                                                                                                                
 import { inferMimeType } from './preview-svg.js';
 import { assertBoardMutable, readBoardSource, resolveDesignPath, shortHash } from './topology.js';
@@ -652,6 +653,21 @@ function findAttrSpanInOpenTag(
   return null;
 }
 
+// Read the declared style of a short action at the end of a horizontal
+// group. It describes the reference artwork, never the minimum hit target.
+function inlineButton(style                    ) {
+  const height = style.get('height') ?? '', radius = style.get('border-radius') ?? '';
+  const size = style.get('font-size') ?? '', weight = style.get('font-weight') ?? '';
+  const fill = style.get('background-color') ?? style.get('background') ?? '';
+  const px = /^\d{1,3}(?:\.\d{1,4})?px$/;
+  if (!px.test(height) || !parseFloat(height) || !px.test(radius) || !px.test(size) || !parseFloat(size) ||
+      !isRoleColor(fill) || /^rgba\(.*,\s*0(?:\.0+)?\s*\)$|^#(?:[\da-f]{3}0|[\da-f]{6}00)$/i.test(fill) ||
+      style.has('background-clip') || style.has('min-height') || style.has('max-height')) return;
+  const padding = /^(?:0|0px)\s+(\d{1,3}(?:\.\d{1,4})?px)$/.exec(style.get('padding') ?? '');
+  return {height,radius,size,...(/^[1-9]00$/.test(weight)?{weight}:{}),
+    ...(padding?{inset:padding[1]}:{})};
+}
+
 // Imported fragments often have no named tokens. Report a bounded sample of
 // literal styles on real opening tags, never the page text or arbitrary CSS.
 export function inlineReference(source        ) {
@@ -664,6 +680,8 @@ export function inlineReference(source        ) {
   const tokens = scanHtmlTags(sampleSource);
   const tags                                                   = [];
   const reading = new Map                                                            ();
+  const actions = new Map                                                      ();
+  const parents                                              = [];
   const ancestors           = [];
   let hiddenAt = -1;
   for (const [i, tag] of tokens.entries()) {
@@ -671,7 +689,7 @@ export function inlineReference(source        ) {
     const name = tag.tagName;
     if (tag.kind === 'close') {
       const start = ancestors.lastIndexOf(name);
-      if (start !== -1) ancestors.length = start;
+      if (start !== -1) parents.length = ancestors.length = start;
       if (hiddenAt >= ancestors.length) hiddenAt = -1;
       continue;
     }
@@ -680,7 +698,14 @@ export function inlineReference(source        ) {
     const hidden = hiddenAt >= 0 || ['template','noscript','svg'].includes(name) ||
       tag.attrs.has('hidden') || tag.attrs.get('aria-hidden') === 'true' ||
       style.get('display') === 'none' || style.get('visibility') === 'hidden' || style.get('opacity') === '0';
+    const parent = parents.at(-1);
+    if (!hidden && parent) parent.children++;
     if (!tag.selfClosing && !isVoidTag(name)) {
+      parents.push({
+        horizontal: ['flex','inline-flex'].includes(style.get('display') ?? '') &&
+          (style.get('flex-direction') ?? 'row')==='row' && !style.has('flex-flow'),
+        children:0,
+      });
       if (hidden && hiddenAt < 0) hiddenAt = ancestors.length;
       ancestors.push(name);
     }
@@ -690,6 +715,12 @@ export function inlineReference(source        ) {
     // leading from unrelated frequency lists or emit any reference copy.
     const kind = name === 'p' ? 'paragraph' : /^h[1-6]$/.test(name) ? name : name === 'button' ? 'button' : '';
     if (!kind || !sampleSource.slice(tag.end, tokens[i+1]?.start).replace(/<!--[\s\S]*?-->/g,'').trim()) continue;
+    if (kind==='button' && parent?.horizontal && parent.children>1 &&
+        tokens[i+1]?.kind==='close' && tokens[i+1]?.tagName==='button' &&
+        tokens[i+2]?.kind==='close' && tokens[i+2]?.tagName===ancestors.at(-2)) {
+      const button = inlineButton(style);
+      if (button) actions.set(JSON.stringify(button),button);
+    }
     if (kind === 'paragraph' && ancestors.some(a => ['nav','button','code','pre'].includes(a))) continue;
     const font = style.get('font-size') ?? '', leading = style.get('line-height') ?? '';
     if (!size.test(font) || !parseFloat(font) || !parseFloat(leading) ||
@@ -721,6 +752,7 @@ export function inlineReference(source        ) {
         ...(ink ? { ink } : {}),
         surfaces: sample(fills, 5),
         fontSizes: sample(type, 6),
+        ...(actions.size ? { trailingButtons:[...actions.values()].slice(0,4) } : {}),
         ...(reading.size ? { reading: [...reading.values()].sort((a,b)=>
           Number(b.kind==='paragraph')-Number(a.kind==='paragraph')).slice(0,8) } : {}),
       }
