@@ -2,6 +2,7 @@ import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { getDesignDir } from '../storage/topology.js';
 import { compareActionScope,                     } from './revision-scope.js';
+import { plannedClicks } from './action-coverage.js';
 import { readRun, replayInputs } from './revisions.js';
 
                      
@@ -74,7 +75,7 @@ export function recentChecks(
         )
           continue;
         const actions =
-          input.interactionChecks.length +
+          plannedClicks(input.interactionChecks) +
           input.playbackChecks.length +
           input.journeys.reduce((n, j) => n + j.steps.length, 0);
         if (!actions) continue;

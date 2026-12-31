@@ -66,16 +66,61 @@ function paintedHiddenText(bounds: typeof visibleBounds) {
   }
 }
 
+// The opening viewport audit cannot see a label that only exists in a
+// dialog. Check actual line breaks in short, horizontal control labels.
+// Keep the measurement anonymous and do not penalize deliberate vertical type.
+export function singleGlyphLines(bounds: typeof visibleBounds) {
+  const root = document.getElementById('ag-preview-root') ?? document.body;
+  const clip = bounds(innerWidth, innerHeight);
+  const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  const range = document.createRange();
+  for (const control of Array.from(root.querySelectorAll<HTMLElement>('button,a[href],[role=button]')).slice(0,128)) {
+    if (!control.getClientRects().length || control.closest('[hidden],[inert],[aria-hidden=true]') ||
+        control.querySelector('br') || getComputedStyle(control).writingMode !== 'horizontal-tb') continue;
+    const nodes = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
+    let visited = 0;
+    for (let node = nodes.nextNode(); node && ++visited <= 20; node = nodes.nextNode()) {
+      const el = node.parentElement;
+      const text = node.textContent;
+      if (!el || !text || text.length > 96 || text.trim().length < 3 ||
+          el.closest('svg,[aria-hidden=true]') || getComputedStyle(el).writingMode !== 'horizontal-tb') continue;
+      const glyphs = Array.from(segmenter.segment(text)).filter(g => g.segment.trim());
+      if (glyphs.length < 3 || glyphs.length > 24) continue;
+      const lines = new Set<number>();
+      for (const glyph of glyphs) {
+        range.setStart(node,glyph.index);
+        range.setEnd(node,glyph.index+glyph.segment.length);
+        const rect = range.getBoundingClientRect();
+        const mid = Math.round((rect.top + rect.bottom) / 2);
+        const box = clip(el,rect,true);
+        if (!box || lines.has(mid) || !control.contains(document.elementFromPoint(
+            (box.left+box.right)/2, (box.top+box.bottom)/2))) break;
+        lines.add(mid);
+      }
+      if (lines.size === glyphs.length) return {
+        id: control.dataset.ueId?.slice(0,96), lines: lines.size, width: Math.round(control.getBoundingClientRect().width)
+      };
+    }
+  }
+}
+
 export async function frameFindings(
   client: RawCdpClient,
   boardId: string,
   image: string,
 ): Promise<EvalFinding[]> {
-  const {conflict, exposed} = await client.evaluate<{conflict?: ReturnType<typeof compareCopies>; exposed?: string}>(
+  const {conflict, exposed, squeezed} = await client.evaluate<{conflict?: ReturnType<typeof compareCopies>; exposed?: string; squeezed?: ReturnType<typeof singleGlyphLines>}>(
     '({conflict:(' + compareCopies.toString() + ')(' + factIdentity.toString() + ',' + visibleBounds.toString() +
-    '),exposed:(' + paintedHiddenText.toString() + ')(' + visibleBounds.toString() + ')})',
+    '),exposed:(' + paintedHiddenText.toString() + ')(' + visibleBounds.toString() +
+    '),squeezed:(' + singleGlyphLines.toString() + ')(' + visibleBounds.toString() + ')})',
   );
   const findings: EvalFinding[] = [];
+  if (squeezed) findings.push({
+    boardId, ueId:squeezed.id, id:'STATE-LABEL-WRAP', severity:'P2', category:'layout', layer:3,
+    message:'A horizontal control label occupies '+squeezed.lines+' lines with one grapheme each in '+image+
+      ' (control width '+squeezed.width+'px).',
+    fixHint:'Check the rendered action. Give the label a full row or reduce nested insets. Preserve readable type and touch area.',
+  });
   if (exposed) findings.push({
     boardId, ueId:exposed, id:'STATE-HIDDEN-TEXT', severity:'P1', category:'interaction', layer:3,
     message:'A hidden region still displays text in ' + image + '.',

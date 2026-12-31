@@ -1163,9 +1163,10 @@ export async function auditActions(
       : [];
     let observedRoles: string[] = [];
     let controls: ControlEmphasis[] = [];
-    if (mode === 'journey' && !outcome.code && !errors.length) {
+    if (mode === 'journey' && !errors.length) {
       const image = 'steps/step-' + (results.length + 1) + '.png';
-      ({ exposed: observedRoles, controls } = await checkLiveRoles(client, boardId, liveRoles, image, findings));
+      if (!outcome.code)
+        ({ exposed: observedRoles, controls } = await checkLiveRoles(client, boardId, liveRoles, image, findings));
       const mismatch = await frameFindings(client, boardId, image);
       findings.push(...mismatch);
     }

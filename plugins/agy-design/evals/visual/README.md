@@ -6,6 +6,10 @@ Run from the plugin root with Node 22+. Inputs are trusted local files. Use a pr
 
 For an authorized visual inspection, first inspect the original frame and record your impression. Then request `design_get_manifest` with `view: "review"`, `look: true`, `runId` and `boardId`. This includes four PNG images of that board in the current model conversation. The default review batch stays path-only. Run a fresh layer 1 probe for older captures. Local Chrome decodes the verified initial PNG without running any board code again. Other states require their own review and action evidence.
 
+To inspect a later state, start with the path-only `design_get_manifest` review inventory. Ask with `view:"review", look:true, runId, boardId, captureFiles` and pass up to four exact current `file` values from that inventory. With `baselineRunId` use up to two current `after.file` entries from the paired inventory. The reply contains each before/after pair in sequence, matched by plan and step even for repeated taps. Only use this when showing both versions in the current conversation is authorized. These are the verified PNGs at capture resolution. Initial DOM observations do not describe other states. A large frame may need to be inspected locally.
+
+Check warnings that reference specific frames even when the action failed. A `STATE-LABEL-WRAP` observation means a short horizontal control label appeared as one grapheme per line. Review the available width and intended direction. This observation alone does not block a design. If a missing state prevents matching, inspect the failed run separately. Never treat it as a complete comparison.
+
 The initial report stores visible text geometry, control types, component IDs, bounds, central hit tests, font and asset readiness, error counts and categories. The outline cannot establish behavior. Text fragments can split within a line. The six bands are visible text-box coverage by height. Wide shifts estimate changes in left edges, not eye movements. Use them to find where to look. The viewer shows the actual CSS viewport, thumbnail, grayscale and blur. It groups RGB channels into bins of eight levels, with five luma bands and four saturation bands. The twelve hue bands include pixels whose largest and smallest channels differ by at least 32. The grid and center use local brightness differences plus channel spread. None of these is a quality threshold, gaze estimate or approval.
 
 ```sh
@@ -152,6 +156,10 @@ Use the catalog directory instead of the dash for a private library. The profile
 ### 画面验收与判断校准
 
 先独立看原图，再用上方命令核对证据。请求 `design_get_manifest` 的 `view:"review", look:true, runId, boardId` 会把指定画板的四张观察图返回当前模型会话。仅在允许向该会话展示项目图片时使用。普通评审仍返回文件路径。旧记录缺少观察数据时，需重新执行包含第 1 层的探测。
+
+复核操作结果时，先读取只含路径和摘要的评审清单，再用 `look:true` 和 `captureFiles` 选取同一画板最多四个当前 `file` 值。与基线对比时增加 `baselineRunId`，从配对清单选至多两个 `after.file` 值。确认允许在当前会话展示两版素材后再使用。工具按相同计划和步骤匹配，依次返回每组的改前、改后原图，首屏的排版测量不会套用到后续状态。
+
+操作失败时也要检查对应画面。`STATE-LABEL-WRAP` 提醒复核横排操作文字是否被挤成每行一个字。它只提供观察线索，不单独阻止交付。缺少状态时可单独打开失败记录，不能据此宣布前后对照通过。
 
 初始状态保留可见文字的几何信息、控件 ID 与命中范围、字体和图像状态、错误数及类别。四张图来自同一张首屏截图。文字覆盖率、对齐变化、色块面积和对比重心只能提示检查位置，无法证明阅读舒适或视觉和谐。点击、回退、大字与滚动仍需单独回放。
 

@@ -2,7 +2,7 @@ import { readingReferences } from './reading-reference.js';
 import { recentChecks } from './plan-history.js';
 import { carryTargets,                      } from './revision-scope.js';
 import { compareStudies, compareDirectionLayouts, compositionFindings,                  } from './composition.js';
-import { automaticCoverage, selectedPairs, compareThemes, missingActionFindings, pairedChecks,                                     } from './action-coverage.js';
+import { automaticCoverage, plannedClicks, selectedPairs, compareThemes, missingActionFindings, pairedChecks,                                     } from './action-coverage.js';
 import { compareRuns, readRun, unresolvedCoverage, verifiedShots, saveDraftSources, replayInputs } from './revisions.js';
 import { compareFlowColors,compareRelationships,uncoveredDirections,validateJourneys,validateNavigation,                             } from './continuity.js';
 import { buildIdentity,                        } from './proof.js';
@@ -196,6 +196,7 @@ export function reviewHighlights(findings                               ) {
   };
   return [
     ...pick('STATE-HIDDEN-TEXT',1),
+    ...pick('STATE-LABEL-WRAP',2),
     ...pick('SYSTEM-EMPHASIS',4),
     ...pick('ROW-STATE-CHANGE',4),
   ];
@@ -808,11 +809,16 @@ export async function runDesignProbe(
     : staticOnlyRequested
       ? 'static-only'
       : `static-only(${cdpRes.degradedReason ?? 'degraded'})`;
+  const planned = plannedClicks(checks);
+  const scripted = interactions.filter(i => i.mode === 'journey');
+  const automatic = interactions.filter(i => i.mode === 'auto');
   const limitedClicks = interactions.filter(s => s.effect === 'feedback-only' || s.effect === 'control-only').length;
   const verifiedReturns = interactions.filter(s => s.effect === 'round-trip').length;
   const summary = `${passed ? 'PASS' : 'FAIL'} [${modeTag}] — ${targetBoards.length} board(s): ${p0Count} P0, ${p1Count} P1, ${p2Count} P2.` +
     (viewports.length ? ` Viewports: ${viewports.filter(v => v.passed).length}/${viewports.length} passed.` : ' No preview viewports verified.') +
-    (interactions.length ? ` Clicks: ${interactions.filter(i => i.passed).length}/${interactions.length} passed.` : ' No clicks verified.') +
+    (planned ? ` Planned clicks: ${scripted.filter(i => i.passed).length}/${planned} passed.` : '') +
+    (automatic.length ? ` Automatic clicks: ${automatic.filter(i => i.passed).length}/${automatic.length} passed.` : '') +
+    (!interactions.length ? ' No clicks verified.' : '') +
     (limitedClicks ? ` Limited to feedback or a control change: ${limitedClicks}.` : '') +
     (verifiedReturns ? ` Verified detail round trips: ${verifiedReturns}.` : '') +
     (baseline ? ` Baseline: ${actionCoverage.retained}/${actionCoverage.expected} automatic targets retained, ${actionCoverage.added} new.` : '') +
@@ -854,8 +860,9 @@ export async function runDesignProbe(
     }
   }
   if(routes.length!==journeys.reduce((n,j)=>n+j.steps.length,0))missing.push('journey steps');
-  const declaredSteps=interactions.filter(c=>c.mode==='journey').length+routes.length+playback.length;
-  if(profile!=='draft'&&declaredSteps===0)missing.push('no requested outcome replayed');
+  const declaredSteps=planned+journeys.reduce((n,j)=>n+j.steps.length,0)+playbackChecks.length;
+  if (scripted.length !== planned) missing.push('incomplete planned clicks');
+  if(profile!=='draft' && scripted.length+routes.length+playback.length===0)missing.push('no requested outcome replayed');
   if(profile==='formal'||profile==='handoff')missing.push('independent visual review');
   if(profile==='formal'&&targetBoards.some(b=>b.platform==='ios'||b.platform==='android'))missing.push('device replay');
   const proof      ={boardIds,profile,build,runId,missing,declaredSteps,

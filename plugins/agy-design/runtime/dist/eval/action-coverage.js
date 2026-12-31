@@ -2,6 +2,13 @@
                                               
                                                       
 
+// Each opted-in board replays the entire journey at both phone scales.
+// A setup failure must not remove later steps from the planned denominator.
+export function plannedClicks(checks                             ) {
+  const narrow = new Set(checks.filter(c => c.narrowReplay).map(c => c.boardId));
+  return checks.reduce((n,c) => n + (narrow.has(c.boardId) ? 3 : 1), 0);
+}
+
                                                         
                                                                       
                                              

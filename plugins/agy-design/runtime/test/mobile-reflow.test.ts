@@ -6,7 +6,32 @@ import { tmpdir } from 'node:os';
 import { runDesignProbe } from '../src/eval/index.ts';
 import { upsertBoard } from '../src/storage/workspace.ts';
 import { findChromiumBinary } from '../src/export/cdp.ts';
+import { recentChecks } from '../src/eval/plan-history.ts';
 import { requestsMobileReflow } from '../src/storage/html-patcher.ts';
+
+test('a failed large-text startup keeps the entire journey in the denominator', {skip:!findChromiumBinary()}, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'incomplete-journey-'));
+  t.after(() => rmSync(root, { recursive:true, force:true }));
+  const boardId = 'agenda';
+  upsertBoard(root, {
+    id:boardId, platform:'ios', w:390, h:844,
+    html:'<main data-mobile-layout="reflow"><button data-action="next" data-ue-id="next">Next</button><p data-ue-id="day">1</p></main>',
+    css:'button,p{font:16px/1.5 system-ui;padding:14px}',
+    logicJs:'onAction("next",()=>{const p=boardRoot.querySelector("p");p.textContent=String(Number(p.textContent)+1)})',
+  });
+  const result = await runDesignProbe(root, {
+    boardIds:[boardId], saveDraft:true,
+    interactionChecks:['2','3','4'].map((text,i)=>({
+      boardId,click:'next',...(i===0?{narrowReplay:true}:{}),
+      expect:[{ueId:'day',text,change:'updates' as const}],
+    })),
+  });
+  assert.equal(result.proof!.declaredSteps,9);
+  assert.match(result.summary, /Planned clicks: 6\/9 passed/);
+  assert.ok(result.proof!.missing.includes('incomplete planned clicks'));
+  assert.ok(result.review!.gaps.includes('Missing or substituted steps'));
+  assert.equal(recentChecks(root,[boardId],[boardId])!.plans[0]!.plannedSteps,9);
+});
 
 test('phone reflow is explicit, scoped to the surface and independent of leading styles', () => {
   assert(

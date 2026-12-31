@@ -24,6 +24,8 @@ Use a reference to understand the decisions that create its effect. Different pr
 
 For a requested visual inspection, open the saved screenshot first. Record the dominant element and the reading obstacle before consulting diagnostics. With the same run and board, use `design_get_manifest` with `view:"review", look:true, runId, boardId` when those project images may be shown in this conversation. Verify the work loaded. The four views show one initial state. Compare the thumbnail, grayscale and blur with the full-size image. A busy contrast region or a shift in text density suggests where to inspect. Neither implies a defect. Check the actual action and scrolled states separately.
 
+When a concern appears after an action, compare the actual state. With the same authorization, select up to four exact `file` values from the review inventory in `captureFiles` with `look:true`. For a saved revision, use `baselineRunId` and one or two `after.file` values from the paired inventory. Check each before/after pair at its original size. A passing initial frame says nothing about a later sheet, narrow view or return.
+
 For an approved reference compare the same task, viewport, text scale, theme and state. Identify a specific strength and a tradeoff. Distinguish a project reference from expert evidence. With no match, state that gap. Keep the blind review independent of this diagnostic pass. Compare model and human decisions by dimension after votes are locked.
 
 ## What supports a conclusion

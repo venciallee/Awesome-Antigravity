@@ -2,6 +2,13 @@ import type { InteractionCheck, InteractionResult } from './action-probes.ts';
 import type { BoardEntry } from '../types.ts';
 import type { EvalFinding } from './static-probes.ts';
 
+// Each opted-in board replays the entire journey at both phone scales.
+// A setup failure must not remove later steps from the planned denominator.
+export function plannedClicks(checks: readonly InteractionCheck[]) {
+  const narrow = new Set(checks.filter(c => c.narrowReplay).map(c => c.boardId));
+  return checks.reduce((n,c) => n + (narrow.has(c.boardId) ? 3 : 1), 0);
+}
+
 export type ThemePair = { light: string; dark: string };
 type Target = Pick<InteractionResult, 'boardId' | 'click' | 'passed'>;
 type Observation = Target & { mode: string };
