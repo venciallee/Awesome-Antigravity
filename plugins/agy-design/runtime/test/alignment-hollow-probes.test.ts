@@ -68,6 +68,27 @@ describe('Contact Sheet Framing Alignment', () => {
 });
 
 describe('HIER-AXIS-01 & HIER-HOLLOW-01 Deterministic CDP Probes', { skip: !HAS_CHROME }, () => {
+  it('reports the occupied side of a trailing action without inventing a left text rail', async () => {
+    const ws = makeTmp('rail-side-');
+    ensureDesignWorkspace(ws);
+    const ids = ['aligned', 'right', 'left'];
+    for (const id of ids) {
+      const row = '<header><span>Details</span><span>42</span></header>';
+      upsertBoard(ws, {
+        id, platform: 'web', w: 390, h: 740,
+        html: '<main><section>' + row + '<footer><button>View</button></footer></section><section>' + row + '</section></main>',
+        css: 'main{padding:16px}section{margin-bottom:16px;background:#eef2fa}header,footer{display:flex;justify-content:space-between;padding:16px}' +
+          'footer{justify-content:flex-end;padding-left:4px;padding-right:' + (id === 'right' ? 10 : 16) + 'px}' +
+          'section:first-child header{padding-left:' + (id === 'left' ? 22 : 16) + 'px}',
+      });
+    }
+    const result = await runDesignProbe(ws, { boardIds:ids, pluginRoot:PLUGIN_ROOT });
+    const issues = result.findings.filter(f => f.id === 'HIER-AXIS-01');
+    assert.equal(issues.find(f => f.boardId === 'aligned'), undefined);
+    assert.match(issues.find(f => f.boardId === 'left')?.message ?? '', /inner left/);
+    assert.match(issues.find(f => f.boardId === 'right')?.message ?? '', /inner right/);
+  });
+
   it('HIER-AXIS-01 flags stacked cards with 20px vs 16px inner padding drift and passes aligned rails', async () => {
     const ws = makeTmp('ag-hier-axis-');
     ensureDesignWorkspace(ws);

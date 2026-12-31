@@ -1114,6 +1114,16 @@ export function buildDomAuditScript(
         }
         const innerLeftSamples = [];
         const innerRightSamples = [];
+        // A trailing button does not create a text rail at its container's
+        // empty leading edge. Measure the occupied edge of a flex row.
+        const rowExtent = (el, css) => {
+          if (!css.display.includes('flex') || !css.flexDirection.startsWith('row') ||
+              Array.from(el.childNodes).some(n => n.nodeType === 3 && n.textContent.trim())) return null;
+          const rects = Array.from(el.children).filter(k => isVisible(k) &&
+            !['absolute', 'fixed'].includes(getComputedStyle(k).position)).map(k => k.getBoundingClientRect());
+          if (!rects.length) return null;
+          return { left: Math.min(...rects.map(r => r.left)), right: Math.max(...rects.map(r => r.right)) };
+        };
         for (const item of stacked) {
           const padL = parseFloat(item.cs.paddingLeft) || 0;
           const padR = parseFloat(item.cs.paddingRight) || 0;
@@ -1131,8 +1141,9 @@ export function buildDomAuditScript(
               const kcs = getComputedStyle(k);
               const kPadL = parseFloat(kcs.paddingLeft) || 0;
               const kBorderL = parseFloat(kcs.borderLeftWidth) || 0;
-              const inset = (kr.left + kBorderL + kPadL) - item.r.left;
-              if (inset >= 4 && inset <= 48) kidLefts.push(kr.left + kBorderL + kPadL);
+              const edge = rowExtent(k, kcs)?.left ?? kr.left + kBorderL + kPadL;
+              const inset = edge - item.r.left;
+              if (inset >= 4 && inset <= 48) kidLefts.push(edge);
             }
             if (kidLefts.length > 0) railL = Math.min(...kidLefts);
           }
@@ -1146,8 +1157,9 @@ export function buildDomAuditScript(
               const kcs = getComputedStyle(k);
               const kPadR = parseFloat(kcs.paddingRight) || 0;
               const kBorderR = parseFloat(kcs.borderRightWidth) || 0;
-              const inset = item.r.right - (kr.right - kBorderR - kPadR);
-              if (inset >= 4 && inset <= 48) kidRights.push(kr.right - kBorderR - kPadR);
+              const edge = rowExtent(k, kcs)?.right ?? kr.right - kBorderR - kPadR;
+              const inset = item.r.right - edge;
+              if (inset >= 4 && inset <= 48) kidRights.push(edge);
             }
             if (kidRights.length > 0) railR = Math.max(...kidRights);
           }
