@@ -58,6 +58,16 @@ test('a rewritten expectation does not erase an untested control or echo previou
   assert.equal(compareActionScope(prior,{...now,checks:[check]})?.missing.length,1);
 });
 
+test('distinguishes newly permitted scrolling from a fresh assertion without publishing copy',()=>{
+  const reveal={...check,expect:check.expect.map(e=>({...e,reveal:true}))};
+  const r=compareActionScope(prior,{...now,checks:[reveal]});
+  assert.equal(r?.changed[0]?.nowAllowsScroll,1);
+  assert(!JSON.stringify(r).includes('Long synthetic'));
+  assert.equal(compareActionScope({...prior,checks:[reveal]},{...now,checks:[check]})?.changed[0]?.nowAllowsScroll,undefined);
+  const fresh={...reveal,expect:[{...reveal.expect[0]!,ueId:'another'}]};
+  assert.equal(compareActionScope(prior,{...now,checks:[fresh]})?.changed[0]?.nowAllowsScroll,undefined);
+});
+
 test('avoid inferring a revision across new board identities, different tasks or different synthetic inputs', () => {
   assert.equal(compareActionScope(prior,{...now,boards:new Map([['gallery','B']])}),undefined);
   assert.equal(compareActionScope(prior,{...now,boards:new Map([['gallery','A'],['spare','C']])}),undefined);

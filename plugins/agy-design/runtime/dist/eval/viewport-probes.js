@@ -249,6 +249,7 @@ export async function auditViewports(
   responsive = false,
   firstControl         ,
   longForm = false,
+  considerWidth                                                           ,
 )                {
   const audit = buildViewportAudit(geometry, firstControl);
   const grouped = new Map                                             ();
@@ -304,6 +305,8 @@ export async function auditViewports(
         detail: textSample.scaled + '/' + textSample.sampled + ' visible text nodes reached 200%',
       });
     }
+    if (considerWidth && !defects.length && mode === 'reflow' && width <= 390)
+      await considerWidth(width,height,textScale);
     const result                 = {
       ...(entry ? { entry } : {}),
       ...(textSample ? { textScale, textSample } : {}),

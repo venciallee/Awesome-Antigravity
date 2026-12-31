@@ -29,7 +29,7 @@ export function compareActionScope(before: RecordedActions, now: CurrentActions)
         (!boardUids || (Object.hasOwn(boardUids, id) && boardUids[id] === now.boards.get(id))))) return;
   if (!before.checks.length || before.checks.length !== now.checks.length ||
       !before.checks.every(s => clean(s.click) && now.boards.has(s.boardId))) return;
-  const changed: { boardId: string; click: string; step: number }[] = [];
+  const changed: { boardId: string; click: string; step: number; nowAllowsScroll?: number }[] = [];
   for (const boardId of boardIds) {
     const prev = before.checks.filter(s => s.boardId === boardId);
     const next = now.checks.filter(s => s.boardId === boardId);
@@ -39,7 +39,11 @@ export function compareActionScope(before: RecordedActions, now: CurrentActions)
       if (step.click !== current.click ||
           !isDeepStrictEqual(step.filter, current.filter) || !isDeepStrictEqual(step.edit, current.edit) ||
           !isDeepStrictEqual(step.resize, current.resize)) return;
-      if (!isDeepStrictEqual(step, current)) changed.push({ boardId, click: step.click, step: index + 1 });
+      if (!isDeepStrictEqual(step, current)) {
+        const nowAllowsScroll = current.expect.filter(e => e.reveal && step.expect.some(previous =>
+          previous.ueId === e.ueId && !previous.reveal)).length;
+        changed.push({boardId, click:step.click, step:index+1, ...(nowAllowsScroll ? {nowAllowsScroll} : {})});
+      }
     }
   }
   const unseen = before.automatic.slice(0, 512).filter(item =>

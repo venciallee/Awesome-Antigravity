@@ -526,6 +526,7 @@ function inspectActions(lookup                     ) {
         initial,
         positions: expected.map(c => bounds(find(c.ueId))),
         trigger: bounds(el),
+        pageWidth: document.documentElement.scrollWidth,
         size: extent(resize),
         list: listWindow(resize),
         snapshot: content(el),
@@ -539,6 +540,7 @@ function inspectActions(lookup                     ) {
     staleGraphic,
     point,
     find,
+    enabled,
     visible,
     normalize,
   };
@@ -795,6 +797,7 @@ export async function auditActions(
                      
                          
                                  
+                        
                         
                             
                                                    
@@ -1117,9 +1120,27 @@ export async function auditActions(
       const mismatch = await frameFindings(client, boardId, image);
       findings.push(...mismatch);
     }
+    // Check the actual receipt or panel before a round trip can hide it.
+    // Preserve the click outcome and flag page overflow separately. A local
+    // scroll area does not widen the document.
+    const checkPageWidth = async (phase        , image         ) => {
+      if (mode !== 'journey' || errors.length) return;
+      const [viewport,width] = await client.evaluate                 (
+        '[document.documentElement.clientWidth,document.documentElement.scrollWidth]',
+      );
+      if (!viewport || width <= Math.max(viewport,target.pageWidth)+2) return;
+      findings.push({
+        boardId, ueId: click, id:'STATE-OVERFLOW', severity:'P1', layer:3, category:'layout',
+        message:'Document grew from '+target.pageWidth+'px to '+width+'px in a '+viewport+
+          'px viewport '+phase+' '+click+(narrowScale?' at '+narrowScale*100+'% text':'')+
+          (image?' ('+image+')':'')+'.',
+        fixHint:'Inspect wrapping, min-width and the available space after this action. Preserve content and controls. Keep intentional horizontal scrolling local to the object.',
+      });
+    };
     let opened                    ;
     if (trip && !outcome.code && !errors.length) {
       opened = await capture();
+      await checkPageWidth('after opening', opened);
       const dismiss = await client.evaluate                                 (`(()=>{
         const {find,point}=${inspect};
         const close=find(${JSON.stringify(trip.close)});
@@ -1131,10 +1152,9 @@ export async function auditActions(
         }
       }
       // Never scroll the origin back ourselves, or a broken return would pass.
-      const restored =
-        dismiss &&
-        (await client.evaluate         (`(async()=>{
-        const {find,point,visible,settling}=${inspect};
+      const problem = dismiss
+        ? await client.evaluate        (`(async()=>{
+        const {find,point,visible,enabled,settling}=${inspect};
         const started=performance.now();
         do {
           await new Promise(resolve=>setTimeout(resolve,60));
@@ -1143,15 +1163,25 @@ export async function auditActions(
           const opener=find(${JSON.stringify(click)});
           if (performance.now()-started<900 && settling(opener)) continue;
           const p=point(opener);
-          if (performance.now()-started>=180 && p && Math.abs(p.x-${x})<=2 && Math.abs(p.y-${y})<=2) return true;
+          if (performance.now()-started>=180 && p && Math.abs(p.x-${x})<=2 && Math.abs(p.y-${y})<=2) return '';
         } while(performance.now()-started<1400);
-        return false;
-      })()`));
-      if (!restored) {
+        const panel=find(${JSON.stringify(trip.panel)});
+        if (panel && visible(panel)) return 'The panel is still visible after dismissal.';
+        const opener=find(${JSON.stringify(click)});
+        if (!opener) return 'Original trigger missing or ambiguous after dismissal.';
+        if (!visible(opener)) return 'Original trigger hidden after dismissal.';
+        if (!enabled(opener)) return 'Original trigger disabled after dismissal.';
+        const b=opener.getBoundingClientRect(), cx=b.left+b.width/2, cy=b.top+b.height/2;
+        if (cx<0 || cx>=innerWidth || cy<0 || cy>=innerHeight)
+          return 'Original trigger center is outside the viewport after dismissal. Restore the previous list scroll position.';
+        if (!point(opener)) return 'Original trigger center is covered or clipped after dismissal.';
+        const dx=Math.round((cx-${x})*10)/10,dy=Math.round((cy-${y})*10)/10;
+        return 'Original trigger is reachable but moved after dismissal (dx '+dx+', dy '+dy+' CSS px). Inspect scroll restoration and any inserted feedback.';
+      })()`)
+        : 'Dismiss control missing, disabled or covered inside the opened surface.';
+      if (problem) {
         outcome.code = 'ACTION-RETURN';
-        outcome.detail = dismiss
-          ? 'Panel did not close or the original trigger was not reachable in its prior position.'
-          : 'Dismiss control missing, disabled or covered inside the opened surface.';
+        outcome.detail = problem;
       } else {
         outcome.effect = 'round-trip';
         outcome.detail = 'Verified visible panel content and return to the opener.';
@@ -1163,6 +1193,7 @@ export async function auditActions(
       mode === 'journey' || outcome.code === 'ACTION-HIDDEN' || outcome.effect === 'feedback-only'
         ? await capture(opened ? '-return' : '')
         : undefined;
+    await checkPageWidth(opened ? 'after returning from' : 'after', screenshot);
     const revealed                                             = [];
     if (!outcome.code && !errors.length) {
       for (const expected of expect.filter((c) => c.reveal)) {

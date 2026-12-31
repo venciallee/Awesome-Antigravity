@@ -108,9 +108,32 @@ test(
     for (const file of [ok.screenshot, ok.returnScreenshot])
       assert(images.some((img) => img.file === file));
     assert(result.findings.some((f) => f.id === 'ACTION-RETURN' && f.boardId === 'shifted'));
+    assert.match(journeys.find(j=>j.boardId==='shifted')!.detail,/reachable but moved.*CSS px/);
+    assert.match(journeys.find(j=>j.boardId==='stuck')!.detail,/still visible/);
+    assert.match(journeys.find(j=>j.boardId==='hidden')!.detail,/trigger hidden/);
     assert(result.findings.some((f) => f.id === 'ACTION-DESTINATION' && f.boardId === 'notice'));
   },
 );
+
+test('an action can succeed while its new content widens the document, but local scrollers are allowed',live,async t=>{
+  const root=mkdtempSync(join(tmpdir(),'receipt-layout-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  ensureDesignWorkspace(root);
+  for (const id of ['local','wide','already']) {
+    upsertBoard(root,{id,platform:'web',w:610,h:740,
+      html:'<main><button data-ue-id="choose" data-action="show">Preview</button>'+
+        '<p data-ue-id="status">Ready</p><div class="report" '+(id==='already'?'':'hidden')+'><div>Sample</div></div></main>',
+      css:'button{min-height:48px}.report>div{width:940px}'+(id==='local'?'.report{overflow:auto;max-width:100%}':''),
+      logicJs:'onAction("show",()=>{boardRoot.querySelector(".report").hidden=false;boardRoot.querySelector("p").textContent="Shown"})'});
+  }
+  const result=await runDesignProbe(root,{layers:[3],interactionChecks:['local','wide','already'].map(boardId=>({
+    boardId,click:'choose',expect:[{ueId:'status',text:'Shown',change:'updates' as const}]}))});
+  const alerts=result.findings.filter(f=>f.id==='STATE-OVERFLOW');
+  assert.deepEqual(alerts.map(f=>f.boardId),['wide']);
+  assert.match(alerts[0]!.message,/610px viewport after choose/);
+  assert(result.interactions?.some(s=>s.boardId==='wide' && s.passed));
+  assert(!result.passed);
+});
 
 test('notifications and presses remain observable without claiming a destination', live, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'effect-probe-'));

@@ -728,6 +728,7 @@ export async function runDesignProbe(
     : undefined;
   const scopeDifferences = history?.plans.flatMap(p => p.difference ?? []) ?? [];
   const omissions = scopeDifferences.filter(s => s.missing.length);
+  const scrollChange = scopeDifferences.find(s=>s.changed.some(c=>c.nowAllowsScroll));
   const scope = scopeDifferences.length ? {scopeDifferences} : {};
   for (const id of new Set(playbackChecks.map(step => step.boardId))) {
     if (playback.filter(s => s.boardId === id).length !== playbackChecks.filter(s => s.boardId === id).length) {
@@ -911,12 +912,15 @@ export async function runDesignProbe(
     fullReport.passed=false;
     fullReport.summary=(passed?'UNVERIFIED revision. Current checks: ':'')+summary+' Revision: '+comparison.status+'.';
   }
-  if (omissions.length) {
-    proof.missing.push('prior controls unverified for the same task');
+  if (omissions.length || scrollChange) {
+    if (omissions.length) proof.missing.push('prior controls unverified for the same task');
+    if (scrollChange) proof.missing.push('previously required in-view outcomes now allow scrolling');
     if (proof.status === 'passed') proof.status='unverified';
     fullReport.passed=false;
     fullReport.summary=(passed?'UNVERIFIED revision. Current checks: ':'')+summary+
-      ' Missing prior controls. Replay '+omissions[0] .runId+' or document the scope change.';
+      (omissions.length?' Missing prior controls.':'')+
+      (scrollChange?' Some outcomes now allow scrolling. Immediate visibility is unverified.':'')+
+      ' Replay '+(scrollChange ?? omissions[0] ).runId+' or document the scope change.';
   }
   const review={images:packet.images.length,batches:packet.batches,digest:packet.digest,gaps:packet.gaps};
   if(packet.gaps.some(g=>g!=='No explicit journey') && cdpRes.chromiumAvailable && !staticOnlyRequested){

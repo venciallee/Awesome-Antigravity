@@ -1534,6 +1534,8 @@ export function createDesignMcpServer(opts
       );
       const lines           = [res.summary];
       for (const difference of res.scopeDifferences ?? []) {
+        const scrolled=difference.changed.reduce((n,c)=>n+(c.nowAllowsScroll??0),0);
+        if(scrolled) lines.push(scrolled+' previously in-view expectation(s) now use reveal:true. Check the original before claiming a repair. A reader may have to scroll to see the result.');
         lines.push('Prior task '+difference.runId+': '+difference.changed.length+' checks changed, '+
           difference.missing.length+' automatic controls untested. Repeat with baselineRunId and repeatBaseline:true. '+
           JSON.stringify({changed:difference.changed.slice(0,6),missing:difference.missing.slice(0,8)}));
@@ -1627,6 +1629,14 @@ export function createDesignMcpServer(opts
         .slice(0,4).map(s => ({board:s.boardId,step:s.click,...s.expansion}));
       if(expanded.length)lines.push('Complete rows before/after expansion and shared rows with extra visible text nodes: ' +
         JSON.stringify(expanded) + '. Inspect the captures. Check if people need more rows or more detail. These counts do not determine quality.');
+      const linesToReview = Object.entries(res.compositions ?? {}).flatMap(([board,layout])=>{
+        const pair=layout.lineStudy;
+        return pair && runPath ? [{board,viewport:pair.width,textScale:pair.textScale,widths:pair.changes,images:pair.images.map(i=>runPath+i.file)}] : [];
+      });
+      if (linesToReview.length) lines.push('Inspect the original and a temporary balanced wrap side by side. ' +
+        'The text, type and control boxes stayed fixed. An optional third image tries an alternate Chinese word boundary. Compare natural phrases, not just equal line lengths. ' +
+        'Keep the stronger reading order. Apply text-wrap:balance only if it helps. normalBreaks:true also tried word-break:normal on East Asian labels. Check word boundaries and punctuation. Recheck the actual board. ' +
+        'The study is outside delivery evidence. '+JSON.stringify(linesToReview.slice(0,4)));
       const studies = Object.entries(res.compositions ?? {}).flatMap(([board, composition]) => {
         const study = composition.listStudy;
         if (!study || !runPath) return [];

@@ -160,6 +160,7 @@ export function readComposition(
 export type Composition = ReturnType<typeof readComposition> & {
   keyboard?: import('./keyboard.ts').FocusPath;
   listStudy?: import('./collection.ts').ListStudy;
+  lineStudy?: Awaited<ReturnType<typeof import('./line-study.ts').lineStudy>>;
   labelStudy?: import('./collection.ts').LabelStudy;
   cropImage?: string;
   density?: { openPct: number; excludingArtworkPct: number; floorPct: number; partial: boolean };

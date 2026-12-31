@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { themeDestinations } from '../storage/theme-links.ts';
 import { unionArea, visibleBounds } from './geometry.ts';
 import { keyboardPath } from './keyboard.ts';
+import { lineStudy, trialWrap } from './line-study.ts';
 import { listStudy } from './collection.ts';
 import { readComposition,type Composition } from './composition.ts';
 import { measureRows } from './row-layout.ts';
@@ -2942,6 +2943,10 @@ export async function runCdpProbes(
             '(' + readComposition.toString() + ')(' + readers.join(',') + ')'));
         }
         const layout=compositions.get(board.id);
+        const hasShortLines = () => client.evaluate<boolean>(
+          'Boolean(('+trialWrap.toString()+')(false)?.length)',
+        ).catch(()=>false);
+        const tryLines = runLayer3 && layout && ['web','ios','android'].includes(board.platform) && await hasShortLines();
         if(layout?.crop){
           const [cw,ch]=layout.crop.split(':').map(Number);
           const ratio=cw!/ch!;
@@ -3268,6 +3273,11 @@ export async function runCdpProbes(
                 .catch(() => undefined);
               if (study && 'labels' in study) layout.labelStudy = study;
               else if (study) layout.listStudy = study;
+              if (tryLines) {
+                const alternative = await lineStudy(client, board.id, isolatePreview(preview), opts.outputDir)
+                  .catch(()=>undefined);
+                if (alternative) layout.lineStudy=alternative;
+              }
             }
             if (!isSpecBoard && /\bdata-keyboard-check(?:\s|=|>)/i.test(html)) {
               phase = 'keyboard';
@@ -3285,7 +3295,23 @@ export async function runCdpProbes(
             const liveRoles = opts.liveRoles?.get(board.id);
             const first = item.checks?.[0];
             const firstControl = first?.filter?.ueId ?? first?.edit?.ueId ?? first?.click;
-            await auditViewports(client, board, preview, geometryChecks(true), boardFindings, viewports, opts.outputDir, item.mobileReflow, firstControl, item.longForm);
+            let wrapSize: [number, number, number] | undefined;
+            const considerWidth = layout && !layout.lineStudy && !isSpecBoard &&
+              ['web','ios','android'].includes(board.platform) ? async (width:number,height:number,scale:number) => {
+                if (!wrapSize && (width !== board.w || scale>1) && await hasShortLines())
+                  wrapSize=[width,height,scale];
+              } : undefined;
+            await auditViewports(client, board, preview, geometryChecks(true), boardFindings, viewports, opts.outputDir, item.mobileReflow, firstControl, item.longForm, considerWidth);
+            if (layout && wrapSize) {
+              try {
+                const [width,height,scale]=wrapSize;
+                await client.setViewport(width,height);
+                const alternative = await lineStudy(client, board.id, isolatePreview(preview), opts.outputDir,scale);
+                if (alternative) layout.lineStudy = alternative;
+              } catch {
+                // Never replace or invalidate actual viewport evidence with a trial.
+              }
+            }
             if (item.checks) {
               phase = 'click';
               await client.setViewport(board.w, board.h, 2, isMobile);

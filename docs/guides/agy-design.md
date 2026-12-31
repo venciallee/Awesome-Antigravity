@@ -109,6 +109,10 @@ To carry role bindings to an unlocked source draft, call `design_upsert_board` w
 
 In a scrolling column, text can collide even if its overflow is visible. If the overlap report gives a text span taller than the row, inspect whether the row is shrinking. Keep the scrolling region bounded and let its contents grow with the text. Recheck at double text size.
 
+Check page width again after opening, closing or confirming an action. A wider document triggers `STATE-OVERFLOW` even if the click succeeds. An independently scrolling region can remain wide. For a repeated task, if the new plan permits scrolling to an outcome previously expected in view, that change leaves the original result unverified. Replay the earlier plan before attributing the improvement to the design.
+
+When a return check fails, distinguish a panel that stayed open, a lost or hidden trigger, a disabled control, an offscreen center and a trigger that moved but remains reachable. For the last case inspect the reported displacement before changing the layout.
+
 **Check the second click.** In the preview, offline export and controller handoff, `onAction` uses the nearest action at the start of dispatch. If a button changes purpose during a click, the new action starts on the next click. During browser replay, `STATE-HIDDEN-TEXT` flags a hidden region whose text is still painted, for instance when a layout rule overrides the hidden state. Check the named frame and keep display rules scoped to visible panels.
 
 **Inspect repeated rows before changing type.** For web and phone previews, the browser looks for fully visible, vertically aligned siblings with a shared `data-design-role` or list or article markup and a single trailing control or a whole-row action. In `compositions[board].rowGroups`, compare row heights, painted line counts, action widths and space from the start of text to the action. Measurements use the authored width and omit the words themselves. They cover up to four groups and eight rows per group. The tool highlights groups with a row over two lines, a very short wrapped fragment or different action treatments. A necessary wrap is fine. Keep the full value available if you simplify a summary, and recheck enlarged text. A verified studio reference can also include these groups.
@@ -118,6 +122,8 @@ In a scrolling column, text can collide even if its overflow is visible. If the 
 **Assess reading comfort.** At the intended size, follow the focal point through the longest real label to the next action. After the action, check whether the reader can find their place again. Visual reviews allow different proportions when they improve legibility or fit. Explicit layout constraints still apply.
 
 **Compare a row after a decision.** Keep a stable `data-ue-id` on each row and a shared `data-design-role` for comparable items. During successful click journeys and playback, `ROW-STATE-CHANGE` points to a captured frame where a row grew with extra lines, gained a short final fragment or changed how it offers an action. Only comparable visible rows on the same board and viewport are matched. Inspect the status and the next action in context before changing the text. The note alone does not fail a check.
+
+**Inspect a short final line.** A full browser probe can compare a two-line heading or label with balanced wrapping in an isolated preview. Look for `compositions[board].lineStudy`. It reports one comparison at the authored width or a narrow reflow size, including enlarged text when applicable. A third image can try another word boundary on a short Chinese label. Check the meaning of each phrase. The comparison keeps copy, type and control dimensions fixed. Inspect whether the phrase reads better before applying a change. Trial captures stay outside the saved board and review evidence.
 
 **Compare the emphasis in a list.** If the summary comparison below is unavailable and at least three complete rows (at least half the visible complete rows) have small, filled text labels, a full browser probe can produce an original and a trial with the label backgrounds removed. Open the two files under `compositions[board].labelStudy.images` in the run folder. Check contrast and which items draw attention before choosing a treatment. The trial leaves the draft unchanged and stays outside acceptance evidence.
 
@@ -469,6 +475,8 @@ studio 视图优先列出参考源码中用到的继承角色，每页最多 24 
 
 **复核操作后的行高。** 每行保留稳定的 `data-ue-id`，同类行使用相同的 `data-design-role`。点击流程或定时回放成功后，若文字换行使行高增加、末尾出现很短的片段或操作入口形式改变，`ROW-STATE-CHANGE` 会指出对应截图。只匹配同一画板、相同视口下可见的同类行。先结合状态和下一步操作查看画面，再决定是否改文字。该提示本身不导致检查失败。
 
+**检查过短的末行。** 完整浏览器检查可在隔离预览中尝试平衡两行标题或标签的换行。通过 `compositions[board].lineStudy` 查看原图和试排图。每张画板最多返回一组，覆盖设计宽度或较窄的重排尺寸，适用时也会检查放大文字。短中文标题有时会提供第三张图，尝试另一个分词位置。还要结合语义检查断句。试排保留原文、文字样式和控件尺寸。先看断句是否自然再决定是否采用。试排图不会写回画板，也不计入验收证据。
+
 **对比列表中的强调方式。** 如果无法进行下方的摘要对比，且至少三行完整可见的条目带有短文字底色标签，并占完整可见行的一半以上（含一半），完整浏览器检查可在临时页面生成原图和去掉标签底色的试验图。在运行目录打开 `compositions[board].labelStudy.images` 中的两个文件，检查对比度和阅读顺序。试验不会修改源稿，也不计入交付验收。
 
 **对比保留和收起摘要的列表。** 可见摘要中至少有三个不同的短标签，且每个标签都在不同列表项中单独出现时，浏览器可以在临时预览中试着收起这段摘要。如果腾出了空间，检查结果会给出两张本地图片的路径、首项上移距离和完整可见的条目数。图片保存在 `.design/.eval/<运行编号>/studies/`。展开检查通过且能识别一组重复操作时，报告还会统计展开前后均完整可见的行，以及其中增加可见文本节点的行数。同一段文字换行不会增加节点数。有些重复内容要滚动后才能看到，摘要若能帮助选择就保留。两张图都不会覆盖画板或计入审批证据。移动端和网页同时启用布局与交互检查时会在本地进行此项对照。
@@ -602,6 +610,10 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 若要精确保留静态细节，可在修改前的点击检查中设置 `"preserveVisual":"swatch"`，填入完整可见的元素 ID。浏览器在自动返回前截取这个区域并随本次记录保存在本机。重放检查时，局部截图变化会标记为退步，包括细小渲染差异。需要主动调整构图、播放动画或响应式重排时，用整幅状态图对照即可。
 
 ### 查看详情并返回
+
+打开、关闭和确认操作后还会检查页面宽度。即使点击成功，页面被撑宽仍会报告 `STATE-OVERFLOW`。组件内部的横向滚动不影响页面宽度。同一操作原本要求结果直接可见，若改为滚动后检查，系统会提示原要求尚未验证。复测原计划后再判断设计是否改善。
+
+返回检查失败时，先分清面板未关闭、原入口消失或隐藏、控件禁用、中心点离屏、遭到遮挡，以及仍可点击但位置改变。最后一种情况会显示相对原位置的位移，可用来核对滚动恢复和新增反馈。
 
 需要临时详情页时，要求打开指定对象、核实内容、关闭并返回原入口。上方英文 JSON 示例在 `interactionChecks` 中为打开操作添加 `roundTrip`，用 `panel` 和 `close` 指定面板及其内部的关闭控件，`expect` 检查面板中用于辨认对象的可见文字。检查器点击关闭，核实原入口仍在原位置且可以点击，并保存两张截图。如果设计要求关闭后主动改变布局，请分步检查。对于只有通知或控件自身状态变化的点击，检查器会单列证据范围，请按该操作原本的用途判断。
 
