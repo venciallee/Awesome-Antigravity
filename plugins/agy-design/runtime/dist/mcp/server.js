@@ -1720,7 +1720,7 @@ export function createDesignMcpServer(opts
           width:f.width,heights:f.heights,truncated:f.truncated,image:runPath+f.file
         }))}];
       });
-      if (widths.length) lines.push('Compare adjacent widths. Several rows grew together while text or controls may be clipped on the wider side. Inspect both screenshots. Consider wrapping only rows that run out of text space. Keep type, actions and intentional layout changes. Diagnostic only. '+JSON.stringify(widths.slice(0,3)));
+      if (widths.length) lines.push('Compare adjacent widths. Several rows grew together. Check for a clipped first row on entry and a detached action on narrower screens. Inspect both screenshots. Consider wrapping only rows that run out of text space. Keep type, actions and intentional layout changes. Diagnostic only. '+(args.reflowStudy!==true?'Try reflowStudy:true to compare fresh loads with and without content-driven wrapping. ':'')+JSON.stringify(widths.slice(0,3)));
       const labels = Object.entries(res.compositions ?? {}).flatMap(([board, c]) => {
         const study = c.labelStudy;
         return study && runPath ? [{ board, labels: study.labels, complete: study.complete,

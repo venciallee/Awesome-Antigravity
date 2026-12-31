@@ -304,7 +304,7 @@ On a reflowing mobile board, the probe can show two neighboring widths where rep
 
 For a row of icons, `design_probe` can compare the gaps between icon boxes with the gap to nearby text. It also reports trailing icons that wrap onto a line of their own in supported flex layouts, including at 320 px during a clean mobile reflow check. Inspect the screenshot before changing the layout. SVG boxes may include empty space. Preserve separate touch targets when adjusting visible button sizes.
 
-With both browser layers enabled, `reflowStudy:true` can also try wrapping each row according to its content when several rows grow together at a breakpoint. This initial-screen trial needs no clicks. It samples the two adjacent widths, the design width up to 480 px and 320 px at normal and double text. Check the resulting `widthStudy.fit` images for awkward breaks or visual crowding. A shorter group alone cannot establish better readability.
+With both browser layers enabled, `reflowStudy:true` can also try wrapping each row according to its content when several rows grow together at a breakpoint. This initial-screen trial needs no clicks. It samples the two adjacent widths, the design width up to 480 px and 320 px at normal and double text. The study reloads both layouts so initial scrolling runs with their final styles. Check `widthStudy.fit` for the number of complete rows and the first row’s missing height in CSS pixels, in original and trial order. Review the images for awkward breaks or visual crowding. A shorter group alone cannot establish better readability.
 
 For a scrolling list that overlaps or expands too little at double text, try `design_probe` with `reflowStudy:true` on a saved `narrowReplay` journey. Include both browser layers. The optional study can run one extra copy of that board’s 320 px double-text journey in a temporary local preview. For eligible layouts it tries natural row heights, restores measured side spacing and can give wrapped header metadata its own line. A candidate includes the CSS and a before/after capture in the local run’s `studies/` directory. The check compares rendered text nodes, their font sizes and control identities at each sampled step. It cannot assess every state, gesture or visual tradeoff. If the identified issue remains or the replay fails, no CSS is offered. The original design and verification result stay unchanged. Review both images and recheck the edited project against the same plan before accepting anything.
 
@@ -669,7 +669,7 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 
 对并排图标，`design_probe` 可以比较图标框之间的空隙和它们到旁边文字的距离。对支持的弹性布局，工具也会提示单独换到下一行的尾部图标，覆盖通过移动端重排检查的 320 px 视图。SVG 图标框可能自带留白，调整前请查看截图。改变可见按钮大小时要保留独立的触控范围。
 
-启用两层浏览器检查和 `reflowStudy:true` 后，如果多行在同一宽度一起变高，工具也可在首屏按内容逐行试排，无须点击。它采样断点两侧、设计宽度（最多 480 px）及 320 px 的普通和双倍字号。在 `widthStudy.fit` 里查看对照图，注意断行和拥挤程度。行组变矮本身无法证明阅读体验更好。
+启用两层浏览器检查和 `reflowStudy:true` 后，如果多行在同一宽度一起变高，工具也可在首屏按内容逐行试排，无须点击。它采样断点两侧、设计宽度（最多 480 px）及 320 px 的普通和双倍字号。试排会分别加载两版，让初始滚动按各自的样式运行。`widthStudy.fit` 按原稿、试排稿的顺序记录完整显示的行数和首行在可视区域外的高度（CSS 像素）。查看对照图时注意断行和拥挤程度。行组变矮本身无法证明阅读体验更好。
 
 双倍字号下，滚动列表行重叠或展开后显示空间不足时，可用 `design_probe` 在包含两层浏览器检查的 `narrowReplay` 计划上启用 `reflowStudy:true`。它会在临时本地预览中对符合条件的画板额外回放一次 320 px 双倍字号流程。试排会按内容调整行高，参考原字号下的边距，必要时将标题栏的辅助信息放到独立一行。工具在各采样步骤核对可见文字节点、字号和控件标识。检查仍失败时不提供 CSS。可用候选与对照图保存在该次运行的 `studies/` 目录。原稿和原验收结果保持不变。采样无法证明所有状态、手势和美感。查看两张图，采用后仍需在实际工程中按原计划复验。
 

@@ -155,10 +155,11 @@ test('repeatable width trial preserves content and actions and stays outside evi
       h: 844,
       html: '<main data-mobile-layout=reflow data-ue-id=routes>' + row.repeat(3) + '</main>',
       css:
-        'main{width:100%}article>div{display:flex;gap:6px}button{font:1rem/1.2 sans-serif;min-height:44px}button:first-child{flex:1 1 auto}' +
+        'main{width:100%;height:252px;overflow-y:auto}article>div{display:flex;gap:6px}button{font:1rem/1.2 sans-serif;min-height:44px}button:first-child{flex:1 1 auto}' +
         '@media(max-width:347px){article>div{flex-direction:column}' +
         (id === 'shrinking' ? '' : 'button{align-self:center}') +
         '}',
+      logicJs: 'const pane=boardRoot.querySelector("main");pane.scrollTop=pane.scrollHeight;',
     });
   }
   const r = await runDesignProbe(root, { boardIds: ids, saveDraft: true, reflowStudy: true });
@@ -175,6 +176,8 @@ test('repeatable width trial preserves content and actions and stays outside evi
     ],
   );
   assert.equal(fit.changes[0]?.shorter, 3);
+  assert.deepEqual(fit.changes[0]?.fullyVisibleRows, [2, 3]);
+  assert.deepEqual(fit.changes[0]?.firstRowClippedPx, [30, 0]);
   assert.ok(fit.changes.every((c) => c.gained >= 0));
   const dir = dirname(r.reportPath!);
   for (const { file, sha256 } of [...fit.frames, { file: fit.cssFile, sha256: fit.cssHash }])

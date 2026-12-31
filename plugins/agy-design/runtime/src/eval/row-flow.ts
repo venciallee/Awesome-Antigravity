@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RawCdpClient } from '../export/cdp.ts';
+import { visibleBounds } from './geometry.ts';
 import { measureMobileText } from './mobile-text.ts';
 
 // Inspect only a repeated group with a text control followed by a separate
 // action. The model owns the hierarchy; do not rewrite arbitrary rows.
-function pairGeometry(role: string) {
+function pairGeometry(role: string, bounds: typeof visibleBounds) {
+  const visible = bounds(innerWidth, innerHeight);
   const root = document.getElementById('ag-preview-root')!;
   const items = Array.from(root.querySelectorAll<HTMLElement>('[data-design-role]')).filter(
     (el) => el.dataset.designRole === role,
@@ -61,7 +63,12 @@ function pairGeometry(role: string) {
     const clipped = text.filter(
       (el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
     );
+    const rect = item.getBoundingClientRect();
+    const clip = visible(item, rect);
+    const visibleHeight = clip ? clip.bottom - clip.top : 0;
     rows.push({
+      complete: visibleHeight >= rect.height - 1,
+      missingHeight: Math.round(rect.height - visibleHeight),
       copy: text.map((el) => [el.innerText, getComputedStyle(el).fontSize]),
       clipped: clipped.length,
       height: item.offsetHeight,
@@ -99,7 +106,7 @@ export async function tryRowFlow(
 ) {
   const sample = () =>
     client.evaluate<ReturnType<typeof pairGeometry>>(
-      '(' + pairGeometry.toString() + ')(' + JSON.stringify(role) + ')',
+      '(' + pairGeometry.toString() + ')(' + JSON.stringify(role) + ',' + visibleBounds.toString() + ')',
     );
   const settle = () =>
     client.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))');
@@ -109,10 +116,12 @@ export async function tryRowFlow(
     photo: Buffer | undefined,
     original: Buffer | undefined;
   const changes = [];
-  for (const { width, double } of sizes) {
+  // Boot both variants with their final CSS. A bottom-anchored list can
+  // settle on a different first row if a style is inserted after scroll.
+  const boot = async (source: string, width: number, double: boolean) => {
     await client.navigate('about:blank');
     await client.setViewport(width, 740);
-    await client.setContent(html);
+    await client.setContent(source);
     await client.evaluate('document.fonts.ready.then(()=>true)');
     if (double) {
       const labels = await client.evaluate<Awaited<ReturnType<typeof measureMobileText>>>(
@@ -121,19 +130,17 @@ export async function tryRowFlow(
       if (!labels.sampled || labels.scaled !== labels.sampled) return;
     }
     await settle();
-    const before = await sample();
+    return sample();
+  };
+  if (!html.includes('</head>')) return;
+  for (const { width, double } of sizes) {
+    const before = await boot(html, width, double);
     if (!before || before.overflow > 1) return;
     const rule = rowFlowCss(before.id, role);
     if (css && rule !== css) return;
     css = rule;
     if (width === low && !double) original = await client.screenshot();
-    await client.evaluate(
-      '(()=>{const s=document.createElement("style");s.textContent=' +
-        JSON.stringify(css) +
-        ';document.head.append(s);return true})()',
-    );
-    await settle();
-    const after = await sample();
+    const after = await boot(html.replace('</head>', '<style>' + css + '</style></head>'), width, double);
     if (!after || after.id !== before.id || after.rows.length !== before.rows.length || after.overflow > 1)
       return;
     let gained = 0,
@@ -143,6 +150,7 @@ export async function tryRowFlow(
       if (
         digest(JSON.stringify(a.copy)) !== digest(JSON.stringify(b.copy)) ||
         b.clipped > a.clipped ||
+        (a.complete && !b.complete) ||
         b.height > a.height + 1 ||
         b.action.some((n, j) => n < a.action[j]! - 1) ||
         b.leading.some((n, j) => n < Math.min(a.leading[j]!, a.action[j]!) - 1)
@@ -160,6 +168,8 @@ export async function tryRowFlow(
       textScale: double ? 2 : 1,
       gained,
       shorter,
+      fullyVisibleRows: [before, after].map((s) => s.rows.filter((r) => r.complete).length),
+      firstRowClippedPx: [before, after].map((s) => s.rows[0]!.missingHeight),
       heights: after.rows.map((r) => r.height),
     });
   }
