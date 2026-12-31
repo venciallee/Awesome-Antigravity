@@ -11,7 +11,8 @@ export function stopDecision(event, read = readTurn) {
   if (event?.hookEventName !== 'Stop' || event.terminationReason !== 'NO_TOOL_CALL' ||
       event.error || event.continuationActive || (event.executionNum ?? 0) !== 0) return {};
   const prompt = typeof event.lastUserInput === 'string' ? event.lastUserInput.trim() : '';
-  if (!/^\/design-cg\s/i.test(prompt) || !prompt.endsWith('\n' + suffix)) return {};
+  const brief=prompt.split('\n\n[AGY Design · Active board: ')[0];
+  if (!/^\/design-cg\s/i.test(brief) || !brief.endsWith('\n' + suffix)) return {};
   const steps = read(event);
   const start = steps.findLastIndex(step => step.type === 'USER_INPUT');
   if (start < 0 || steps[start].content?.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/)?.[1]?.trim() !== prompt) return {};

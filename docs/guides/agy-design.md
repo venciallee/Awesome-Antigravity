@@ -202,6 +202,8 @@ Use Shift+Enter for a new line and Enter to send. **Banana Design** is off by de
 
 For game or motion controls that should stay large on phones, add `data-mobile-layout="reflow"` to the outer HTML container and size the stage separately. Fixed boards keep their existing fit. The [verification guide](../../plugins/agy-design/skills/design-cg/references/verification.md) describes local concept comparison and lighting checks.
 
+Run the [19 development checks and independent pilot](../../plugins/agy-design/evals/README.md#independent-game-cg-pilot) separately. Browser checks test concrete events and rendered details. Only independent votes can establish audience preferences. The 3D doctor reports browser availability. Look for `engineUsed` on the actual render before claiming a verified WebGL2 or Blender result.
+
 - `/design-cg game` Make a bell game. Miss once, then ring two bells without resetting.
 - `/design-cg cg` Show a dog moving from a trot to a stop. Keep the paws and shoulder motion visible.
 - `/design-cg transition` Let the player turn immediately after a vault.
@@ -604,6 +606,8 @@ studio 视图优先列出参考源码中用到的继承角色，每页最多 24 
 按 Shift+Enter 换行，Enter 发送。**Banana Design** 默认关闭，直接制作游戏或动画。开启后，发送需求时才会请求在线生成概念图，再按这个美术方向制作游戏或动画。仅针对这类工作台请求，本地 Stop 钩子会读取本次会话记录，检查当前轮次的生图与验收调用。如果只启动了生图、尚未验收，最多提醒宿主继续一次。钩子不保存对话、不重试被拒绝的操作，也不重复发起生图。没有执行此钩子的宿主可能仍需手动继续。工作台无法发送时可复制请求到 Antigravity 聊天。想单独建项目，先点 **New Project**，再在新画布的 Ask 里选 **Game & CG**。
 
 需要在手机上保留大按钮时，在游戏或动画画板的 HTML 外层加 `data-mobile-layout="reflow"`，单独缩放舞台。固定画板保持原有缩放。概念图对照和光照检查见[验收说明](../../plugins/agy-design/skills/design-cg/references/verification.md)。
+
+[19 道开发回归题与独立试点](../../plugins/agy-design/evals/README.md#independent-game-cg-pilot)分开运行。浏览器回放检查具体动作和渲染细节，观众偏好需要独立投票。环境检查只说明能否找到浏览器，实际使用的渲染后端以 `engineUsed` 和输出文件为准。
 
 - `/design-cg game` 做一个敲铃游戏，挥空一次后不重置，接着敲响两只铃。
 - `/design-cg cg` 让狗从小跑到停稳，能看到爪子着地和肩部运动。

@@ -799,6 +799,7 @@ export interface DoctorReport {
     editablePptx: 'full-cdp' | 'html-fallback';
     vectorPdf: boolean;
     threeJs3d: boolean;
+    webgl2Preview: 'requires-draw-check' | 'html-only';
     blender3d: boolean;
     videoEncode: boolean;
   };

@@ -39,12 +39,12 @@ For game work use [interactive world direction](../design-studio/references/game
 
 ## 2. Hard Platform & CSP Rules
 
-- **Zero External CDNs & Zero `eval()`**: Three.js is pre-bundled inside `ui://agy-design/canvas.html` (Plane 2 single shared scissored `THREE.WebGLRenderer`). **NEVER** emit `<script src="https://unpkg.com/three...">`, inline `<script type="application/ag-three-scene">`, or Draco/KTX2 WASM decoders.
+- Use the offline scene renderer or the board's own WebGL code. Do not assume a global THREE library, import remote scripts or use dynamic evaluation.
 - **Declarative `.scene.json` + Uncompressed `.glb`**: Express 3D scenes declaratively in `.design/boards/<id>.scene.json` (camera, studio lighting preset, PBR materials, procedural primitives or `.design/assets/3d/<id>.glb` reference, turntable/keyframe tracks).
 - **Deterministic Time & Camera Control**:
   - Motion boards must step purely from `t` via `stage.seek(ms)` so headless Chromium can capture exact frames without drift.
   - 3D stages support `setCamera({ position, target, fov })` and `renderFrame()` for multi-angle inspection and deterministic verification.
-- **Graceful Engine Detection**: Call `design_doctor` (or `design_render_3d({ boardId, engine: "auto" })`) to check if local Blender CLI is installed; if absent, degrade seamlessly to Pure-Three.js `.scene.json` preview without erroring.
+- Check `design_doctor` and the actual `engineUsed` from `design_render_3d`. Inspect the returned images. HTML marked unverified needs an actual browser run before claiming a render.
 
 ## 3. On-Demand References
 

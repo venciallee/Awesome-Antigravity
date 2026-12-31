@@ -10,6 +10,10 @@ test('only resume an unfinished Studio Banana build once, with no transcript ech
   const pending = [request,{tool_calls:[{name:'invoke_subagent',args:{TypeName:'"image-generator"'}}]}];
   const decision = stopDecision(event,()=>pending);
   assert.equal(decision.decision,'continue');
+  const scoped=lastUserInput+'\n\n[AGY Design · Active board: Study]\n{}';
+  assert.equal(stopDecision({...event,lastUserInput:scoped},()=>[
+    {...request,content:'<USER_REQUEST>'+scoped+'</USER_REQUEST>'},pending[1],
+  ]).decision,'continue');
   assert.ok(!decision.reason.includes('blue bell'));
   for (const change of [{executionNum:1},{continuationActive:true},{terminationReason:'ERROR'},
     {terminationReason:'USER_CANCELED'},{lastUserInput:'/design banana tea'},{lastUserInput:'/design-cg game run'}])

@@ -219,7 +219,9 @@ node evals/game-cg/ci.mjs --base /path/to/previous/plugins/agy-design --output "
 - 用相同输入对比前后版本，摘要列出每题变化最大的画面差异比例。任一颜色或透明度通道差值超过 16（满量程 255）就计为变化像素。纯画面变化留给人工核对。在七天内下载 `game-cg` 产物查看 PNG、JSON 和 Markdown。输出目录放在仓库外。
 - CI 使用仓库内的运行时、组件和游戏设计包，不登录生成服务、不消耗模型额度、不评价审美。涉及指令和模型行为的变更仍需按前文的生成流程另行评测，固定画面未变无法证明模型输出未变。
 
-### Independent Game & CG pilot / 独立游戏与 CG 试点
+### Independent Game CG pilot
+
+独立游戏与 CG 试点
 
 Keep private inputs and outputs outside the plugin. Use 24 new families, six each for
 `detail`, `optics`, `acting`, `feel`. Each JSON array entry needs a unique `id`, `family`,
