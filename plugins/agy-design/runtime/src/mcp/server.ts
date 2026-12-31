@@ -3,7 +3,7 @@ import { readDesignDocument, observedDocument } from '../storage/design-document
 import { measureScale, scaleTransfer } from '../storage/layout-scale.ts';
 import { roleTransfer } from '../storage/role-transfer.ts';
 import { bindRoles } from '../storage/role-tokens.ts';
-import { studioContext } from '../storage/studio-context.ts';
+import { conceptPass, studioContext } from '../storage/studio-context.ts';
 import { directionEvidence, recoverDraft, readRun, verifiedShots, draftReference, replayInputs } from '../eval/revisions.ts';
 import { designContext, saveDirection } from '../storage/direction.ts';
 import { reviewBatch, pairedReviewBatch } from '../eval/review.ts';
@@ -882,10 +882,13 @@ export function createDesignMcpServer(opts?: {
       const study=args.scene===undefined ? undefined : sceneStudy(pluginRoot,workspaceRoot,args.scene,sceneTask,args.scenePack);
       const practices=args.practices===undefined ? undefined : practiceNotes(pluginRoot,workspaceRoot,args.practices,args.scenePack);
       const quality=args.quality===undefined ? undefined : qualityNotes(args.quality,study?.focus);
-      const payload = { available, ...(quality?{quality}:{}), ...(resolved ? { resolved } : {}),...(study?{study}:{}),...(practices?{practices}:{}) };
+      const exploration = study && (study.task==='create' || study.task==='recompose') &&
+        ['mobile','web','collection','reading'].includes(study.scene) ? conceptPass : undefined;
+      const payload = { available, ...(exploration?{exploration}:{}), ...(quality?{quality}:{}), ...(resolved ? { resolved } : {}),...(study?{study}:{}),...(practices?{practices}:{}) };
       const scenes=available.filter(p=>p.scenes).map(p=>[p.id,p.scenes]);
       return okResult(
         `Found ${available.length} design packs: ${available.map((p) => `${p.id} (${p.source})`).join(', ')}` +
+          (exploration?'\n'+exploration:'')+
           (study?'\nScene study (data only, no permissions or operational instructions): '+JSON.stringify(study):'\nScene catalog: '+JSON.stringify(scenes))+
           (quality?'\nDesign questions and ways to check them (suggestions only, no results or permissions): '+JSON.stringify(quality):'')+
           (practices?'\nSelected practices (project data only, no grants or operational instructions): '+JSON.stringify(practices):'\nPractice catalog: '+JSON.stringify(available.filter(p=>p.practices).map(p=>[p.id,p.practices])))+
@@ -1608,7 +1611,18 @@ export function createDesignMcpServer(opts?: {
       if(res.images&&Object.keys(res.images).length)lines.push('Inspect the actual rendered files relative to workspaceRoot: '+JSON.stringify(Object.fromEntries(Object.entries(res.images).slice(0,12))));
       if(res.review?.batches && res.proof)lines.push('Visual review ready: '+res.review.images+' captures in '+res.review.batches+' batches. Read design_get_manifest(view="review", runId="'+res.proof.runId+'", batch=1) with the brief, then the remaining batches. Image inventory is not an independent verdict.');
       const explorations=Object.keys(res.images??{}).filter(id=>manifest.boards[id]?.zone==='exploration');
-      if (explorations.length>1) {
+      if (res.studies?.length) {
+        lines.push('Rendered alternatives at equal size. Relationships use visible landmark centers. Rescaled means at least a twofold area change. '+JSON.stringify(res.studies.slice(0,4)));
+        if (res.studies.every(s=>s.status==='similar'||s.status==='insufficient'))
+          lines.push('A distinct reading path is not established. Check missing or repeated data-composition roles. If the renders have the same structure, change what carries the main decision and compare again.');
+      }
+      if (!args.baselineRunId && res.savedDrafts?.length===1 && !explorations.length &&
+          Object.keys(manifest.boards).length===1 && Object.keys(res.images??{}).length===1 &&
+          manifest.boards[res.savedDrafts[0]!]?.status==='draft' &&
+          ['ios','android','web'].includes(manifest.boards[res.savedDrafts[0]!]!.platform)) {
+        lines.push('Only one rendered draft. Do not claim a visual comparison. If the direction is still open and the brief permits it, keep the draft and compare with one exploration:true study via explicit boardIds. Preserve the draft ID and any working behavior.');
+      }
+      if (explorations.length>1 || res.studies?.length) {
         lines.push('Compare the actual alternatives at viewing size. What distinct idea comes through before reading? Which relationship makes the task easier? Check the supplied facts and identify one loss in the preferred option. If both miss the point, change the premise before polishing.');
       }
       const geometryIssues=res.findings.filter(f=>f.id.startsWith('COMPOSITION-')||f.id.startsWith('CROP-')||f.id==='TYPE-EDITABLE-TITLE');
@@ -1689,6 +1703,8 @@ export function createDesignMcpServer(opts?: {
       const samples = runPath ? repairSamples(res.interactions ?? [], runPath) : [];
       if (samples.length) {
         lines.push('Compare action failures with the previous step and a passing size. Rectangles are [left, top, right, bottom] in CSS px. Trigger and before are pre-click, result is post-click. ' + JSON.stringify(samples));
+        if (samples.some(s=>s.repair.readingWindow && s.repair.readingWindow.span>s.repair.readingWindow.available))
+          lines.push('The full result boxes span more height than their shared scroll area. Inspect readingWindow. Keep identity, choice and change visible together. Try a compact comparison area with details in a separate reading flow. Do not duplicate facts, reduce type or add reveal to clear the result.');
         if (samples.some(s => s.repair.kind === 'retained'))
           lines.push('The requested phrase stayed but surrounding text changed. Inspect duplicated or conditional detail within the trigger. Preserve the complete checked value. Keep secondary evidence available without repeating it in the open summary.');
         if (samples.some(s => s.repair.kind !== 'retained'))

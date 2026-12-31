@@ -137,6 +137,9 @@ test(
     const next = JSON.parse((result?.result as any).content[0].text);
     assert.equal(next.reference.id, 'sky');
     assert.equal(next.decisions[0].cue, direction.cue);
+    assert.equal(next.decisions[0].selection.reason, direction.reason);
+    assert.equal(next.decisions[0].selection.runId, direction.candidateRunId);
+    assert.equal(next.decisions[0].selection.mode, 'same-session');
     await call('design_upsert_board', { ...two, css: 'h1{color:green}' });
     await assert.rejects(
       call('design_set_direction', { ...direction, expectedRevision: 1 }),

@@ -166,6 +166,63 @@ export function readComposition(
                                                                                                  
   
 
+// Geometry describes an arrangement. The author still has to judge the images.
+export function compareStudies(
+  boards              , frames                         , shots                       ,
+) {
+  const rendered=boards.filter(b=>Object.hasOwn(shots,b.id));
+  const studies=rendered.filter(b=>b.zone==='exploration');
+  // A first working draft may be compared with a single alternative later.
+  // Avoid treating unrelated delivery boards as alternate concepts.
+  const candidates=boards.length===2 && studies.length===1 &&
+    rendered.some(b=>b.zone==='canonical' && b.status==='draft') ? rendered : studies.slice(0,6);
+  const comparisons=[];
+                                               
+  const unique=(id       )=>{
+    const frame=frames.get(id), roles=new Map               ();
+    if (!frame || frame.truncated || frame.anchors.length>24) return roles;
+    for (const a of frame.anchors) {
+      if (frame.anchors.filter(b=>b.role===a.role).length!==1 ||
+          a.width<=0 || a.height<=0 || a.x>=1 || a.y>=1 || a.x+a.width<=0 || a.y+a.height<=0) continue;
+      roles.set(a.role,a);
+    }
+    return roles;
+  };
+  const relation=(a       ,b       )=>{
+    const dx=b.x+b.width/2-a.x-a.width/2,dy=b.y+b.height/2-a.y-a.height/2;
+    if (Math.max(Math.abs(dx),Math.abs(dy))<.08) return 'centered';
+    if (Math.abs(dx)>Math.abs(dy)*1.35) return dx>0?'right':'left';
+    if (Math.abs(dy)>Math.abs(dx)*1.35) return dy>0?'below':'above';
+    return (dy>0?'below-':'above-')+(dx>0?'right':'left');
+  };
+  for (const [i,a] of candidates.entries()) for (const b of candidates.slice(i+1)) {
+    if (a.platform!==b.platform || a.w!==b.w || a.h!==b.h) continue;
+    const left=unique(a.id),right=unique(b.id);
+    const shared=[...left.keys()].filter(k=>right.has(k)).sort();
+    const changes=[];
+    for (const [n,key] of shared.entries()) for (const other of shared.slice(n+1)) {
+      const from=relation(left.get(key) ,left.get(other) );
+      const to=relation(right.get(key) ,right.get(other) );
+      if (from===to) continue;
+      // Crossing a sector boundary by a pixel is insufficient evidence.
+      const vector=(roles            )=>{
+        const p=roles.get(key) ,q=roles.get(other) ;
+        return [q.x+q.width/2-p.x-p.width/2,q.y+q.height/2-p.y-p.height/2]         ;
+      };
+      const [ax,ay]=vector(left),[bx,by]=vector(right);
+      if (Math.max(Math.abs(ax-bx),Math.abs(ay-by))>=.08)
+        changes.push({relativeTo:key,role:other,from,to});
+    }
+    const rescaled=shared.filter(key=>{
+      const p=left.get(key) ,q=right.get(key) ;
+      return Math.abs(Math.log2(p.width*p.height/(q.width*q.height)))>=1;
+    });
+    comparisons.push({boards:[a.id,b.id],shared,changes:changes.slice(0,6),rescaled,
+      status:shared.length<3?'insufficient':changes.length?'rearranged':rescaled.length?'rescaled':'similar'});
+  }
+  return comparisons;
+}
+
 export function compositionFindings(
   boards              ,
   current                          ,

@@ -1,7 +1,7 @@
 import { readingReferences } from './reading-reference.js';
 import { recentChecks } from './plan-history.js';
 import { carryTargets,                      } from './revision-scope.js';
-import { compareDirectionLayouts, compositionFindings,                  } from './composition.js';
+import { compareStudies, compareDirectionLayouts, compositionFindings,                  } from './composition.js';
 import { automaticCoverage, selectedPairs, compareThemes, missingActionFindings, pairedChecks,                                     } from './action-coverage.js';
 import { compareRuns, readRun, unresolvedCoverage, verifiedShots, saveDraftSources, replayInputs } from './revisions.js';
 import { compareFlowColors,compareRelationships,uncoveredDirections,validateJourneys,validateNavigation,                             } from './continuity.js';
@@ -210,6 +210,7 @@ export function reviewHighlights(findings                               ) {
                                           
                                                 
                                                                 
+                                                       
                         
                                 
                                         
@@ -928,11 +929,13 @@ export async function runDesignProbe(
     if(proof.status==='passed')proof.status='unverified';
   }
   const images=verifiedShots(workspaceRoot,fullReport);
-  atomicWriteJson(reportPath, {...fullReport,comparison,review});
-  atomicWriteJson(join(evalRoot, 'latest.json'), {...fullReport,comparison,review});
+  const studies=compareStudies(targetBoards,cdpRes.compositions??new Map(),images);
+  const studyData=studies.length ? {studies} : {};
+  atomicWriteJson(reportPath, {...fullReport,comparison,review,...studyData});
+  atomicWriteJson(join(evalRoot, 'latest.json'), {...fullReport,comparison,review,...studyData});
 
   return {
-    proof,routes,comparison,images,review:{...review,highlights:reviewHighlights(uniqueFindings)},
+    proof,routes,comparison,images,...studyData,review:{...review,highlights:reviewHighlights(uniqueFindings)},
     compositions,readingReview,actionCoverage,...scope,savedDrafts:Object.keys(checkpoint??{}),
     reportPath,
     ...(cdpRes.contactSheetPath ? { contactSheetPath: cdpRes.contactSheetPath } : {}),

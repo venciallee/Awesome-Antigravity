@@ -83,6 +83,8 @@ Ask for a mobile task, a web composition, a poster, a Xiaohongshu cover, Instagr
 
 Use `design_list_packs` with `scene` and `taskKind` to load one study. Use `create` for new concepts. For a layout redesign use `recompose` to compare routes with the current references. Ordinary `extend`, `edit` and `review` requests stay focused on continuity and checks. [Add a scene](../../plugins/agy-design/packs/SCHEMA.md#optional-scene-studies) without changing the runtime. Use the same `data-composition` names for the subject, title, evidence or action on comparable explorations. For a centered square crop use `data-preview-crop="1:1"` on the root and `data-crop-safe` on essential details. Review the actual image too. Geometry cannot identify a face or decide taste.
 
+**Explore before delivering one screen.** For an open UI brief, the design workflow can try two small studies before building the working screen. Both use the same content. The requested ID stays available for the final draft. If you want one pass, ask to skip studies. You can also compare one existing draft with a single exploration. A probe of equally sized explorations reports relationships between matching landmarks and large changes in area. These are visual review cues. Missing or duplicate landmarks limit what can be compared. An extension can recover the saved reason for a choice from the studio view.
+
 To keep an editable original for comparison, use `design_branch_board` with `exploration:true`. This excludes the copy from default exports until promotion. Explicit board selections can still include it.
 
 For a Chinese-language brief, request `quality:"scene"` on the same `design_list_packs` call to see two questions from the design handbook. A new game starts with meaningful choices and setting. A review looks at tension, release and sensory timing. Use `quality:"index"` for the chapter list, `quality:"11"` for the physics topics or `quality:["11.04","21.05"]` for contact and intensity. The suggestions describe what to examine. Confirm motion in playback and haptics on a device. A screenshot alone leaves both open.
@@ -108,6 +110,8 @@ To carry role bindings to an unlocked source draft, call `design_upsert_board` w
 **Recheck older workflows.** Open `design_get_manifest` with `view: "studio"` and a specific `boardId`. The `recentChecks` list can show six distinct saved plans from the latest 24 local runs, with action counts and an example failed target. A different build needs fresh checks. After an edit, use `design_probe` with each relevant `baselineRunId` and `repeatBaseline: true`. No historical action runs automatically. Keep separate plans for different routes through the same screens. An individual result only covers the selected plan. Saved reports live under `.design/.eval/` and may be absent in a project copy. Omit `layers` for the full probe or pass `[1,3]`.
 
 In a scrolling column, text can collide even if its overflow is visible. If the overlap report gives a text span taller than the row, inspect whether the row is shrinking. Keep the scrolling region bounded and let its contents grow with the text. Recheck at double text size.
+
+When a checked result is outside the screen or covered, a readingWindow observation can compare the combined vertical span of related results with the visible height of their shared scroll area. It excludes results in independent containers and checks that allow a separate scroll. Inspect the renders before changing the layout.
 
 Check page width again after opening, closing or confirming an action. A wider document triggers `STATE-OVERFLOW` even if the click succeeds. An independently scrolling region can remain wide. For a repeated task, if the new plan permits scrolling to an outcome previously expected in view, that change leaves the original result unverified. Replay the earlier plan before attributing the improvement to the design.
 
@@ -441,6 +445,8 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 用 `design_list_packs` 的 `scene` 和 `taskKind` 按需读取一份指导。新设计用 `create`。重排现有设计用 `recompose`，在保留项目参考的同时比较不同构图。`extend`、`edit` 和 `review` 聚焦已有设计。可直接[添加新场景](../../plugins/agy-design/packs/SCHEMA.md#添加场景)。给可比较的备选稿用相同的 `data-composition` 标记主体、标题、依据或操作。在根元素设置 `data-preview-crop="1:1"`，给方形居中裁切后仍需保留的元素添加 `data-crop-safe`。几何检查无法判断画面美感或图片中的主体，还需要查看实图。
 
+**先比较，再交付一张画板。** 构图开放的新界面可以用同一份内容做两个内部构图稿，给最终交互稿保留指定 ID。只想生成一次时可要求跳过探索。也可以把一份已有草稿和一张探索稿放在一起比较。等尺寸的探索稿会对照同名元素的相对位置和面积变化，供看图时参考。缺少标记、标记重复或元素在画面外时，对照能力有限。后续扩展可在 studio 视图读取已记录的选稿依据。
+
 想保留可编辑的对照原稿，可在 `design_branch_board` 中加 `exploration:true`。转为正式画板前，默认导出会略过该副本，显式指定画板时仍能包含它。
 
 中文需求可在同一次 `design_list_packs` 中带上 `quality:"scene"`，按场景和阶段读取两条设计要求。比如游戏构思时关注选择和情境，评审时看刺激与释放以及多感官反馈是否同步。用 `quality:"index"` 看章节，`quality:"11"` 查看物理相关标题，`quality:["11.04","21.05"]` 精读接触约束与刺激节奏。每次最多精读三条。返回的验证建议需要实际执行。运动要回放，触感要上真机，截图无法证明这两项。
@@ -610,6 +616,8 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 若要精确保留静态细节，可在修改前的点击检查中设置 `"preserveVisual":"swatch"`，填入完整可见的元素 ID。浏览器在自动返回前截取这个区域并随本次记录保存在本机。重放检查时，局部截图变化会标记为退步，包括细小渲染差异。需要主动调整构图、播放动画或响应式重排时，用整幅状态图对照即可。
 
 ### 查看详情并返回
+
+反馈遭到遮挡或超出屏幕时，readingWindow 可对照同一滚动区域内相关结果的总跨度与可见高度。不同容器的结果和允许另行滚动的检查不计入这个跨度。调整布局前还要对照实图。
 
 打开、关闭和确认操作后还会检查页面宽度。即使点击成功，页面被撑宽仍会报告 `STATE-OVERFLOW`。组件内部的横向滚动不影响页面宽度。同一操作原本要求结果直接可见，若改为滚动后检查，系统会提示原要求尚未验证。复测原计划后再判断设计是否改善。
 

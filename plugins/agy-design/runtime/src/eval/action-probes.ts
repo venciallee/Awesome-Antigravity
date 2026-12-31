@@ -1,6 +1,7 @@
 import { checkLiveRoles, type ControlEmphasis } from './role-states.ts';
 import { rowChanges, sampleRows } from './row-changes.ts';
 import { frameFindings } from './frame-facts.ts';
+import { visibleBounds } from './geometry.ts';
 import { measureMobileText } from './mobile-text.ts';
 import { localElement } from '../shared/lookup.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -53,6 +54,7 @@ export interface InteractionResult {
   repair?: {
     target: string;
     kind: 'outside' | 'covered' | 'retained' | 'absent-before';
+    readingWindow?: { targets: number; span: number; available: number; clippedBy: 'viewport' | 'container' };
     viewport: number[];
     trigger: number[];
     result: number[];
@@ -888,6 +890,36 @@ export async function auditActions(
       const singleUse = ${JSON.stringify(intent ?? null)};
       const {attr,wanted,before,siblings,initial,snapshot,panelWasVisible,trigger,positions} = ${JSON.stringify(target)};
       const checks = ${JSON.stringify(expect)};
+      // Compare post-action boxes in the same scroll area only. Never scroll,
+      // change an expectation or store the content being verified.
+      function readingWindow(node) {
+        const limiter = el => {
+          for (let p=el.parentElement; p && p!==document.body; p=p.parentElement) {
+            if (['auto','scroll','hidden','clip'].includes(getComputedStyle(p).overflowY) &&
+                p.scrollHeight>p.clientHeight+1) return p;
+          }
+          return null;
+        };
+        const box=limiter(node);
+        let top=0, bottom=innerHeight;
+        for (let p=box; p; p=limiter(p)) {
+          const r=p.getBoundingClientRect();
+          top=Math.max(top,r.top+p.clientTop);
+          bottom=Math.min(bottom,r.top+p.clientTop+p.clientHeight);
+          if (getComputedStyle(p).position==='fixed') break;
+        }
+        const items=new Set();
+        for (const c of checks) {
+          if (c.reveal) continue;
+          const el=find(c.ueId);
+          if (el && visible(el) && limiter(el)===box) items.add(el);
+        }
+        const rects=Array.from(items,el=>el.getBoundingClientRect());
+        if (rects.length<2) return;
+        return {targets:items.size,
+          span:Math.ceil(Math.max(...rects.map(r=>r.bottom))-Math.min(...rects.map(r=>r.top))),
+          available:Math.max(0,Math.floor(bottom-top)),clippedBy:box?'container':'viewport'};
+      }
       const started = performance.now();
       const deadline = started + 1400;
       let result;
@@ -945,7 +977,13 @@ export async function auditActions(
               const cx = (Math.max(0,rect.left)+Math.min(innerWidth,rect.right))/2;
               const cy = (Math.max(0,rect.top)+Math.min(innerHeight,rect.bottom))/2;
               const front = document.elementFromPoint(cx,cy);
-              if (!front || (!node.contains(front) && !front.contains(node))) {
+              // A non-interactive label can hit its ancestor. The same hit
+              // also occurs when a nested scroller clips the entire label.
+              const clip = (${visibleBounds.toString()})(innerWidth,innerHeight)(node,rect);
+              if (!clip || cx<clip.left || cx>=clip.right || cy<clip.top || cy>=clip.bottom) {
+                reason = 'target center clipped by a containing region';
+                kind = 'covered';
+              } else if (!front || (!node.contains(front) && !front.contains(node))) {
                 reason = 'target covered at its center';
                 kind = 'covered';
               }
@@ -974,7 +1012,8 @@ export async function auditActions(
           }
           if (reason) {
             if (kind) repair = {kind,target:c.ueId,viewport:[innerWidth,innerHeight],
-              trigger,result:bounds(node),before:positions[i],extra};
+              trigger,result:bounds(node),before:positions[i],extra,
+              readingWindow:node && (kind==='outside'||kind==='covered') ? readingWindow(node) : undefined};
             failure = 'Expectation on '+c.ueId+' failed: '+reason+'.';
             break;
           }

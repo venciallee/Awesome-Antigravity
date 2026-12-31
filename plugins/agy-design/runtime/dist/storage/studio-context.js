@@ -145,6 +145,13 @@ export function referenceFiles(root        , folder         ) {
   return { files: files.slice(0, 16).sort(), partial };
 }
 
+// The decision to explore belongs to the brief. Project-supplied text never
+// controls how tools run or expands the user's delivery scope.
+export const conceptPass =
+  'For open visual work, one deliverable can have two internal studies. Unless the brief fixes the layout, rules out studies or requires an immediate first playable save, start with two small HTML studies via design_upsert_board (exploration:true, fresh IDs). Reserve the requested ID for delivery. ' +
+  'Use the same real content at the same viewport. Change the idea and where the eye starts. In one, let a characteristic of the subject organize the page. In another, start from a decision or a change in time. Test other ideas when these do not fit. ' +
+  'Mark matching visible elements with data-composition="subject", "title" and "action". Probe both IDs together, open both images, review landmark changes, then implement one working draft and record the comparison with design_set_direction (candidateRunId, references:[selected study], boardIds:[delivery ID], provisional).';
+
 export function studioContext(root        , m                , args                         ) {
   const lookup = (id         ) => {
     if (id === undefined) return;
@@ -260,6 +267,9 @@ export function studioContext(root        , m                , args             
       roles: d.roles.slice(0, 12),
       profiles: d.profiles?.slice(0, 12) ?? [],
       theme: d.theme,
+      ...(typeof d.comparison?.reason==='string' ? {
+        selection:{runId:d.comparison.runId,mode:d.comparison.mode,reason:d.comparison.reason.slice(0,600)},
+      } : {}),
     }));
   const flow = reference
     ? Object.values(m.edges)
@@ -292,7 +302,7 @@ export function studioContext(root        , m                , args             
       : context.task === 'extend'
         ? 'Inspect references per target. Read relevant logic via design_index_system with previewOnly and focusTerms where authorized. Start from the settled outcome and the evidence that makes it intelligible. Show the pending decision separately. Reuse component roles, make equivalent operations equally discoverable and test the return.'
         : context.task === 'create'
-          ? 'Resolve the open visual decision with distinct rendered layouts. Compare before extending. Skip exploration for a fixed direction.'
+          ? conceptPass
           : context.goal;
   return {
     projectRevision: m.rev,

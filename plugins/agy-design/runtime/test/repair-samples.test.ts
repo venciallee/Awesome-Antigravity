@@ -9,6 +9,35 @@ import { createDesignMcpServer } from '../src/mcp/server.ts';
 import { findChromiumBinary } from '../src/export/cdp.ts';
 import { ensureDesignWorkspace, upsertBoard } from '../src/storage/workspace.ts';
 
+test('failed visibility reports the shared scroll window and omits independent results and user copy', {
+  skip: !findChromiumBinary(),
+}, async t=>{
+  const root=mkdtempSync(join(tmpdir(),'reading-window-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  ensureDesignWorkspace(root);
+  upsertBoard(root,{id:'choices',platform:'web',w:600,h:700,
+    html:'<main><button data-ue-id="start" data-action="select">Choose</button>'+
+      '<section><div data-ue-id="first">First</div><div data-ue-id="other">Second</div></section>'+
+      '<output data-ue-id="result">Pending</output></main>',
+    css:'section{height:130px;overflow-y:auto}section div{height:480px}button{min-height:48px}',
+    logicJs:'onAction("select",()=>boardRoot.querySelector("output").textContent="Synthetic example")'});
+  const server=createDesignMcpServer({defaultWorkspaceRoot:root});
+  const response=await server.handleMessage({id:1,jsonrpc:'2.0',method:'tools/call',params:{
+    name:'design_probe',arguments:{boardIds:['choices'],layers:[3],interactionChecks:[{
+      boardId:'choices',click:'start',expect:[
+        {ueId:'other',text:'Second'},{ueId:'first',text:'First'},
+        {ueId:'result',text:'Synthetic example',change:'updates'},
+      ],
+    }]},
+  }});
+  const r=response?.result as {content:{text:string}[];structuredContent:{interactions:InteractionResult[]}};
+  const sample=r.structuredContent.interactions[0]!;
+  assert.equal(sample.passed,false);
+  assert.deepEqual(sample.repair?.readingWindow,{targets:2,span:960,available:130,clippedBy:'container'});
+  assert(!JSON.stringify(sample.repair).includes('Synthetic example'));
+  assert.match(r.content[0]!.text,/full result boxes/);
+});
+
 test('the paired success must match the board and occurrence; keep distinct failure kinds and scales', () => {
   const step: InteractionResult = {
     boardId: 'x',
