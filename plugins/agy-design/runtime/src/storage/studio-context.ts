@@ -323,7 +323,7 @@ export function studioContext(root: string, m: CanvasManifest, args: Record<stri
       ? {
           referenceSet,
           referencePolicy:
-            'Local source samples only. Match each requested platform and state to its own render. Missing examples are unverified. Never average palettes or infer approval.',
+            'Local source samples only. For equal text roles start with the same-platform size and lineHeight pair in inline.reading. Keep scalable type. Verify the rendered reading order and adapt spacing when needed. Match each requested platform and state to its own render. Missing examples are unverified. Never average palettes or infer approval.',
         }
       : {}),
     alternatives: candidates

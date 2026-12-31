@@ -660,21 +660,50 @@ export function inlineReference(source        ) {
   const fills = new Map                (),
     type = new Map                ();
   const remember = (m                     , key        ) => m.set(key, (m.get(key) ?? 0) + 1);
-  const tags = scanHtmlTags(source.slice(0, 262144)).filter(
-    (t) => t.kind === 'open' && !RAW_TEXT_TAGS.has(t.tagName),
-  );
-  const body = tags.findIndex((t) => t.tagName === 'body');
+  const sampleSource = source.slice(0, 262144);
+  const tokens = scanHtmlTags(sampleSource);
+  const tags                                                   = [];
+  const reading = new Map                                                            ();
+  const ancestors           = [];
+  let hiddenAt = -1;
+  for (const [i, tag] of tokens.entries()) {
+    if (tags.length >= 600) break;
+    const name = tag.tagName;
+    if (tag.kind === 'close') {
+      const start = ancestors.lastIndexOf(name);
+      if (start !== -1) ancestors.length = start;
+      if (hiddenAt >= ancestors.length) hiddenAt = -1;
+      continue;
+    }
+    if (RAW_TEXT_TAGS.has(name)) continue;
+    const style = parseCssDeclarations(tag.attrs.get('style') ?? '');
+    const hidden = hiddenAt >= 0 || ['template','noscript','svg'].includes(name) ||
+      tag.attrs.has('hidden') || tag.attrs.get('aria-hidden') === 'true' ||
+      style.get('display') === 'none' || style.get('visibility') === 'hidden' || style.get('opacity') === '0';
+    if (!tag.selfClosing && !isVoidTag(name)) {
+      if (hidden && hiddenAt < 0) hiddenAt = ancestors.length;
+      ancestors.push(name);
+    }
+    if (hidden) continue;
+    tags.push({tag,style});
+    // Keep measures from one declaration together. Never assemble a font and
+    // leading from unrelated frequency lists or emit any reference copy.
+    const kind = name === 'p' ? 'paragraph' : /^h[1-6]$/.test(name) ? name : name === 'button' ? 'button' : '';
+    if (!kind || !sampleSource.slice(tag.end, tokens[i+1]?.start).replace(/<!--[\s\S]*?-->/g,'').trim()) continue;
+    if (kind === 'paragraph' && ancestors.some(a => ['nav','button','code','pre'].includes(a))) continue;
+    const font = style.get('font-size') ?? '', leading = style.get('line-height') ?? '';
+    if (!size.test(font) || !parseFloat(font) || !parseFloat(leading) ||
+        !(size.test(leading) || /^\d(?:\.\d{1,5})?$/.test(leading) || /^\d{1,3}(?:\.\d{1,5})?%$/.test(leading))) continue;
+    reading.set([kind,font,leading].join('/'), {kind,size:font,lineHeight:leading});
+  }
+  const body = tags.findIndex(t => t.tag.tagName === 'body');
   let canvas                    , ink                    ;
-  for (const tag of tags.slice(Math.max(0, body), Math.max(0, body) + 600)) {
-    const raw = tag.attrs.get('style');
-    if (!raw || tag.attrs.has('hidden') || tag.attrs.get('aria-hidden') === 'true') continue;
-    const style = parseCssDeclarations(raw);
-    if (style.get('display') === 'none' || style.get('visibility') === 'hidden') continue;
+  for (const {tag,style} of tags.slice(Math.max(0,body))) {
     const fill = style.get('background-color') ?? style.get('background') ?? '',
       radius = style.get('border-radius') ?? '';
     const color = style.get('color') ?? '',
       font = style.get('font-size') ?? '';
-    if (tag === tags[0] || tag === tags[body] || tag === tags[body + 1]) {
+    if (tag === tags[0]?.tag || tag === tags[body]?.tag || tag === tags[body + 1]?.tag) {
       if (hex.test(fill)) canvas ??= fill;
       if (hex.test(color)) ink ??= color;
     }
@@ -692,6 +721,8 @@ export function inlineReference(source        ) {
         ...(ink ? { ink } : {}),
         surfaces: sample(fills, 5),
         fontSizes: sample(type, 6),
+        ...(reading.size ? { reading: [...reading.values()].sort((a,b)=>
+          Number(b.kind==='paragraph')-Number(a.kind==='paragraph')).slice(0,8) } : {}),
       }
     : undefined;
 }

@@ -8,6 +8,7 @@ export function renderedStyles() {
     { fill: string; radius: string; width: number; height: number; count: number; role?: string }
   >();
   const spacing = new Map<string, number>();
+  const paragraphs = new Map<string, { size: string; lineHeight: string; count: number }>();
   const text = new Map<
     string,
     {
@@ -75,6 +76,13 @@ export function renderedStyles() {
       size = style.fontSize,
       weight = style.fontWeight,
       lineHeight = style.lineHeight;
+    if (el.localName === 'p' && !el.closest('button,[role=button],nav,pre,code,[inert],[aria-hidden=true]') &&
+        size.endsWith('px') && lineHeight.endsWith('px')) {
+      const key = size+'/'+lineHeight;
+      const pair = paragraphs.get(key);
+      if (pair) pair.count++;
+      else paragraphs.set(key,{size,lineHeight,count:1});
+    }
     const face = style.fontFamily
       .split(',')[0]
       ?.trim()
@@ -89,6 +97,7 @@ export function renderedStyles() {
     list.sort((a, b) => Number(!!b.role) - Number(!!a.role) || b.count - a.count).slice(0, 10);
   return {
     surfaces: pick([...surfaces.values()]),
+    ...(paragraphs.size ? {paragraphs: [...paragraphs.values()].slice(0,6)} : {}),
     type: pick([...text.values()]),
     spacing: [...spacing]
       .filter(([, n]) => n > 1)

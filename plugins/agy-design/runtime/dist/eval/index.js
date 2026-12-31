@@ -1,3 +1,4 @@
+import { readingReferences } from './reading-reference.js';
 import { recentChecks } from './plan-history.js';
 import { carryTargets,                      } from './revision-scope.js';
 import { compareDirectionLayouts, compositionFindings,                  } from './composition.js';
@@ -208,6 +209,7 @@ export function reviewHighlights(findings                               ) {
                                                       
                                           
                                                 
+                                                                
                         
                                 
                                         
@@ -691,6 +693,7 @@ export async function runDesignProbe(
 
   opts?.signal?.throwIfAborted();
   allFindings.push(...cdpRes.findings);
+  const readingReview=readingReferences(workspaceRoot,loaded.boards,groups,cdpRes.observed);
   const compositions=Object.fromEntries(cdpRes.compositions??[]);
   allFindings.push(...compositionFindings(targetBoards,cdpRes.compositions??new Map(),baseline?.compositions));
   const layoutReview=compareDirectionLayouts(groups,targetBoards,cdpRes.compositions??new Map());
@@ -860,7 +863,7 @@ export async function runDesignProbe(
     status:!passed?'failed':missing.length?'unverified':'passed',
     visual:profile==='formal'||profile==='handoff'?'required':'not-requested'};
   const fullReport = {
-    proof,routes,geometry,checkpoint,actionCoverage,...scope,
+    proof,routes,geometry,checkpoint,actionCoverage,readingReview,...scope,
     automaticTargets:carryTargets(automaticTargets, omissions),
     ...(targetBoards.every(b=>b.uid) ? {boardUids:Object.fromEntries(targetBoards.map(b=>[b.id,b.uid ]))} : {}),
     ...(carried ? {coverageFrom:carried.runId} : {}),
@@ -926,7 +929,7 @@ export async function runDesignProbe(
 
   return {
     proof,routes,comparison,images,review:{...review,highlights:reviewHighlights(uniqueFindings)},
-    compositions,actionCoverage,...scope,savedDrafts:Object.keys(checkpoint??{}),
+    compositions,readingReview,actionCoverage,...scope,savedDrafts:Object.keys(checkpoint??{}),
     reportPath,
     ...(cdpRes.contactSheetPath ? { contactSheetPath: cdpRes.contactSheetPath } : {}),
     passed:fullReport.passed,

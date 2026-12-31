@@ -1538,6 +1538,11 @@ export function createDesignMcpServer(opts?: {
           difference.missing.length+' automatic controls untested. Repeat with baselineRunId and repeatBaseline:true. '+
           JSON.stringify({changed:difference.changed.slice(0,6),missing:difference.missing.slice(0,8)}));
       }
+      if (res.readingReview?.length) {
+        lines.push('Paragraph size/line-height in CSS px against the selected same-platform reference: ' +
+          JSON.stringify(res.readingReview.slice(0,8)) +
+          '. Compare actual text at use size. Preserve the reading rhythm where roles match. Inspect narrow reflow before retaining a deliberate difference. No size-match score.');
+      }
       const highlights = res.review?.highlights ?? res.findings;
       const inactive = new Map<string, Set<string>>();
       for (const step of res.interactions ?? []) {
