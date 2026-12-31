@@ -7,6 +7,7 @@ import { readComposition,                 } from './composition.js';
 import { renderedStyles,                     } from './rendered-styles.js';
 import { inspectLabelInsets,labelFindings } from './control-layout.js';
 import { readControlSurface,                    } from './action-coverage.js';
+import { reflowSurfaceCss } from '../export/preview-layout.js';
 import { factIdentity } from './frame-facts.js';
 import { readRelationships, runJourneys,                                                   } from './continuity.js';
 import { mountImages } from './preview-assets.js';
@@ -157,7 +158,8 @@ ${expandHostSelectorsForLightDom(tweaksCss)}
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=${board.w}, initial-scale=1" />
-<style>@layer reset { :where(html) { background-color: ${backdrop}; } }
+<style>${reflowSurfaceCss(board)}
+@layer reset { :where(html) { background-color: ${backdrop}; } }
 html, body { margin: 0; padding: 0; width: ${board.w}px; min-height: ${board.h}px; }</style>
 ${cascadeStyle}
 </head>

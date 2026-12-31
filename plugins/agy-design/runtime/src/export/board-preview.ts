@@ -5,7 +5,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { compileBoard, expandHostSelectorsForLightDom } from '../compiler/index.ts';
 import { resolveActivePacks } from '../packs/index.ts';
 import { compileTweaksToCss, escapeHtmlText, inferMimeType, readManifest, readTweaks, resolveDesignPath } from '../storage/workspace.ts';
-import { previewLayout } from './preview-layout.ts';
+import { previewLayout, reflowSurfaceCss } from './preview-layout.ts';
 import { boardControllerScript, collectReferencedStarterScripts, resolvePreviewSurfaceMode } from '../compiler/preview.ts';
 
 const PREVIEW_MAX_INLINE_ASSET_BYTES = 4 * 1024 * 1024; // Match the CDP inline budget.
@@ -132,6 +132,7 @@ export function compileStandaloneBoardPreviewHtml(
   <title>${escapeHtmlText(board.label ?? board.id)} — AGY Design Preview</title>
   <style>
 ${previewCss}
+${layout.fit ? '' : reflowSurfaceCss(board)}
     :where(ag-ios-frame *, ag-android-frame *) { scrollbar-width: none; }
     :where(ag-ios-frame *, ag-android-frame *)::-webkit-scrollbar { display: none; }
     html, body {

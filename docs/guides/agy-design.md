@@ -119,6 +119,8 @@ For an existing reference, run `design_probe` on the reference and request `view
 
 For interactive previews, compare `viewports[].entry` before scrolling with the actual click result. The probe samples the first step’s filter, editor or trigger. Without a declared step it can sample the first enabled control in a visible `data-composition="action"` group. A partially visible or covered control merits a look at the captured opening image. A deliberate scroll can be appropriate. For detail panels, the requested words must be readable even when the document continues below the fold. During narrow replay, `ACTION-READING-ORDER` points to two screenshots when a trigger and its expected result swap vertical positions at double type. Review the sequence and any instructions that refer to the control by position.
 
+For a single responsive web page, set `data-mobile-layout="reflow"` on its outer element. In the generated standalone preview and browser review, a short page can now fill the available height while a long page keeps scrolling. The fallback leaves multi-root fragments, document templates and source-layout imports alone.
+
 **Diagnose a failed action.** The probe can show up to six examples with a missing or covered result, a value that was offscreen before the click, or a retained phrase whose surrounding text changed. Compare the failed step with its previous state and the corresponding success at another size when available. The rectangles give the left, top, right and bottom edges in CSS pixels. These hints do not change the result. Recheck the original plan after editing.
 
 **Try a narrow phone.** For a responsive iOS or Android screen, mark the outer HTML element with `data-mobile-layout="reflow"`. Use fluid widths, rem text and a vertical scrolling region. The standalone preview narrows without zooming and keeps the authored maximum size. The probe saves two local 320×740 captures, one at normal size and one with the root font size doubled and `--dt-scale` set to 2. Inspect `textSample` to see how many sampled labels actually grew. For a declared in-board sequence, `control` records the first target after scrolling at each text size and whether its center is reachable. The click sequence runs at the authored size. Set `narrowReplay: true` on the first interaction check of a phone board to repeat its full sequence in fresh 320px previews at both text sizes. This adds clicks and local screenshots. Review `narrowScale` on results and `clip` on failed viewports for the space needed, available space and any clipped control. This is a browser simulation. Device frames and existing unmarked boards still scale as artwork.
@@ -435,6 +437,8 @@ studio 视图优先列出参考源码中用到的继承角色，每页最多 24 
 **查看放大字号的画面。** 浏览器发现裁切或横向溢出时，报告会提供放大时的实际截图。若发生在弹层后的非活动容器，关闭弹层后再核对内容可达性。失败截图保留在本地评审记录中，不会替换正常画板截图。
 
 交互预览可对照滚动前的 `viewports[].entry` 和实际点击结果。它优先检查第一步的筛选框、编辑框或触发按钮。未声明交互时，可在 `data-composition="action"` 分组中采样首个可用控件。入口被遮挡或只露出一部分时，打开首屏截图判断是否需要重排。长文可以保留先阅读再操作的顺序。详情检查要求目标短语完整可读，后文可以延伸到屏幕下方。窄屏重放时，如果触发控件与预期结果在字号加倍后上下颠倒，`ACTION-READING-ORDER` 会标出两张对应截图。检查阅读顺序和依赖位置的操作提示。
+
+单根响应式网页可在最外层元素设置 `data-mobile-layout="reflow"`。独立预览和浏览器评审中，短页面能填满可用高度，长页面仍能自然滚动。多根片段、文档模板和保留原始布局的导入稿不会启用这一布局兜底。
 
 **定位操作失败的原因。** 检查结果最多展示六个代表画面，区分结果跑出屏幕、被遮挡、操作前不可见，以及目标短语仍在但周围文字变化等情况。可用时，对照前一步和同一步在其他尺寸下通过的画面。坐标按左、上、右、下排列，单位为 CSS 像素。提示不改变原有判定。修改后重新执行原计划。
 

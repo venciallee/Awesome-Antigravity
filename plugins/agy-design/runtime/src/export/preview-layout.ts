@@ -1,6 +1,20 @@
 import type { BoardEntry } from '../types.ts';
 import { requestsMobileReflow } from '../storage/html-patcher.ts';
 
+// A percentage minimum inside a block with only min-height resolves against
+// an indefinite height. A single grid track fills spare space and can still
+// grow with a reading page. Do not regroup unrelated siblings or imports.
+export function reflowSurfaceCss(board: BoardEntry) {
+  if (board.platform !== 'web' || board.tags?.includes('source-layout')) return '';
+  const content = ':not(style,script,template,meta,link)';
+  return `@layer reset {
+    :where(.ag-board-root:has(> [data-mobile-layout="reflow"]:not([data-doc-type])):not(:has(> ${content} ~ ${content}))) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }`;
+}
+
 export function mobileReflow(board: BoardEntry, html: string) {
   return (board.platform === 'ios' || board.platform === 'android') && requestsMobileReflow(html);
 }
