@@ -302,6 +302,8 @@ If a long list places a result outside the initial viewport, add `reveal: true` 
 
 On a reflowing mobile board, the probe can show two neighboring widths where repeated rows change height together. Compare clipping and how many rows remain visible. The bounded search may miss intermediate changes. These study images do not count as acceptance evidence.
 
+Check the original plan before accepting a change. The probe flags a smaller or removed resize minimum on a matching journey. A different acceptance test cannot prove the original issue is fixed. Inspect overlapping text in expanded, scrollable rows even when the container has grown.
+
 The probe reports planned and automatic clicks separately. Planned counts include both requested narrow replays, even when a text-size failure stops a sequence early. Review any single-character wrapping warning on the saved action frame.
 
 If a value loses its meaning without a label, test them together. For example, `{"ueId":"times","text":"18:45","reveal":true,"alongside":[{"ueId":"station","text":"North"},{"ueId":"status","text":"Late"}]}` scrolls toward the time and checks both exact labels in the same frame. Use one to four labels. Each sample starts at the horizontal origin of its scroll area. A failure includes the scrolled screenshot. Keep an immediate check when an opening result should already be visible.
@@ -658,6 +660,8 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 如果长列表需要滚动才能看到结果，可在该条预期上设置 `reveal: true`，并使用一段连续文字。探测先保存点击后原始画面，再滚动到目标并另存截图。要求同时可见时请省略这个选项。弹层往返请单独验证。
 
 在支持重排的移动画板上，若多行高度一起突变，探测可以给出相邻宽度的对照图。查看两侧的文字截断和首屏内容量。有限采样可能漏掉中间变化，诊断图不计入验收证据。
+
+同一路径降低或取消最小尺寸变化要求时，探测会提示复查之前的计划。新标准下通过不能证明原问题已解决。即使展开区域确实变高，也要检查滚动列表里的相邻行文字是否重叠。
 
 探测会分开报告计划点击与自动探索。开启窄屏复验后，两档字号的全部步骤都计入计划，即使字号检查失败而中断回放。看到单字折行提示时，请检查对应操作后的画面。
 

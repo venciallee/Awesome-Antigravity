@@ -59,6 +59,31 @@ test('retain the visual symptom and its screenshot when a check also fails', liv
   assert.equal(event.passed, false);
   assert.ok(event.screenshot);
   const issue = run.review!.highlights!.find((x) => x.id === 'STATE-LABEL-WRAP');
-  assert.ok(issue?.message.includes(event.screenshot!),JSON.stringify([event,run.review?.highlights]));
+  assert.ok(issue?.message.includes(event.screenshot!), JSON.stringify([event, run.review?.highlights]));
   assert.ok(run.findings.some((f) => f.id === 'ACTION-EXPECT'));
+});
+
+test('distinguishes text crossing adjacent flex rows from a healthy scrolling list', live, async () => {
+  const c = new RawCdpClient();
+  try {
+    await c.launch();
+    const inspect = async (extra: string) => {
+      const item = '<button><span>First line<br>Next line<br>Last line</span></button>';
+      await c.setContent(
+        '<!doctype html><style>section{display:flex;flex-direction:column;height:98px;overflow-y:auto;width:280px}button{display:flex;align-items:center;min-height:46px;overflow:visible;text-align:left;font:18px/24px sans-serif;' +
+          extra +
+          '}</style><section data-ue-id="list">' +
+          item.repeat(5) +
+          '</section>',
+      );
+      return (await frameFindings(c, 'gallery', 'step.png')).filter((f) => f.id === 'STATE-ROW-OVERLAP');
+    };
+    const issues = await inspect('');
+    assert.equal(issues[0]?.ueId, 'list');
+    assert.doesNotMatch(JSON.stringify(issues), /First line/);
+    assert.equal((await inspect('flex-shrink:0')).length, 0);
+    assert.equal((await inspect('overflow:hidden')).length, 0);
+  } finally {
+    await c.close();
+  }
 });

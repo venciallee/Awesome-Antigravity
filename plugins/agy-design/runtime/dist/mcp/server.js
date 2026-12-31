@@ -1557,6 +1557,9 @@ export function createDesignMcpServer(opts
       );
       const lines           = [res.summary];
       for (const difference of res.scopeDifferences ?? []) {
+        const relaxed=difference.changed.filter(c=>c.sizeChange?.relaxed);
+        if (relaxed.length) lines.push('An earlier size requirement was reduced or removed. This result cannot establish a repair under the earlier plan. ' +
+          JSON.stringify(relaxed.slice(0,4).map(c=>({board:c.boardId,step:c.step,...c.sizeChange}))));
         const scrolled=difference.changed.reduce((n,c)=>n+(c.nowAllowsScroll??0),0);
         if(scrolled) lines.push(scrolled+' previously in-view expectation(s) now use reveal:true. Check the original before claiming a repair. A reader may have to scroll to see the result.');
         lines.push('Prior task '+difference.runId+': '+difference.changed.length+' checks changed, '+
@@ -1579,7 +1582,7 @@ export function createDesignMcpServer(opts
         const ids = [...inactive].slice(0,6).map(([board,actions])=>[board,[...actions].slice(0,16)]);
         lines.push('Buttons without observed feedback by board: '+JSON.stringify(ids)+'. Retain the buttons and their IDs. Repair the local task or mark its limits. Converting an unresolved control to decoration loses coverage. Keep unrelated controls intact. Replay the original plan.');
       }
-      for (const item of highlights.filter(f => f.id === 'STATE-LABEL-WRAP'))
+      for (const item of highlights.filter(f => f.id === 'STATE-LABEL-WRAP'||f.id === 'STATE-ROW-OVERLAP'))
         lines.push('Check lettering at ' + item.boardId + '/' + (item.ueId ?? 'control') + '. ' + item.message + ' ' + item.fixHint);
       const hidden = highlights.find(f => f.id === 'STATE-HIDDEN-TEXT');
       if (hidden) lines.push('STATE-HIDDEN-TEXT ' + hidden.boardId + '/' +

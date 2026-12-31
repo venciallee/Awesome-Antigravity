@@ -104,17 +104,84 @@ export function singleGlyphLines(bounds: typeof visibleBounds) {
   }
 }
 
+// A capped scrolling column may shrink its rows after it opens. Look
+// for an actual intersection between text fragments from adjacent rows,
+// not a large scrollHeight or the mere presence of a max-height.
+export function adjacentTextCollision(bounds: typeof visibleBounds) {
+  const root = document.getElementById('ag-preview-root') ?? document.body;
+  const clip = bounds(innerWidth, innerHeight);
+  const range = document.createRange();
+  let remaining = 800;
+  function fragments(row: Element) {
+    const nodes = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    const lines = [];
+    for (let n=nodes.nextNode(); n && remaining>0; n=nodes.nextNode()) {
+      remaining--;
+      const el = n.parentElement;
+      if (!el || !n.textContent?.trim() || el.closest('script,style,svg,[aria-hidden=true],[hidden],[inert]')) continue;
+      let layer=false;
+      for(let p:Element|null=el; p && p!==row;p=p.parentElement) {
+        if (['sticky','absolute','fixed'].includes(getComputedStyle(p).position)) {layer=true;break;}
+      }
+      if (layer) continue;
+      range.selectNodeContents(n);
+      for (const r of Array.from(range.getClientRects()).slice(0,32)) {
+        const b = clip(el,r,true);
+        if (b && b.right-b.left>=5 && b.bottom-b.top>=6) lines.push(b);
+        if (lines.length===48) return lines;
+      }
+    }
+    return lines;
+  }
+  for (const parent of Array.from(root.querySelectorAll<HTMLElement>('div,section,main,article,ul,ol,[role=list]')).slice(0,400)) {
+    if (remaining<=0) return;
+    if (parent.childElementCount<2 || !parent.clientHeight || parent.scrollHeight<=parent.clientHeight+1) continue;
+    const css = getComputedStyle(parent);
+    if (!['auto','scroll'].includes(css.overflowY) || !css.display.includes('flex') ||
+        css.flexDirection!=='column' || !clip(parent,parent.getBoundingClientRect())) continue;
+    let previous;
+    for (const row of Array.from(parent.children).slice(0,128)) {
+      if (!(row instanceof HTMLElement) || !row.getClientRects().length) continue;
+      const box=row.getBoundingClientRect();
+      const style=getComputedStyle(row);
+      if (!clip(row,box) || ['sticky','absolute','fixed'].includes(style.position)) {
+        previous=undefined;
+        continue;
+      }
+      const spill=style.overflowY==='visible' && row.scrollHeight>row.clientHeight+1;
+      const lines=fragments(row);
+      if (previous && (spill||previous.spill) && previous.bottom<=box.top+1) {
+        for(const a of previous.lines) for(const b of lines) {
+          const left=Math.max(a.left,b.left),right=Math.min(a.right,b.right);
+          const top=Math.max(a.top,b.top),bottom=Math.min(a.bottom,b.bottom);
+          if (right-left<5 || bottom-top<.35*Math.min(a.bottom-a.top,b.bottom-b.top)) continue;
+          const hit=document.elementFromPoint((left+right)/2,(top+bottom)/2);
+          if (!row.contains(hit) && !previous.row.contains(hit)) continue;
+          return {id:parent.dataset.ueId?.slice(0,96),overlap:Math.round(bottom-top)};
+        }
+      }
+      previous={row,lines,spill,bottom:box.bottom};
+    }
+  }
+}
+
 export async function frameFindings(
   client: RawCdpClient,
   boardId: string,
   image: string,
 ): Promise<EvalFinding[]> {
-  const {conflict, exposed, squeezed} = await client.evaluate<{conflict?: ReturnType<typeof compareCopies>; exposed?: string; squeezed?: ReturnType<typeof singleGlyphLines>}>(
+  const {conflict, exposed, squeezed, collision} = await client.evaluate<{conflict?: ReturnType<typeof compareCopies>; exposed?: string; squeezed?: ReturnType<typeof singleGlyphLines>; collision?:ReturnType<typeof adjacentTextCollision>}>(
     '({conflict:(' + compareCopies.toString() + ')(' + factIdentity.toString() + ',' + visibleBounds.toString() +
     '),exposed:(' + paintedHiddenText.toString() + ')(' + visibleBounds.toString() +
-    '),squeezed:(' + singleGlyphLines.toString() + ')(' + visibleBounds.toString() + ')})',
+    '),squeezed:(' + singleGlyphLines.toString() + ')(' + visibleBounds.toString() +
+    '),collision:(' + adjacentTextCollision.toString() + ')(' + visibleBounds.toString() + ')})',
   );
   const findings: EvalFinding[] = [];
+  if (collision) findings.push({
+    boardId,ueId:collision.id,id:'STATE-ROW-OVERLAP',severity:'P1',category:'layout',layer:3,
+    message:'Adjacent rows overlap by '+collision.overlap+'px of text in a scrollable column in '+image+'.',
+    fixHint:'Keep the scroll area bounded but let each row take its content height. Check flex-shrink and wrap the trailing values.',
+  });
   if (squeezed) findings.push({
     boardId, ueId:squeezed.id, id:'STATE-LABEL-WRAP', severity:'P2', category:'layout', layer:3,
     message:'A horizontal control label occupies '+squeezed.lines+' lines with one grapheme each in '+image+

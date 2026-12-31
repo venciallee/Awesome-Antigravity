@@ -197,6 +197,7 @@ export function reviewHighlights(findings                               ) {
   return [
     ...pick('STATE-HIDDEN-TEXT',1),
     ...pick('STATE-LABEL-WRAP',2),
+    ...pick('STATE-ROW-OVERLAP',2),
     ...pick('SYSTEM-EMPHASIS',4),
     ...pick('ROW-STATE-CHANGE',4),
   ];

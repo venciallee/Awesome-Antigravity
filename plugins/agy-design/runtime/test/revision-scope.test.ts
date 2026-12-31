@@ -76,3 +76,17 @@ test('avoid inferring a revision across new board identities, different tasks or
   assert.equal(compareActionScope(prior,{...now,checks:[next,check]}),undefined);
   assert.equal(compareActionScope(prior,{...now,checks:[]}),undefined);
 });
+
+test('compare signed size thresholds for the same target without equating different tasks', () => {
+  const sized = (minDelta:number,ueId='list',axis:'width'|'height'='height')=>({...check,resize:{minDelta,ueId,axis}});
+  const change=(a:typeof check,b:typeof check)=>compareActionScope({...prior,checks:[a]},{...now,checks:[b]})?.changed[0]?.sizeChange;
+  assert.deepEqual(change(sized(70),sized(48)),{axis:'height',before:70,after:48,relaxed:true});
+  assert.equal(change(sized(-70),sized(-48))?.relaxed,true);
+  assert.equal(change(sized(70),check)?.relaxed,true);
+  assert.equal(change(check,sized(70))?.relaxed,false);
+  assert.equal(change(sized(48),sized(70))?.relaxed,false);
+  assert.equal(change(sized(70),sized(48,'other')),undefined);
+  assert.equal(change(sized(70),sized(48,'list','width')),undefined);
+  assert.equal(change(sized(-70),sized(48)),undefined);
+  assert.equal(change(sized(70),sized(70)),undefined);
+});

@@ -29,7 +29,8 @@ export function compareActionScope(before: RecordedActions, now: CurrentActions)
         (!boardUids || (Object.hasOwn(boardUids, id) && boardUids[id] === now.boards.get(id))))) return;
   if (!before.checks.length || before.checks.length !== now.checks.length ||
       !before.checks.every(s => clean(s.click) && now.boards.has(s.boardId))) return;
-  const changed: { boardId: string; click: string; step: number; nowAllowsScroll?: number }[] = [];
+  type SizeChange = { axis: 'width'|'height'; before: number|null; after: number|null; relaxed: boolean };
+  const changed: { boardId: string; click: string; step: number; nowAllowsScroll?: number; sizeChange?: SizeChange }[] = [];
   for (const boardId of boardIds) {
     const prev = before.checks.filter(s => s.boardId === boardId);
     const next = now.checks.filter(s => s.boardId === boardId);
@@ -37,12 +38,24 @@ export function compareActionScope(before: RecordedActions, now: CurrentActions)
     for (const [index, step] of prev.entries()) {
       const current = next[index]!;
       if (step.click !== current.click ||
-          !isDeepStrictEqual(step.filter, current.filter) || !isDeepStrictEqual(step.edit, current.edit) ||
-          !isDeepStrictEqual(step.resize, current.resize)) return;
+          !isDeepStrictEqual(step.filter, current.filter) || !isDeepStrictEqual(step.edit, current.edit)) return;
+      const a=step.resize, b=current.resize;
+      let sizeChange: SizeChange | undefined;
+      if (!isDeepStrictEqual(a,b)) {
+        // A switched target, axis or direction asks a different question.
+        // A smaller minimum on the same motion weakens the original test.
+        if (a && b && (a.ueId!==b.ueId || a.axis!==b.axis ||
+            Math.sign(a.minDelta)!==Math.sign(b.minDelta))) return;
+        const axis=a?.axis ?? b?.axis;
+        if ((axis!=='width' && axis!=='height') || [a,b].some(s=>s!==undefined&&
+          (!Number.isInteger(s?.minDelta)||!s.minDelta||Math.abs(s.minDelta)>4096))) return;
+        sizeChange={axis,before:a?.minDelta??null,after:b?.minDelta??null,
+          relaxed:!!a&&(!b||Math.abs(b.minDelta)<Math.abs(a.minDelta))};
+      }
       if (!isDeepStrictEqual(step, current)) {
         const nowAllowsScroll = current.expect.filter(e => e.reveal && step.expect.some(previous =>
           previous.ueId === e.ueId && !previous.reveal)).length;
-        changed.push({boardId, click:step.click, step:index+1, ...(nowAllowsScroll ? {nowAllowsScroll} : {})});
+        changed.push({boardId, click:step.click, step:index+1, ...(nowAllowsScroll ? {nowAllowsScroll} : {}), ...(sizeChange ? {sizeChange} : {})});
       }
     }
   }
