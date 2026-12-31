@@ -1,3 +1,5 @@
+import { recentChecks } from './plan-history.ts';
+import { carryTargets, type ScopeDifference } from './revision-scope.ts';
 import { compareDirectionLayouts, compositionFindings, type Composition } from './composition.ts';
 import { automaticCoverage, selectedPairs, compareThemes, missingActionFindings, pairedChecks, type ActionCoverage, type ThemePair } from './action-coverage.ts';
 import { compareRuns, readRun, unresolvedCoverage, verifiedShots, saveDraftSources, replayInputs } from './revisions.ts';
@@ -205,6 +207,7 @@ export interface RunDesignProbeResult {
   readonly savedDrafts?:string[];
   readonly comparison?:ReturnType<typeof compareRuns>;
   readonly actionCoverage?:ActionCoverage;
+  readonly scopeDifferences?: ScopeDifference[];
   readonly proof?:Proof;
   readonly routes?:StepResult[];
   readonly viewports?: ViewportResult[];
@@ -714,6 +717,15 @@ export async function runDesignProbe(
   const carried = baseline ? undefined : unresolvedCoverage(workspaceRoot, build, planHash, boardIds);
   const {summary:actionCoverage,targets:automaticTargets}=automaticCoverage(baseline??carried,interactions);
   allFindings.push(...missingActionFindings(actionCoverage.lost));
+  const identities = new Map(targetBoards.map(b => [b.id, b.uid]));
+  // A changed assertion is a separate test. Keep its result, but report the
+  // earlier task and any controls now unaccounted for, even after an unrelated run.
+  const history = !baseline && !carried && checks.length && cdpRes.chromiumAvailable && !staticOnlyRequested
+    ? recentChecks(workspaceRoot, boardIds, boardIds, build, { boards: identities, checks, steps: interactions })
+    : undefined;
+  const scopeDifferences = history?.plans.flatMap(p => p.difference ?? []) ?? [];
+  const omissions = scopeDifferences.filter(s => s.missing.length);
+  const scope = scopeDifferences.length ? {scopeDifferences} : {};
   for (const id of new Set(playbackChecks.map(step => step.boardId))) {
     if (playback.filter(s => s.boardId === id).length !== playbackChecks.filter(s => s.boardId === id).length) {
       allFindings.push({
@@ -799,6 +811,7 @@ export async function runDesignProbe(
     (limitedClicks ? ` Limited to feedback or a control change: ${limitedClicks}.` : '') +
     (verifiedReturns ? ` Verified detail round trips: ${verifiedReturns}.` : '') +
     (baseline ? ` Baseline: ${actionCoverage.retained}/${actionCoverage.expected} automatic targets retained, ${actionCoverage.added} new.` : '') +
+    (scopeDifferences.length ? ' Earlier checks for the same actions differ. Compare the original plan before claiming a repair.' : '') +
     (carried ? ' Prior coverage retained from ' + carried.runId + ' for the same build and plan.' : '') +
     (playbackChecks.length ? ` Playback: ${playback.filter(s => s.passed).length}/${playbackChecks.length}.` : '');
 
@@ -847,7 +860,9 @@ export async function runDesignProbe(
     status:!passed?'failed':missing.length?'unverified':'passed',
     visual:profile==='formal'||profile==='handoff'?'required':'not-requested'};
   const fullReport = {
-    proof,routes,geometry,checkpoint,automaticTargets,actionCoverage,
+    proof,routes,geometry,checkpoint,actionCoverage,...scope,
+    automaticTargets:carryTargets(automaticTargets, omissions),
+    ...(targetBoards.every(b=>b.uid) ? {boardUids:Object.fromEntries(targetBoards.map(b=>[b.id,b.uid!]))} : {}),
     ...(carried ? {coverageFrom:carried.runId} : {}),
     themePairs,controls:Object.fromEntries(cdpRes.surfaces??[]),
     observed:Object.fromEntries(cdpRes.observed??[]),compositions,layoutReview:layoutReview.comparisons,
@@ -893,6 +908,13 @@ export async function runDesignProbe(
     fullReport.passed=false;
     fullReport.summary=(passed?'UNVERIFIED revision. Current checks: ':'')+summary+' Revision: '+comparison.status+'.';
   }
+  if (omissions.length) {
+    proof.missing.push('prior controls unverified for the same task');
+    if (proof.status === 'passed') proof.status='unverified';
+    fullReport.passed=false;
+    fullReport.summary=(passed?'UNVERIFIED revision. Current checks: ':'')+summary+
+      ' Missing prior controls. Replay '+omissions[0]!.runId+' or document the scope change.';
+  }
   const review={images:packet.images.length,batches:packet.batches,digest:packet.digest,gaps:packet.gaps};
   if(packet.gaps.some(g=>g!=='No explicit journey') && cdpRes.chromiumAvailable && !staticOnlyRequested){
     proof.missing.push('incomplete review evidence');
@@ -904,7 +926,7 @@ export async function runDesignProbe(
 
   return {
     proof,routes,comparison,images,review:{...review,highlights:reviewHighlights(uniqueFindings)},
-    compositions,actionCoverage,savedDrafts:Object.keys(checkpoint??{}),
+    compositions,actionCoverage,...scope,savedDrafts:Object.keys(checkpoint??{}),
     reportPath,
     ...(cdpRes.contactSheetPath ? { contactSheetPath: cdpRes.contactSheetPath } : {}),
     passed:fullReport.passed,

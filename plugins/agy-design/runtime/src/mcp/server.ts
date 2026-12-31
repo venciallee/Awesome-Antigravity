@@ -11,7 +11,7 @@ import { repairSamples } from '../eval/repair.ts';
 import { recentChecks } from '../eval/plan-history.ts';
 import { currentProof,recordReview } from '../eval/proof.ts';
 import { layerHashes, type SourceEdit } from '../storage/source-edit.ts';
-import { checkController } from '../eval/static-probes.ts';
+import { checkController, controlChanges } from '../eval/static-probes.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -141,6 +141,16 @@ interface JsonRpcRequest {
 
 function errorReply(id: JsonRpcRequest['id'], code: number, message: string): Record<string, unknown> {
   return { jsonrpc: '2.0', id: id ?? null, error: { code, message } };
+}
+
+function earlierControls(root: string, id: string) {
+  try {
+    if (isWorkspaceInitialized(root) && Object.hasOwn(readManifest(root).boards,id))
+      return compileBoard(root,id,{bypassCache:true}).ueIdIndex;
+  } catch {
+    // A broken previous draft should still be repairable.
+  }
+  return [];
 }
 
 function controllerNotes(warnings: ReturnType<typeof checkController>) {
@@ -1056,6 +1066,9 @@ export function createDesignMcpServer(opts?: {
         const current={...studio,...guidance,
           ...(designDocument?{designDocument}:{}),
           ...(recent?{recentChecks:recent}:{}),
+          ...(recent?.plans.some(p=>p.automatic) ? {
+            actionReview:'The selected board has earlier automatic failures. Preserve IDs and semantic controls. Inspect the actual result of each click and repeat the saved plan. Do not hide an inactive control to clear a finding.',
+          } : {}),
           ...(observed?{renderedReference:{boardId:ref,runId:run!.proof.runId,source:'observed at authored size, not a project token definition',...observed,rowGroups:run!.compositions?.[ref]?.rowGroups}}:{}),
           probe:run?{runId:run.proof.runId,status:proof.status,build:run.proof.build,planHash:run.proof.planHash,
           ...(target && args.runId ? {draftSource:draftReference(workspaceRoot,run,target.id)}:{}),
@@ -1220,6 +1233,9 @@ export function createDesignMcpServer(opts?: {
           Object.keys(args).some(k => !['id', 'workspaceRoot', 'sourceEdit'].includes(k))) {
         throw new Error('Do not mix sourceEdit with a full save or metadata changes');
       }
+      const compareControls = !opts?.createOnly && (typeof args.html === 'string' ||
+        (args.sourceEdit as SourceEdit | undefined)?.layer === 'html');
+      const previous = compareControls ? earlierControls(workspaceRoot, id) : [];
       const { manifest, board, cssFile, logicFile } = args.sourceEdit !== undefined
         ? editBoardLayer(workspaceRoot, id, args.sourceEdit as SourceEdit)
         : upsertBoard(workspaceRoot, {
@@ -1246,7 +1262,10 @@ export function createDesignMcpServer(opts?: {
         dominantBg: typeof args.dominantBg === 'string' ? args.dominantBg : undefined,
       });
       const compiled = compileBoard(workspaceRoot, board.id, { bypassCache: true });
-      const interactionWarnings = checkController(board.id, compiled.logicJs, compiled.html);
+      const interactionWarnings = [
+        ...controlChanges(board.id,previous,compiled.ueIdIndex),
+        ...checkController(board.id, compiled.logicJs, compiled.html),
+      ];
       const preview = writeStandaloneBoardPreview(workspaceRoot, board.id, { pluginRoot });
       recordRecentProject(workspaceRoot);
       const hashes = layerHashes(workspaceRoot, board);
@@ -1308,6 +1327,7 @@ export function createDesignMcpServer(opts?: {
       const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
       const boardId = String(args.boardId ?? '').trim();
       if (!boardId) throw new Error('boardId is required');
+      const previous = typeof args.html === 'string' ? earlierControls(workspaceRoot, boardId) : [];
       const { manifest, board } = patchBoard(workspaceRoot, {
         lightingPatch: args.lightingPatch as { lighting?: string; lightingPreset?: string } | undefined,
         boardId,
@@ -1328,7 +1348,10 @@ export function createDesignMcpServer(opts?: {
             : undefined,
       });
       const compiled = compileBoard(workspaceRoot, board.id, { bypassCache: true });
-      const interactionWarnings = checkController(board.id, compiled.logicJs, compiled.html);
+      const interactionWarnings = [
+        ...controlChanges(board.id,previous,compiled.ueIdIndex),
+        ...checkController(board.id, compiled.logicJs, compiled.html),
+      ];
       const preview = writeStandaloneBoardPreview(workspaceRoot, board.id, { pluginRoot });
       recordRecentProject(workspaceRoot);
       return okResult(
@@ -1510,7 +1533,22 @@ export function createDesignMcpServer(opts?: {
         (a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9),
       );
       const lines: string[] = [res.summary];
+      for (const difference of res.scopeDifferences ?? []) {
+        lines.push('Prior task '+difference.runId+': '+difference.changed.length+' checks changed, '+
+          difference.missing.length+' automatic controls untested. Repeat with baselineRunId and repeatBaseline:true. '+
+          JSON.stringify({changed:difference.changed.slice(0,6),missing:difference.missing.slice(0,8)}));
+      }
       const highlights = res.review?.highlights ?? res.findings;
+      const inactive = new Map<string, Set<string>>();
+      for (const step of res.interactions ?? []) {
+        if (step.mode !== 'auto' || step.passed || step.detail !== 'No visible text or control state changed after click.') continue;
+        if (!inactive.has(step.boardId)) inactive.set(step.boardId, new Set());
+        inactive.get(step.boardId)!.add(step.click);
+      }
+      if (inactive.size) {
+        const ids = [...inactive].slice(0,6).map(([board,actions])=>[board,[...actions].slice(0,16)]);
+        lines.push('Buttons without observed feedback by board: '+JSON.stringify(ids)+'. Retain the buttons and their IDs. Repair the local task or mark its limits. Converting an unresolved control to decoration loses coverage. Keep unrelated controls intact. Replay the original plan.');
+      }
       const hidden = highlights.find(f => f.id === 'STATE-HIDDEN-TEXT');
       if (hidden) lines.push('STATE-HIDDEN-TEXT ' + hidden.boardId + '/' +
         (hidden.ueId ?? 'panel') + ' ' + hidden.message + ' ' + hidden.fixHint);

@@ -56,6 +56,12 @@ test(
     assert.equal(unlinked.interactions!.length,b.interactions!.length);
     const different = await runDesignProbe(dir, { interactionChecks: [{...check,expect:[{ueId:'result',text:'Read',exact:true}]}] });
     assert(!different.actionCoverage?.lost.length);
+    assert(different.scopeDifferences?.some(s=>s.changed.length===1&&s.missing.some(a=>a.click==='snooze')));
+    assert(different.proof?.missing.includes('prior controls unverified for the same task'));
+    assert.equal(different.passed,false);
+    const samePlan = await runDesignProbe(dir, { interactionChecks:[check] });
+    assert(samePlan.scopeDifferences?.some(s=>s.missing.some(a=>a.click==='snooze')));
+    assert.equal(samePlan.passed,false);
     const c = await runDesignProbe(dir, { baselineRunId: b.proof!.runId, repeatBaseline: true });
     assert(c.findings.some((x) => x.id === 'ACTION-LOST' && x.ueId === 'snooze'));
     upsertBoard(dir, board('night', later));

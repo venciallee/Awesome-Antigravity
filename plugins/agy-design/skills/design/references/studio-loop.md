@@ -6,7 +6,7 @@ Use the selected project root for every call. Keep notes outside the product. Ne
 
 - For a new direction or explicit recomposition, use [concept selection](./concept-selection.md). Compare real renders with the same content. Keep the strongest evidence and record a provisional direction. Skip exploration for a settled direction.
 
-- Before revising existing work use [revision review](./revision-review.md). Branch approved work and protect manual edits. Inspect recentChecks before editing. Replay the original scope after changes.
+- For an interaction warning keep the affected control and its ID, including IDs in automatic checks. Give it a real local result or explain its limitation. Before revising existing work use [revision review](./revision-review.md). Branch approved work and protect manual edits. Inspect recentChecks before editing. Replay the original scope after changes.
 
 ## Build the task
 

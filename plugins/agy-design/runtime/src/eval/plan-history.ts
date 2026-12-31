@@ -1,12 +1,15 @@
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { getDesignDir } from '../storage/topology.ts';
+import { compareActionScope, type CurrentActions } from './revision-scope.ts';
 import { readRun, replayInputs } from './revisions.ts';
 
 interface CheckPlan {
+  difference?: ReturnType<typeof compareActionScope>;
   runId: string;
   boardIds: string[];
   matchesBuild: boolean;
+  automatic?: { tested: number; failed: number; examples: string[] };
   priorStatus: 'failed' | 'passed' | 'unverified';
   plannedSteps: number;
   checkedSteps: number;
@@ -26,6 +29,7 @@ export function recentChecks(
   focus: readonly string[],
   known: readonly string[],
   build?: string,
+  current?: CurrentActions,
 ) {
   if (!focus.length) return;
   const plans: CheckPlan[] = [];
@@ -75,6 +79,7 @@ export function recentChecks(
           input.journeys.reduce((n, j) => n + j.steps.length, 0);
         if (!actions) continue;
         const key = JSON.stringify([report.proof.planHash, boards]);
+        if (current && report.boardUids && boards.some(id => report.boardUids![id] !== current.boards.get(id))) continue;
         if (seen.has(key)) continue;
         if (plans.length === 6) {
           partial = true;
@@ -89,7 +94,19 @@ export function recentChecks(
         const first = failed[0] as { boardId: string; click: string; narrowScale?: number } | undefined;
         const priorStatus = report.proof.status;
         if (!['failed', 'passed', 'unverified'].includes(priorStatus)) continue;
+        const previous = report.interactions.filter(s => s.mode === 'auto' && selected.has(s.boardId));
+        const inactive = previous.filter(s => s.passed === false && safeId(s.click));
+        const difference = current ? compareActionScope({
+          runId: id, boardIds: boards, boardUids: report.boardUids,
+          checks: input.interactionChecks,
+          automatic: report.automaticTargets ?? report.interactions.filter(s => s.mode === 'auto'),
+        }, current) : undefined;
         plans.push({
+          ...(difference ? { difference } : {}),
+          ...(inactive.length && selected.size === 1 ? {
+            automatic: { tested: previous.length, failed: inactive.length,
+              examples: inactive.slice(0,12).map(s=>s.click) },
+          } : {}),
           runId: id,
           boardIds: boards,
           priorStatus,

@@ -101,7 +101,11 @@ Where project-wide token editing is authorized, preview `design_index_system` wi
 
 To carry role bindings to an unlocked source draft, call `design_upsert_board` with `id` and `inheritRolesFrom` set to the reference board ID. The preview lists matching CSS aliases on the same platform. It considers simple top-level selectors, matching custom property names and identical scalar values tied to registered project roles. Ambiguous declarations and nested rules need manual inspection. After reviewing an authorized edit, pass the same IDs with `expectedRoleHash` set to the returned `previewHash`. Only the target CSS changes. Refresh untouched theme copies separately and check both appearances.
 
+**Keep the original acceptance check.** A board saved with `onAction` can flag buttons without direct mappings. When replacing HTML, compare the reported missing button IDs with the user’s intended changes. A matching label can suggest a rename but cannot verify that the action still works. Check delegated controls in the preview. After a revision, an unlinked probe of the same boards and ordered clicks can show changed checks and missing automatic targets from recent saved plans. The report separates current results from earlier evidence. Recheck missing controls, including previously inactive ones, before claiming a repair. A deliberate removal changes the scope. A different task, partial selection or unavailable history still needs an explicit comparison.
+
 **Recheck older workflows.** Open `design_get_manifest` with `view: "studio"` and a specific `boardId`. The `recentChecks` list can show six distinct saved plans from the latest 24 local runs, with action counts and an example failed target. A different build needs fresh checks. After an edit, use `design_probe` with each relevant `baselineRunId` and `repeatBaseline: true`. No historical action runs automatically. Keep separate plans for different routes through the same screens. An individual result only covers the selected plan. Saved reports live under `.design/.eval/` and may be absent in a project copy. Omit `layers` for the full probe or pass `[1,3]`.
+
+In a scrolling column, text can collide even if its overflow is visible. If the overlap report gives a text span taller than the row, inspect whether the row is shrinking. Keep the scrolling region bounded and let its contents grow with the text. Recheck at double text size.
 
 **Check the second click.** In the preview, offline export and controller handoff, `onAction` uses the nearest action at the start of dispatch. If a button changes purpose during a click, the new action starts on the next click. During browser replay, `STATE-HIDDEN-TEXT` flags a hidden region whose text is still painted, for instance when a layout rule overrides the hidden state. Check the named frame and keep display rules scoped to visible panels.
 
@@ -445,7 +449,11 @@ studio 视图优先列出参考源码中用到的继承角色，每页最多 24 
 
 获准调整项目设计系统时，先用 `design_index_system` 传入 `roleTokens: [{"role":"label-ink","value":"#203731"}]` 预览，核对受影响的草稿和原始值。确认范围后传入相同列表、`previewOnly:false` 及取自 `previewHash` 的 `expectedHash`。在匹配的样式中使用 `var(--ag-inherited-label-ink)`。该操作会写入项目令牌文件，可能影响所有使用者。不同平台或主题应使用各自的值。
 
+**保留原验收条件。** 使用 `onAction` 的画板保存时，工具会提示未直接绑定操作的按钮，替换 HTML 时还会提示消失的按钮标识。同名按钮只作为改名线索，实际操作仍需回放。使用事件委托时以实际点击为准。修改后即便没有指定基准，同一批画板和相同点击顺序也会与最近保存的计划对照，提示改写的检查和漏测的自动操作。此前没有响应的按钮也要复测。主动删除功能时说明变更范围。只测部分画板、换了操作路径或缺少历史记录时，仍需明确指定原计划复测。
+
 **复测旧流程。** 调用 `design_get_manifest`，指定 `view: "studio"` 和 `boardId`。`recentChecks` 从本地最近 24 次运行中列出最多六套不同的已保存计划，提供操作数量和失败目标示例。版本变化后要重新验证。用 `design_probe` 分别传入各套相关的 `baselineRunId` 和 `repeatBaseline: true`，历史操作不会自动执行。相同画板上的不同路径可以各存一套计划，每次结果只覆盖本次选定的范围。记录保存在 `.design/.eval/`，复制项目后可能缺失。完整检查可省略 `layers` 或使用 `[1,3]`。
+
+在纵向滚动的列表中，即便内容没有被裁切，文字也可能相互覆盖。如果报告指出文字占用的高度超过所在行，检查这个子项是否被挤压。保持滚动区域有界，给内容行留出随文字增高的空间，再以双倍字号复测。
 
 **验证第二次点击。** 预览、离线导出和交付的控制器中，`onAction` 在一次点击分发开始时选定最近的动作。按钮在处理过程中切换用途时，下一次点击才触发新动作。浏览器回放时，若布局样式让已隐藏区域仍然显示文字，会提示 `STATE-HIDDEN-TEXT`。请检查对应画面，把显示规则限定在可见面板内。
 

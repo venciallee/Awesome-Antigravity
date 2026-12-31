@@ -1,4 +1,4 @@
-                                                        
+                                                                         
 import { evaluateContrast, parseCssColor, wcagRelativeLuminance } from './contrast.js';
 import { scanHtmlTags, isVoidTag } from '../storage/html-patcher.js';
 import { motionChecker } from './motion-values.js';
@@ -2495,11 +2495,56 @@ export function runStaticProbesForBoard(ctx                    )                
 }
 
 /** Advisory only. A replay of the delivered board decides whether an action works. */
+// Compare the compiled controls because the author may have omitted an ID
+// that the previous compiler generated. A label match is only a repair hint.
+export function controlChanges(boardId       , before                   , after                   )                {
+  const buttons = (items                   ) => items.filter(item =>
+    item.tag === 'button' && /^[a-zA-Z0-9_.:-]{1,128}$/.test(item.ueId));
+  const previous=buttons(before), next=buttons(after);
+  const ids = new Set(next.map(item=>item.ueId));
+  const missing = previous.filter(item=>!ids.has(item.ueId));
+  if (!missing.length) return [];
+  const unique = (list                   ) => {
+    const byName = new Map                      ();
+    for (const {label,ueId} of list) {
+      if (!label?.trim()) continue;
+      byName.set(label, byName.has(label) ? null : ueId);
+    }
+    return byName;
+  };
+  const names=unique(previous), replacements=unique(next);
+  const originalIds=new Set(previous.map(item=>item.ueId));
+  const detail=missing.slice(0,12).map(({ueId,label})=>{
+    const candidate=label && names.get(label)===ueId && replacements.get(label);
+    return candidate && !originalIds.has(candidate) ? ueId+' (possible rename to '+candidate+')' : ueId;
+  });
+  return [{
+    id:'FLOW-BUTTON-CHANGE', severity:'P2', layer:0, category:'interaction', boardId,
+    message:missing.length+' previous button ID(s) absent from compiled buttons: '+detail.join(', ')+'.',
+    fixHint:'For unchanged actions restore the original data-ue-id and its references. Verify behavior, then replay the original plan. A possible rename is unverified. Explain intentional changes separately.',
+  }];
+}
+
 export function checkController(boardId        , logic        , html = '')                {
   const findings                = [];
   const warn = (id        , message        , fixHint        ) => {
     findings.push({ boardId, id, layer: 0, category: 'interaction', severity: 'P2', message, fixHint });
   };
+  // Early author feedback only. Delegation and framework wiring cannot be
+  // inferred from the absence of a static action attribute.
+  if (html && logic.includes('onAction') && !/addEventListener|\bonclick\b|dataset\.action\s*=/.test(logic)) {
+    const unbound = new Set        ();
+    for (const { kind, tagName, attrs } of scanHtmlTags(html)) {
+      if (kind !== 'open' || tagName !== 'button' || attrs.get('type') !== 'button') continue;
+      if (['disabled','hidden','inert','data-action','data-flow-to','data-flow-choice','onclick','popovertarget','commandfor'].some(k => attrs.has(k)) ||
+          attrs.get('aria-disabled') === 'true') continue;
+      const id = attrs.get('data-ue-id');
+      if (id && /^[a-zA-Z0-9_.:-]{1,96}$/.test(id)) unbound.add(id);
+    }
+    if (unbound.size) warn('FLOW-UNBOUND',
+      'No direct action mapping on '+unbound.size+' button(s). Check '+[...unbound].slice(0,12).join(', ')+'.',
+      'Test real clicks. Preserve existing IDs, including generated IDs when revising markup. Make the promised outcome visible and reversible. Report unavailable operations honestly.');
+  }
   // Only flag the concrete mismatch between a static control and a literal
   // registration. Dynamic actions must still be exercised in the browser.
   if (html && logic.includes('onAction') && !/dataset\.action\s*=|data-action/i.test(logic)) {

@@ -51,6 +51,7 @@ type ClipEvidence = {
 };
 
 interface Defect {
+  shrink?: boolean;
   clip?: ClipEvidence;
   constraints?: ReturnType<typeof overflowEvidence>;
   kind: 'TEXT-EDGE' | 'OVERFLOW' | 'FIT' | 'SQUEEZE' | 'CLIP' | 'OVERLAP' | 'TEXT-SCALE' | 'REFLOW' | 'REACH';
@@ -207,7 +208,30 @@ function buildViewportAudit(geometry: string, firstControl?: string): string {
       defects.push({kind:'CLIP', ueId:clip.ueId, clip, detail:'clipped ' + clip.tag + ' (' + extent + control + ')'});
     }
     const overlap = overlaps.find(o => o.ratio >= 0.15);
-    if (overlap) defects.push({kind:'OVERLAP', ueId:overlap.aUeId, detail:'text overlaps ' + (overlap.bUeId || 'another label')});
+    if (overlap) {
+      // A shrinking row may paint beyond its box with overflow:visible.
+      // Inspect both sides of the collision without mutating the preview.
+      let extent = '';
+      for (const id of [overlap.aUeId, overlap.bUeId]) {
+        if (!id || extent) continue;
+        const items = primitives.filter(p => p.ueId === id);
+        if (!items.length || items.some(p => p.el !== items[0].el)) continue;
+        for (let el=items[0].el; el && el !== root && el.parentElement; el=el.parentElement) {
+          const style = getComputedStyle(el);
+          if (['fixed','absolute'].includes(style.position)) break;
+          const parent = getComputedStyle(el.parentElement);
+          if (!parent.display.includes('flex') || !parent.flexDirection.startsWith('column') ||
+              !['auto','scroll'].includes(parent.overflowY) || parseFloat(style.flexShrink) <= 0) continue;
+          const box = el.getBoundingClientRect();
+          const top = Math.min(...items.map(p=>p.top)), bottom = Math.max(...items.map(p=>p.bottom));
+          if (bottom-top > box.height+2 && (top < box.top-1 || bottom > box.bottom+1))
+            extent = ' ('+id+' spans '+Math.round(bottom-top)+'px in a '+Math.round(box.height)+'px shrinkable row)';
+          break;
+        }
+      }
+      defects.push({kind:'OVERLAP', ueId:overlap.aUeId, shrink:!!extent,
+        detail:'text overlaps ' + (overlap.bUeId || 'another label') + extent});
+    }
     const fitScale = mode === 'fit' && root.offsetWidth > 0 ? rect.width / root.offsetWidth : undefined;
     const entry = (${entryVisibility.toString()})(root, ${localElement.toString()}, ${JSON.stringify(firstControl)});
     return {mode, fitScale, defects, entry, pageHeight:document.scrollingElement?.scrollHeight ?? 0};
@@ -399,7 +423,9 @@ export async function auditViewports(
       category: 'layout',
       layer: 3,
       message: sizes.join(', ') + ' — ' + defect.detail + ' at the first failing size.',
-      fixHint: defect.clip?.overY && defect.clip.columnShrink && defect.clip.scrollParent
+      fixHint: defect.shrink
+        ? 'Text extends beyond a flex item inside a scrolling column. Let the row grow to its content (try flex-shrink:0 on the row), keep the scrolling column bounded and recheck large text without shrinking the type.'
+        : defect.clip?.overY && defect.clip.columnShrink && defect.clip.scrollParent
         ? 'This group can shrink inside a vertically scrolling flex column. Check flex-shrink on the group, keep the scroll region bounded and test access to the clipped control after scrolling.'
         : defect.clip?.overX && defect.clip.nowrap
           ? 'This line cannot wrap. Give the title a full row or allow wrapping and vertical growth. Keep adjacent actions reachable at double text size.'

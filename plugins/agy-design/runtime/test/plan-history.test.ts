@@ -97,6 +97,20 @@ test('saved checks retain the latest distinct plans and never surface other inpu
   assert.equal(truncated.plans[0]!.runId, 'run-30');
 });
 
+test('author gets the previous button ID after a whole-board replacement or HTML patch', async t=>{
+  const { call } = fixture(t);
+  const a = await call('design_upsert_board',{id:'panel',html:'<button aria-label="Synthetic label">Act</button>'});
+  assert(!a.content[0]!.text.includes('FLOW-BUTTON-CHANGE'));
+  const b = await call('design_upsert_board',{id:'panel',html:'<button data-ue-id="second" aria-label="Synthetic label">Act</button>'});
+  assert(b.content[0]!.text.includes('possible rename to second'));
+  assert(!b.content[0]!.text.includes('Synthetic label'));
+  const css = await call('design_upsert_board',{id:'panel',css:'button { color: navy }'});
+  assert(!css.content[0]!.text.includes('FLOW-BUTTON-CHANGE'));
+  const c = await call('design_patch_board',{boardId:'panel',html:'<span>Act</span>'});
+  assert(c.content[0]!.text.includes('FLOW-BUTTON-CHANGE'));
+  assert(c.structuredContent.interactionWarnings.some((w:any)=>w.message.includes('second')));
+});
+
 test('probe creation refuses unsupported layers before an unreplayable report is written', async (t) => {
   const { root, call } = fixture(t);
   await assert.rejects(runDesignProbe(root, { layers: [1, 2, 3] as any }), /Unsupported probe layer/);
@@ -130,6 +144,9 @@ test(
     const second = await call('design_probe', plan('Open'));
     const id = first.structuredContent.proof.runId;
     assert.equal(second.structuredContent.recentChecks.plans.length, 2);
+    assert.equal(second.structuredContent.scopeDifferences[0].changed[0].click, 'open');
+    assert.equal(second.structuredContent.scopeDifferences[0].missing.length, 0);
+    assert(!JSON.stringify(second.structuredContent.scopeDifferences).includes('Reserved'));
     assert(second.content[0]!.text.includes(id));
     const latest = join(dir, 'latest.json'),
       prior = readFileSync(latest);
