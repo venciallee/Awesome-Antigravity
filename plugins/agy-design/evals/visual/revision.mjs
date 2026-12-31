@@ -7,7 +7,7 @@ import { reviewPanel } from './model-review.mjs';
 
 // The plan names visible decisions, not screenshots supplied by the revision author.
 // Resolve both sides from the same positions in two verified probe inventories.
-export function prepareRevision(path) {
+export function revisionEvidence(path) {
   const { workspace, baselineRunId, runId, flows } = json(path);
   check(typeof workspace === 'string' && workspace.trim(), 'Expected a local workspace');
   const root = resolve(dirname(path), workspace);
@@ -35,15 +35,6 @@ export function prepareRevision(path) {
     const side = (k) => chosen.map(({ state, pair }) => ({ state, ...pair[k] }));
     return { id, group, task, a: side('before'), b: side('after') };
   });
-  const cases = makeFlows(selections, root);
-  for (const [i, sample] of cases.entries()) {
-    for (const [j, side] of ['a', 'b'].entries()) {
-      check(
-        sample.pics[j].frames.every((pic, k) => pic.hash === selections[i][side][k].sha256),
-        'Image changed since the probe',
-      );
-    }
-  }
   const record = {
     baselineRunId,
     runId,
@@ -58,7 +49,22 @@ export function prepareRevision(path) {
     probe: after.proof.status,
     unresolved: after.findings.filter((f) => f.severity !== 'P2').map((f) => [f.boardId, f.id]),
   };
-  return { cases, record, fingerprint: digest(JSON.stringify(record)) };
+  return { root, record, fingerprint: digest(JSON.stringify(record)) };
+}
+
+export function prepareRevision(path) {
+  const { root, record, fingerprint } = revisionEvidence(path);
+  const { selections } = record;
+  const cases = makeFlows(selections, root);
+  for (const [i, sample] of cases.entries()) {
+    for (const [j, side] of ['a', 'b'].entries()) {
+      check(
+        sample.pics[j].frames.every((pic, k) => pic.hash === selections[i][side][k].sha256),
+        'Image changed since the probe',
+      );
+    }
+  }
+  return { cases, record, fingerprint };
 }
 
 // A design preference never certifies a build or changes a board.

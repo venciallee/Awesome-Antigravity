@@ -63,6 +63,8 @@ The plugin runs directly from this folder when symlinked, so keep the folder whe
 
 For a new open brief, ask for two directions with the same content and a blind review. AGY Design can search six original PNG studies by visual need, keep visual craft and task fit separate, and compare the chosen screenshot with the working preview. Small edits keep the current design. A visual comparison needs actual screenshots. The optional pixel comparison needs Chromium.
 
+The [offline revision study](../../plugins/agy-design/evals/revision-study/README.md#english) pairs mobile reading checks with anonymous review. Its synthetic samples only test the instrument.
+
 Try `node plugins/agy-design/evals/visual.mjs find "mobile focus"` from the repository root. The [offline review guide](../../plugins/agy-design/evals/visual/README.md) includes three unlabeled pairs. The HTML embeds the source screenshots. Use approved images and keep the panel private. Only explicit opt-in creates a local feedback file, used only when supplied. Delete it to forget its votes.
 
 ### Choose a scene
@@ -424,6 +426,8 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 ### 比较真实设计稿
 
 开放式新设计可以要求「同一内容出两个方向，匿名看图选稿」。AGY Design 能按视觉需求检索六张原创参考图，分别比较视觉完成度与任务适配度，再对照入选稿和可操作预览。小改动沿用原设计。看图评审需要实际截图，可选的像素比较需要 Chromium。
+
+[离线改稿评测](../../plugins/agy-design/evals/revision-study/README.md#中文)把移动端阅读回放与匿名投票分开记录。内置合成样页只用于调试。
 
 在仓库根目录试用 `node plugins/agy-design/evals/visual.mjs find "移动 仪表"`。[离线评审指南](../../plugins/agy-design/evals/visual/README.md#中文)附三组未预设赢家的实图。HTML 内嵌原图，请只选获准使用的图片并妥善保管。偏好文件仅在明确同意后本地生成，只在指定时使用，删除即可清除其中的记录。
 
