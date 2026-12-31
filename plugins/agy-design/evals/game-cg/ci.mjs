@@ -17,18 +17,25 @@ export const checks = {
   G03: ['systems.2', 'Energy cap, losing route and repaired route'],
   G04: ['systems.2', 'Double refund and repeated settlement'],
   G05: ['feel.2', 'Short and long key holds, checkpoint recovery'],
+  G06: ['motion.1', 'Paw position relative to ground during stance and swing'],
+  G07: ['ui.3', 'Gaze before turn, wrong door and recovery'],
   C01: ['animation.1', 'Light and heavy lift timing, replay pose'],
   C02: ['story.3', 'Frame seeking, discovery order and collection'],
   C03: ['continuity.1', 'Unique parcel on both sides of the cuts'],
   C04: ['camera.4', 'Focus transfer before light activation'],
   C05: ['physics.4', 'Rod length, relighting, scene persistence and two views'],
+  C06: ['animation.1', 'Brow leads shoulder motion and release'],
+  C07: ['light.2', 'Reflected cup, fixed key, flag and changed light'],
+  C08: ['physics.4', 'Snell angles, transmission and total internal reflection'],
+  C09: ['model.4', 'Independent changes to geometry and sampling'],
   X01: ['feel.4', 'Turn before landing and override after landing'],
   X02: ['motion.4', 'Miss, contact frame and single count per hit'],
+  X03: ['physics.3', 'Cancel before and after grasp, reacquire once'],
 };
 
 export function checkCoverage() {
   const ids = Object.keys(checks);
-  assert.equal(ids.length, 12);
+  assert.equal(ids.length, 19);
   for (const set of [suite.cases.map(t => t.id), Object.keys(config.profiles), Object.keys(replays)]) {
     assert.deepEqual(set.sort(), [...ids].sort(), 'Incomplete game/CG runtime coverage');
   }
@@ -45,6 +52,13 @@ const expectedErrors = {
   G04: 'Expected state 3 0 0 0, got 4 0 0 0',
   C01: 'Missing, duplicate or obscured: .empty',
   X02: 'Expected state 0, got 1',
+  G06: 'Planted paw slid',
+  G07: 'Gaze did not lead',
+  C06: 'Reaction order changed',
+  C07: 'Reflection did not follow cup',
+  C08: 'Expected state TIR, got 28.13',
+  C09: 'Sampling did not change edge coverage',
+  X03: 'Lost grip',
 };
 
 const faults = {
@@ -52,6 +66,13 @@ const faults = {
   G04: ({ board }) => { board.logicJs = board.logicJs.replace('stock += tray', 'stock += 1'); },
   C01: ({ board }) => { board.css += '\n.scene ag-sprite { opacity: 0 !important; }'; },
   X02: ({ board }) => { board.logicJs = board.logicJs.replace('armed && t >= 500', 'armed && t >= 480'); },
+  G06: ({ board }) => { board.logicJs = board.logicJs.replace('94 + swing', '94 + travel + swing'); },
+  G07: ({ board }) => { board.logicJs = board.logicJs.replace('t - 400', 't - 40'); },
+  C06: ({ board }) => { board.logicJs = board.logicJs.replace('t - 260', 't - 20'); },
+  C07: ({ board }) => { board.logicJs = board.logicJs.replace('b = (x-cup)', 'b = (x+2)').replace('(x-cup)**2','(x+2)**2'); },
+  C08: ({ board }) => { board.logicJs = board.logicJs.replace('ray(45,1.5,1)', 'ray(45,1,1.5)'); },
+  C09: ({ board }) => { board.logicJs = board.logicJs.replace('scale===1?4:1', 'scale===1?1:1'); },
+  X03: ({ board }) => { board.logicJs = board.logicJs.replace('110-lift', '110-lift/2'); },
 };
 
 export function summarize(results, controls, baseline) {

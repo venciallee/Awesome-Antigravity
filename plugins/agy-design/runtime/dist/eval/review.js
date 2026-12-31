@@ -48,7 +48,7 @@ import { join, resolve } from 'node:path';
                                                  
       
                                                                                                         
-                                                                                                                                              
+                                                                                                                                                                       
                                                 
  
                                                                                                              
@@ -161,7 +161,7 @@ export function inspectRun(root        , report     , prior      ) {
     capture(s.boardId, s.screenshot, 'playback', s.timeMs + 'ms');
     if(s.regionImages){
       capture(s.boardId,s.regionImages.before,'playback','before '+s.timeMs+'ms');
-      capture(s.boardId,s.regionImages.after,'playback','at '+s.timeMs+'ms');
+      capture(s.boardId,s.regionImages.after,'playback','at '+s.timeMs+'ms',s.scene?.sha256);
     }
   }
   for (const v of report.viewports ?? []) {
@@ -206,6 +206,7 @@ export function inspectRun(root        , report     , prior      ) {
   const digest = hash(JSON.stringify([
     runId, report.proof?.build, report.proof?.planHash, images,
     ...(report.observations ? [report.observations] : []),
+    ...(report.playback?.some(s=>s.scene) ? [report.playback.map(s=>s.scene??null)] : []),
   ]));
   if (report.proof?.reviewHash && report.proof.reviewHash !== digest) gaps.push('Changed review captures');
   return {

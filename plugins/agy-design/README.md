@@ -41,7 +41,7 @@ For [games and animation](runtime/game.md), replay a winning route, inspect cont
   7. Layered Figma SVG (`figma-svg`)
   8. Idempotent Local Figma Plugin Bridge IR (`figma-ir` + `.design/sync-map.json` + `figma-bridge/` free-tier plugin updating frames in place)
   9. **Claude Design Bidirectional Interop** (`/import-from-claude-design` skill & `design_import_claude` for live `https://claude.ai/...` link browser-export sync, multi-page `canvas.json` `.zip` sync, `__bundler` single-page HTML unpacking, `.dc.html` unwrapping, zero-CDN sanitized HTML/ZIP/PNG import with `approved` auto-branching + `design_export` `claude-bundle`, `claude-canvas-html`, and `claude-design-system` with multi-page `pages`/`data-page` preservation, Light-DOM `<ag-*>` flattening, `/*EDITMODE-BEGIN*/` Tweaks, `data-agy-sync-id` round-trip sync, and mandatory `privacyMode: "block"` cloud-upload scanning)
-  10. 3D Pipeline (`design_render_3d` -> headless Blender `.glb` + Cycles/EEVEE renders, with automatic Pure-Three.js fallback)
+  10. 3D Pipeline (`design_render_3d` -> headless Blender `.glb` + Cycles/EEVEE renders, with automatic WebGL2 fallback)
 
 ### Setup & Verification
 
@@ -107,7 +107,7 @@ For [games and animation](runtime/game.md), replay a winning route, inspect cont
 
 - **Canvas blank or missing styles**: Rebuild `runtime/dist/ui/canvas.html` with `node runtime/scripts/build.mjs` and verify zero external CDN URLs exist in board HTML.
 - **Chromium not found**: `design_probe` automatically runs Tier-0 static + Pack checks and `pptx-editable` falls back to its built-in HTML IR parser. Install Chrome/Chromium or set `CHROME_PATH` for full CDP rendering.
-- **Blender not found**: `design_render_3d` falls back cleanly to declarative Pure-Three.js `.scene.json` previews inside the canvas.
+- **Blender not found**: `design_render_3d` uses WebGL2 for declarative primitives. An HTML preview without a verified browser render is marked `unverified`.
 - **Figma import**: Load `plugins/agy-design/figma-bridge/manifest.json` in Figma Desktop (**Plugins -> Development -> Import plugin from manifest**) and import `.design/handoff/figma-ir.json`.
 
 ---
@@ -142,7 +142,7 @@ For [games and animation](runtime/game.md), replay a winning route, inspect cont
   - **零 Token 复用组件与资产注册表**：编译期 `<ag-part>` 组件片段（`.design/components/*.html`）与 `<ag-icon>` SVG 图标库（`assets/icons/` + SHA-256 `assets/blobs/`）在画布、探针和导出全链路自动展开，改一处同步更新 30+ 页面。
   - **`global` 全局设计资产库与四模式对比**：支持多项目切换、`<0.4ms` 多维模糊检索、虚拟化画廊与流程泳道，以及并排、分屏卷帘、洋葱皮、YIQ 像素热力图与 `data-ue-id` 结构化 Diff。
   - **五维代码溯源、版本过期检测、安全 GC 与隐私闸门**：`design_link_code` 与代码 `@design-ref` 注释驱动五维漂移检查；`design_release` / `design_check_staleness` 自动识别过期交付物；`design_gc` 默认 `dryRun` 并将孤立文件移入 14 天 `.trash/`（严格保护 `.local/` 与已固定 Release）；`design_privacy_scan` 在导出分享前拦截或脱敏密钥、PII、银行卡号与本机路径。
-- **10 种确定性导出与 Claude Design 双向互操作**：原生可编辑 PPTX（纯 TS OOXML，`9525 EMU/px`）、截图版 PPTX、矢量可打印 PDF、单文件离线 HTML、零服务端评审包（`review-bundle` + `design_import_review_feedback` 评论回流）、工程级研发交付包（`.design/handoff/`：含单真源 `specs/ue/ue-spec.json` 语义规范与 `scripts/render-ue-spec.mjs --check` 防漂移门禁、Swift/Kotlin/TS 规格与对齐单测、`verification/verify-ui-standard.mjs` 只降不升棘轮检查器与基线、四层模块化 `tokens/` / `components/` / `views/` / `logic/`、按 PR 拆分的 `prompts/` Agent 施工剧本、`.design-delta/` SHA-256 增量清单、`RETIRED.md` 废弃板墓碑与离线 `index.html` 图册）、分层 Figma SVG、幂等更新本地 Figma Plugin Bridge IR（`sync-map.json`，免费账号可用）、**Claude Design 双向互操作**（`/import-from-claude-design` Skill 与 `design_import_claude` 支持 `https://claude.ai/...` 链接经内置浏览器导出同步、项目 `.zip` `canvas.json` 全量多页同步、单页 `__bundler` HTML 自解压、`.dc.html` 解包与零 CDN 净化导入并对 `approved` 画板自动安全分支；`design_export` 支持 `claude-bundle`、`claude-canvas-html` 与 5 样本卡 `claude-design-system`，保留多页 `pages`/`data-page`、自动拍平 `<ag-*>`、转译 `/*EDITMODE-BEGIN*/` Tweaks、附带 `data-agy-sync-id` 往返追踪并默认开启 `privacyMode: "block"` 云端隐私硬闸），以及 Blender 无头渲染 / Pure-Three.js 3D 导出链路。
+- **10 种确定性导出与 Claude Design 双向互操作**：原生可编辑 PPTX（纯 TS OOXML，`9525 EMU/px`）、截图版 PPTX、矢量可打印 PDF、单文件离线 HTML、零服务端评审包（`review-bundle` + `design_import_review_feedback` 评论回流）、工程级研发交付包（`.design/handoff/`：含单真源 `specs/ue/ue-spec.json` 语义规范与 `scripts/render-ue-spec.mjs --check` 防漂移门禁、Swift/Kotlin/TS 规格与对齐单测、`verification/verify-ui-standard.mjs` 只降不升棘轮检查器与基线、四层模块化 `tokens/` / `components/` / `views/` / `logic/`、按 PR 拆分的 `prompts/` Agent 施工剧本、`.design-delta/` SHA-256 增量清单、`RETIRED.md` 废弃板墓碑与离线 `index.html` 图册）、分层 Figma SVG、幂等更新本地 Figma Plugin Bridge IR（`sync-map.json`，免费账号可用）、**Claude Design 双向互操作**（`/import-from-claude-design` Skill 与 `design_import_claude` 支持 `https://claude.ai/...` 链接经内置浏览器导出同步、项目 `.zip` `canvas.json` 全量多页同步、单页 `__bundler` HTML 自解压、`.dc.html` 解包与零 CDN 净化导入并对 `approved` 画板自动安全分支；`design_export` 支持 `claude-bundle`、`claude-canvas-html` 与 5 样本卡 `claude-design-system`，保留多页 `pages`/`data-page`、自动拍平 `<ag-*>`、转译 `/*EDITMODE-BEGIN*/` Tweaks、附带 `data-agy-sync-id` 往返追踪并默认开启 `privacyMode: "block"` 云端隐私硬闸），以及 Blender 无头渲染 / WebGL2 3D 导出链路。
 
 ### 安装、环境检查与使用
 
@@ -160,7 +160,7 @@ For [games and animation](runtime/game.md), replay a winning route, inspect cont
    完成后重开 Antigravity，输入 `/design` 或运行 `design_doctor`。完整安装、更新与卸载说明见[安装指南](../../docs/guides/agy-design.md#安装)。
 3. **可选外部引擎**（未安装时自动优雅降级）：
    - 本机 Chrome / Chromium（`CHROME_PATH` / `CHROMIUM_PATH`）：解锁完整 CDP 视觉探针、高保真 PPTX/PDF 导出与拼图截屏。
-   - Blender CLI（`blender` / `BLENDER_PATH`）：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；缺失时自动降级至纯 Three.js 预览。
+   - Blender CLI（`blender` / `BLENDER_PATH`）：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；缺失时自动降级至 WebGL2 预览。
    - ffmpeg（`ffmpeg` / `FFMPEG_PATH`）：解锁动效画板导出 MP4/WebM 视频。
 4. **体检命令（`design_doctor`）**：
    ```sh
@@ -191,5 +191,5 @@ For [games and animation](runtime/game.md), replay a winning route, inspect cont
 
 - **画布空白或样式丢失**：运行 `node runtime/scripts/build.mjs` 重新打包单文件 `runtime/dist/ui/canvas.html`，确认画板 HTML 中无外部 CDN 链接。
 - **未检测到 Chromium**：`design_probe` 会自动降级执行静态与 Pack 规则检查，PPTX 导出也会回退至内置 HTML IR 解析器；如需完整渲染可安装 Chrome/Chromium 或设置 `CHROME_PATH`。
-- **未检测到 Blender**：`design_render_3d` 会自动使用 `.scene.json` 在画布 Plane 2 中进行纯 Three.js 离线预览。
+- **未检测到 Blender**：`design_render_3d` 会自动使用 `.scene.json` 生成 WebGL2 基本体离线预览。
 - **导入 Figma**：在 Figma 桌面端通过 **Plugins -> Development -> Import plugin from manifest** 加载 `plugins/agy-design/figma-bridge/manifest.json`，再导入 `.design/handoff/figma-ir.json`。

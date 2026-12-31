@@ -99,6 +99,44 @@
         "systems"
       ]
     },
+    "G06": {
+      "title": "支撑步态",
+      "tracks": [
+        "game"
+      ],
+      "refs": [
+        "vault",
+        "sprite"
+      ],
+      "focus": [
+        "motion",
+        "feel"
+      ],
+      "omit": [
+        "level",
+        "systems",
+        "motion.2"
+      ]
+    },
+    "G07": {
+      "title": "视线引导",
+      "tracks": [
+        "game"
+      ],
+      "refs": [
+        "acting",
+        "story"
+      ],
+      "focus": [
+        "ui",
+        "motion"
+      ],
+      "omit": [
+        "level",
+        "systems",
+        "motion.2"
+      ]
+    },
     "C01": {
       "title": "机械动画",
       "tracks": [
@@ -192,6 +230,85 @@
         "physics.2"
       ]
     },
+    "C06": {
+      "title": "无提示表演",
+      "tracks": [
+        "cg"
+      ],
+      "refs": [
+        "acting",
+        "sprite"
+      ],
+      "focus": [
+        "animation",
+        "story"
+      ],
+      "omit": [
+        "edit.3"
+      ]
+    },
+    "C07": {
+      "title": "陶杯与金属球",
+      "tracks": [
+        "cg"
+      ],
+      "refs": [
+        "wing",
+        "pipeline"
+      ],
+      "focus": [
+        "model",
+        "light"
+      ],
+      "omit": [
+        "story",
+        "edit",
+        "animation.3",
+        "physics.1",
+        "physics.4"
+      ]
+    },
+    "C08": {
+      "title": "透明介质",
+      "tracks": [
+        "cg"
+      ],
+      "refs": [
+        "wing",
+        "pipeline"
+      ],
+      "focus": [
+        "physics",
+        "light"
+      ],
+      "omit": [
+        "story",
+        "edit",
+        "physics.1",
+        "animation.3"
+      ]
+    },
+    "C09": {
+      "title": "曲面细节",
+      "tracks": [
+        "cg"
+      ],
+      "refs": [
+        "pipeline",
+        "wing"
+      ],
+      "focus": [
+        "model",
+        "light"
+      ],
+      "omit": [
+        "story",
+        "edit",
+        "animation.3",
+        "physics.1",
+        "physics.4"
+      ]
+    },
     "X01": {
       "title": "翻越与控制",
       "tracks": [
@@ -237,6 +354,27 @@
         "systems",
         "story",
         "edit.3"
+      ]
+    },
+    "X03": {
+      "title": "抓取中断",
+      "tracks": [
+        "game",
+        "cg"
+      ],
+      "refs": [
+        "vault",
+        "sprite"
+      ],
+      "focus": [
+        "physics",
+        "feel",
+        "animation"
+      ],
+      "omit": [
+        "systems",
+        "level",
+        "motion.2"
       ]
     }
   },

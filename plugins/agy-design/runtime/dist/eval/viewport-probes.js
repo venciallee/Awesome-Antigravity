@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { isolatePreview } from './action-probes.js';
                                                       
 import { findCutLine } from './reading-surface.js';
+import { sceneViewport } from './game-cg.js';
 import { measureMobileText, reachMobileControl } from './mobile-text.js';
 
 const sizes = [
@@ -24,6 +25,7 @@ export function viewportPlan(responsive         , longForm = false) {
 }
 
                                  
+                                           
                   
                 
                  
@@ -54,12 +56,13 @@ export function viewportPlan(responsive         , longForm = false) {
                                         
                       
                                                     
-                                                                                                              
+                                                                                                                               
                  
                 
  
 
 const hints = {
+  'SCENE-TARGET': 'Keep touch controls outside a scaled stage. Aim for 44 CSS px or provide an equivalent full-size input.',
   'TEXT-EDGE':
     'A text line crosses a clipping ancestor. Let flex items shrink, wrap long identifiers at meaningful breaks and stack adjacent actions when the space runs out.',
   REACH:
@@ -290,6 +293,13 @@ export async function auditViewports(
         : undefined;
     const frame = await client.evaluate                                                                                                 (audit);
     const { mode, fitScale, defects, pageHeight, entry } = frame;
+    const scene = /<canvas\b/i.test(html) && ['web','game','motion'].includes(board.platform)
+      ? await client.evaluate                                  ('('+sceneViewport.toString()+')()') : null;
+    const smallest = scene?.targets[0];
+    if (width <= 390 && smallest && Math.min(smallest.w,smallest.h) < 24) {
+      defects.push({kind:'SCENE-TARGET',ueId:smallest.id,
+        detail:'Rendered control is '+smallest.w+'×'+smallest.h+' CSS px after fitting the scene'});
+    }
     const cutLine =
       longForm && mode === 'reflow'
         ? await client.evaluate                                (
@@ -315,6 +325,7 @@ export async function auditViewports(
     if (considerWidth && !defects.length && mode === 'reflow' && width <= 390)
       await considerWidth(width,height,textScale);
     const result                 = {
+      ...(scene ? {scene} : {}),
       ...(entry ? { entry } : {}),
       ...(textSample ? { textScale, textSample } : {}),
       overflow: defects.find((d) => d.kind === 'OVERFLOW')?.constraints,
@@ -369,7 +380,7 @@ export async function auditViewports(
     // Long reading surfaces need evidence beyond their first screen, including after a successful repair.
     const longPage =
       mode === 'reflow' && (board.platform === 'web' || board.platform === 'doc') && pageHeight > height + 2;
-    if (defects.length || longPage || (entry && entry.state !== 'visible') || (longForm && width === 320) || (responsive && width === 320)) {
+    if ((scene && width <= 390) || defects.length || longPage || (entry && entry.state !== 'visible') || (longForm && width === 320) || (responsive && width === 320)) {
       const id = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
       mkdirSync(join(outputDir, 'viewports'), { recursive: true });
       result.screenshot = `viewports/${id}-${width}x${height}${textSample ? '-text200' : ''}.png`;

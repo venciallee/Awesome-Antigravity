@@ -14,6 +14,36 @@ every tool. For an unlinked project follow [project selection](../design/SKILL.m
 On bare `/design-cg` offer Game, CG animation or Cutscene to gameplay and wait
 for the brief. Do not submit another chat request when Studio already sent it.
 
+## Finish in the same turn
+
+For a build with Banana Design, make **one** native blocking `generate_image`
+call for the requested subject unless the user requested several directions.
+Follow [Banana sharing rules](../design/references/banana-design.md) for the
+visual brief. Never send project files, board screenshots, paths or private
+copy by default. Read the actual returned image, save it locally, and put it
+on a separate concept board marked with `data-banana-concept` on the image.
+When only an asynchronous image tool exists, start building the playable
+scene in this turn while the job runs. Collect the returned image before
+the art pass. Never schedule a later reminder, or end the turn to wait.
+Use native image inspection. Avoid chaining file copies with shell utilities.
+Never treat a job ID as a returned image.
+Do not submit a second generation while the first is pending.
+
+The request already includes implementation. Unless the user explicitly
+asked to choose first, continue directly to an editable, playable or
+replayable board with a different ID. If artwork cannot be obtained, disclose
+the gap, respect denials and continue the local build if permitted. Without
+a request for online art, start the build immediately.
+
+Save the first working board **before** polish. Run `design_probe` with
+the actual input or timed journey. Inspect the rendered subject beside the
+concept, including a native-size crop of its weakest area. Correct the most
+important reproducible issue and replay the same sequence. Finish with the
+board ID, tested outcome and remaining limitations. If the build or replay
+is missing, explicitly report incomplete. Never end with a waiting notice
+while work can continue. A concept image, task status or static preview
+alone cannot fulfill a game or animation request.
+
 ## Choose the work
 
 Use the first word after the command if it is `game`, `cg` or `transition`.
@@ -37,12 +67,9 @@ an edit. Keep the original and any user edits. Follow the [board workflow](../de
 2. For people or animals, use [locomotion](references/locomotion.md) and
    [performance](../design-studio/references/character-performance.md).
    For materials and lighting, use [render checks](references/render.md).
-   When the brief requests **Banana Design**, first generate concept art with
-   the host image generator under the [Banana sharing rules](../design/references/banana-design.md).
-   Use the result to guide composition, materials and lighting, then build the
-   playable game or replayable animation. If the user asks to choose a direction
-   first, wait for their choice. Without a request for concept art, go straight
-   to the build. Do not send selected boards, private source or local paths by default.
+   Check the silhouette, material response, light direction, depth and motion
+   against the selected artwork. Explain any loss of detail. Inspect nearby
+   geometry in reflections separately from bright stripes painted on a surface.
 3. Watch at normal speed before reading the technical findings. When available,
    keep a single native browser agent on the isolated preview for exploration.
    Ask for a short action sequence, the first unexpected result and the relevant
@@ -62,4 +89,5 @@ an edit. Keep the original and any user edits. Follow the [board workflow](../de
    player experience separate. Retest the same plan on the revision. Missing
    frames, unplayed controls, sound and physical sensation remain unverified.
    Mark actual contradictory behavior as a failure. Keep automated retries bounded
-   by the shared board workflow.
+   by the shared board workflow. For a revision or a concept comparison
+   follow [the scene verification recipe](references/verification.md).

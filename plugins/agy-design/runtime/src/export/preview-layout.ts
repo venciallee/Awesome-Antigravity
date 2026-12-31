@@ -26,6 +26,19 @@ export function previewLayout(board: BoardEntry, html: string) {
   const framed = device || /^<ag-window-frame\b/i.test(tag);
   const mobile = device || ['ios', 'android', 'miniprogram'].includes(board.platform);
   const paper = /^<ag-doc-page\b/i.test(tag) || /\sdata-doc-type=["'](?:poster|flier|print)["']/i.test(tag);
+  // Reflow only an authored outer container. Fixed game and timeline stages
+  // retain their original coordinates unless their surrounding UI opts in.
+  if ((board.platform === 'game' || board.platform === 'motion') && requestsMobileReflow(html)) {
+    return {
+      fit: false, framed, mobile, bootstrap: '', rules: '',
+      sizing: `
+        width: min(100%, ${board.w}px);
+        min-width: 0;
+        min-height: 100dvh;
+        container-type: inline-size;
+        zoom: 1;`,
+    };
+  }
   // Keep the canvas size at wide widths. A smaller window changes the actual
   // containing block so the board's own responsive rules can run without zoom.
   if (mobileReflow(board, html)) return {

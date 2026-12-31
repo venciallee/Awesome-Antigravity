@@ -16,6 +16,7 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileStandaloneBoardPreviewHtml } from '../export/board-preview.ts';
 import { validatePlayback } from './playback.ts';
+import { scenePairs } from './game-cg.ts';
 import type { PlaybackCheck, PlaybackResult } from './playback.ts';
 import { inspectRun, compareFrames } from './review.ts';
 import { mobileReflow, previewLayout } from '../export/preview-layout.ts';
@@ -205,6 +206,7 @@ export function reviewHighlights(findings: readonly DesignProbeFinding[]) {
 }
 
 export interface RunDesignProbeResult {
+  readonly scenePairs?: ReturnType<typeof scenePairs>;
   readonly images?:Record<string,string>;
   readonly compositions?:Record<string,Composition>;
   readonly review?: {images:number; batches:number; digest:string; gaps:string[]; highlights?: DesignProbeFinding[]};
@@ -721,6 +723,14 @@ export async function runDesignProbe(
   const viewports = cdpRes.viewports ?? [];
   const interactions = cdpRes.interactions ?? [];
   const playback = cdpRes.playback ?? [];
+  for (const step of playbackChecks) {
+    const ref = step.scene?.conceptBoardId;
+    if (!ref) continue;
+    if (!cdpRes.screenshots[ref]) {
+      allFindings.push({id:'CG-CONCEPT-MISSING',severity:'P0',layer:3,category:'assets',boardId:step.boardId,
+        message:'Missing captured concept image on the requested reference board: '+ref});
+    }
+  }
   const themes=compareThemes(themePairs,cdpRes.surfaces??new Map());
   allFindings.push(...themes.findings);
   const profile=opts?.evidenceProfile??'draft';
@@ -877,7 +887,11 @@ export async function runDesignProbe(
     fit:viewports.filter(v=>v.mode==='fit').length,reflow:viewports.filter(v=>v.mode==='reflow').length,
     status:!passed?'failed':missing.length?'unverified':'passed',
     visual:profile==='formal'||profile==='handoff'?'required':'not-requested'};
+  const pairs = scenePairs(playback, relScreenshots, evidence).filter(pair =>
+    !allFindings.some(f=>f.boardId===pair.concept && f.id==='CG-CONCEPT-MISSING'));
+  const comparisonData = pairs.length ? {scenePairs:pairs} : {};
   const fullReport = {
+    ...comparisonData,
     proof,routes,geometry,checkpoint,actionCoverage,readingReview,rowActionReview,...scope,
     automaticTargets:carryTargets(automaticTargets, omissions),
     ...(targetBoards.every(b=>b.uid) ? {boardUids:Object.fromEntries(targetBoards.map(b=>[b.id,b.uid!]))} : {}),
@@ -949,7 +963,7 @@ export async function runDesignProbe(
   atomicWriteJson(join(evalRoot, 'latest.json'), {...fullReport,comparison,review,...studyData});
 
   return {
-    proof,routes,comparison,images,...studyData,review:{...review,highlights:reviewHighlights(uniqueFindings)},
+    proof,routes,comparison,images,...comparisonData,...studyData,review:{...review,highlights:reviewHighlights(uniqueFindings)},
     compositions,readingReview,rowActionReview,actionCoverage,...scope,savedDrafts:Object.keys(checkpoint??{}),
     reportPath,
     ...(cdpRes.contactSheetPath ? { contactSheetPath: cdpRes.contactSheetPath } : {}),

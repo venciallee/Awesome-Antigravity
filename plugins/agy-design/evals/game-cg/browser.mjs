@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RawCdpClient } from '../../runtime/dist/export/cdp.js';
 import { createScene } from './scenes.mjs';
 import { driver, replays } from './replay.mjs';
@@ -61,6 +61,9 @@ async function checkViews(rt, workspace, client, output) {
     boardId, engine: 'three', pluginRoot: rt.pluginRoot, views: ['front', 'side'],
   });
   assert.equal(result.renders.length, 2, 'Missing front/side PNGs');
+  if (rt.pluginRoot === fileURLToPath(new URL('../../', import.meta.url))) {
+    assert.equal(result.engineUsed, 'webgl2', 'Unexpected render backend: ' + result.warnings.join(' '));
+  }
   const views = result.renders.map((file, i) => {
     assert.ok(file.endsWith('.png'), 'Expected a render, got a fallback document');
     const png = readFileSync(file);

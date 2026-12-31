@@ -8,12 +8,19 @@ const controls = [
   { id: 'G04', passed: false, error: 'Expected state 3 0 0 0, got 4 0 0 0' },
   { id: 'C01', passed: false, error: 'Missing, duplicate or obscured: .empty' },
   { id: 'X02', passed: false, error: 'Expected state 0, got 1' },
+  { id: 'G06', passed: false, error: 'Planted paw slid' },
+  { id: 'G07', passed: false, error: 'Gaze did not lead' },
+  { id: 'C06', passed: false, error: 'Reaction order changed' },
+  { id: 'C07', passed: false, error: 'Reflection did not follow cup' },
+  { id: 'C08', passed: false, error: 'Expected state TIR, got 28.13' },
+  { id: 'C09', passed: false, error: 'Sampling did not change edge coverage' },
+  { id: 'X03', passed: false, error: 'Lost grip' },
 ];
 const results = checkCoverage().map(id => ({ id, passed: true }));
 
 test('each pilot ID has a unique board, replay and scoring criterion', () => {
   const boards = checkCoverage().map(id => createScene(id).board);
-  assert.equal(new Set(boards.map(board => board.id)).size, 12);
+  assert.equal(new Set(boards.map(board => board.id)).size, 19);
   for (const board of boards) {
     assert.ok(board.html && board.logicJs && board.css);
     if (board.id.startsWith('c')) assert.match(board.html, /ag-motion-stage/);

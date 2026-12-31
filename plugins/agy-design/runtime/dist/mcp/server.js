@@ -1471,6 +1471,10 @@ export function createDesignMcpServer(opts
                 },
               },
               changed: { type: 'string' },
+              scene: {type:'object', additionalProperties:false, minProperties:1,
+                description:'Use with changed and region. Pair the frame with a selected data-banana-concept image board or count opaque crop pixels whose RGB channels all meet threshold. No automatic visual verdict.',
+                properties:{conceptBoardId:{type:'string'},threshold:{type:'integer',minimum:1,maximum:255},
+                  minBright:{type:'integer',minimum:0},maxBright:{type:'integer',minimum:0}}},
               region: {type:'object',additionalProperties:false,required:['x','y','width','height'],
                 description:'Optional bounds inside changed, normalized to 0–1. Test a local gesture without counting unrelated background movement. Inspect both captures.',
                 properties:Object.fromEntries(['x','y','width','height'].map(k=>[k,{type:'number',minimum:0,maximum:1}]))},
@@ -1558,6 +1562,11 @@ export function createDesignMcpServer(opts
         (a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9),
       );
       const lines           = [res.summary];
+      const sceneViews=res.viewports?.filter(v=>v.scene && v.width<=390);
+      if (sceneViews?.length) lines.push('Inspect portrait framing, buffer size and touch controls after scaling. Canvas hit areas need separate input tests. '+JSON.stringify(sceneViews.slice(0,5).map(v=>[v.boardId,v.width,v.scene,v.screenshot])));
+      if (res.scenePairs?.length) lines.push('Compare the reference, actual frame and crop in this run. Inspect silhouette, light, material and fine detail independently. Visual match unverified. '+JSON.stringify(res.scenePairs.slice(0,4)));
+      const lights = res.playback?.filter(f=>f.scene && 'bright' in f.scene);
+      if (lights?.length) lines.push('Local bright pixels, not radiance: '+JSON.stringify(lights.slice(0,8).map(f=>[f.boardId,f.timeMs,f.scene])));
       // Only point to specialized guidance when this run has evidence for it.
       if (res.interactions?.some(step => !step.passed) ||
           sortedFindings.some(f => ['STATE-ROW-OVERLAP','ROW-STATE-CHANGE','ACTION-READING-ORDER'].includes(f.id))) {
@@ -2035,14 +2044,14 @@ export function createDesignMcpServer(opts
     {
       name: 'design_render_3d',
       title: 'Render 3D Stage',
-      description: 'Render a .scene.json 3D board using headless Blender (if installed) or pure Three.js fallback.',
+      description: 'Render a .scene.json board with Blender or offline WebGL2 primitives. The three selector is a legacy alias for webgl2. HTML alone is unverified.',
       inputSchema: {
         type: 'object',
         required: ['boardId'],
         properties: {
           workspaceRoot: { type: 'string' },
           boardId: { type: 'string' },
-          engine: { type: 'string', enum: ['auto', 'blender', 'three'] },
+          engine: { type: 'string', enum: ['auto', 'blender', 'webgl2', 'three'] },
           views: { type: 'array', items: { type: 'string' } },
         },
       },
@@ -2053,7 +2062,7 @@ export function createDesignMcpServer(opts
       const res = await mod.render3dScene(workspaceRoot, {
         boardId: String(args.boardId ?? ''),
         engine:
-          args.engine === 'blender' || args.engine === 'three' || args.engine === 'auto'
+          args.engine === 'blender' || args.engine === 'three' || args.engine === 'webgl2' || args.engine === 'auto'
             ? args.engine
             : 'auto',
         views: Array.isArray(args.views)
@@ -2062,7 +2071,9 @@ export function createDesignMcpServer(opts
         pluginRoot,
       });
       return okResult(
-        `Rendered 3D board via ${res.engineUsed} (${res.renders.length} renders${res.glbPath ? `, glb: ${res.glbPath}` : ''})`,
+        (res.engineUsed === 'unverified' ? 'No verified renders. Preview HTML only.' :
+          `Rendered 3D board via ${res.engineUsed} (${res.renders.length} renders${res.glbPath ? `, glb: ${res.glbPath}` : ''})`) +
+          (res.warnings.length ? '\n'+res.warnings.join('\n') : ''),
         res                                      ,
       );
     },

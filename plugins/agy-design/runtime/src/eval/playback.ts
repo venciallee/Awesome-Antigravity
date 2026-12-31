@@ -1,6 +1,7 @@
 import { checkLiveRoles, type ControlEmphasis } from './role-states.ts';
 import { rowChanges, sampleRows } from './row-changes.ts';
 import { frameFindings } from './frame-facts.ts';
+import { measureCrop, validateScene, type SceneCheck } from './game-cg.ts';
 import { searchControls, validateRoute, type RouteCheck } from './route.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,6 +9,7 @@ import type { RawCdpClient } from '../export/cdp.ts';
 import type { EvalFinding } from './static-probes.ts';
 
 export interface PlaybackCheck {
+  scene?: SceneCheck;
   boardId: string;
   keyDown?: string;
   keyUp?: string;
@@ -20,6 +22,7 @@ export interface PlaybackCheck {
 }
 
 export interface PlaybackResult {
+  scene?: Awaited<ReturnType<typeof measureCrop>>;
   boardId: string;
   timeMs: number;
   observedRoles?: string[];
@@ -50,6 +53,7 @@ export function validatePlayback(checks: PlaybackCheck[], boards: Set<string>): 
   let duration = 0, routeInputs = 0;
   for (const step of checks) {
     if (!boards.has(step?.boardId)) throw new Error('playbackChecks must target a selected HTML board');
+    validateScene(step, boards);
     if (step.route !== undefined) {
       if (Object.keys(step).some(key => !['boardId', 'route'].includes(key))) throw new Error('Use a separate step for route');
       routeInputs += validateRoute(step.route);
@@ -162,6 +166,7 @@ export async function auditPlayback(
   for (const step of steps) {
     const screenshot = 'playback/frame-' + (results.length + 1) + '.png';
     let route: PlaybackResult['route'];
+    let scene: PlaybackResult['scene'];
     let regionImages:PlaybackResult['regionImages'];
     let detail = '';
     try {
@@ -209,6 +214,12 @@ export async function auditPlayback(
           regionImages={before:screenshot.replace('.png','-before.png'),after:screenshot.replace('.png','-after.png')};
           writeFileSync(join(outputDir,regionImages.before),before);
           writeFileSync(join(outputDir,regionImages.after),after);
+          if (step.scene) {
+            scene = await measureCrop(client, after, step.scene);
+            if ('bright' in scene && (scene.bright < (step.scene.minBright ?? 0) ||
+                scene.bright > (step.scene.maxBright ?? Infinity)))
+              detail = 'Bright pixels outside the specified range: ' + scene.bright;
+          }
         }
         if(before.equals(after))detail='No frame change at '+step.changed+(step.region?' in the requested region':'');
       }
@@ -226,7 +237,7 @@ export async function auditPlayback(
       priorRows = rows;
     }
     writeFileSync(join(outputDir, screenshot), await client.screenshot());
-    results.push({ boardId: step.boardId, timeMs, screenshot, passed: !detail, detail, ...(!detail && observedRoles.length ? {observedRoles}:{}), ...(!detail && controls.length ? {controls}:{}), ...(regionImages ? {regionImages}:{}), ...(route ? { route } : {}) });
+    results.push({ boardId: step.boardId, timeMs, screenshot, passed: !detail, detail, ...(scene ? {scene} : {}), ...(!detail && observedRoles.length ? {observedRoles}:{}), ...(!detail && controls.length ? {controls}:{}), ...(regionImages ? {regionImages}:{}), ...(route ? { route } : {}) });
     if (detail) findings.push({
       id: 'PLAYBACK-FAILED', severity: 'P0', boardId: step.boardId, layer: 3, category: 'interaction',
       message: screenshot + ' at ' + timeMs + 'ms: ' + detail,

@@ -118,7 +118,7 @@ export function probeBlender()                  {
 
   const known =
     process.platform === 'darwin' ? macPaths : process.platform === 'win32' ? winPaths : linuxPaths;
-  return probeBinary(['BLENDER_PATH'], known, ['blender'], ['--version']);
+  return probeBinary(['AGY_BLENDER_PATH','BLENDER_PATH','BLENDER'], known, ['blender'], ['--version']);
 }
 
 export function probeFfmpeg()                  {
@@ -144,7 +144,7 @@ export function runDoctor()               {
   }
   if (!blender.available) {
     recommendations.push(
-      'Optional: Install Blender 3.6+ (or set BLENDER_PATH) for photorealistic Cycles/EEVEE 3D renders and .glb export (Pure-Three.js stage remains available without Blender).',
+      'Optional: Install Blender 3.6+ (or set BLENDER_PATH) for photorealistic Cycles/EEVEE 3D renders and .glb export (WebGL2 primitive previews are available with a compatible browser).',
     );
   }
   if (!ffmpeg.available) {

@@ -26,6 +26,6 @@ export function designPrompt(brief: string, mode: CgMode | undefined, banana: bo
   const prefix = explicit || mode === 'auto' ? '/design-cg' : '/design-cg ' + mode;
   const request = [prefix, body].filter(Boolean).join(' ');
   return banana && body
-    ? request + '\nUse Banana Design to generate concept art first. Then build the playable game or replayable animation using that visual direction.'
+    ? request + '\nUse Banana Design to generate concept art first. Then build the playable game or replayable animation using that visual direction. Return the saved work and playback evidence in this turn.'
     : request;
 }

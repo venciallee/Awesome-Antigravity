@@ -411,7 +411,7 @@ test('exportDesign supports fallback pptx-editable, handoff bundle, figma-svg, f
   }
 });
 
-test('render3dScene gracefully falls back to Pure Three.js when Blender is absent', async () => {
+test('render3dScene distinguishes unverified WebGL2 documents from rendered PNG files', async () => {
   const ws = makeTempWorkspace();
   const prevBlender = process.env['AGY_BLENDER_PATH'];
   const prevChrome = process.env['AGY_CHROME_PATH'];
@@ -420,11 +420,13 @@ test('render3dScene gracefully falls back to Pure Three.js when Blender is absen
 
   try {
     const res = await render3dScene(ws, { boardId: 'hero-product', engine: 'auto', views: ['hero'] });
-    assert.equal(res.engineUsed, 'three');
+    assert.equal(res.engineUsed, 'unverified');
     assert.ok(res.renders.length >= 1);
     assert.ok(existsSync(res.renders[0]!));
     assert.ok(existsSync(join(ws, '.design', 'boards', 'hero-product.scene.json')));
-    assert.ok(res.warnings.some((w) => w.includes('Pure Three.js fallback')));
+    assert.ok(res.warnings.some((w) => w.includes('No verified render')));
+    assert.match(readFileSync(res.renders[0]!, 'utf8'), /getContext\('webgl2'/);
+    await assert.rejects(render3dScene(ws, {boardId:'hero-product', views:['../escape']}), /supported camera/);
   } finally {
     if (prevBlender === undefined) delete process.env['AGY_BLENDER_PATH'];
     else process.env['AGY_BLENDER_PATH'] = prevBlender;

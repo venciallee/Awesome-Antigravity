@@ -902,24 +902,32 @@ export function buildDomAuditScript(
       }
 
       // The scene is content for vertical coverage, but not a HUD control.
-      // Only a painted game canvas can count as a scene. Check DOM controls separately.
+      // A decoded reference or a painted stage can fill the board. A blank
+      // surface, interactive overlay or unmarked web image cannot.
       const sceneMedia = new Set();
-      if (cdpRules.some(rule => rule.id === 'GAME-TARGET-01')) {
-        for (const media of document.querySelectorAll('canvas')) {
+      if (['game','motion','web'].includes(platform) || cdpRules.some(rule => rule.id === 'GAME-TARGET-01')) {
+        for (const media of document.querySelectorAll('canvas, img[data-banana-concept]')) {
           if (!isVisible(media)) continue;
+          const still = media.tagName === 'IMG';
+          if (still && (!media.naturalWidth || !media.dataset.bananaConcept?.trim())) continue;
           const r = media.getBoundingClientRect();
           const w = Math.min(r.right, boardW) - Math.max(0, r.left);
           const h = Math.min(r.bottom, boardH) - Math.max(0, r.top);
-          if (w < boardW * 0.8 || h < boardH * 0.8) continue;
-          if (media.closest('button, [role=button], [data-ue-chrome=true]')) continue;
+          if (w < boardW * 0.75 || h < boardH * 0.6) continue;
+          if (media.closest('a, button, [role=button], [data-action], [data-ue-chrome=true]')) continue;
+          if (!media.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+          const sw = still ? media.naturalWidth : media.width;
+          const sh = still ? media.naturalHeight : media.height;
+          if (still && getComputedStyle(media).objectFit === 'contain' &&
+              Math.min(r.width / sw,r.height / sh) ** 2 * sw * sh < boardW * boardH * 0.45) continue;
           try {
             const sample = document.createElement('canvas');
             sample.width = 24;
             sample.height = 16;
             const ctx = sample.getContext('2d');
-            const sx = Math.max(0, -r.left) * media.width / r.width;
-            const sy = Math.max(0, -r.top) * media.height / r.height;
-            ctx.drawImage(media, sx, sy, w * media.width / r.width, h * media.height / r.height,
+            const sx = Math.max(0, -r.left) * sw / r.width;
+            const sy = Math.max(0, -r.top) * sh / r.height;
+            ctx.drawImage(media, sx, sy, w * sw / r.width, h * sh / r.height,
               0, 0, sample.width, sample.height);
             const rgba = ctx.getImageData(0, 0, sample.width, sample.height).data;
             const colors = new Set();
@@ -931,6 +939,7 @@ export function buildDomAuditScript(
             }
             if (painted >= sample.width * sample.height * 0.8 && colors.size >= 12) {
               sceneMedia.add(media);
+              if (still) continue;
               // A non-interactive backdrop under that same canvas has no
               // additional HUD footprint. Never exempt an independent image.
               for (const img of media.parentElement.querySelectorAll(':scope > img[aria-hidden="true"]')) {
@@ -942,7 +951,7 @@ export function buildDomAuditScript(
             } else {
               hierarchyFindings.push({
                 id: 'GAME-SCENE-REVIEW-01', severity: 'P2', layer: 1, category: 'assets',
-                ueId: getUeId(media), message: 'Large game surface is transparent or nearly uniform. Verify the playable scene and assets.',
+                ueId: getUeId(media), message: 'Large surface is transparent or nearly uniform. Verify the rendered scene and assets.',
               });
             }
           } catch {
@@ -2852,6 +2861,8 @@ export async function runCdpProbes(
   const interactions: InteractionResult[] = [];
   const playback: PlaybackResult[] = [];
   const viewports: ViewportResult[] = [];
+  const requestedConcepts = new Set(opts.boards.flatMap(item => item.playbackChecks ?? [])
+    .map(step => step.scene?.conceptBoardId).filter(Boolean));
   const webFocus02ClearedBoardIds: string[] = [];
   const onEntry = new Map<EvalFinding, string>();
   const contactItems: Array<{ boardId: string; label: string; imageBase64: string; p0: number; p1: number }> = [];
@@ -2924,6 +2935,19 @@ export async function runCdpProbes(
         if (images?.size) mounted = await mountImages(client, images);
         const page = mounted ? docHtml.replace(/<head\b[^>]*>/i, tag => tag + mounted!.base) : docHtml;
         await client.setContent(page);
+        if (requestedConcepts.has(board.id)) {
+          const visibleConcept = await client.evaluate<boolean>(`Array.from(document.images).some(img=>{
+            const box=img.getBoundingClientRect();
+            const w=Math.min(box.right,innerWidth)-Math.max(0,box.left);
+            const h=Math.min(box.bottom,innerHeight)-Math.max(0,box.top);
+            return img.dataset.bananaConcept?.trim() && img.complete && img.naturalWidth>=32 && img.naturalHeight>=32 &&
+              img.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+              w>=32 && h>=32 && w*h>=innerWidth*innerHeight*.2 &&
+              document.elementFromPoint(Math.max(0,box.left)+w/2,Math.max(0,box.top)+h/2)===img;
+          })`);
+          if (!visibleConcept) boardFindings.push({id:'CG-CONCEPT-MISSING',severity:'P0',boardId:board.id,
+            category:'assets',layer:3,message:'The selected concept needs a decoded, visible image with data-banana-concept.'});
+        }
         // Capture authored colors before temporary font and theme checks can change the DOM.
         // Capture 2x Retina lossless PNG screenshot to disk
         const shotBuf = await client.screenshot({ format: 'png' });

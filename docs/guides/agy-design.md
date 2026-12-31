@@ -55,7 +55,7 @@ The plugin runs directly from this folder when symlinked, so keep the folder whe
 **Optional local engines.** Core design, canvas editing, static checks and native editable PPTX work with Node.js alone. Three optional tools unlock extra capabilities if installed on your machine:
 
 - **Chrome or Chromium** (or set `CHROME_PATH` / `CHROMIUM_PATH`): unlocks full headless CDP visual probes (real layout overlap, rendered contrast, accessibility tree), screenshot PPTX, vector PDF and contact sheets.
-- **Blender** (`blender` in `PATH`, or set `BLENDER_PATH`): unlocks procedural `.glb` meshes and Cycles/EEVEE studio renders. Without Blender, 3D scenes fall back automatically to pure Three.js previews inside the canvas.
+- **Blender** (`blender` in `PATH`, or set `BLENDER_PATH`): unlocks procedural `.glb` meshes and Cycles/EEVEE studio renders. Without Blender, `design_render_3d` uses offline WebGL2 for up to 24 primitives. The legacy `three` selector requests that same preview. If no Chromium render is confirmed, the returned HTML is marked `unverified`. The preview has approximate lights and one reflection bounce. Use Blender for GLB export and a physically based reference.
 - **ffmpeg** (`ffmpeg` in `PATH`, or set `FFMPEG_PATH`): unlocks encoding motion-stage frame sequences into MP4/WebM videos.
 
 **Update or uninstall.** For a repository symlink, run `git pull` in the repository and reopen Antigravity (for a standalone skill install, run `node ~/.gemini/config/skills/setup-agy-design/scripts/setup.mjs --update`). To uninstall, remove `~/.gemini/config/plugins/agy-design` (and `~/.gemini/config/awesome-antigravity/agy-design` if created by standalone mode) and reopen Antigravity.
@@ -196,7 +196,9 @@ Start by typing `/design` to open the side-pane canvas immediately, or send a fu
 
 Use `/design-cg` in chat or click **Game & CG** in Design Studio. On an empty canvas, pick an example to load an editable brief or write your own. Once you edit the text, the examples switch format without replacing it. On an existing board, use **Ask** at the bottom. **Auto** lets the model pick the format. You can also choose **Game**, **CG animation** or **CG → Game** for a cutscene that hands control to the player.
 
-Use Shift+Enter for a new line and Enter to send. **Banana Design** is off by default. Turn it on to request online concept art first, then a game or animation based on that direction. Only sending the brief starts the request. If Studio cannot send, copy the request to Antigravity chat. To start a separate project, use **New Project** first, then select **Game & CG** in Ask.
+Use Shift+Enter for a new line and Enter to send. **Banana Design** is off by default. Turn it on to request online concept art first, then a game or animation based on that direction. Only sending the brief starts the request. For that Studio request only, a local Stop hook checks the current conversation for image and probe calls. It can ask the host to continue once if the image step ran without a delivery check. It does not write the transcript, retry denied actions or request another image. Hosts without this hook may still require a manual continuation. If Studio cannot send, copy the request to Antigravity chat. To start a separate project, use **New Project** first, then select **Game & CG** in Ask.
+
+For game or motion controls that should stay large on phones, add `data-mobile-layout="reflow"` to the outer HTML container and size the stage separately. Fixed boards keep their existing fit. The [verification guide](../../plugins/agy-design/skills/design-cg/references/verification.md) describes local concept comparison and lighting checks.
 
 - `/design-cg game` Make a bell game. Miss once, then ring two bells without resetting.
 - `/design-cg cg` Show a dog moving from a trot to a stop. Keep the paws and shoulder motion visible.
@@ -458,7 +460,7 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 **可选的本地引擎。** 只装 Node.js 就能用核心画板、实时编辑、静态检查和原生可编辑 PPTX 导出。如果本机装了下面三个工具，会自动解锁更多能力：
 
 - **Chrome 或 Chromium**（或设置 `CHROME_PATH` / `CHROMIUM_PATH`）：解锁完整的无头 CDP 视觉检查（真实重叠、渲染对比度、无障碍树）、截图版 PPTX、矢量 PDF 和拼图预览。
-- **Blender**（`PATH` 中有 `blender`，或设置 `BLENDER_PATH`）：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；未安装时 3D 场景会自动降级为画布内纯 Three.js 预览。
+- **Blender**（`PATH` 中有 `blender`，或设置 `BLENDER_PATH`）：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；未安装时，`design_render_3d` 用本地 WebGL2 预览最多 24 个基本体。旧参数 `three` 指向同一预览。未确认 Chromium 渲染时，返回的 HTML 标记为 `unverified`。预览采用近似照明和一次反射，GLB 导出与物理渲染参考仍需 Blender。
 - **ffmpeg**（`PATH` 中有 `ffmpeg`，或设置 `FFMPEG_PATH`）：解锁将动效画板帧序列编码为 MP4/WebM 视频。
 
 **更新与卸载。** 仓库软链方式直接在仓库根目录执行 `git pull` 并重开 Antigravity 即可（独立 Skill 安装方式执行 `node ~/.gemini/config/skills/setup-agy-design/scripts/setup.mjs --update`）。卸载时删除 `~/.gemini/config/plugins/agy-design`（独立安装方式一并删除 `~/.gemini/config/awesome-antigravity/agy-design`），再重开 Antigravity。
@@ -595,7 +597,9 @@ studio 视图优先列出参考源码中用到的继承角色，每页最多 24 
 
 在聊天中输入 `/design-cg`，或点 Design Studio 的 **Game & CG**。空画布上可以直接写需求，也可以点示例填入一段可编辑的描述。编辑过文字后，再点示例只切换类型，保留你写的内容。已有画板时用底部的 **Ask**。默认由模型根据描述判断类型，也可以指定游戏、CG 动画或过场转操控（**CG → Game**）。
 
-按 Shift+Enter 换行，Enter 发送。**Banana Design** 默认关闭，直接制作游戏或动画。开启后，发送需求时才会请求在线生成概念图，再按这个美术方向制作游戏或动画。工作台无法发送时可复制请求到 Antigravity 聊天。想单独建项目，先点 **New Project**，再在新画布的 Ask 里选 **Game & CG**。
+按 Shift+Enter 换行，Enter 发送。**Banana Design** 默认关闭，直接制作游戏或动画。开启后，发送需求时才会请求在线生成概念图，再按这个美术方向制作游戏或动画。仅针对这类工作台请求，本地 Stop 钩子会读取本次会话记录，检查当前轮次的生图与验收调用。如果只启动了生图、尚未验收，最多提醒宿主继续一次。钩子不保存对话、不重试被拒绝的操作，也不重复发起生图。没有执行此钩子的宿主可能仍需手动继续。工作台无法发送时可复制请求到 Antigravity 聊天。想单独建项目，先点 **New Project**，再在新画布的 Ask 里选 **Game & CG**。
+
+需要在手机上保留大按钮时，在游戏或动画画板的 HTML 外层加 `data-mobile-layout="reflow"`，单独缩放舞台。固定画板保持原有缩放。概念图对照和光照检查见[验收说明](../../plugins/agy-design/skills/design-cg/references/verification.md)。
 
 - `/design-cg game` 做一个敲铃游戏，挥空一次后不重置，接着敲响两只铃。
 - `/design-cg cg` 让狗从小跑到停稳，能看到爪子着地和肩部运动。

@@ -1,7 +1,9 @@
 // Expectations are intentionally separate from the board controllers.
 import assert from 'node:assert/strict';
+import { studyReplays } from './study-replay.mjs';
 
 export const replays = {
+  ...studyReplays,
   async G01({ click, key, seek, state, shot }) {
     await seek(999);
     await state('2 0 160');
