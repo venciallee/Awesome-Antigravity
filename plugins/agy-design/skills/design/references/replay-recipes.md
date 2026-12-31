@@ -19,7 +19,7 @@ Inspect the actual state, including failed steps and the scrolled target. Compar
 
 If reading across a row requires scrolling, check the far edge. For a scrolled value use `reveal:true` with `alongside:[{ueId:"row-key",text:"B4"}]` when the identity must stay visible. Keep immediate assertions separate. For a result outside the viewport, check whether the previous selection was already out of sight before the tap. Try two consecutive changes. Compare the space the result needs with the actual reading area inside nested scrollers.
 
-For a sudden jump in repeated rows, inspect the neighboring renders, any `widthStudy.fit` images and first-row clipping after initial scroll. Compare a long label and a short one. Watch for a detached suffix or icon. Keep purposeful transitions. Check related icon spacing separately from touch bounds and nearby metadata.
+For `ROW-ENTRY-CONTEXT`, compare both `widthStudy.entry` images before scrolling. Can you tell which item the exposed action belongs to? Check the initial scroll anchor and wrapping with long and short labels. Keep distinct hit areas and type sizes. Reload both widths after editing. A synchronized height change alone can be intentional. Inspect any `widthStudy.fit` trial separately.
 
 For overlapping rows or a clipped expansion, try `reflowStudy:true` with a saved narrow replay. Compare both screenshots before adopting any CSS. The probe's trial does not edit the board. Make the smallest useful change to the editable layer and rerun all sizes.
 

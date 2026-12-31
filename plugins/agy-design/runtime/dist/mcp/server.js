@@ -1570,7 +1570,7 @@ export function createDesignMcpServer(opts
       if (lights?.length) lines.push('Local bright pixels, not radiance: '+JSON.stringify(lights.slice(0,8).map(f=>[f.boardId,f.timeMs,f.scene])));
       // Only point to specialized guidance when this run has evidence for it.
       if (res.interactions?.some(step => !step.passed) ||
-          sortedFindings.some(f => ['STATE-ROW-OVERLAP','ROW-STATE-CHANGE','ACTION-READING-ORDER'].includes(f.id))) {
+          sortedFindings.some(f => ['STATE-ROW-OVERLAP','ROW-STATE-CHANGE','ROW-ENTRY-CONTEXT','ACTION-READING-ORDER'].includes(f.id))) {
         lines.push('For the affected step or row, see skills/design/references/replay-recipes.md in the plugin.');
       }
       if (sortedFindings.some(f => f.id === 'L1-TOK-DTAR')) {
@@ -1735,13 +1735,16 @@ export function createDesignMcpServer(opts
           ', repeatBaseline:true and reflowStudy:true. Compare the failing state first. A trial cannot change the original verdict.');
       const widths = Object.entries(res.compositions ?? {}).flatMap(([board,c]) => {
         if (!runPath || !c.widthStudy) return [];
-        const {role,changed,extra,frames,fit}=c.widthStudy;
+        const {role,changed,extra,frames,fit,entry}=c.widthStudy;
+        const opening=entry && {action:entry.action,frames:entry.frames.map(f=>({
+          width:f.width,completeRows:f.completeRows,firstRowClippedPx:f.firstRowClippedPx,image:runPath+f.file
+        }))};
         const trial=fit?{css:runPath+fit.cssFile,images:fit.frames.map(f=>runPath+f.file),changes:fit.changes}:undefined;
-        return [{board,role,changed,extra,trial,frames:frames.map(f=>({
+        return [{board,role,changed,extra,trial,opening,frames:frames.map(f=>({
           width:f.width,heights:f.heights,truncated:f.truncated,image:runPath+f.file
         }))}];
       });
-      if (widths.length) lines.push('Compare adjacent widths. Several rows grew together. Check for a clipped first row on entry and a detached action on narrower screens. Inspect both screenshots. Consider wrapping only rows that run out of text space. Keep type, actions and intentional layout changes. Diagnostic only. '+(args.reflowStudy!==true?'Try reflowStudy:true to compare fresh loads with and without content-driven wrapping. ':'')+JSON.stringify(widths.slice(0,3)));
+      if (widths.length) lines.push('Compare adjacent widths. Rows grew together. For ROW-ENTRY-CONTEXT inspect the opening images first. Keep the object and its action together on fresh load. Preserve type and hit areas. A height change alone is diagnostic. '+(args.reflowStudy!==true?'Try reflowStudy:true to compare fresh loads with and without content-driven wrapping. ':'')+JSON.stringify(widths.sort((a,b)=>Number(Boolean(b.opening))-Number(Boolean(a.opening))).slice(0,3)));
       const labels = Object.entries(res.compositions ?? {}).flatMap(([board, c]) => {
         const study = c.labelStudy;
         return study && runPath ? [{ board, labels: study.labels, complete: study.complete,
