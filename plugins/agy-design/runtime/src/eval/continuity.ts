@@ -7,7 +7,7 @@ import type { CdpBoardInput } from './cdp-probes.ts';
 import type { EvalFinding } from './static-probes.ts';
 import { isolatePreview } from './action-probes.ts';
 import type { isRoleColor } from '../shared/role-color.ts';
-import { roleDifferences, roleHint, type describeRole } from './role-states.ts';
+import { roleDifferences, roleHint, type describeRole, type ControlEmphasis } from './role-states.ts';
 import type { factIdentity } from './frame-facts.ts';
 import { localLinks } from '../storage/links.ts';
 import { themeDestinations } from '../storage/theme-links.ts';
@@ -208,7 +208,7 @@ export function compareRelationships(
   groups: Direction[],
   frames: Map<string, Relationships>,
   boards: CdpBoardInput[],
-  live: ReadonlyArray<{ boardId:string; passed:boolean; screenshot?:string; observedRoles?:string[]; narrowScale?:number }> = [],
+  live: ReadonlyArray<{ boardId:string; passed:boolean; screenshot?:string; observedRoles?:string[]; controls?:ControlEmphasis[]; narrowScale?:number }> = [],
 ) {
   const findings: EvalFinding[] = [];
   const missing: string[] = [];
@@ -218,6 +218,7 @@ export function compareRelationships(
     const seen = new Map<string, { value: string; id: string }>();
     const styles = new Map<string, { board: string; item: ReturnType<typeof describeRole> }>();
     const roles = new Set<string>();
+    const globalChecks = new Map<string, boolean>();
     const palettes = new Map<string, Map<string, string[]>>();
     for (const id of boardIds) {
       const frame = frames.get(id);
@@ -248,6 +249,49 @@ export function compareRelationships(
           ids.push(id);
           variants.set(value, ids);
           palettes.set(key, variants);
+        }
+      }
+      // Test only treatment explicitly identified from a comparable product
+      // control. A missing or obscured sample cannot establish conformance.
+      for (const rule of group.emphasis ?? []) {
+        if (rule.platform && board.platform !== rule.platform) continue;
+        const samples = [
+          ...frame.items.flatMap(x => x.emphasis ? [{item:x.emphasis, image:'opening'}] : []),
+          ...live.flatMap(s => s.passed && s.screenshot && !s.narrowScale && s.boardId === id
+            ? (s.controls ?? []).map(item => ({item, image:s.screenshot!})) : []),
+        ].filter(({item}) => item.role === rule.role && item.variant === (rule.variant ?? ''));
+        const label = group.id + ':' + id + ':emphasis:' + rule.role + (rule.variant ? ':'+rule.variant : '');
+        if (!group.boardIds.length) {
+          const key = group.id + ':emphasis:' + board.platform + ':' + rule.role + ':' + (rule.variant || 'default');
+          globalChecks.set(key, !!samples.length || !!globalChecks.get(key));
+        }
+        if (!samples.length) {
+          if (group.boardIds.length) missing.push(label);
+          continue;
+        }
+        const reported = new Set<string>();
+        for (const {item, image} of samples) {
+          const diffs: string[] = [];
+          if (rule.fill && item.fill === 'unknown') {
+            if (!missing.includes(label + ':fill')) missing.push(label + ':fill');
+          } else if (rule.fill && rule.fill !== item.fill) {
+            diffs.push('fill ' + item.fill + ' vs ' + rule.fill);
+          }
+          if (rule.tone && item.fill === 'neutral' && rule.tone !== item.tone)
+            diffs.push('tone ' + item.tone + ' vs ' + rule.tone);
+          if ((rule.width === 'compact' && item.widthPct > 45 && !item.fitsLabel) || (rule.width === 'wide' && item.widthPct < 70))
+            diffs.push('width ' + item.widthPct + '% vs ' + rule.width);
+          const key = JSON.stringify([item.ueId,diffs]);
+          if (!diffs.length || reported.has(key)) continue;
+          reported.add(key);
+          if (group.status !== 'chosen' && !missing.includes(label + ':review'))
+            missing.push(label + ':review');
+          findings.push({
+            id:'SYSTEM-EMPHASIS', boardId:id, ueId:item.ueId,
+            severity:group.status === 'chosen' ? 'P1' : 'P2', layer:3, category:'continuity',
+            message:rule.role + ' in ' + image + ' differs from ' + group.id + ' (' + diffs.join(', ') + ').',
+            fixHint:'Check the matching product control and state. Restore the surface and size to content. Preserve copy, hit area and text scaling. Replay this state.',
+          });
         }
       }
       // Preserve the opening comparison. A role that only appears after
@@ -282,6 +326,7 @@ export function compareRelationships(
         compare(item.fact, item.value, 'FLOW-FACT-01', 'Declared fact ' + item.fact);
       }
     }
+    for (const [key, measured] of globalChecks) if (!measured) missing.push(key);
     for (const [key, variants] of palettes) {
       if (variants.size < 2) continue;
       const [platform, , theme, name] = JSON.parse(key);

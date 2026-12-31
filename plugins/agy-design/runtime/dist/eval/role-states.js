@@ -18,10 +18,53 @@ export function describeRole(el             ) {
     context('design-region'),
   ];
   const css = getComputedStyle(el);
+  // A bounding box is a layout measurement, not the count of painted pixels.
+  const measure = () => {
+    if (!role || !el.matches('button,a[href],[role="button"],[role="link"],input[type="submit"]') ||
+        el.closest('[hidden],[inert],[aria-hidden="true"],:disabled,[aria-disabled="true"]') ||
+        el.matches(':hover,:focus-within,:active')) return;
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || r.left < -0.5 || r.top < -0.5 ||
+        r.right > innerWidth+0.5 || r.bottom > innerHeight+0.5 ||
+        ![[.5,.5],[.15,.5],[.85,.5],[.5,.15],[.5,.85]].every(([x,y]) =>
+          el.contains(document.elementFromPoint(r.left + r.width*x , r.top + r.height*y )))) return;
+    const channels = /^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/.exec(css.backgroundColor);
+    let fill                                             = 'unknown';
+    let tone                                       = 'unknown';
+    if (channels && css.backgroundImage === 'none' && css.opacity === '1' &&
+        getComputedStyle(el, '::before').content === 'none' && getComputedStyle(el, '::after').content === 'none') {
+      const rgb = channels.slice(1,4).map(Number), alpha = Number(channels[4] ?? 1);
+      if (alpha === 0) fill = 'clear';
+      else if (alpha >= .95) {
+        fill = Math.max(...rgb) - Math.min(...rgb) > 24 ? 'accent' : 'neutral';
+        if (fill === 'neutral') tone = Math.min(...rgb) >= 180 ? 'light' : Math.max(...rgb) <= 110 ? 'dark' : 'mid';
+      }
+    }
+    // Intrinsic text can make a compact button wider than half a phone.
+    // Check a single line and normal insets without collecting the label.
+    const fitsLabel = () => {
+      if (r.width <= .45 * innerWidth || r.width >= .70 * innerWidth ||
+          el.childElementCount || !el.textContent?.trim() || css.transform !== 'none') return false;
+      const width = el.computedStyleMap?.().get('width')?.toString();
+      if (!width || !['auto','fit-content','max-content'].includes(width)) return false;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const rects = range.getClientRects();
+      const left = parseFloat(css.paddingLeft), right = parseFloat(css.paddingRight);
+      if (rects.length !== 1 || Math.max(left,right) > 2 * parseFloat(css.fontSize)) return false;
+      const expected = rects[0] .width + left + right +
+        parseFloat(css.borderLeftWidth) + parseFloat(css.borderRightWidth);
+      return Math.abs(r.width-expected) <= 2;
+    };
+    return {role, variant:el.dataset.variant || '', ueId:el.dataset.ueId?.slice(0,96), fill, tone,
+      fitsLabel: fitsLabel(),
+      widthPct: Math.round(1000*r.width/innerWidth)/10};
+  };
   return {
     role,
     ueId: el.dataset.ueId,
     key: JSON.stringify([role, ...state]),
+    emphasis: measure(),
     appearance: {
       color: css.color,
       background: css.backgroundColor,
@@ -33,6 +76,7 @@ export function describeRole(el             ) {
   };
 }
                                               
+                                                              
 export function roleDifferences(left                      , right                      ) {
   return (Object.keys(left)                         ).filter((k) => left[k] !== right[k]);
 }
@@ -87,7 +131,7 @@ export async function checkLiveRoles(
   image        ,
   findings               ,
 ) {
-  if (!roles.length) return [];
+  if (!roles.length) return { exposed: [], controls: [] };
   const { samples, exposed } = await client.evaluate                            (
     '(' +
       capture.toString() +
@@ -130,5 +174,6 @@ export async function checkLiveRoles(
     });
     break;
   }
-  return exposed;
+  const controls = samples.flatMap(s => s.emphasis ? [s.emphasis] : []).slice(0,64);
+  return { exposed, controls };
 }

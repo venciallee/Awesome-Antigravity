@@ -1,4 +1,4 @@
-import { checkLiveRoles } from './role-states.js';
+import { checkLiveRoles,                      } from './role-states.js';
 import { frameFinding } from './frame-facts.js';
 import { measureMobileText } from './mobile-text.js';
 import { localElement } from '../shared/lookup.js';
@@ -48,6 +48,7 @@ import { join } from 'node:path';
                                                            
                                                                                      
                            
+                               
             
                    
                                                                
@@ -1106,9 +1107,10 @@ export async function auditActions(
         })()`)
       : [];
     let observedRoles           = [];
+    let controls                    = [];
     if (mode === 'journey' && !outcome.code && !errors.length) {
       const image = 'steps/step-' + (results.length + 1) + '.png';
-      observedRoles = await checkLiveRoles(client, boardId, liveRoles, image, findings);
+      ({ exposed: observedRoles, controls } = await checkLiveRoles(client, boardId, liveRoles, image, findings));
       const mismatch = await frameFinding(client, boardId, image);
       if (mismatch) findings.push(mismatch);
     }
@@ -1189,6 +1191,7 @@ export async function auditActions(
     if (filterScreenshot) result.filterScreenshot = filterScreenshot;
     if (opened) result.returnScreenshot = screenshot;
     if (opened || screenshot) result.screenshot = opened ?? screenshot;
+    if (result.passed && result.screenshot && !narrowScale && controls.length) result.controls = controls;
     if (result.passed && result.screenshot && observedRoles.length) result.observedRoles = observedRoles;
     if (normalOrder && result.passed && result.screenshot && order.length) {
       const file = result.screenshot;

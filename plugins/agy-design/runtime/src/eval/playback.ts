@@ -1,4 +1,4 @@
-import { checkLiveRoles } from './role-states.ts';
+import { checkLiveRoles, type ControlEmphasis } from './role-states.ts';
 import { frameFinding } from './frame-facts.ts';
 import { searchControls, validateRoute, type RouteCheck } from './route.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -22,6 +22,7 @@ export interface PlaybackResult {
   boardId: string;
   timeMs: number;
   observedRoles?: string[];
+  controls?: ControlEmphasis[];
   passed: boolean;
   screenshot: string;
   regionImages?:{before:string;after:string};
@@ -171,9 +172,29 @@ export async function auditPlayback(
       if (input !== undefined) {
         const code = playbackCode(input);
         const key = code === 'Space' ? ' ' : code.replace(/^Key|^Digit/, '').toLowerCase();
+        // CDP dispatches a key event without inserting its printable
+        // character unless text is supplied. Let the browser honor cancelled
+        // keydowns. Do not insert into arbitrary focused controls.
+        const typing = step.keyDown && key.length === 1 && await client.evaluate<{ empty:boolean } | null>(`(()=>{
+          const field=document.activeElement;
+          return (field instanceof HTMLTextAreaElement ||
+            (field instanceof HTMLInputElement && ['text','search'].includes(field.type))) &&
+            !field.readOnly && !field.disabled && !field.closest('[inert],[aria-disabled=true]') ? { empty: field.value.length === 0 } : null;
+        })()`);
         await client.send('Input.dispatchKeyEvent', {
+          ...(typing ? { text: key } : {}),
           type: step.keyDown ? 'keyDown' : 'keyUp', code, key: code.startsWith('Arrow') || code === 'Enter' ? code : key,
         });
+        if (typing && typing.empty && await client.evaluate<boolean>(`(()=>{
+          const field=document.activeElement;
+          return (field instanceof HTMLTextAreaElement ||
+            (field instanceof HTMLInputElement && ['text','search'].includes(field.type))) &&
+            field.value===${JSON.stringify(key+key)};
+        })()`)) {
+          findings.push({boardId:step.boardId,id:'PLAYBACK-DOUBLE-INPUT',layer:3,severity:'P1',
+            category:'interaction',message:'One printable key produced two copies in an empty field in '+screenshot+'.',
+            fixHint:'Verify typing in the preview. Let the browser insert text. Avoid inserting it a second time in keydown.'});
+        }
       }
       timeMs = await client.evaluate<number>('window.__agyAdvance(' + (step.advanceMs ?? 0) + ')');
       if (step.expect && (await locate(step.expect.ueId)).text !== step.expect.text.trim()) {
@@ -192,11 +213,11 @@ export async function auditPlayback(
       detail = String(err).slice(0, 240);
     }
     if (errors.length) detail = errors.splice(0).join(' ').slice(0, 240);
-    const observedRoles = await checkLiveRoles(client, step.boardId, liveRoles, screenshot, findings);
+    const { exposed: observedRoles, controls } = await checkLiveRoles(client, step.boardId, liveRoles, screenshot, findings);
     const mismatch = await frameFinding(client, step.boardId, screenshot);
     if (mismatch) findings.push(mismatch);
     writeFileSync(join(outputDir, screenshot), await client.screenshot());
-    results.push({ boardId: step.boardId, timeMs, screenshot, passed: !detail, detail, ...(!detail && observedRoles.length ? {observedRoles}:{}), ...(regionImages ? {regionImages}:{}), ...(route ? { route } : {}) });
+    results.push({ boardId: step.boardId, timeMs, screenshot, passed: !detail, detail, ...(!detail && observedRoles.length ? {observedRoles}:{}), ...(!detail && controls.length ? {controls}:{}), ...(regionImages ? {regionImages}:{}), ...(route ? { route } : {}) });
     if (detail) findings.push({
       id: 'PLAYBACK-FAILED', severity: 'P0', boardId: step.boardId, layer: 3, category: 'interaction',
       message: screenshot + ' at ' + timeMs + 'ms: ' + detail,

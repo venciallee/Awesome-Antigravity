@@ -3,6 +3,37 @@ import { atomicWriteJson, readManifest, resolveDesignPath, sha256Hex, withBoardL
 import { readSystem, systemConflicts, tokenOrigin } from './design-system.js';
                                                   
 
+                               
+               
+                    
+                   
+                                        
+                             
+                          
+ 
+
+function validateEmphasis(input         , roles          )                 {
+  if (!Array.isArray(input) || input.length > 12) throw Error('Use up to twelve emphasis entries.');
+  const seen                 = [];
+  for (const rule of input) {
+    if (!rule || !roles.includes(rule.role) || !/^[A-Za-z0-9_.:-]{1,64}$/.test(rule.role) ||
+        Object.keys(rule).some(key => !['role','platform','variant','fill','width','tone'].includes(key)) ||
+        (rule.fill === undefined && rule.width === undefined) ||
+        (rule.fill !== undefined && !['neutral','accent','clear'].includes(rule.fill)) ||
+        (rule.tone !== undefined && (rule.fill !== 'neutral' || !['light','dark'].includes(rule.tone))) ||
+        (rule.width !== undefined && !['compact','wide'].includes(rule.width)) ||
+        (rule.platform !== undefined && !['web','android','ios'].includes(rule.platform)) ||
+        (rule.variant !== undefined && (typeof rule.variant !== 'string' || !/^[A-Za-z0-9_.:-]{1,64}$/.test(rule.variant))))
+      throw Error('Use a declared role with a fill or width and an optional platform or variant.');
+    if (seen.some(r => r.role === rule.role && r.variant === rule.variant &&
+        (!r.platform || !rule.platform || r.platform === rule.platform)))
+      throw Error('Overlapping emphasis rules. Use one per role, variant and platform.');
+    seen.push(rule);
+  }
+  return seen;
+}
+
+                            
                             
              
                                    
@@ -71,6 +102,8 @@ export function saveDirection(
       (JSON.stringify(references) === JSON.stringify(previous?.references)
         ? previous?.comparison
         : undefined);
+    const roles = strings(args.roles ?? previous?.roles, 32, 'roles');
+    const emphasis = validateEmphasis(args.emphasis ?? previous?.emphasis ?? [], roles);
     const item            = {
       id,
       status,
@@ -80,7 +113,8 @@ export function saveDirection(
       variations: strings(args.variations ?? previous?.variations, 12, 'variations'),
       boardIds: strings(args.boardIds ?? previous?.boardIds, 128, 'boardIds'),
       references,
-      roles: strings(args.roles ?? previous?.roles, 32, 'roles'),
+      roles,
+      ...(emphasis.length ? { emphasis } : {}),
       profiles: strings(args.profiles ?? previous?.profiles, 12, 'profiles'),
       ...(args.theme === 'light' || args.theme === 'dark'
         ? { theme: args.theme }
