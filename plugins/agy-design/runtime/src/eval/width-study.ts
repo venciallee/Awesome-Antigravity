@@ -1,4 +1,5 @@
-import {tryRowFlow} from './row-flow.ts';
+import { tryRowFlow } from './row-flow.ts';
+import { visibleBounds } from './geometry.ts';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -76,8 +77,98 @@ function jump(a: Measure, b: Measure) {
   return { role: a.role, changed: changed.length, extra: changed.reduce((a, b) => a + b, 0) };
 }
 
-// A descriptive diagnostic only. The bounded search can miss nonmonotone
-// changes. Do not change the saved layout, score, or screenshot inventory.
+// Run in Chromium. A row growing is normal. Check whether an ambiguous
+// action survives at the top of a scroller without the lead it belongs to.
+function openingRow(scan: typeof sampleRows, bounds: typeof visibleBounds, role: string, index: number) {
+  const group = scan()[index];
+  if (!group || group.role !== role) return;
+  const { items } = group;
+  const row = items[0]!;
+  const selector = 'button,a[href],[role=button]';
+  const controls = (item: Element) => Array.from(item.querySelectorAll<HTMLElement>(selector))
+    .filter(el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }));
+  const pair = controls(row);
+  if (pair.length !== 2) return;
+  const [lead, action] = pair as [HTMLElement, HTMLElement];
+  if (!action.dataset.ueId || !lead.innerText.trim() || !action.innerText.trim() ||
+      action.matches(':disabled,[aria-disabled=true]') || action.closest('[inert]')) return;
+  const repeated = items.slice(1).some(item => {
+    const peers = controls(item);
+    return peers.length === 2 && peers[1]!.innerText.trim() === action.innerText.trim() &&
+      peers[0]!.innerText.trim() !== lead.innerText.trim();
+  });
+  if (!repeated) return;
+  const clip = bounds(innerWidth, innerHeight);
+  const box = row.getBoundingClientRect(), shown = clip(row, box);
+  const b = action.getBoundingClientRect(), button = clip(action, b);
+  if (!shown || !button || button.bottom - button.top < b.height - 1 ||
+      button.right - button.left < b.width - 1 ||
+      !action.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) return;
+  const walker = document.createTreeWalker(lead, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const owner = node.parentElement!;
+    if (!node.textContent?.trim() || owner.closest('[aria-hidden=true],svg') ||
+        getComputedStyle(owner).visibility !== 'visible') continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const first = Array.from(range.getClientRects()).find(r => r.width > 1 && r.height > 1);
+    if (!first) continue;
+    const visible = clip(owner, first, true);
+    const lost = first.bottom <= shown.top && first.top >= box.top - 1 && shown.top > box.top + 1;
+    const readable = visible && visible.bottom - visible.top >= first.height - 1 &&
+      lead.contains(document.elementFromPoint(first.left + first.width / 2, first.top + first.height / 2));
+    if (!lost && !readable) return;
+    return {
+      action: action.dataset.ueId, lost, labels: group.labels,
+      heights: group.measurements.map(m => m.height),
+      firstRowClippedPx: Math.round(shown.top - box.top),
+      completeRows: items.filter(item => {
+        const rect = item.getBoundingClientRect(), part = clip(item, rect);
+        return part && part.bottom - part.top >= rect.height - 1 && part.right - part.left >= rect.width - 1;
+      }).length,
+    };
+  }
+}
+
+// Resizing a loaded document preserves a previous scroll position. Load the
+// unmodified preview twice on the narrow side before escalating a finding.
+async function verifyOpening(
+  client: RawCdpClient, html: string, output: string, prefix: string,
+  index: number, low: number, high: number, a: Measure, b: Measure,
+) {
+  const observe = '(' + openingRow.toString() + ')(' + sampleRows.toString() + ',' +
+    visibleBounds.toString() + ',' + JSON.stringify(a.role) + ',' + index + ')';
+  const load = async (width: number, expected: Measure) => {
+    await client.navigate('about:blank');
+    await client.setViewport(width, 740);
+    await client.setContent(html);
+    const row = await client.evaluate<ReturnType<typeof openingRow>>(`(async()=>{
+      await document.fonts.ready;
+      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      return innerWidth===${width} ? ${observe} : null;
+    })()`);
+    if (row && row.heights.length === expected.measurements.length &&
+        row.heights.every((n,i) => n === expected.measurements[i]!.height)) return row;
+  };
+  const narrow = await load(low, a);
+  if (!narrow?.lost) return;
+  const left = await client.screenshot({ format: 'png' });
+  const wide = await load(high, b);
+  if (!wide || wide.lost || wide.firstRowClippedPx > 1 || wide.action !== narrow.action ||
+      JSON.stringify(narrow.labels) !== JSON.stringify(wide.labels)) return;
+  const right = await client.screenshot({ format: 'png' });
+  if (JSON.stringify(await load(low, a)) !== JSON.stringify(narrow)) return;
+  const frames = [narrow, wide].map(({ completeRows, firstRowClippedPx }, i) => {
+    const width = i ? high : low, bytes = i ? right : left;
+    const file = 'studies/' + prefix + '-opening-' + width + '.png';
+    writeFileSync(join(output, file), bytes);
+    return { width, completeRows, firstRowClippedPx, file, sha256: createHash('sha256').update(bytes).digest('hex') };
+  });
+  return { action: narrow.action, frames };
+}
+
+// The bounded search may miss nonmonotone changes. Only a separately
+// confirmed loss of opening context is actionable. Trials are diagnostics.
 export async function widthStudy(
   client: RawCdpClient,
   board: string,
@@ -154,8 +245,9 @@ export async function widthStudy(
         sha256: createHash('sha256').update(bytes).digest('hex'),
       };
     });
+    const entry = await verifyOpening(client, html, output, prefix, i, lo, hi, a, b).catch(() => undefined);
     const fit=trial ? await tryRowFlow(client,html,output,prefix,change.role,lo,hi,max).catch(()=>undefined) : undefined;
-    return { ...change, frames,...(fit?{fit}:{}) };
+    return { ...change, frames, ...(entry ? { entry } : {}), ...(fit ? { fit } : {}) };
   } finally {
     await client.navigate('about:blank');
   }

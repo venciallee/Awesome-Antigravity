@@ -3396,6 +3396,16 @@ export async function runCdpProbes(
               const trial = await widthStudy(client, board.id, isolatePreview(preview), opts.outputDir, board.w,opts.reflowStudy)
                 .catch(() => undefined);
               if (trial) layout.widthStudy = trial;
+              if (trial?.entry) {
+                const [low, high] = trial.entry.frames;
+                boardFindings.push({
+                  id: 'ROW-ENTRY-CONTEXT', boardId: board.id, ueId: trial.entry.action,
+                  layer: 3, category: 'interaction', severity: 'P1',
+                  message: 'At ' + low .width + 'px a repeated action is exposed but the first line of its leading control is above the scrollport. At ' +
+                    high .width + 'px both are in view on entry. Compare ' + low .file + ' and ' + high .file + '.',
+                  fixHint: 'Inspect the initial scroll position and let individual rows wrap when needed. Keep labels, text size and hit areas. Reload both widths before accepting the change.',
+                });
+              }
               await client.setViewport(board.w, board.h, 2, isMobile);
             }
           } catch (err) {

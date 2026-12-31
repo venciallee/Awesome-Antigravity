@@ -309,7 +309,7 @@ For an edit, include `"edit":{"ueId":"body","text":"Sample line","position":"sta
 
 If a long list places a result outside the initial viewport, add `reveal: true` to that expectation and use a contiguous text fragment. The probe captures the original post-click view first, scrolls to that result and saves a separate screenshot. Omit this flag to require simultaneous visibility. Use a separate step for a panel round trip.
 
-On a reflowing mobile board, the probe can show two neighboring widths where repeated rows change height together. Compare clipping and how many rows remain visible. The bounded search may miss intermediate changes. These study images do not count as acceptance evidence.
+On a reflowing mobile board, the probe can show two neighboring widths where repeated rows change height together. At a detected jump, the probe reloads the narrower width and checks the first row. If a repeated action is exposed while the first line of its paired control has scrolled out of view, the probe checks the wider opening and repeats the narrow load. A confirmed loss of context blocks acceptance with `ROW-ENTRY-CONTEXT`. See `widthStudy.entry` for both images. The bounded search may miss intermediate changes. These images stay outside the review ballot.
 
 For independent feedback on a saved revision, create [offline paired ballots](../../plugins/agy-design/evals/visual/README.md#human-review-of-a-saved-revision) for the same states in both builds. Review the images and task for sensitive information first. Share only the assigned HTML with authorized reviewers and keep the answer mapping private.
 
@@ -689,7 +689,7 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 
 如果长列表需要滚动才能看到结果，可在该条预期上设置 `reveal: true`，并使用一段连续文字。探测先保存点击后原始画面，再滚动到目标并另存截图。要求同时可见时请省略这个选项。弹层往返请单独验证。
 
-在支持重排的移动画板上，若多行高度一起突变，探测可以给出相邻宽度的对照图。查看两侧的文字截断和首屏内容量。有限采样可能漏掉中间变化，诊断图不计入验收证据。
+在支持重排的移动画板上，若多行高度一起突变，探测可以给出相邻宽度的对照图。探测会重新打开较窄的页面。如果首行重复出现的操作仍可点，但配对控件的首行文字已滚出视野，工具会在较宽页面核对，并再次打开窄屏确认。确认丢失上下文后，`ROW-ENTRY-CONTEXT` 会阻止验收。可在 `widthStudy.entry` 中查看两张首屏图。有限采样可能漏掉中间变化，诊断图不进入盲评。
 
 可为同一组操作的前稿和改稿生成[离线盲评页](../../plugins/agy-design/evals/visual/README.md#human-review-of-a-saved-revision)。先核对题面和画面中的敏感信息。只向获准的评审者提供各自的 HTML，保留私有的选项对应表。
 
