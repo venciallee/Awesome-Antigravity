@@ -66,6 +66,21 @@ for (const v of [1, 2])
       assert.equal(Object.fromEntries(destinations(dir)).sun, 'square');
     },
   );
+test('give state restoration guidance only when the destination misses the expected content', live, async t => {
+  const dir = create(t);
+  const server = createDesignMcpServer({ defaultWorkspaceRoot: dir });
+  for (const text of ['Missing name', 'Rooms']) {
+    const journeys = [{ start: 'start', steps: [
+      { click: 'open', to: 'pick', expect: [{ ueId: 'heading', text }] },
+    ] }];
+    const response = await server.handleMessage({ id: 1, jsonrpc: '2.0', method: 'tools/call',
+      params: { name: 'design_probe', arguments: { boardIds: ['start', 'pick'], journeys, layers: [3] } } });
+    const result = response?.result as { content: {text: string}[]; structuredContent: { routes: {passed:boolean}[] } };
+    assert.equal(result.structuredContent.routes[0]?.passed, text === 'Rooms');
+    assert.equal(result.content[0]!.text.includes('state-family.md'), text !== 'Rooms');
+  }
+});
+
 test('manual, conditional, replaced or unrelated destinations do not auto-pair', (t) => {
   const dir = create(t);
   copyBoard(dir, 'start', 'sun', { targetTheme: 'light' });

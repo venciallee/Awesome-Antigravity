@@ -271,7 +271,7 @@ For an editable baseline, `design_probe` with `saveDraft: true` keeps board sour
 
 In a linked draft flow, copying both ends to the same theme keeps the tap within that theme, in either creation order. This applies to inferred single-destination links with matching identities. Explicit manual routes take precedence. Re-export older previews to pick up the change.
 
-Use a shared `data-flow-scope="gallery"` on one container per linked board. A choice button can carry `data-flow-choice="room:west"`. On the next board, place `data-flow-when="room:west"` on the initially hidden West label and `data-flow-when="room:first"` on the visible default. Mark each choice with the appropriate selection attribute. Choose a non-default option and check it after returning. Use one controller for forms that require live text or arbitrary data.
+Use a shared `data-flow-scope="gallery"` on one container per linked board. A choice button can carry `data-flow-choice="room:west"`. On the next board, place `data-flow-when="room:west"` on the initially hidden West label and `data-flow-when="room:first"` on the visible default. Mark each choice with the appropriate selection attribute. Start each identifier with a lowercase letter and use up to 32 lowercase letters, digits, hyphens or underscores. For flags use named values such as `on` and `off`. The `agy:choices` event tells controllers to read the active DOM case. It has no payload. Select a non-default item, change its state and check both after returning. Use one controller for forms that require live text or arbitrary data.
 
 Use public mock identifiers only. Play and single-file HTML keep choices in memory. Separate preview files carry up to 16 option keys and values in the URL fragment when a link has no other fragment. This can appear in browser history and copied URLs. Never use personal information or secrets. No form text is captured. The [visual evaluation guide](../../plugins/agy-design/evals/visual/README.md#compare-a-whole-flow) covers opt-in cross-screen model reviews.
 
@@ -651,7 +651,7 @@ Antigravity 的在线生图工具会接收视觉需求，实际模型取决于�
 
 同一条原型路径的起点和终点都复制为另一主题后，点击可在同主题内继续，不受复制顺序影响。自动匹配只用于来源身份一致、单一目标的推导链接。手动路线优先。旧预览需要重新导出。
 
-为参与流程的每张画板指定一个 `data-flow-scope="gallery"` 容器。按钮标记 `data-flow-choice="room:west"`。下一页给初始隐藏的西厅标签添加 `data-flow-when="room:west"`，默认可见的标签标记 `data-flow-when="room:first"`。选项使用合适的选中属性。选择非默认项后检查返回页面。自由输入的表单使用同一个控制器管理。
+为参与流程的每张画板指定一个 `data-flow-scope="gallery"` 容器。按钮标记 `data-flow-choice="room:west"`。下一页给初始隐藏的西厅标签添加 `data-flow-when="room:west"`，默认可见的标签标记 `data-flow-when="room:first"`。选项使用合适的选中属性。作用域、键和值各自以小写字母开头，最多 32 个字符，后续可用小写字母、数字、连字符或下划线。开关用 `on` 和 `off` 等具名值。`agy:choices` 事件只通知控制器读取当前生效的 DOM 节点，事件本身不携带选项值。选一个非默认项，改变它的状态，返回后同时核对对象与状态。自由输入的表单使用同一个控制器管理。
 
 只使用可公开的虚构标识。播放模式和单文件 HTML 在内存里保留选择。独立预览文件的链接没有其他片段时，最多 16 组选项键值会随网址片段传递，可能出现在浏览历史与复制的链接里。不要填写个人信息或秘密。此机制不读取输入框文字。可选的跨屏模型评审见[视觉评审指南](../../plugins/agy-design/evals/visual/README.md#中文)。
 

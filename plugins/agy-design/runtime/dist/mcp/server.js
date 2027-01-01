@@ -1564,6 +1564,9 @@ export function createDesignMcpServer(opts
           sortedFindings.some(f => ['STATE-ROW-OVERLAP','ROW-STATE-CHANGE','ROW-ENTRY-CONTEXT','ACTION-READING-ORDER'].includes(f.id))) {
         lines.push('For the affected step or row, see skills/design/references/replay-recipes.md in the plugin.');
       }
+      if (res.routes?.some(step => !step.passed && step.reason === 'Expected content not visible in destination')) {
+        lines.push('Inspect the destination screenshot and check both the item and its state. For cross-board choices read skills/design/references/state-family.md. The agy:choices event signals a DOM update and carries no values.');
+      }
       if (sortedFindings.some(f => f.id === 'L1-TOK-DTAR')) {
         lines.push('For unresolved project bindings, see skills/design/references/layout-scale.md in the plugin. Preview changes and preserve scope.');
       }

@@ -16,6 +16,30 @@ function fixture(t: TestContext) {
   return root;
 }
 
+test('ordered step markers do not compete with status pills, but arbitrary numbers still count', {
+  skip: !findChromiumBinary(),
+}, async t => {
+  const root = fixture(t);
+  const samples = [
+    ['steps', '<ol>', [1, 2, 3]],
+    ['offset', '<ol start="7" reversed>', [7, 6, 5]],
+    ['badges', '<ol>', ['New', 'Overdue', 'Late']],
+    ['counts', '<ol>', [1, 2, 8]],
+    ['plain', '<ul>', [1, 2, 3]],
+  ] as const;
+  for (const [id, tag, labels] of samples) {
+    const rows = labels.map(n => '<li><span>' + n + '</span> Task detail</li>').join('');
+    upsertBoard(root, {
+      id, platform: 'ios', w: 390, h: 844,
+      html: '<main><article data-ue-id="tasks">' + tag + rows + (id === 'plain' ? '</ul>' : '</ol>') + '</article></main>',
+      css: 'li{list-style:none;line-height:32px}span{display:inline-block;padding:0 6px;background:#eee;color:#222;border-radius:99px;font:14px/22px system-ui}',
+    });
+  }
+  const result = await runDesignProbe(root, { boardIds: samples.map(([id]) => id), layers: [1, 3] });
+  assert.deepEqual(result.findings.filter(f => f.id === 'HIER-BADGE-01' && f.ueId === 'tasks')
+    .map(f => f.boardId).sort(), ['badges', 'counts', 'plain']);
+});
+
 test('project guide exposes headings only on request, with bounded sections distinct from scalar tokens', async t => {
   const root = fixture(t);
   const file = join(root, 'DESIGN.md');
