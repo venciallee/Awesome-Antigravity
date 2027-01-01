@@ -238,8 +238,89 @@ export function exposedHiddenAction() {
   return null;
 }
 
+// Serialized into the preview. Look for the actual glyphs of a requested
+// phrase, even when it spans inline elements or occurs more than once.
+export function readablePhrase(node             , expected        , close              ) {
+  const visible = (el         ) =>
+    el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getClientRects().length > 0;
+  const normalize = (s        ) => s.replace(/\s+/g, ' ').trim();
+  const notice = '[role=status],[role=alert],[role=log]';
+  // Map normalized text back to its DOM offsets. A later paragraph in the
+  // same text node may be below the fold. Only the requested range counts.
+  const spans                                                               = [];
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  let value = '';
+  let separated = false;
+  let previousBlock                 = null;
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n instanceof Element) {
+      if (n.localName === 'br' && visible(n)) separated = true;
+      continue;
+    }
+    const el = n.parentElement;
+    if (!el || !visible(el)) continue;
+    // Excluded copy must never bridge two unrelated substrings.
+    if (close && (close.contains(el) || el.closest(notice))) {
+      value += '\0';
+      continue;
+    }
+    let block = el;
+    while (block.parentElement && block !== node && getComputedStyle(block).display === 'inline')
+      block = block.parentElement;
+    const raw = n.textContent ?? '';
+    const transform = getComputedStyle(el).textTransform;
+    for (const word of raw.matchAll(/\S+/g)) {
+      if (value && (separated || word.index > 0 || block !== previousBlock)) value += ' ';
+      previousBlock = block;
+      separated = false;
+      const start = value.length;
+      const wordText = transform === 'uppercase' ? word[0].toUpperCase()
+        : transform === 'lowercase' ? word[0].toLowerCase() : word[0];
+      value += wordText.length === word[0].length ? wordText : word[0];
+      spans.push({ text: n, offset: word.index, start, end: value.length });
+    }
+    if (/\s$/.test(raw)) separated = true;
+  }
+  const range = document.createRange();
+  const needle = normalize(expected);
+  if (!needle || needle.includes('\0')) return false;
+  let first = 0;
+  for (let at = value.indexOf(needle); at >= 0; at = value.indexOf(needle, at + 1)) {
+    const end = at + needle.length;
+    while (spans[first] .end <= at) first++;
+    let readable = true;
+    for (let i = first; i < spans.length && spans[i] .start < end; i++) {
+      const { text, offset, start, end: stop } = spans[i] ;
+      const ink = getComputedStyle(text.parentElement );
+      if (/(?:,|\/)\s*0(?:\.0+)?%?\s*\)$/.test(ink.webkitTextFillColor) && !ink.webkitTextFillColor.startsWith('rgb(')) {
+        readable = false;
+        break;
+      }
+      let hit = text.parentElement ;
+      while (hit.parentElement && getComputedStyle(hit).pointerEvents === 'none') hit = hit.parentElement;
+      range.setStart(text, offset + Math.max(0, at - start));
+      range.setEnd(text, offset + Math.min(end, stop) - start);
+      const fragments = Array.from(range.getClientRects()).filter(r => r.width > 0);
+      readable = fragments.length > 0 && fragments.every(r => {
+        if (r.height < 2 || r.top < -1 || r.bottom > innerHeight + 1) return false;
+        // Chromium rounds hit tests at inline boundaries. Stay inside the
+        // fragment and reject both covering children and clipping parents.
+        const dx = Math.min(2, r.width / 2), dy = Math.min(2, r.height / 2);
+        return [r.left + dx, r.left + r.width / 2, r.right - dx].every(x =>
+          [r.top + dy, r.top + r.height / 2, r.bottom - dy].every(y =>
+            document.elementFromPoint(x, y) === hit,
+          ),
+        );
+      });
+      if (!readable) break;
+    }
+    if (readable) return true;
+  }
+  return false;
+}
+
 // Runs inside a disposable preview. Resolve by stable ID again after renders replace nodes.
-function inspectActions(lookup                     ) {
+function inspectActions(lookup                     , phrase                       ) {
   const root = document.getElementById('ag-preview-root') ;
   const visible = (el         ) =>
     el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getClientRects().length > 0;
@@ -292,68 +373,8 @@ function inspectActions(lookup                     ) {
     return { text: JSON.stringify(text), feedback: JSON.stringify(feedback) };
   }
 
-  // A panel may fill the viewport while the matching text is clipped, behind
-  // another layer or present only in a toast. Verify actual text fragments.
   function panelText(panel             , node             , close             , expected        ) {
-    if (!panel.contains(node) || node.closest(notice)) return false;
-    // Map normalized text back to its DOM offsets. A later paragraph in the
-    // same text node may be below the fold. Only the requested range counts.
-    const spans                                                               = [];
-    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-    let value = '';
-    let separated = false;
-    let previousBlock                 = null;
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const el = n.parentElement;
-      if (!el || !visible(el)) continue;
-      // Excluded copy must never bridge two unrelated substrings.
-      if (close.contains(el) || el.closest(notice)) {
-        value += '\0';
-        continue;
-      }
-      let block = el;
-      while (block.parentElement && block !== node && getComputedStyle(block).display === 'inline')
-        block = block.parentElement;
-      const raw = n.textContent ?? '';
-      for (const word of raw.matchAll(/\S+/g)) {
-        if (value && (separated || word.index > 0 || block !== previousBlock)) value += ' ';
-        previousBlock = block;
-        separated = false;
-        const start = value.length;
-        value += word[0];
-        spans.push({ text: n, offset: word.index, start, end: value.length });
-      }
-      if (/\s$/.test(raw)) separated = true;
-    }
-    const range = document.createRange();
-    const needle = normalize(expected);
-    if (!needle || needle.includes('\0')) return false;
-    let first = 0;
-    for (let at = value.indexOf(needle); at >= 0; at = value.indexOf(needle, at + 1)) {
-      const end = at + needle.length;
-      while (spans[first] .end <= at) first++;
-      let readable = true;
-      for (let i = first; i < spans.length && spans[i] .start < end; i++) {
-        const { text, offset, start, end: stop } = spans[i] ;
-        range.setStart(text, offset + Math.max(0, at - start));
-        range.setEnd(text, offset + Math.min(end, stop) - start);
-        const fragments = Array.from(range.getClientRects()).filter(r => r.width > 0);
-        readable = fragments.length > 0 && fragments.every(r => {
-          if (r.height < 2 || r.top < -1 || r.bottom > innerHeight + 1) return false;
-          // Chromium rounds hit tests at inline boundaries. Stay inside the
-          // fragment and reject both covering children and clipping parents.
-          const dx = Math.min(2, r.width / 2), dy = Math.min(2, r.height / 2);
-          return [r.left + dx, r.left + r.width / 2, r.right - dx].every(x =>
-            [r.top + dy, r.top + r.height / 2, r.bottom - dy].every(y =>
-              document.elementFromPoint(x, y) === text.parentElement,
-            ),
-          );
-        });
-        if (!readable) break;
-      }
-      if (readable) return true;
-    }
-    return false;
+    return panel.contains(node) && !node.closest(notice) && phrase(node, expected, close);
   }
   function point(el                    ) {
     if (!el || !enabled(el) || !visible(el)) return null;
@@ -691,7 +712,7 @@ export async function auditActions(
   samples                 ,
   mobile = false,
 )                {
-  const inspect = '(' + inspectActions.toString() + ')(' + localElement.toString() + ')';
+  const inspect = '(' + inspectActions.toString() + ')(' + localElement.toString() + ',' + readablePhrase.toString() + ')';
   const isolated = isolatePreview(html);
   const reset = async () => {
     await client.navigate('about:blank');

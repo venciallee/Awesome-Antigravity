@@ -1486,9 +1486,9 @@ export function createDesignMcpServer(opts?: {
           repeatBaseline:{type:'boolean',description:'Repeat exactly the saved action plan from baselineRunId. Omit boardIds, checks, packs, layers and evidenceProfile. Requires a run with saveDraft.'},
           baselineRunId:{type:'string',description:'Compare this run to an earlier run with the same boards, journeys, viewport and profile.'},
           evidenceProfile:{type:'string',enum:['draft','prototype','handoff','formal']},
-          journeys:{type:'array',maxItems:12,description:'Include each start and destination in boardIds. Choose a non-default item, navigate, then assert its value on return. For fixed mock options use data-flow-scope, data-flow-choice and data-flow-when. Each step clicks a real element and checks visible text on its destination.',
+          journeys:{type:'array',maxItems:12,description:'Include each start and destination in boardIds. Change a non-default item, navigate, then verify its title and state on separate visible nodes. Use exact:true for complete labels. Reverse the change on return. For fixed mock options use data-flow-scope, data-flow-choice and data-flow-when.',
             items:{type:'object',required:['start','steps'],properties:{start:{type:'string'},steps:{type:'array',items:{type:'object',required:['click','to','expect'],properties:{
-              click:{type:'string'},to:{type:'string'},expect:{type:'array',items:{type:'object',required:['ueId','text'],properties:{ueId:{type:'string'},text:{type:'string'}}}}
+              click:{type:'string'},to:{type:'string'},expect:{type:'array',items:{type:'object',required:['ueId','text'],properties:{ueId:{type:'string'},text:{type:'string'},exact:{type:'boolean'}}}}
             }}}}}},
           interactionChecks: {
             type: 'array', maxItems: 32,
