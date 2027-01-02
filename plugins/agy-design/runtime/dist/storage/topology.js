@@ -408,6 +408,25 @@ function flowShardPathV2(workspaceRoot        , sourceBoardId        )         {
   return join(getDesignDir(workspaceRoot), 'flows', `${boardFileStem(sourceBoardId)}.edges.json`);
 }
 
+// Picks the first shard path not yet written in this call (case-insensitive).
+function pickFreeShardPath(
+  dir        ,
+  firstChoice        ,
+  boardId        ,
+  suffix        ,
+  isTakenLower                                ,
+)         {
+  if (!isTakenLower(firstChoice.toLowerCase())) {
+    return firstChoice;
+  }
+  const baseStem = hashedBoardFileStem(boardId);
+  let candidate = join(dir, `${baseStem}${suffix}`);
+  for (let n = 2; isTakenLower(candidate.toLowerCase()); n += 1) {
+    candidate = join(dir, `${baseStem}-${n}${suffix}`);
+  }
+  return candidate;
+}
+
 export function persistBoardSidecarV2(workspaceRoot        , board            )                   {
   const boardsDir = join(getDesignDir(workspaceRoot), 'boards');
   const existing = findBoardMetaSidecarV2(workspaceRoot, board.id);
@@ -450,10 +469,13 @@ export function persistEdgesV2(workspaceRoot        , edges                     
   }
   const writtenOwners = new Map                ();
   for (const [sourceBoardId, bucket] of grouped.entries()) {
-    let outPath = flowShardPathV2(workspaceRoot, sourceBoardId);
-    if (writtenOwners.has(outPath.toLowerCase())) {
-      outPath = join(flowsDir, `${hashedBoardFileStem(sourceBoardId)}.edges.json`);
-    }
+    const outPath = pickFreeShardPath(
+      flowsDir,
+      flowShardPathV2(workspaceRoot, sourceBoardId),
+      sourceBoardId,
+      '.edges.json',
+      (lower) => writtenOwners.has(lower),
+    );
     writtenOwners.set(outPath.toLowerCase(), sourceBoardId);
     atomicWriteJson(outPath, { schemaVersion: 2, sourceBoardId, edges: bucket });
   }
@@ -857,10 +879,13 @@ export function writeComments(workspaceRoot        , comments              )    
     const boardsDir = join(designDir, 'boards');
     const writtenLower = new Set        ();
     for (const [boardId, threads] of byBoard.entries()) {
-      let outPath = boardCommentsPathV2(workspaceRoot, boardId);
-      if (writtenLower.has(outPath.toLowerCase())) {
-        outPath = join(boardsDir, `${hashedBoardFileStem(boardId)}.comments.json`);
-      }
+      const outPath = pickFreeShardPath(
+        boardsDir,
+        boardCommentsPathV2(workspaceRoot, boardId),
+        boardId,
+        '.comments.json',
+        (lower) => writtenLower.has(lower),
+      );
       writtenLower.add(outPath.toLowerCase());
       atomicWriteJson(outPath, {
         schemaVersion: 1,

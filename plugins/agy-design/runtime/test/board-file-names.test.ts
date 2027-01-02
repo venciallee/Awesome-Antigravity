@@ -580,6 +580,53 @@ describe('Board sidecars in the v2 layout', () => {
     assert.equal(all['t-lower']?.resolved, true);
   });
 
+  // The hashed name of "v1.2" is itself a valid board id. Both orders of writing must keep both.
+  for (const order of ['literal id first', 'cleaned id first'] as const) {
+    it(`keeps the flows of a board whose id equals another board's hashed name (${order})`, async () => {
+      const ws = makeTempDir('ag-board-v2-');
+      ensureDesignWorkspace(ws);
+      await migrateTopologyToV2(ws);
+      const literal = boardFileStem('v1.2');
+      assert.notEqual(literal, 'v1.2');
+      saveBoard(ws, 'v1.2', 'one');
+      saveBoard(ws, literal, 'two');
+      saveBoard(ws, 'plain', 'three');
+      const sources = order === 'literal id first' ? [literal, 'v1.2'] : ['v1.2', literal];
+      applyOps(ws, [{ type: 'edge.upsert', edge: edge('e-first', sources[0]!, 'plain') }]);
+      applyOps(ws, [{ type: 'edge.upsert', edge: edge('e-second', sources[1]!, 'plain') }]);
+      const edges = readManifest(ws).edges;
+      assert.deepEqual(Object.keys(edges).sort(), ['e-first', 'e-second']);
+      assert.equal(edges['e-first']?.sourceBoardId, sources[0]);
+      assert.equal(edges['e-second']?.sourceBoardId, sources[1]);
+
+      // Removing one edge leaves the other, and no shard of the removed one.
+      applyOps(ws, [{ type: 'edge.delete', edgeId: 'e-first' }]);
+      assert.deepEqual(Object.keys(readManifest(ws).edges), ['e-second']);
+      assert.equal(readdirSync(designFile(ws, 'flows')).filter((f) => f.endsWith('.edges.json')).length, 1);
+      assertHolds(ws, 'v1.2', 'one');
+      assertHolds(ws, literal, 'two');
+    });
+
+    it(`keeps the comments of a missing board whose id equals another missing board's hashed name (${order})`, async () => {
+      const ws = makeTempDir('ag-board-v2-');
+      ensureDesignWorkspace(ws);
+      await migrateTopologyToV2(ws);
+      const literal = boardFileStem('v1.2');
+      const boards = order === 'literal id first' ? [literal, 'v1.2'] : ['v1.2', literal];
+      applyOps(ws, [{ type: 'comment.upsert', thread: thread('t-first', boards[0]!) }]);
+      applyOps(ws, [{ type: 'comment.upsert', thread: thread('t-second', boards[1]!) }]);
+      assert.deepEqual(Object.keys(readComments(ws).threads).sort(), ['t-first', 't-second']);
+
+      applyOps(ws, [{ type: 'comment.resolve', threadId: 't-first', resolved: true }]);
+      applyOps(ws, [{ type: 'comment.resolve', threadId: 't-second', resolved: true }]);
+      const all = readComments(ws).threads;
+      assert.equal(all['t-first']?.anchor.boardId, boards[0]);
+      assert.equal(all['t-first']?.resolved, true);
+      assert.equal(all['t-second']?.anchor.boardId, boards[1]);
+      assert.equal(all['t-second']?.resolved, true);
+    });
+  }
+
   it('drops the flow shard of a deleted edge when two source ids differ only in letter case', async () => {
     const ws = makeTempDir('ag-board-v2-');
     ensureDesignWorkspace(ws);
