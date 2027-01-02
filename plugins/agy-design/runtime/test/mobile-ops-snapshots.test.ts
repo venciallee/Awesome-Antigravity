@@ -418,7 +418,7 @@ describe('Upgraded LOD-0 Snapshots & MCP Server Wiring', () => {
     const listRes = (await server.handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' })) as {
       result: { tools: Array<{ name: string; _meta?: { ui?: { visibility?: string[] } } }> };
     };
-    assert.equal(listRes.result.tools.length, 42);
+    assert.equal(listRes.result.tools.length, 43);
     const exportTool = listRes.result.tools.find((t) => t.name === 'design_export');
     assert.deepEqual(exportTool?._meta?.ui?.visibility, ['model', 'app']);
 

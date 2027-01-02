@@ -1,9 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { BoardLook } from '../eval/board-look.ts';
 import type { BoardRender } from '../eval/board-render.ts';
 import type { McpContentBlock, McpToolResult } from './server.ts';
 
 const MAX_REASON_CHARS = 120;
+const MOTION_PATTERN = /@keyframes\b|\banimation(?:-name)?\s*:|requestAnimationFrame|\.animate\s*\(|<video\b/i;
+const MOTION_REMINDER =
+  'This board has motion, and a picture shows one moment only. Call design_look to see it over time before you say that the motion works.';
+
+/** True when the board's sources declare motion that a single picture cannot show. */
+export function declaresMotion(sources: readonly string[]): boolean {
+  return sources.some(source => MOTION_PATTERN.test(source));
+}
 
 /** On by default. AGY_DESIGN_INLINE_RENDER=0 is for hosts that cannot show pictures in tool results. */
 function picturesEnabled(env: NodeJS.ProcessEnv): boolean {
@@ -15,16 +24,22 @@ function picture(jpeg: Buffer): McpContentBlock {
 }
 
 /** Tells the model to look at the pictures and gives their paths in case the host omits large image blocks. */
-function lookNote(files: readonly string[], before: 'save' | 'probe'): McpContentBlock {
+function lookNote(files: readonly string[], before: 'save' | 'probe' | 'look', note?: string): McpContentBlock {
   const many = files.length > 1;
   const [noun, pronoun] = many ? ['these pictures', 'them'] : ['this picture', 'it'];
   const clause = before === 'save'
     ? 'change the board again or report it'
-    : `judge the findings or report the ${many ? 'boards' : 'board'}`;
-  return {
-    type: 'text',
-    text: `Look at ${noun} before you ${clause}. If you cannot see ${pronoun} here, open ${pronoun} with your file-viewing tool: ${files.join(', ')}`,
-  };
+    : before === 'look'
+      ? 'judge the motion or report the board'
+      : `judge the findings or report the ${many ? 'boards' : 'board'}`;
+  const text = `Look at ${noun} before you ${clause}. If you cannot see ${pronoun} here, open ${pronoun} with your file-viewing tool: ${files.join(', ')}`;
+  return { type: 'text', text: note ? `${text}\n${note}` : text };
+}
+
+function formatShare(changed: number | null): string {
+  const pct = (changed ?? 0) * 100;
+  const rounded = pct.toFixed(1);
+  return pct > 0 && rounded === '0.0' ? '<0.1%' : `${rounded}%`;
 }
 
 /** The status line with the render's path, the picture, and where to open it. A failed render never fails the save. */
@@ -34,11 +49,13 @@ export async function savedBoardResult(
   structuredContent: Record<string, unknown>,
   render: () => Promise<BoardRender>,
   env: NodeJS.ProcessEnv = process.env,
+  sources: readonly string[] = [],
 ): Promise<McpToolResult> {
   try {
     const { path, jpeg } = await render();
+    const reminder = declaresMotion(sources) ? MOTION_REMINDER : undefined;
     const shown = picturesEnabled(env)
-      ? [picture(jpeg), lookNote([resolve(workspaceRoot, path)], 'save')]
+      ? [picture(jpeg), lookNote([resolve(workspaceRoot, path)], 'save', reminder)]
       : [];
     return {
       content: [
@@ -80,5 +97,36 @@ export function probeResult(
       ...(findings ? [{ type: 'text' as const, text: findings }] : []),
     ],
     structuredContent,
+  };
+}
+
+/** The frame strip and pixel changes over time, with where to open the strip when pictures are on. */
+export function lookResult(
+  workspaceRoot: string,
+  boardId: string,
+  look: BoardLook,
+  env: NodeJS.ProcessEnv = process.env,
+): McpToolResult {
+  const { path, jpeg, frames, still } = look;
+  const count = frames.length;
+  const changes = frames.slice(1);
+  const lines = [
+    `Looked at board "${boardId}": ${count} ${count === 1 ? 'frame' : 'frames'}. strip=${path}`,
+    ...(changes.length
+      ? [`Changed since the frame before: ${changes.map(f => `${f.label} ${formatShare(f.changed)}`).join(', ')}`]
+      : []),
+    ...(still
+      ? ['Nothing moved on its own between these times. If the board is meant to move, it does not.']
+      : []),
+  ];
+  const shown = picturesEnabled(env)
+    ? [picture(jpeg), lookNote([resolve(workspaceRoot, path)], 'look')]
+    : [];
+  return {
+    content: [
+      { type: 'text', text: lines.join('\n') },
+      ...shown,
+    ],
+    structuredContent: { boardId, path, frames, still },
   };
 }
