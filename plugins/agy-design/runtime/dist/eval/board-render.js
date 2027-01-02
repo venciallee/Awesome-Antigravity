@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync } from 'node:fs';
+import { lstatSync, renameSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { boardControllerScript, collectReferencedStarterScripts } from '../compiler/preview.js';
 import { compileBoard } from '../compiler/index.js';
@@ -34,13 +34,16 @@ const FINISH_ANIMATIONS = `document.getAnimations().forEach(a => { try { a.finis
                
  
 
-/** Writes the board's render and keeps the one that it replaces as <id>.prev.jpg. */
+/** Writes the board's render and keeps the one that it replaces as <id>.prev.jpg. Never writes through a link. */
 export function storeRender(workspaceRoot        , boardId        , jpeg        )         {
-  const base = join(rendersDir(workspaceRoot), renderStem(boardId));
-  const file = `${base}.jpg`;
-  if (existsSync(file)) copyFileSync(file, `${base}.prev.jpg`);
+  const name = `${renderStem(boardId)}.jpg`;
+  const dir = rendersDir(workspaceRoot, { create: true }) ;
+  const file = join(dir, name);
+  if (lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
+    renameSync(file, join(dir, `${renderStem(boardId)}.prev.jpg`));
+  }
   atomicWriteFile(file, jpeg);
-  return relative(workspaceRoot, file).replace(/\\/g, '/');
+  return relative(workspaceRoot, join(getDesignDir(workspaceRoot), '.cache', 'renders', name)).replace(/\\/g, '/');
 }
 
 // The same document that design_probe photographs, so that both pictures agree.
@@ -64,9 +67,7 @@ function buildPage(workspaceRoot        , boardId        , pluginRoot        ) {
 /** Puts the policy before everything else, because a script above <head> would run without it. */
 export function addPolicy(page        , base        )         {
   const doctype = /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(page)?.[0] ?? '';
-  const guarded = doctype + LOCAL_ONLY + base + page.slice(doctype.length);
-  if (guarded === page) throw new Error('could not add the content policy');
-  return guarded;
+  return doctype + LOCAL_ONLY + base + page.slice(doctype.length);
 }
 
 async function photograph(

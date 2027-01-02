@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createSocket } from 'node:dgram';
+import {
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { after, test } from 'node:test';
-import { findChromiumBinary } from '../src/export/cdp.ts';
+import { probeChromium } from '../src/cli/doctor.ts';
+import { findChromiumBinary, RawCdpClient } from '../src/export/cdp.ts';
 import { addPolicy, renderSavedBoard, storeRender } from '../src/eval/board-render.ts';
 import {
   base64Length, MAX_INLINE_BASE64_BYTES, MAX_LONG_EDGE_PX, planEncoding, shareOfBudget,
@@ -13,6 +20,7 @@ import {
 import { probeResult, savedBoardResult } from '../src/mcp/picture-results.ts';
 import { createDesignMcpServer } from '../src/mcp/server.ts';
 import type { McpToolResult } from '../src/mcp/server.ts';
+import { BROWSER_ENV_VARS, browserFromEnv } from '../src/shared/browser-env.ts';
 import { runDesignGc } from '../src/storage/gc.ts';
 import { ensureDesignWorkspace, upsertBoard } from '../src/storage/workspace.ts';
 
@@ -127,6 +135,7 @@ test('a probe returns the summary, the pictures in order, then the findings', ()
 
 test('storing a render keeps one previous version', () => {
   const root = workspace();
+  ensureDesignWorkspace(root);
   const files = ['one', 'two', 'three'].map(text => storeRender(root, 'a.b', Buffer.from(text)));
   assert.equal(new Set(files).size, 1);
   assert.equal(readFileSync(join(root, files[0]!), 'utf8'), 'three');
@@ -222,7 +231,11 @@ test('a page that never settles is cut off, and the next render still works', { 
   assert.ok(!existsSync(join(root, '.design/.cache/renders/stuck.jpg')));
 });
 
-test('a render shows local art and the end of an entrance, and loads nothing remote', { skip }, async () => {
+// One pixel of #c00.
+const redPng = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4w8AAAAJoAM0l4pxuAAAAAElFTkSuQmCC', 'base64');
+
+test('a render shows local art and the end of an entrance', { skip }, async () => {
   const root = workspace();
   ensureDesignWorkspace(root);
   const render = async (id: string, html: string, css = '') => {
@@ -236,7 +249,13 @@ test('a render shows local art and the end of an entrance, and loads nothing rem
   const blank = await render('blank', box(''));
   assert.deepEqual(await render('art', '<img style="display:block" width="200" height="200" src="../assets/red.svg" alt="">'), red);
   assert.deepEqual(await render('enter', box('background:#c00;animation:in 60s both'), '@keyframes in { from { opacity: 0 } }'), red);
-  assert.deepEqual(await render('remote', box('background:url(http://127.0.0.1:9/x.png)')), blank);
+  assert.notDeepEqual(red, blank);
+
+  // A controller's image is not inlined. The paused requests answer it.
+  writeFileSync(join(root, '.design/assets/red.png'), redPng);
+  upsertBoard(root, { id: 'mounted', w: 200, h: 200, html: '<img data-ue-id="i" alt="" style="display:block;width:200px;height:200px">',
+    logicJs: "boardRoot.querySelector('img').src = '../assets/red.png';" });
+  assert.deepEqual((await renderSavedBoard(root, 'mounted', { pluginRoot })).jpeg, red);
 });
 
 test('a probe returns at most four pictures in the requested order, within the budget', { skip, timeout: 120_000 }, async () => {
@@ -263,38 +282,225 @@ test('the content policy comes before any script and keeps the doctype first', (
   }
 });
 
+/** Listens on 127.0.0.1 with HTTP, TCP and UDP, and records everything that arrives. */
+async function listen() {
+  const seen: string[] = [];
+  const web = createServer((request, response) => {
+    seen.push(request.url!);
+    response.writeHead(200, { 'Content-Type': 'image/png', 'Access-Control-Allow-Origin': '*' }).end(redPng);
+  });
+  web.on('upgrade', (request, socket) => { seen.push('upgrade ' + request.url); socket.destroy(); });
+  const tcp = createTcpServer(socket => { seen.push('tcp'); socket.on('error', () => {}).destroy(); });
+  const udp = createSocket('udp4').on('message', () => seen.push('udp'));
+  await Promise.all([
+    new Promise<void>(done => web.listen(0, '127.0.0.1', done)),
+    new Promise<void>(done => tcp.listen(0, '127.0.0.1', done)),
+    new Promise<void>(done => udp.bind(0, '127.0.0.1', done)),
+  ]);
+  const port = (server: { address(): unknown }) => (server.address() as AddressInfo).port;
+  return {
+    seen,
+    url: `http://127.0.0.1:${port(web)}`,
+    rtc: `const peer = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${port(udp)}' },
+      { urls: 'turn:127.0.0.1:${port(tcp)}?transport=tcp', username: 'u', credential: 'c' }] });
+      peer.createDataChannel('x'); peer.setLocalDescription();`,
+    close() { web.close(); web.closeAllConnections(); tcp.close(); udp.close(); },
+  };
+}
+const busy = 'const until = Date.now() + 500; while (Date.now() < until);';
+
 test('a save never reaches the network, whatever the board tries', { skip, timeout: 60_000 }, async () => {
   const root = workspace();
   ensureDesignWorkspace(root);
-  const requests: string[] = [];
-  const web = createServer((request, response) => { requests.push(request.url!); response.end(); });
-  await new Promise<void>(done => web.listen(0, '127.0.0.1', done));
-  const url = `http://127.0.0.1:${(web.address() as AddressInfo).port}`;
-  const wait = 'const until = Date.now() + 300; while (Date.now() < until);';
+  const { seen, url, rtc, close } = await listen();
+  const plain = '<p>Board</p>';
   const boards: Record<string, { html: string; logicJs?: string }> = {
-    fetches: { html: `<img src="${url}/img" alt=""><p>Loads</p>`, logicJs: `fetch('${url}/fetch').catch(() => {});` },
-    early: { html: `<!doctype html><html lang="en"><script>fetch('${url}/early').catch(() => {});
-      new Image().src = '${url}/early-img'; new WebSocket('${url.replace('http', 'ws')}/early-ws');</script>
-      <head><title>Early</title></head><body><p>Early</p></body></html>` },
-    navigates: { html: `<meta http-equiv="refresh" content="0;url=${url}/refresh"><p>Navigates</p>`,
-      logicJs: `location.href = '${url}/href'; ${wait}` },
-    opens: { html: '<p>Opens</p>', logicJs: `window.open('${url}/open'); ${wait}` },
+    plain: { html: plain },
+    loads: { html: `${plain}<img src="${url}/img" alt="" style="width:100px;height:100px">`, logicJs: `fetch('${url}/fetch').catch(() => {});` },
+    early: { html: `<!doctype html><html lang="en"><script>fetch('${url}/early').catch(() => {});</script>
+      <head><title>Early</title></head><body>${plain}</body></html>` },
+    navigates: { html: `<meta http-equiv="refresh" content="0;url=${url}/refresh">${plain}`, logicJs: `location.href = '${url}/href'; ${busy}` },
+    calls: { html: plain, logicJs: rtc + busy },
   };
   const call = client(root);
+  const shown: Record<string, Buffer> = {};
   try {
     for (const [id, board] of Object.entries(boards)) {
       const result = await call('design_upsert_board', { id, platform: 'web', w: 200, h: 200, ...board });
       assert.equal(result.isError, undefined, text(result));
-      assert.match(text(result), / render=/);
-      assert.deepEqual(requests, [], id);
+      shown[id] = pictures(result)[0]!.bytes;
+      assert.deepEqual(seen, [], id);
     }
-    // A cancelled navigation leaves the board in place instead of photographing an error page.
-    const still = await call('design_upsert_board', { id: 'still', platform: 'web', w: 200, h: 200, html: '<p>Navigates</p>' });
-    const moved = readFileSync(join(root, '.design/.cache/renders/navigates.jpg'));
-    assert.deepEqual(moved, pictures(still)[0]!.bytes);
+    // Paused requests cancel the navigation. Without them the picture shows an error page.
+    assert.deepEqual(shown.navigates, shown.plain);
   } finally {
-    web.close();
+    close();
   }
+});
+
+test('the offline browser alone stops requests, sockets and WebRTC', { skip, timeout: 60_000 }, async () => {
+  const { seen, url, rtc, close } = await listen();
+  const page = `<!doctype html><img src="${url}/img" alt=""><script>fetch('${url}/fetch').catch(() => {});
+    new WebSocket('${url.replace('http', 'ws')}/socket'); ${rtc}</script>`;
+  const visit = async (offline: boolean) => {
+    seen.length = 0;
+    const browser = new RawCdpClient({ offline });
+    try {
+      await browser.launch();
+      await browser.setContent(page);
+      await browser.evaluate('new Promise(done => setTimeout(done, 1000))');
+      const width = await browser.evaluate<number>('document.images[0].naturalWidth');
+      return { width, kinds: [...new Set(seen)].sort() };
+    } finally {
+      await browser.close();
+    }
+  };
+  try {
+    assert.deepEqual(await visit(false), { width: 1, kinds: ['/fetch', '/img', 'tcp', 'udp', 'upgrade /socket'] });
+    assert.deepEqual(await visit(true), { width: 0, kinds: [] });
+  } finally {
+    close();
+  }
+});
+
+test('the content policy applies to a save', { skip }, async () => {
+  const root = workspace();
+  ensureDesignWorkspace(root);
+  const render = async (id: string, logicJs: string) => {
+    upsertBoard(root, { id, w: 200, h: 200, html: '<p>Board</p>', logicJs });
+    return (await renderSavedBoard(root, id, { pluginRoot })).jpeg;
+  };
+  const paint = "document.body.style.background = '#c00'";
+  const plain = await render('plain', '');
+  assert.notDeepEqual(await render('inline', paint), plain);
+  // The compiler refuses eval() and new Function(), so reach the same through a constructor.
+  assert.deepEqual(await render('evaluated', `try { (() => {}).constructor("${paint}")(); } catch {}`), plain);
+});
+
+/** Runs the real server process, sends the calls one by one and returns their results. */
+async function serve(root: string, env: NodeJS.ProcessEnv, calls: [string, Record<string, unknown>][]) {
+  const child = spawn(process.execPath, [join(pluginRoot, 'runtime/src/mcp/server.ts')],
+    { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'ignore'] });
+  child.stdin.on('error', () => {});
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const results: McpToolResult[] = [];
+  try {
+    for (const [name, args] of calls) {
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+        params: { name, arguments: { workspaceRoot: root, ...args } } }) + '\n');
+      const line = await lines.next();
+      assert.ok(!line.done, `the server ended during call ${results.length + 1}`);
+      results.push(JSON.parse(line.value).result);
+    }
+    return results;
+  } finally {
+    child.kill();
+  }
+}
+
+test('a browser path that cannot run fails neither the save nor the server', { timeout: 30_000 }, async () => {
+  const tmp = workspace();
+  const broken = join(tmp, 'broken');
+  writeFileSync(broken, '#!/nonexistent/interpreter\n');
+  chmodSync(broken, 0o755);
+  for (const [path, reason] of [[tmp, /not found/], [join(tmp, 'absent'), /not found/], [broken, /could not start/]] as const) {
+    const save = (id: string): [string, Record<string, unknown>] => ['design_upsert_board', { id, html: '<p>Saved</p>' }];
+    const results = await serve(workspace(), { AGY_CHROME_PATH: path, TMPDIR: tmp, TEMP: tmp }, [save('a'), save('b')]);
+    assert.equal(results.length, 2);
+    for (const result of results) {
+      assert.equal(result.isError, undefined, text(result));
+      assert.match(text(result), /render=unavailable \(/);
+      assert.match(text(result), reason);
+    }
+  }
+  assert.deepEqual(readdirSync(tmp).filter(name => name.startsWith('agy-cdp-')), []);
+
+  const browser = new RawCdpClient({ chromePath: broken });
+  await assert.rejects(browser.launch(), /could not start/);
+  assert.equal((browser as unknown as { userDataDir: string | null }).userDataDir, null);
+});
+
+test('the browser variables are one ordered list, and the doctor agrees with the renderer', () => {
+  assert.deepEqual(BROWSER_ENV_VARS, ['AGY_CHROME_PATH', 'CHROME_PATH', 'CHROMIUM_PATH', 'CHROME']);
+  assert.equal(browserFromEnv({}), undefined);
+  const before = { ...process.env };
+  const dir = workspace();
+  try {
+    for (const name of BROWSER_ENV_VARS) delete process.env[name];
+    for (const name of [...BROWSER_ENV_VARS].reverse()) {
+      const path = join(dir, name);
+      writeFileSync(path, '#!/bin/sh\necho Browser 1\n');
+      chmodSync(path, 0o755);
+      process.env[name] = path;
+      assert.equal(findChromiumBinary(), path);
+      assert.equal(probeChromium().path, path);
+    }
+    for (const unusable of ['', dir, join(dir, 'absent')]) {
+      process.env.AGY_CHROME_PATH = unusable;
+      assert.equal(findChromiumBinary(), null);
+      assert.equal(probeChromium().available, false);
+    }
+  } finally {
+    for (const name of BROWSER_ENV_VARS) {
+      if (before[name] === undefined) delete process.env[name]; else process.env[name] = before[name];
+    }
+  }
+});
+
+test('a linked file in the renders directory is replaced, never written through', async () => {
+  const root = workspace();
+  const outside = join(workspace(), 'outside.txt');
+  writeFileSync(outside, 'untouched');
+  ensureDesignWorkspace(root);
+  const dir = join(root, '.design/.cache/renders');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'a.jpg'), 'chosen bytes');
+  for (const name of ['a.prev.jpg', 'b.jpg', 'gone.jpg']) symlinkSync(outside, join(dir, name));
+  storeRender(root, 'a', Buffer.from('new a'));
+  storeRender(root, 'b', Buffer.from('new b'));
+  assert.equal(readFileSync(join(dir, 'a.prev.jpg'), 'utf8'), 'chosen bytes');
+  assert.equal(readFileSync(join(dir, 'b.jpg'), 'utf8'), 'new b');
+  await runDesignGc(root, { dryRun: false });
+  assert.ok(!existsSync(join(dir, 'gone.jpg')));
+  assert.equal(readFileSync(outside, 'utf8'), 'untouched');
+});
+
+test('a linked renders directory is left alone by saves and garbage collection', { skip }, async () => {
+  for (const linked of ['.design/.cache/renders', '.design/.cache']) {
+    const root = workspace();
+    const outside = workspace();
+    ensureDesignWorkspace(root);
+    mkdirSync(join(outside, 'renders'));
+    const files = ['a.jpg', 'gone.jpg', 'renders/a.jpg', 'renders/gone.jpg'];
+    files.forEach(name => writeFileSync(join(outside, name), 'untouched'));
+    rmSync(join(root, linked), { recursive: true, force: true });
+    symlinkSync(outside, join(root, linked));
+    const result = await client(root)('design_upsert_board', { id: 'a', html: '<p>Saved</p>' });
+    assert.match(text(result), /render=unavailable \(\.design\/\.cache\/renders is reached through a link\)$/);
+    const gc = await runDesignGc(root, { dryRun: false });
+    assert.match(gc.warnings.join(), /Left saved renders alone/);
+    files.forEach(name => assert.equal(readFileSync(join(outside, name), 'utf8'), 'untouched', linked));
+    assert.deepEqual(readdirSync(join(outside, 'renders')).sort(), ['a.jpg', 'gone.jpg']);
+  }
+});
+
+test('a probe keeps its pictures in its own directory, whatever the board id', { skip, timeout: 60_000 }, async () => {
+  const root = workspace();
+  ensureDesignWorkspace(root);
+  upsertBoard(root, { id: 'safe', platform: 'deck', w: 200, h: 200, html: '<p>Safe</p>' });
+  // Such an id can come with a workspace that someone else made.
+  const id = '../../../../escaped';
+  const meta = join(root, '.design/boards/safe.meta.json');
+  const canvas = join(root, '.design/canvas.json');
+  for (const file of [meta, canvas].filter(existsSync)) {
+    writeFileSync(file, readFileSync(file, 'utf8').replaceAll('"safe"', JSON.stringify(id)));
+  }
+  const before = readdirSync(root);
+  const { renders } = (await client(root)('design_probe', { boardIds: [id], layers: [3] }))
+    .structuredContent as { renders: { path: string }[] };
+  assert.match(renders[0]!.path, /^\.design\/\.eval\/run-\d+\/renders\/-+escaped\.jpg$/);
+  assert.ok(existsSync(join(root, renders[0]!.path.replace('/renders/', '/shots/').replace('.jpg', '.png'))));
+  assert.deepEqual(readdirSync(root), before);
 });
 
 test('garbage collection removes the renders of deleted boards only', async () => {

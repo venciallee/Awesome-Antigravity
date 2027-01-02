@@ -3,6 +3,7 @@ import type { ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { browserFromEnv, isExecutableFile } from '../shared/browser-env.ts';
 
 export interface CdpLaunchOptions {
   chromePath?: string;
@@ -11,7 +12,7 @@ export interface CdpLaunchOptions {
   deviceScaleFactor?: number;
   timeoutMs?: number;
   enableWebGL?: boolean;
-  /** Resolve no host at all. Also covers windows and sockets that the page opens. */
+  /** Resolve no host and send no UDP. Also covers sockets and WebRTC, which Fetch does not see. */
   offline?: boolean;
 }
 
@@ -52,14 +53,6 @@ interface PendingCommand {
   resolve: (value: Record<string, unknown>) => void;
   reject: (err: Error) => void;
   timer: ReturnType<typeof setTimeout>;
-}
-
-function isExecutableFile(candidate: string): boolean {
-  try {
-    return existsSync(candidate);
-  } catch {
-    return false;
-  }
 }
 
 function findPlaywrightChromium(cacheRoot: string): string | null {
@@ -105,12 +98,8 @@ function resolveOnPath(binaryNames: readonly string[]): string | null {
  * Discovers a local Chromium / Chrome / Edge / Brave binary without heavy npm dependencies.
  */
 export function findChromiumBinary(): string | null {
-  const envOverride = process.env['AGY_CHROME_PATH'] ?? process.env['CHROME'];
-  if (envOverride !== undefined) {
-    const trimmed = envOverride.trim();
-    if (!trimmed) return null; // Explicit empty string disables Chromium (useful for fallback testing)
-    return isExecutableFile(trimmed) ? trimmed : null;
-  }
+  const fromEnv = browserFromEnv();
+  if (fromEnv !== undefined) return fromEnv;
 
   const home = homedir();
 
@@ -226,6 +215,15 @@ export class RawCdpClient {
     }
 
     this.closed = false;
+    try {
+      await this.start(chromePath);
+    } catch (error) {
+      await this.close();
+      throw error;
+    }
+  }
+
+  private async start(chromePath: string): Promise<void> {
     this.userDataDir = mkdtempSync(join(tmpdir(), 'agy-cdp-'));
 
     const args = [
@@ -248,13 +246,18 @@ export class RawCdpClient {
     if (process.platform === 'linux') {
       args.push('--no-sandbox', '--disable-dev-shm-usage');
     }
-    if (this.opts.offline) args.push('--host-resolver-rules=MAP * ~NOTFOUND');
+    if (this.opts.offline) {
+      args.push('--host-resolver-rules=MAP * ~NOTFOUND', '--webrtc-ip-handling-policy=disable_non_proxied_udp');
+    }
     if (this.opts.enableWebGL) {
       args.push('--use-gl=angle', '--enable-unsafe-swiftshader');
     }
 
     const proc = spawn(chromePath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     this.proc = proc;
+    // Without a listener, a browser that cannot start ends this whole process.
+    let spawnError: Error | undefined;
+    proc.on('error', (error) => { spawnError = error; });
 
     let stderrText = '';
     let stderrWsUrl: string | null = null;
@@ -272,6 +275,7 @@ export class RawCdpClient {
     let wsEndpoint: string | null = null;
 
     while (Date.now() < deadline) {
+      if (spawnError) throw new Error(`Chromium could not start: ${spawnError.message}`);
       if (proc.exitCode !== null) {
         throw new Error(`Chromium exited prematurely (code ${proc.exitCode}): ${stderrText.slice(0, 400)}`);
       }
@@ -299,7 +303,6 @@ export class RawCdpClient {
     }
 
     if (!wsEndpoint) {
-      await this.close();
       throw new Error(`Timed out waiting for Chromium DevTools endpoint. Stderr: ${stderrText.slice(0, 400)}`);
     }
 
@@ -607,7 +610,8 @@ export class RawCdpClient {
       const dir = this.userDataDir;
       this.userDataDir = null;
       try {
-        rmSync(dir, { recursive: true, force: true });
+        // Retry, because an ending browser may still write here.
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
       } catch {
         // Ignore cleanup errors
       }

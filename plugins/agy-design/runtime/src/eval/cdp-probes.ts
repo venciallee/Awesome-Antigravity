@@ -1,9 +1,10 @@
 import { mountImages } from './preview-assets.ts';
 import { captureJpeg, shareOfBudget } from './image-budget.ts';
+import { renderStem } from '../storage/render-files.ts';
 import { expandHostSelectorsForLightDom } from '../compiler/index.ts';
 import { resolvePreviewSurfaceMode } from '../compiler/preview.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { findChromiumBinary, RawCdpClient } from '../export/cdp.ts';
 import type { BoardEntry, FlowEdge, PackRule, TweaksConfig } from '../types.ts';
 import { evaluateContrast, parseCssColor } from './contrast.ts';
@@ -2979,14 +2980,15 @@ export async function runCdpProbes(
 
         // Capture 2x Retina lossless PNG screenshot to disk
         const shotBuf = await client.screenshot({ format: 'png' });
-        const shotPath = join(shotsDir, `${board.id}.png`);
+        const shotPath = join(shotsDir, `${renderStem(board.id)}.png`);
         writeFileSync(shotPath, shotBuf);
         screenshots[board.id] = shotPath;
         if (opts.pictureBoardIds?.includes(board.id)) {
           try {
             const jpeg = await captureJpeg(client, board, shareOfBudget(opts.pictureBoardIds.length), 2);
-            const picturePath = join(opts.outputDir, 'renders', `${board.id}.jpg`);
-            mkdirSync(dirname(picturePath), { recursive: true });
+            const picturesDir = join(opts.outputDir, 'renders');
+            mkdirSync(picturesDir, { recursive: true });
+            const picturePath = join(picturesDir, `${renderStem(board.id)}.jpg`);
             writeFileSync(picturePath, jpeg);
             pictures[board.id] = picturePath;
           } catch {

@@ -2,6 +2,7 @@ import {
   closeSync,
   constants as fsConstants,
   existsSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -196,16 +197,21 @@ export async function runDesignGc(
     }
 
     // Renders of boards that no longer exist in .design/.cache/renders/
-    const rendersRoot = rendersDir(workspaceRoot);
-    if (existsSync(rendersRoot)) {
+    let rendersRoot                = null;
+    try {
+      rendersRoot = rendersDir(workspaceRoot);
+    } catch (error) {
+      warnings.push(`Left saved renders alone: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (rendersRoot) {
       const liveStems = new Set([...liveBoardIds].map(renderStem));
       for (const file of readdirSync(rendersRoot).sort()) {
         if (!file.endsWith('.jpg') || liveStems.has(file.split('.')[0] )) continue;
         const abs = join(rendersRoot, file);
         candidates.push({
           absPath: abs,
-          relPath: relative(designDir, abs).split('\\').join('/'),
-          sizeBytes: statSync(abs).size,
+          relPath: `.cache/renders/${file}`,
+          sizeBytes: lstatSync(abs).size,
           reason: 'orphaned-render',
         });
       }
