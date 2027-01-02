@@ -7,7 +7,7 @@ const raster                         = {
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
   '.webp': 'image/webp', '.avif': 'image/avif', '.gif': 'image/gif',
 };
-const origin = 'https://agy-preview.invalid';
+export const previewOrigin = 'https://agy-preview.invalid';
                                                                            
 
 /** Only package explicit local raster paths. Never open a file named by a browser request. */
@@ -44,7 +44,7 @@ export async function mountImages(client              , images                  
     let image                          ;
     try {
       const url = new URL(request.url);
-      if (url.origin === origin && params.resourceType === 'Image') {
+      if (url.origin === previewOrigin && params.resourceType === 'Image') {
         image = images.get(decodeURIComponent(url.pathname).slice(1).replace(/^previews\/(?:\.design\/)?/, ''));
       }
     } catch { /* reject malformed paths */ }
@@ -57,13 +57,13 @@ export async function mountImages(client              , images                  
     void action.catch(() => { /* navigation or teardown cancelled this request */ });
   });
   try {
-    await client.send('Fetch.enable', { patterns: [{ urlPattern: origin + '/*' }] });
+    await client.send('Fetch.enable', { patterns: [{ urlPattern: previewOrigin + '/*' }] });
   } catch (error) {
     unsubscribe();
     throw error;
   }
   return {
-    base: '<base href="' + origin + '/previews/">',
+    base: '<base href="' + previewOrigin + '/previews/">',
     dispose: async () => {
       try { await client.send('Fetch.disable'); } finally { unsubscribe(); }
     },

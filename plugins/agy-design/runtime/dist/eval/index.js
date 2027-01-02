@@ -9,6 +9,7 @@ import { validatePlayback } from './playback.js';
                                                                    
                                                            
 import { validateChecks } from './action-probes.js';
+import { MAX_INLINE_IMAGES } from './image-budget.js';
                                                                               
 import { compileBoard, compileBoardSource } from '../compiler/index.js';
 import { sanitizeLogicJsForClassicScript } from '../export/standalone-html.js';
@@ -152,6 +153,8 @@ export function filterPackIdsForBoardPlatform(
                                  
                                   
                                
+                                                                         
+                              
  
 
                                      
@@ -169,6 +172,8 @@ export function filterPackIdsForBoardPlatform(
                                        
                               
                                      
+                                                           
+                                                                           
                            
                            
                            
@@ -449,7 +454,6 @@ export async function runDesignProbe(
   }
 
   const allFindings                = [];
-  const staticFindingsByBoard                                = {};
   const htmlBoardsForCdp                  = [];
   const controllerAssets = new Map                                             ();
   const perBoardMetrics                          = {};
@@ -542,7 +546,6 @@ export async function runDesignProbe(
     });
     const controllerIssues = checkController(board.id, logic);
     allFindings.push(...staticRes.findings, ...controllerIssues);
-    staticFindingsByBoard[board.id] = [...staticRes.findings, ...controllerIssues];
     perBoardMetrics[board.id] = staticRes.metrics;
     const boardChecks = checks.filter(c => c.boardId === board.id);
     const timeline = playbackChecks.filter(step => step.boardId === board.id);
@@ -566,6 +569,10 @@ export async function runDesignProbe(
   const layers = opts?.layers ?? [1, 3];
   const staticOnlyRequested = !layers.includes(3);
   const edges             = loaded.edges;
+  const pictureBoardIds = opts?.pictures
+    ? [...(explicitBoardIds ?? targetBoards.map(b => b.id))]
+        .filter(id => htmlBoardsForCdp.some(item => item.board.id === id)).slice(0, MAX_INLINE_IMAGES)
+    : [];
   const cdpRes =
     htmlBoardsForCdp.length > 0 && !staticOnlyRequested
       ? await runCdpProbes({
@@ -580,7 +587,7 @@ export async function runDesignProbe(
           layers,
           outputDir: runDir,
           snapshotsDir: join(workspaceRoot, '.design', 'snapshots'),
-          staticFindingsByBoard,
+          pictureBoardIds,
         }, controllerAssets)
       : {
           chromiumAvailable: false,
@@ -671,6 +678,9 @@ export async function runDesignProbe(
     relScreenshots[k] = relToWs(v);
   }
 
+  const pictures                         = cdpRes.pictures ?? {};
+  const renders = pictureBoardIds.flatMap(id => pictures[id] ? [{ boardId: id, path: relToWs(pictures[id]) }] : []);
+
   const reportPath = join(runDir, 'report.json');
   // Bind each shot to the input actually sent to the browser, not just the raw board fragment.
   const shots                         = cdpRes.screenshots;
@@ -713,6 +723,7 @@ export async function runDesignProbe(
   return {
     reportPath,
     ...(cdpRes.contactSheetPath ? { contactSheetPath: cdpRes.contactSheetPath } : {}),
+    ...(renders.length ? { renders } : {}),
     passed,
     p0Count,
     p1Count,

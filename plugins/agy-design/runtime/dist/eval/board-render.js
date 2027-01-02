@@ -1,0 +1,110 @@
+import { copyFileSync, existsSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { boardControllerScript, collectReferencedStarterScripts } from '../compiler/preview.js';
+import { compileBoard } from '../compiler/index.js';
+import { findChromiumBinary, RawCdpClient } from '../export/cdp.js';
+import { resolveActivePacks } from '../packs/index.js';
+import {
+  atomicWriteFile, getDesignDir, readManifest, readTokensCss, readTweaks,
+} from '../storage/workspace.js';
+import { buildTweaksLayerCss, wrapBoardHtmlForProbe } from './cdp-probes.js';
+import { captureJpeg, shareOfBudget } from './image-budget.js';
+import { filterPackIdsForBoardPlatform, inlineLocalAssetsForCdpProbe } from './index.js';
+import { controllerImages, mountImages, previewOrigin } from './preview-assets.js';
+
+/** The longest that rendering may delay a save, including the wait for earlier renders. */
+export const BOARD_RENDER_TIMEOUT_MS = 8_000;
+
+// A save must not fetch anything remote just to draw a picture.
+const LOCAL_ONLY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; ` +
+  `script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: ${previewOrigin}; ` +
+  `font-src data:; media-src data: blob:; form-action 'none'">`;
+
+// Jump to the end of entrances. Endless animations cannot finish and stay as they are.
+const FINISH_ANIMATIONS = `document.getAnimations().forEach(a => { try { a.finish(); } catch {} })`;
+
+                              
+                                   
+               
+               
+ 
+
+/** Writes the board's render and keeps the one that it replaces as <id>.prev.jpg. */
+export function storeRender(workspaceRoot        , boardId        , jpeg        )         {
+  const base = join(getDesignDir(workspaceRoot), '.cache', 'renders', boardId.replace(/[^a-zA-Z0-9_-]/g, '-'));
+  const file = `${base}.jpg`;
+  if (existsSync(file)) copyFileSync(file, `${base}.prev.jpg`);
+  atomicWriteFile(file, jpeg);
+  return relative(workspaceRoot, file).replace(/\\/g, '/');
+}
+
+// The same document that design_probe photographs, so that both pictures agree.
+function buildPage(workspaceRoot        , boardId        , pluginRoot        ) {
+  const designDir = getDesignDir(workspaceRoot);
+  const manifest = readManifest(workspaceRoot);
+  const board = manifest.boards[boardId];
+  if (!board) throw new Error(`board "${boardId}" not found`);
+  const { html, js, layers } = compileBoard(workspaceRoot, boardId, { bypassCache: true });
+  const css = [layers?.componentsCss, layers?.boardCss].filter(Boolean).join('\n\n');
+  const starters = collectReferencedStarterScripts(pluginRoot, html);
+  const packs = resolveActivePacks(pluginRoot, workspaceRoot,
+    filterPackIdsForBoardPlatform(manifest.activePacks, board.platform));
+  const body = inlineLocalAssetsForCdpProbe(designDir, `<style>\n${css}\n</style>\n${html}`) +
+    (starters ? `<script>${starters}</script>` : '') + boardControllerScript(js);
+  const page = wrapBoardHtmlForProbe(board, body, readTokensCss(workspaceRoot), packs.mergedTokensCss,
+    buildTweaksLayerCss(readTweaks(workspaceRoot)));
+  return { board, page, images: controllerImages(designDir, js) };
+}
+
+async function photograph(
+  { board, page, images }                              , chromePath        , timeoutMs        , signal             ,
+)                  {
+  signal.throwIfAborted();
+  const client = new RawCdpClient({ chromePath, width: board.w, height: board.h, timeoutMs });
+  const stop = () => { void client.close(); };
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    await client.launch();
+    await client.setViewport(board.w, board.h, 1, ['ios', 'android', 'miniprogram'].includes(board.platform));
+    const mounted = images.size ? await mountImages(client, images) : undefined;
+    const head = LOCAL_ONLY + (mounted?.base ?? '');
+    await client.setContent(page.replace(/<head\b[^>]*>|<html\b[^>]*>(?![\s\S]*<head\b)/i, tag => tag + head));
+    await client.evaluate(FINISH_ANIMATIONS);
+    await client.waitReady();
+    return await captureJpeg(client, board, shareOfBudget(1), 1);
+  } finally {
+    signal.removeEventListener('abort', stop);
+    await client.close();
+  }
+}
+
+// One browser at a time. Renders finish in the order of their saves.
+let queue                   = Promise.resolve();
+
+/** Photographs the board as it is now. Rejects, without storing anything, when that is not possible in time. */
+export async function renderSavedBoard(
+  workspaceRoot        , boardId        , opts                                            ,
+)                       {
+  const timeoutMs = opts.timeoutMs ?? BOARD_RENDER_TIMEOUT_MS;
+  const chromePath = findChromiumBinary();
+  if (!chromePath) throw new Error('Chrome or Chromium not found');
+  const page = buildPage(workspaceRoot, boardId, opts.pluginRoot);
+
+  const abort = new AbortController();
+  let timer                                           ;
+  const expiry = new Promise       ((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(`timed out after ${timeoutMs} ms`);
+      abort.abort(error);
+      reject(error);
+    }, timeoutMs);
+  });
+  const work = queue.then(async () => {
+    const jpeg = await photograph(page, chromePath, timeoutMs, abort.signal);
+    abort.signal.throwIfAborted();
+    return { path: storeRender(workspaceRoot, boardId, jpeg), jpeg };
+  });
+  const result = Promise.race([work, expiry]).finally(() => clearTimeout(timer));
+  queue = result.catch(() => {});
+  return result;
+}

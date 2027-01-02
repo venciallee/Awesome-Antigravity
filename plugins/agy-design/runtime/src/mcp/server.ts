@@ -1,11 +1,14 @@
 import { layerHashes, type SourceEdit } from '../storage/source-edit.ts';
 import { checkController } from '../eval/static-probes.ts';
+import { renderSavedBoard } from '../eval/board-render.ts';
+import { probeResult, savedBoardResult } from './picture-results.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import type {
   ApplyOp,
+  BoardEntry,
   BoardPlatform,
   BoardRenderMode,
   BoardStatus,
@@ -466,12 +469,19 @@ function loadCanvasHtml(pluginRoot: string): string {
 export function createDesignMcpServer(opts?: {
   probeSignal?: AbortSignal;
   createOnly?: boolean;
+  /** False when no model reads the results, so that saves do not wait for a browser. */
+  pictures?: boolean;
   pluginRoot?: string;
   defaultWorkspaceRoot?: string;
 }): DesignMcpServer {
   const pluginRoot = resolve(opts?.pluginRoot ?? getDefaultPluginRoot());
   const defaultWorkspaceRoot = resolve(opts?.defaultWorkspaceRoot ?? process.cwd());
   const server = new DesignMcpServer({ name: 'agy-design', version: '0.1.0' });
+
+  const savedBoard = (workspaceRoot: string, board: BoardEntry, status: string, data: Record<string, unknown>) =>
+    opts?.pictures === false || board.renderMode === 'webgl-3d' || board.file.endsWith('.scene.json')
+      ? okResult(status, data)
+      : savedBoardResult(status, data, () => renderSavedBoard(workspaceRoot, board.id, { pluginRoot }));
 
   const APP_ONLY_META = { ui: { visibility: ['app'] } };
   const OPEN_CANVAS_META = {
@@ -944,7 +954,7 @@ export function createDesignMcpServer(opts?: {
       name: 'design_upsert_board',
       title: 'Create or Update Artboard',
       description:
-        'Create or replace a single artboard (.design/boards/<id>.html or .scene.json, plus optional separated boards/<id>.css and logic/<id>.js), auto-compile all 4 layers, and return compact board metadata.',
+        'Create or replace a single artboard (.design/boards/<id>.html or .scene.json, plus optional separated boards/<id>.css and logic/<id>.js), auto-compile all 4 layers, and return compact board metadata and, for an HTML board, a picture of it.',
       inputSchema: {
         type: 'object',
         required: ['id'],
@@ -1055,7 +1065,9 @@ export function createDesignMcpServer(opts?: {
         ...(logicFile ? [`logic=${logicFile}`] : []),
         `preview=${preview.previewFile}`,
       ];
-      return okResult(
+      return savedBoard(
+        workspaceRoot,
+        board,
         `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, ${extraFiles.join(', ')}). layerHashes=${JSON.stringify(hashes)}`,
         {
           rev: manifest.rev,
@@ -1131,7 +1143,9 @@ export function createDesignMcpServer(opts?: {
       const interactionWarnings = checkController(board.id, compiled.logicJs);
       const preview = writeStandaloneBoardPreview(workspaceRoot, board.id, { pluginRoot });
       recordRecentProject(workspaceRoot);
-      return okResult(
+      return savedBoard(
+        workspaceRoot,
+        board,
         `Patched board "${board.id}" (rev=${manifest.rev}, hash=${board.contentHash}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, preview=${preview.previewFile}).`,
         { rev: manifest.rev, board, previewFile: preview.previewFile, interactionWarnings, diagnostics: compiled.diagnostics },
       );
@@ -1245,12 +1259,13 @@ export function createDesignMcpServer(opts?: {
           ? args.activePacks.filter((x): x is string => typeof x === 'string')
           : manifest.activePacks,
         pluginRoot,
+        pictures: opts?.pictures !== false,
       });
       const severityRank: Record<string, number> = { P0: 0, P1: 1, P2: 2 };
       const sortedFindings = [...(res.findings ?? [])].sort(
         (a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9),
       );
-      const lines: string[] = [res.summary];
+      const lines: string[] = [];
       if (res.contactSheetPath) {
         lines.push(`Contact sheet: ${res.contactSheetPath}`);
       }
@@ -1263,7 +1278,8 @@ export function createDesignMcpServer(opts?: {
       if (sortedFindings.length > maxInlineFindings) {
         lines.push(`...and ${sortedFindings.length - maxInlineFindings} more in .design/.eval/latest.json`);
       }
-      return okResult(lines.join('\n'), res as unknown as Record<string, unknown>);
+      return probeResult(workspaceRoot, res.summary, lines.join('\n'), res.renders ?? [],
+        res as unknown as Record<string, unknown>);
     },
   );
 
