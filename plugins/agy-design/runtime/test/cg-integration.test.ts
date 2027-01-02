@@ -19,6 +19,9 @@ test('automatic coverage leaves and returns to default radios with two verified 
   ensureDesignWorkspace(root,{activePacks:[]});
   for(const id of ['good','stuck','locked']){
     upsertBoard(root,{id,platform:'web',w:420,h:340,
+      // ARIA conveys selection to assistive technology. Paint it explicitly so
+      // the evidence cannot depend on browser-specific focus or hover styles.
+      css:'button{background:#fff;color:#123}button[aria-checked="true"]{background:#123;color:#fff}',
       html:'<div role="radiogroup"><button data-ue-id="home" data-action="home" role="radio" aria-checked="true">Center</button>'+
         '<button data-ue-id="far" data-action="far" role="radio" aria-checked="false">Far</button></div>',
       logicJs:`for (const key of ['home','far']) onAction(key,()=>{

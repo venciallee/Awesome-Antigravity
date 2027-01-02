@@ -58,8 +58,12 @@ test('a short Chinese heading can offer a word-boundary study without changing t
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const phrase='沿着这条小路走到山的另一边';
   const {board}=upsertBoard(dir,{id:'walk',platform:'web',w:510,h:650,
-    html:'<h2 lang="zh">'+phrase+'</h2>',
-    css:'h2 {font:20px/30px sans-serif;width:12.1em;word-break:keep-all;overflow-wrap:anywhere}'});
+    // Size the line with the actual font, including Linux fallback glyphs.
+    // Only the hidden ruler contributes to the container's intrinsic width.
+    html:'<div lang="zh"><span aria-hidden="true">'+phrase.slice(0,11)+'</span><h2>'+phrase+'</h2></div>',
+    css:'div[lang="zh"]{width:max-content;font:20px/30px sans-serif}'+
+      'div[lang="zh"]>span{display:block;height:0;visibility:hidden;white-space:nowrap}'+
+      'h2{font:inherit;contain:inline-size;margin:0;word-break:keep-all;overflow-wrap:anywhere}'});
   const file=join(dir,'.design',board.file);
   const before=readFileSync(file);
   const result=await runDesignProbe(dir,{layers:[1,3]});
