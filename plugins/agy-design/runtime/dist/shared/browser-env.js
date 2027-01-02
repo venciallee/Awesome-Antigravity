@@ -1,6 +1,10 @@
 import { accessSync, constants, statSync } from 'node:fs';
 
-/** Where a user can name the browser. The first variable that is set decides. */
+/**
+ * Where a user can name the browser, in order. AGY_CHROME_PATH and CHROME decide whenever they are set:
+ * an empty or unusable value means no browser. Other tools set CHROME_PATH and CHROMIUM_PATH and leave
+ * them behind, so these two count only when they name an executable file.
+ */
 export const BROWSER_ENV_VARS = ['AGY_CHROME_PATH', 'CHROME_PATH', 'CHROMIUM_PATH', 'CHROME']         ;
 
 export function isExecutableFile(candidate        )          {
@@ -13,10 +17,13 @@ export function isExecutableFile(candidate        )          {
   }
 }
 
-/** Undefined when no variable is set. Null when the setting is empty, which turns the browser off, or unusable. */
+/** Null means no browser. Undefined means that the variables do not decide and the caller should search. */
 export function browserFromEnv(env                    = process.env)                            {
-  const name = BROWSER_ENV_VARS.find(key => env[key] !== undefined);
-  if (!name) return undefined;
-  const path = env[name] .trim();
-  return isExecutableFile(path) ? path : null;
+  for (const name of BROWSER_ENV_VARS) {
+    const path = env[name]?.trim();
+    if (path === undefined) continue;
+    if (isExecutableFile(path)) return path;
+    if (name === 'AGY_CHROME_PATH' || name === 'CHROME') return null;
+  }
+  return undefined;
 }

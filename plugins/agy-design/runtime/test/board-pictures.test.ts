@@ -447,6 +447,41 @@ test('the browser variables are one ordered list, and the doctor agrees with the
   }
 });
 
+test('AGY_CHROME_PATH and CHROME decide, CHROME_PATH and CHROMIUM_PATH only count when usable', () => {
+  const dir = workspace();
+  const [one, two] = ['one', 'two'].map(name => {
+    const path = join(dir, name);
+    writeFileSync(path, '#!/bin/sh\necho Browser 1\n');
+    chmodSync(path, 0o755);
+    return path;
+  });
+  const stale = join(dir, 'absent');
+  for (const unusable of [stale, dir, '']) {
+    assert.equal(browserFromEnv({ CHROME_PATH: unusable }), undefined);
+    assert.equal(browserFromEnv({ CHROMIUM_PATH: unusable }), undefined);
+    assert.equal(browserFromEnv({ CHROME_PATH: unusable, CHROMIUM_PATH: two }), two);
+    assert.equal(browserFromEnv({ CHROME_PATH: unusable, CHROME: two }), two);
+    assert.equal(browserFromEnv({ CHROME: unusable }), null);
+    assert.equal(browserFromEnv({ AGY_CHROME_PATH: unusable, CHROME_PATH: one }), null);
+  }
+  assert.equal(browserFromEnv({ CHROME_PATH: one, CHROMIUM_PATH: two }), one);
+});
+
+test('a stale CHROME_PATH leaves automatic discovery on', () => {
+  const before = { ...process.env };
+  try {
+    for (const name of BROWSER_ENV_VARS) delete process.env[name];
+    const [found, checked] = [findChromiumBinary(), probeChromium().path];
+    process.env.CHROME_PATH = join(workspace(), 'absent');
+    assert.equal(findChromiumBinary(), found);
+    assert.equal(probeChromium().path, checked);
+  } finally {
+    for (const name of BROWSER_ENV_VARS) {
+      if (before[name] === undefined) delete process.env[name]; else process.env[name] = before[name];
+    }
+  }
+});
+
 test('a linked file in the renders directory is replaced, never written through', async () => {
   const root = workspace();
   const outside = join(workspace(), 'outside.txt');
