@@ -5,7 +5,7 @@ import { accessSync, constants, statSync } from 'node:fs';
  * an empty or unusable value means no browser. Other tools set CHROME_PATH and CHROMIUM_PATH and leave
  * them behind, so these two count only when they name an executable file.
  */
-export const BROWSER_ENV_VARS = ['AGY_CHROME_PATH', 'CHROME_PATH', 'CHROMIUM_PATH', 'CHROME']         ;
+export const BROWSER_ENV_VARS = ['AGY_CHROME_PATH', 'CHROME', 'CHROME_PATH', 'CHROMIUM_PATH']         ;
 
 export function isExecutableFile(candidate        )          {
   try {

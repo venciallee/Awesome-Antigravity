@@ -37,11 +37,17 @@ const FINISH_ANIMATIONS = `document.getAnimations().forEach(a => { try { a.finis
 /** Writes the board's render and keeps the one that it replaces as <id>.prev.jpg. Never writes through a link. */
 export function storeRender(workspaceRoot        , boardId        , jpeg        )         {
   const name = `${renderStem(boardId)}.jpg`;
+  const previous = `${renderStem(boardId)}.prev.jpg`;
   const dir = rendersDir(workspaceRoot, { create: true }) ;
-  const file = join(dir, name);
-  if (lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
-    renameSync(file, join(dir, `${renderStem(boardId)}.prev.jpg`));
+  const entryOf = (entry        ) => lstatSync(join(dir, entry), { throwIfNoEntry: false });
+  for (const entry of [name, previous]) {
+    const found = entryOf(entry);
+    if (found && !found.isFile() && !found.isSymbolicLink()) {
+      throw new Error(`.design/.cache/renders/${entry} is not a regular file`);
+    }
   }
+  const file = join(dir, name);
+  if (entryOf(name)?.isFile()) renameSync(file, join(dir, previous));
   atomicWriteFile(file, jpeg);
   return relative(workspaceRoot, join(getDesignDir(workspaceRoot), '.cache', 'renders', name)).replace(/\\/g, '/');
 }

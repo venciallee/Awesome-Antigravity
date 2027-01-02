@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { after, test } from 'node:test';
+import { getHubBoardPreviews } from '../src/compiler/hub-previews.ts';
 import { probeChromium } from '../src/cli/doctor.ts';
 import { findChromiumBinary, RawCdpClient } from '../src/export/cdp.ts';
 import { addPolicy, renderSavedBoard, storeRender } from '../src/eval/board-render.ts';
@@ -22,7 +23,8 @@ import { createDesignMcpServer } from '../src/mcp/server.ts';
 import type { McpToolResult } from '../src/mcp/server.ts';
 import { BROWSER_ENV_VARS, browserFromEnv } from '../src/shared/browser-env.ts';
 import { runDesignGc } from '../src/storage/gc.ts';
-import { ensureDesignWorkspace, readManifest, upsertBoard } from '../src/storage/workspace.ts';
+import { renderStem } from '../src/storage/render-files.ts';
+import { ensureDesignWorkspace, listSnapshots, readManifest, upsertBoard } from '../src/storage/workspace.ts';
 
 const pluginRoot = resolve(import.meta.dirname, '../..');
 const skip = !findChromiumBinary();
@@ -421,7 +423,7 @@ test('a browser path that cannot run fails neither the save nor the server', { t
 });
 
 test('the browser variables are one ordered list, and the doctor agrees with the renderer', () => {
-  assert.deepEqual(BROWSER_ENV_VARS, ['AGY_CHROME_PATH', 'CHROME_PATH', 'CHROMIUM_PATH', 'CHROME']);
+  assert.deepEqual(BROWSER_ENV_VARS, ['AGY_CHROME_PATH', 'CHROME', 'CHROME_PATH', 'CHROMIUM_PATH']);
   assert.equal(browserFromEnv({}), undefined);
   const before = { ...process.env };
   const dir = workspace();
@@ -462,9 +464,11 @@ test('AGY_CHROME_PATH and CHROME decide, CHROME_PATH and CHROMIUM_PATH only coun
     assert.equal(browserFromEnv({ CHROME_PATH: unusable, CHROMIUM_PATH: two }), two);
     assert.equal(browserFromEnv({ CHROME_PATH: unusable, CHROME: two }), two);
     assert.equal(browserFromEnv({ CHROME: unusable }), null);
+    assert.equal(browserFromEnv({ CHROME: unusable, CHROME_PATH: one }), null);
     assert.equal(browserFromEnv({ AGY_CHROME_PATH: unusable, CHROME_PATH: one }), null);
   }
   assert.equal(browserFromEnv({ CHROME_PATH: one, CHROMIUM_PATH: two }), one);
+  assert.equal(browserFromEnv({ CHROME_PATH: one, CHROME: two }), two);
 });
 
 test('a stale CHROME_PATH leaves automatic discovery on', () => {
@@ -533,7 +537,7 @@ test('a probe keeps its pictures in its own directory, whatever the board id', {
   const before = readdirSync(root);
   const { renders } = (await client(root)('design_probe', { boardIds: [id], layers: [3] }))
     .structuredContent as { renders: { path: string }[] };
-  assert.match(renders[0]!.path, /^\.design\/\.eval\/run-\d+\/renders\/-+escaped\.jpg$/);
+  assert.match(renders[0]!.path, /^\.design\/\.eval\/run-\d+\/renders\/-+escaped-[0-9a-f]{8}\.jpg$/);
   assert.ok(existsSync(join(root, renders[0]!.path.replace('/renders/', '/shots/').replace('.jpg', '.png'))));
   assert.deepEqual(readdirSync(root), before);
 });
@@ -542,15 +546,73 @@ test('garbage collection removes the renders of deleted boards only', async () =
   const root = workspace();
   ensureDesignWorkspace(root);
   upsertBoard(root, { id: 'live.one', html: '<p>Live</p>' });
-  for (const id of ['live.one', 'gone']) for (const version of ['old', 'new']) storeRender(root, id, Buffer.from(version));
+  upsertBoard(root, { id: '首页', html: '<p>Live</p>' });
+  for (const id of ['live.one', '首页', 'gone', '设置']) for (const version of ['old', 'new']) storeRender(root, id, Buffer.from(version));
   const file = (name: string) => join(root, '.design/.cache/renders', name);
-  const gone = ['.cache/renders/gone.jpg', '.cache/renders/gone.prev.jpg'];
+  const names = (id: string) => [`${renderStem(id)}.jpg`, `${renderStem(id)}.prev.jpg`];
+  const gone = ['设置', 'gone'].flatMap(names).map(name => `.cache/renders/${name}`);
   const dry = await runDesignGc(root);
   assert.deepEqual(dry.candidates.filter(path => path.startsWith('.cache/renders/')), gone);
   assert.ok(existsSync(file('gone.jpg')));
   await runDesignGc(root, { dryRun: false });
-  assert.ok(!existsSync(file('gone.jpg')) && !existsSync(file('gone.prev.jpg')));
-  assert.ok(existsSync(file('live-one.jpg')) && existsSync(file('live-one.prev.jpg')));
+  assert.deepEqual(readdirSync(file('')).sort(), ['live.one', '首页'].flatMap(names).sort());
+});
+
+test('different boards have different picture names', () => {
+  const ids = ['home', '首页', '设置', 'v1.2', 'v1-2', '../up', 'a b', ''];
+  const stems = ids.map(renderStem);
+  assert.equal(new Set(stems).size, ids.length);
+  assert.equal(stems[0], 'home');
+  assert.equal(renderStem('v1-2'), 'v1-2');
+  assert.match(renderStem('v1.2'), /^v1-2-[0-9a-f]{8}$/);
+  for (const stem of stems) assert.match(stem, /^[a-zA-Z0-9_-]+$/);
+
+  const root = workspace();
+  ensureDesignWorkspace(root);
+  const files = ['首页', '设置'].map(id => storeRender(root, id, Buffer.from(id)));
+  assert.deepEqual(files.map(file => readFileSync(join(root, file), 'utf8')), ['首页', '设置']);
+  assert.equal(readdirSync(join(root, '.design/.cache/renders')).length, 2);
+});
+
+test('the canvas and the project list find the probe picture of the right board', async () => {
+  const root = workspace();
+  ensureDesignWorkspace(root);
+  const shots = join(root, '.design/.eval/latest/shots');
+  mkdirSync(shots, { recursive: true });
+  upsertBoard(root, { id: 'v1.2', html: '<p>Dotted</p>' });
+  const found = () => [
+    listSnapshots(root, ['v1.2'])[0]!.source,
+    getHubBoardPreviews(pluginRoot, [{ projectRoot: root, boardId: 'v1.2' }]).previews[0]!.kind,
+  ];
+  // The picture of a board called v1-2.
+  writeFileSync(join(shots, 'v1-2.png'), 'dashed');
+  assert.deepEqual(found(), ['svg-preview', 'dom']);
+  writeFileSync(join(shots, `${renderStem('v1.2')}.png`), 'dotted');
+  assert.deepEqual(found(), ['eval-shot', 'image']);
+});
+
+test('garbage collection goes on when renders is a file', async () => {
+  const root = workspace();
+  ensureDesignWorkspace(root);
+  const file = join(root, '.design/.cache/renders');
+  mkdirSync(join(root, '.design/.cache'), { recursive: true });
+  writeFileSync(file, 'not a directory');
+  const gc = await runDesignGc(root, { dryRun: false });
+  assert.match(gc.warnings.join(), /Left saved renders alone: .* is not a directory/);
+  assert.equal(readFileSync(file, 'utf8'), 'not a directory');
+});
+
+test('a directory in the place of a picture fails the picture, not the save', { skip }, async () => {
+  for (const name of ['a.jpg', 'a.prev.jpg']) {
+    const root = workspace();
+    ensureDesignWorkspace(root);
+    const dir = join(root, '.design/.cache/renders');
+    mkdirSync(join(dir, name), { recursive: true });
+    const result = await client(root)('design_upsert_board', { id: 'a', html: '<p>Saved</p>' });
+    assert.equal(result.isError, undefined, text(result));
+    assert.ok(text(result).endsWith(`render=unavailable (.design/.cache/renders/${name} is not a regular file)`), text(result));
+    assert.deepEqual(readdirSync(dir), [name]);
+  }
 });
 
 test('a new board id cannot be a path, and existing boards keep theirs', async () => {
