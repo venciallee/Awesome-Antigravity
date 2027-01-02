@@ -30,7 +30,7 @@ Say what you want checked:
 
 **Use the preview yourself.** On iPhone simulators it is live video: you can tap, drag, type and paste in it. The metal frame has a soft gold and blue glow. When the agent acts, the glow brightens and a pointer shows where it acts.
 
-**Open the preview directly.** Choose **+ → Plugins → Mobile Use** in the Antigravity side pane. This starts or joins the local preview service. If an old tab says **No Access to This Preview**, reopen it from **+**. In a browser, use the full link including everything after `#`.
+**Open the preview directly.** Choose **+ → Plugins → Mobile Use** in the Antigravity side pane. This starts or joins the local preview service. If an old tab says **No Access to This Preview**, reopen it from **+**. If it says **Restart Mobile Use**, this window still runs the version from before an update: go to **Plugins → Installed → Mobile Use → MCP**, choose **Restart** in the menu next to **mobile-use**, and open the preview again. In a browser, use the full link including everything after `#`.
 
 **Use several windows.** Antigravity windows share one preview service. Stopping the preview in one leaves the others running, and actions on the same device run one at a time.
 
@@ -82,7 +82,7 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/mobile-use" ~/.gemi
 
 **自己动手操作。** iPhone 模拟器的预览是实时视频，可以直接点击、拖动、打字和粘贴。金属边框外有一圈柔和的金蓝色光晕。Agent 操作时，光晕变亮，光标标出操作位置。
 
-**直接打开预览。** 在 Antigravity 侧栏选择 **「+」→ Plugins → Mobile Use**，插件会启动或连接本机的预览服务。旧标签页提示「无法查看此预览」时，从「+」重新打开。在浏览器里打开时，请保留链接中 `#` 和后面的内容。
+**直接打开预览。** 在 Antigravity 侧栏选择 **「+」→ Plugins → Mobile Use**，插件会启动或连接本机的预览服务。旧标签页提示「无法查看此预览」时，从「+」重新打开。提示「请重启 Mobile Use」时，说明这个窗口还在运行更新前的版本：进入 **Plugins → Installed → Mobile Use → MCP**，在 **mobile-use** 旁的菜单里选择 **Restart**，再重新打开预览。在浏览器里打开时，请保留链接中 `#` 和后面的内容。
 
 **同时开几个窗口。** 各个 Antigravity 窗口共用一个预览服务。在一个窗口停止预览，不影响其他窗口。对同一台设备的操作会排队，逐个执行。
 

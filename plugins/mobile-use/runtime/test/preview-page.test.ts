@@ -102,16 +102,55 @@ test('the page signs everything it reads, also for images, event streams and dow
   assert.equal(reads.filter(({ path }) => path === '/api/snapshot').length, 2, 'the download and the picture');
 });
 
-test('a page without the key asks the Hub for nothing, and says how to get access', async () => {
+test('a page without the key asks only which Hub it has, and says how to get access', async () => {
   const page = await openPreviewPage(PAGE, REPLIES);
   for (const action of [
     `sendKey({ key: 'home' })`, `bootstrapAll()`, `loadStatus()`, `connectSkyDiveEvents()`, `monitor.open = true, sample()`,
     `document.getElementById('btn-shot').click()`,
   ]) await page.run(action);
-  assert.deepEqual(page.requests, []);
+  // Anyone may read this address, and it says nothing about devices.
+  assert.deepEqual([...new Set(page.requests.map(({ method, url }) => `${method} ${url}`))], ['GET /api/health']);
+  assert.deepEqual(page.requests.filter(({ headers }) => headers.authorization), []);
   assert.deepEqual(page.screen(), ['DIV']);
   assert.match(await page.run('phoneScreen.children[0].innerHTML') as string, /ask your agent to open the preview again/i);
   assert.match(page.text('picker-label'), /no access/i);
+});
+
+/** A window from before the shared Hub runs one in its MCP server. It reads today's page from the disk. */
+const OLD_HUB = { ok: true, apiVersion: 21, pid: 1, host: '127.0.0.1', port: 4000, upstreams: {} };
+const screenHtml = `phoneScreen.children[0].innerHTML`;
+
+test('a page from the Hub of an older window says to restart it, because its links never have a key', async () => {
+  const page = await openPreviewPage(PAGE, { ...REPLIES, '/api/health': OLD_HUB });
+  const html = await page.run(screenHtml) as string;
+  assert.match(html, /restart/i);
+  assert.match(html, /MCP/);
+  assert.doesNotMatch(html, /no access|incomplete or expired/i, 'a new link from this window would not help');
+  assert.match(page.text('picker-label'), /restart/i);
+
+  await page.run(`activeLang = 'zh', renderDevicePicker(), renderScreen()`);
+  assert.match(await page.run(screenHtml) as string, /重启[^]*MCP|MCP[^]*重启/);
+  assert.match(page.text('picker-label'), /重启/);
+});
+
+test('a page without the key does not blame the version of a current or unknown Hub', async () => {
+  for (const health of [{ ...OLD_HUB, apiVersion: 26, protocol: 1 }, { ok: true }, null, 'offline']) {
+    const page = await openPreviewPage(PAGE, {
+      ...REPLIES,
+      get '/api/health'() {
+        if (health === 'offline') throw new TypeError('fetch failed');
+        return health ?? [];
+      },
+    });
+    assert.match(await page.run(screenHtml) as string, /no access/i);
+    assert.match(page.text('picker-label'), /no access/i);
+  }
+});
+
+test('a page with a key does not ask which Hub it has', async () => {
+  const page = await openPreviewPage(`${PAGE}#page=${KEY}`, { ...REPLIES, '/api/health': OLD_HUB });
+  assert.deepEqual(page.requests.filter(({ path }) => path === '/api/health'), []);
+  assert.deepEqual(page.screen(), ['IMG', 'DIV']);
 });
 
 const REFUSAL = { ok: false, code: 'PAGE_KEY_REQUIRED', error: 'refused' };

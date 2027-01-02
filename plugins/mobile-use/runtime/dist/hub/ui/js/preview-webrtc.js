@@ -118,6 +118,7 @@ function renderScreen() {
       p: activePlatform,
       l: activeLang,
       k: locked,
+      o: outdatedHub,
       c: isConnecting,
       e: doctorError || '',
       r: Boolean(latestDoctor && latestDoctor.ready && latestDoctor.ready[activePlatform]),

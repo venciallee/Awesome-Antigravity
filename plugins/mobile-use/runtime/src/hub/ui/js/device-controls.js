@@ -25,7 +25,7 @@ function renderDevicePicker() {
 
   if (locked) {
     statusDot.className = 'status-dot offline';
-    pickerLabel.textContent = tr.lockedTitle;
+    pickerLabel.textContent = lockedText().title;
     pickerOs.textContent = '';
     pickerMenu.replaceChildren();
     return;
@@ -142,6 +142,7 @@ function renderConnectingView(titleText, subText) {
 function renderDisconnectedOrInstallView() {
   const tr = t();
   if (locked) {
+    const { title, sub } = lockedText();
     const wrap = document.createElement('div');
     wrap.className = 'state-view';
     wrap.innerHTML = `
@@ -149,8 +150,8 @@ function renderDisconnectedOrInstallView() {
         <div class="state-icon">
           <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
         </div>
-        <div class="state-title">${tr.lockedTitle}</div>
-        <div class="state-sub">${tr.lockedSub}</div>
+        <div class="state-title">${title}</div>
+        <div class="state-sub">${sub}</div>
       </div>
     `;
     return wrap;
@@ -580,7 +581,7 @@ async function sample() {
     closeDevices.disabled = !targets.length;
   } catch {
     closeDevices.disabled = true;
-    report.textContent = locked ? t().lockedSub : sdText('采样失败，正在重试…', 'Sampling failed. Retrying…');
+    report.textContent = locked ? lockedText().sub : sdText('采样失败，正在重试…', 'Sampling failed. Retrying…');
   } finally { sampling = false; }
 }
 function updateMonitorBadge() {

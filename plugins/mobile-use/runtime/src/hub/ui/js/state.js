@@ -108,6 +108,8 @@ const readPageKey = () => new URLSearchParams(new URL(window.location.href).hash
 const pageKey = readPageKey();
 /** The Hub refuses this page, because it has no key or a wrong one. */
 let locked = !pageKey;
+/** The Hub runs inside a window from before an update. It reads this page from the disk, so the page is newer. */
+let outdatedHub = false;
 window.addEventListener('hashchange', () => {
   if (readPageKey() !== pageKey) window.location.reload();
 });
@@ -116,6 +118,16 @@ function lockPage() {
   if (locked) return;
   locked = true;
   disconnectSkyDiveEvents();
+  renderDevicePicker();
+  renderScreen();
+}
+
+/** An outdated window never gives a link with a key, so its user must restart it instead of opening the preview again. */
+async function checkOutdatedHub() {
+  // Without an answer the page stays as it is: locked, with the usual advice.
+  const health = await fetch('/api/health', { cache: 'no-store' }).then((res) => res.json()).catch(() => null);
+  if (typeof health?.apiVersion !== 'number' || health.protocol) return;
+  outdatedHub = true;
   renderDevicePicker();
   renderScreen();
 }
@@ -141,7 +153,7 @@ async function isRefused(res) {
 
 /** Use this for every request to the Hub. For an image, event stream or download, use signedUrl. */
 async function hubFetch(path, options = {}) {
-  if (locked) return new Response(JSON.stringify({ ok: false, error: t().lockedSub }), { status: 403 });
+  if (locked) return new Response(JSON.stringify({ ok: false, error: lockedText().sub }), { status: 403 });
   const isRead = (options.method ?? 'GET') === 'GET';
   // A change is sent without waiting for anything, because the page may be closing.
   const send = async () => (isRead
