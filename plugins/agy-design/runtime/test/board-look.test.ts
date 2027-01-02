@@ -901,3 +901,46 @@ test('a tiny moving dot is not rounded away to still', { skip, timeout: 60_000 }
     { label: '0.3 s', changed: 0.0001 },
   ]);
 });
+
+test('a faint change below the pixel threshold reports motion, while an unchanged board stays still', { skip, timeout: 60_000 }, async () => {
+  const root = workspace();
+  ensureDesignWorkspace(root);
+  upsertBoard(root, {
+    id: 'faint-shift',
+    platform: 'web',
+    w: 200,
+    h: 200,
+    html: '<div data-ue-id="bg" style="width:200px;height:200px;background:rgb(100, 100, 100)"></div>',
+    logicJs: `
+      const bg = boardRoot.querySelector('[data-ue-id="bg"]');
+      document.fonts.ready.then(() => {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          setTimeout(() => {
+            bg.style.background = 'rgb(103, 103, 103)';
+          }, 150);
+        }));
+      });
+    `,
+  });
+  upsertBoard(root, {
+    id: 'faint-still',
+    platform: 'web',
+    w: 200,
+    h: 200,
+    html: '<div style="width:200px;height:200px;background:rgb(100, 100, 100)"></div>',
+  });
+
+  const moved = await lookAtBoard(root, 'faint-shift', { at: [0, 0.4] }, { pluginRoot });
+  assert.equal(moved.still, false);
+  assert.deepEqual(moved.frames, [
+    { label: '0 s', changed: null },
+    { label: '0.4 s', changed: 0.0001 },
+  ]);
+
+  const stayed = await lookAtBoard(root, 'faint-still', { at: [0, 0.4] }, { pluginRoot });
+  assert.equal(stayed.still, true);
+  assert.deepEqual(stayed.frames, [
+    { label: '0 s', changed: null },
+    { label: '0.4 s', changed: 0 },
+  ]);
+});

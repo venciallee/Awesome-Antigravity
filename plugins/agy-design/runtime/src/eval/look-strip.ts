@@ -114,11 +114,13 @@ function stripStyles(layout: StripLayout): string {
 function installStrip(config: StripConfig): void {
   const canvasA = document.createElement('canvas');
   const canvasB = document.createElement('canvas');
-  const contextA = canvasA.getContext('2d', { willReadFrequently: true });
-  const contextB = canvasB.getContext('2d', { willReadFrequently: true });
-  if (!contextA || !contextB) {
+  const rawContextA = canvasA.getContext('2d', { willReadFrequently: true });
+  const rawContextB = canvasB.getContext('2d', { willReadFrequently: true });
+  if (!rawContextA || !rawContextB) {
     throw new Error('2d canvas context unavailable');
   }
+  const contextA: CanvasRenderingContext2D = rawContextA;
+  const contextB: CanvasRenderingContext2D = rawContextB;
   let previous: HTMLImageElement | null = null;
 
   async function loadImage(url: string): Promise<HTMLImageElement> {
@@ -161,6 +163,7 @@ function installStrip(config: StripConfig): void {
       canvasB.height = band;
     }
     let differing = 0;
+    let anyDiff = false;
     for (let y = 0; y < height; y += band) {
       const rows = Math.min(band, height - y);
       contextA.clearRect(0, 0, width, rows);
@@ -175,10 +178,13 @@ function installStrip(config: StripConfig): void {
         const db = Math.abs(dataA[i + 2]! - dataB[i + 2]!);
         if (dr > config.diffThreshold || dg > config.diffThreshold || db > config.diffThreshold) {
           differing++;
+        } else if (!anyDiff && (dr > 0 || dg > 0 || db > 0 || dataA[i + 3] !== dataB[i + 3])) {
+          anyDiff = true;
         }
       }
     }
-    if (differing === 0) return 0;
+    // Faint sub-threshold changes still count as motion so slow fades are not marked still.
+    if (differing === 0) return anyDiff ? config.minChanged : 0;
     const rounded = Math.round((differing / (width * height)) * 10000) / 10000;
     return Math.max(config.minChanged, rounded);
   }
