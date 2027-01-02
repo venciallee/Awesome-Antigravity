@@ -4,6 +4,14 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  boardStem,
+  chooseNewBoardStem,
+  hashedBoardFileStem,
+  isPathRecordedByOtherBoard,
+} from '../storage/board-files.js';
+import { readManifest, resolveDesignPath } from '../storage/topology.js';
+                                                  
 import { findChromiumBinary, RawCdpClient } from './cdp.js';
 
                                   
@@ -21,6 +29,7 @@ import { findChromiumBinary, RawCdpClient } from './cdp.js';
                    
                     
                      
+                        
  
 
                                      
@@ -107,18 +116,54 @@ function defaultPluginRoot()         {
   return resolve(here, '..', '..', '..');
 }
 
-function loadOrCreateSceneSpec(workspaceRoot        , boardId        )                                        {
-  const specPath = join(workspaceRoot, '.design', 'boards', `${boardId}.scene.json`);
-  if (existsSync(specPath)) {
-    const parsed = JSON.parse(readFileSync(specPath, 'utf8'))             ;
-    return { specPath, spec: { ...parsed, id: parsed.id || boardId } };
+function findScene(
+  manifest                ,
+  workspaceRoot        ,
+  boardId        ,
+)                                     {
+  const board = Object.hasOwn(manifest.boards, boardId) ? manifest.boards[boardId] : undefined;
+
+  if (board && typeof board.file === 'string' && board.file.endsWith('.scene.json')) {
+    const stem = boardStem(board);
+    const specPath = resolveDesignPath(workspaceRoot, board.file);
+    if (!existsSync(specPath)) {
+      throw new Error(`Scene file of board "${boardId}" is missing: ${board.file}`);
+    }
+    return { stem, relPath: board.file };
   }
 
-  const fallbackSpec            = {
+  let stem = board ? boardStem(board) : chooseNewBoardStem(manifest, boardId);
+  const candidates = [`boards/${stem}.scene.json`];
+  if (!/[\\/\0]/.test(boardId)) {
+    const rawRel = `boards/${boardId}.scene.json`;
+    if (rawRel !== candidates[0]) {
+      candidates.push(rawRel);
+    }
+  }
+  if (isPathRecordedByOtherBoard(manifest, candidates[0] , boardId)) {
+    stem = hashedBoardFileStem(boardId);
+    const hashedRel = `boards/${stem}.scene.json`;
+    if (!candidates.includes(hashedRel)) {
+      candidates.push(hashedRel);
+    }
+  }
+
+  for (const relPath of candidates) {
+    if (isPathRecordedByOtherBoard(manifest, relPath, boardId)) continue;
+    if (existsSync(resolveDesignPath(workspaceRoot, relPath))) {
+      return { stem, relPath };
+    }
+  }
+
+  return { stem };
+}
+
+function starterSceneSpec(boardId        , stem        )            {
+  return {
     schemaVersion: '1.0',
     id: boardId,
     title: boardId,
-    glbPath: `.design/assets/3d/${boardId}.glb`,
+    glbPath: `.design/assets/3d/${stem}.glb`,
     background: '#FAF9F5',
     transparentBackground: true,
     lightingPreset: 'studio-3pt',
@@ -144,9 +189,30 @@ function loadOrCreateSceneSpec(workspaceRoot        , boardId        )          
       },
     ],
   };
+}
+
+function loadOrCreateSceneSpec(
+  workspaceRoot        ,
+  boardId        ,
+)                                                                             {
+  if (!boardId || !boardId.trim()) {
+    throw new Error('boardId is required');
+  }
+
+  const manifest = readManifest(workspaceRoot);
+  const { stem, relPath } = findScene(manifest, workspaceRoot, boardId);
+  if (relPath) {
+    const specPath = resolveDesignPath(workspaceRoot, relPath);
+    const parsed = JSON.parse(readFileSync(specPath, 'utf8'))             ;
+    return { specPath, spec: { ...parsed, id: parsed.id || boardId }, stem };
+  }
+
+  const starterScene = `boards/${stem}.scene.json`;
+  const specPath = resolveDesignPath(workspaceRoot, starterScene);
+  const spec = starterSceneSpec(boardId, stem);
   mkdirSync(dirname(specPath), { recursive: true });
-  writeFileSync(specPath, JSON.stringify(fallbackSpec, null, 2), 'utf8');
-  return { specPath, spec: fallbackSpec };
+  writeFileSync(specPath, JSON.stringify(spec, null, 2), 'utf8');
+  return { specPath, spec, stem, starterScene };
 }
 
 export async function render3dScene(
@@ -154,8 +220,7 @@ export async function render3dScene(
   opts                 ,
 )                          {
   const views = opts.views && opts.views.length > 0 ? opts.views : ['hero'];
-  if (!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$/.test(opts.boardId) ||
-      views.length>12 || views.some(v=>!['hero','front','side','top','turntable'].includes(v))) {
+  if (views.length>12 || views.some(v=>!['hero','front','side','top','turntable'].includes(v))) {
     throw Error('Expected a local scene board ID and supported camera views');
   }
   const enginePref = opts.engine ?? 'auto';
@@ -163,13 +228,13 @@ export async function render3dScene(
   const pluginRoot = opts.pluginRoot ?? defaultPluginRoot();
   const warnings           = [];
 
-  const { specPath, spec } = loadOrCreateSceneSpec(workspaceRoot, opts.boardId);
+  const { specPath, spec, stem, starterScene } = loadOrCreateSceneSpec(workspaceRoot, opts.boardId);
   const useThree = enginePref === 'three' || (enginePref==='auto' && !spec.primitives?.length && !!spec.glbPath);
   const model = opts.modelPath ?? (useThree && !spec.primitives?.length ? spec.glbPath : undefined);
   const glb = model ? loadGlb(workspaceRoot,model) : undefined;
-  const assets3dDir = join(workspaceRoot, '.design', 'assets', '3d');
+  const assets3dDir = resolveDesignPath(workspaceRoot, 'assets/3d');
   mkdirSync(assets3dDir, { recursive: true });
-  const glbPath = join(assets3dDir, `${opts.boardId}.glb`);
+  const glbPath = resolveDesignPath(workspaceRoot, `assets/3d/${stem}.glb`);
 
   const blenderPath = useThree || enginePref === 'webgl2' ? null : findBlenderBinary();
   const runnerScript = join(pluginRoot, 'scripts', 'blender_runner.py');
@@ -191,6 +256,7 @@ export async function render3dScene(
         assets3dDir,
         '--out-glb',
         glbPath,
+        `--name=${stem}`,
         '--views',
         views.join(','),
       ],
@@ -231,6 +297,7 @@ export async function render3dScene(
         glbPath: reportedGlb,
         renders,
         warnings,
+        ...(starterScene ? { starterScene } : {}),
       };
     }
 
@@ -262,22 +329,25 @@ export async function render3dScene(
         if (!await cdp.evaluate("document.body.dataset.renderer === "+JSON.stringify(useThree?'three':'webgl2')))
           throw Error('Browser draw was not confirmed');
         const png = await cdp.screenshot({format:'png', omitBackground: Boolean(spec.transparentBackground)});
-        const out = join(assets3dDir, opts.boardId+'-'+(useThree?'three':'webgl2')+'-'+view+'.png');
+        const out = resolveDesignPath(workspaceRoot, `assets/3d/${stem}-${useThree ? 'three' : 'webgl2'}-${view}.png`);
         writeFileSync(out,png);
         renders.push(out);
       }
-      return {engineUsed:useThree?'three':'webgl2', glbPath:glb?.path,renders,warnings};
+      return {engineUsed:useThree?'three':'webgl2', glbPath:glb?.path,renders,warnings,starterScene};
     } catch (err) {
       warnings.push('Chromium preview failed: '+String(err).slice(0,180));
     } finally {
       await cdp.close();
     }
   }
-  warnings.push('No verified render. Open the saved WebGL2 preview files in a compatible browser.');
+  warnings.push('No verified render. Open the saved preview files in a compatible browser.');
   const pages=views.map(view=>{
-    const dest = join(assets3dDir,opts.boardId+'-'+view+'-stage.html');
+    // A dot separates the camera from the sanitized stem, so a board
+    // named "lamp-front" cannot overwrite the front view of "lamp".
+    const suffix = view === 'hero' ? '' : '.' + view;
+    const dest = resolveDesignPath(workspaceRoot, `assets/3d/${stem}${suffix}-stage.html`);
     writeFileSync(dest,build(view),'utf8');
     return dest;
   });
-  return {engineUsed:'unverified',renders:pages,warnings};
+  return {engineUsed:'unverified',renders:pages,warnings,starterScene};
 }

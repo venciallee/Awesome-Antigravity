@@ -45,3 +45,9 @@ For a close-up, check the smallest bevel at actual output resolution.
    clipping, support, local reflections, and changes when one light or object
    moves. For physical reference renders use the actual Blender output when
    available. Record the backend and any limitations.
+
+Read the board's saved path from the manifest. Non-ASCII IDs and IDs that
+collide after cleaning can have hashed filenames. Use the returned `renders`
+and `glbPath` fields for outputs. If `starterScene` is present, the tool
+created a new example scene. Save the intended scene through
+`design_upsert_board` before judging it.
