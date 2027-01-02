@@ -18,6 +18,7 @@ import { captureJpeg, MAX_LONG_EDGE_PX, shareOfBudget } from './image-budget.js'
                                 
                
                       
+                
                  
  
 
@@ -295,5 +296,5 @@ export async function composeStrip(
   await client.waitReady();
   const jpeg = await captureJpeg(client, { w: stripWidth, h: stripHeight }, shareOfBudget(1), 2);
   const still = atCount > 1 && frames.slice(1, atCount).every((frame) => frame.changed === 0);
-  return { jpeg, frames, still };
+  return { jpeg, frames, timed: atCount, still };
 }

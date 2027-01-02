@@ -26,6 +26,13 @@ const renderTimeoutMs = 60_000;
 const motionReminder =
   'This board has motion, and a picture shows one moment only. Call design_look to see it over time before you say that the motion works.';
 
+const movedLine = 'The board moved on its own between these times. Any share above 0.0% is a real change.';
+const motionFollowUp = 'design_look shows other times, clicks and drags.';
+const fmtShare = (n: number | null) => {
+  const pct = (n ?? 0) * 100;
+  const rounded = pct.toFixed(1);
+  return pct > 0 && rounded === '0.0' ? '<0.1%' : `${rounded}%`;
+};
 const pictures = (result: McpToolResult) => result.content.flatMap(block =>
   block.type === 'image' ? [{ ...block, bytes: Buffer.from(block.data, 'base64') }] : []);
 const text = (result: McpToolResult, at = 0) => {
@@ -126,7 +133,7 @@ test('design_look is registered right after design_probe with its expected schem
   });
 });
 
-test('lookResult formats a moving board, a still board, a single frame and <0.1% exactly', () => {
+test('lookResult formats a moving board, a still board, one timed frame and <0.1% exactly', () => {
   const root = workspace();
   const path = '.design/.cache/renders/spinner.look.jpg';
   const lookNote = `Look at this picture before you judge the motion or report the board. If you cannot see it here, open it with your file-viewing tool: ${resolve(root, path)}`;
@@ -140,6 +147,7 @@ test('lookResult formats a moving board, a still board, a single frame and <0.1%
       { label: '2 s', changed: 0.118 },
       { label: 'click save', changed: 0.04 },
     ],
+    timed: 3,
     still: false,
   };
   const movingRes = lookResult(root, 'spinner', moving, {});
@@ -149,6 +157,7 @@ test('lookResult formats a moving board, a still board, a single frame and <0.1%
       text: [
         `Looked at board "spinner": 4 frames. strip=${path}`,
         'Changed since the frame before: 1 s 12.3%, 2 s 11.8%, click save 4.0%',
+        movedLine,
       ].join('\n'),
     },
     { type: 'image', data: jpeg.toString('base64'), mimeType: 'image/jpeg' },
@@ -169,6 +178,7 @@ test('lookResult formats a moving board, a still board, a single frame and <0.1%
       { label: '1 s', changed: 0 },
       { label: '2 s', changed: 0 },
     ],
+    timed: 3,
     still: true,
   };
   const stillRes = lookResult(root, 'spinner', stillLook, {});
@@ -195,11 +205,35 @@ test('lookResult formats a moving board, a still board, a single frame and <0.1%
     path,
     jpeg,
     frames: [{ label: '0 s', changed: null }],
+    timed: 1,
     still: false,
   };
   const singleRes = lookResult(root, 'spinner', single, {});
   assert.deepEqual(singleRes.content, [
     { type: 'text', text: `Looked at board "spinner": 1 frame. strip=${path}` },
+    { type: 'image', data: jpeg.toString('base64'), mimeType: 'image/jpeg' },
+    { type: 'text', text: lookNote },
+  ]);
+
+  const singleWithStep: BoardLook = {
+    path,
+    jpeg,
+    frames: [
+      { label: '0 s', changed: null },
+      { label: 'click save', changed: 0.25 },
+    ],
+    timed: 1,
+    still: false,
+  };
+  const singleWithStepRes = lookResult(root, 'spinner', singleWithStep, {});
+  assert.deepEqual(singleWithStepRes.content, [
+    {
+      type: 'text',
+      text: [
+        `Looked at board "spinner": 2 frames. strip=${path}`,
+        'Changed since the frame before: click save 25.0%',
+      ].join('\n'),
+    },
     { type: 'image', data: jpeg.toString('base64'), mimeType: 'image/jpeg' },
     { type: 'text', text: lookNote },
   ]);
@@ -214,6 +248,7 @@ test('lookResult formats a moving board, a still board, a single frame and <0.1%
       { label: '1.5 s', changed: 0.0005 },
       { label: '2 s', changed: 0 },
     ],
+    timed: 5,
     still: false,
   };
   const tinyRes = lookResult(root, 'spinner', tiny, {});
@@ -222,6 +257,7 @@ test('lookResult formats a moving board, a still board, a single frame and <0.1%
     [
       `Looked at board "spinner": 5 frames. strip=${path}`,
       'Changed since the frame before: 0.5 s <0.1%, 1 s <0.1%, 1.5 s 0.1%, 2 s 0.0%',
+      movedLine,
     ].join('\n'),
   );
 });
@@ -236,6 +272,7 @@ test('lookResult with the off switch keeps only the text block and structuredCon
       { label: '0 s', changed: null },
       { label: '1 s', changed: 0.25 },
     ],
+    timed: 2,
     still: false,
   };
   const res = lookResult(root, 'spinner', look, { AGY_DESIGN_INLINE_RENDER: '0' });
@@ -245,6 +282,7 @@ test('lookResult with the off switch keeps only the text block and structuredCon
       text: [
         `Looked at board "spinner": 2 frames. strip=${path}`,
         'Changed since the frame before: 1 s 25.0%',
+        movedLine,
       ].join('\n'),
     },
   ]);
@@ -290,19 +328,126 @@ test('declaresMotion matches each motion pattern and ignores transitions and pla
   }
 });
 
-test('savedBoardResult appends the motion reminder only when motion is declared and the picture is shown', async () => {
+test('savedBoardResult measures motion when declared and falls back to the reminder on look errors', async () => {
   const root = workspace();
   const baseNote = `Look at this picture before you change the board again or report it. If you cannot see it here, open it with your file-viewing tool: ${resolve(root, saved.path)}`;
+  const stripPath = '.design/.cache/renders/a.look.jpg';
+  const absStrip = resolve(root, stripPath);
 
-  const moving = await savedBoardResult(root, 'Saved.', { rev: 1 }, async () => saved, {}, ['@keyframes a {}']);
+  const movingLook: BoardLook = {
+    path: stripPath,
+    jpeg,
+    frames: [
+      { label: '0 s', changed: null },
+      { label: '0.5 s', changed: 0.002 },
+      { label: '1 s', changed: 0.0002 },
+    ],
+    timed: 3,
+    still: false,
+  };
+  const moving = await savedBoardResult(
+    root,
+    'Saved.',
+    { rev: 1 },
+    async () => saved,
+    {},
+    ['@keyframes a {}'],
+    async () => movingLook,
+  );
   assert.deepEqual(moving.content, [
+    { type: 'text', text: 'Saved. render=.design/.cache/renders/a.jpg' },
+    { type: 'image', data: jpeg.toString('base64'), mimeType: 'image/jpeg' },
+    {
+      type: 'text',
+      text: [
+        baseNote,
+        `Motion: the board moved on its own in its first second. Changed since the frame before: 0.5 s 0.2%, 1 s <0.1%. Any share above 0.0% is a real change. Frames side by side: ${absStrip}`,
+        motionFollowUp,
+      ].join('\n'),
+    },
+  ]);
+  assert.deepEqual(moving.structuredContent, {
+    rev: 1,
+    motion: { path: stripPath, frames: movingLook.frames, still: false },
+  });
+
+  const stillLook: BoardLook = {
+    path: stripPath,
+    jpeg,
+    frames: [
+      { label: '0 s', changed: null },
+      { label: '0.5 s', changed: 0 },
+      { label: '1 s', changed: 0 },
+    ],
+    timed: 3,
+    still: true,
+  };
+  const stuck = await savedBoardResult(
+    root,
+    'Saved.',
+    { rev: 1 },
+    async () => saved,
+    {},
+    ['@keyframes a {}'],
+    async () => stillLook,
+  );
+  assert.deepEqual(stuck.content, [
+    { type: 'text', text: 'Saved. render=.design/.cache/renders/a.jpg' },
+    { type: 'image', data: jpeg.toString('base64'), mimeType: 'image/jpeg' },
+    {
+      type: 'text',
+      text: [
+        baseNote,
+        `Motion: this board declares motion, but nothing moved on its own in its first second. If it should move without input, it does not. Frames side by side: ${absStrip}`,
+        motionFollowUp,
+      ].join('\n'),
+    },
+  ]);
+  assert.deepEqual(stuck.structuredContent, {
+    rev: 1,
+    motion: { path: stripPath, frames: stillLook.frames, still: true },
+  });
+
+  const fallback = await savedBoardResult(
+    root,
+    'Saved.',
+    { rev: 1 },
+    async () => saved,
+    {},
+    ['@keyframes a {}'],
+    async () => { throw new Error('look timed out'); },
+  );
+  assert.equal(fallback.isError, undefined);
+  assert.deepEqual(fallback.content, [
     { type: 'text', text: 'Saved. render=.design/.cache/renders/a.jpg' },
     { type: 'image', data: jpeg.toString('base64'), mimeType: 'image/jpeg' },
     { type: 'text', text: `${baseNote}\n${motionReminder}` },
   ]);
+  assert.deepEqual(fallback.structuredContent, { rev: 1 });
+  assert.equal('motion' in fallback.structuredContent!, false);
 
-  const quiet = await savedBoardResult(root, 'Saved.', { rev: 1 }, async () => saved, {}, ['.a { transition: opacity 0.2s; }']);
+  const withoutLook = await savedBoardResult(root, 'Saved.', { rev: 1 }, async () => saved, {}, ['@keyframes a {}']);
+  assert.equal(text(withoutLook, 2), `${baseNote}\n${motionReminder}`);
+  assert.equal('motion' in withoutLook.structuredContent!, false);
+
+  let lookCalls = 0;
+  const spyLook = async () => {
+    lookCalls += 1;
+    return movingLook;
+  };
+
+  const quiet = await savedBoardResult(
+    root,
+    'Saved.',
+    { rev: 1 },
+    async () => saved,
+    {},
+    ['.a { transition: opacity 0.2s; }'],
+    spyLook,
+  );
+  assert.equal(lookCalls, 0);
   assert.equal(text(quiet, 2), baseNote);
+  assert.equal('motion' in quiet.structuredContent!, false);
 
   const off = await savedBoardResult(
     root,
@@ -311,8 +456,11 @@ test('savedBoardResult appends the motion reminder only when motion is declared 
     async () => saved,
     { AGY_DESIGN_INLINE_RENDER: '0' },
     ['@keyframes a {}'],
+    spyLook,
   );
+  assert.equal(lookCalls, 0);
   assert.deepEqual(off.content, [{ type: 'text', text: 'Saved. render=.design/.cache/renders/a.jpg' }]);
+  assert.equal('motion' in off.structuredContent!, false);
 
   const failed = await savedBoardResult(
     root,
@@ -321,8 +469,11 @@ test('savedBoardResult appends the motion reminder only when motion is declared 
     async () => { throw new Error('browser failed'); },
     {},
     ['@keyframes a {}'],
+    spyLook,
   );
+  assert.equal(lookCalls, 0);
   assert.deepEqual(failed.content, [{ type: 'text', text: 'Saved. render=unavailable (browser failed)' }]);
+  assert.equal('motion' in failed.structuredContent!, false);
 });
 
 function errorMessage(result: McpToolResult): string {
@@ -413,17 +564,13 @@ test('design_look works end to end on moving, still, single-frame and missing-el
   assert.equal(movedData.frames.length, 3);
   assert.ok((movedData.frames[1]!.changed ?? 0) > 0);
   assert.ok((movedData.frames[2]!.changed ?? 0) > 0);
-  const fmt = (n: number | null) => {
-    const pct = (n ?? 0) * 100;
-    const rounded = pct.toFixed(1);
-    return pct > 0 && rounded === '0.0' ? '<0.1%' : `${rounded}%`;
-  };
   assert.equal(moved.content.length, 3);
   assert.equal(
     text(moved, 0),
     [
       `Looked at board "mover": 3 frames. strip=${movedData.path}`,
-      `Changed since the frame before: 0.3 s ${fmt(movedData.frames[1]!.changed)}, click flip ${fmt(movedData.frames[2]!.changed)}`,
+      `Changed since the frame before: 0.3 s ${fmtShare(movedData.frames[1]!.changed)}, click flip ${fmtShare(movedData.frames[2]!.changed)}`,
+      movedLine,
     ].join('\n'),
   );
   const [stripImg] = pictures(moved);
@@ -494,9 +641,10 @@ test('design_look works end to end on moving, still, single-frame and missing-el
   }
 });
 
-test('a real save of a board with @keyframes reminds to call design_look, and a still board does not', { skip, timeout: 120_000 }, async () => {
+test('a real save of a board with motion measures its first second, and a still board does not', { skip, timeout: 120_000 }, async () => {
   const root = workspace();
   const call = client(root);
+  type SaveMotion = { path: string; frames: { label: string; changed: number | null }[]; still: boolean };
 
   const animated = await call('design_upsert_board', {
     id: 'pulse',
@@ -504,30 +652,79 @@ test('a real save of a board with @keyframes reminds to call design_look, and a 
     w: 200,
     h: 200,
     html: '<div data-ue-id="dot" class="dot"></div>',
-    css: '.dot { width: 40px; height: 40px; background: #c00; animation: pulse 1s infinite; } @keyframes pulse { 50% { opacity: 0.3; } }',
+    css: '.dot { width: 80px; height: 80px; background: #c00; animation: pulse 1.5s linear infinite; } @keyframes pulse { from { opacity: 1; } to { opacity: 0.2; } }',
   });
   assert.equal(animated.isError, undefined, text(animated));
   assert.equal(animated.content.length, 3);
   const animatedPath = /render=(\S+\.jpg)$/.exec(text(animated, 0))?.[1];
   assert.ok(animatedPath, text(animated, 0));
+  const animatedMotion = (animated.structuredContent as { motion?: SaveMotion }).motion;
+  assert.ok(animatedMotion);
+  assert.deepEqual(Object.keys(animatedMotion).sort(), ['frames', 'path', 'still']);
+  assert.equal(animatedMotion.still, false);
+  assert.deepEqual(animatedMotion.frames.map(f => f.label), ['0 s', '0.5 s', '1 s']);
+  assert.ok(existsSync(resolve(root, animatedMotion.path)));
   assert.equal(
     text(animated, 2),
-    `Look at this picture before you change the board again or report it. If you cannot see it here, open it with your file-viewing tool: ${resolve(root, animatedPath)}\n${motionReminder}`,
+    [
+      `Look at this picture before you change the board again or report it. If you cannot see it here, open it with your file-viewing tool: ${resolve(root, animatedPath)}`,
+      `Motion: the board moved on its own in its first second. Changed since the frame before: 0.5 s ${fmtShare(animatedMotion.frames[1]!.changed)}, 1 s ${fmtShare(animatedMotion.frames[2]!.changed)}. Any share above 0.0% is a real change. Frames side by side: ${resolve(root, animatedMotion.path)}`,
+      motionFollowUp,
+    ].join('\n'),
   );
 
-  // Patching the animated board also carries the reminder
+  // Patching the animated board also measures the first second
   const patched = await call('design_patch_board', {
     boardId: 'pulse',
     textPatch: { ueId: 'dot', text: 'Go' },
   });
   assert.equal(patched.isError, undefined, text(patched));
   assert.equal(patched.content.length, 3);
+  const patchedMotion = (patched.structuredContent as { motion?: SaveMotion }).motion;
+  assert.ok(patchedMotion);
+  assert.equal(patchedMotion.still, false);
+  assert.ok(existsSync(resolve(root, patchedMotion.path)));
   assert.equal(
     text(patched, 2),
-    `Look at this picture before you change the board again or report it. If you cannot see it here, open it with your file-viewing tool: ${resolve(root, animatedPath)}\n${motionReminder}`,
+    [
+      `Look at this picture before you change the board again or report it. If you cannot see it here, open it with your file-viewing tool: ${resolve(root, animatedPath)}`,
+      `Motion: the board moved on its own in its first second. Changed since the frame before: 0.5 s ${fmtShare(patchedMotion.frames[1]!.changed)}, 1 s ${fmtShare(patchedMotion.frames[2]!.changed)}. Any share above 0.0% is a real change. Frames side by side: ${resolve(root, patchedMotion.path)}`,
+      motionFollowUp,
+    ].join('\n'),
   );
 
-  // A still board (even with a CSS transition) gets no motion reminder
+  // An animation on an inline <span> that only rotates cannot run, so nothing moves
+  const broken = await call('design_upsert_board', {
+    id: 'stuck-span',
+    platform: 'web',
+    w: 200,
+    h: 200,
+    html: '<span data-ue-id="spin" class="spin">Spinner</span>',
+    css: '.spin { animation: spin 1s linear infinite; } @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }',
+  });
+  assert.equal(broken.isError, undefined, text(broken));
+  assert.equal(broken.content.length, 3);
+  const brokenPath = /render=(\S+\.jpg)$/.exec(text(broken, 0))?.[1];
+  assert.ok(brokenPath, text(broken, 0));
+  const brokenMotion = (broken.structuredContent as { motion?: SaveMotion }).motion;
+  assert.ok(brokenMotion);
+  assert.equal(brokenMotion.still, true);
+  assert.deepEqual(brokenMotion.frames, [
+    { label: '0 s', changed: null },
+    { label: '0.5 s', changed: 0 },
+    { label: '1 s', changed: 0 },
+  ]);
+  assert.ok(existsSync(resolve(root, brokenMotion.path)));
+  assert.equal(
+    text(broken, 2),
+    [
+      `Look at this picture before you change the board again or report it. If you cannot see it here, open it with your file-viewing tool: ${resolve(root, brokenPath)}`,
+      `Motion: this board declares motion, but nothing moved on its own in its first second. If it should move without input, it does not. Frames side by side: ${resolve(root, brokenMotion.path)}`,
+      motionFollowUp,
+    ].join('\n'),
+  );
+
+  // A still board (even with a CSS transition) gets no motion check
   const still = await call('design_upsert_board', {
     id: 'calm',
     platform: 'web',
@@ -545,8 +742,9 @@ test('a real save of a board with @keyframes reminds to call design_look, and a 
     `Look at this picture before you change the board again or report it. If you cannot see it here, open it with your file-viewing tool: ${resolve(root, stillPath)}`,
   );
   assert.doesNotMatch(text(still, 2), /design_look/);
+  assert.equal('motion' in still.structuredContent!, false);
 
-  // With pictures off, an animated board save gets no reminder
+  // With pictures: false, an animated board save gets no motion check
   const quiet = await client(root, { pictures: false })('design_upsert_board', {
     id: 'pulse-quiet',
     platform: 'web',
@@ -557,4 +755,27 @@ test('a real save of a board with @keyframes reminds to call design_look, and a 
   });
   assert.equal(quiet.content.length, 1);
   assert.doesNotMatch(text(quiet, 0), /design_look/);
+  assert.equal('motion' in quiet.structuredContent!, false);
+  assert.equal(existsSync(join(root, '.design/.cache/renders/pulse-quiet.look.jpg')), false);
+
+  // With AGY_DESIGN_INLINE_RENDER=0, an animated board save gets no motion check
+  const beforeEnv = process.env.AGY_DESIGN_INLINE_RENDER;
+  process.env.AGY_DESIGN_INLINE_RENDER = '0';
+  try {
+    const off = await call('design_upsert_board', {
+      id: 'pulse-off',
+      platform: 'web',
+      w: 200,
+      h: 200,
+      html: '<div class="dot"></div>',
+      css: '@keyframes spin { to { transform: rotate(360deg); } }',
+    });
+    assert.equal(off.content.length, 1);
+    assert.doesNotMatch(text(off, 0), /design_look/);
+    assert.equal('motion' in off.structuredContent!, false);
+    assert.equal(existsSync(join(root, '.design/.cache/renders/pulse-off.look.jpg')), false);
+  } finally {
+    if (beforeEnv === undefined) delete process.env.AGY_DESIGN_INLINE_RENDER;
+    else process.env.AGY_DESIGN_INLINE_RENDER = beforeEnv;
+  }
 });

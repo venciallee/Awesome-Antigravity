@@ -30,6 +30,8 @@ export interface BoardLook {
   path: string;
   jpeg: Buffer;
   frames: LookFrame[];
+  /** How many of the frames came from `at`. They come first. */
+  timed: number;
   /** True when no frame in `at` differs from the one before it. False when `at` has only one time. */
   still: boolean;
 }

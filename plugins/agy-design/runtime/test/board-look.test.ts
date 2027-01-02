@@ -222,6 +222,7 @@ test('a board with an endless CSS animation reports motion', { skip, timeout: 60
 
   const look = await lookAtBoard(root, 'css-loop', { at: [0, 0.35] }, { pluginRoot });
   assert.equal(look.still, false);
+  assert.equal(look.timed, 2);
   assert.equal(look.frames.length, 2);
   assert.deepEqual(look.frames[0], { label: '0 s', changed: null });
   assert.equal(look.frames[1]!.label, '0.35 s');
@@ -271,6 +272,7 @@ test('a still board reports zero change, and a single time is never marked still
 
   const multi = await lookAtBoard(root, 'static', { at: [0, 0.2, 0.4] }, { pluginRoot });
   assert.equal(multi.still, true);
+  assert.equal(multi.timed, 3);
   assert.deepEqual(multi.frames, [
     { label: '0 s', changed: null },
     { label: '0.2 s', changed: 0 },
@@ -279,6 +281,7 @@ test('a still board reports zero change, and a single time is never marked still
 
   const single = await lookAtBoard(root, 'static', { at: [0] }, { pluginRoot });
   assert.equal(single.still, false);
+  assert.equal(single.timed, 1);
   assert.deepEqual(single.frames, [{ label: '0 s', changed: null }]);
 });
 
@@ -317,6 +320,7 @@ test('changed matches the fraction of pixels that moved', { skip, timeout: 60_00
     at: [0],
     steps: [{ click: 'jump', waitMs: 100 }],
   }, { pluginRoot });
+  assert.equal(look.timed, 1);
   assert.equal(look.frames[1]!.label, 'click jump');
   const changed = assertRoundedChange(look.frames[1]!.changed, 'click jump');
   assert.ok(Math.abs(changed - 0.1667) <= 0.005, `expected ~0.1667, got ${changed}`);
@@ -366,6 +370,7 @@ test('a click that changes the board reports a click frame with motion', { skip,
   }, { pluginRoot });
   // `still` reflects only the `at` frames, not later interactive steps.
   assert.equal(look.still, true);
+  assert.equal(look.timed, 2);
   assert.equal(look.frames[2]!.label, 'click save');
   assert.ok(assertRoundedChange(look.frames[2]!.changed, 'click save') > 0.5);
 });

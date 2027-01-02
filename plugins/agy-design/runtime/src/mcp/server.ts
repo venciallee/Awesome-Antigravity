@@ -490,8 +490,20 @@ export function createDesignMcpServer(opts?: {
   ) =>
     opts?.pictures === false || board.renderMode === 'webgl-3d' || board.file.endsWith('.scene.json')
       ? okResult(status, data)
-      : savedBoardResult(workspaceRoot, status, data, () => renderSavedBoard(workspaceRoot, board.id,
-        { pluginRoot, timeoutMs: opts?.renderTimeoutMs }), process.env, sources);
+      : savedBoardResult(
+          workspaceRoot,
+          status,
+          data,
+          () => renderSavedBoard(workspaceRoot, board.id, { pluginRoot, timeoutMs: opts?.renderTimeoutMs }),
+          process.env,
+          sources,
+          async () => (await import('../eval/board-look.ts')).lookAtBoard(
+            workspaceRoot,
+            board.id,
+            { at: [0, 0.5, 1] },
+            { pluginRoot },
+          ),
+        );
 
   const APP_ONLY_META = { ui: { visibility: ['app'] } };
   const OPEN_CANVAS_META = {
