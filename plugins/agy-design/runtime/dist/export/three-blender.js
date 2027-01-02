@@ -2,6 +2,14 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  boardStem,
+  chooseNewBoardStem,
+  hashedBoardFileStem,
+  isPathRecordedByOtherBoard,
+} from '../storage/board-files.js';
+import { readManifest, resolveDesignPath } from '../storage/topology.js';
+                                                  
 import { findChromiumBinary, RawCdpClient } from './cdp.js';
 
                                   
@@ -16,6 +24,7 @@ import { findChromiumBinary, RawCdpClient } from './cdp.js';
                    
                     
                      
+                        
  
 
                                      
@@ -102,18 +111,54 @@ function defaultPluginRoot()         {
   return resolve(here, '..', '..', '..');
 }
 
-function loadOrCreateSceneSpec(workspaceRoot        , boardId        )                                        {
-  const specPath = join(workspaceRoot, '.design', 'boards', `${boardId}.scene.json`);
-  if (existsSync(specPath)) {
-    const parsed = JSON.parse(readFileSync(specPath, 'utf8'))             ;
-    return { specPath, spec: { ...parsed, id: parsed.id || boardId } };
+function findScene(
+  manifest                ,
+  workspaceRoot        ,
+  boardId        ,
+)                                     {
+  const board = Object.hasOwn(manifest.boards, boardId) ? manifest.boards[boardId] : undefined;
+
+  if (board && typeof board.file === 'string' && board.file.endsWith('.scene.json')) {
+    const stem = boardStem(board);
+    const specPath = resolveDesignPath(workspaceRoot, board.file);
+    if (!existsSync(specPath)) {
+      throw new Error(`Scene file of board "${boardId}" is missing: ${board.file}`);
+    }
+    return { stem, relPath: board.file };
   }
 
-  const fallbackSpec            = {
+  let stem = board ? boardStem(board) : chooseNewBoardStem(manifest, boardId);
+  const candidates = [`boards/${stem}.scene.json`];
+  if (!/[\\/\0]/.test(boardId)) {
+    const rawRel = `boards/${boardId}.scene.json`;
+    if (rawRel !== candidates[0]) {
+      candidates.push(rawRel);
+    }
+  }
+  if (isPathRecordedByOtherBoard(manifest, candidates[0] , boardId)) {
+    stem = hashedBoardFileStem(boardId);
+    const hashedRel = `boards/${stem}.scene.json`;
+    if (!candidates.includes(hashedRel)) {
+      candidates.push(hashedRel);
+    }
+  }
+
+  for (const relPath of candidates) {
+    if (isPathRecordedByOtherBoard(manifest, relPath, boardId)) continue;
+    if (existsSync(resolveDesignPath(workspaceRoot, relPath))) {
+      return { stem, relPath };
+    }
+  }
+
+  return { stem };
+}
+
+function starterSceneSpec(boardId        , stem        )            {
+  return {
     schemaVersion: '1.0',
     id: boardId,
     title: boardId,
-    glbPath: `.design/assets/3d/${boardId}.glb`,
+    glbPath: `.design/assets/3d/${stem}.glb`,
     background: '#FAF9F5',
     transparentBackground: true,
     lightingPreset: 'studio-3pt',
@@ -139,9 +184,30 @@ function loadOrCreateSceneSpec(workspaceRoot        , boardId        )          
       },
     ],
   };
+}
+
+function loadOrCreateSceneSpec(
+  workspaceRoot        ,
+  boardId        ,
+)                                                                             {
+  if (!boardId || !boardId.trim()) {
+    throw new Error('boardId is required');
+  }
+
+  const manifest = readManifest(workspaceRoot);
+  const { stem, relPath } = findScene(manifest, workspaceRoot, boardId);
+  if (relPath) {
+    const specPath = resolveDesignPath(workspaceRoot, relPath);
+    const parsed = JSON.parse(readFileSync(specPath, 'utf8'))             ;
+    return { specPath, spec: { ...parsed, id: parsed.id || boardId }, stem };
+  }
+
+  const starterScene = `boards/${stem}.scene.json`;
+  const specPath = resolveDesignPath(workspaceRoot, starterScene);
+  const spec = starterSceneSpec(boardId, stem);
   mkdirSync(dirname(specPath), { recursive: true });
-  writeFileSync(specPath, JSON.stringify(fallbackSpec, null, 2), 'utf8');
-  return { specPath, spec: fallbackSpec };
+  writeFileSync(specPath, JSON.stringify(spec, null, 2), 'utf8');
+  return { specPath, spec, stem, starterScene };
 }
 
 /**
@@ -247,7 +313,7 @@ canvas { display: block; width: 100%; height: 100%; }
 }
 
 /**
- * Compiles and renders a .design/boards/<boardId>.scene.json 3D board.
+ * Compiles and renders a 3D board's .scene.json file, naming outputs after the board stem.
  * Prefers Blender headless CLI when installed; degrades seamlessly to Pure Three.js fallback when absent.
  */
 export async function render3dScene(
@@ -259,10 +325,10 @@ export async function render3dScene(
   const pluginRoot = opts.pluginRoot ?? defaultPluginRoot();
   const warnings           = [];
 
-  const { specPath, spec } = loadOrCreateSceneSpec(workspaceRoot, opts.boardId);
-  const assets3dDir = join(workspaceRoot, '.design', 'assets', '3d');
+  const { specPath, spec, stem, starterScene } = loadOrCreateSceneSpec(workspaceRoot, opts.boardId);
+  const assets3dDir = resolveDesignPath(workspaceRoot, 'assets/3d');
   mkdirSync(assets3dDir, { recursive: true });
-  const glbPath = join(assets3dDir, `${opts.boardId}.glb`);
+  const glbPath = resolveDesignPath(workspaceRoot, `assets/3d/${stem}.glb`);
 
   const blenderPath = enginePref === 'three' ? null : findBlenderBinary();
   const runnerScript = join(pluginRoot, 'scripts', 'blender_runner.py');
@@ -284,6 +350,7 @@ export async function render3dScene(
         assets3dDir,
         '--out-glb',
         glbPath,
+        `--name=${stem}`,
         '--views',
         views.join(','),
       ],
@@ -320,6 +387,7 @@ export async function render3dScene(
         glbPath: reportedGlb,
         renders,
         warnings,
+        ...(starterScene ? { starterScene } : {}),
       };
     }
 
@@ -346,7 +414,7 @@ export async function render3dScene(
         const html = buildPureThreeFallbackHtml(spec, view);
         await cdp.setContent(html);
         const png = await cdp.screenshot({ format: 'png', omitBackground: Boolean(spec.transparentBackground) });
-        const outPng = join(assets3dDir, `${opts.boardId}-${view}.png`);
+        const outPng = resolveDesignPath(workspaceRoot, `assets/3d/${stem}-${view}.png`);
         writeFileSync(outPng, png);
         renders.push(outPng);
       }
@@ -358,7 +426,7 @@ export async function render3dScene(
   }
 
   if (renders.length === 0) {
-    const fallbackHtmlPath = join(assets3dDir, `${opts.boardId}-stage.html`);
+    const fallbackHtmlPath = resolveDesignPath(workspaceRoot, `assets/3d/${stem}-stage.html`);
     writeFileSync(fallbackHtmlPath, buildPureThreeFallbackHtml(spec, views[0] ?? 'hero'), 'utf8');
     renders.push(fallbackHtmlPath);
   }
@@ -368,5 +436,6 @@ export async function render3dScene(
     glbPath: existsSync(glbPath) ? glbPath : undefined,
     renders,
     warnings,
+    ...(starterScene ? { starterScene } : {}),
   };
 }

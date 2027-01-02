@@ -1515,9 +1515,10 @@ export function createDesignMcpServer(opts?: {
     },
     async (args) => {
       const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const boardId = String(args.boardId ?? '');
       const mod = await import('../export/index.ts');
       const res = await mod.render3dScene(workspaceRoot, {
-        boardId: String(args.boardId ?? ''),
+        boardId,
         engine:
           args.engine === 'blender' || args.engine === 'three' || args.engine === 'auto'
             ? args.engine
@@ -1527,8 +1528,11 @@ export function createDesignMcpServer(opts?: {
           : undefined,
         pluginRoot,
       });
+      const starterNote = res.starterScene
+        ? `. No scene was saved for "${boardId}", so this shows a new starter scene: ${res.starterScene}.`
+        : '';
       return okResult(
-        `Rendered 3D board via ${res.engineUsed} (${res.renders.length} renders${res.glbPath ? `, glb: ${res.glbPath}` : ''})`,
+        `Rendered 3D board via ${res.engineUsed} (${res.renders.length} renders${res.glbPath ? `, glb: ${res.glbPath}` : ''})${starterNote}`,
         res as unknown as Record<string, unknown>,
       );
     },

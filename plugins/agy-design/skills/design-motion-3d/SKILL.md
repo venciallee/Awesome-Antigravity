@@ -31,12 +31,12 @@ For game work use [interactive world direction](../design-studio/references/game
 | Medium | Source File | Starter Component | Playbook |
 |---|---|---|---|
 | **Timeline Animation / Product Video** | `.design/boards/<id>.html` | `<ag-motion-stage>` + `<ag-sprite start end>` | [animated-video.md](./references/animated-video.md) |
-| **Interactive 3D / Blender Showcase** | `.design/boards/<id>.scene.json` (+ optional `.design/assets/3d/<id>.glb`) | `<ag-three-stage scene-src="...">` | [three-blender-3d.md](./references/three-blender-3d.md) |
+| **Interactive 3D / Blender Showcase** | `.design/boards/<name>.scene.json` (+ optional `.design/assets/3d/<name>.glb`) | `<ag-three-stage scene-src="...">` | [three-blender-3d.md](./references/three-blender-3d.md) |
 
 ## 2. Hard Platform & CSP Rules
 
 - **Zero External CDNs & Zero `eval()`**: Three.js is pre-bundled inside `ui://agy-design/canvas.html` (Plane 2 single shared scissored `THREE.WebGLRenderer`). **NEVER** emit `<script src="https://unpkg.com/three...">`, inline `<script type="application/ag-three-scene">`, or Draco/KTX2 WASM decoders.
-- **Declarative `.scene.json` + Uncompressed `.glb`**: Express 3D scenes declaratively in `.design/boards/<id>.scene.json` (camera, studio lighting preset, PBR materials, procedural primitives or `.design/assets/3d/<id>.glb` reference, turntable/keyframe tracks).
+- **Declarative `.scene.json` + Uncompressed `.glb`**: Express 3D scenes declaratively in the board's `.design/boards/<name>.scene.json` (camera, studio lighting preset, PBR materials, procedural primitives or `.design/assets/3d/<name>.glb` reference, turntable/keyframe tracks).
 - **Deterministic Time & Camera Control**:
   - Motion boards must step purely from `t` via `stage.seek(ms)` so headless Chromium can capture exact frames without drift.
   - 3D stages support `setCamera({ position, target, fov })` and `renderFrame()` for multi-angle inspection and deterministic verification.
