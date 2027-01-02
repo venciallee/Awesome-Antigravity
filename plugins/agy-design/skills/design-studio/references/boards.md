@@ -54,6 +54,10 @@ Automatic clicks start from fresh previews. Explicit steps on the same board sha
 - Generate original art through the host image generator when the brief requires it. Save distinct files for scenery, props and moving parts. Check asset references at runtime, including after changing state. If generation is unavailable, report the blocked asset. Never silently substitute stick figures or a static screenshot.
 - Use the project tokens before laying out content. Reserve system bars and keyboard insets. A full-screen background and the controls above it have different layout requirements. Put development toggles, simulated errors and joint markers outside the player view. Compare the normal, interrupted and recovery paths in the same build.
 
+## Look at what you drew
+
+Saving an HTML board draws it and returns the file as `render=`. When the result asks you to look, do it: you have not seen the board until you have. If the picture is not shown to you, open the file with your file-viewing tool. Do this after every save that changes the look, before the next edit and before you report. What does a stranger notice first, and is that what the request is about? Does anything cover, cut or crowd something else? Fix it, save and look again. If there is no picture, or the result does not ask you to look, say that nobody has looked at the board, and do not describe how it looks.
+
 ## Verify changed boards
 
 Use design_get_manifest with boardId for layerHashes and designContext. If a source edit conflicts, reread the layer and hashes before retrying. Never use app-only tools to update authored code. Check design_probe scope, not just the counts. Use journeys for cross-board transitions where available. Unknown proof stays unverified. Pair a chosen direction with its preserved cue, a permitted adaptation and its task scope. Treat controls, loading simulations and annotations as editor tools unless they are the product. Respect a full review when requested.

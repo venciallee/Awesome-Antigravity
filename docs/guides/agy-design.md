@@ -156,9 +156,10 @@ Author inspection stays separate from independent evidence. Supply `reviewer` as
 
 With Chrome or Chromium, the default `design_probe` checks HTML previews at 390×844, 498×800, 768×1024 and 1440×900. See `viewports` in the report for each result and failure screenshot. Page overflow, squeezed text, clipping or overlaps block acceptance. Custom layouts may need their own container queries. Static checks alone cannot verify fit.
 
-**The agent sees what it draws.** With Chrome or Chromium, every HTML board that the agent saves or patches comes back to it as a picture at up to twice the board's size, long edge at most 1568 px. Drawing it after a save loads nothing remote, so remote images and fonts are missing from it. `design_probe` shows up to four boards this way before it lists its findings. A save takes longer because of this, by at most 8 seconds. If no picture can be made, the board is still saved and the result says why. 3D scenes are saved without a picture.
+**Pictures of saved boards.** With Chrome or Chromium, each save or patch of an HTML board draws the board and stores a picture at up to twice the board's size, long edge at most 1568 px. The tool result carries the picture and asks the agent to look at it. Antigravity passes only very small pictures on to the model (about 10 KB in our check of the command-line agent). For a real board, the agent has to open the saved file, and both the tool result and the skill tell it to. If the agent does not open the file, it has not seen the board. You can ask "open the picture of the board and tell me what you see". Drawing a board after a save loads nothing remote, so remote images and fonts are missing. `design_probe` returns pictures for up to four boards the same way before it lists its findings. A save takes at most 8 seconds longer. If no picture can be made, the board is still saved and the result says why. 3D scenes are saved without a picture.
 
-These pictures go to the model as part of the tool result. They show everything visible on the board, including your local images. Keep anything you do not want to send out of the board, or turn the pictures off: add `"env": { "AGY_DESIGN_INLINE_RENDER": "0" }` to the `agy-design` server in the plugin's `mcp_config.json` and reopen Antigravity. Tool results then contain only the path of each picture, which an agent with file access can still open. The latest picture of a board and the one before it are stored in `.design/.cache/renders/`.
+Each picture shows everything visible on the board, including your local images. It goes to the model when the host passes it on or when the agent opens the file. Keep anything you do not want to send out of the board, or turn the pictures off: add `"env": { "AGY_DESIGN_INLINE_RENDER": "0" }` to the `agy-design` server in the plugin's `mcp_config.json` and reopen Antigravity. With pictures off, tool results contain only the path of each picture and do not ask the agent to open it. An agent with file access can still open it. The latest picture of a board and the one before it are stored in `.design/.cache/renders/`.
+
 **Check a long document.** Reflowing web and document boards at least 1688 pixels tall also get a 320×740 check. The probe identifies overflowing containers and looks for text that runs outside a clipping parent. Long pages keep first and last screen captures, even after a successful repair. Inspect a reported cut in place. Keep the original content readable.
 
 **Review the rendered sequence.** Give a reviewer the brief and the run ID. Use `design_get_manifest` with `view: "review"`, `runId` and `batch: 1`, then open each batch in order. Each has up to six local images without the author’s verdict. Include `reviewHash` from the current batch when recording a visual pass. If the board or its captures changed, rerun and review again. These files can contain private content. Keep them local. Image checks alone do not establish an independent opinion.
@@ -244,7 +245,7 @@ In Design Studio, check **Banana Design** in **New Project** or the canvas **Ask
 
 Expect two static concepts side by side by default. Reply “Build A with B’s typography” or select a concept and ask to make it editable. The agent builds a separate board and keeps the references. Default project exports skip marked concept boards. Request them explicitly for a review.
 
-Antigravity's online image tool receives the visual brief and controls model availability. Keep sensitive details out. Selecting a board sends its context to chat without attaching its screenshot. Saving a board does [send its picture to the model](#use-it). Explicitly identify any image you want the generator to use. Concept files live in `.design/assets/banana/`. If generation is unavailable, you can continue with ordinary `/design`.
+Antigravity's online image tool receives the visual brief and controls model availability. Keep sensitive details out. Selecting a board sends its context to chat without attaching its screenshot. Saving a board [makes a picture](#use-it) that goes to the model when the host passes it on or the agent opens it. Explicitly identify any image you want the generator to use. Concept files live in `.design/assets/banana/`. If generation is unavailable, you can continue with ordinary `/design`.
 
 #### Canvas workflow
 
@@ -564,9 +565,10 @@ studio 视图优先列出参考源码中用到的继承角色，每页最多 24 
 
 安装 Chrome 或 Chromium 后，`design_probe` 默认在 390×844、498×800、768×1024、1440×900 四种窗口下检查 HTML 预览。报告中的 `viewports` 列出每个窗口的结果和失败截图。检测到页面横向溢出、文字挤成窄列、裁切或重叠时，验收不通过。自定义布局可能还需补充容器查询。仅靠静态检查无法确认适配效果。
 
-**Agent 能看到自己画的画板。** 安装 Chrome 或 Chromium 后，Agent 每次保存或修改 HTML 画板，都会收到这张画板的图片。图片最大为画板尺寸的两倍，长边不超过 1568 px。保存时生成图片不会联网，所以图里看不到远程图片和远程字体。`design_probe` 也会先给出最多 4 张画板图片，再列出检查结果。保存因此会变慢，最多多等 8 秒。图片生成失败时画板照常保存，结果里会写明原因。3D 场景保存后不附图片。
+**保存后的画板图片。** 安装 Chrome 或 Chromium 后，每次保存或修改 HTML 画板，都会生成并保存一张画板图片，最大为画板尺寸的两倍，长边不超过 1568 px。工具结果会附带这张图片，并让 Agent 查看。Antigravity 只会把很小的图片直接传给模型（我们在命令行 Agent 里实测约为 10 KB）。对实际画板，Agent 需要自己打开保存好的图片文件，工具结果和 Skill 都会让它这么做。Agent 如果没有打开这张图，就没有看到画板。你可以直接说「打开画板图片，告诉我你看到了什么」。保存后生成图片不会联网，所以图里看不到远程图片和远程字体。`design_probe` 也会按同样方式给出最多 4 张画板图片，再列出检查结果。保存因此会变慢，最多多等 8 秒。图片生成失败时画板照常保存，结果里会写明原因。3D 场景保存后不附图片。
 
-这些图片会随工具结果发送给模型，画板上看得见的内容都在图里，包括你的本地图片。不想发送的内容不要放进画板，也可以关闭图片：在插件的 `mcp_config.json` 里给 `agy-design` 服务加上 `"env": { "AGY_DESIGN_INLINE_RENDER": "0" }`，再重新打开 Antigravity。关闭后工具结果只包含图片路径，能读取文件的 Agent 仍可自行打开图片。每张画板最近一次和上一次的图片保存在 `.design/.cache/renders/`。
+画板上看得见的内容都在图里，包括你的本地图片。宿主直接转发，或者 Agent 打开图片文件时，图片都会发送给模型。不想发送的内容不要放进画板，也可以关闭图片：在插件的 `mcp_config.json` 里给 `agy-design` 服务加上 `"env": { "AGY_DESIGN_INLINE_RENDER": "0" }`，再重新打开 Antigravity。关闭后，工具结果只包含图片路径，不再让 Agent 打开。能读取文件的 Agent 仍可自行打开图片。每张画板最近一次和上一次的图片保存在 `.design/.cache/renders/`。
+
 **检查长文档。** 对原画板高度至少为 1688 像素、可重排的网页或文档，探测会增加 320×740 检查，定位溢出的容器和被上层容器裁掉的文字。长页即使修复后也会保留首屏和页尾截图。请对照裁切处的截图检查实际可读性和内容完整性。
 
 **按顺序评审实图。** 给评审者原始需求和运行 ID。用 `design_get_manifest` 传入 `view: "review"`、`runId` 和 `batch: 1`，然后逐批查看。每批最多六张本地图片，不附带作者的判断。记录视觉评审通过时还需传入本次返回的 `reviewHash`。画板或截图发生变化后请重新探测和评审。图片可能含敏感内容，请留在本地。自动检查不能代表独立评审意见。
@@ -643,7 +645,7 @@ studio 视图优先列出参考源码中用到的继承角色，每页最多 24 
 
 默认先并排看两张静态概念图。在对话里回复「用 A 的布局和 B 的字体做成可编辑稿」，或选中一张图，让 Agent 按它重建。原图保留在画布上，可编辑稿另建画板。默认导出项目时跳过标记为概念图的画板，需要一起评审时可明确指定。
 
-Antigravity 的在线生图工具会接收视觉需求，实际模型取决于宿主。请勿填写敏感信息。选中画板会将画板上下文带入对话，默认不附截图。保存画板则会[把图片发送给模型](#使用)。如需用某张图在线生成，请明确指定。概念图保存在 `.design/assets/banana/`。生图不可用时，可以改用普通 `/design`。
+Antigravity 的在线生图工具会接收视觉需求，实际模型取决于宿主。请勿填写敏感信息。选中画板会将画板上下文带入对话，默认不附截图。保存画板则会[生成画板图片](#使用)，宿主直接转发或 Agent 打开文件时，图片会发送给模型。如需用某张图在线生成，请明确指定。概念图保存在 `.design/assets/banana/`。生图不可用时，可以改用普通 `/design`。
 
 #### 画布工作流
 

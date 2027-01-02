@@ -14,8 +14,22 @@ function picture(jpeg: Buffer): McpContentBlock {
   return { type: 'image', data: jpeg.toString('base64'), mimeType: 'image/jpeg' };
 }
 
-/** The status line with the render's path, then the picture. A failed render never fails the save. */
+/** Tells the model to look at the pictures and gives their paths in case the host omits large image blocks. */
+function lookNote(files: readonly string[], before: 'save' | 'probe'): McpContentBlock {
+  const many = files.length > 1;
+  const [noun, pronoun] = many ? ['these pictures', 'them'] : ['this picture', 'it'];
+  const clause = before === 'save'
+    ? 'change the board again or report it'
+    : `judge the findings or report the ${many ? 'boards' : 'board'}`;
+  return {
+    type: 'text',
+    text: `Look at ${noun} before you ${clause}. If you cannot see ${pronoun} here, open ${pronoun} with your file-viewing tool: ${files.join(', ')}`,
+  };
+}
+
+/** The status line with the render's path, the picture, and where to open it. A failed render never fails the save. */
 export async function savedBoardResult(
+  workspaceRoot: string,
   status: string,
   structuredContent: Record<string, unknown>,
   render: () => Promise<BoardRender>,
@@ -23,10 +37,13 @@ export async function savedBoardResult(
 ): Promise<McpToolResult> {
   try {
     const { path, jpeg } = await render();
+    const shown = picturesEnabled(env)
+      ? [picture(jpeg), lookNote([resolve(workspaceRoot, path)], 'save')]
+      : [];
     return {
       content: [
         { type: 'text', text: `${status} render=${path}` },
-        ...(picturesEnabled(env) ? [picture(jpeg)] : []),
+        ...shown,
       ],
       structuredContent,
     };
@@ -37,7 +54,7 @@ export async function savedBoardResult(
   }
 }
 
-/** The summary, then the pictures, then the findings, so that the boards are seen before the verdicts on them. */
+/** The summary, the pictures and where to open them, then the findings, so that the boards are seen before the verdicts on them. */
 export function probeResult(
   workspaceRoot: string,
   summary: string,
@@ -49,9 +66,13 @@ export function probeResult(
   if (!renders.length) {
     return { content: [{ type: 'text', text: [summary, findings].filter(Boolean).join('\n') }], structuredContent };
   }
-  const shown: McpContentBlock[] = picturesEnabled(env)
-    ? renders.map(r => picture(readFileSync(resolve(workspaceRoot, r.path))))
-    : [{ type: 'text', text: `Renders: ${renders.map(r => `${r.boardId}=${r.path}`).join(', ')}` }];
+  let shown: McpContentBlock[];
+  if (picturesEnabled(env)) {
+    const files = renders.map(r => resolve(workspaceRoot, r.path));
+    shown = [...files.map(file => picture(readFileSync(file))), lookNote(files, 'probe')];
+  } else {
+    shown = [{ type: 'text', text: `Renders: ${renders.map(r => `${r.boardId}=${r.path}`).join(', ')}` }];
+  }
   return {
     content: [
       { type: 'text', text: summary },

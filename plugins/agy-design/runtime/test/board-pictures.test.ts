@@ -91,35 +91,49 @@ test('pictures share the budget and never exceed it, or are left out', () => {
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
 const saved = { path: '.design/.cache/renders/a.jpg', jpeg };
 
-test('a save returns its status and path, then the picture', async () => {
-  const result = await savedBoardResult('Saved.', { rev: 1 }, async () => saved, {});
+test('a save returns its status and path, the picture, then where to open it', async () => {
+  const root = workspace();
+  const result = await savedBoardResult(root, 'Saved.', { rev: 1 }, async () => saved, {});
   assert.deepEqual(result.content, [
     { type: 'text', text: 'Saved. render=.design/.cache/renders/a.jpg' },
     { type: 'image', data: jpeg.toString('base64'), mimeType: 'image/jpeg' },
+    {
+      type: 'text',
+      text: `Look at this picture before you change the board again or report it. If you cannot see it here, open it with your file-viewing tool: ${resolve(root, saved.path)}`,
+    },
   ]);
   assert.deepEqual(result.structuredContent, { rev: 1 });
 });
 
-test('a failed render keeps the save and gives a short reason on one line', async () => {
-  const result = await savedBoardResult('Saved.', { rev: 1 }, async () => {
+test('a failed render keeps the save, asks for nothing and gives a short reason on one line', async () => {
+  const result = await savedBoardResult(workspace(), 'Saved.', { rev: 1 }, async () => {
     throw new Error('first line\n' + 'x'.repeat(500));
   }, {});
   assert.deepEqual(result.content, [{ type: 'text', text: 'Saved. render=unavailable (first line)' }]);
   assert.equal(result.isError, undefined);
 });
 
-test('the off switch leaves the path and removes the picture', async () => {
+test('the off switch leaves the path, removes the picture and asks for nothing', async () => {
   const off = { AGY_DESIGN_INLINE_RENDER: '0' };
-  const result = await savedBoardResult('Saved.', {}, async () => saved, off);
+  const root = workspace();
+  const result = await savedBoardResult(root, 'Saved.', {}, async () => saved, off);
   assert.deepEqual(result.content, [{ type: 'text', text: 'Saved. render=.design/.cache/renders/a.jpg' }]);
 
-  const root = workspace();
   writeFileSync(join(root, 'b.jpg'), jpeg);
   const probe = probeResult(root, 'PASS', 'findings', [{ boardId: 'b', path: 'b.jpg' }], {}, off);
-  assert.deepEqual(probe.content.map(c => c.type === 'text' ? c.text : c.type), ['PASS', 'Renders: b=b.jpg', 'findings']);
+  assert.deepEqual(probe.content, [
+    { type: 'text', text: 'PASS' },
+    { type: 'text', text: 'Renders: b=b.jpg' },
+    { type: 'text', text: 'findings' },
+  ]);
+  for (const res of [result, probe]) {
+    for (const block of res.content) {
+      if (block.type === 'text') assert.doesNotMatch(block.text, /open|Look/);
+    }
+  }
 });
 
-test('a probe returns the summary, the pictures in order, then the findings', () => {
+test('a probe returns the summary, the pictures in order, where to open them, then the findings', () => {
   const root = workspace();
   writeFileSync(join(root, 'b.jpg'), Buffer.from('b'));
   writeFileSync(join(root, 'a.jpg'), Buffer.from('a'));
@@ -129,10 +143,36 @@ test('a probe returns the summary, the pictures in order, then the findings', ()
     { type: 'text', text: 'FAIL' },
     { type: 'image', data: Buffer.from('b').toString('base64'), mimeType: 'image/jpeg' },
     { type: 'image', data: Buffer.from('a').toString('base64'), mimeType: 'image/jpeg' },
+    {
+      type: 'text',
+      text: `Look at these pictures before you judge the findings or report the boards. If you cannot see them here, open them with your file-viewing tool: ${resolve(root, 'b.jpg')}, ${resolve(root, 'a.jpg')}`,
+    },
     { type: 'text', text: '- [P0] a X: y' },
+  ]);
+  assert.deepEqual(probeResult(root, 'PASS', '', [renders[0]!], {}, {}).content, [
+    { type: 'text', text: 'PASS' },
+    { type: 'image', data: Buffer.from('b').toString('base64'), mimeType: 'image/jpeg' },
+    {
+      type: 'text',
+      text: `Look at this picture before you judge the findings or report the board. If you cannot see it here, open it with your file-viewing tool: ${resolve(root, 'b.jpg')}`,
+    },
   ]);
   assert.deepEqual(probeResult(root, 'FAIL', '- x', [], {}, {}).content, [{ type: 'text', text: 'FAIL\n- x' }]);
   assert.deepEqual(probeResult(root, 'PASS', '', [], {}, {}).content, [{ type: 'text', text: 'PASS' }]);
+});
+
+test('save and probe tool descriptions say what comes back, without asking to look', () => {
+  const tools = new Map(createDesignMcpServer({ pluginRoot }).listTools().map(t => [t.name, t.description]));
+  const endings = [
+    ['design_upsert_board', /and, for an HTML board, a picture of it with its file path\.$/],
+    ['design_patch_board', /Returns a picture of an HTML board with its file path\.$/],
+    ['design_probe', /Returns pictures of up to four boards with their file paths\.$/],
+  ] as const;
+  for (const [name, ending] of endings) {
+    const description = tools.get(name)!;
+    assert.match(description, ending);
+    assert.doesNotMatch(description, /\bLook\b/i);
+  }
 });
 
 test('storing a render keeps one previous version', () => {
@@ -186,7 +226,11 @@ test('saving, editing and patching a board return its picture', { skip }, async 
   assert.deepEqual([...picture!.bytes.subarray(0, 3)], [0xff, 0xd8, 0xff]);
   assert.ok(picture!.data.length <= MAX_INLINE_BASE64_BYTES);
   assert.deepEqual(jpegSize(picture!.bytes), { width: 800, height: 600 });
-  assert.deepEqual(readFileSync(join(root, path)), picture!.bytes);
+  assert.equal(first.content.length, 3);
+  const absPath = /^Look at this picture before you change the board again or report it\. If you cannot see it here, open it with your file-viewing tool: (.+)$/.exec(text(first, 2))?.[1];
+  assert.equal(absPath, resolve(root, path));
+  assert.ok(existsSync(absPath!));
+  assert.deepEqual(readFileSync(absPath!), picture!.bytes);
 
   const { layerHashes } = first.structuredContent as { layerHashes: { html: string } };
   const edited = await call('design_upsert_board', { id: 'a', sourceEdit: { layer: 'html',
@@ -199,6 +243,12 @@ test('saving, editing and patching a board return its picture', { skip }, async 
 
   const patched = await call('design_patch_board', { boardId: 'a', textPatch: { ueId: 'h', text: 'Another title' } });
   assert.notDeepEqual(pictures(patched)[0]!.bytes, pictures(edited)[0]!.bytes);
+  assert.equal(patched.content.length, 3);
+  assert.equal(
+    text(patched, 2),
+    `Look at this picture before you change the board again or report it. If you cannot see it here, open it with your file-viewing tool: ${resolve(root, path)}`,
+  );
+  assert.deepEqual(readFileSync(resolve(root, path)), pictures(patched)[0]!.bytes);
 });
 
 test('a scene is saved without a render, and hosts can opt out', async () => {
@@ -218,6 +268,8 @@ test('a missing browser does not fail the save', async () => {
   try {
     const result = await client(root)('design_upsert_board', { id: 'a', html: '<p>Saved</p>' });
     assert.match(text(result), /render=unavailable \(Chrome or Chromium not found; set AGY_CHROME_PATH\)$/);
+    assert.equal(result.content.length, 1);
+    assert.doesNotMatch(text(result), /open|Look/);
     assert.ok(existsSync(join(root, '.design/boards/a.html')));
     assert.equal(result.isError, undefined);
   } finally {
@@ -287,8 +339,13 @@ test('a probe returns at most four pictures in the requested order, within the b
   const shown = pictures(result);
   assert.deepEqual(shown.map(p => jpegSize(p.bytes).width), [760, 720, 680, 640]);
   assert.ok(shown.reduce((sum, p) => sum + p.data.length, 0) <= MAX_INLINE_BASE64_BYTES);
-  assert.match(text(result, 5), /^Contact sheet: /);
-  assert.equal(result.content.length, 6);
+  const { renders } = result.structuredContent as { renders: { path: string }[] };
+  assert.equal(
+    text(result, 5),
+    `Look at these pictures before you judge the findings or report the boards. If you cannot see them here, open them with your file-viewing tool: ${renders.map(r => resolve(root, r.path)).join(', ')}`,
+  );
+  assert.match(text(result, 6), /^Contact sheet: /);
+  assert.equal(result.content.length, 7);
   assert.ok(!JSON.stringify(result.structuredContent).includes(shown[0]!.data));
 });
 
