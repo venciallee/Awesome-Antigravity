@@ -11,29 +11,10 @@
 
 import type { CameraState, Rect2D } from './camera.ts';
 import { clampNumber, projectWorldRectToScreen } from './camera.ts';
+import { normalizeScene } from '../../starters/src/scene-spec.js';
+import type { Scene, ScenePrimitive } from '../../starters/src/scene-spec.js';
 
-export interface Scene3DObjectSpec {
-  id?: string;
-  type: 'box' | 'sphere' | 'cylinder' | 'torus' | 'plane';
-  position?: [number, number, number];
-  rotation?: [number, number, number];
-  scale?: [number, number, number];
-  color?: string;
-  metallic?: number;
-  roughness?: number;
-}
-
-export interface Scene3DSpec {
-  background?: string;
-  camera?: {
-    position?: [number, number, number];
-    target?: [number, number, number];
-    fov?: number;
-  };
-  autoRotate?: boolean;
-  objects?: Scene3DObjectSpec[];
-  glbAsset?: string;
-}
+export type Scene3DSpec = Scene;
 
 export interface ThreeBoardSlot {
   boardId: string;
@@ -200,7 +181,21 @@ interface MeshBuffers {
   count: number;
 }
 
-function buildUnitCubeArrays(): { positions: Float32Array; normals: Float32Array } {
+interface MeshArrays {
+  positions: Float32Array;
+  normals: Float32Array;
+}
+
+interface ShaderLocations {
+  aPos: number;
+  aNorm: number;
+  uMvp: WebGLUniformLocation | null;
+  uModel: WebGLUniformLocation | null;
+  uColor: WebGLUniformLocation | null;
+  uMetallic: WebGLUniformLocation | null;
+}
+
+function buildUnitCubeArrays(): MeshArrays {
   const faces: Array<{ n: [number, number, number]; v: Array<[number, number, number]> }> = [
     { n: [0, 0, 1], v: [[-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5]] },
     { n: [0, 0, -1], v: [[0.5, -0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5]] },
@@ -223,7 +218,7 @@ function buildUnitCubeArrays(): { positions: Float32Array; normals: Float32Array
   return { positions: new Float32Array(pos), normals: new Float32Array(norm) };
 }
 
-function buildSphereArrays(latBands = 16, lonBands = 24): { positions: Float32Array; normals: Float32Array } {
+function buildSphereArrays(latBands = 16, lonBands = 24): MeshArrays {
   const pos: number[] = [];
   const norm: number[] = [];
   const pushVertex = (lat: number, lon: number) => {
@@ -243,6 +238,65 @@ function buildSphereArrays(latBands = 16, lonBands = 24): { positions: Float32Ar
       pushVertex(lat, lon);
       pushVertex(lat + 1, lon + 1);
       pushVertex(lat, lon + 1);
+    }
+  }
+  return { positions: new Float32Array(pos), normals: new Float32Array(norm) };
+}
+
+function buildCylinderArrays(segments = 24): MeshArrays {
+  const pos: number[] = [];
+  const norm: number[] = [];
+  const push = (px: number, py: number, pz: number, nx: number, ny: number, nz: number) => {
+    pos.push(px, py, pz);
+    norm.push(nx, ny, nz);
+  };
+  for (let i = 0; i < segments; i++) {
+    const a0 = (i * 2 * Math.PI) / segments;
+    const a1 = ((i + 1) * 2 * Math.PI) / segments;
+    const c0 = Math.cos(a0), s0 = Math.sin(a0);
+    const c1 = Math.cos(a1), s1 = Math.sin(a1);
+    const x0 = c0 * 0.5, z0 = s0 * 0.5;
+    const x1 = c1 * 0.5, z1 = s1 * 0.5;
+
+    push(x0, -0.5, z0, c0, 0, s0);
+    push(x0, 0.5, z0, c0, 0, s0);
+    push(x1, 0.5, z1, c1, 0, s1);
+    push(x0, -0.5, z0, c0, 0, s0);
+    push(x1, 0.5, z1, c1, 0, s1);
+    push(x1, -0.5, z1, c1, 0, s1);
+
+    push(0, 0.5, 0, 0, 1, 0);
+    push(x1, 0.5, z1, 0, 1, 0);
+    push(x0, 0.5, z0, 0, 1, 0);
+
+    push(0, -0.5, 0, 0, -1, 0);
+    push(x0, -0.5, z0, 0, -1, 0);
+    push(x1, -0.5, z1, 0, -1, 0);
+  }
+  return { positions: new Float32Array(pos), normals: new Float32Array(norm) };
+}
+
+function buildTorusArrays(tubeRatio: number, ringSegs = 28, tubeSegs = 16): MeshArrays {
+  const major = 0.5;
+  const pos: number[] = [];
+  const norm: number[] = [];
+  const pushVertex = (ri: number, ti: number) => {
+    const u = (ri * 2 * Math.PI) / ringSegs;
+    const v = (ti * 2 * Math.PI) / tubeSegs;
+    const cu = Math.cos(u), su = Math.sin(u);
+    const cv = Math.cos(v), sv = Math.sin(v);
+    const ringR = major + tubeRatio * cv;
+    pos.push(ringR * cu, ringR * su, tubeRatio * sv);
+    norm.push(cv * cu, cv * su, sv);
+  };
+  for (let ri = 0; ri < ringSegs; ri++) {
+    for (let ti = 0; ti < tubeSegs; ti++) {
+      pushVertex(ri, ti);
+      pushVertex(ri + 1, ti);
+      pushVertex(ri + 1, ti + 1);
+      pushVertex(ri, ti);
+      pushVertex(ri + 1, ti + 1);
+      pushVertex(ri, ti + 1);
     }
   }
   return { positions: new Float32Array(pos), normals: new Float32Array(norm) };
@@ -288,6 +342,8 @@ export class SharedThreePlane {
   private program: WebGLProgram | null = null;
   private cubeMesh: MeshBuffers | null = null;
   private sphereMesh: MeshBuffers | null = null;
+  private cylinderMesh: MeshBuffers | null = null;
+  private readonly torusMeshes = new Map<string, MeshBuffers>();
   private cssW = 1;
   private cssH = 1;
   private dpr = 1;
@@ -328,21 +384,24 @@ export class SharedThreePlane {
     this.canvas.style.height = `${this.cssH}px`;
   }
 
-  public upsertBoard(boardId: string, worldRect: Rect2D, spec: Scene3DSpec, nowMs = Date.now()): void {
+  public upsertBoard(boardId: string, worldRect: Rect2D, spec: unknown, nowMs = Date.now()): void {
+    const normalized = normalizeScene(spec);
+    const estBytes = Math.max(256 * 1024, normalized.primitives.length * 128 * 1024);
     const existing = this.slots.get(boardId);
     if (existing) {
       existing.worldRect = { ...worldRect };
-      existing.spec = spec;
+      existing.spec = normalized;
+      existing.estimatedVramBytes = estBytes;
       existing.dirty = true;
       existing.lastUsedAt = nowMs;
+      this.enforceVramBudget();
       return;
     }
 
-    const estBytes = Math.max(256 * 1024, (spec.objects?.length ?? 2) * 128 * 1024);
     this.slots.set(boardId, {
       boardId,
       worldRect: { ...worldRect },
-      spec,
+      spec: normalized,
       focused: false,
       yaw: 0.65,
       pitch: 0.35,
@@ -429,29 +488,82 @@ export class SharedThreePlane {
       return null;
     }
 
-    const uploadMesh = (data: { positions: Float32Array; normals: Float32Array }): MeshBuffers | null => {
-      const posBuf = gl.createBuffer();
-      const normBuf = gl.createBuffer();
-      if (!posBuf || !normBuf) return null;
-      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, data.positions, gl.STATIC_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, data.normals, gl.STATIC_DRAW);
-      return { posBuf, normBuf, count: data.positions.length / 3 };
-    };
-
     this.gl = gl;
     this.program = prog;
-    this.cubeMesh = uploadMesh(buildUnitCubeArrays());
-    this.sphereMesh = uploadMesh(buildSphereArrays());
+    this.cubeMesh = this.uploadMesh(gl, buildUnitCubeArrays());
+    this.sphereMesh = this.uploadMesh(gl, buildSphereArrays());
+    this.cylinderMesh = this.uploadMesh(gl, buildCylinderArrays());
     return gl;
+  }
+
+  private uploadMesh(gl: WebGLRenderingContext, data: MeshArrays): MeshBuffers | null {
+    const posBuf = gl.createBuffer();
+    const normBuf = gl.createBuffer();
+    if (!posBuf || !normBuf) {
+      if (posBuf) gl.deleteBuffer(posBuf);
+      if (normBuf) gl.deleteBuffer(normBuf);
+      return null;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, data.positions, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, data.normals, gl.STATIC_DRAW);
+    return { posBuf, normBuf, count: data.positions.length / 3 };
+  }
+
+  private getTorusMesh(gl: WebGLRenderingContext, part: ScenePrimitive): MeshBuffers | null {
+    const scaleX = Math.max(1e-4, Math.abs(part.scale[0]));
+    const rawRatio = (part.tube ?? scaleX * 0.16) / scaleX;
+    const ratio = Math.max(0.001, Math.min(0.5, Math.round(rawRatio * 1000) / 1000));
+    const key = ratio.toFixed(3);
+    const cached = this.torusMeshes.get(key);
+    if (cached) return cached;
+    const mesh = this.uploadMesh(gl, buildTorusArrays(ratio));
+    if (mesh) this.torusMeshes.set(key, mesh);
+    return mesh;
+  }
+
+  private getMeshForPrimitive(gl: WebGLRenderingContext, part: ScenePrimitive): MeshBuffers | null {
+    if (part.kind === 'sphere') return this.sphereMesh;
+    if (part.kind === 'cylinder') return this.cylinderMesh;
+    if (part.kind === 'torus') return this.getTorusMesh(gl, part);
+    return this.cubeMesh;
+  }
+
+  private drawPrimitive(
+    gl: WebGLRenderingContext,
+    locs: ShaderLocations,
+    vp: Float32Array,
+    part: ScenePrimitive,
+  ): void {
+    const mesh = this.getMeshForPrimitive(gl, part);
+    if (!mesh) return;
+
+    const model = mat4Transform(part.position, part.rotation, part.scale);
+    const mvp = mat4Multiply(vp, model);
+    const col = parseHexToRgb(part.color, [0.85, 0.47, 0.34]);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.posBuf);
+    gl.enableVertexAttribArray(locs.aPos);
+    gl.vertexAttribPointer(locs.aPos, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.normBuf);
+    gl.enableVertexAttribArray(locs.aNorm);
+    gl.vertexAttribPointer(locs.aNorm, 3, gl.FLOAT, false, 0, 0);
+
+    gl.uniformMatrix4fv(locs.uMvp, false, mvp);
+    gl.uniformMatrix4fv(locs.uModel, false, model);
+    gl.uniform3f(locs.uColor, col[0], col[1], col[2]);
+    gl.uniform1f(locs.uMetallic, part.metalness);
+
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
   }
 
   /** Render all visible 3D boards in ONE pass using scissor-rect multiplexing. */
   public renderFrame(camera: CameraState, dtSec: number): void {
     if (this.slots.size === 0 || !this.canvas) return;
     const gl = this.ensureGlContext();
-    if (!gl || !this.program || !this.cubeMesh || !this.sphereMesh) return;
+    if (!gl || !this.program || !this.cubeMesh || !this.sphereMesh || !this.cylinderMesh) return;
 
     gl.disable(gl.SCISSOR_TEST);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -462,12 +574,14 @@ export class SharedThreePlane {
     gl.enable(gl.DEPTH_TEST);
     gl.useProgram(this.program);
 
-    const aPos = gl.getAttribLocation(this.program, 'aPos');
-    const aNorm = gl.getAttribLocation(this.program, 'aNorm');
-    const uMvp = gl.getUniformLocation(this.program, 'uMvp');
-    const uModel = gl.getUniformLocation(this.program, 'uModel');
-    const uColor = gl.getUniformLocation(this.program, 'uColor');
-    const uMetallic = gl.getUniformLocation(this.program, 'uMetallic');
+    const locs: ShaderLocations = {
+      aPos: gl.getAttribLocation(this.program, 'aPos'),
+      aNorm: gl.getAttribLocation(this.program, 'aNorm'),
+      uMvp: gl.getUniformLocation(this.program, 'uMvp'),
+      uModel: gl.getUniformLocation(this.program, 'uModel'),
+      uColor: gl.getUniformLocation(this.program, 'uColor'),
+      uMetallic: gl.getUniformLocation(this.program, 'uMetallic'),
+    };
 
     for (const slot of this.slots.values()) {
       const sc = computeWebGLScissorRect(slot.worldRect, camera, this.cssW, this.cssH, this.dpr);
@@ -493,40 +607,8 @@ export class SharedThreePlane {
       const view = mat4LookAt(eye, slot.spec.camera?.target ?? [0, 0, 0], [0, 1, 0]);
       const vp = mat4Multiply(proj, view);
 
-      const objects: Scene3DObjectSpec[] =
-        slot.spec.objects && slot.spec.objects.length > 0
-          ? slot.spec.objects
-          : [
-              { type: 'box', position: [0, 0.1, 0], scale: [1.3, 1.3, 1.3], color: '#D97757', metallic: 0.35 },
-              { type: 'sphere', position: [1.35, -0.1, 0.4], scale: [0.85, 0.85, 0.85], color: '#788C5D', metallic: 0.2 },
-            ];
-
-      for (let i = 0; i < objects.length; i++) {
-        const obj = objects[i];
-        if (!obj) continue;
-        const mesh = obj.type === 'sphere' || obj.type === 'torus' ? this.sphereMesh : this.cubeMesh;
-        const model = mat4Transform(
-          obj.position ?? [0, 0, 0],
-          obj.rotation ?? [0, 0, 0],
-          obj.scale ?? [1, 1, 1],
-        );
-        const mvp = mat4Multiply(vp, model);
-        const col = parseHexToRgb(obj.color, [0.85, 0.47, 0.34]);
-
-        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.posBuf);
-        gl.enableVertexAttribArray(aPos);
-        gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
-
-        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.normBuf);
-        gl.enableVertexAttribArray(aNorm);
-        gl.vertexAttribPointer(aNorm, 3, gl.FLOAT, false, 0, 0);
-
-        gl.uniformMatrix4fv(uMvp, false, mvp);
-        gl.uniformMatrix4fv(uModel, false, model);
-        gl.uniform3f(uColor, col[0], col[1], col[2]);
-        gl.uniform1f(uMetallic, obj.metallic ?? 0.25);
-
-        gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      for (const part of slot.spec.primitives) {
+        this.drawPrimitive(gl, locs, vp, part);
       }
 
       slot.dirty = false;
@@ -535,19 +617,25 @@ export class SharedThreePlane {
     gl.disable(gl.SCISSOR_TEST);
   }
 
+  private deleteMesh(gl: WebGLRenderingContext, mesh: MeshBuffers | null): void {
+    if (!mesh) return;
+    gl.deleteBuffer(mesh.posBuf);
+    gl.deleteBuffer(mesh.normBuf);
+  }
+
   /** P1-8: Release all WebGL buffers, program, context, and tracked 3D slots. */
   public dispose(): void {
     if (this.gl) {
-      if (this.cubeMesh) {
-        this.gl.deleteBuffer(this.cubeMesh.posBuf);
-        this.gl.deleteBuffer(this.cubeMesh.normBuf);
-        this.cubeMesh = null;
+      this.deleteMesh(this.gl, this.cubeMesh);
+      this.cubeMesh = null;
+      this.deleteMesh(this.gl, this.sphereMesh);
+      this.sphereMesh = null;
+      this.deleteMesh(this.gl, this.cylinderMesh);
+      this.cylinderMesh = null;
+      for (const mesh of this.torusMeshes.values()) {
+        this.deleteMesh(this.gl, mesh);
       }
-      if (this.sphereMesh) {
-        this.gl.deleteBuffer(this.sphereMesh.posBuf);
-        this.gl.deleteBuffer(this.sphereMesh.normBuf);
-        this.sphereMesh = null;
-      }
+      this.torusMeshes.clear();
       if (this.program) {
         this.gl.deleteProgram(this.program);
         this.program = null;

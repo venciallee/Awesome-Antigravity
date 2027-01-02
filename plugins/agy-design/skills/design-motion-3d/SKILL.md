@@ -36,7 +36,7 @@ For game work use [interactive world direction](../design-studio/references/game
 ## 2. Hard Platform & CSP Rules
 
 - **Zero External CDNs & Zero `eval()`**: Three.js is pre-bundled inside `ui://agy-design/canvas.html` (Plane 2 single shared scissored `THREE.WebGLRenderer`). **NEVER** emit `<script src="https://unpkg.com/three...">`, inline `<script type="application/ag-three-scene">`, or Draco/KTX2 WASM decoders.
-- **Declarative `.scene.json` + Uncompressed `.glb`**: Express 3D scenes declaratively in the board's `.design/boards/<name>.scene.json` (camera, studio lighting preset, PBR materials, procedural primitives or `.design/assets/3d/<name>.glb` reference, turntable/keyframe tracks).
+- **Declarative `.scene.json` + Uncompressed `.glb`**: Express 3D scenes as a list of `primitives` in `.design/boards/<name>.scene.json` (plus camera, lighting preset, auto-rotate, and optional `.design/assets/3d/<name>.glb` path), using the one format in [three-blender-3d.md](./references/three-blender-3d.md).
 - **Deterministic Time & Camera Control**:
   - Motion boards must step purely from `t` via `stage.seek(ms)` so headless Chromium can capture exact frames without drift.
   - 3D stages support `setCamera({ position, target, fov })` and `renderFrame()` for multi-angle inspection and deterministic verification.

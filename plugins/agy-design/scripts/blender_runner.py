@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Headless Blender runner for AGY Design (Blender 3.6 - 4.x / 5.x compatible).
 
+Expects --spec to be a scene in the canonical scene format (Y-up Three.js
+axes, rotations in radians, full-size scale, optional tube for torus).
+
 Invocation:
   blender --background --factory-startup --python-exit-code 1 \
     --python scripts/blender_runner.py -- \
@@ -113,6 +116,55 @@ def create_material(bpy, name, color_hex, metalness=0.1, roughness=0.4):
     return mat
 
 
+def add_primitive(bpy, index, part):
+    kind = part.get("kind") or "box"
+    pos = part.get("position") or [0, 0, 0]
+    rot = part.get("rotation") or [0, 0, 0]
+    sc = part.get("scale") or [1, 1, 1]
+    sx, sy, sz = (float(sc[0]), float(sc[1]), float(sc[2]))
+    rx, ry, rz = (float(rot[0]), float(rot[1]), float(rot[2]))
+    # Three.js Y-up (x, y, z) maps to Blender Z-up (x, -z, y)
+    bl_loc = (float(pos[0]), -float(pos[2]), float(pos[1]))
+
+    if kind == "sphere":
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=1.0, location=bl_loc)
+    elif kind == "cylinder":
+        bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=1.0, depth=2.0, location=bl_loc)
+    elif kind == "torus":
+        raw_tube = part.get("tube")
+        tube = float(raw_tube) if raw_tube is not None else 0.16 * abs(sx)
+        half_x = abs(sx) * 0.5
+        minor_radius = tube / half_x if half_x > 0 else 0.32
+        # Stand upright facing +z (Blender -y), then bake before applying the part's own transform
+        bpy.ops.mesh.primitive_torus_add(
+            major_segments=48, minor_segments=24, major_radius=1.0, minor_radius=minor_radius,
+            location=bl_loc, rotation=(math.pi / 2, 0.0, 0.0),
+        )
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=False)
+    else:
+        bpy.ops.mesh.primitive_cube_add(size=2.0, location=bl_loc)
+
+    obj = bpy.context.active_object
+    obj.name = part.get("id") or f"prim_{index}"
+    obj.location = bl_loc
+    obj.scale = (sx * 0.5, sz * 0.5, sy * 0.5)
+    obj.rotation_mode = "XZY"
+    obj.rotation_euler = (rx, -rz, ry)
+
+    if kind == "rounded-box":
+        bev = obj.modifiers.new(name="Bevel", type="BEVEL")
+        bev.width = 0.14
+        bev.segments = 4
+    bpy.ops.object.shade_smooth()
+
+    mat = create_material(
+        bpy, f"mat_{obj.name}",
+        part.get("color", "#D97757"), part.get("metalness", 0.15), part.get("roughness", 0.35),
+    )
+    obj.data.materials.append(mat)
+    return obj
+
+
 def build_scene_from_spec(bpy, spec):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
@@ -126,49 +178,8 @@ def build_scene_from_spec(bpy, spec):
         bg_node.inputs[0].default_value = hex_to_linear_rgba(spec.get("background", "#FAF9F5"))
         bg_node.inputs[1].default_value = 0.4
 
-    # Primitives
-    primitives = spec.get("primitives") or [
-        {"id": "default-box", "kind": "rounded-box", "position": [0, 0.5, 0], "scale": [1, 1, 1], "color": "#D97757"}
-    ]
-    for idx, p in enumerate(primitives):
-        kind = p.get("kind", "rounded-box")
-        pos = p.get("position", [0, 0.5, 0])
-        rot = p.get("rotation", [0, 0, 0])
-        sc = p.get("scale", [1, 1, 1])
-        # Convert Three.js Y-up coordinates into Blender Z-up: (x, y, z) -> (x, -z, y)
-        bl_loc = (float(pos[0]), -float(pos[2]), float(pos[1]))
-        bl_scale = (float(sc[0]) * 0.5, float(sc[2]) * 0.5, float(sc[1]) * 0.5)
-
-        if kind == "sphere":
-            bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=1.0, location=bl_loc)
-        elif kind == "cylinder":
-            bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=1.0, depth=2.0, location=bl_loc)
-        elif kind == "torus":
-            bpy.ops.mesh.primitive_torus_add(major_segments=48, minor_segments=24, major_radius=1.0, minor_radius=0.32, location=bl_loc)
-        elif kind == "plane":
-            bpy.ops.mesh.primitive_plane_add(size=2.0, location=bl_loc)
-        else:
-            bpy.ops.mesh.primitive_cube_add(size=2.0, location=bl_loc)
-
-        obj = bpy.context.active_object
-        obj.name = p.get("id", f"prim_{idx}")
-        obj.scale = bl_scale
-        obj.rotation_euler = (math.radians(rot[0]), math.radians(rot[2]), math.radians(rot[1]))
-
-        if kind == "rounded-box":
-            bev = obj.modifiers.new(name="Bevel", type="BEVEL")
-            bev.width = 0.14
-            bev.segments = 4
-        bpy.ops.object.shade_smooth()
-
-        mat = create_material(
-            bpy,
-            f"mat_{obj.name}",
-            p.get("color", "#D97757"),
-            p.get("metalness", 0.15),
-            p.get("roughness", 0.35),
-        )
-        obj.data.materials.append(mat)
+    for idx, part in enumerate(spec.get("primitives") or []):
+        add_primitive(bpy, idx, part)
 
     # 3-Point Studio Lighting Rig
     lights = [

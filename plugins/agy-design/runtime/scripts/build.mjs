@@ -203,7 +203,11 @@ export function transformEsmToInlineModule(rawCode, moduleId) {
   return code;
 }
 
-export function bundleDirectoryToIife(dir, entryCandidates, globalExportName) {
+export const UI_EXTERNALS = {
+  '../../starters/src/scene-spec.js': '__AG_STARTERS__',
+};
+
+export function bundleDirectoryToIife(dir, entryCandidates, globalExportName, externals = {}) {
   const files = walk(dir).filter((f) => !f.endsWith('.d.ts') && (f.endsWith('.ts') || f.endsWith('.js')));
   if (files.length === 0) {
     return `/* No modules found in ${relative(pluginRoot, dir)} */`;
@@ -244,6 +248,14 @@ export function bundleDirectoryToIife(dir, entryCandidates, globalExportName) {
   for (const mod of modules) {
     lines.push(`  __agDef(${JSON.stringify(mod.modId)}, function(exports, __agReq, module) {`);
     lines.push(mod.code);
+    lines.push('  });');
+  }
+
+  for (const [modId, globalName] of Object.entries(externals)) {
+    lines.push(`  __agDef(${JSON.stringify(modId)}, function(_exports, _req, module) {`);
+    lines.push(`    const ext = window[${JSON.stringify(globalName)}];`);
+    lines.push(`    if (!ext) throw new Error("Missing external global: " + ${JSON.stringify(globalName)});`);
+    lines.push('    module.exports = ext;');
     lines.push('  });');
   }
 
@@ -328,7 +340,7 @@ function buildCanvasHtml() {
   }
 
   const startersBundle = bundleDirectoryToIife(startersDir, ['./index.js'], '__AG_STARTERS__');
-  const uiBundle = bundleDirectoryToIife(uiDir, ['./canvas-app.js'], '__AG_CANVAS_APP__');
+  const uiBundle = bundleDirectoryToIife(uiDir, ['./canvas-app.js'], '__AG_CANVAS_APP__', UI_EXTERNALS);
 
   const startersTag = `<script>\n${startersBundle}\n</script>`;
   const appTag = `<script>\n${uiBundle}\n</script>`;

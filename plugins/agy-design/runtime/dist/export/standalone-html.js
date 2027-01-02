@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, resolve, relative } from 'node:path';
+import { normalizeScene } from '../../../starters/src/scene-spec.js';
 import { flattenAgyStartersToSemanticHtml } from './claude-design.js';
 import { extractInlineScriptsFromHtml } from './handoff.js';
 
@@ -542,15 +543,13 @@ export function buildStandaloneOfflineHtml(opts
       });
     }
 
-    const glbRef =
-      typeof board.sceneJson?.['glbPath'] === 'string'
-        ? board.sceneJson['glbPath']
-        : typeof board.sceneJson?.['glb'] === 'string'
-          ? board.sceneJson['glb']
-          : undefined;
+    const glbRef = board.sceneJson ? normalizeScene(board.sceneJson).glbPath : undefined;
     if (glbRef) {
-      const glbPath = resolveSafeLocalPath(opts.rootDir, opts.rootDir, glbRef);
-      if (glbPath) {
+      const designDir = resolve(opts.rootDir, '.design');
+      const glbPath =
+        resolveSafeLocalPath(designDir, designDir, glbRef) ??
+        resolveSafeLocalPath(opts.rootDir, opts.rootDir, glbRef);
+      if (glbPath && glbPath.toLowerCase().endsWith('.glb')) {
         const b64 = readFileSync(glbPath).toString('base64');
         glbTags.push(`<script type="application/octet-stream" data-agy-glb="${board.id}">${b64}</script>`);
       }

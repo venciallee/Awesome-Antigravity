@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
+import { normalizeScene } from '../../../starters/src/scene-spec.js';
+import { resolveDesignPath } from '../storage/topology.ts';
 import { findChromiumBinary } from './cdp.ts';
 import { findBlenderBinary } from './three-blender.ts';
 
@@ -209,6 +211,19 @@ function collectBoardEntriesForHashing(
   return { canvasRev, activePacks, edges: edgesData, boards };
 }
 
+function extractSceneModelRef(workspaceRoot: string, content: string): string | null {
+  if (!content.trim()) return null;
+  try {
+    const glbPath = normalizeScene(JSON.parse(content)).glbPath;
+    if (!glbPath) return null;
+    resolveDesignPath(workspaceRoot, glbPath);
+    return glbPath;
+  } catch {
+    // Unreadable scenes and bad paths are reported by the quality gate.
+    return null;
+  }
+}
+
 /**
  * Computes deterministic cryptographic source hashes for staleness & release manifests (<5ms).
  */
@@ -254,11 +269,16 @@ export function computeSourceHashes(
       metaHash: shortHash(canonicalJson(metaSubset)),
     };
 
-    // Collect referenced local asset paths inside board source
-    for (const m of content.matchAll(/(?:src|href|glbPath|glb)\s*[:=]\s*["']([^"']+)["']/gi)) {
-      const ref = m[1]?.trim();
-      if (ref && !ref.startsWith('http') && !ref.startsWith('data:') && !ref.startsWith('#')) {
-        assetRefs.add(ref);
+    if (entry.file.endsWith('.scene.json')) {
+      const modelRef = extractSceneModelRef(workspaceRoot, content);
+      if (modelRef) assetRefs.add(modelRef);
+    } else {
+      // Collect referenced local asset paths inside board source
+      for (const m of content.matchAll(/(?:src|href|glbPath|glb)\s*[:=]\s*["']([^"']+)["']/gi)) {
+        const ref = m[1]?.trim();
+        if (ref && !ref.startsWith('http') && !ref.startsWith('data:') && !ref.startsWith('#')) {
+          assetRefs.add(ref);
+        }
       }
     }
   }

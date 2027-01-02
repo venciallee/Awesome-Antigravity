@@ -27,6 +27,7 @@ import {
   registerMotionStarters,
 } from './ag-motion-stage.js';
 import { THREE_CAMERA_PRESETS, AgThreeStage, registerThreeStageStarter } from './ag-three-stage.js';
+import { SCENE_KINDS, normalizeScene, sceneIssues } from './scene-spec.js';
 import { AgTweaksPanel, registerTweaksPanelStarter } from './ag-tweaks-panel.js';
 
 export {
@@ -56,6 +57,9 @@ export {
   AgMotionStage,
   THREE_CAMERA_PRESETS,
   AgThreeStage,
+  SCENE_KINDS,
+  normalizeScene,
+  sceneIssues,
   AgTweaksPanel,
 };
 
@@ -176,7 +180,7 @@ export const STARTER_CATALOG = {
     attributes: ['scene-src', 'poster', 'width', 'height', 'camera-preset', 'lighting', 'auto-rotate', 'data-surface-mode'],
     methods: ['getSceneDescriptor()', 'setExternalRendererAttached(bool)'],
     events: ['ag-three-orbit'],
-    snippet: '<ag-three-stage scene-src=".design/scenes/product.scene.json" camera-preset="hero"></ag-three-stage>',
+    snippet: '<ag-three-stage scene-src=".design/boards/product.scene.json" camera-preset="hero"></ag-three-stage>',
   },
   'ag-tweaks-panel': {
     tag: 'ag-tweaks-panel',

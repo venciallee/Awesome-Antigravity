@@ -7969,6 +7969,7 @@ exports["MOTION_SPRING_PRESETS"] = MOTION_SPRING_PRESETS;
  * Zero-CDN declarative 3D scene host linking to Plane 2 shared scissored WebGL renderer,
  * with interactive Orbit HUD, camera presets, and built-in offline isometric wireframe fallback.
  */
+const { normalizeScene } = __agReq("./scene-spec.js");
 const THREE_CAMERA_PRESETS = {
   hero: { azimuth: 0.65, elevation: 0.35, distance: 4.2 },
   iso: { azimuth: 0.785, elevation: 0.615, distance: 4.6 },
@@ -8067,10 +8068,10 @@ class AgThreeStage extends (typeof HTMLElement !== 'undefined' ? HTMLElement : c
 
     const dark = (this.getAttribute('data-surface-mode') || this.getAttribute('theme')) === 'dark';
 
-    const spec = this.getSceneDescriptor().inlineScene;
-    if (spec || this.hasAttribute('scene-src') || this.hasAttribute('data-board-id')) {
-      const objects = spec?.primitives ?? spec?.objects;
-      if (!Array.isArray(objects) || !objects.length) {
+    const rawSpec = this.getSceneDescriptor().inlineScene;
+    if (rawSpec || this.hasAttribute('scene-src') || this.hasAttribute('data-board-id')) {
+      const scene = normalizeScene(rawSpec);
+      if (!scene.primitives.length) {
         if (!this.getAttribute('poster')) {
           ctx.fillStyle = dark ? '#fafafa' : '#363636';
           ctx.textAlign = 'center';
@@ -8078,7 +8079,7 @@ class AgThreeStage extends (typeof HTMLElement !== 'undefined' ? HTMLElement : c
         }
         return;
       }
-      this._projectScene(ctx, objects, spec, w, h, ca, sa, ce, se, distance);
+      this._projectScene(ctx, scene, w, h, ca, sa, ce, se, distance);
       return;
     }
 
@@ -8140,72 +8141,22 @@ class AgThreeStage extends (typeof HTMLElement !== 'undefined' ? HTMLElement : c
   }
 
   // Lightweight, orbitable projection for self-contained previews without the
-  // shared Studio renderer. Draw the actual scene geometry in depth order.
-  _projectScene(ctx, objects, spec, w, h, ca, sa, ce, se, distance) {
-    const point = (v, fallback) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) ? v : fallback;
-    const hex = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+  // shared Studio renderer. Draw the normalized scene geometry in depth order.
+  _projectScene(ctx, scene, w, h, ca, sa, ce, se, distance) {
     const faces = [];
-    const cool = /cool|cold/i.test(spec.lighting ?? spec.lightingPreset ?? '');
-    ctx.fillStyle = hex(spec.background) ? spec.background : '#19202a';
+    const cool = /cool|cold/i.test(scene.lightingPreset ?? '');
+    ctx.fillStyle = scene.background ?? '#19202a';
     ctx.fillRect(0, 0, w, h);
     let extent = 1;
-    const center = point(spec.camera?.target, [0, 0, 0]);
-    for (const item of objects) {
-      if (!item || typeof item !== 'object') continue;
-      const [x, y, z] = point(item.position, [0, 0, 0]).map((n, i) => n - center[i]);
-      const diameter = (Number.isFinite(item.radius) ? item.radius * 2 : 1);
-      const [sx, sy, sz] = point(item.size ?? item.scale, [diameter, diameter, diameter]);
-      extent = Math.max(extent, Math.hypot(x, y, z) + Math.hypot(sx, sy, sz) / 2);
-      const [ax, ay, az] = point(item.rotation, [0, 0, 0]);
-      const color = item.material?.color ?? item.color;
-      const base = hex(color) ? color : '#9baab9';
-      const rotated = (u, v, t) => [u * Math.cos(t) - v * Math.sin(t), u * Math.sin(t) + v * Math.cos(t)];
-      function vertex(a, b, c) {
-        [b, c] = rotated(b, c, ax);
-        [c, a] = rotated(c, a, ay);
-        [a, b] = rotated(a, b, az);
-        a += x; b += y; c += z;
-        const depth = a * sa + c * ca;
-        return [a * ca - c * sa, depth * se - b * ce, b * se + depth * ce];
-      }
-      function face(vertices) {
-        const [a,b,c] = vertices;
-        const u = b.map((n,i) => n - a[i]), v = c.map((n,i) => n - a[i]);
-        const nx = u[1]*v[2]-u[2]*v[1], ny = u[2]*v[0]-u[0]*v[2], nz = u[0]*v[1]-u[1]*v[0];
-        const shade = 0.53 + 0.65 * Math.abs(0.34*nx + 0.72*ny - 0.6*nz) / (Math.hypot(nx,ny,nz) || 1);
-        const rgb = [1,3,5].map((k,i) => Math.round(parseInt(base.slice(k,k+2),16) * shade * (cool ? [0.78,0.93,1.12][i] : [1.08,1,0.86][i])));
-        faces.push({ vertices, fill: 'rgb(' + rgb.join(',') + ')', depth: vertices.reduce((a,v) => a + v[2],0)/vertices.length });
-      }
-      const kind = item.kind ?? item.type ?? item.primitive;
-      if (['cylinder','torus','sphere'].includes(kind)) {
-        const ring = kind === 'torus', sphere = kind === 'sphere';
-        const radius = Number.isFinite(item.radius) ? item.radius : sx/2;
-        const tube = Number.isFinite(item.tube) ? item.tube : radius * 0.12;
-        const sections = ring || sphere ? 12 : 1;
-        const surface = (i,j) => {
-          const a = i * Math.PI / 12, b = j * Math.PI / sections;
-          if (ring) {
-            const r = radius + tube * Math.cos(2*b);
-            return vertex(r*Math.cos(a), r*Math.sin(a), tube*Math.sin(2*b));
-          }
-          const r = sphere ? Math.sin(b) : 1;
-          return vertex(sx*r*Math.cos(a)/2, sy*(sphere ? Math.cos(b)/2 : j-0.5), sz*r*Math.sin(a)/2);
-        };
-        for (let j = 0; j < sections; j++) for (let i = 0; i < 24; i++) {
-          face([surface(i,j), surface(i+1,j), surface(i+1,j+1), surface(i,j+1)]);
-        }
-        if (!ring && !sphere) for (const j of [0,1]) face(Array.from({length:24}, (_,i) => surface(i,j)));
-      } else if (['box','rounded-box','plane'].includes(kind)) {
-        const corners = Array.from({length:8}, (_,i) => vertex((i&1 ? 1:-1)*sx/2, (i&2 ? 1:-1)*sy/2, (i&4 ? 1:-1)*sz/2));
-        for (const indices of [[0,1,3,2],[4,5,7,6],[0,1,5,4],[2,3,7,6],[0,2,6,4],[1,3,7,5]]) {
-          face(indices.map(i => corners[i]));
-        }
-      }
+    const center = scene.camera?.target ?? [0, 0, 0];
+    const trig = [ca, sa, ce, se];
+    for (const item of scene.primitives) {
+      extent = Math.max(extent, projectPrimitive(item, center, cool, trig, faces));
     }
-    const zoom = Math.min(w, h) * 1.95 / (distance * extent);
-    for (const {vertices, fill} of faces.sort((a,b) => a.depth - b.depth)) {
+    const zoom = (Math.min(w, h) * 1.95) / (distance * extent);
+    for (const { vertices, fill } of faces.sort((a, b) => a.depth - b.depth)) {
       ctx.beginPath();
-      for (const [x,y] of vertices) ctx.lineTo(w/2 + x*zoom, h/2 + y*zoom);
+      for (const [x, y] of vertices) ctx.lineTo(w / 2 + x * zoom, h / 2 + y * zoom);
       ctx.closePath();
       ctx.fillStyle = ctx.strokeStyle = fill;
       ctx.lineWidth = 0.7;
@@ -8353,6 +8304,59 @@ class AgThreeStage extends (typeof HTMLElement !== 'undefined' ? HTMLElement : c
       });
     });
   }
+}
+
+function rotate2(u, v, t) {
+  return [u * Math.cos(t) - v * Math.sin(t), u * Math.sin(t) + v * Math.cos(t)];
+}
+
+function projectPrimitive(item, center, cool, trig, faces) {
+  const [ca, sa, ce, se] = trig;
+  const [x, y, z] = item.position.map((n, i) => n - center[i]);
+  const [sx, sy, sz] = item.scale;
+  const [ax, ay, az] = item.rotation;
+  const base = item.color;
+  const tint = cool ? [0.78, 0.93, 1.12] : [1.08, 1, 0.86];
+  const vertex = (a, b, c) => {
+    [b, c] = rotate2(b, c, ax);
+    [c, a] = rotate2(c, a, ay);
+    [a, b] = rotate2(a, b, az);
+    a += x; b += y; c += z;
+    const depth = a * sa + c * ca;
+    return [a * ca - c * sa, depth * se - b * ce, b * se + depth * ce];
+  };
+  const face = (vertices) => {
+    const [a, b, c] = vertices;
+    const u = b.map((n, i) => n - a[i]), v = c.map((n, i) => n - a[i]);
+    const nx = u[1] * v[2] - u[2] * v[1], ny = u[2] * v[0] - u[0] * v[2], nz = u[0] * v[1] - u[1] * v[0];
+    const shade = 0.53 + 0.65 * Math.abs(0.34 * nx + 0.72 * ny - 0.6 * nz) / (Math.hypot(nx, ny, nz) || 1);
+    const rgb = [1, 3, 5].map((k, i) => Math.round(parseInt(base.slice(k, k + 2), 16) * shade * tint[i]));
+    faces.push({ vertices, fill: `rgb(${rgb.join(',')})`, depth: vertices.reduce((acc, p) => acc + p[2], 0) / vertices.length });
+  };
+  if (item.kind === 'cylinder' || item.kind === 'torus' || item.kind === 'sphere') {
+    const ring = item.kind === 'torus', sphere = item.kind === 'sphere';
+    const tube = ring && sx ? item.tube / Math.abs(sx) : 0;
+    const sections = ring || sphere ? 12 : 1;
+    const surface = (i, j) => {
+      const a = (i * Math.PI) / 12, b = (j * Math.PI) / sections;
+      if (ring) {
+        const r = 0.5 + tube * Math.cos(2 * b);
+        return vertex(sx * r * Math.cos(a), sy * r * Math.sin(a), sz * tube * Math.sin(2 * b));
+      }
+      const r = sphere ? Math.sin(b) : 1;
+      return vertex((sx * r * Math.cos(a)) / 2, sy * (sphere ? Math.cos(b) / 2 : j - 0.5), (sz * r * Math.sin(a)) / 2);
+    };
+    for (let j = 0; j < sections; j++) {
+      for (let i = 0; i < 24; i++) face([surface(i, j), surface(i + 1, j), surface(i + 1, j + 1), surface(i, j + 1)]);
+    }
+    if (!ring && !sphere) for (const j of [0, 1]) face(Array.from({ length: 24 }, (_, i) => surface(i, j)));
+  } else {
+    const corners = Array.from({ length: 8 }, (_, i) => vertex((i & 1 ? 1 : -1) * sx / 2, (i & 2 ? 1 : -1) * sy / 2, (i & 4 ? 1 : -1) * sz / 2));
+    for (const indices of [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]]) {
+      face(indices.map((i) => corners[i]));
+    }
+  }
+  return Math.hypot(x, y, z) + Math.hypot(sx, sy, sz) / 2;
 }
 function registerThreeStageStarter() {
   if (typeof customElements === 'undefined') return;
@@ -9295,6 +9299,7 @@ const {
   registerMotionStarters,
 } = __agReq("./ag-motion-stage.js");
 const { THREE_CAMERA_PRESETS, AgThreeStage, registerThreeStageStarter } = __agReq("./ag-three-stage.js");
+const { SCENE_KINDS, normalizeScene, sceneIssues } = __agReq("./scene-spec.js");
 const { AgTweaksPanel, registerTweaksPanelStarter } = __agReq("./ag-tweaks-panel.js");
 exports["IOS_PRESETS"] = IOS_PRESETS;
 exports["AgIosFrame"] = AgIosFrame;
@@ -9322,6 +9327,9 @@ exports["AgSprite"] = AgSprite;
 exports["AgMotionStage"] = AgMotionStage;
 exports["THREE_CAMERA_PRESETS"] = THREE_CAMERA_PRESETS;
 exports["AgThreeStage"] = AgThreeStage;
+exports["SCENE_KINDS"] = SCENE_KINDS;
+exports["normalizeScene"] = normalizeScene;
+exports["sceneIssues"] = sceneIssues;
 exports["AgTweaksPanel"] = AgTweaksPanel;
 const STARTER_CATALOG = {
   'ag-ios-frame': {
@@ -9440,7 +9448,7 @@ const STARTER_CATALOG = {
     attributes: ['scene-src', 'poster', 'width', 'height', 'camera-preset', 'lighting', 'auto-rotate', 'data-surface-mode'],
     methods: ['getSceneDescriptor()', 'setExternalRendererAttached(bool)'],
     events: ['ag-three-orbit'],
-    snippet: '<ag-three-stage scene-src=".design/scenes/product.scene.json" camera-preset="hero"></ag-three-stage>',
+    snippet: '<ag-three-stage scene-src=".design/boards/product.scene.json" camera-preset="hero"></ag-three-stage>',
   },
   'ag-tweaks-panel': {
     tag: 'ag-tweaks-panel',
@@ -9597,6 +9605,161 @@ exports["isWatchForm"] = isWatchForm;
 const mobileFrameCss = "/* Hardware frames. Numbers are device points, scaled by --u.\n   From the outside in: silhouette, polished chamfer, brushed rail, black glass, screen. */\n\n@property --u { syntax: \"<length>\"; inherits: true; initial-value: 1px; }\n\n/* Finishes: hi = glint, lit = facing the light, mid = body, low = turning away. */\n.phone-frame { --hi: #dfe2e6; --lit: #97999f; --mid: #5d5f65; --low: #35373c; --outline: #0a0a0c; --chamfer-dim: #a4a7ad; }\n.phone-frame[data-finish=\"silver\"] { --hi: #ffffff; --lit: #dcdfe3; --mid: #a9adb4; --low: #787c84; --outline: #2a2c30; --chamfer-dim: #c3c7cd; }\n.phone-frame[data-finish=\"space\"] { --hi: #e9ebee; --lit: #a7aab0; --mid: #72757c; --low: #484b51; --outline: #111215; --chamfer-dim: #b2b5bb; }\n.phone-frame[data-finish=\"natural\"] { --hi: #fffaf0; --lit: #d9d3c7; --mid: #a29c91; --low: #6d6960; --outline: #24221f; --chamfer-dim: #c9c3b7; }\n.phone-frame[data-finish=\"obsidian\"] { --hi: #d5dbe4; --lit: #7f8794; --mid: #474d58; --low: #262a32; --outline: #08090b; --chamfer-dim: #98a0ad; }\n.phone-frame[data-finish=\"porcelain\"] { --hi: #ffffff; --lit: #e6e3dd; --mid: #bdb9b1; --low: #8f8b84; --outline: #33312e; --chamfer-dim: #d5d1c9; }\n\n.bezel-wrap {\n  container-type: size;\n  flex: 1;\n  min-height: 0;\n  width: 100%;\n  display: grid;\n  place-items: safe center;\n  perspective: 1500px;\n}\n.bezel-wrap[data-zoomed=\"true\"] { overflow: auto; scrollbar-width: none; }\n\n.phone-frame {\n  --ow: 438; --oh: 910; --bt: 18; --br: 18; --bb: 18; --bl: 18;\n  --sl: 62; --sr: 62; --ol: 80; --or: 80; --corner: 25deg; --max-scale: 1.04px;\n  --cw: 0; --ch: 0; --ct: 0;\n  /* Room above for the status pill, and around for the glow. */\n  --air-x: 36px; --air-top: 44px; --air-bottom: 24px;\n  --chamfer: 1.35; --rail: 5.25;\n  --warm: #f5ce8c; --cool: #75b8ff;\n  --edge: max(.7px, calc(1.05 * var(--u)));\n  --u: calc(min((100cqh - var(--air-top) - var(--air-bottom)) / var(--oh), (100cqw - var(--air-x)) / var(--ow), var(--max-scale)) * var(--zoom, 1));\n  position: relative;\n  width: calc(var(--ow) * var(--u));\n  height: calc(var(--oh) * var(--u));\n  margin: var(--air-top) calc(var(--air-x) / 2) var(--air-bottom);\n  flex-shrink: 0;\n}\n\n/* A layer inset by --d points keeps its corners concentric with the body. */\n#frame-hardware, .frame-body, .frame-body::before, .frame-body::after, .frame-glow, .frame-glow > i {\n  --d: 0;\n  position: absolute;\n  inset: calc(var(--d) * var(--u));\n  border-radius:\n    calc(max(0, var(--ol) - var(--d)) * var(--u))\n    calc(max(0, var(--or) - var(--d)) * var(--u))\n    calc(max(0, var(--or) - var(--d)) * var(--u))\n    calc(max(0, var(--ol) - var(--d)) * var(--u));\n}\n\n/* Polished chamfer: a thin mirror edge, brightest where it faces the light. */\n.frame-body {\n  background: linear-gradient(138deg,\n    var(--warm) 2%, #fff8e5 9%, var(--warm) 17%, var(--chamfer-dim) 32%,\n    var(--lit) 46%, var(--hi) 55%, var(--cool) 76%, #e4f5ff 91%, var(--cool));\n  box-shadow: 0 0 0 var(--edge) var(--outline);\n}\n.phone-frame, .fold-stage {\n  --drop:\n    0 calc(2 * var(--u)) calc(5 * var(--u)) rgba(0, 0, 0, var(--shadow-contact)),\n    0 calc(18 * var(--u)) calc(34 * var(--u)) calc(-8 * var(--u)) rgba(0, 0, 0, var(--shadow-near)),\n    0 calc(52 * var(--u)) calc(90 * var(--u)) calc(-26 * var(--u)) rgba(0, 0, 0, var(--shadow-far));\n}\n/* Brushed rail: glints sit in the corners, where the surface turns through the light. */\n.frame-body::before {\n  content: \"\";\n  --d: var(--chamfer);\n  background:\n    linear-gradient(135deg, #ffdb995c, transparent 30% 65%, #6aaeff66),\n    linear-gradient(180deg, #ffffff42, transparent 7% 91%, #0003),\n    conic-gradient(\n      var(--mid), var(--lit) calc(var(--corner) - 10deg),\n      var(--hi) var(--corner), var(--mid) calc(var(--corner) + 6deg),\n      var(--low) 65deg, var(--lit) 106deg,\n      var(--mid) calc(172deg - var(--corner)), var(--hi) calc(180deg - var(--corner)), var(--mid) calc(187deg - var(--corner)),\n      var(--low) 180deg,\n      var(--mid) calc(173deg + var(--corner)), var(--lit) calc(180deg + var(--corner)), var(--mid) calc(188deg + var(--corner)),\n      var(--low) 247deg, var(--lit) 286deg,\n      var(--mid) calc(352deg - var(--corner)), var(--hi) calc(360deg - var(--corner)), var(--mid) calc(367deg - var(--corner)), var(--mid));\n  box-shadow:\n    inset 0 0 0 calc(.85 * var(--u)) #0006,\n    inset 0 0 0 calc(1.55 * var(--u)) #fff3,\n    inset 0 0 calc(2.5 * var(--u)) #0008;\n}\n/* Cover glass: pure black with one soft reflection. */\n.frame-body::after {\n  content: \"\";\n  --d: calc(var(--chamfer) + var(--rail));\n  background:\n    linear-gradient(128deg, rgba(255, 255, 255, .08) 0%, rgba(255, 255, 255, .018) 9%, transparent 17%, transparent 86%, rgba(255, 255, 255, .06) 100%),\n    #020203;\n  box-shadow:\n    0 0 0 max(.5px, calc(.8 * var(--u))) rgba(0, 0, 0, .86),\n    inset 0 0 0 max(.5px, calc(.6 * var(--u))) rgba(255, 255, 255, .11),\n    inset 0 0 calc(5 * var(--u)) rgba(255, 255, 255, .035);\n}\n\n.phone-screen, .screen-layer {\n  position: absolute;\n  inset: calc(var(--bt) * var(--u)) calc(var(--br) * var(--u)) calc(var(--bb) * var(--u)) calc(var(--bl) * var(--u));\n  border-radius: calc(var(--sl) * var(--u)) calc(var(--sr) * var(--u)) calc(var(--sr) * var(--u)) calc(var(--sl) * var(--u));\n  overflow: hidden;\n}\n.phone-screen { background: var(--surface); display: flex; flex-direction: column; }\n.phone-frame.has-live .phone-screen { background: #000; }\n.screen-layer { pointer-events: none; z-index: 3; }\n\n/* Paint static gold and blue reflections behind the keys, so their edges stay sharp. */\n#frame-hardware {\n  box-shadow:\n    -1px -1px 0 var(--edge) var(--warm),\n    1px 1px 0 var(--edge) var(--cool),\n    -5px -6px 16px -4px #ffc16870,\n    5px 7px 18px -4px #489aff85,\n    -12px -13px 42px -12px #ffbb5536,\n    12px 16px 48px -12px #358aff52,\n    var(--drop);\n}\n\n.hw {\n  --out: 5.2;\n  position: absolute;\n  padding: 0;\n  border: 0;\n  background:\n    linear-gradient(var(--along, 180deg), rgba(255, 255, 255, .55), transparent 7%, transparent 93%, rgba(0, 0, 0, .55)),\n    linear-gradient(var(--across, 90deg), var(--mid), var(--hi) 9%, var(--lit) 19%, var(--mid) 34%, var(--low) 50%);\n  box-shadow: 0 0 0 max(.5px, calc(.7 * var(--u))) var(--outline);\n  transition: transform 110ms ease-out;\n}\n.hw[data-side=\"left\"], .hw[data-side=\"right\"] { top: calc(var(--at) * var(--u)); height: calc(var(--len) * var(--u)); width: calc(10 * var(--u)); }\n.hw[data-side=\"top\"], .hw[data-side=\"bottom\"] { left: calc(var(--at) * var(--u)); width: calc(var(--len) * var(--u)); height: calc(10 * var(--u)); --along: 90deg; }\n.hw[data-side=\"left\"] { left: calc(var(--out) * -1 * var(--u)); border-radius: calc(2 * var(--u)) 0 0 calc(2 * var(--u)); }\n.hw[data-side=\"right\"] { right: calc(var(--out) * -1 * var(--u)); border-radius: 0 calc(2 * var(--u)) calc(2 * var(--u)) 0; --across: 270deg; }\n.hw[data-side=\"top\"] { top: calc(var(--out) * -1 * var(--u)); border-radius: calc(2 * var(--u)) calc(2 * var(--u)) 0 0; --across: 180deg; }\n.hw[data-side=\"bottom\"] { bottom: calc(var(--out) * -1 * var(--u)); border-radius: 0 0 calc(2 * var(--u)) calc(2 * var(--u)); --across: 0deg; }\nbutton.hw { cursor: pointer; }\n/* A key is only a few pixels wide. Give it a target people can hit. */\nbutton.hw::after { content: \"\"; position: absolute; inset: -4px -9px; }\nbutton.hw[data-side=\"left\"]:active { transform: translateX(calc(2 * var(--u))); }\nbutton.hw[data-side=\"right\"]:active { transform: translateX(calc(-2 * var(--u))); }\nbutton.hw[data-side=\"top\"]:active { transform: translateY(calc(2 * var(--u))); }\nbutton.hw[data-side=\"bottom\"]:active { transform: translateY(calc(-2 * var(--u))); }\n\n/* Camera Control lies flush in the rail. */\n.hw-control {\n  position: absolute;\n  z-index: 1;\n  right: 0;\n  top: 64.5%;\n  width: calc(4.6 * var(--u));\n  height: 9%;\n  border-radius: calc(2 * var(--u)) 0 0 calc(2 * var(--u));\n  background: linear-gradient(180deg, var(--low), var(--mid) 18%, var(--mid) 82%, var(--low));\n  box-shadow: inset 0 0 0 max(.5px, calc(.6 * var(--u))) rgba(0, 0, 0, .5);\n}\n.frame-body { z-index: 0; }\n\n/* The antenna breaks sit on the rail, outside the picture and clear of the keys. */\n.phone-frame[data-orientation=\"portrait\"]:is([data-form-factor=\"phone\"], [data-form-factor=\"tablet\"])::before {\n  content: \"\";\n  position: absolute;\n  inset: 0;\n  z-index: 1;\n  pointer-events: none;\n  --seam: linear-gradient(#0005, #0009 62%, #fff6);\n  --joint: calc((var(--chamfer) + var(--rail)) * var(--u)) max(1px, calc(2.4 * var(--u)));\n  background:\n    var(--seam) left 15% / var(--joint), var(--seam) right 15% / var(--joint),\n    var(--seam) left 85% / var(--joint), var(--seam) right 85% / var(--joint);\n  background-repeat: no-repeat;\n}\n.phone-frame[data-cutout=\"island\"]::after {\n  content: \"\";\n  position: absolute;\n  top: calc(7.4 * var(--u));\n  left: 50%;\n  transform: translateX(-50%);\n  width: calc(55 * var(--u));\n  height: max(1px, calc(2.4 * var(--u)));\n  border-radius: 99px;\n  background: repeating-linear-gradient(90deg, #111214 0 1px, #292a2c 1px 2px);\n  box-shadow: inset 0 1px 1px #000a, 0 .5px .5px #fff2;\n  pointer-events: none;\n}\n\n/* Display cutouts. The simulator's picture has none, so the frame draws them. */\n.bezel-notch {\n  display: none;\n  position: absolute;\n  z-index: 4;\n  left: calc(50% + (var(--bl) - var(--br)) * var(--u) / 2);\n  top: calc((var(--bt) + var(--ct)) * var(--u));\n  width: calc(var(--cw) * var(--u));\n  height: calc(var(--ch) * var(--u));\n  transform: translateX(-50%);\n  background: #000;\n  pointer-events: none;\n}\n.phone-frame[data-cutout=\"island\"] .bezel-notch { display: block; border-radius: 99px; }\n.phone-frame[data-cutout=\"island\"] .bezel-notch::after,\n.phone-frame[data-cutout=\"hole\"] .bezel-notch::after {\n  content: \"\";\n  position: absolute;\n  right: calc(var(--ch) * .28 * var(--u));\n  top: 50%;\n  width: calc(var(--ch) * .36 * var(--u));\n  aspect-ratio: 1;\n  border-radius: 50%;\n  transform: translateY(-50%);\n  background: radial-gradient(circle at 36% 34%, #2b3560 0%, #10142a 42%, #05060b 72%);\n  opacity: .48;\n}\n.phone-frame[data-cutout=\"hole\"]:not(.has-live) .bezel-notch { display: block; border-radius: 50%; }\n.phone-frame[data-cutout=\"notch\"] .bezel-notch { display: block; border-radius: 0 0 calc(20 * var(--u)) calc(20 * var(--u)); }\n.phone-frame[data-cutout=\"notch\"] .bezel-notch::before,\n.phone-frame[data-cutout=\"notch\"] .bezel-notch::after {\n  content: \"\";\n  position: absolute;\n  top: 0;\n  width: calc(6 * var(--u));\n  aspect-ratio: 1;\n  background: radial-gradient(circle at 0 100%, transparent 68%, #000 71%);\n  right: 100%;\n}\n.phone-frame[data-cutout=\"notch\"] .bezel-notch::after { right: auto; left: 100%; transform: scaleX(-1); }\n\n/* Front camera in the glass border of a tablet. */\n.frame-lens {\n  display: none;\n  position: absolute;\n  z-index: 2;\n  width: calc(11 * var(--u));\n  aspect-ratio: 1;\n  border-radius: 50%;\n  background: radial-gradient(circle at 36% 34%, #3a4674 0%, #141a33 40%, #06070c 72%);\n  box-shadow: 0 0 0 calc(1.2 * var(--u)) rgba(255, 255, 255, .05);\n  transform: translate(-50%, -50%);\n}\n.phone-frame:not([data-lens=\"none\"]) .frame-lens { display: block; }\n.phone-frame[data-lens=\"top\"] .frame-lens { left: 50%; top: calc((var(--bt) + 6) / 2 * var(--u)); }\n.phone-frame[data-lens=\"left\"] .frame-lens { top: 50%; left: calc((var(--bl) + 6) / 2 * var(--u)); }\n.phone-frame[data-lens=\"right\"] .frame-lens { top: 50%; left: calc(100% - (var(--br) + 6) / 2 * var(--u)); }\n\n/* Home button on older iPhones and iPads. */\n.frame-home {\n  display: none;\n  position: absolute;\n  z-index: 2;\n  left: 50%;\n  bottom: calc((var(--bb) + 4) / 2 * var(--u));\n  width: calc(var(--bb) * .56 * var(--u));\n  aspect-ratio: 1;\n  padding: 0;\n  border-radius: 50%;\n  border: max(1px, calc(2 * var(--u))) solid;\n  border-color: var(--lit) var(--mid) var(--hi) var(--mid);\n  background: radial-gradient(circle at 50% 35%, #17181b, #060607 70%);\n  transform: translate(-50%, 50%);\n  cursor: pointer;\n}\n.phone-frame[data-home=\"true\"] .frame-home { display: block; }\n.frame-home:active { background: #1b1c20; }\n\n/* iPhone Duo: a machined hinge spine when closed, a faint crease when open. */\n.frame-spine, .frame-crease { display: none; pointer-events: none; }\n.phone-frame[data-duo-state=\"folded\"] .frame-spine, .fold-spine {\n  display: block;\n  position: absolute;\n  z-index: 2;\n  inset: 0 auto 0 0;\n  width: calc(16 * var(--u));\n  border-radius: calc(6 * var(--u)) 0 0 calc(6 * var(--u));\n  background:\n    linear-gradient(180deg, rgba(255, 255, 255, .5), transparent 2%, transparent 98%, rgba(0, 0, 0, .5)),\n    linear-gradient(180deg, #ffcf864d, transparent 35% 65%, #589cff55),\n    linear-gradient(90deg, var(--low), var(--hi) 8%, var(--mid) 14%, var(--lit) 28%, var(--hi) 39%, var(--mid) 68%, var(--low) 77%, var(--lit) 86%, #101015 98%);\n  box-shadow: 0 0 0 max(.5px, calc(.9 * var(--u))) var(--outline), calc(1.5 * var(--u)) 0 calc(3 * var(--u)) rgba(0, 0, 0, .55);\n}\n.phone-frame[data-crease=\"true\"] .frame-crease {\n  display: block;\n  position: absolute;\n  z-index: 4;\n  left: calc(50% - 15 * var(--u));\n  width: calc(30 * var(--u));\n  top: calc(var(--bt) * var(--u));\n  bottom: calc(var(--bb) * var(--u));\n  background: linear-gradient(90deg, transparent, rgba(0, 0, 0, .1) 38%, rgba(255, 255, 255, .09) 50%, rgba(0, 0, 0, .08) 62%, transparent);\n}\n\n/* Apple Watch: a deep curved case under domed glass, on its band. */\n.phone-frame[data-form-factor^=\"watch\"] { --chamfer: 1.6; --rail: 8; --air-top: 92px; --air-bottom: 70px; --air-x: 72px; }\n.phone-frame[data-form-factor=\"watch-ultra\"] { --rail: 13; }\n.phone-frame[data-form-factor^=\"watch\"] .frame-body::before {\n  box-shadow: inset 0 0 calc(4 * var(--u)) rgba(0, 0, 0, .6), inset 0 calc(1.4 * var(--u)) calc(2 * var(--u)) rgba(255, 255, 255, .28);\n}\n.phone-frame[data-form-factor^=\"watch\"] .frame-body::after {\n  background:\n    radial-gradient(120% 60% at 50% -12%, rgba(255, 255, 255, .17), transparent 60%),\n    linear-gradient(90deg, rgba(255, 255, 255, .12), transparent 6%, transparent 94%, rgba(255, 255, 255, .09)),\n    #020203;\n}\n.phone-frame[data-form-factor=\"watch-ultra\"] .frame-body::after { box-shadow: 0 0 0 calc(1.2 * var(--u)) rgba(0, 0, 0, .7), inset 0 0 0 calc(1.6 * var(--u)) #17181b, inset 0 0 0 calc(2.2 * var(--u)) rgba(255, 255, 255, .1); }\n/* A band emerges from under the case and fades out before it meets the interface. */\n.hw-strap {\n  --strap: #303b4a;\n  position: absolute;\n  left: 14%;\n  right: 14%;\n  height: calc(96 * var(--u));\n  background:\n    linear-gradient(0deg, rgba(0, 0, 0, .62), transparent 34%),\n    linear-gradient(90deg, rgba(0, 0, 0, .5), rgba(255, 255, 255, .13) 5%, transparent 22%, transparent 78%, rgba(255, 255, 255, .07) 95%, rgba(0, 0, 0, .55)),\n    repeating-linear-gradient(115deg, #0002 0 1px, #fff1 1px 2px, transparent 2px 4px),\n    repeating-linear-gradient(65deg, #0002 0 1px, transparent 1px 4px),\n    var(--strap);\n  transform: translateY(-60%);\n  clip-path: polygon(5% 0, 95% 0, 100% 100%, 0 100%);\n  -webkit-mask: linear-gradient(0deg, #000 48%, transparent 96%);\n  mask: linear-gradient(0deg, #000 48%, transparent 96%);\n}\n.hw-strap.is-bottom { bottom: 0; transform: translateY(60%) scaleY(-1); }\n.phone-frame[data-form-factor=\"watch-ultra\"] .hw-strap { --strap: #4a4c4f; left: 17%; right: 17%; }\n:root[data-theme=\"light\"] .hw-strap { --strap: #2f3238; }\n:root[data-theme=\"light\"] .phone-frame[data-form-factor=\"watch-ultra\"] .hw-strap { --strap: #3c3e41; }\n.watch-crown, .hw-guard, .hw-action { display: none; }\n.phone-frame[data-form-factor^=\"watch\"] .watch-crown {\n  display: block;\n  position: absolute;\n  z-index: 0;\n  right: calc(-8.5 * var(--u));\n  top: calc(var(--at) * var(--u));\n  width: calc(15 * var(--u));\n  height: calc(var(--len) * var(--u));\n  padding: 0;\n  border: 0;\n  border-radius: calc(3 * var(--u)) calc(5 * var(--u)) calc(5 * var(--u)) calc(3 * var(--u));\n  background:\n    linear-gradient(180deg, rgba(0, 0, 0, .62), rgba(255, 255, 255, .22) 28%, rgba(255, 255, 255, .34) 42%, transparent 62%, rgba(0, 0, 0, .66)),\n    repeating-linear-gradient(180deg, var(--hi) 0 calc(.7 * var(--u)), var(--mid) calc(.7 * var(--u)) calc(1.4 * var(--u)), var(--low) calc(1.4 * var(--u)) calc(2.2 * var(--u)));\n  box-shadow: 0 0 0 max(.5px, calc(.7 * var(--u))) var(--outline), calc(2 * var(--u)) calc(3 * var(--u)) calc(6 * var(--u)) rgba(0, 0, 0, .35);\n  cursor: pointer;\n  transition: transform 110ms ease-out;\n}\n.watch-crown:active { transform: translateX(calc(-2.5 * var(--u))); }\n.phone-frame[data-form-factor=\"watch\"] .hw { --out: 2.6; }\n.phone-frame[data-form-factor=\"watch-ultra\"] .hw { --out: 13; width: calc(18 * var(--u)); }\n.phone-frame[data-form-factor=\"watch-ultra\"] .watch-crown {\n  right: calc(-15 * var(--u));\n  width: calc(20 * var(--u));\n  border-right: calc(1.6 * var(--u)) solid #ff6a1f;\n}\n.phone-frame[data-form-factor=\"watch-ultra\"] .hw-guard {\n  display: block;\n  position: absolute;\n  right: calc(-11 * var(--u));\n  top: 15%;\n  height: 66%;\n  width: calc(46 * var(--u));\n  border-radius: calc(9 * var(--u));\n  background:\n    linear-gradient(90deg, transparent 75%, #0006 79%, #fff6 94%, #0005),\n    linear-gradient(180deg, var(--hi), var(--lit) 8%, var(--mid) 46%, var(--lit) 88%, var(--low));\n  box-shadow: 0 0 0 max(.5px, calc(.9 * var(--u))) var(--outline), inset calc(-1.4 * var(--u)) 0 0 rgba(255, 255, 255, .45);\n}\n.phone-frame[data-form-factor=\"watch-ultra\"] .hw-action {\n  display: block;\n  position: absolute;\n  left: calc(-4.6 * var(--u));\n  top: calc(var(--at) * var(--u));\n  width: calc(12 * var(--u));\n  height: calc(var(--len) * var(--u));\n  border-radius: calc(3.4 * var(--u)) 0 0 calc(3.4 * var(--u));\n  background: linear-gradient(180deg, #ffa56b, #ff7a2e 12%, #f75f12 70%, #b83c02);\n  box-shadow: 0 0 0 max(.5px, calc(.7 * var(--u))) #4a1a03;\n}\n/* A wider satin edge keeps the tablet rim readable at small scales. */\n.phone-frame[data-form-factor=\"tablet\"] .hw { --out: 7; }\n.phone-frame[data-form-factor=\"tablet\"] { --chamfer: 2.6; --rail: 9; --air-x: 40px; }\n.phone-frame[data-platform=\"android\"][data-finish=\"obsidian\"] {\n  --hi: #e2f1ff; --lit: #90a9bf; --mid: #455d75; --low: #18232e;\n  --chamfer: 1.7; --rail: 5.7;\n}\n.phone-frame[data-platform=\"android\"] .hw { --out: 5.4; }\n.phone-frame[data-form-factor=\"foldable\"][data-finish=\"obsidian\"] { --rail: 4; }\n\n@media (prefers-reduced-motion: reduce) {\n  .phone-frame { animation: none !important; }\n}\n";
 
 exports["mobileFrameCss"] = mobileFrameCss;
+
+  });
+  __agDef("./scene-spec.js", function(exports, __agReq, module) {
+/**
+ * Canonical 3D scene schema normalizer and validator for AGY Design.
+ * Browser-safe ES module with no imports; shared by canvas, stage, compiler and exporter.
+ */
+const SCENE_KINDS = Object.freeze([
+  'box', 'rounded-box', 'sphere', 'cylinder', 'torus', 'plane',
+]);
+
+const DEFAULT_COLOR = '#D97757';
+const GLB_KEYS = ['glbPath', 'glb', 'modelPath', 'glbAsset', 'assetGlb'];
+const LEGACY_KEYS = new Set(['objects', 'lighting', ...GLB_KEYS.slice(1)]);
+const HANDLED_KEYS = new Set(['primitives', 'background', 'lightingPreset', 'glbPath', 'camera']);
+
+const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const readVec3 = (v) => (Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) ? [v[0], v[1], v[2]] : null);
+const readScaleVec = (v) => (Number.isFinite(v) ? [v, v, v] : readVec3(v));
+
+function normalizeHex(value) {
+  if (typeof value !== 'string') return null;
+  const m = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.exec(value.trim());
+  if (!m) return null;
+  const h = m[1];
+  return h.length === 3 ? `#${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}` : `#${h.slice(0, 6)}`;
+}
+
+function firstClamped(values, fallback) {
+  for (const v of values) if (Number.isFinite(v)) return Math.max(0, Math.min(1, v));
+  return fallback;
+}
+
+function readGlbPath(raw) {
+  for (const key of GLB_KEYS) {
+    if (typeof raw[key] !== 'string') continue;
+    const cleaned = raw[key].trim().replace(/^\.\//, '').replace(/^\.design\//, '');
+    if (cleaned) return cleaned;
+  }
+  return null;
+}
+
+function readPrimitiveList(raw) {
+  if (Array.isArray(raw.primitives) && raw.primitives.length > 0) return ['primitives', raw.primitives];
+  if (Array.isArray(raw.objects)) return ['objects', raw.objects];
+  if (Array.isArray(raw.primitives)) return ['primitives', raw.primitives];
+  return [null, []];
+}
+
+function normalizeScale(raw, kind) {
+  const base = readScaleVec(raw.size) ?? (Number.isFinite(raw.radius) ? [raw.radius * 2, raw.radius * 2, raw.radius * 2] : null);
+  const direct = readScaleVec(raw.scale);
+  let scale = base && direct
+    ? [base[0] * direct[0], base[1] * direct[1], base[2] * direct[2]]
+    : (direct ?? base ?? [1, 1, 1]);
+  if (kind === 'plane') {
+    let axis = 1;
+    if (Math.abs(scale[0]) < Math.abs(scale[axis])) axis = 0;
+    if (Math.abs(scale[2]) < Math.abs(scale[axis])) axis = 2;
+    if (Math.abs(scale[axis]) > 0.01) {
+      scale = [...scale];
+      scale[axis] = (scale[axis] < 0 ? -1 : 1) * 0.01;
+    }
+  }
+  return scale;
+}
+
+function normalizePrimitive(raw, position) {
+  const rawKind = raw.kind ?? raw.type ?? raw.primitive;
+  const kind = SCENE_KINDS.includes(rawKind) ? rawKind : 'box';
+  const mat = isObject(raw.material) ? raw.material : null;
+  const rot = readVec3(raw.rotation) ?? [0, 0, 0];
+  const rotation = rot.some((n) => Math.abs(n) > 6.3)
+    ? rot.map((n) => (((n % 360) * Math.PI) / 180) || 0)
+    : rot;
+  const scale = normalizeScale(raw, kind);
+  const out = {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id : `part-${position}`,
+    kind,
+    position: readVec3(raw.position) ?? [0, 0, 0],
+    rotation,
+    scale,
+    color: normalizeHex(raw.color ?? mat?.color) ?? DEFAULT_COLOR,
+    metalness: firstClamped([raw.metalness, raw.metallic, mat?.metalness, mat?.metallic], 0.15),
+    roughness: firstClamped([raw.roughness, mat?.roughness], 0.35),
+  };
+  if (kind === 'torus') {
+    const ringX = Math.abs(scale[0]);
+    out.tube = Number.isFinite(raw.tube) && raw.tube > 0 ? Math.min(raw.tube, ringX / 2) : 0.16 * ringX;
+  }
+  return out;
+}
+
+function normalizeCamera(raw) {
+  if (!isObject(raw)) return null;
+  const cam = {};
+  const position = readVec3(raw.position);
+  const target = readVec3(raw.target);
+  if (position) cam.position = position;
+  if (target) cam.target = target;
+  if (Number.isFinite(raw.fov) && raw.fov > 0) cam.fov = raw.fov;
+  return cam;
+}
+
+/** Normalize any legacy or canonical 3D scene object into the canonical Scene shape. */
+function normalizeScene(raw) {
+  if (!isObject(raw)) return { primitives: [] };
+  const out = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (value !== undefined && !LEGACY_KEYS.has(key) && !HANDLED_KEYS.has(key)) out[key] = value;
+  }
+  const background = normalizeHex(raw.background);
+  if (background) out.background = background;
+  const lighting = typeof raw.lightingPreset === 'string' ? raw.lightingPreset : (typeof raw.lighting === 'string' ? raw.lighting : null);
+  if (lighting !== null) out.lightingPreset = lighting;
+  const camera = normalizeCamera(raw.camera);
+  if (camera) out.camera = camera;
+  const glbPath = readGlbPath(raw);
+  if (glbPath) out.glbPath = glbPath;
+  const [, list] = readPrimitiveList(raw);
+  out.primitives = list.filter(isObject).map((item, i) => normalizePrimitive(item, i + 1));
+  return out;
+}
+
+/** Return plain-English diagnostics for unreadable or fallback parts of a raw scene. */
+function sceneIssues(raw) {
+  if (!isObject(raw)) return ['Scene must be a JSON object.'];
+  const issues = [];
+  if (raw.background !== undefined && !normalizeHex(raw.background)) {
+    issues.push(`background ${JSON.stringify(raw.background)} is not a hex color and will be ignored.`);
+  }
+  const [listName, list] = readPrimitiveList(raw);
+  if (!listName) {
+    if (!readGlbPath(raw)) issues.push('Scene has no "primitives" list and no model path.');
+    return issues;
+  }
+  const shapes = SCENE_KINDS.join(', ');
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i];
+    if (!isObject(item)) { issues.push(`${listName}[${i}] is not an object and will be skipped.`); continue; }
+    const label = typeof item.id === 'string' && item.id.trim() ? `${listName}[${i}] (${JSON.stringify(item.id)})` : `${listName}[${i}]`;
+    const rawKind = item.kind ?? item.type ?? item.primitive;
+    if (rawKind === undefined) issues.push(`${label} has no shape and is drawn as a box. Shapes: ${shapes}.`);
+    else if (!SCENE_KINDS.includes(rawKind)) issues.push(`${label} has the shape ${JSON.stringify(rawKind)}, which is drawn as a box. Shapes: ${shapes}.`);
+    const rawColor = item.color ?? (isObject(item.material) ? item.material.color : undefined);
+    if (rawColor !== undefined && !normalizeHex(rawColor)) {
+      issues.push(`${label} has color ${JSON.stringify(rawColor)}, which is not a hex color; using ${DEFAULT_COLOR}.`);
+    }
+  }
+  return issues;
+}
+
+exports["normalizeScene"] = normalizeScene;
+exports["sceneIssues"] = sceneIssues;
+exports["SCENE_KINDS"] = SCENE_KINDS;
 
   });
   window["__AG_STARTERS__"] = __agReq("./index.js");
@@ -23358,29 +23521,10 @@ exports["STRTree"] = STRTree;
  * - Enforces a <= 128 MiB LRU GPU geometry/texture cache and freezes unfocused 3D boards to snapshots.
  */
 const { clampNumber, projectWorldRectToScreen } = __agReq("./camera.js");
+const { normalizeScene } = __agReq("../../starters/src/scene-spec.js");
+                                                                              
 
-                                    
-              
-                                                          
-                                      
-                                      
-                                   
-                 
-                    
-                     
- 
-
-                              
-                      
-            
-                                        
-                                      
-                 
-    
-                       
                                 
-                    
- 
 
                                  
                   
@@ -23547,7 +23691,21 @@ function mat4Transform(
                 
  
 
-function buildUnitCubeArrays()                                                     {
+                      
+                          
+                        
+ 
+
+                           
+               
+                
+                                    
+                                      
+                                      
+                                         
+ 
+
+function buildUnitCubeArrays()             {
   const faces                                                                             = [
     { n: [0, 0, 1], v: [[-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5]] },
     { n: [0, 0, -1], v: [[0.5, -0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5]] },
@@ -23570,7 +23728,7 @@ function buildUnitCubeArrays()                                                  
   return { positions: new Float32Array(pos), normals: new Float32Array(norm) };
 }
 
-function buildSphereArrays(latBands = 16, lonBands = 24)                                                     {
+function buildSphereArrays(latBands = 16, lonBands = 24)             {
   const pos           = [];
   const norm           = [];
   const pushVertex = (lat        , lon        ) => {
@@ -23590,6 +23748,65 @@ function buildSphereArrays(latBands = 16, lonBands = 24)                        
       pushVertex(lat, lon);
       pushVertex(lat + 1, lon + 1);
       pushVertex(lat, lon + 1);
+    }
+  }
+  return { positions: new Float32Array(pos), normals: new Float32Array(norm) };
+}
+
+function buildCylinderArrays(segments = 24)             {
+  const pos           = [];
+  const norm           = [];
+  const push = (px        , py        , pz        , nx        , ny        , nz        ) => {
+    pos.push(px, py, pz);
+    norm.push(nx, ny, nz);
+  };
+  for (let i = 0; i < segments; i++) {
+    const a0 = (i * 2 * Math.PI) / segments;
+    const a1 = ((i + 1) * 2 * Math.PI) / segments;
+    const c0 = Math.cos(a0), s0 = Math.sin(a0);
+    const c1 = Math.cos(a1), s1 = Math.sin(a1);
+    const x0 = c0 * 0.5, z0 = s0 * 0.5;
+    const x1 = c1 * 0.5, z1 = s1 * 0.5;
+
+    push(x0, -0.5, z0, c0, 0, s0);
+    push(x0, 0.5, z0, c0, 0, s0);
+    push(x1, 0.5, z1, c1, 0, s1);
+    push(x0, -0.5, z0, c0, 0, s0);
+    push(x1, 0.5, z1, c1, 0, s1);
+    push(x1, -0.5, z1, c1, 0, s1);
+
+    push(0, 0.5, 0, 0, 1, 0);
+    push(x1, 0.5, z1, 0, 1, 0);
+    push(x0, 0.5, z0, 0, 1, 0);
+
+    push(0, -0.5, 0, 0, -1, 0);
+    push(x0, -0.5, z0, 0, -1, 0);
+    push(x1, -0.5, z1, 0, -1, 0);
+  }
+  return { positions: new Float32Array(pos), normals: new Float32Array(norm) };
+}
+
+function buildTorusArrays(tubeRatio        , ringSegs = 28, tubeSegs = 16)             {
+  const major = 0.5;
+  const pos           = [];
+  const norm           = [];
+  const pushVertex = (ri        , ti        ) => {
+    const u = (ri * 2 * Math.PI) / ringSegs;
+    const v = (ti * 2 * Math.PI) / tubeSegs;
+    const cu = Math.cos(u), su = Math.sin(u);
+    const cv = Math.cos(v), sv = Math.sin(v);
+    const ringR = major + tubeRatio * cv;
+    pos.push(ringR * cu, ringR * su, tubeRatio * sv);
+    norm.push(cv * cu, cv * su, sv);
+  };
+  for (let ri = 0; ri < ringSegs; ri++) {
+    for (let ti = 0; ti < tubeSegs; ti++) {
+      pushVertex(ri, ti);
+      pushVertex(ri + 1, ti);
+      pushVertex(ri + 1, ti + 1);
+      pushVertex(ri, ti);
+      pushVertex(ri + 1, ti + 1);
+      pushVertex(ri, ti + 1);
     }
   }
   return { positions: new Float32Array(pos), normals: new Float32Array(norm) };
@@ -23635,6 +23852,8 @@ class SharedThreePlane {
           program                      = null;
           cubeMesh                     = null;
           sphereMesh                     = null;
+          cylinderMesh                     = null;
+                   torusMeshes = new Map                     ();
           cssW = 1;
           cssH = 1;
           dpr = 1;
@@ -23675,21 +23894,24 @@ class SharedThreePlane {
     this.canvas.style.height = `${this.cssH}px`;
   }
 
-         upsertBoard(boardId        , worldRect        , spec             , nowMs = Date.now())       {
+         upsertBoard(boardId        , worldRect        , spec         , nowMs = Date.now())       {
+    const normalized = normalizeScene(spec);
+    const estBytes = Math.max(256 * 1024, normalized.primitives.length * 128 * 1024);
     const existing = this.slots.get(boardId);
     if (existing) {
       existing.worldRect = { ...worldRect };
-      existing.spec = spec;
+      existing.spec = normalized;
+      existing.estimatedVramBytes = estBytes;
       existing.dirty = true;
       existing.lastUsedAt = nowMs;
+      this.enforceVramBudget();
       return;
     }
 
-    const estBytes = Math.max(256 * 1024, (spec.objects?.length ?? 2) * 128 * 1024);
     this.slots.set(boardId, {
       boardId,
       worldRect: { ...worldRect },
-      spec,
+      spec: normalized,
       focused: false,
       yaw: 0.65,
       pitch: 0.35,
@@ -23776,29 +23998,82 @@ class SharedThreePlane {
       return null;
     }
 
-    const uploadMesh = (data                                                    )                     => {
-      const posBuf = gl.createBuffer();
-      const normBuf = gl.createBuffer();
-      if (!posBuf || !normBuf) return null;
-      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, data.positions, gl.STATIC_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, data.normals, gl.STATIC_DRAW);
-      return { posBuf, normBuf, count: data.positions.length / 3 };
-    };
-
     this.gl = gl;
     this.program = prog;
-    this.cubeMesh = uploadMesh(buildUnitCubeArrays());
-    this.sphereMesh = uploadMesh(buildSphereArrays());
+    this.cubeMesh = this.uploadMesh(gl, buildUnitCubeArrays());
+    this.sphereMesh = this.uploadMesh(gl, buildSphereArrays());
+    this.cylinderMesh = this.uploadMesh(gl, buildCylinderArrays());
     return gl;
+  }
+
+          uploadMesh(gl                       , data            )                     {
+    const posBuf = gl.createBuffer();
+    const normBuf = gl.createBuffer();
+    if (!posBuf || !normBuf) {
+      if (posBuf) gl.deleteBuffer(posBuf);
+      if (normBuf) gl.deleteBuffer(normBuf);
+      return null;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, data.positions, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, data.normals, gl.STATIC_DRAW);
+    return { posBuf, normBuf, count: data.positions.length / 3 };
+  }
+
+          getTorusMesh(gl                       , part                )                     {
+    const scaleX = Math.max(1e-4, Math.abs(part.scale[0]));
+    const rawRatio = (part.tube ?? scaleX * 0.16) / scaleX;
+    const ratio = Math.max(0.001, Math.min(0.5, Math.round(rawRatio * 1000) / 1000));
+    const key = ratio.toFixed(3);
+    const cached = this.torusMeshes.get(key);
+    if (cached) return cached;
+    const mesh = this.uploadMesh(gl, buildTorusArrays(ratio));
+    if (mesh) this.torusMeshes.set(key, mesh);
+    return mesh;
+  }
+
+          getMeshForPrimitive(gl                       , part                )                     {
+    if (part.kind === 'sphere') return this.sphereMesh;
+    if (part.kind === 'cylinder') return this.cylinderMesh;
+    if (part.kind === 'torus') return this.getTorusMesh(gl, part);
+    return this.cubeMesh;
+  }
+
+          drawPrimitive(
+    gl                       ,
+    locs                 ,
+    vp              ,
+    part                ,
+  )       {
+    const mesh = this.getMeshForPrimitive(gl, part);
+    if (!mesh) return;
+
+    const model = mat4Transform(part.position, part.rotation, part.scale);
+    const mvp = mat4Multiply(vp, model);
+    const col = parseHexToRgb(part.color, [0.85, 0.47, 0.34]);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.posBuf);
+    gl.enableVertexAttribArray(locs.aPos);
+    gl.vertexAttribPointer(locs.aPos, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.normBuf);
+    gl.enableVertexAttribArray(locs.aNorm);
+    gl.vertexAttribPointer(locs.aNorm, 3, gl.FLOAT, false, 0, 0);
+
+    gl.uniformMatrix4fv(locs.uMvp, false, mvp);
+    gl.uniformMatrix4fv(locs.uModel, false, model);
+    gl.uniform3f(locs.uColor, col[0], col[1], col[2]);
+    gl.uniform1f(locs.uMetallic, part.metalness);
+
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
   }
 
   /** Render all visible 3D boards in ONE pass using scissor-rect multiplexing. */
          renderFrame(camera             , dtSec        )       {
     if (this.slots.size === 0 || !this.canvas) return;
     const gl = this.ensureGlContext();
-    if (!gl || !this.program || !this.cubeMesh || !this.sphereMesh) return;
+    if (!gl || !this.program || !this.cubeMesh || !this.sphereMesh || !this.cylinderMesh) return;
 
     gl.disable(gl.SCISSOR_TEST);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -23809,12 +24084,14 @@ class SharedThreePlane {
     gl.enable(gl.DEPTH_TEST);
     gl.useProgram(this.program);
 
-    const aPos = gl.getAttribLocation(this.program, 'aPos');
-    const aNorm = gl.getAttribLocation(this.program, 'aNorm');
-    const uMvp = gl.getUniformLocation(this.program, 'uMvp');
-    const uModel = gl.getUniformLocation(this.program, 'uModel');
-    const uColor = gl.getUniformLocation(this.program, 'uColor');
-    const uMetallic = gl.getUniformLocation(this.program, 'uMetallic');
+    const locs                  = {
+      aPos: gl.getAttribLocation(this.program, 'aPos'),
+      aNorm: gl.getAttribLocation(this.program, 'aNorm'),
+      uMvp: gl.getUniformLocation(this.program, 'uMvp'),
+      uModel: gl.getUniformLocation(this.program, 'uModel'),
+      uColor: gl.getUniformLocation(this.program, 'uColor'),
+      uMetallic: gl.getUniformLocation(this.program, 'uMetallic'),
+    };
 
     for (const slot of this.slots.values()) {
       const sc = computeWebGLScissorRect(slot.worldRect, camera, this.cssW, this.cssH, this.dpr);
@@ -23840,40 +24117,8 @@ class SharedThreePlane {
       const view = mat4LookAt(eye, slot.spec.camera?.target ?? [0, 0, 0], [0, 1, 0]);
       const vp = mat4Multiply(proj, view);
 
-      const objects                      =
-        slot.spec.objects && slot.spec.objects.length > 0
-          ? slot.spec.objects
-          : [
-              { type: 'box', position: [0, 0.1, 0], scale: [1.3, 1.3, 1.3], color: '#D97757', metallic: 0.35 },
-              { type: 'sphere', position: [1.35, -0.1, 0.4], scale: [0.85, 0.85, 0.85], color: '#788C5D', metallic: 0.2 },
-            ];
-
-      for (let i = 0; i < objects.length; i++) {
-        const obj = objects[i];
-        if (!obj) continue;
-        const mesh = obj.type === 'sphere' || obj.type === 'torus' ? this.sphereMesh : this.cubeMesh;
-        const model = mat4Transform(
-          obj.position ?? [0, 0, 0],
-          obj.rotation ?? [0, 0, 0],
-          obj.scale ?? [1, 1, 1],
-        );
-        const mvp = mat4Multiply(vp, model);
-        const col = parseHexToRgb(obj.color, [0.85, 0.47, 0.34]);
-
-        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.posBuf);
-        gl.enableVertexAttribArray(aPos);
-        gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
-
-        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.normBuf);
-        gl.enableVertexAttribArray(aNorm);
-        gl.vertexAttribPointer(aNorm, 3, gl.FLOAT, false, 0, 0);
-
-        gl.uniformMatrix4fv(uMvp, false, mvp);
-        gl.uniformMatrix4fv(uModel, false, model);
-        gl.uniform3f(uColor, col[0], col[1], col[2]);
-        gl.uniform1f(uMetallic, obj.metallic ?? 0.25);
-
-        gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      for (const part of slot.spec.primitives) {
+        this.drawPrimitive(gl, locs, vp, part);
       }
 
       slot.dirty = false;
@@ -23882,19 +24127,25 @@ class SharedThreePlane {
     gl.disable(gl.SCISSOR_TEST);
   }
 
+          deleteMesh(gl                       , mesh                    )       {
+    if (!mesh) return;
+    gl.deleteBuffer(mesh.posBuf);
+    gl.deleteBuffer(mesh.normBuf);
+  }
+
   /** P1-8: Release all WebGL buffers, program, context, and tracked 3D slots. */
          dispose()       {
     if (this.gl) {
-      if (this.cubeMesh) {
-        this.gl.deleteBuffer(this.cubeMesh.posBuf);
-        this.gl.deleteBuffer(this.cubeMesh.normBuf);
-        this.cubeMesh = null;
+      this.deleteMesh(this.gl, this.cubeMesh);
+      this.cubeMesh = null;
+      this.deleteMesh(this.gl, this.sphereMesh);
+      this.sphereMesh = null;
+      this.deleteMesh(this.gl, this.cylinderMesh);
+      this.cylinderMesh = null;
+      for (const mesh of this.torusMeshes.values()) {
+        this.deleteMesh(this.gl, mesh);
       }
-      if (this.sphereMesh) {
-        this.gl.deleteBuffer(this.sphereMesh.posBuf);
-        this.gl.deleteBuffer(this.sphereMesh.normBuf);
-        this.sphereMesh = null;
-      }
+      this.torusMeshes.clear();
       if (this.program) {
         this.gl.deleteProgram(this.program);
         this.program = null;
@@ -28075,6 +28326,11 @@ exports["formatRelativeTime"] = formatRelativeTime;
 exports["normalizeHubProject"] = normalizeHubProject;
 exports["ProjectsHubController"] = ProjectsHubController;
 
+  });
+  __agDef("../../starters/src/scene-spec.js", function(_exports, _req, module) {
+    const ext = window["__AG_STARTERS__"];
+    if (!ext) throw new Error("Missing external global: " + "__AG_STARTERS__");
+    module.exports = ext;
   });
   window["__AG_CANVAS_APP__"] = __agReq("./canvas-app.js");
 })();

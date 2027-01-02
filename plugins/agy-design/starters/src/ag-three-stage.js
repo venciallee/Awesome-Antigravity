@@ -4,6 +4,8 @@
  * with interactive Orbit HUD, camera presets, and built-in offline isometric wireframe fallback.
  */
 
+import { normalizeScene } from './scene-spec.js';
+
 export const THREE_CAMERA_PRESETS = {
   hero: { azimuth: 0.65, elevation: 0.35, distance: 4.2 },
   iso: { azimuth: 0.785, elevation: 0.615, distance: 4.6 },
@@ -103,10 +105,10 @@ export class AgThreeStage extends (typeof HTMLElement !== 'undefined' ? HTMLElem
 
     const dark = (this.getAttribute('data-surface-mode') || this.getAttribute('theme')) === 'dark';
 
-    const spec = this.getSceneDescriptor().inlineScene;
-    if (spec || this.hasAttribute('scene-src') || this.hasAttribute('data-board-id')) {
-      const objects = spec?.primitives ?? spec?.objects;
-      if (!Array.isArray(objects) || !objects.length) {
+    const rawSpec = this.getSceneDescriptor().inlineScene;
+    if (rawSpec || this.hasAttribute('scene-src') || this.hasAttribute('data-board-id')) {
+      const scene = normalizeScene(rawSpec);
+      if (!scene.primitives.length) {
         if (!this.getAttribute('poster')) {
           ctx.fillStyle = dark ? '#fafafa' : '#363636';
           ctx.textAlign = 'center';
@@ -114,7 +116,7 @@ export class AgThreeStage extends (typeof HTMLElement !== 'undefined' ? HTMLElem
         }
         return;
       }
-      this._projectScene(ctx, objects, spec, w, h, ca, sa, ce, se, distance);
+      this._projectScene(ctx, scene, w, h, ca, sa, ce, se, distance);
       return;
     }
 
@@ -176,72 +178,22 @@ export class AgThreeStage extends (typeof HTMLElement !== 'undefined' ? HTMLElem
   }
 
   // Lightweight, orbitable projection for self-contained previews without the
-  // shared Studio renderer. Draw the actual scene geometry in depth order.
-  _projectScene(ctx, objects, spec, w, h, ca, sa, ce, se, distance) {
-    const point = (v, fallback) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) ? v : fallback;
-    const hex = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+  // shared Studio renderer. Draw the normalized scene geometry in depth order.
+  _projectScene(ctx, scene, w, h, ca, sa, ce, se, distance) {
     const faces = [];
-    const cool = /cool|cold/i.test(spec.lighting ?? spec.lightingPreset ?? '');
-    ctx.fillStyle = hex(spec.background) ? spec.background : '#19202a';
+    const cool = /cool|cold/i.test(scene.lightingPreset ?? '');
+    ctx.fillStyle = scene.background ?? '#19202a';
     ctx.fillRect(0, 0, w, h);
     let extent = 1;
-    const center = point(spec.camera?.target, [0, 0, 0]);
-    for (const item of objects) {
-      if (!item || typeof item !== 'object') continue;
-      const [x, y, z] = point(item.position, [0, 0, 0]).map((n, i) => n - center[i]);
-      const diameter = (Number.isFinite(item.radius) ? item.radius * 2 : 1);
-      const [sx, sy, sz] = point(item.size ?? item.scale, [diameter, diameter, diameter]);
-      extent = Math.max(extent, Math.hypot(x, y, z) + Math.hypot(sx, sy, sz) / 2);
-      const [ax, ay, az] = point(item.rotation, [0, 0, 0]);
-      const color = item.material?.color ?? item.color;
-      const base = hex(color) ? color : '#9baab9';
-      const rotated = (u, v, t) => [u * Math.cos(t) - v * Math.sin(t), u * Math.sin(t) + v * Math.cos(t)];
-      function vertex(a, b, c) {
-        [b, c] = rotated(b, c, ax);
-        [c, a] = rotated(c, a, ay);
-        [a, b] = rotated(a, b, az);
-        a += x; b += y; c += z;
-        const depth = a * sa + c * ca;
-        return [a * ca - c * sa, depth * se - b * ce, b * se + depth * ce];
-      }
-      function face(vertices) {
-        const [a,b,c] = vertices;
-        const u = b.map((n,i) => n - a[i]), v = c.map((n,i) => n - a[i]);
-        const nx = u[1]*v[2]-u[2]*v[1], ny = u[2]*v[0]-u[0]*v[2], nz = u[0]*v[1]-u[1]*v[0];
-        const shade = 0.53 + 0.65 * Math.abs(0.34*nx + 0.72*ny - 0.6*nz) / (Math.hypot(nx,ny,nz) || 1);
-        const rgb = [1,3,5].map((k,i) => Math.round(parseInt(base.slice(k,k+2),16) * shade * (cool ? [0.78,0.93,1.12][i] : [1.08,1,0.86][i])));
-        faces.push({ vertices, fill: 'rgb(' + rgb.join(',') + ')', depth: vertices.reduce((a,v) => a + v[2],0)/vertices.length });
-      }
-      const kind = item.kind ?? item.type ?? item.primitive;
-      if (['cylinder','torus','sphere'].includes(kind)) {
-        const ring = kind === 'torus', sphere = kind === 'sphere';
-        const radius = Number.isFinite(item.radius) ? item.radius : sx/2;
-        const tube = Number.isFinite(item.tube) ? item.tube : radius * 0.12;
-        const sections = ring || sphere ? 12 : 1;
-        const surface = (i,j) => {
-          const a = i * Math.PI / 12, b = j * Math.PI / sections;
-          if (ring) {
-            const r = radius + tube * Math.cos(2*b);
-            return vertex(r*Math.cos(a), r*Math.sin(a), tube*Math.sin(2*b));
-          }
-          const r = sphere ? Math.sin(b) : 1;
-          return vertex(sx*r*Math.cos(a)/2, sy*(sphere ? Math.cos(b)/2 : j-0.5), sz*r*Math.sin(a)/2);
-        };
-        for (let j = 0; j < sections; j++) for (let i = 0; i < 24; i++) {
-          face([surface(i,j), surface(i+1,j), surface(i+1,j+1), surface(i,j+1)]);
-        }
-        if (!ring && !sphere) for (const j of [0,1]) face(Array.from({length:24}, (_,i) => surface(i,j)));
-      } else if (['box','rounded-box','plane'].includes(kind)) {
-        const corners = Array.from({length:8}, (_,i) => vertex((i&1 ? 1:-1)*sx/2, (i&2 ? 1:-1)*sy/2, (i&4 ? 1:-1)*sz/2));
-        for (const indices of [[0,1,3,2],[4,5,7,6],[0,1,5,4],[2,3,7,6],[0,2,6,4],[1,3,7,5]]) {
-          face(indices.map(i => corners[i]));
-        }
-      }
+    const center = scene.camera?.target ?? [0, 0, 0];
+    const trig = [ca, sa, ce, se];
+    for (const item of scene.primitives) {
+      extent = Math.max(extent, projectPrimitive(item, center, cool, trig, faces));
     }
-    const zoom = Math.min(w, h) * 1.95 / (distance * extent);
-    for (const {vertices, fill} of faces.sort((a,b) => a.depth - b.depth)) {
+    const zoom = (Math.min(w, h) * 1.95) / (distance * extent);
+    for (const { vertices, fill } of faces.sort((a, b) => a.depth - b.depth)) {
       ctx.beginPath();
-      for (const [x,y] of vertices) ctx.lineTo(w/2 + x*zoom, h/2 + y*zoom);
+      for (const [x, y] of vertices) ctx.lineTo(w / 2 + x * zoom, h / 2 + y * zoom);
       ctx.closePath();
       ctx.fillStyle = ctx.strokeStyle = fill;
       ctx.lineWidth = 0.7;
@@ -389,6 +341,59 @@ export class AgThreeStage extends (typeof HTMLElement !== 'undefined' ? HTMLElem
       });
     });
   }
+}
+
+function rotate2(u, v, t) {
+  return [u * Math.cos(t) - v * Math.sin(t), u * Math.sin(t) + v * Math.cos(t)];
+}
+
+function projectPrimitive(item, center, cool, trig, faces) {
+  const [ca, sa, ce, se] = trig;
+  const [x, y, z] = item.position.map((n, i) => n - center[i]);
+  const [sx, sy, sz] = item.scale;
+  const [ax, ay, az] = item.rotation;
+  const base = item.color;
+  const tint = cool ? [0.78, 0.93, 1.12] : [1.08, 1, 0.86];
+  const vertex = (a, b, c) => {
+    [b, c] = rotate2(b, c, ax);
+    [c, a] = rotate2(c, a, ay);
+    [a, b] = rotate2(a, b, az);
+    a += x; b += y; c += z;
+    const depth = a * sa + c * ca;
+    return [a * ca - c * sa, depth * se - b * ce, b * se + depth * ce];
+  };
+  const face = (vertices) => {
+    const [a, b, c] = vertices;
+    const u = b.map((n, i) => n - a[i]), v = c.map((n, i) => n - a[i]);
+    const nx = u[1] * v[2] - u[2] * v[1], ny = u[2] * v[0] - u[0] * v[2], nz = u[0] * v[1] - u[1] * v[0];
+    const shade = 0.53 + 0.65 * Math.abs(0.34 * nx + 0.72 * ny - 0.6 * nz) / (Math.hypot(nx, ny, nz) || 1);
+    const rgb = [1, 3, 5].map((k, i) => Math.round(parseInt(base.slice(k, k + 2), 16) * shade * tint[i]));
+    faces.push({ vertices, fill: `rgb(${rgb.join(',')})`, depth: vertices.reduce((acc, p) => acc + p[2], 0) / vertices.length });
+  };
+  if (item.kind === 'cylinder' || item.kind === 'torus' || item.kind === 'sphere') {
+    const ring = item.kind === 'torus', sphere = item.kind === 'sphere';
+    const tube = ring && sx ? item.tube / Math.abs(sx) : 0;
+    const sections = ring || sphere ? 12 : 1;
+    const surface = (i, j) => {
+      const a = (i * Math.PI) / 12, b = (j * Math.PI) / sections;
+      if (ring) {
+        const r = 0.5 + tube * Math.cos(2 * b);
+        return vertex(sx * r * Math.cos(a), sy * r * Math.sin(a), sz * tube * Math.sin(2 * b));
+      }
+      const r = sphere ? Math.sin(b) : 1;
+      return vertex((sx * r * Math.cos(a)) / 2, sy * (sphere ? Math.cos(b) / 2 : j - 0.5), (sz * r * Math.sin(a)) / 2);
+    };
+    for (let j = 0; j < sections; j++) {
+      for (let i = 0; i < 24; i++) face([surface(i, j), surface(i + 1, j), surface(i + 1, j + 1), surface(i, j + 1)]);
+    }
+    if (!ring && !sphere) for (const j of [0, 1]) face(Array.from({ length: 24 }, (_, i) => surface(i, j)));
+  } else {
+    const corners = Array.from({ length: 8 }, (_, i) => vertex((i & 1 ? 1 : -1) * sx / 2, (i & 2 ? 1 : -1) * sy / 2, (i & 4 ? 1 : -1) * sz / 2));
+    for (const indices of [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]]) {
+      face(indices.map((i) => corners[i]));
+    }
+  }
+  return Math.hypot(x, y, z) + Math.hypot(sx, sy, sz) / 2;
 }
 
 export function registerThreeStageStarter() {
