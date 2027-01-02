@@ -108,17 +108,20 @@ function inspectActions() {
   };
 }
 
+/** Keeps link clicks, form submits and window.open from leaving the board page. */
+export const STAY_ON_PAGE_SCRIPT = `<script>
+      window.open = () => null;
+      document.addEventListener('click', e => { if (e.composedPath().some(n => n instanceof Element && n.matches('a[href]'))) e.preventDefault(); }, true);
+      document.addEventListener('submit', e => e.preventDefault(), true);
+    </script>`;
+
 // Reuse the same network and navigation restrictions for clicks and frame replays.
 export function isolatePreview(html: string): string {
   return html.replace(
     '<head>',
     `<head>
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'">
-    <script>
-      window.open = () => null;
-      document.addEventListener('click', e => { if (e.target.closest('a[href]')) e.preventDefault(); }, true);
-      document.addEventListener('submit', e => e.preventDefault(), true);
-    </script>`,
+    ${STAY_ON_PAGE_SCRIPT}`,
   );
 }
 

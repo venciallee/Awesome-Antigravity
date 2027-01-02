@@ -415,8 +415,14 @@ export class RawCdpClient {
   }
 
   async send<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    if (this.closed) {
+      throw new Error('Browser is closed');
+    }
     if (!this.sessionId) {
       await this.launch();
+    }
+    if (this.closed) {
+      throw new Error('Browser is closed');
     }
     const res = await this.sendRaw({ method, params, sessionId: this.sessionId });
     return res as T;

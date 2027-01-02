@@ -1,7 +1,7 @@
 import { layerHashes, type SourceEdit } from '../storage/source-edit.ts';
 import { checkController } from '../eval/static-probes.ts';
 import { renderSavedBoard } from '../eval/board-render.ts';
-import { probeResult, savedBoardResult } from './picture-results.ts';
+import { lookResult, probeResult, savedBoardResult } from './picture-results.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -481,11 +481,29 @@ export function createDesignMcpServer(opts?: {
   const defaultWorkspaceRoot = resolve(opts?.defaultWorkspaceRoot ?? process.cwd());
   const server = new DesignMcpServer({ name: 'agy-design', version: '0.1.0' });
 
-  const savedBoard = (workspaceRoot: string, board: BoardEntry, status: string, data: Record<string, unknown>) =>
+  const savedBoard = (
+    workspaceRoot: string,
+    board: BoardEntry,
+    status: string,
+    data: Record<string, unknown>,
+    sources: readonly string[],
+  ) =>
     opts?.pictures === false || board.renderMode === 'webgl-3d' || board.file.endsWith('.scene.json')
       ? okResult(status, data)
-      : savedBoardResult(workspaceRoot, status, data, () => renderSavedBoard(workspaceRoot, board.id,
-        { pluginRoot, timeoutMs: opts?.renderTimeoutMs }));
+      : savedBoardResult(
+          workspaceRoot,
+          status,
+          data,
+          () => renderSavedBoard(workspaceRoot, board.id, { pluginRoot, timeoutMs: opts?.renderTimeoutMs }),
+          process.env,
+          sources,
+          async () => (await import('../eval/board-look.ts')).lookAtBoard(
+            workspaceRoot,
+            board.id,
+            { at: [0, 0.5, 1] },
+            { pluginRoot },
+          ),
+        );
 
   const APP_ONLY_META = { ui: { visibility: ['app'] } };
   const OPEN_CANVAS_META = {
@@ -1110,6 +1128,7 @@ export function createDesignMcpServer(opts?: {
           ueIdCount: compiled.ueIdIndex.length,
           diagnostics: compiled.diagnostics,
         },
+        [compiled.html, compiled.css, compiled.js],
       );
     },
   );
@@ -1178,6 +1197,7 @@ export function createDesignMcpServer(opts?: {
         board,
         `Patched board "${board.id}" (rev=${manifest.rev}, hash=${board.contentHash}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, preview=${preview.previewFile}).`,
         { rev: manifest.rev, board, previewFile: preview.previewFile, interactionWarnings, diagnostics: compiled.diagnostics },
+        [compiled.html, compiled.css, compiled.js],
       );
     },
   );
@@ -1310,6 +1330,74 @@ export function createDesignMcpServer(opts?: {
       }
       return probeResult(workspaceRoot, res.summary, lines.join('\n'), res.renders ?? [],
         res as unknown as Record<string, unknown>);
+    },
+  );
+
+  // 10b. Look at Board over Time (cross-module contract: runtime/src/eval/board-look.ts)
+  server.registerTool(
+    {
+      name: 'design_look',
+      title: 'Look at a Board over Time',
+      description:
+        'Take frames of one HTML board over time and after clicks or drags, side by side in one picture, with the share of pixels that changed between frames. Use it on anything that moves or reacts. A still picture cannot show whether motion works.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['boardId'],
+        properties: {
+          workspaceRoot: { type: 'string' },
+          boardId: { type: 'string' },
+          at: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 6,
+            items: { type: 'number', minimum: 0, maximum: 10 },
+            description: 'Seconds after the board appeared, rising. Default [0, 1, 2, 4].',
+          },
+          steps: {
+            type: 'array',
+            maxItems: 6,
+            description: 'Done in order on the same page after the last time in "at". One frame after each.',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                click: {
+                  type: 'string',
+                  description: 'data-ue-id of the element to click. Specify either click or drag, not both.',
+                },
+                drag: {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['ueId', 'dx', 'dy'],
+                  description: 'Drag the element with this data-ue-id by dx and dy pixels. Specify either click or drag, not both.',
+                  properties: {
+                    ueId: { type: 'string', description: 'data-ue-id of the element to drag.' },
+                    dx: { type: 'number' },
+                    dy: { type: 'number' },
+                  },
+                },
+                waitMs: { type: 'integer', minimum: 0, maximum: 5000, default: 400 },
+              },
+            },
+          },
+        },
+      },
+    },
+    async (args) => {
+      const workspaceRoot = resolveWorkspaceRoot(args, defaultWorkspaceRoot);
+      const boardId = typeof args.boardId === 'string' ? args.boardId.trim() : '';
+      if (!boardId) throw new Error('boardId is required');
+      const { boardId: _boardId, workspaceRoot: _workspaceRoot, ...rest } = args;
+      const mod = await import('../eval/board-look.ts');
+      const look = await mod.lookAtBoard(
+        workspaceRoot,
+        boardId,
+        rest as import('../eval/board-look.ts').LookRequest,
+        { pluginRoot },
+      );
+      const env = opts?.pictures === false ? { ...process.env, AGY_DESIGN_INLINE_RENDER: '0' } : process.env;
+      return lookResult(workspaceRoot, boardId, look, env);
     },
   );
 
