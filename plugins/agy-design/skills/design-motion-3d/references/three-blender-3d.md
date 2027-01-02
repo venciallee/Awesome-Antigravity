@@ -4,7 +4,7 @@ AGY Design unifies **offline Three.js interactive staging** (Plane 2 of `ui://ag
 
 ## 1. Declarative `.scene.json` Contract (CSP-Safe, Zero `eval`)
 
-Store 3D boards at `.design/boards/<id>.scene.json` and bind them in `.design/canvas.json` (`renderMode: "webgl-3d"`):
+Store 3D boards at `.design/boards/<name>.scene.json` and bind them in `.design/canvas.json` (`renderMode: "webgl-3d"`):
 
 ```json
 {
@@ -40,10 +40,14 @@ Store 3D boards at `.design/boards/<id>.scene.json` and bind them in `.design/ca
 ## 2. Two-Tier Engine Strategy (`design_render_3d`)
 
 1. **Blender Installed (`engine: "auto"` -> `"blender"`)**:
-   - Invokes `blender --background --factory-startup --python-exit-code 1 scripts/blender_runner.py` on `.design/boards/<id>.scene.json`.
-   - Builds clean beveled procedural geometry, PBR shaders, studio 3-point lighting, exports an **uncompressed `.glb`** (`export_draco_mesh_compression_enable=False` so Three.js loads it without WASM decoders) to `.design/assets/3d/<id>.glb`, and renders multi-angle AgX studio PNGs to `.design/snapshots/`.
+   - Invokes `blender --background --factory-startup --python-exit-code 1 scripts/blender_runner.py` on `.design/boards/<name>.scene.json`.
+   - Builds clean beveled procedural geometry, PBR shaders, studio 3-point lighting, exports an **uncompressed `.glb`** (`export_draco_mesh_compression_enable=False` so Three.js loads it without WASM decoders) to `.design/assets/3d/<name>.glb`, and renders multi-angle AgX studio PNGs to `.design/assets/3d/` next to the model as `<name>-<view>.png`.
 2. **Blender Absent (`engine: "auto"` -> `"three"`)**:
    - Gracefully degrades with zero errors: Plane 2 renders the declarative `objects[]` primitives directly in the shared scissored `THREE.WebGLRenderer` with procedural `RoomEnvironment` IBL and optional Chromium snapshot capture.
+
+Here `<name>` is the board's own file name from `boards/<name>.scene.json` — the id itself when it has only letters, digits, `-` and `_`, and a cleaned id with a hash otherwise (`v1.2` -> `v1-2-0e4f5bce`). Take output paths from the `renders` and `glbPath` fields that `design_render_3d` returns instead of building them from the id.
+
+For an id without a saved scene, `design_render_3d` creates a starter scene, returns its path as `starterScene`, and says so in its answer: save the board with `design_upsert_board` first.
 
 ## 3. 3D Visual Craft Rules
 

@@ -7,6 +7,7 @@ Invocation:
     --spec .design/boards/hero.scene.json \
     --out-dir .design/assets/3d \
     --out-glb .design/assets/3d/hero.glb \
+    --name hero \
     --views hero,front
 """
 
@@ -28,6 +29,7 @@ def parse_args(argv):
     parser.add_argument("--spec", required=True, help="Path to .scene.json")
     parser.add_argument("--out-dir", required=True, help="Output directory for renders")
     parser.add_argument("--out-glb", required=False, help="Output path for uncompressed .glb")
+    parser.add_argument("--name", required=False, help="Base name for renders and .glb (defaults to scene id)")
     parser.add_argument("--views", default="hero", help="Comma-separated views: hero,front,side,top,turntable")
     parser.add_argument("--engine", default="CYCLES", choices=["CYCLES", "EEVEE"], help="Preferred render engine")
     parser.add_argument("--samples", type=int, default=48, help="Render samples")
@@ -235,7 +237,8 @@ def main():
     scene.render.resolution_y = 720
 
     warnings = []
-    glb_out = args.out_glb or os.path.join(args.out_dir, f"{spec.get('id', 'scene')}.glb")
+    base_name = args.name or spec.get("id") or "scene"
+    glb_out = args.out_glb or os.path.join(args.out_dir, f"{base_name}.glb")
 
     # Export CSP-safe uncompressed .glb (no Draco WASM decoder required in Three.js MCP App)
     if bpy.context.mode != "OBJECT":
@@ -263,7 +266,6 @@ def main():
 
     renders = []
     requested_views = [v.strip() for v in args.views.split(",") if v.strip()]
-    board_id = spec.get("id", "scene")
 
     for view in requested_views:
         if view == "turntable":
@@ -271,14 +273,14 @@ def main():
             for f in range(frames):
                 ang = (2.0 * math.pi * f) / frames
                 aim_camera(cam_obj, (3.8 * math.sin(ang), -3.8 * math.cos(ang), 1.8))
-                out_png = os.path.join(args.out_dir, f"{board_id}-turntable-{f + 1:03d}.png")
+                out_png = os.path.join(args.out_dir, f"{base_name}-turntable-{f + 1:03d}.png")
                 scene.render.filepath = out_png
                 bpy.ops.render.render(write_still=True)
                 renders.append(out_png)
         else:
             loc = view_presets.get(view, view_presets["hero"])
             aim_camera(cam_obj, loc)
-            out_png = os.path.join(args.out_dir, f"{board_id}-{view}.png")
+            out_png = os.path.join(args.out_dir, f"{base_name}-{view}.png")
             scene.render.filepath = out_png
             bpy.ops.render.render(write_still=True)
             renders.append(out_png)
