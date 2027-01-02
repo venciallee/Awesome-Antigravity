@@ -71,7 +71,7 @@ Try `node plugins/agy-design/evals/visual.mjs find "mobile focus"` from the repo
 
 With Chrome or Chromium, the default `design_probe` checks HTML previews at 390×844, 498×800, 768×1024 and 1440×900. See `viewports` in the report for each result and failure screenshot. Page overflow, squeezed text, clipping or overlaps block acceptance. Custom layouts may need their own container queries. Static checks alone cannot verify fit.
 
-**The agent sees what it draws.** With Chrome or Chromium, every HTML board that the agent saves or patches comes back to it as a picture at the board's own size, with the long edge limited to 1568 px. `design_probe` shows up to four boards this way before it lists its findings. A save takes longer because of this, by at most 8 seconds. If no picture can be made, the board is still saved and the result says why. 3D scenes are saved without a picture.
+**The agent sees what it draws.** With Chrome or Chromium, every HTML board that the agent saves or patches comes back to it as a picture at up to twice the board's size, long edge at most 1568 px. Drawing it after a save loads nothing remote, so remote images and fonts are missing from it. `design_probe` shows up to four boards this way before it lists its findings. A save takes longer because of this, by at most 8 seconds. If no picture can be made, the board is still saved and the result says why. 3D scenes are saved without a picture.
 
 These pictures go to the model as part of the tool result. They show everything visible on the board, including your local images. Keep anything you do not want to send out of the board, or turn the pictures off: add `"env": { "AGY_DESIGN_INLINE_RENDER": "0" }` to the `agy-design` server in the plugin's `mcp_config.json` and reopen Antigravity. Tool results then contain only the path of each picture, which an agent with file access can still open. The latest picture of a board and the one before it are stored in `.design/.cache/renders/`.
 
@@ -264,7 +264,7 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 安装 Chrome 或 Chromium 后，`design_probe` 默认在 390×844、498×800、768×1024、1440×900 四种窗口下检查 HTML 预览。报告中的 `viewports` 列出每个窗口的结果和失败截图。检测到页面横向溢出、文字挤成窄列、裁切或重叠时，验收不通过。自定义布局可能还需补充容器查询。仅靠静态检查无法确认适配效果。
 
-**Agent 能看到自己画的画板。** 安装 Chrome 或 Chromium 后，Agent 每次保存或修改 HTML 画板，都会收到这张画板的图片。图片按画板原尺寸生成，长边不超过 1568 px。`design_probe` 也会先给出最多 4 张画板图片，再列出检查结果。保存因此会变慢，最多多等 8 秒。图片生成失败时画板照常保存，结果里会写明原因。3D 场景保存后不附图片。
+**Agent 能看到自己画的画板。** 安装 Chrome 或 Chromium 后，Agent 每次保存或修改 HTML 画板，都会收到这张画板的图片。图片最大为画板尺寸的两倍，长边不超过 1568 px。保存时生成图片不会联网，所以图里看不到远程图片和远程字体。`design_probe` 也会先给出最多 4 张画板图片，再列出检查结果。保存因此会变慢，最多多等 8 秒。图片生成失败时画板照常保存，结果里会写明原因。3D 场景保存后不附图片。
 
 这些图片会随工具结果发送给模型，画板上看得见的内容都在图里，包括你的本地图片。不想发送的内容不要放进画板，也可以关闭图片：在插件的 `mcp_config.json` 里给 `agy-design` 服务加上 `"env": { "AGY_DESIGN_INLINE_RENDER": "0" }`，再重新打开 Antigravity。关闭后工具结果只包含图片路径，能读取文件的 Agent 仍可自行打开图片。每张画板最近一次和上一次的图片保存在 `.design/.cache/renders/`。
 
