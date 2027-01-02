@@ -1,3 +1,4 @@
+import { replyText } from './reply-text.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -47,7 +48,7 @@ test('study compares line lengths while keeping real source, interactions and re
     assert(!JSON.stringify(inventory(dir,r.proof!.runId)).includes(shot.file));
   }
   assert(!JSON.stringify(study).includes(sample));
-  assert.match(reply.content[0]!.text,/temporary balanced wrap/);
+  assert.match(replyText(reply.content),/temporary balanced wrap/);
   assert.deepEqual(readFileSync(join(dir,'.design',board.file)),saved);
   assert(r.interactions?.some(s=>s.click==='select' && s.passed));
 });

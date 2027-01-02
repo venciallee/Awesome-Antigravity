@@ -26,18 +26,20 @@ after(() => {
 describe('Contact Sheet Framing Alignment', () => {
   it('centers mixed portrait and landscape boards inside uniform matte stage tiles', () => {
     const html = buildContactSheetHtml([
-      { boardId: 'ios-01', label: 'iOS Home', imageBase64: 'AAAA', p0: 0, p1: 0 },
-      { boardId: 'mac-01', label: 'macOS Workbench', imageBase64: 'BBBB', p0: 0, p1: 1 },
-      { boardId: 'and-01', label: 'Android Pass', imageBase64: 'CCCC', p0: 1, p1: 0 },
-      { boardId: 'ios-02', label: 'iOS Detail', imageBase64: 'DDDD', p0: 0, p1: 0 },
-      { boardId: 'and-02', label: 'Android Detail', imageBase64: 'EEEE', p0: 0, p1: 0 },
-      { boardId: 'mac-02', label: 'macOS Inspector', imageBase64: 'FFFF', p0: 0, p1: 0 },
+      { boardId: 'ios-01', label: 'iOS Home', imageBase64: 'AAAA' },
+      { boardId: 'mac-01', label: 'macOS Workbench', imageBase64: 'BBBB' },
+      { boardId: 'and-01', label: 'Android Pass', imageBase64: 'CCCC' },
+      { boardId: 'ios-02', label: 'iOS Detail', imageBase64: 'DDDD' },
+      { boardId: 'and-02', label: 'Android Detail', imageBase64: 'EEEE' },
+      { boardId: 'mac-02', label: 'macOS Inspector', imageBase64: 'FFFF' },
     ]);
     assert.match(html, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
     assert.match(html, /\.stage\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*center;/);
     assert.match(html, /\.stage img\s*\{[^}]*object-fit:\s*contain;/);
     assert.match(html, /<div class="stage">/);
     assert.match(html, /data:image\/png;base64,AAAA/, 'contact sheet must default to lossless PNG data URIs');
+    assert.match(html, /<span class="title">iOS Home<\/span>/, 'each thumbnail carries the board name only');
+    assert.doesNotMatch(html, /P0|P1|badge/, 'the sheet must not carry a verdict');
   });
 
   it('calibrates HIER-HOLLOW-01 to >56% void AND <30% coverage while exempting minimal-hero / game-hud / editorial layouts', () => {

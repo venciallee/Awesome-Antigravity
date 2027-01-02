@@ -1,3 +1,4 @@
+import { replyText } from './reply-text.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -63,7 +64,7 @@ test('live observations reference only captured successful frames, without copyi
   assert(issues.every(x=>x.boardId==='one'&&x.ueId==='left'));
   const good=[...r.structuredContent.interactions,...r.structuredContent.playback].filter(x=>x.passed&&x.screenshot);
   assert(issues.every(x=>good.some(step=>x.message.includes(step.screenshot!))));
-  assert.match(r.content[0]!.text,/ROW-STATE-CHANGE one\/left/);
+  assert.match(replyText(r.content),/ROW-STATE-CHANGE one\/left/);
   assert.doesNotMatch(JSON.stringify(issues),/extra-private-copy/);
 });
 

@@ -1,3 +1,4 @@
+import { replyText } from './reply-text.ts';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -463,7 +464,7 @@ test(
     const screenshot=result.interactions!.find(i=>i.boardId==='after'&&i.click==='read')?.screenshot;
     assert.ok(screenshot);
     const file='.design/.eval/'+result.proof!.runId+'/'+screenshot;
-    assert(payload.content[0]!.text.includes(file));
+    assert(replyText(payload.content).includes(file));
     assert(readFileSync(join(root,file)).length>300);
     assert(
       result.findings.some((f) => f.id === 'ACTION-HIDDEN' && f.boardId === 'always' && f.ueId === 'discard'),

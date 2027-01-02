@@ -16,18 +16,29 @@ import {
   patchElementStylesInHtml, patchElementTextInHtml,
 } from './html-patcher.js';
 import {
-  assertBoardMutable, atomicWriteFile, atomicWriteJson, compileTokensToCss,
+  assertBoardMutable, atomicWriteFile, atomicWriteJson, boardCommentsPathV2, compileTokensToCss,
   defaultTokensJson, detectTopologyFormat, ensureDesignWorkspace, getDesignDir,
   isWorkspaceInitialized, makeBoardUid, persistBoardSidecarV2, readBoardMetaV2,
   readBoardSource, readComments, readManifest, readProjectV2Header, readSessionState, readTweaks,
-  recordRecentProject, resolveDesignPath, shortHash, withBoardLock, writeComments,
+  recordRecentProject, resolveDesignPath, separateSharedBoardFiles, shortHash, withBoardLock, writeComments,
   writeManifestBack, writeSessionState,
 } from './topology.js';
+import {
+  boardStem,
+  chooseNewBoardStem,
+  findSharedBoardFiles,
+  isPathRecordedByOtherBoard,
+  legacyBoardFileStem,
+                           
+                       
+} from './board-files.js';
 
 // Re-export all extracted storage & escaping APIs so callers stay 100% backward compatible.
 export { escapeHtmlText } from '../shared/escape.js';
+export { findSharedBoardFiles };
+                                                     
 export {
-  DESIGN_DIR_NAME, DEFAULT_DESIGN_GITIGNORE, sha256Hex, shortHash, makeBoardUid,
+  DESIGN_DIR_NAME, DEFAULT_DESIGN_GITIGNORE, boardFileStem, sha256Hex, shortHash, makeBoardUid,
   getDesignDir, resolveDesignPath, recursiveSortKeys, atomicWriteFile, atomicWriteJson,
   ensureDesignGitignore, detectTopologyFormat, isWorkspaceInitialized, readSessionState, writeSessionState,
   acquireBoardLock, withBoardLock, assertBoardMutable, compileTokensToCss, compileTweaksToCss,
@@ -148,8 +159,11 @@ function hasBoardOverlap(
                                      
  
 
-function sanitizeBoardFileId(boardId        )         {
-  return boardId.replace(/[^a-zA-Z0-9_-]/g, '-');
+/** File names are built from board ids. Boards that already have such an id keep it. */
+function assertNewBoardId(boardId        )       {
+  if (/[/\\\0]/.test(boardId) || boardId === '.' || boardId === '..') {
+    throw new Error(`Board id ${JSON.stringify(boardId)} must not contain "/", "\\" or NUL, or be "." or "..".`);
+  }
 }
 
 export function collectReferencedComponentNames(workspaceRoot        , html        )           {
@@ -193,14 +207,19 @@ export function collectReferencedComponentNames(workspaceRoot        , html     
 export function readBoardBundle(workspaceRoot        , boardId        )              {
   const { board, source } = readBoardSource(workspaceRoot, boardId);
   const modBoard = board                     ;
-  const safeId = sanitizeBoardFileId(board.id);
+  const stem = boardStem(board);
+  let manifest                            ;
+  const getManifest = ()                 => (manifest ??= readManifest(workspaceRoot));
 
-  const candidateCssRel = modBoard.cssFile ?? `boards/${safeId}.css`;
+  const candidateCssRel = modBoard.cssFile ?? `boards/${stem}.css`;
   let css = '';
   let cssFile                    ;
   try {
     const cssFull = resolveDesignPath(workspaceRoot, candidateCssRel);
-    if (existsSync(cssFull)) {
+    if (
+      existsSync(cssFull) &&
+      (modBoard.cssFile || !isPathRecordedByOtherBoard(getManifest(), candidateCssRel, board.id))
+    ) {
       css = readFileSync(cssFull, 'utf8');
       cssFile = candidateCssRel;
     }
@@ -208,12 +227,15 @@ export function readBoardBundle(workspaceRoot        , boardId        )         
     // Ignore invalid cssFile path
   }
 
-  const candidateLogicRel = modBoard.logicFile ?? `logic/${safeId}.js`;
+  const candidateLogicRel = modBoard.logicFile ?? `logic/${stem}.js`;
   let logicJs = '';
   let logicFile                    ;
   try {
     const logicFull = resolveDesignPath(workspaceRoot, candidateLogicRel);
-    if (existsSync(logicFull)) {
+    if (
+      existsSync(logicFull) &&
+      (modBoard.logicFile || !isPathRecordedByOtherBoard(getManifest(), candidateLogicRel, board.id))
+    ) {
       logicJs = readFileSync(logicFull, 'utf8');
       logicFile = candidateLogicRel;
     }
@@ -278,7 +300,17 @@ export function readBoardBundle(workspaceRoot        , boardId        )         
   };
 }
 
-export function editBoardLayer(root        , id        , edit            ) {
+export function editBoardLayer(
+  root        ,
+  id        ,
+  edit            ,
+)   
+                           
+                           
+                   
+                     
+                                      
+  {
   if (!edit || !['html', 'css', 'logicJs'].includes(edit.layer)) throw new Error('Invalid source layer');
   const prior = readManifest(root).boards[id];
   if (!prior || prior.id !== id) throw new Error('Board not found: ' + id);
@@ -292,13 +324,23 @@ export function editBoardLayer(root        , id        , edit            ) {
     const source = layerSource(root, board, edit.layer);
     if (!source) throw new Error('Missing source layer: ' + edit.layer);
     const next = editSource(source.text, edit);
+    let separatedFrom                                 ;
     if (next !== source.text) {
-      atomicWriteFile(source.file, next);
+      separatedFrom = separateSharedBoardFiles(root, manifest, board);
+      const target = layerSource(root, board, edit.layer);
+      if (!target) throw new Error('Missing source layer: ' + edit.layer);
+      atomicWriteFile(target.file, next);
       if (edit.layer === 'html') board.contentHash = shortHash(next);
       manifest.rev++;
       writeManifestBack(root, manifest, { touchedBoardIds: [id],edgesDirty:edit.layer==='html' && syncBoardLinks(manifest,id,next) });
     }
-    return { manifest, board, cssFile: board.cssFile, logicFile: board.logicFile };
+    return {
+      manifest,
+      board,
+      cssFile: board.cssFile,
+      logicFile: board.logicFile,
+      ...(separatedFrom ? { separatedFrom } : {}),
+    };
   });
 }
 
@@ -329,9 +371,16 @@ export function upsertBoard(
                           
                            
    ,
-)                                                                                               {
+)   
+                           
+                           
+                   
+                     
+                                      
+  {
   const manifest = ensureDesignWorkspace(workspaceRoot);
   const existing = manifest.boards[input.id]                                 ;
+  if (!existing) assertNewBoardId(input.id);
   if(input.exploration && existing && existing.zone!=='exploration')throw Error('Use a new board ID for an exploration');
   assertBoardMutable(existing, { forceReopen: input.forceReopen });
 
@@ -380,8 +429,12 @@ export function upsertBoard(
     }
 
     const ext = renderMode === 'webgl-3d' ? '.scene.json' : '.html';
-    const safeId = sanitizeBoardFileId(input.id);
-    const relFile = existing?.file ?? `boards/${safeId}${ext}`;
+    const plainId = legacyBoardFileStem(input.id);
+    const separatedFrom = existing
+      ? separateSharedBoardFiles(workspaceRoot, manifest, existing)
+      : undefined;
+    const stem = existing ? boardStem(existing) : chooseNewBoardStem(manifest, input.id);
+    const relFile = existing?.file ?? `boards/${stem}${ext}`;
     const fullPath = resolveDesignPath(workspaceRoot, relFile);
 
     const fileContent =
@@ -390,38 +443,50 @@ export function upsertBoard(
         : (input.html ??
           (existing && existsSync(fullPath)
             ? readFileSync(fullPath, 'utf8')
-            : `<div data-ue-id="root-${safeId}" data-screen-label="${input.label ?? safeId}"></div>\n`));
+            : `<div data-ue-id="root-${plainId}" data-screen-label="${input.label ?? plainId}"></div>\n`));
 
     atomicWriteFile(fullPath, fileContent);
     const contentHash = shortHash(fileContent);
 
-    // Optional separated board stylesheet (.design/boards/<safeId>.css)
+    // Optional separated board stylesheet (.design/boards/<stem>.css)
     let cssFile                     = existing?.cssFile;
     if (typeof input.css === 'string') {
-      const relCss = `boards/${safeId}.css`;
+      const relCss = cssFile ?? `boards/${stem}.css`;
       const cssBody = input.css.endsWith('\n') || input.css.length === 0 ? input.css : `${input.css}\n`;
       atomicWriteFile(resolveDesignPath(workspaceRoot, relCss), cssBody);
       cssFile = relCss;
-    } else if (!cssFile && existsSync(resolveDesignPath(workspaceRoot, `boards/${safeId}.css`))) {
-      cssFile = `boards/${safeId}.css`;
+    } else if (!cssFile) {
+      const candidateCss = `boards/${stem}.css`;
+      if (
+        existsSync(resolveDesignPath(workspaceRoot, candidateCss)) &&
+        !isPathRecordedByOtherBoard(manifest, candidateCss, input.id)
+      ) {
+        cssFile = candidateCss;
+      }
     }
 
-    // Optional separated controller JS (.design/logic/<safeId>.js)
+    // Optional separated controller JS (.design/logic/<stem>.js)
     let logicFile                     = existing?.logicFile;
     if (typeof input.logicJs === 'string') {
-      const relLogic = `logic/${safeId}.js`;
+      const relLogic = logicFile ?? `logic/${stem}.js`;
       const logicBody =
         input.logicJs.endsWith('\n') || input.logicJs.length === 0
           ? input.logicJs
           : `${input.logicJs}\n`;
       atomicWriteFile(resolveDesignPath(workspaceRoot, relLogic), logicBody);
       logicFile = relLogic;
-    } else if (!logicFile && existsSync(resolveDesignPath(workspaceRoot, `logic/${safeId}.js`))) {
-      logicFile = `logic/${safeId}.js`;
+    } else if (!logicFile) {
+      const candidateLogic = `logic/${stem}.js`;
+      if (
+        existsSync(resolveDesignPath(workspaceRoot, candidateLogic)) &&
+        !isPathRecordedByOtherBoard(manifest, candidateLogic, input.id)
+      ) {
+        logicFile = candidateLogic;
+      }
     }
 
     const boardIndex = Object.keys(manifest.boards).length + (existing ? 0 : 1);
-    const defaultLabel = `${String(boardIndex).padStart(2, '0')} ${safeId}`;
+    const defaultLabel = `${String(boardIndex).padStart(2, '0')} ${plainId}`;
 
     const ueSpecPath = join(getDesignDir(workspaceRoot), 'ue-spec.json');
     const specVersionHash = existsSync(ueSpecPath) ? shortHash(readFileSync(ueSpecPath)) : existing?.specVersionHash;
@@ -464,6 +529,7 @@ export function upsertBoard(
       board,
       ...(cssFile ? { cssFile } : {}),
       ...(logicFile ? { logicFile } : {}),
+      ...(separatedFrom ? { separatedFrom } : {}),
     };
   });
 }
@@ -492,38 +558,43 @@ export function copyBoard(
   newBoardId        ,
   opts                                                                                                                                                           ,
 )                                                  {
+  assertNewBoardId(newBoardId);
   const manifest = readManifest(workspaceRoot);
   const src = manifest.boards[sourceBoardId];
   if (!src) throw new Error(`Source board not found: ${sourceBoardId}`);
   if (opts?.refreshTheme) return refreshThemeBoard(workspaceRoot,src,manifest.boards[newBoardId],opts.targetTheme);
-  if (!newBoardId || Object.hasOwn(Object.prototype,newBoardId) || Object.keys(manifest.boards).some(key=>sanitizeBoardFileId(key)===sanitizeBoardFileId(newBoardId))) throw new Error('Board ID already in use');
+  if (!newBoardId || Object.hasOwn(Object.prototype,newBoardId) || Object.hasOwn(manifest.boards, newBoardId)) throw new Error('Board ID already in use');
   const srcFull = resolveDesignPath(workspaceRoot, src.file);
   const mode=opts?.targetTheme;
   if(mode && (src.themePair || Object.values(manifest.boards).some(b=> b.themePair?.sourceId===src.id && b.status!=='archived'))) throw Error('This board already has a theme pair. Use an ordinary copy for a new direction.');
   if(mode && !src.file.endsWith('.html')) throw Error('Only HTML boards support a theme pair.');
   const original=readFileSync(srcFull, 'utf8');
   const sourceContent = mode?themeMarkup(original,mode):original;
-  const safeNewId = newBoardId.replace(/[^a-zA-Z0-9_-]/g, '-');
+  const newStem = chooseNewBoardStem(manifest, newBoardId);
   const suffix = src.file.endsWith('.scene.json') ? '.scene.json' : extname(src.file) || '.html';
-  const relFile = `boards/${safeNewId}${suffix}`;
+  const relFile = `boards/${newStem}${suffix}`;
   atomicWriteFile(resolveDesignPath(workspaceRoot, relFile), sourceContent);
 
   const srcMod = src                     ;
-  const srcSafeId = sanitizeBoardFileId(src.id);
-  const srcCssRel = srcMod.cssFile ?? `boards/${srcSafeId}.css`;
+  const srcStem = boardStem(src);
+  const srcCssRel = srcMod.cssFile ?? `boards/${srcStem}.css`;
   let copiedCssFile                    ;
-  const srcCssFull = resolveDesignPath(workspaceRoot, srcCssRel);
-  if (existsSync(srcCssFull)) {
-    copiedCssFile = `boards/${safeNewId}.css`;
-    atomicWriteFile(resolveDesignPath(workspaceRoot, copiedCssFile), readFileSync(srcCssFull, 'utf8'));
+  if (srcMod.cssFile || !isPathRecordedByOtherBoard(manifest, srcCssRel, src.id)) {
+    const srcCssFull = resolveDesignPath(workspaceRoot, srcCssRel);
+    if (existsSync(srcCssFull)) {
+      copiedCssFile = `boards/${newStem}.css`;
+      atomicWriteFile(resolveDesignPath(workspaceRoot, copiedCssFile), readFileSync(srcCssFull, 'utf8'));
+    }
   }
 
-  const srcLogicRel = srcMod.logicFile ?? `logic/${srcSafeId}.js`;
+  const srcLogicRel = srcMod.logicFile ?? `logic/${srcStem}.js`;
   let copiedLogicFile                    ;
-  const srcLogicFull = resolveDesignPath(workspaceRoot, srcLogicRel);
-  if (existsSync(srcLogicFull)) {
-    copiedLogicFile = `logic/${safeNewId}.js`;
-    atomicWriteFile(resolveDesignPath(workspaceRoot, copiedLogicFile), readFileSync(srcLogicFull, 'utf8'));
+  if (srcMod.logicFile || !isPathRecordedByOtherBoard(manifest, srcLogicRel, src.id)) {
+    const srcLogicFull = resolveDesignPath(workspaceRoot, srcLogicRel);
+    if (existsSync(srcLogicFull)) {
+      copiedLogicFile = `logic/${newStem}.js`;
+      atomicWriteFile(resolveDesignPath(workspaceRoot, copiedLogicFile), readFileSync(srcLogicFull, 'utf8'));
+    }
   }
 
   const copied                    = {
@@ -790,7 +861,8 @@ export function patchBoard(
     }
 
     if (contentChanged) {
-      atomicWriteFile(fullPath, source);
+      separateSharedBoardFiles(workspaceRoot, manifest, board                     );
+      atomicWriteFile(resolveDesignPath(workspaceRoot, board.file), source);
       board.contentHash = shortHash(source);
     }
     if (input.meta) {
@@ -1015,13 +1087,15 @@ export function applyOps(
         const b = manifest.boards[op.boardId]                                 ;
         if (b) {
           assertBoardMutable(b);
-          const fullPath = resolveDesignPath(workspaceRoot, b.file);
-          if (existsSync(fullPath)) unlinkSync(fullPath);
-          const delSafeId = sanitizeBoardFileId(b.id);
-          const delCssPath = resolveDesignPath(workspaceRoot, b.cssFile ?? `boards/${delSafeId}.css`);
-          if (existsSync(delCssPath)) unlinkSync(delCssPath);
-          const delLogicPath = resolveDesignPath(workspaceRoot, b.logicFile ?? `logic/${delSafeId}.js`);
-          if (existsSync(delLogicPath)) unlinkSync(delLogicPath);
+          const delStem = boardStem(b);
+          const unlinkIfUnshared = (relPath        )       => {
+            if (isPathRecordedByOtherBoard(manifest, relPath, b.id)) return;
+            const full = resolveDesignPath(workspaceRoot, relPath);
+            if (existsSync(full)) unlinkSync(full);
+          };
+          unlinkIfUnshared(b.file);
+          unlinkIfUnshared(b.cssFile ?? `boards/${delStem}.css`);
+          unlinkIfUnshared(b.logicFile ?? `logic/${delStem}.js`);
           delete manifest.boards[op.boardId];
           for (const [edgeId, edge] of Object.entries(manifest.edges)) {
             if (edge.sourceBoardId === op.boardId) {
@@ -1148,6 +1222,7 @@ export function applyOps(
   for (const boardId of dirtyBoardIds) {
     const board = manifest.boards[boardId] ;
     const content = boardContentCache.get(boardId) ;
+    separateSharedBoardFiles(workspaceRoot, manifest, board                     );
     atomicWriteFile(resolveDesignPath(workspaceRoot, board.file), content);
     board.contentHash = shortHash(content);
     if(syncBoardLinks(manifest,board.id,content))edgesDirty=true;
@@ -1217,14 +1292,16 @@ function removeBoardFilesAndManifestEntry(
   if (!opts?.allowFrozen) {
     assertBoardMutable(b);
   }
-  const fullPath = resolveDesignPath(workspaceRoot, b.file);
-  if (existsSync(fullPath)) unlinkSync(fullPath);
-  const safeId = sanitizeBoardFileId(b.id);
-  const cssPath = resolveDesignPath(workspaceRoot, b.cssFile ?? `boards/${safeId}.css`);
-  if (existsSync(cssPath)) unlinkSync(cssPath);
-  const logicPath = resolveDesignPath(workspaceRoot, b.logicFile ?? `logic/${safeId}.js`);
-  if (existsSync(logicPath)) unlinkSync(logicPath);
-  const commentsShard = join(getDesignDir(workspaceRoot), 'boards', `${safeId}.comments.json`);
+  const stem = boardStem(b);
+  const unlinkIfUnshared = (relPath        )       => {
+    if (isPathRecordedByOtherBoard(manifest, relPath, b.id)) return;
+    const full = resolveDesignPath(workspaceRoot, relPath);
+    if (existsSync(full)) unlinkSync(full);
+  };
+  unlinkIfUnshared(b.file);
+  unlinkIfUnshared(b.cssFile ?? `boards/${stem}.css`);
+  unlinkIfUnshared(b.logicFile ?? `logic/${stem}.js`);
+  const commentsShard = boardCommentsPathV2(workspaceRoot, b.id);
   if (existsSync(commentsShard)) unlinkSync(commentsShard);
 
   delete manifest.boards[boardId];

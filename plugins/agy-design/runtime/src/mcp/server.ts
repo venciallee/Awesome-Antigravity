@@ -13,12 +13,15 @@ import { recentChecks } from '../eval/plan-history.ts';
 import { currentProof,recordReview } from '../eval/proof.ts';
 import { layerHashes, type SourceEdit } from '../storage/source-edit.ts';
 import { checkController, controlChanges } from '../eval/static-probes.ts';
+import { renderSavedBoard } from '../eval/board-render.ts';
+import { probeResult, savedBoardResult } from './picture-results.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import type {
   ApplyOp,
+  BoardEntry,
   BoardPlatform,
   BoardRenderMode,
   BoardStatus,
@@ -44,6 +47,7 @@ import {
   createDesignProject,
   detectProjectSource,
   ensureDesignWorkspace,
+  findSharedBoardFiles,
   getDiffPair,
   hasExplicitRegistryOverride,
   isEphemeralTempPath,
@@ -497,12 +501,22 @@ function loadCanvasHtml(pluginRoot: string): string {
 export function createDesignMcpServer(opts?: {
   probeSignal?: AbortSignal;
   createOnly?: boolean;
+  /** False when no model reads the results, so that saves do not wait for a browser. */
+  pictures?: boolean;
+  /** How long a save may wait for its picture. BOARD_RENDER_TIMEOUT_MS by default. */
+  renderTimeoutMs?: number;
   pluginRoot?: string;
   defaultWorkspaceRoot?: string;
 }): DesignMcpServer {
   const pluginRoot = resolve(opts?.pluginRoot ?? getDefaultPluginRoot());
   const defaultWorkspaceRoot = resolve(opts?.defaultWorkspaceRoot ?? process.cwd());
   const server = new DesignMcpServer({ name: 'agy-design', version: '0.1.0' });
+
+  const savedBoard = (workspaceRoot: string, board: BoardEntry, status: string, data: Record<string, unknown>) =>
+    opts?.pictures === false || board.renderMode === 'webgl-3d' || board.file.endsWith('.scene.json')
+      ? okResult(status, data)
+      : savedBoardResult(status, data, () => renderSavedBoard(workspaceRoot, board.id,
+        { pluginRoot, timeoutMs: opts?.renderTimeoutMs }));
 
   const APP_ONLY_META = { ui: { visibility: ['app'] } };
   const OPEN_CANVAS_META = {
@@ -1099,11 +1113,25 @@ export function createDesignMcpServer(opts?: {
         return okResult(JSON.stringify(current),current);
       }
       const hashes = target ? layerHashes(workspaceRoot, target) : undefined;
+      const sharedBoardFiles = findSharedBoardFiles(manifest);
+      const sharedBoardIds = [...new Set(sharedBoardFiles.flatMap((s) => s.boardIds))].sort();
+      const sharedNote =
+        sharedBoardFiles.length > 0
+          ? ` Warning: boards ${sharedBoardIds.map((id) => `"${id}"`).join(', ')} share files, so they hold only what was saved last. Saving or editing one of them gives that board its own files.`
+          : '';
       return okResult(
-        `Manifest "${manifest.title}" rev=${manifest.rev}, boards=${Object.keys(manifest.boards).length}, edges=${Object.keys(manifest.edges).length}, openComments=${openComments}` + (hashes ? ` layerHashes=${JSON.stringify(hashes)}` : ''),
-        { manifest, ...(hashes ? { layerHashes: hashes } : {}), tweaksCount: tweaks.controls.length, openComments,
+        `Manifest "${manifest.title}" rev=${manifest.rev}, boards=${Object.keys(manifest.boards).length}, edges=${Object.keys(manifest.edges).length}, openComments=${openComments}` +
+          (hashes ? ` layerHashes=${JSON.stringify(hashes)}` : '') +
+          sharedNote,
+        {
+          manifest,
+          ...(hashes ? { layerHashes: hashes } : {}),
+          ...(sharedBoardFiles.length > 0 ? { sharedBoardFiles } : {}),
+          tweaksCount: tweaks.controls.length,
+          openComments,
           designContext: designContext(workspaceRoot,manifest,target?.id,args.taskKind),
-          proof: currentProof(workspaceRoot,typeof args.runId==='string'?args.runId:undefined) },
+          proof: currentProof(workspaceRoot,typeof args.runId==='string'?args.runId:undefined),
+        },
       );
     },
   );
@@ -1153,7 +1181,7 @@ export function createDesignMcpServer(opts?: {
       name: 'design_upsert_board',
       title: 'Create or Update Artboard',
       description:
-        'Create or replace a single artboard (.design/boards/<id>.html or .scene.json, plus optional separated boards/<id>.css and logic/<id>.js), auto-compile all 4 layers, and return compact board metadata.',
+        'Create or replace a single artboard (.design/boards/<id>.html or .scene.json, plus optional separated boards/<id>.css and logic/<id>.js), auto-compile all 4 layers, and return compact board metadata and, for an HTML board, a picture of it.',
       inputSchema: {
         type: 'object',
         required: ['id'],
@@ -1257,7 +1285,7 @@ export function createDesignMcpServer(opts?: {
       const compareControls = !opts?.createOnly && (typeof args.html === 'string' ||
         (args.sourceEdit as SourceEdit | undefined)?.layer === 'html');
       const previous = compareControls ? earlierControls(workspaceRoot, id) : [];
-      const { manifest, board, cssFile, logicFile } = args.sourceEdit !== undefined
+      const { manifest, board, cssFile, logicFile, separatedFrom } = args.sourceEdit !== undefined
         ? editBoardLayer(workspaceRoot, id, args.sourceEdit as SourceEdit)
         : upsertBoard(workspaceRoot, {
         createOnly: opts?.createOnly,
@@ -1295,13 +1323,27 @@ export function createDesignMcpServer(opts?: {
         ...(logicFile ? [`logic=${logicFile}`] : []),
         `preview=${preview.previewFile}`,
       ];
-      return okResult(
-        `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, ${extraFiles.join(', ')}). layerHashes=${JSON.stringify(hashes)}` + controllerNotes(interactionWarnings),
+      let separatedNote = '';
+      if (separatedFrom) {
+        const quotedOthers = separatedFrom.sharedWith.map((b) => `"${b}"`);
+        const others =
+          quotedOthers.length === 1
+            ? quotedOthers[0]!
+            : `${quotedOthers.slice(0, -1).join(', ')} and ${quotedOthers[quotedOthers.length - 1]}`;
+        const keepVerb = quotedOthers.length === 1 ? 'keeps' : 'keep';
+        const pronoun = quotedOthers.length === 1 ? 'it' : 'them';
+        separatedNote = ` Board "${board.id}" shared files with ${others} (${separatedFrom.files.join(', ')}). "${board.id}" now has its own files. ${others} ${keepVerb} the old ones, which hold whatever was saved last, so check ${pronoun}.`;
+      }
+      return savedBoard(
+        workspaceRoot,
+        board,
+        `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, ${extraFiles.join(', ')}). layerHashes=${JSON.stringify(hashes)}${separatedNote}` + controllerNotes(interactionWarnings),
         {
           rev: manifest.rev,
           board,
           ...(cssFile ? { cssFile } : {}),
           ...(logicFile ? { logicFile } : {}),
+          ...(separatedFrom ? { separatedFrom } : {}),
           previewFile: preview.previewFile,
           layerHashes: hashes,
           interactionWarnings,
@@ -1375,7 +1417,9 @@ export function createDesignMcpServer(opts?: {
       ];
       const preview = writeStandaloneBoardPreview(workspaceRoot, board.id, { pluginRoot });
       recordRecentProject(workspaceRoot);
-      return okResult(
+      return savedBoard(
+        workspaceRoot,
+        board,
         `Patched board "${board.id}" (rev=${manifest.rev}, hash=${board.contentHash}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, preview=${preview.previewFile}).` + controllerNotes(interactionWarnings),
         { rev: manifest.rev, board, previewFile: preview.previewFile, interactionWarnings, diagnostics: compiled.diagnostics },
       );
@@ -1557,12 +1601,13 @@ export function createDesignMcpServer(opts?: {
           ? args.activePacks.filter((x): x is string => typeof x === 'string')
           : args.repeatBaseline===true ? undefined : manifest.activePacks,
         pluginRoot,
+        pictures: opts?.pictures !== false,
       });
       const severityRank: Record<string, number> = { P0: 0, P1: 1, P2: 2 };
       const sortedFindings = [...(res.findings ?? [])].sort(
         (a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9),
       );
-      const lines: string[] = [res.summary];
+      const lines: string[] = [];
       const sceneViews=res.viewports?.filter(v=>v.scene && v.width<=390);
       if (sceneViews?.length) lines.push('Inspect portrait framing, buffer size and touch controls after scaling. Canvas hit areas need separate input tests. '+JSON.stringify(sceneViews.slice(0,5).map(v=>[v.boardId,v.width,v.scene,v.screenshot])));
       if (res.scenePairs?.length) lines.push('Compare the reference, actual frame and crop in this run. Inspect silhouette, light, material and fine detail independently. Visual match unverified. '+JSON.stringify(res.scenePairs.slice(0,4)));
@@ -1837,7 +1882,7 @@ export function createDesignMcpServer(opts?: {
         lines.push('Revision '+c.status+' against '+c.before+'. '+JSON.stringify({changed:c.changed.slice(0,12),regressions:c.regressions.slice(0,12),missing:c.missing.slice(0,12),prior:Object.fromEntries(Object.entries(c.prior).slice(0,12))}));
       }
       if (res.contactSheetPath) {
-        lines.push(`Contact sheet: ${res.contactSheetPath}`);
+        lines.unshift(`Contact sheet: ${res.contactSheetPath}`);
       }
       const maxInlineFindings = 12;
       for (const f of sortedFindings.slice(0, maxInlineFindings)) {
@@ -1857,9 +1902,10 @@ export function createDesignMcpServer(opts?: {
       if (recent && recent.plans.some(p => p.runId !== res.proof?.runId)) {
         lines.push('Related historical checks. Each result covers only its own scope. ' +
           'Repeat each relevant plan separately with baselineRunId and repeatBaseline:true. ' + JSON.stringify(recent));
-        return okResult(lines.join('\n'), { ...res, recentChecks: recent });
+        return probeResult(workspaceRoot, res.summary, lines.join('\n'), res.renders ?? [], { ...res, recentChecks: recent });
       }
-      return okResult(lines.join('\n'), res as unknown as Record<string, unknown>);
+      return probeResult(workspaceRoot, res.summary, lines.join('\n'), res.renders ?? [],
+        res as unknown as Record<string, unknown>);
     },
   );
 

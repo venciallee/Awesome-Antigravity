@@ -1,3 +1,4 @@
+import { replyText } from './reply-text.ts';
 import { test } from 'node:test';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -55,7 +56,7 @@ test(
       params: { name: 'design_probe', arguments: { workspaceRoot: root, boardIds, layers: [1, 3] } },
     });
     const result = reply?.result as { content: { text: string }[]; structuredContent: RunDesignProbeResult };
-    assert.match(result.content[0]!.text, /temporary plain labels/);
+    assert.match(replyText(result.content), /temporary plain labels/);
     const res = result.structuredContent,
       trial = res.compositions?.tags?.labelStudy;
     assert(trial);

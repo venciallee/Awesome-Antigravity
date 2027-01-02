@@ -2,6 +2,7 @@ import {
   closeSync,
   constants as fsConstants,
   existsSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -14,6 +15,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
                                                    
+import { boardStem } from './board-files.js';
 import {
   atomicWriteJson,
   ensureDesignWorkspace,
@@ -21,6 +23,7 @@ import {
   readManifest,
   sha256Hex,
 } from './workspace.js';
+import { rendersDir, renderStem } from './render-files.js';
 import { computeAssetReferenceGraph, getAssetManifestPath, readAssetManifest } from './assets.js';
 
 const GC_LOCK_TTL_MS = 30_000;
@@ -140,6 +143,10 @@ export async function runDesignGc(
     const fingerprintBefore = computeWorkspaceFingerprint(workspaceRoot);
     const manifest = readManifest(workspaceRoot);
     const liveBoardIds = new Set(Object.keys(manifest.boards));
+    const liveBoardKeys = new Set        ([
+      ...liveBoardIds,
+      ...Object.values(manifest.boards).map((b) => boardStem(b)),
+    ]);
     const liveBoardHashes = new Set(Object.values(manifest.boards).map((b) => b.contentHash));
 
     const assetGraph = computeAssetReferenceGraph(workspaceRoot);
@@ -154,7 +161,9 @@ export async function runDesignGc(
       for (const file of readdirSync(cacheBoardsDir).sort()) {
         const abs = join(cacheBoardsDir, file);
         const boardPrefix = file.split('.')[0] ?? '';
-        const isLiveBoard = liveBoardIds.has(boardPrefix);
+        const isLiveBoard =
+          liveBoardKeys.has(boardPrefix) ||
+          (boardPrefix.startsWith('preview-') && liveBoardKeys.has(boardPrefix.slice('preview-'.length)));
         let stale = !isLiveBoard;
         if (isLiveBoard && file.endsWith('.json')) {
           try {
@@ -181,8 +190,8 @@ export async function runDesignGc(
     const snapshotsDir = join(designDir, 'snapshots');
     if (existsSync(snapshotsDir)) {
       for (const file of readdirSync(snapshotsDir).sort()) {
-        const boardId = file.split('.')[0] ?? '';
-        if (!liveBoardIds.has(boardId)) {
+        const boardPrefix = file.split('.')[0] ?? '';
+        if (!liveBoardKeys.has(boardPrefix)) {
           const abs = join(snapshotsDir, file);
           candidates.push({
             absPath: abs,
@@ -191,6 +200,27 @@ export async function runDesignGc(
             reason: 'orphaned-snapshot',
           });
         }
+      }
+    }
+
+    // Renders of boards that no longer exist in .design/.cache/renders/
+    let rendersRoot                = null;
+    try {
+      rendersRoot = rendersDir(workspaceRoot);
+    } catch (error) {
+      warnings.push(`Left saved renders alone: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (rendersRoot) {
+      const liveStems = new Set([...liveBoardIds].map(renderStem));
+      for (const file of readdirSync(rendersRoot).sort()) {
+        if (!file.endsWith('.jpg') || liveStems.has(file.split('.')[0] )) continue;
+        const abs = join(rendersRoot, file);
+        candidates.push({
+          absPath: abs,
+          relPath: `.cache/renders/${file}`,
+          sizeBytes: lstatSync(abs).size,
+          reason: 'orphaned-render',
+        });
       }
     }
 

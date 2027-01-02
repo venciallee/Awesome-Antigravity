@@ -1,3 +1,4 @@
+import { replyText } from './reply-text.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -75,7 +76,7 @@ test('one delivery stays separate from two rendered studies and preserves the ob
   const r=await call('design_probe',{boardIds:['one','two'],layers:[1,3]});
   assert.equal(r.structuredContent.studies.length,1);
   assert.equal(r.structuredContent.studies[0].status,'rearranged');
-  assert.match(r.content[0]!.text,/Rendered alternatives/);
+  assert.match(replyText(r.content),/Rendered alternatives/);
   assert.deepEqual(JSON.parse(readFileSync(r.structuredContent.reportPath,'utf8')).studies,r.structuredContent.studies);
   assert(!JSON.stringify(r.structuredContent.studies).includes('Field notes'));
   assert.deepEqual(Object.keys(computeSourceHashes(root).boards),['final']);

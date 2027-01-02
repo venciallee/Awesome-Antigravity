@@ -1,3 +1,4 @@
+import { replyText } from './reply-text.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
@@ -93,7 +94,7 @@ test(
     const r = result.structuredContent;
     const study = r.compositions?.[boardId]?.reflowStudy;
     assert.ok(study, JSON.stringify(r.findings));
-    assert.match(result.content[0]!.text, /Temporary layouts/);
+    assert.match(replyText(result.content), /Temporary layouts/);
     assert.equal(study.rows, 'list');
     assert.equal(study.checked, 1);
     assert.equal(study.step, 1);

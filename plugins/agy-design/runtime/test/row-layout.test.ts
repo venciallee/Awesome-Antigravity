@@ -1,3 +1,4 @@
+import { replyText } from './reply-text.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -20,7 +21,7 @@ test('authored row measurements group visible siblings and preserve the real lin
     const r=msg?.result as {isError?:boolean; content:{text:string}[];structuredContent:Record<string,any>};
     assert(!r.isError,r.content[0]?.text);
     const latest=JSON.parse(readFileSync(join(root,'.design/.eval/latest.json'),'utf8'));
-    return {rows:latest.compositions[id]?.rowGroups,summary:r.content[0]!.text};
+    return {rows:latest.compositions[id]?.rowGroups,summary:replyText(r.content)};
   }
   const item=(id:string,extra='')=>`<article data-design-role="item" data-ue-id="${id}">
     <div><div>First <b>choice</b></div><div>Sample <span>123</span>${extra}</div></div>

@@ -11,6 +11,7 @@ import type {
   CompileDiagnostic,
   UeIdNodeSummary,
 } from '../types.ts';
+import { boardStem } from '../storage/board-files.ts';
 import {
   atomicWriteJson,
   getDesignDir,
@@ -1276,7 +1277,8 @@ export function compileBoard(
   const cacheKey = shortHash(
     `${boardId}:${contentHash}:${shortHash(tokensCss)}:${compStyles.hash}:${partHashes}:${iconHashes}:${shortHash(boardCss)}:${shortHash(logicJs)}:${COMPILER_VERSION}`,
   );
-  const cachePath = join(getDesignDir(workspaceRoot), '.cache', 'boards', `${boardId}.${cacheKey}.json`);
+  const stem = boardStem(board);
+  const cachePath = join(getDesignDir(workspaceRoot), '.cache', 'boards', `${stem}.${cacheKey}.json`);
 
   if (!opts?.bypassCache && existsSync(cachePath)) {
     try {

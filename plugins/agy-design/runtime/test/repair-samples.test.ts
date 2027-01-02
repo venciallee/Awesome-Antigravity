@@ -1,3 +1,4 @@
+import { replyText } from './reply-text.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -35,9 +36,9 @@ test('failed visibility reports the shared scroll window and omits independent r
   assert.equal(sample.passed,false);
   assert.deepEqual(sample.repair?.readingWindow,{targets:2,span:960,available:130,clippedBy:'container'});
   assert(!JSON.stringify(sample.repair).includes('Synthetic example'));
-  assert.match(r.content[0]!.text,/full result boxes/);
-  assert.match(r.content[0]!.text,/replay-recipes\.md/);
-  assert.doesNotMatch(r.content[0]!.text,/layout-scale\.md/);
+  assert.match(replyText(r.content),/full result boxes/);
+  assert.match(replyText(r.content),/replay-recipes\.md/);
+  assert.doesNotMatch(replyText(r.content),/layout-scale\.md/);
   const verified=await server.handleMessage({id:2,jsonrpc:'2.0',method:'tools/call',params:{
     name:'design_probe',arguments:{boardIds:['choices'],layers:[3],interactionChecks:[{
       boardId:'choices',click:'start',expect:[{ueId:'result',text:'Synthetic example',change:'updates'}],
@@ -45,7 +46,7 @@ test('failed visibility reports the shared scroll window and omits independent r
   }});
   const ok=verified?.result as {content:{text:string}[];structuredContent:{interactions:InteractionResult[]}};
   assert.ok(ok.structuredContent.interactions.some(s=>s.mode==='journey'&&s.passed));
-  assert.doesNotMatch(ok.content[0]!.text,/replay-recipes\.md|layout-scale\.md/);
+  assert.doesNotMatch(replyText(ok.content),/replay-recipes\.md|layout-scale\.md/);
 });
 
 test('the paired success must match the board and occurrence; keep distinct failure kinds and scales', () => {
@@ -165,9 +166,9 @@ test(
       assert(existsSync(join(root, s.image)));
     }
     assert(!JSON.stringify(group).includes('Internal-Example'));
-    assert.match(content[0]!.text, /Compare action failures/);
-    assert.match(content[0]!.text, /two consecutive changes/);
-    assert.match(content[0]!.text, /surrounding text/);
+    assert.match(replyText(content), /Compare action failures/);
+    assert.match(replyText(content), /two consecutive changes/);
+    assert.match(replyText(content), /surrounding text/);
   },
 );
 

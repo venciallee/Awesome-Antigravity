@@ -1,3 +1,4 @@
+import { replyText } from './reply-text.ts';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { mkdtempSync, rmSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -35,7 +36,7 @@ function setup(t: TestContext) {
       content: { text: string }[];
       structuredContent: Record<string, any>;
     };
-    if (result.isError) throw Error(result.content[0]!.text);
+    if (result.isError) throw Error(replyText(result.content));
     return result.structuredContent;
   };
   return { root, studio };
@@ -286,5 +287,5 @@ test('a fitted overview reports its actual reduction separately from a reflowing
   const fit = list.find(v => v.boardId === 'ios' && v.width === 390)?.fitScale;
   assert(fit && Math.abs(fit - 390 / 1600) < 0.002);
   assert(list.some(v => v.boardId === 'web') && list.every(v => v.boardId !== 'web' || v.fitScale === undefined));
-  assert.match(result.content[0]!.text, /ios at 390px shows 24% scale/);
+  assert.match(replyText(result.content), /ios at 390px shows 24% scale/);
 });

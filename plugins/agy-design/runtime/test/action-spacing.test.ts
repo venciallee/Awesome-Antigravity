@@ -1,3 +1,4 @@
+import { replyText } from './reply-text.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
@@ -74,7 +75,7 @@ test(
       ),
     );
     assert.doesNotMatch(JSON.stringify(layout.actionSpacing), /Secret|Rotate/);
-    const summary = r.content[0]!.text.split('\n').find((s) => s.includes('Inspect grouping'));
+    const summary = replyText(r.content).split('\n').find((s) => s.includes('Inspect grouping'));
     assert.match(summary ?? '', /editor/);
     assert.doesNotMatch(summary ?? '', /"wide"/);
   },

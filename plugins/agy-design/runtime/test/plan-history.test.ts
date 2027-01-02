@@ -1,3 +1,4 @@
+import { replyText } from './reply-text.ts';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -147,7 +148,7 @@ test(
     assert.equal(second.structuredContent.scopeDifferences[0].changed[0].click, 'open');
     assert.equal(second.structuredContent.scopeDifferences[0].missing.length, 0);
     assert(!JSON.stringify(second.structuredContent.scopeDifferences).includes('Reserved'));
-    assert(second.content[0]!.text.includes(id));
+    assert(replyText(second.content).includes(id));
     const latest = join(dir, 'latest.json'),
       prior = readFileSync(latest);
     const read = (boardId: string) =>

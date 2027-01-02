@@ -7,10 +7,8 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import {
-  buildContactSheetHtml,
   buildDomAuditScript,
   buildDynamicTypeClampCheckScript,
-  computeMergedBoardBadgeCounts,
 } from '../src/eval/cdp-probes.ts';
 import {
   apcaContrastLc,
@@ -970,7 +968,7 @@ describe('Static Probes, Anti-Slop, Pack Rules, and Graceful Degraded Design Pro
     assert.doesNotThrow(() => new Function(`return ${tableAuditJs};`), 'extended buildDomAuditScript must be valid JS');
   });
 
-  it('composites translucent ancestor backgrounds back-to-front, exempts device/root shells from HIER-NEST-01, skips CDP on layers:[1], and merges static+CDP contact sheet badge counts', async () => {
+  it('composites translucent ancestor backgrounds back-to-front, exempts device/root shells from HIER-NEST-01, and skips CDP on layers:[1]', async () => {
     const webBoard: BoardEntry = {
       id: 'dogfood-board',
       label: '01 Dogfood',
@@ -1213,23 +1211,6 @@ describe('Static Probes, Anti-Slop, Pack Rules, and Graceful Degraded Design Pro
     } finally {
       rmSync(ws, { recursive: true, force: true });
     }
-
-    // (d) Unified contact sheet badge counts merge static + CDP findings with exact deduplication
-    const staticBoardFindings = [
-      { id: 'HIER-NEST-01', severity: 'P0' as const, boardId: 'b1', ueId: 'c1', message: 'nested', layer: 0 as const },
-      { id: 'TYPE-CJK-01', severity: 'P1' as const, boardId: 'b1', message: 'cjk', layer: 0 as const },
-    ];
-    const cdpBoardFindings = [
-      // Duplicate of static HIER-NEST-01 on same ueId -> must count once, not twice
-      { id: 'HIER-NEST-01', severity: 'P0' as const, boardId: 'b1', ueId: 'c1', message: 'nested', layer: 1 as const },
-      { id: 'L1-CON-WCAG', severity: 'P0' as const, boardId: 'b1', ueId: 't1', message: 'contrast', layer: 1 as const },
-    ];
-    const counts = computeMergedBoardBadgeCounts(staticBoardFindings, cdpBoardFindings);
-    assert.deepEqual(counts, { p0: 2, p1: 1, p2: 0 });
-    const sheetHtml = buildContactSheetHtml([
-      { boardId: 'b1', label: 'Board 1', imageBase64: '', p0: counts.p0, p1: counts.p1 },
-    ]);
-    assert.ok(sheetHtml.includes('P0:2 P1:1'), 'contact sheet tile badge must reflect merged static+CDP counts');
   });
 });
 

@@ -1,3 +1,4 @@
+import { replyText } from './reply-text.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -159,9 +160,9 @@ test('notifications and presses remain observable without claiming a destination
     content: { text: string }[];
     structuredContent: { interactions: { click: string; effect?: string; passed: boolean }[] };
   };
-  assert.match(r.content[0]!.text, /Limited to feedback or a control change: 2\./);
-  assert.match(r.content[0]!.text, /feedback-only \/ note/);
-  assert.match(r.content[0]!.text, /control-only \/ like/);
+  assert.match(replyText(r.content), /Limited to feedback or a control change: 2\./);
+  assert.match(replyText(r.content), /feedback-only \/ note/);
+  assert.match(replyText(r.content), /control-only \/ like/);
   assert(r.structuredContent.interactions.every((x) => x.passed));
   assert.equal(r.structuredContent.interactions.find((x) => x.click === 'insert')?.effect, undefined);
 });

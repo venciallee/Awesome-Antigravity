@@ -19,11 +19,13 @@ import { describeRole } from './role-states.js';
 import { factIdentity } from './frame-facts.js';
 import { readRelationships, runJourneys,                                                   } from './continuity.js';
 import { mountImages } from './preview-assets.js';
+import { captureJpeg, shareOfBudget } from './image-budget.js';
 import { expandHostSelectorsForLightDom } from '../compiler/index.js';
 import { resolvePreviewSurfaceMode } from '../compiler/preview.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { findChromiumBinary, RawCdpClient } from '../export/cdp.js';
+import { boardStem } from '../storage/board-files.js';
                                                                                 
 import { evaluateContrast, parseCssColor } from './contrast.js';
 import { isPackRuleApplicableToPlatform } from './static-probes.js';
@@ -66,7 +68,8 @@ import { auditViewports } from './viewport-probes.js';
                                       
                              
                                  
-                                                                                    
+                                                                                            
+                                               
  
 
                                   
@@ -83,6 +86,7 @@ import { auditViewports } from './viewport-probes.js';
                                    
                                             
                                                
+                                             
                                               
                                      
                                                          
@@ -123,7 +127,7 @@ export function isWebFocus02Applicable(
                                                                                      
  
 
-function buildTweaksLayerCss(tweaks                      )         {
+export function buildTweaksLayerCss(tweaks                      )         {
   if (!tweaks || !Array.isArray(tweaks.controls) || tweaks.controls.length === 0) return '';
   const lines           = ['@layer tweaks {', '  :root, :host {'];
   for (const ctrl of tweaks.controls) {
@@ -136,7 +140,7 @@ function buildTweaksLayerCss(tweaks                      )         {
   return lines.join('\n');
 }
 
-function wrapBoardHtmlForProbe(
+export function wrapBoardHtmlForProbe(
   board            ,
   boardHtml        ,
   tokensCss        ,
@@ -2782,31 +2786,12 @@ export function buildFlowStateMachineAuditScript(board            )         {
   })()`;
 }
 
-export function computeMergedBoardBadgeCounts(
-  staticFindings                        ,
-  cdpFindings                        ,
-)                                         {
-  const dedup = new Map                     ();
-  for (const f of [...staticFindings, ...cdpFindings]) {
-    const key = `${f.id}::${f.boardId}::${f.ueId ?? ''}`;
-    if (!dedup.has(key)) dedup.set(key, f);
-  }
-  const merged = Array.from(dedup.values());
-  return {
-    p0: merged.filter((f) => f.severity === 'P0').length,
-    p1: merged.filter((f) => f.severity === 'P1').length,
-    p2: merged.filter((f) => f.severity === 'P2').length,
-  };
-}
-
 export function buildContactSheetHtml(
   items            
                     
                   
                         
                                           
-               
-               
      ,
 )         {
   const cols = items.length >= 5 ? 3 : 2;
@@ -2817,8 +2802,7 @@ export function buildContactSheetHtml(
     .map(
       (item) => `<div class="cell">
       <div class="hdr">
-        <span class="title">${item.boardId} — ${item.label}</span>
-        <span class="badge ${item.p0 > 0 ? 'p0' : item.p1 > 0 ? 'p1' : 'ok'}">P0:${item.p0} P1:${item.p1}</span>
+        <span class="title">${item.label}</span>
       </div>
       <div class="stage">
         <img src="data:${item.mimeType ?? 'image/png'};base64,${item.imageBase64}" alt="${item.boardId}" />
@@ -2839,10 +2823,6 @@ export function buildContactSheetHtml(
   .cell { display: flex; flex-direction: column; min-width: 0; background: #18181b; border: 1px solid #2b2b30; border-radius: 12px; overflow: hidden; }
   .hdr { flex: 0 0 36px; height: 36px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 12px; font-size: 12px; font-weight: 600; border-bottom: 1px solid #26262b; background: #1c1c20; }
   .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #f4f4f5; }
-  .badge { flex-shrink: 0; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-variant-numeric: tabular-nums; }
-  .badge.ok { background: #143d2b; color: #86efac; }
-  .badge.p1 { background: #52340f; color: #fde68a; }
-  .badge.p0 { background: #5f1818; color: #fecaca; }
   .stage { flex: 0 0 ${stageH}px; height: ${stageH}px; max-height: ${stageH}px; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: 14px; background: #0c0c0e; }
   .stage img { display: block; max-width: 100%; max-height: ${imgMaxH}px; width: auto; height: auto; object-fit: contain; border-radius: 6px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45); }
 </style>
@@ -2872,6 +2852,7 @@ export async function runCdpProbes(
   const findings                = [];
   const screenshots                         = {};
   const snapshots                         = {};
+  const pictures                         = {};
   const frames=new Map                      ();
   const surfaces=new Map                       ();
   const observations=new Map                    ();
@@ -2884,7 +2865,7 @@ export async function runCdpProbes(
     .map(step => step.scene?.conceptBoardId).filter(Boolean));
   const webFocus02ClearedBoardIds           = [];
   const onEntry = new Map                     ();
-  const contactItems                                                                                         = [];
+  const contactItems                                                                 = [];
 
   const shotsDir = join(opts.outputDir, 'shots');
   mkdirSync(shotsDir, { recursive: true });
@@ -2969,10 +2950,24 @@ export async function runCdpProbes(
         }
         // Capture authored colors before temporary font and theme checks can change the DOM.
         // Capture 2x Retina lossless PNG screenshot to disk
+        const stem = boardStem(board);
         const shotBuf = await client.screenshot({ format: 'png' });
-        const shotPath = join(shotsDir, `${board.id}.png`);
+        const shotPath = join(shotsDir, `${stem}.png`);
         writeFileSync(shotPath, shotBuf);
         screenshots[board.id] = shotPath;
+        if (opts.pictureBoardIds?.includes(board.id)) {
+          try {
+            const jpeg = await captureJpeg(client, board, shareOfBudget(opts.pictureBoardIds.length), 2);
+            const picturesDir = join(opts.outputDir, 'renders');
+            mkdirSync(picturesDir, { recursive: true });
+            const picturePath = join(picturesDir, `${stem}.jpg`);
+            writeFileSync(picturePath, jpeg);
+            pictures[board.id] = picturePath;
+          } catch {
+            // The PNG above is the evidence. Continue without a picture in the result.
+          }
+        }
+
         // Keep optional visual observations out of the scoring and action paths.
         if (runLayer1) {
           try {
@@ -2988,7 +2983,6 @@ export async function runCdpProbes(
         // Auto-persist crisp lossless PNG thumbnail + contentHash sidecar into .design/snapshots/
         if (opts.snapshotsDir) {
           try {
-            const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
             const targetW = 480;
             const baseScale = Math.min(1, targetW / Math.max(1, board.w));
             const thumbBuf =
@@ -2998,10 +2992,10 @@ export async function runCdpProbes(
                     format: 'png',
                     clip: { x: 0, y: 0, width: board.w, height: board.h, scale: baseScale },
                   });
-            const snapPath = join(opts.snapshotsDir, `${safeId}.png`);
+            const snapPath = join(opts.snapshotsDir, `${stem}.png`);
             writeFileSync(snapPath, thumbBuf);
             if (board.contentHash) {
-              writeFileSync(join(opts.snapshotsDir, `${safeId}.hash`), `${board.contentHash}\n`, 'utf8');
+              writeFileSync(join(opts.snapshotsDir, `${stem}.hash`), `${board.contentHash}\n`, 'utf8');
             }
             snapshots[board.id] = snapPath;
           } catch {
@@ -3033,7 +3027,7 @@ export async function runCdpProbes(
           const width=Math.max(1,Math.round(Math.min(board.w,board.h*ratio)));
           const height=Math.max(1,Math.round(Math.min(board.h,board.w/ratio)));
           const clip={width,height,x:Math.floor((board.w-width)/2),y:Math.floor((board.h-height)/2)};
-          const file='crops/'+board.id.replace(/[^a-zA-Z0-9_-]/g,'-')+'.png';
+          const file='crops/'+stem+'.png';
           mkdirSync(join(opts.outputDir,'crops'),{recursive:true});
           writeFileSync(join(opts.outputDir,file),await client.screenshot({format:'png',clip}));
           layout.cropImage=file;
@@ -3349,12 +3343,12 @@ export async function runCdpProbes(
             if (layout && !isSpecBoard && ['web', 'ios', 'android'].includes(board.platform)) {
               // Run the optional comparison in isolation. Never replace source
               // shots, shadow existing failures or count a trial as a state.
-              const study = await listStudy(client, board.id, isolatePreview(preview), opts.outputDir)
+              const study = await listStudy(client, stem, isolatePreview(preview), opts.outputDir)
                 .catch(() => undefined);
               if (study && 'labels' in study) layout.labelStudy = study;
               else if (study) layout.listStudy = study;
               if (tryLines) {
-                const alternative = await lineStudy(client, board.id, isolatePreview(preview), opts.outputDir)
+                const alternative = await lineStudy(client, stem, isolatePreview(preview), opts.outputDir)
                   .catch(()=>undefined);
                 if (alternative) layout.lineStudy=alternative;
               }
@@ -3392,7 +3386,7 @@ export async function runCdpProbes(
               try {
                 const [width,height,scale]=wrapSize;
                 await client.setViewport(width,height);
-                const alternative = await lineStudy(client, board.id, isolatePreview(preview), opts.outputDir,scale);
+                const alternative = await lineStudy(client, stem, isolatePreview(preview), opts.outputDir,scale);
                 if (alternative) layout.lineStudy = alternative;
               } catch {
                 // Never replace or invalidate actual viewport evidence with a trial.
@@ -3436,7 +3430,7 @@ export async function runCdpProbes(
             if (layout && item.mobileReflow && !isSpecBoard && board.w > 320 &&
                 /data-design-role[\s\S]+data-design-role/.test(html)) {
               // A temporary responsive comparison cannot substitute for a replay.
-              const trial = await widthStudy(client, board.id, isolatePreview(preview), opts.outputDir, board.w,opts.reflowStudy)
+              const trial = await widthStudy(client, stem, isolatePreview(preview), opts.outputDir, board.w,opts.reflowStudy)
                 .catch(() => undefined);
               if (trial) layout.widthStudy = trial;
               if (trial?.entry) {
@@ -3466,16 +3460,10 @@ export async function runCdpProbes(
         if (clearWebFocus02ForBoard) {
           webFocus02ClearedBoardIds.push(board.id);
         }
-        const staticForBoard = (opts.staticFindingsByBoard?.[board.id] ?? []).filter(
-          (f) => !(clearWebFocus02ForBoard && f.id === 'WEB-FOCUS-02'),
-        );
-        const badgeCounts = computeMergedBoardBadgeCounts(staticForBoard, boardFindings);
         contactItems.push({
           boardId: board.id,
           label: board.label,
           imageBase64: shotBuf.toString('base64'),
-          p0: badgeCounts.p0,
-          p1: badgeCounts.p1,
         });
 
         findings.push(...boardFindings);
@@ -3508,8 +3496,6 @@ export async function runCdpProbes(
         const index=findings.indexOf(issue);
         if(index===-1) continue;
         findings.splice(index,1);
-        const item=contactItems.find(t=>t.boardId===issue.boardId);
-        if(item) item.p1=Math.max(0,item.p1-1);
       }
     }
     // Generate 2x Retina (2560x1920) lossless PNG contact sheet when >= 2 boards captured
@@ -3531,6 +3517,7 @@ export async function runCdpProbes(
       findings,
       screenshots,
       snapshots,
+      pictures,
       contactSheetPath,
       interactions,
       playback,

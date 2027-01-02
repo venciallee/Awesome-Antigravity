@@ -5,8 +5,10 @@ import { createDesignMcpServer, getDefaultPluginRoot, writeStandaloneBoardPrevie
                                                              
                                                          
                                                                  
+import { boardFileStem, boardStem } from '../storage/board-files.js';
 import { upsertBoard } from '../storage/workspace.js';
 import { layerHashes, validateController,                 } from '../storage/source-edit.js';
+                                              
 
                                                            
                               
@@ -58,7 +60,7 @@ export async function runTimedBoard(opts                   )                    
   const remaining = () => Math.floor(budgetMs - (performance.now() - start));
   const controller = new AbortController();
   const server = createDesignMcpServer({ pluginRoot: opts.pluginRoot, defaultWorkspaceRoot: workspaceRoot,
-    createOnly: true, probeSignal: controller.signal });
+    createOnly: true, pictures: false, probeSignal: controller.signal });
   const out             = { status: 'unverified', stage: 'open', timedOut: false, elapsedMs: 0, saves: [], reports: [] };
   const timeout = (target = controller) => {
     out.timedOut = true;
@@ -165,7 +167,9 @@ export async function runTimedBoard(opts                   )                    
       'design_get_manifest', opts.edit ? { boardId: id } : {});
     if (!opts.edit && Object.hasOwn(before.manifest.boards, id)) throw new Error('Use edit mode for an existing board');
     out.layerHashes = before.layerHashes;
-    const previous = `.design/previews/${id}.html`;
+    const existingBoard = before.manifest.boards[id]                                               ;
+    const previewStem = existingBoard ? boardStem(existingBoard) : boardFileStem(id);
+    const previous = `.design/previews/${previewStem}.html`;
     if (opts.edit && existsSync(join(workspaceRoot, previous))) out.previewFile = previous;
     out.stage = 'generate';
     let draft            ;

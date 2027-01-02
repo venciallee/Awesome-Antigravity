@@ -2,6 +2,7 @@ import {localElement} from '../shared/lookup.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RawCdpClient } from '../export/cdp.ts';
+import { boardStem } from '../storage/board-files.ts';
 import type { BoardEntry } from '../types.ts';
 import { entryVisibility, isolatePreview } from './action-probes.ts';
 import type { EvalFinding } from './static-probes.ts';
@@ -354,9 +355,9 @@ export async function auditViewports(
     const longPage =
       mode === 'reflow' && (board.platform === 'web' || board.platform === 'doc') && pageHeight > height + 2;
     if ((scene && width <= 390) || defects.length || longPage || (entry && entry.state !== 'visible') || (longForm && width === 320) || (responsive && width === 320)) {
-      const id = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
+      const stem = boardStem(board);
       mkdirSync(join(outputDir, 'viewports'), { recursive: true });
-      result.screenshot = `viewports/${id}-${width}x${height}${textSample ? '-text200' : ''}.png`;
+      result.screenshot = `viewports/${stem}-${width}x${height}${textSample ? '-text200' : ''}.png`;
       writeFileSync(join(outputDir, result.screenshot), await client.screenshot({ format: 'png' }));
     }
     if (cutLine && result.screenshot) {

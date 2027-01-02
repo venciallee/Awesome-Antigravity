@@ -1,3 +1,4 @@
+import { replyText } from './reply-text.ts';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { readFileSync, writeFileSync, mkdtempSync, rmSync, unlinkSync } from 'node:fs';
@@ -28,8 +29,8 @@ function project(t: TestContext) {
       content: { text: string }[];
       structuredContent: Record<string, any>;
     };
-    if (result.isError) throw Error(result.content[0]!.text);
-    return { message: result.content[0]!.text, data: result.structuredContent };
+    if (result.isError) throw Error(replyText(result.content));
+    return { message: replyText(result.content), data: result.structuredContent };
   }
   return { root, call };
 }

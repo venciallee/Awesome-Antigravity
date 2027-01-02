@@ -1,3 +1,4 @@
+import { replyText } from './reply-text.ts';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
@@ -77,7 +78,7 @@ test('give state restoration guidance only when the destination misses the expec
       params: { name: 'design_probe', arguments: { boardIds: ['start', 'pick'], journeys, layers: [3] } } });
     const result = response?.result as { content: {text: string}[]; structuredContent: { routes: {passed:boolean}[] } };
     assert.equal(result.structuredContent.routes[0]?.passed, text === 'Rooms');
-    assert.equal(result.content[0]!.text.includes('state-family.md'), text !== 'Rooms');
+    assert.equal(replyText(result.content).includes('state-family.md'), text !== 'Rooms');
   }
 });
 

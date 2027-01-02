@@ -4,6 +4,7 @@ import { approvedRoot, readDependency } from '../storage/build-inputs.ts';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { compileBoard, expandHostSelectorsForLightDom } from '../compiler/index.ts';
 import { resolveActivePacks } from '../packs/index.ts';
+import { boardStem } from '../storage/board-files.ts';
 import { compileTweaksToCss, escapeHtmlText, inferMimeType, readManifest, readTweaks, resolveDesignPath } from '../storage/workspace.ts';
 import { previewLayout, reflowSurfaceCss } from './preview-layout.ts';
 import { boardControllerScript, collectReferencedStarterScripts, resolvePreviewSurfaceMode } from '../compiler/preview.ts';
@@ -88,8 +89,8 @@ export function compileStandaloneBoardPreviewHtml(
   const layout = previewLayout(board, previewBodyHtml);
   const stageBg = surfaceMode === 'dark' ? '#111216' : '#ECEBE6';
   const boardBg = board.dominantBg || (surfaceMode === 'dark' ? '#0D0E12' : '#FFFFFF');
-  const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
-  const previewRelPath = `previews/${safeId}.html`;
+  const stem = boardStem(board);
+  const previewRelPath = `previews/${stem}.html`;
 
   // Ensure Light DOM .ag-board-root receives :host and :host(...) token/tweak/board rules
   const previewCss = expandHostSelectorsForLightDom(css);
@@ -178,5 +179,5 @@ ${nav}
 </html>
 `;
 
-  return { html, safeId, previewRelPath };
+  return { html, safeId: stem, previewRelPath };
 }

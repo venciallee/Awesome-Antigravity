@@ -1,3 +1,4 @@
+import { replyText } from './reply-text.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, symlinkSync, mkdirSync, readdirSync } from 'node:fs';
@@ -27,8 +28,8 @@ function setup(t: { after: (f: () => void) => void }) {
       content: { text: string }[];
       structuredContent: Record<string, any>;
     };
-    if (r.isError) throw Error(r.content[0]!.text);
-    return { text: r.content[0]!.text, data: r.structuredContent };
+    if (r.isError) throw Error(replyText(r.content));
+    return { text: replyText(r.content), data: r.structuredContent };
   };
   return { root, call };
 }
