@@ -484,6 +484,7 @@ export function listSnapshotsPaged(
       const dataUri = `data:${mime};base64,${readFileSync(snapFile).toString('base64')}`;
       entry = { boardId, hash: board.contentHash, mimeType: mime, dataUri, source: 'snapshot' };
     } else {
+      // The current name first. Runs before it was introduced used the raw id.
       const evalShot = lookupIndexedFile(evalIndex, board);
       if (evalShot) {
         const mime = inferMimeType(evalShot);

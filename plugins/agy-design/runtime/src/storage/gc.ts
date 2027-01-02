@@ -2,6 +2,7 @@ import {
   closeSync,
   constants as fsConstants,
   existsSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -22,6 +23,7 @@ import {
   readManifest,
   sha256Hex,
 } from './workspace.ts';
+import { rendersDir, renderStem } from './render-files.ts';
 import { computeAssetReferenceGraph, getAssetManifestPath, readAssetManifest } from './assets.ts';
 
 const GC_LOCK_TTL_MS = 30_000;
@@ -198,6 +200,27 @@ export async function runDesignGc(
             reason: 'orphaned-snapshot',
           });
         }
+      }
+    }
+
+    // Renders of boards that no longer exist in .design/.cache/renders/
+    let rendersRoot: string | null = null;
+    try {
+      rendersRoot = rendersDir(workspaceRoot);
+    } catch (error) {
+      warnings.push(`Left saved renders alone: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (rendersRoot) {
+      const liveStems = new Set([...liveBoardIds].map(renderStem));
+      for (const file of readdirSync(rendersRoot).sort()) {
+        if (!file.endsWith('.jpg') || liveStems.has(file.split('.')[0]!)) continue;
+        const abs = join(rendersRoot, file);
+        candidates.push({
+          absPath: abs,
+          relPath: `.cache/renders/${file}`,
+          sizeBytes: lstatSync(abs).size,
+          reason: 'orphaned-render',
+        });
       }
     }
 

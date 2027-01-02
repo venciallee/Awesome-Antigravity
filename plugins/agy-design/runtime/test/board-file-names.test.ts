@@ -119,7 +119,7 @@ const COLLIDING_PAIRS: Array<[string, string, string]> = [
   ['首页', '设置', 'two ids written only in Chinese characters'],
   ['v1.2', 'v1-2', 'a dot and a hyphen'],
   ['v1-2', 'v1.2', 'a hyphen and a dot, saved in the other order'],
-  ['sign in', 'sign/in', 'a space and a slash'],
+  ['sign in', 'sign.in', 'a space and a dot'],
   ['--', '首页', 'an id that already is the cleaned text'],
   ['Home', 'home', 'ids that differ only in letter case'],
 ];
@@ -213,7 +213,7 @@ describe('Board file names are unique per board', () => {
 describe('Board file names through the MCP server', () => {
   it('saves two boards with Chinese ids and reads both back', async () => {
     const ws = makeTempDir('ag-board-mcp-');
-    const server = createDesignMcpServer({ pluginRoot: PLUGIN_ROOT, defaultWorkspaceRoot: ws });
+    const server = createDesignMcpServer({ pluginRoot: PLUGIN_ROOT, defaultWorkspaceRoot: ws, pictures: false });
     const callTool = async (name: string, args: Record<string, unknown>) => {
       const reply = (await server.handleMessage({
         jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args },
@@ -243,7 +243,7 @@ describe('Board file names through the MCP server', () => {
 
   it('reports boards that already share files', async () => {
     const ws = makeSharedWorkspace();
-    const server = createDesignMcpServer({ pluginRoot: PLUGIN_ROOT, defaultWorkspaceRoot: ws });
+    const server = createDesignMcpServer({ pluginRoot: PLUGIN_ROOT, defaultWorkspaceRoot: ws, pictures: false });
     const reply = (await server.handleMessage({
       jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'design_get_manifest', arguments: {} },
     })) as { result: { content: Array<{ text?: string }>; structuredContent?: Record<string, unknown> } };
@@ -567,7 +567,17 @@ describe('Board caches', () => {
     const ws = makeTempDir('ag-board-cache-');
     ensureDesignWorkspace(ws);
     saveBoard(ws, '首页', 'one');
-    saveBoard(ws, '../sign/in', 'two');
+    // New ids may not contain a slash. A board that an older version saved with one keeps it.
+    const old = layers('two');
+    writeFileSync(designFile(ws, 'boards/---sign-in.html'), old.html);
+    const manifestPath = designFile(ws, 'canvas.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    manifest.boards['../sign/in'] = {
+      id: '../sign/in', uid: 'brd_0000000d', label: 'Sign in', file: 'boards/---sign-in.html', platform: 'web',
+      renderMode: 'shadow-static', x: 2000, y: 0, w: 1440, h: 900, contentHash: sha256Hex(old.html).slice(0, 12),
+      status: 'draft',
+    };
+    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
     compileBoard(ws, '首页');
     compileBoard(ws, '../sign/in');
 

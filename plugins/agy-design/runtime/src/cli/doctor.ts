@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import * as nodeModule from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { browserFromEnv } from '../shared/browser-env.ts';
 import type { DoctorReport, DoctorToolCheck } from '../types.ts';
 
 function tryRunVersion(bin: string, args: string[]): string | null {
@@ -83,6 +84,10 @@ function probeBinary(
 }
 
 export function probeChromium(): DoctorToolCheck {
+  const fromEnv = browserFromEnv();
+  if (fromEnv !== undefined) {
+    return { available: fromEnv !== null, path: fromEnv, version: fromEnv && tryRunVersion(fromEnv, ['--version']) };
+  }
   const macPaths = [
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     '/Applications/Chromium.app/Contents/MacOS/Chromium',
@@ -104,7 +109,7 @@ export function probeChromium(): DoctorToolCheck {
   const known =
     process.platform === 'darwin' ? macPaths : process.platform === 'win32' ? winPaths : linuxPaths;
   return probeBinary(
-    ['CHROMIUM_PATH', 'CHROME_PATH'],
+    [],
     known,
     ['google-chrome', 'chromium', 'chromium-browser', 'chrome'],
     ['--version'],

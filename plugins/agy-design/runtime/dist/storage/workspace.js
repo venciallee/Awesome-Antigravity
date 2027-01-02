@@ -154,6 +154,13 @@ function hasBoardOverlap(
                                      
  
 
+/** File names are built from board ids. Boards that already have such an id keep it. */
+function assertNewBoardId(boardId        )       {
+  if (/[/\\\0]/.test(boardId) || boardId === '.' || boardId === '..') {
+    throw new Error(`Board id ${JSON.stringify(boardId)} must not contain "/", "\\" or NUL, or be "." or "..".`);
+  }
+}
+
 function collectReferencedComponentNames(workspaceRoot        , html        )           {
   const seen = new Set        ();
   const queue           = [];
@@ -366,6 +373,7 @@ export function upsertBoard(
   {
   const manifest = ensureDesignWorkspace(workspaceRoot);
   const existing = manifest.boards[input.id]                                 ;
+  if (!existing) assertNewBoardId(input.id);
   assertBoardMutable(existing, { forceReopen: input.forceReopen });
 
   return withBoardLock(workspaceRoot, existing?.uid ?? input.id, () => {
@@ -520,6 +528,7 @@ export function copyBoard(
   newBoardId        ,
   opts                                                                                 ,
 )                                                  {
+  assertNewBoardId(newBoardId);
   const manifest = readManifest(workspaceRoot);
   const src = manifest.boards[sourceBoardId];
   if (!src) throw new Error(`Source board not found: ${sourceBoardId}`);

@@ -300,6 +300,7 @@ export function getHubBoardPreviews(
     }
 
     if (!entry) {
+      // The current name first. Runs before it was introduced used the raw id.
       const evalFile = lookupIndexedRaster(scan.evalIndex, board);
       if (evalFile && isRasterFreshForBoard(evalFile, board, boardMtimeMs, false)) {
         try {
