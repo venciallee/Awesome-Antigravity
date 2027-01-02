@@ -61,7 +61,7 @@ Automatic clicks start from fresh previews. Explicit steps on the same board sha
 
 Saving an HTML board draws it and returns the file as `render=`. When the result asks you to look, do it: you have not seen the board until you have. If the picture is not shown to you, open the file with your file-viewing tool. Do this after every save that changes the look, before the next edit and before you report. What does a stranger notice first, and is that what the request is about? Does anything cover, cut or crowd something else? Fix it, save and look again. If there is no picture, or the result does not ask you to look, say that nobody has looked at the board, and do not describe how it looks.
 
-The picture shows one moment, after entrances have ended. When a board declares motion, the save also says whether it moved on its own in its first second. Trust that line over the picture. For other times, and for what a click or drag does, call `design_look` and read the frames and the changed shares. If nothing changed where it should, the motion does not work. Fix it and look again.
+The picture shows one moment, after entrances have ended. When a board declares motion, the save also says whether its motion ran in its first second. Trust that line over the picture. For other times, and for what a click or drag does, call `design_look` and read the frames and the changed shares. If nothing changed where it should, the motion does not work. Fix it and look again.
 
 ## Verify changed boards
 

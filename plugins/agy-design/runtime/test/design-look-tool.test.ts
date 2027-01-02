@@ -26,7 +26,7 @@ const renderTimeoutMs = 60_000;
 const motionReminder =
   'This board has motion, and a picture shows one moment only. Call design_look to see it over time before you say that the motion works.';
 
-const movedLine = 'The board moved on its own between these times. Any share above 0.0% is a real change.';
+const movedLine = 'The picture changed between these times, so the motion runs. Any share above 0.0% is a real change.';
 const motionFollowUp = 'design_look shows other times, clicks and drags.';
 const fmtShare = (n: number | null) => {
   const pct = (n ?? 0) * 100;
@@ -361,7 +361,7 @@ test('savedBoardResult measures motion when declared and falls back to the remin
       type: 'text',
       text: [
         baseNote,
-        `Motion: the board moved on its own in its first second. Changed since the frame before: 0.5 s 0.2%, 1 s <0.1%. Any share above 0.0% is a real change. Frames side by side: ${absStrip}`,
+        `Motion check: the motion runs. This board declares motion, and its picture changed during its first second, as expected (since the frame before: 0.5 s 0.2%, 1 s <0.1%; any share above 0.0% is a real change). Frames side by side: ${absStrip}`,
         motionFollowUp,
       ].join('\n'),
     },
@@ -398,7 +398,7 @@ test('savedBoardResult measures motion when declared and falls back to the remin
       type: 'text',
       text: [
         baseNote,
-        `Motion: this board declares motion, but nothing moved on its own in its first second. If it should move without input, it does not. Frames side by side: ${absStrip}`,
+        `Motion check: nothing changed. This board declares motion, but its picture did not change during its first second. If it should move without input, it does not. Frames side by side: ${absStrip}`,
         motionFollowUp,
       ].join('\n'),
     },
@@ -668,7 +668,7 @@ test('a real save of a board with motion measures its first second, and a still 
     text(animated, 2),
     [
       `Look at this picture before you change the board again or report it. If you cannot see it here, open it with your file-viewing tool: ${resolve(root, animatedPath)}`,
-      `Motion: the board moved on its own in its first second. Changed since the frame before: 0.5 s ${fmtShare(animatedMotion.frames[1]!.changed)}, 1 s ${fmtShare(animatedMotion.frames[2]!.changed)}. Any share above 0.0% is a real change. Frames side by side: ${resolve(root, animatedMotion.path)}`,
+      `Motion check: the motion runs. This board declares motion, and its picture changed during its first second, as expected (since the frame before: 0.5 s ${fmtShare(animatedMotion.frames[1]!.changed)}, 1 s ${fmtShare(animatedMotion.frames[2]!.changed)}; any share above 0.0% is a real change). Frames side by side: ${resolve(root, animatedMotion.path)}`,
       motionFollowUp,
     ].join('\n'),
   );
@@ -688,7 +688,7 @@ test('a real save of a board with motion measures its first second, and a still 
     text(patched, 2),
     [
       `Look at this picture before you change the board again or report it. If you cannot see it here, open it with your file-viewing tool: ${resolve(root, animatedPath)}`,
-      `Motion: the board moved on its own in its first second. Changed since the frame before: 0.5 s ${fmtShare(patchedMotion.frames[1]!.changed)}, 1 s ${fmtShare(patchedMotion.frames[2]!.changed)}. Any share above 0.0% is a real change. Frames side by side: ${resolve(root, patchedMotion.path)}`,
+      `Motion check: the motion runs. This board declares motion, and its picture changed during its first second, as expected (since the frame before: 0.5 s ${fmtShare(patchedMotion.frames[1]!.changed)}, 1 s ${fmtShare(patchedMotion.frames[2]!.changed)}; any share above 0.0% is a real change). Frames side by side: ${resolve(root, patchedMotion.path)}`,
       motionFollowUp,
     ].join('\n'),
   );
@@ -719,7 +719,7 @@ test('a real save of a board with motion measures its first second, and a still 
     text(broken, 2),
     [
       `Look at this picture before you change the board again or report it. If you cannot see it here, open it with your file-viewing tool: ${resolve(root, brokenPath)}`,
-      `Motion: this board declares motion, but nothing moved on its own in its first second. If it should move without input, it does not. Frames side by side: ${resolve(root, brokenMotion.path)}`,
+      `Motion check: nothing changed. This board declares motion, but its picture did not change during its first second. If it should move without input, it does not. Frames side by side: ${resolve(root, brokenMotion.path)}`,
       motionFollowUp,
     ].join('\n'),
   );

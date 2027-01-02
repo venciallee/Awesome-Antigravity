@@ -50,8 +50,8 @@ function formatChanges(frames: readonly LookFrame[]): string {
 function motionNote(workspaceRoot: string, look: BoardLook): string {
   const strip = resolve(workspaceRoot, look.path);
   const summary = look.still
-    ? `Motion: this board declares motion, but nothing moved on its own in its first second. If it should move without input, it does not. Frames side by side: ${strip}`
-    : `Motion: the board moved on its own in its first second. Changed since the frame before: ${formatChanges(look.frames)}. Any share above 0.0% is a real change. Frames side by side: ${strip}`;
+    ? `Motion check: nothing changed. This board declares motion, but its picture did not change during its first second. If it should move without input, it does not. Frames side by side: ${strip}`
+    : `Motion check: the motion runs. This board declares motion, and its picture changed during its first second, as expected (since the frame before: ${formatChanges(look.frames)}; any share above 0.0% is a real change). Frames side by side: ${strip}`;
   return `${summary}\n${MOTION_FOLLOW_UP}`;
 }
 
@@ -146,7 +146,7 @@ export function lookResult(
     ? undefined
     : still
       ? 'Nothing moved on its own between these times. If the board is meant to move, it does not.'
-      : 'The board moved on its own between these times. Any share above 0.0% is a real change.';
+      : 'The picture changed between these times, so the motion runs. Any share above 0.0% is a real change.';
   const lines = [
     `Looked at board "${boardId}": ${count} ${count === 1 ? 'frame' : 'frames'}. strip=${path}`,
     ...(changes ? [`Changed since the frame before: ${changes}`] : []),
