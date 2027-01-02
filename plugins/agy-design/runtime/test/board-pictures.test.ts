@@ -361,23 +361,33 @@ test('the offline browser alone stops requests, sockets and WebRTC', { skip, tim
   const { seen, url, rtc, close } = await listen();
   const page = `<!doctype html><img src="${url}/img" alt=""><script>fetch('${url}/fetch').catch(() => {});
     new WebSocket('${url.replace('http', 'ws')}/socket'); ${rtc}</script>`;
-  const visit = async (offline: boolean) => {
+  const kinds = () => [...new Set(seen)].sort();
+  const sleep = (ms: number) => new Promise(done => setTimeout(done, ms));
+  const visit = async (offline: boolean, wait: () => Promise<unknown>) => {
     seen.length = 0;
     const browser = new RawCdpClient({ offline });
     try {
       await browser.launch();
       await browser.setContent(page);
-      await browser.evaluate('new Promise(done => setTimeout(done, 1000))');
-      for (let i = 0; !offline && i < 100 && new Set(seen).size < 5; i++) await new Promise(done => setTimeout(done, 100));
+      await wait();
+      await browser.evaluate('document.images[0].decode().catch(() => {})');
       const width = await browser.evaluate<number>('document.images[0].naturalWidth');
-      return { width, kinds: [...new Set(seen)].sort() };
+      return { width, kinds: kinds() };
     } finally {
       await browser.close();
     }
   };
   try {
-    assert.deepEqual(await visit(false), { width: 1, kinds: ['/fetch', '/img', 'tcp', 'udp', 'upgrade /socket'] });
-    assert.deepEqual(await visit(true), { width: 0, kinds: [] });
+    let needed = 0;
+    const untilAllArrived = async () => {
+      const start = performance.now();
+      while (kinds().length < 5 && performance.now() - start < 30_000) await sleep(20);
+      needed = performance.now() - start;
+    };
+    assert.deepEqual(await visit(false, untilAllArrived),
+      { width: 1, kinds: ['/fetch', '/img', 'tcp', 'udp', 'upgrade /socket'] });
+    // On a slow machine a leak would also be slow, so wait longer than the open browser needed.
+    assert.deepEqual(await visit(true, () => sleep(Math.max(1_000, 2 * needed))), { width: 0, kinds: [] });
   } finally {
     close();
   }
