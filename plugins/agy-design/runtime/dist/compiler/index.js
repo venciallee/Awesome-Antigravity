@@ -2,6 +2,7 @@ import { createGameKit } from '../game/kit.js';
 import { escapeHtmlAttr } from '../shared/escape.js';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
+import { normalizeScene, sceneIssues } from '../../../starters/src/scene-spec.js';
              
                   
                         
@@ -1014,8 +1015,10 @@ export function compileBoardSource(
 
   if (opts.renderMode === 'webgl-3d') {
     let sceneJson                          = {};
+    let parsedOk = false;
     try {
       sceneJson = JSON.parse(rawSource)                           ;
+      parsedOk = true;
     } catch (err) {
       diagnostics.push({
         level: 'error',
@@ -1023,8 +1026,13 @@ export function compileBoardSource(
         message: `Failed to parse 3D .scene.json: ${err instanceof Error ? err.message : String(err)}`,
       });
     }
+    if (parsedOk) {
+      for (const message of sceneIssues(sceneJson)) {
+        diagnostics.push({ level: 'warning', code: 'SCENE_FORMAT', message });
+      }
+    }
     const externalAssets                                          = [];
-    const glbRef = typeof sceneJson.glb === 'string' ? sceneJson.glb : undefined;
+    const glbRef = parsedOk ? normalizeScene(sceneJson).glbPath : undefined;
     if (glbRef && opts.workspaceRoot) {
       try {
         const abs = resolveDesignPath(opts.workspaceRoot, glbRef);

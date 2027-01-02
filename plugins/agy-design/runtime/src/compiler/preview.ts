@@ -64,13 +64,15 @@ export function collectReferencedStarterScripts(pluginRoot: string, html: string
   if (files.size === 0) return '';
   const chunks: string[] = [];
   const usesHardware = files.has('ag-ios-frame.js') || files.has('ag-android-frame.js');
-  const helpers = usesHardware ? ['mobile-use.generated.js', 'device-frame.js'] : [];
+  const helpers: string[] = [];
+  if (usesHardware) helpers.push('mobile-use.generated.js', 'device-frame.js');
+  if (files.has('ag-three-stage.js')) helpers.push('scene-spec.js');
   for (const file of [...helpers, ...[...files].sort()]) {
     const abs = join(pluginRoot, 'starters', 'src', file);
     if (!existsSync(abs)) continue;
-    // Both frame starters share a single copy of the offline hardware helpers.
+    // Shared starter helpers are inlined once ahead of the components that import them.
     const raw = readFileSync(abs, 'utf8').replace(
-      /^import \{[^}]+\} from '\.\/(?:device-frame|mobile-use\.generated)\.js';$/gm, '',
+      /^import \{[^}]+\} from '\.\/(?:device-frame|mobile-use\.generated|scene-spec)\.js';$/gm, '',
     );
     const classic = sanitizeLogicJsForClassicScript(raw).replace(/<\/script/gi, '<\\/script');
     chunks.push(helpers.includes(file) ? classic : `(() => {\n${classic}\n})();`);

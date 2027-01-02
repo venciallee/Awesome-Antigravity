@@ -2,8 +2,10 @@ import { controllerImages } from './preview-assets.ts';
 import { createHash } from 'node:crypto';
 import { boardControllerScript, collectReferencedStarterScripts } from '../compiler/preview.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { normalizeScene } from '../../../starters/src/scene-spec.js';
+import { resolveDesignPath } from '../storage/topology.ts';
 import { compileStandaloneBoardPreviewHtml } from '../export/board-preview.ts';
 import { validatePlayback } from './playback.ts';
 import type { PlaybackCheck, PlaybackResult } from './playback.ts';
@@ -219,9 +221,9 @@ function extractTokenValues(tokensJsonPath: string): Set<string> {
 
 function validate3dSceneBoard(board: BoardEntry, rawJson: string, designDir: string): EvalFinding[] {
   const findings: EvalFinding[] = [];
-  let parsed: Record<string, unknown>;
+  let parsed: unknown;
   try {
-    parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    parsed = JSON.parse(rawJson);
   } catch (err) {
     findings.push({
       id: 'L1-3D-SCENE-JSON',
@@ -248,10 +250,26 @@ function validate3dSceneBoard(board: BoardEntry, rawJson: string, designDir: str
     });
   }
 
-  const glbRel = parsed['glb'] ?? parsed['modelPath'];
-  if (typeof glbRel === 'string' && glbRel.trim()) {
-    const resolvedGlb = resolve(designDir, glbRel);
-    if (!existsSync(resolvedGlb)) {
+  const scene = normalizeScene(parsed);
+  const glbRel = scene.glbPath;
+  if (glbRel) {
+    const workspaceRoot = dirname(designDir);
+    let resolvedGlb: string | null = null;
+    let hasFile = false;
+    try {
+      resolvedGlb = resolveDesignPath(workspaceRoot, glbRel);
+      hasFile = existsSync(resolvedGlb) && statSync(resolvedGlb).isFile();
+    } catch {
+      // Paths that leave .design/ count as missing below.
+    }
+    const fileName = basename(board.file.replaceAll('\\', '/'));
+    const ownModelPath = fileName.endsWith('.scene.json')
+      ? resolveDesignPath(workspaceRoot, `assets/3d/${fileName.slice(0, -'.scene.json'.length)}.glb`)
+      : undefined;
+    const isPendingOwnRender =
+      resolvedGlb !== null && resolvedGlb === ownModelPath && scene.primitives.length > 0;
+
+    if (!hasFile && !isPendingOwnRender) {
       findings.push({
         id: 'L1-3D-GLB-MISSING',
         severity: 'P1',

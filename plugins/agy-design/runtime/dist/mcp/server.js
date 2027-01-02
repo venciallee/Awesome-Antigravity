@@ -1,4 +1,5 @@
 import { layerHashes,                 } from '../storage/source-edit.js';
+import { SCENE_KINDS } from '../../../starters/src/scene-spec.js';
 import { checkController } from '../eval/static-probes.js';
 import { renderSavedBoard } from '../eval/board-render.js';
 import { lookResult, probeResult, savedBoardResult } from './picture-results.js';
@@ -86,6 +87,46 @@ export const CANVAS_RESOURCE_URI = 'ui://agy-design/canvas.html';
 export const MCP_APP_MIME = 'text/html;profile=mcp-app';
 const MAX_RESOURCE_BYTES = 10 * 1024 * 1024;
 const MAX_OPEN_CANVAS_PAYLOAD_BYTES = 32 * 1024;
+
+const VEC3_SCHEMA = { type: 'array', items: { type: 'number' } };
+const SCENE_JSON_SCHEMA = {
+  type: 'object',
+  description: '3D scene saved to .design/boards/<name>.scene.json (y is up, rotations are in radians, colors are hex).',
+  properties: {
+    background: { type: 'string', description: 'Six-digit hex backdrop color, such as #FAF9F5.' },
+    transparentBackground: { type: 'boolean', description: 'Use a transparent backdrop in design_render_3d images.' },
+    lightingPreset: { type: 'string', description: 'Lighting style name, such as studio-3pt or cool-studio.' },
+    camera: {
+      type: 'object',
+      properties: {
+        position: { ...VEC3_SCHEMA, description: 'Camera [x, y, z] position in scene units.' },
+        target: { ...VEC3_SCHEMA, description: 'Look-at [x, y, z] point in scene units.' },
+        fov: { type: 'number', description: 'Vertical field of view in degrees.' },
+      },
+    },
+    autoRotate: { type: 'boolean', description: 'Turn the selected board on the canvas (on unless false).' },
+    glbPath: { type: 'string', description: 'Optional .glb model path relative to .design/.' },
+    primitives: {
+      type: 'array',
+      description: '3D shapes in the scene.',
+      items: {
+        type: 'object',
+        required: ['kind'],
+        properties: {
+          id: { type: 'string' },
+          kind: { type: 'string', enum: [...SCENE_KINDS] },
+          position: { ...VEC3_SCHEMA, description: 'Center [x, y, z] in scene units (y is up).' },
+          rotation: { ...VEC3_SCHEMA, description: 'Euler angles [x, y, z] in radians, applied x then y then z.' },
+          scale: { ...VEC3_SCHEMA, description: 'Full [x, y, z] size in scene units (major diameter for a torus).' },
+          tube: { type: 'number', description: 'Tube radius in scene units, for torus only.' },
+          color: { type: 'string', description: 'Six-digit hex color, such as #D97757.' },
+          metalness: { type: 'number', description: 'Metallic factor from 0 to 1.' },
+          roughness: { type: 'number', description: 'Surface roughness from 0 to 1.' },
+        },
+      },
+    },
+  },
+};
 
                                     
                
@@ -1023,7 +1064,7 @@ export function createDesignMcpServer(opts
             description:
               'Use top-level onAction("action", (event, element) => { ... }) registrations. The first parameter is the click event, the second is the action element. Avoid uncalled init wrappers. Optional separated interaction/state controller JS persisted to .design/logic/<id>.js. Executed inside a board-scoped controller with (boardRoot, onAction(action, handler)) bound via data-action / data-ue-id (top-level ESM export keywords are also automatically sanitized for classic scripts).',
           },
-          sceneJson: { type: 'object' },
+          sceneJson: SCENE_JSON_SCHEMA,
           x: { type: 'number' },
           y: { type: 'number' },
           w: { type: 'number' },

@@ -1,7 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { normalizeScene } from '../../../starters/src/scene-spec.js';
+                                                                 
+import { escapeHtmlText } from '../shared/escape.js';
 import {
   boardStem,
   chooseNewBoardStem,
@@ -25,29 +29,6 @@ import { findChromiumBinary, RawCdpClient } from './cdp.js';
                     
                      
                         
- 
-
-                                     
-             
-                                                                          
-                                      
-                                      
-                                   
-                 
-                     
-                     
- 
-
-                            
-                         
-             
-                 
-                   
-                      
-                                  
-                                                         
-                                                                                                    
-                                    
  
 
 function isFile(p        )          {
@@ -153,12 +134,12 @@ function findScene(
   return { stem };
 }
 
-function starterSceneSpec(boardId        , stem        )            {
+function starterSceneSpec(boardId        , stem        )        {
   return {
     schemaVersion: '1.0',
     id: boardId,
     title: boardId,
-    glbPath: `.design/assets/3d/${stem}.glb`,
+    glbPath: `assets/3d/${stem}.glb`,
     background: '#FAF9F5',
     transparentBackground: true,
     lightingPreset: 'studio-3pt',
@@ -168,6 +149,7 @@ function starterSceneSpec(boardId        , stem        )            {
         id: 'hero-body',
         kind: 'rounded-box',
         position: [0, 0.65, 0],
+        rotation: [0, 0, 0],
         scale: [1.1, 1.3, 0.6],
         color: '#D97757',
         metalness: 0.15,
@@ -177,6 +159,7 @@ function starterSceneSpec(boardId        , stem        )            {
         id: 'accent-ring',
         kind: 'torus',
         position: [0, 1.4, 0],
+        rotation: [1.5708, 0, 0],
         scale: [0.35, 0.35, 0.35],
         color: '#141413',
         metalness: 0.85,
@@ -189,7 +172,7 @@ function starterSceneSpec(boardId        , stem        )            {
 function loadOrCreateSceneSpec(
   workspaceRoot        ,
   boardId        ,
-)                                                                             {
+)                                                       {
   if (!boardId || !boardId.trim()) {
     throw new Error('boardId is required');
   }
@@ -198,32 +181,35 @@ function loadOrCreateSceneSpec(
   const { stem, relPath } = findScene(manifest, workspaceRoot, boardId);
   if (relPath) {
     const specPath = resolveDesignPath(workspaceRoot, relPath);
-    const parsed = JSON.parse(readFileSync(specPath, 'utf8'))             ;
-    return { specPath, spec: { ...parsed, id: parsed.id || boardId }, stem };
+    const parsed = JSON.parse(readFileSync(specPath, 'utf8'))           ;
+    const normalized = normalizeScene(parsed);
+    const parsedId = typeof normalized['id'] === 'string' && normalized['id'] ? normalized['id'] : boardId;
+    return { spec: { ...normalized, id: parsedId }, stem };
   }
 
   const starterScene = `boards/${stem}.scene.json`;
   const specPath = resolveDesignPath(workspaceRoot, starterScene);
-  const spec = starterSceneSpec(boardId, stem);
+  const starter = starterSceneSpec(boardId, stem);
   mkdirSync(dirname(specPath), { recursive: true });
-  writeFileSync(specPath, JSON.stringify(spec, null, 2), 'utf8');
-  return { specPath, spec, stem, starterScene };
+  writeFileSync(specPath, JSON.stringify(starter, null, 2), 'utf8');
+  return { spec: { ...normalizeScene(starter), id: boardId }, stem, starterScene };
 }
 
 /**
  * Generates an offline, zero-CDN Canvas2D/WebGL isometric preview stage for Pure Three.js fallback
  * when Blender is absent. Works inside both headless Chromium and standard browsers via file://.
  */
-function buildPureThreeFallbackHtml(spec           , view        )         {
+function buildPureThreeFallbackHtml(spec       , view        )         {
   const bg = spec.transparentBackground ? 'transparent' : (spec.background ?? '#FAF9F5');
-  const primitivesJson = JSON.stringify(spec.primitives ?? []);
+  const primitivesJson = JSON.stringify(spec.primitives).replaceAll('<', '\\u003c');
+  const title = escapeHtmlText(String(spec['title'] ?? spec['id'] ?? 'scene'));
   const viewAngleDeg = view === 'front' ? 0 : view === 'side' ? 90 : view === 'top' ? 45 : 35;
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<title>${spec.title ?? spec.id} (${view})</title>
+<title>${title} (${escapeHtmlText(view)})</title>
 <style>
 html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: ${bg}; overflow: hidden; }
 canvas { display: block; width: 100%; height: 100%; }
@@ -261,7 +247,7 @@ canvas { display: block; width: 100%; height: 100%; }
   ctx.fill();
 
   const sorted = primitives.map((p) => {
-    const pos = p.position || [0, 0.5, 0];
+    const pos = p.position || [0, 0, 0];
     return { p, proj: project(pos[0], pos[1], pos[2]) };
   }).sort((a, b) => b.proj.depth - a.proj.depth);
 
@@ -312,6 +298,88 @@ canvas { display: block; width: 100%; height: 100%; }
 </html>`;
 }
 
+function parseBlenderEvents(
+  stdout        ,
+  defaultGlbPath        ,
+  warnings          ,
+)                                          {
+  const renders           = [];
+  let reportedGlb                     = existsSync(defaultGlbPath) ? defaultGlbPath : undefined;
+
+  for (const line of stdout.split(/\r?\n/)) {
+    const idx = line.indexOf('__AGY_EVENT__:');
+    if (idx < 0) continue;
+    try {
+      const ev = JSON.parse(line.slice(idx + '__AGY_EVENT__:'.length))                           ;
+      if (typeof ev['glbPath'] === 'string') reportedGlb = ev['glbPath'];
+      if (Array.isArray(ev['renders'])) {
+        for (const r of ev['renders']) {
+          if (typeof r === 'string') renders.push(r);
+        }
+      }
+      if (Array.isArray(ev['warnings'])) {
+        for (const w of ev['warnings']) {
+          if (typeof w === 'string') warnings.push(w);
+        }
+      }
+    } catch {
+      // Ignore malformed event line
+    }
+  }
+
+  return { renders, glbPath: reportedGlb };
+}
+
+function runBlenderRender(params   
+                      
+                       
+              
+                      
+                  
+               
+                           
+                     
+ )                                                 {
+  const tempDir = mkdtempSync(join(tmpdir(), 'agy-render-3d-'));
+  try {
+    const tempSpecPath = join(tempDir, 'scene.json');
+    writeFileSync(tempSpecPath, JSON.stringify(params.spec), 'utf8');
+    const proc = spawnSync(
+      params.blenderPath,
+      [
+        '--background',
+        '--factory-startup',
+        '--python-exit-code',
+        '1',
+        '--python',
+        params.runnerScript,
+        '--',
+        '--spec',
+        tempSpecPath,
+        '--out-dir',
+        params.assets3dDir,
+        '--out-glb',
+        params.glbPath,
+        `--name=${params.stem}`,
+        '--views',
+        params.views.join(','),
+      ],
+      { encoding: 'utf8', timeout: 120000 },
+    );
+
+    if (proc.status !== 0) {
+      params.warnings.push(
+        `Blender headless execution failed (exit ${proc.status ?? -1}); falling back to Pure Three.js stage: ${(proc.stderr || proc.stdout || '').slice(0, 240)}`,
+      );
+      return null;
+    }
+
+    return parseBlenderEvents(proc.stdout ?? '', params.glbPath, params.warnings);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
 /**
  * Compiles and renders a 3D board's .scene.json file, naming outputs after the board stem.
  * Prefers Blender headless CLI when installed; degrades seamlessly to Pure Three.js fallback when absent.
@@ -325,7 +393,10 @@ export async function render3dScene(
   const pluginRoot = opts.pluginRoot ?? defaultPluginRoot();
   const warnings           = [];
 
-  const { specPath, spec, stem, starterScene } = loadOrCreateSceneSpec(workspaceRoot, opts.boardId);
+  const { spec, stem, starterScene } = loadOrCreateSceneSpec(workspaceRoot, opts.boardId);
+  if (spec.primitives.length === 0) {
+    warnings.push('The scene has no primitives, so the pictures are empty.');
+  }
   const assets3dDir = resolveDesignPath(workspaceRoot, 'assets/3d');
   mkdirSync(assets3dDir, { recursive: true });
   const glbPath = resolveDesignPath(workspaceRoot, `assets/3d/${stem}.glb`);
@@ -334,66 +405,25 @@ export async function render3dScene(
   const runnerScript = join(pluginRoot, 'scripts', 'blender_runner.py');
 
   if (blenderPath && existsSync(runnerScript)) {
-    const proc = spawnSync(
+    const blenderResult = runBlenderRender({
       blenderPath,
-      [
-        '--background',
-        '--factory-startup',
-        '--python-exit-code',
-        '1',
-        '--python',
-        runnerScript,
-        '--',
-        '--spec',
-        specPath,
-        '--out-dir',
-        assets3dDir,
-        '--out-glb',
-        glbPath,
-        `--name=${stem}`,
-        '--views',
-        views.join(','),
-      ],
-      { encoding: 'utf8', timeout: 120000 },
-    );
-
-    if (proc.status === 0) {
-      const renders           = [];
-      let reportedGlb                     = existsSync(glbPath) ? glbPath : undefined;
-
-      for (const line of (proc.stdout ?? '').split(/\r?\n/)) {
-        const idx = line.indexOf('__AGY_EVENT__:');
-        if (idx < 0) continue;
-        try {
-          const ev = JSON.parse(line.slice(idx + '__AGY_EVENT__:'.length))                           ;
-          if (typeof ev['glbPath'] === 'string') reportedGlb = ev['glbPath'];
-          if (Array.isArray(ev['renders'])) {
-            for (const r of ev['renders']) {
-              if (typeof r === 'string') renders.push(r);
-            }
-          }
-          if (Array.isArray(ev['warnings'])) {
-            for (const w of ev['warnings']) {
-              if (typeof w === 'string') warnings.push(w);
-            }
-          }
-        } catch {
-          // Ignore malformed event line
-        }
-      }
-
+      runnerScript,
+      spec,
+      assets3dDir,
+      glbPath,
+      stem,
+      views,
+      warnings,
+    });
+    if (blenderResult) {
       return {
         engineUsed: 'blender',
-        glbPath: reportedGlb,
-        renders,
+        glbPath: blenderResult.glbPath,
+        renders: blenderResult.renders,
         warnings,
         ...(starterScene ? { starterScene } : {}),
       };
     }
-
-    warnings.push(
-      `Blender headless execution failed (exit ${proc.status ?? -1}); falling back to Pure Three.js stage: ${(proc.stderr || proc.stdout || '').slice(0, 240)}`,
-    );
   } else if (enginePref === 'blender') {
     warnings.push('Blender was requested but not found on this machine; falling back to Pure Three.js stage.');
   } else if (enginePref === 'auto') {
