@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { extname, join } from 'node:path';
 import { escapeXml } from '../shared/escape.js';
                                                                   
+import { renderStem } from './render-files.js';
 import { getDesignDir, readManifest, readTokensCss, resolveDesignPath, sha256Hex, shortHash } from './topology.js';
                                                     
 
@@ -480,7 +481,8 @@ export function listSnapshotsPaged(
       const dataUri = `data:${mime};base64,${readFileSync(snapFile).toString('base64')}`;
       entry = { boardId, hash: board.contentHash, mimeType: mime, dataUri, source: 'snapshot' };
     } else {
-      const evalShot = lookupIndexedFile(evalIndex, boardId);
+      // The current name first. Runs before it was introduced used the raw id.
+      const evalShot = evalIndex.get(renderStem(boardId)) ?? evalIndex.get(boardId);
       if (evalShot) {
         const mime = inferMimeType(evalShot);
         const dataUri = `data:${mime};base64,${readFileSync(evalShot).toString('base64')}`;

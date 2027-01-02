@@ -1,4 +1,6 @@
 import { mountImages } from './preview-assets.js';
+import { captureJpeg, shareOfBudget } from './image-budget.js';
+import { renderStem } from '../storage/render-files.js';
 import { expandHostSelectorsForLightDom } from '../compiler/index.js';
 import { resolvePreviewSurfaceMode } from '../compiler/preview.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -37,7 +39,8 @@ import { auditViewports } from './viewport-probes.js';
                                       
                              
                                  
-                                                                                    
+                                                                                            
+                                               
  
 
                                   
@@ -48,6 +51,7 @@ import { auditViewports } from './viewport-probes.js';
                                    
                                             
                                                
+                                             
                                               
                                      
                                                          
@@ -87,7 +91,7 @@ export function isWebFocus02Applicable(
                                                                                      
  
 
-function buildTweaksLayerCss(tweaks                      )         {
+export function buildTweaksLayerCss(tweaks                      )         {
   if (!tweaks || !Array.isArray(tweaks.controls) || tweaks.controls.length === 0) return '';
   const lines           = ['@layer tweaks {', '  :root, :host {'];
   for (const ctrl of tweaks.controls) {
@@ -100,7 +104,7 @@ function buildTweaksLayerCss(tweaks                      )         {
   return lines.join('\n');
 }
 
-function wrapBoardHtmlForProbe(
+export function wrapBoardHtmlForProbe(
   board            ,
   boardHtml        ,
   tokensCss        ,
@@ -2597,31 +2601,12 @@ export function buildFlowStateMachineAuditScript(board            )         {
   })()`;
 }
 
-export function computeMergedBoardBadgeCounts(
-  staticFindings                        ,
-  cdpFindings                        ,
-)                                         {
-  const dedup = new Map                     ();
-  for (const f of [...staticFindings, ...cdpFindings]) {
-    const key = `${f.id}::${f.boardId}::${f.ueId ?? ''}`;
-    if (!dedup.has(key)) dedup.set(key, f);
-  }
-  const merged = Array.from(dedup.values());
-  return {
-    p0: merged.filter((f) => f.severity === 'P0').length,
-    p1: merged.filter((f) => f.severity === 'P1').length,
-    p2: merged.filter((f) => f.severity === 'P2').length,
-  };
-}
-
 export function buildContactSheetHtml(
   items            
                     
                   
                         
                                           
-               
-               
      ,
 )         {
   const cols = items.length >= 5 ? 3 : 2;
@@ -2632,8 +2617,7 @@ export function buildContactSheetHtml(
     .map(
       (item) => `<div class="cell">
       <div class="hdr">
-        <span class="title">${item.boardId} — ${item.label}</span>
-        <span class="badge ${item.p0 > 0 ? 'p0' : item.p1 > 0 ? 'p1' : 'ok'}">P0:${item.p0} P1:${item.p1}</span>
+        <span class="title">${item.label}</span>
       </div>
       <div class="stage">
         <img src="data:${item.mimeType ?? 'image/png'};base64,${item.imageBase64}" alt="${item.boardId}" />
@@ -2654,10 +2638,6 @@ export function buildContactSheetHtml(
   .cell { display: flex; flex-direction: column; min-width: 0; background: #18181b; border: 1px solid #2b2b30; border-radius: 12px; overflow: hidden; }
   .hdr { flex: 0 0 36px; height: 36px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 12px; font-size: 12px; font-weight: 600; border-bottom: 1px solid #26262b; background: #1c1c20; }
   .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #f4f4f5; }
-  .badge { flex-shrink: 0; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-variant-numeric: tabular-nums; }
-  .badge.ok { background: #143d2b; color: #86efac; }
-  .badge.p1 { background: #52340f; color: #fde68a; }
-  .badge.p0 { background: #5f1818; color: #fecaca; }
   .stage { flex: 0 0 ${stageH}px; height: ${stageH}px; max-height: ${stageH}px; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: 14px; background: #0c0c0e; }
   .stage img { display: block; max-width: 100%; max-height: ${imgMaxH}px; width: auto; height: auto; object-fit: contain; border-radius: 6px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45); }
 </style>
@@ -2687,11 +2667,12 @@ export async function runCdpProbes(
   const findings                = [];
   const screenshots                         = {};
   const snapshots                         = {};
+  const pictures                         = {};
   const interactions                      = [];
   const playback                   = [];
   const viewports                   = [];
   const webFocus02ClearedBoardIds           = [];
-  const contactItems                                                                                         = [];
+  const contactItems                                                                 = [];
 
   const shotsDir = join(opts.outputDir, 'shots');
   mkdirSync(shotsDir, { recursive: true });
@@ -2999,9 +2980,21 @@ export async function runCdpProbes(
 
         // Capture 2x Retina lossless PNG screenshot to disk
         const shotBuf = await client.screenshot({ format: 'png' });
-        const shotPath = join(shotsDir, `${board.id}.png`);
+        const shotPath = join(shotsDir, `${renderStem(board.id)}.png`);
         writeFileSync(shotPath, shotBuf);
         screenshots[board.id] = shotPath;
+        if (opts.pictureBoardIds?.includes(board.id)) {
+          try {
+            const jpeg = await captureJpeg(client, board, shareOfBudget(opts.pictureBoardIds.length), 2);
+            const picturesDir = join(opts.outputDir, 'renders');
+            mkdirSync(picturesDir, { recursive: true });
+            const picturePath = join(picturesDir, `${renderStem(board.id)}.jpg`);
+            writeFileSync(picturePath, jpeg);
+            pictures[board.id] = picturePath;
+          } catch {
+            // The PNG above is the evidence. Continue without a picture in the result.
+          }
+        }
 
         // Auto-persist crisp lossless PNG thumbnail + contentHash sidecar into .design/snapshots/
         if (opts.snapshotsDir) {
@@ -3083,16 +3076,10 @@ export async function runCdpProbes(
         if (clearWebFocus02ForBoard) {
           webFocus02ClearedBoardIds.push(board.id);
         }
-        const staticForBoard = (opts.staticFindingsByBoard?.[board.id] ?? []).filter(
-          (f) => !(clearWebFocus02ForBoard && f.id === 'WEB-FOCUS-02'),
-        );
-        const badgeCounts = computeMergedBoardBadgeCounts(staticForBoard, boardFindings);
         contactItems.push({
           boardId: board.id,
           label: board.label,
           imageBase64: shotBuf.toString('base64'),
-          p0: badgeCounts.p0,
-          p1: badgeCounts.p1,
         });
 
         findings.push(...boardFindings);
@@ -3121,6 +3108,7 @@ export async function runCdpProbes(
       findings,
       screenshots,
       snapshots,
+      pictures,
       contactSheetPath,
       interactions,
       playback,

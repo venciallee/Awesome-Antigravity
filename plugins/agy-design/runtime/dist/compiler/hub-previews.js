@@ -19,6 +19,7 @@ import {
   readTweaks,
   resolveDesignPath,
 } from '../storage/workspace.js';
+import { renderStem } from '../storage/render-files.js';
 import { resolveActivePacks } from '../packs/index.js';
 import { compileBoard } from './index.js';
 
@@ -295,7 +296,8 @@ export function getHubBoardPreviews(
     }
 
     if (!entry) {
-      const evalFile = lookupIndexedRaster(scan.evalIndex, board.id);
+      // The current name first. Runs before it was introduced used the raw id.
+      const evalFile = scan.evalIndex.get(renderStem(board.id)) ?? scan.evalIndex.get(board.id);
       if (evalFile && isRasterFreshForBoard(evalFile, board, boardMtimeMs, false)) {
         try {
           const mime = inferMimeType(evalFile);

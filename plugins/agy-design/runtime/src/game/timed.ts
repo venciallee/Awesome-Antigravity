@@ -58,7 +58,7 @@ export async function runTimedBoard(opts: TimedBoardOptions): Promise<TurnResult
   const remaining = () => Math.floor(budgetMs - (performance.now() - start));
   const controller = new AbortController();
   const server = createDesignMcpServer({ pluginRoot: opts.pluginRoot, defaultWorkspaceRoot: workspaceRoot,
-    createOnly: true, probeSignal: controller.signal });
+    createOnly: true, pictures: false, probeSignal: controller.signal });
   const out: TurnResult = { status: 'unverified', stage: 'open', timedOut: false, elapsedMs: 0, saves: [], reports: [] };
   const timeout = (target = controller) => {
     out.timedOut = true;
