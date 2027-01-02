@@ -15,7 +15,20 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import {
+  boardFileStem,
+  boardStem,
+  candidateBoardFileStems,
+  findBoardUsingStem,
+  hashedBoardFileStem,
+  isPathRecordedByOtherBoard,
+  legacyBoardFileStem,
+  recordedBoardPaths,
+                       
+                           
+} from './board-files.js';
+export { boardFileStem };
              
                           
                             
@@ -147,15 +160,38 @@ export function readProjectV2Header(workspaceRoot        )                      
   }
 }
 
-export function readBoardMetaV2(workspaceRoot        , boardId        )                    {
-  const p = boardMetaPathV2(workspaceRoot, boardId);
-  if (!existsSync(p)) return null;
+function sidecarOwnerId(filePath        )                {
+  if (!existsSync(filePath)) return null;
   try {
-    const parsed = JSON.parse(readFileSync(p, 'utf8'))                    ;
-    return parsed && parsed.id === boardId ? parsed : null;
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8'))                             ;
+    return typeof parsed?.id === 'string' ? parsed.id : null;
   } catch {
     return null;
   }
+}
+
+function findBoardMetaSidecarV2(
+  workspaceRoot        ,
+  boardId        ,
+)                                                                {
+  const boardsDir = join(getDesignDir(workspaceRoot), 'boards');
+  for (const stem of candidateBoardFileStems(boardId)) {
+    const p = join(boardsDir, `${stem}.meta.json`);
+    if (!existsSync(p)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(p, 'utf8'))                    ;
+      if (parsed && parsed.id === boardId) {
+        return { path: p, stem, meta: parsed };
+      }
+    } catch {
+      // Ignore unreadable sidecar
+    }
+  }
+  return null;
+}
+
+export function readBoardMetaV2(workspaceRoot        , boardId        )                    {
+  return findBoardMetaSidecarV2(workspaceRoot, boardId)?.meta ?? null;
 }
 
 function getSessionPath(workspaceRoot        )         {
@@ -333,22 +369,84 @@ export function compileTweaksToCss(tweaks              )         {
   return `@layer tweaks {\n${chunks.join('\n')}\n}\n`;
 }
 
-function boardMetaPathV2(workspaceRoot        , boardId        )         {
-  const safeId = boardId.replace(/[^a-zA-Z0-9_-]/g, '-');
-  return join(getDesignDir(workspaceRoot), 'boards', `${safeId}.meta.json`);
-}
-
-function boardCommentsPathV2(workspaceRoot        , boardId        )         {
-  const safeId = boardId.replace(/[^a-zA-Z0-9_-]/g, '-');
-  return join(getDesignDir(workspaceRoot), 'boards', `${safeId}.comments.json`);
+export function boardCommentsPathV2(workspaceRoot        , boardId        )         {
+  const boardsDir = join(getDesignDir(workspaceRoot), 'boards');
+  const existing = findBoardMetaSidecarV2(workspaceRoot, boardId);
+  if (existing) {
+    return join(boardsDir, `${existing.stem}.comments.json`);
+  }
+  const plain = legacyBoardFileStem(boardId);
+  const hashed = hashedBoardFileStem(boardId);
+  const hashedPath = join(boardsDir, `${hashed}.comments.json`);
+  if (existsSync(hashedPath)) {
+    return hashedPath;
+  }
+  const plainMetaOwner = sidecarOwnerId(join(boardsDir, `${plain}.meta.json`));
+  const plainFree = plainMetaOwner === null || plainMetaOwner === boardId;
+  const plainPath = join(boardsDir, `${plain}.comments.json`);
+  if (plain === boardId) {
+    return plainFree ? plainPath : hashedPath;
+  }
+  if (plainFree && existsSync(plainPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(plainPath, 'utf8'))                         ;
+      const threads =
+        parsed?.threads && typeof parsed.threads === 'object' && !Array.isArray(parsed.threads)
+          ? Object.values(parsed.threads)
+          : [];
+      if (threads.length > 0 && threads.every((t) => t?.anchor?.boardId === boardId)) {
+        return plainPath;
+      }
+    } catch {
+      // Ignore unreadable or malformed comment shard
+    }
+  }
+  return hashedPath;
 }
 
 function flowShardPathV2(workspaceRoot        , sourceBoardId        )         {
-  const safeId = sourceBoardId.replace(/[^a-zA-Z0-9_-]/g, '-');
-  return join(getDesignDir(workspaceRoot), 'flows', `${safeId}.edges.json`);
+  return join(getDesignDir(workspaceRoot), 'flows', `${boardFileStem(sourceBoardId)}.edges.json`);
+}
+
+// Picks the first shard path not yet written in this call (case-insensitive).
+function pickFreeShardPath(
+  dir        ,
+  firstChoice        ,
+  boardId        ,
+  suffix        ,
+  isTakenLower                                ,
+)         {
+  if (!isTakenLower(firstChoice.toLowerCase())) {
+    return firstChoice;
+  }
+  const baseStem = hashedBoardFileStem(boardId);
+  let candidate = join(dir, `${baseStem}${suffix}`);
+  for (let n = 2; isTakenLower(candidate.toLowerCase()); n += 1) {
+    candidate = join(dir, `${baseStem}-${n}${suffix}`);
+  }
+  return candidate;
 }
 
 export function persistBoardSidecarV2(workspaceRoot        , board            )                   {
+  const boardsDir = join(getDesignDir(workspaceRoot), 'boards');
+  const existing = findBoardMetaSidecarV2(workspaceRoot, board.id);
+  let outPath        ;
+  if (existing) {
+    outPath = existing.path;
+  } else {
+    const primary = join(boardsDir, `${boardStem(board)}.meta.json`);
+    const owner = sidecarOwnerId(primary);
+    if (owner !== null && owner !== board.id) {
+      const fallback = join(boardsDir, `${hashedBoardFileStem(board.id)}.meta.json`);
+      const fallbackOwner = sidecarOwnerId(fallback);
+      if (fallbackOwner !== null && fallbackOwner !== board.id) {
+        throw new Error(`Board "${board.id}" sidecar collides with existing board "${fallbackOwner}"`);
+      }
+      outPath = fallback;
+    } else {
+      outPath = primary;
+    }
+  }
   const sidecar                   = {
     ...board,
     schemaVersion: 2,
@@ -356,7 +454,7 @@ export function persistBoardSidecarV2(workspaceRoot        , board            ) 
     status: board.status ?? 'draft',
     updatedAt: new Date().toISOString(),
   };
-  atomicWriteJson(boardMetaPathV2(workspaceRoot, board.id), sidecar);
+  atomicWriteJson(outPath, sidecar);
   return sidecar;
 }
 
@@ -369,17 +467,135 @@ export function persistEdgesV2(workspaceRoot        , edges                     
     bucket[edge.id] = edge;
     grouped.set(edge.sourceBoardId, bucket);
   }
-  const activeFiles = new Set        ();
+  const writtenOwners = new Map                ();
   for (const [sourceBoardId, bucket] of grouped.entries()) {
-    const outPath = flowShardPathV2(workspaceRoot, sourceBoardId);
-    activeFiles.add(outPath);
+    const outPath = pickFreeShardPath(
+      flowsDir,
+      flowShardPathV2(workspaceRoot, sourceBoardId),
+      sourceBoardId,
+      '.edges.json',
+      (lower) => writtenOwners.has(lower),
+    );
+    writtenOwners.set(outPath.toLowerCase(), sourceBoardId);
     atomicWriteJson(outPath, { schemaVersion: 2, sourceBoardId, edges: bucket });
   }
   for (const name of readdirSync(flowsDir)) {
     if (!name.endsWith('.edges.json')) continue;
     const full = join(flowsDir, name);
-    if (!activeFiles.has(full)) unlinkSync(full);
+    const owner = writtenOwners.get(full.toLowerCase());
+    if (owner === undefined) {
+      unlinkSync(full);
+      continue;
+    }
+    // On case-sensitive file systems, a stale shard can differ only in letter case.
+    let shardOwner         ;
+    try {
+      const parsed = JSON.parse(readFileSync(full, 'utf8'))                                      ;
+      shardOwner =
+        parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? parsed.sourceBoardId
+          : undefined;
+    } catch {
+      continue;
+    }
+    if (shardOwner !== owner) unlinkSync(full);
   }
+}
+
+export function separateSharedBoardFiles(
+  workspaceRoot        ,
+  manifest                                ,
+  board                 ,
+)                                  {
+  const ownPaths = recordedBoardPaths(board);
+  if (ownPaths.length === 0) return undefined;
+
+  const sharedWith = new Set        ();
+  const sharedPathsLower = new Set        ();
+  const sharedFiles           = [];
+
+  for (const relPath of ownPaths) {
+    const lower = relPath.toLowerCase();
+    let isShared = false;
+    for (const other of Object.values(manifest.boards)) {
+      if (other.id === board.id) continue;
+      for (const otherPath of recordedBoardPaths(other                   )) {
+        if (otherPath.toLowerCase() === lower) {
+          sharedWith.add(other.id);
+          isShared = true;
+        }
+      }
+    }
+    if (isShared && !sharedPathsLower.has(lower)) {
+      sharedPathsLower.add(lower);
+      sharedFiles.push(relPath);
+    }
+  }
+
+  if (sharedWith.size === 0) return undefined;
+
+  const targetStem = hashedBoardFileStem(board.id);
+  const collision = findBoardUsingStem(manifest, targetStem, board.id);
+  if (collision) {
+    throw new Error(`Board "${board.id}" file stem "${targetStem}" collides with existing board "${collision}"`);
+  }
+
+  const relocate = (oldRel        , newRel        )       => {
+    if (oldRel.toLowerCase() === newRel.toLowerCase()) return;
+    const oldAbs = resolveDesignPath(workspaceRoot, oldRel);
+    const newAbs = resolveDesignPath(workspaceRoot, newRel);
+    if (existsSync(oldAbs)) {
+      atomicWriteFile(newAbs, readFileSync(oldAbs));
+      if (!sharedPathsLower.has(oldRel.toLowerCase())) {
+        unlinkSync(oldAbs);
+      }
+    }
+  };
+
+  // Copy unrecorded stylesheet/controller layers before changing `board.file`.
+  const priorStem = boardStem(board);
+  const copyUnrecorded = (oldRel        , newRel        )                     => {
+    if (isPathRecordedByOtherBoard(manifest, oldRel, board.id)) return undefined;
+    const oldAbs = resolveDesignPath(workspaceRoot, oldRel);
+    if (!existsSync(oldAbs)) return undefined;
+    if (oldRel.toLowerCase() !== newRel.toLowerCase()) {
+      atomicWriteFile(resolveDesignPath(workspaceRoot, newRel), readFileSync(oldAbs));
+    }
+    const lower = oldRel.toLowerCase();
+    if (!sharedPathsLower.has(lower)) {
+      sharedPathsLower.add(lower);
+      sharedFiles.push(oldRel);
+    }
+    return newRel;
+  };
+
+  if (!board.cssFile) {
+    const nextCss = copyUnrecorded(`boards/${priorStem}.css`, `boards/${targetStem}.css`);
+    if (nextCss) board.cssFile = nextCss;
+  } else {
+    const nextCss = `boards/${targetStem}.css`;
+    relocate(board.cssFile, nextCss);
+    board.cssFile = nextCss;
+  }
+
+  if (!board.logicFile) {
+    const nextLogic = copyUnrecorded(`logic/${priorStem}.js`, `logic/${targetStem}.js`);
+    if (nextLogic) board.logicFile = nextLogic;
+  } else {
+    const nextLogic = `logic/${targetStem}.js`;
+    relocate(board.logicFile, nextLogic);
+    board.logicFile = nextLogic;
+  }
+
+  const ext = board.file.endsWith('.scene.json') ? '.scene.json' : extname(board.file) || '.html';
+  const nextFile = `boards/${targetStem}${ext}`;
+  relocate(board.file, nextFile);
+  board.file = nextFile;
+
+  return {
+    sharedWith: [...sharedWith].sort(),
+    files: sharedFiles,
+  };
 }
 
 export function writeManifestBack(
@@ -408,8 +624,8 @@ export function writeManifestBack(
       if (b) {
         persistBoardSidecarV2(workspaceRoot, b);
       } else {
-        const metaP = boardMetaPathV2(workspaceRoot, boardId);
-        if (existsSync(metaP)) unlinkSync(metaP);
+        const found = findBoardMetaSidecarV2(workspaceRoot, boardId);
+        if (found) unlinkSync(found.path);
       }
     }
     if (opts?.edgesDirty) {
@@ -614,6 +830,42 @@ export function readComments(workspaceRoot        )               {
   return JSON.parse(readFileSync(path, 'utf8'))                ;
 }
 
+// Remove older copies of written threads from shards this call did not write.
+function dropStaleThreadCopies(boardsDir        , writtenLower             , writtenIds             )       {
+  if (writtenIds.size === 0 || !existsSync(boardsDir)) return;
+  for (const file of readdirSync(boardsDir)) {
+    if (!file.endsWith('.comments.json')) continue;
+    const fullPath = join(boardsDir, file);
+    if (writtenLower.has(fullPath.toLowerCase())) continue;
+    let shard                         ;
+    try {
+      const parsed = JSON.parse(readFileSync(fullPath, 'utf8'));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+      shard = parsed                           ;
+    } catch {
+      continue;
+    }
+    if (!shard.threads || typeof shard.threads !== 'object' || Array.isArray(shard.threads)) {
+      continue;
+    }
+    const remaining                          = {};
+    let dropped = false;
+    for (const [id, thread] of Object.entries(shard.threads                           )) {
+      if (writtenIds.has(id)) {
+        dropped = true;
+      } else {
+        remaining[id] = thread;
+      }
+    }
+    if (!dropped) continue;
+    if (Object.keys(remaining).length === 0) {
+      unlinkSync(fullPath);
+    } else {
+      atomicWriteJson(fullPath, { ...shard, threads: remaining });
+    }
+  }
+}
+
 export function writeComments(workspaceRoot        , comments              )       {
   const designDir = getDesignDir(workspaceRoot);
   if (detectTopologyFormat(workspaceRoot) === 2) {
@@ -624,13 +876,24 @@ export function writeComments(workspaceRoot        , comments              )    
       bucket[id] = thread;
       byBoard.set(bId, bucket);
     }
+    const boardsDir = join(designDir, 'boards');
+    const writtenLower = new Set        ();
     for (const [boardId, threads] of byBoard.entries()) {
-      atomicWriteJson(boardCommentsPathV2(workspaceRoot, boardId), {
+      const outPath = pickFreeShardPath(
+        boardsDir,
+        boardCommentsPathV2(workspaceRoot, boardId),
+        boardId,
+        '.comments.json',
+        (lower) => writtenLower.has(lower),
+      );
+      writtenLower.add(outPath.toLowerCase());
+      atomicWriteJson(outPath, {
         schemaVersion: 1,
         rev: comments.rev,
         threads,
       });
     }
+    dropStaleThreadCopies(boardsDir, writtenLower, new Set(Object.keys(comments.threads)));
     return;
   }
   atomicWriteJson(join(designDir, 'comments.json'), comments);
@@ -689,6 +952,29 @@ export async function migrateTopologyToV2(
   const comments = readComments(workspaceRoot);
 
   const targetRoot = workspaceRoot;
+
+  // Separate boards that share files before writing any v2 layout files.
+  const orderedBoards = Object.values(manifest.boards).sort((a, b) => {
+    const aPlain = legacyBoardFileStem(a.id) === a.id ? 1 : 0;
+    const bPlain = legacyBoardFileStem(b.id) === b.id ? 1 : 0;
+    if (aPlain !== bPlain) return aPlain - bPlain;
+    return a.id.localeCompare(b.id);
+  });
+  for (const board of orderedBoards) {
+    const separated = separateSharedBoardFiles(targetRoot, manifest, board                   );
+    if (separated) {
+      const quoted = [board.id, ...separated.sharedWith].map((id) => `"${id}"`);
+      const boardList =
+        quoted.length === 2
+          ? `${quoted[0]} and ${quoted[1]}`
+          : `${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}`;
+      const checkTarget = quoted.length === 2 ? 'both' : 'them';
+      warnings.push(
+        `Boards ${boardList} shared files. "${board.id}" now has its own copies; check ${checkTarget}, because the shared files held only the board saved last.`,
+      );
+    }
+  }
+
   if (opts?.projectSlug) {
     const slug = opts.projectSlug.replace(/[^a-zA-Z0-9_-]/g, '-');
     const projDesignDir = join(baseDesignDir, 'projects', slug);
@@ -1545,7 +1831,8 @@ function getLatestBoardMtimeIso(workspaceRoot        , board            , fallba
     // Ignore invalid path
   }
   if (detectTopologyFormat(workspaceRoot) === 2) {
-    candidates.push(boardMetaPathV2(workspaceRoot, board.id));
+    const sidecar = findBoardMetaSidecarV2(workspaceRoot, board.id);
+    if (sidecar) candidates.push(sidecar.path);
   }
   for (const p of candidates) {
     try {

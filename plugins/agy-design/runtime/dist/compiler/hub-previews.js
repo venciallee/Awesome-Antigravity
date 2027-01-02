@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
                         
                         
                      
+import { boardStem, legacyBoardFileStem } from '../storage/board-files.js';
 import {
   compileTweaksToCss,
   getDesignDir,
@@ -18,8 +19,8 @@ import {
   readTokensCss,
   readTweaks,
   resolveDesignPath,
+                         
 } from '../storage/workspace.js';
-import { renderStem } from '../storage/render-files.js';
 import { resolveActivePacks } from '../packs/index.js';
 import { compileBoard } from './index.js';
 
@@ -84,11 +85,14 @@ function buildEvalRasterIndex(designDir        )                      {
   return index;
 }
 
-function lookupIndexedRaster(index                     , boardId        )                {
-  const direct = index.get(boardId);
-  if (direct) return direct;
-  const safeId = boardId.replace(/[^a-zA-Z0-9_-]/g, '-');
-  return index.get(safeId) ?? null;
+function lookupIndexedRaster(index                     , board                                 )                {
+  const stem = boardStem(board);
+  const byStem = index.get(stem);
+  if (byStem) return byStem;
+  if (legacyBoardFileStem(board.id) !== board.id) {
+    return index.get(board.id) ?? null;
+  }
+  return null;
 }
 
 function getBoardSourceMtimeMs(workspaceRoot        , board            )         {
@@ -101,9 +105,9 @@ function getBoardSourceMtimeMs(workspaceRoot        , board            )        
   } catch {
     // Ignore invalid path
   }
-  const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
-  const cssCandidate = join(getDesignDir(workspaceRoot), 'boards', `${safeId}.css`);
+  const cssRel = (board                     ).cssFile ?? `boards/${boardStem(board)}.css`;
   try {
+    const cssCandidate = resolveDesignPath(workspaceRoot, cssRel);
     if (existsSync(cssCandidate)) {
       latest = Math.max(latest, statSync(cssCandidate).mtimeMs);
     }
@@ -272,7 +276,7 @@ export function getHubBoardPreviews(
 
     // 1. Fresh raster snapshot in .design/snapshots/ or .design/.eval/*/shots/
     const boardMtimeMs = getBoardSourceMtimeMs(req.projectRoot, board);
-    const snapFile = lookupIndexedRaster(scan.snapIndex, board.id);
+    const snapFile = lookupIndexedRaster(scan.snapIndex, board);
     if (snapFile && isRasterFreshForBoard(snapFile, board, boardMtimeMs, true)) {
       try {
         const mime = inferMimeType(snapFile);
@@ -297,7 +301,7 @@ export function getHubBoardPreviews(
 
     if (!entry) {
       // The current name first. Runs before it was introduced used the raw id.
-      const evalFile = scan.evalIndex.get(renderStem(board.id)) ?? scan.evalIndex.get(board.id);
+      const evalFile = lookupIndexedRaster(scan.evalIndex, board);
       if (evalFile && isRasterFreshForBoard(evalFile, board, boardMtimeMs, false)) {
         try {
           const mime = inferMimeType(evalFile);

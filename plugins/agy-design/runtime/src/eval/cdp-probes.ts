@@ -1,11 +1,11 @@
 import { mountImages } from './preview-assets.ts';
 import { captureJpeg, shareOfBudget } from './image-budget.ts';
-import { renderStem } from '../storage/render-files.ts';
 import { expandHostSelectorsForLightDom } from '../compiler/index.ts';
 import { resolvePreviewSurfaceMode } from '../compiler/preview.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { findChromiumBinary, RawCdpClient } from '../export/cdp.ts';
+import { boardStem } from '../storage/board-files.ts';
 import type { BoardEntry, FlowEdge, PackRule, TweaksConfig } from '../types.ts';
 import { evaluateContrast, parseCssColor } from './contrast.ts';
 import { isPackRuleApplicableToPlatform } from './static-probes.ts';
@@ -2979,8 +2979,9 @@ export async function runCdpProbes(
         }
 
         // Capture 2x Retina lossless PNG screenshot to disk
+        const stem = boardStem(board);
         const shotBuf = await client.screenshot({ format: 'png' });
-        const shotPath = join(shotsDir, `${renderStem(board.id)}.png`);
+        const shotPath = join(shotsDir, `${stem}.png`);
         writeFileSync(shotPath, shotBuf);
         screenshots[board.id] = shotPath;
         if (opts.pictureBoardIds?.includes(board.id)) {
@@ -2988,7 +2989,7 @@ export async function runCdpProbes(
             const jpeg = await captureJpeg(client, board, shareOfBudget(opts.pictureBoardIds.length), 2);
             const picturesDir = join(opts.outputDir, 'renders');
             mkdirSync(picturesDir, { recursive: true });
-            const picturePath = join(picturesDir, `${renderStem(board.id)}.jpg`);
+            const picturePath = join(picturesDir, `${stem}.jpg`);
             writeFileSync(picturePath, jpeg);
             pictures[board.id] = picturePath;
           } catch {
@@ -2999,7 +3000,6 @@ export async function runCdpProbes(
         // Auto-persist crisp lossless PNG thumbnail + contentHash sidecar into .design/snapshots/
         if (opts.snapshotsDir) {
           try {
-            const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
             const targetW = 480;
             const baseScale = Math.min(1, targetW / Math.max(1, board.w));
             const thumbBuf =
@@ -3009,10 +3009,10 @@ export async function runCdpProbes(
                     format: 'png',
                     clip: { x: 0, y: 0, width: board.w, height: board.h, scale: baseScale },
                   });
-            const snapPath = join(opts.snapshotsDir, `${safeId}.png`);
+            const snapPath = join(opts.snapshotsDir, `${stem}.png`);
             writeFileSync(snapPath, thumbBuf);
             if (board.contentHash) {
-              writeFileSync(join(opts.snapshotsDir, `${safeId}.hash`), `${board.contentHash}\n`, 'utf8');
+              writeFileSync(join(opts.snapshotsDir, `${stem}.hash`), `${board.contentHash}\n`, 'utf8');
             }
             snapshots[board.id] = snapPath;
           } catch {

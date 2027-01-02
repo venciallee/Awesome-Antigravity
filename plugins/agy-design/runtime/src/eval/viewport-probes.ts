@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RawCdpClient } from '../export/cdp.ts';
+import { boardStem } from '../storage/board-files.ts';
 import type { BoardEntry } from '../types.ts';
 import { isolatePreview } from './action-probes.ts';
 import type { EvalFinding } from './static-probes.ts';
@@ -114,9 +115,9 @@ export async function auditViewports(
       }
     }
     if (defects.length) {
-      const id = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
+      const stem = boardStem(board);
       mkdirSync(join(outputDir, 'viewports'), { recursive: true });
-      result.screenshot = `viewports/${id}-${width}x${height}.png`;
+      result.screenshot = `viewports/${stem}-${width}x${height}.png`;
       writeFileSync(join(outputDir, result.screenshot), await client.screenshot({ format: 'png' }));
     }
     results.push(result);
