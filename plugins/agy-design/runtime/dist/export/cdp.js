@@ -11,6 +11,8 @@ import { join } from 'node:path';
                              
                      
                         
+                                                                                     
+                    
  
 
                               
@@ -204,6 +206,7 @@ export class RawCdpClient {
       deviceScaleFactor: opts.deviceScaleFactor ?? 1,
       timeoutMs: opts.timeoutMs ?? 20000,
       enableWebGL: opts.enableWebGL ?? false,
+      offline: opts.offline ?? false,
     };
   }
 
@@ -245,6 +248,7 @@ export class RawCdpClient {
     if (process.platform === 'linux') {
       args.push('--no-sandbox', '--disable-dev-shm-usage');
     }
+    if (this.opts.offline) args.push('--host-resolver-rules=MAP * ~NOTFOUND');
     if (this.opts.enableWebGL) {
       args.push('--use-gl=angle', '--enable-unsafe-swiftshader');
     }

@@ -36,8 +36,11 @@ export function controllerImages(designDir        , logic        )              
   return images;
 }
 
-/** A virtual base URL preserves the controller's original src and comparison semantics. */
-export async function mountImages(client              , images                           ) {
+/**
+ * A virtual base URL preserves the controller's original src and comparison semantics.
+ * With `offline`, every request of the page is paused and all but the mounted images fail.
+ */
+export async function mountImages(client              , images                           , opts                        = {}) {
   const unsubscribe = client.on('Fetch.requestPaused', params => {
     const request = params.request                   ;
     const requestId = params.requestId;
@@ -53,11 +56,12 @@ export async function mountImages(client              , images                  
           requestId, responseCode: 200, body: image.bytes.toString('base64'),
           responseHeaders: [{ name: 'Content-Type', value: image.mime }, { name: 'Cache-Control', value: 'no-store' }],
         })
-      : client.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+      // An aborted navigation keeps the current page. Any other reason replaces it with an error page.
+      : client.send('Fetch.failRequest', { requestId, errorReason: opts.offline ? 'Aborted' : 'BlockedByClient' });
     void action.catch(() => { /* navigation or teardown cancelled this request */ });
   });
   try {
-    await client.send('Fetch.enable', { patterns: [{ urlPattern: previewOrigin + '/*' }] });
+    await client.send('Fetch.enable', { patterns: [{ urlPattern: opts.offline ? '*' : previewOrigin + '/*' }] });
   } catch (error) {
     unsubscribe();
     throw error;

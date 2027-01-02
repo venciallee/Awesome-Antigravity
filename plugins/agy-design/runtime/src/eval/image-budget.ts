@@ -3,6 +3,8 @@ import type { RawCdpClient } from '../export/cdp.ts';
 /** All base64 image bytes in one tool result. Leaves room for text below the host's 1 MiB cap. */
 export const MAX_INLINE_BASE64_BYTES = 700_000;
 export const MAX_LONG_EDGE_PX = 1568;
+/** Device pixels per board pixel. Small type and hairlines are unreadable at 1. */
+const MAX_SCALE = 2;
 export const MAX_INLINE_IMAGES = 4;
 
 const QUALITIES = [80, 70, 60, 50, 40];
@@ -21,7 +23,7 @@ export function shareOfBudget(imageCount: number): number {
 
 /**
  * Says what to do next with one picture. `tried` holds the base64 size of every encoding so far.
- * Lowers quality first, then scale at the lowest quality. Omits the picture when nothing fits.
+ * `scale` is in device pixels per board pixel. Lowers quality first, then scale at the lowest quality. Omits the picture when nothing fits.
  */
 export function planEncoding(
   size: { width: number; height: number },
@@ -30,7 +32,7 @@ export function planEncoding(
 ): EncodingPlan {
   const last = tried.at(-1);
   if (last !== undefined && last <= share) return { kind: 'accept' };
-  const fit = Math.min(1, MAX_LONG_EDGE_PX / Math.max(size.width, size.height));
+  const fit = Math.min(MAX_SCALE, MAX_LONG_EDGE_PX / Math.max(size.width, size.height));
   const quality = QUALITIES[tried.length];
   if (quality !== undefined) return { kind: 'encode', quality, scale: fit };
   const smaller = tried.length - QUALITIES.length + 1;

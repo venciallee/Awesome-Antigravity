@@ -4,6 +4,7 @@ import { boardControllerScript, collectReferencedStarterScripts } from '../compi
 import { compileBoard } from '../compiler/index.js';
 import { findChromiumBinary, RawCdpClient } from '../export/cdp.js';
 import { resolveActivePacks } from '../packs/index.js';
+import { rendersDir, renderStem } from '../storage/render-files.js';
 import {
   atomicWriteFile, getDesignDir, readManifest, readTokensCss, readTweaks,
 } from '../storage/workspace.js';
@@ -12,10 +13,14 @@ import { captureJpeg, shareOfBudget } from './image-budget.js';
 import { filterPackIdsForBoardPlatform, inlineLocalAssetsForCdpProbe } from './index.js';
 import { controllerImages, mountImages, previewOrigin } from './preview-assets.js';
 
+/** As in design_probe, so that both pictures agree. */
+const DEVICE_SCALE = 2;
+
 /** The longest that rendering may delay a save, including the wait for earlier renders. */
 export const BOARD_RENDER_TIMEOUT_MS = 8_000;
 
-// A save must not fetch anything remote just to draw a picture.
+// A save must not fetch anything remote just to draw a picture. The paused requests in photograph()
+// enforce that. This policy is a second layer and also covers what Fetch does not see, such as WebSocket.
 const LOCAL_ONLY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; ` +
   `script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: ${previewOrigin}; ` +
   `font-src data:; media-src data: blob:; form-action 'none'">`;
@@ -31,7 +36,7 @@ const FINISH_ANIMATIONS = `document.getAnimations().forEach(a => { try { a.finis
 
 /** Writes the board's render and keeps the one that it replaces as <id>.prev.jpg. */
 export function storeRender(workspaceRoot        , boardId        , jpeg        )         {
-  const base = join(getDesignDir(workspaceRoot), '.cache', 'renders', boardId.replace(/[^a-zA-Z0-9_-]/g, '-'));
+  const base = join(rendersDir(workspaceRoot), renderStem(boardId));
   const file = `${base}.jpg`;
   if (existsSync(file)) copyFileSync(file, `${base}.prev.jpg`);
   atomicWriteFile(file, jpeg);
@@ -56,22 +61,29 @@ function buildPage(workspaceRoot        , boardId        , pluginRoot        ) {
   return { board, page, images: controllerImages(designDir, js) };
 }
 
+/** Puts the policy before everything else, because a script above <head> would run without it. */
+export function addPolicy(page        , base        )         {
+  const doctype = /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(page)?.[0] ?? '';
+  const guarded = doctype + LOCAL_ONLY + base + page.slice(doctype.length);
+  if (guarded === page) throw new Error('could not add the content policy');
+  return guarded;
+}
+
 async function photograph(
   { board, page, images }                              , chromePath        , timeoutMs        , signal             ,
 )                  {
   signal.throwIfAborted();
-  const client = new RawCdpClient({ chromePath, width: board.w, height: board.h, timeoutMs });
+  const client = new RawCdpClient({ chromePath, width: board.w, height: board.h, timeoutMs, offline: true });
   const stop = () => { void client.close(); };
   signal.addEventListener('abort', stop, { once: true });
   try {
     await client.launch();
-    await client.setViewport(board.w, board.h, 1, ['ios', 'android', 'miniprogram'].includes(board.platform));
-    const mounted = images.size ? await mountImages(client, images) : undefined;
-    const head = LOCAL_ONLY + (mounted?.base ?? '');
-    await client.setContent(page.replace(/<head\b[^>]*>|<html\b[^>]*>(?![\s\S]*<head\b)/i, tag => tag + head));
+    await client.setViewport(board.w, board.h, DEVICE_SCALE, ['ios', 'android', 'miniprogram'].includes(board.platform));
+    const { base } = await mountImages(client, images, { offline: true });
+    await client.setContent(addPolicy(page, images.size ? base : ''));
     await client.evaluate(FINISH_ANIMATIONS);
     await client.waitReady();
-    return await captureJpeg(client, board, shareOfBudget(1), 1);
+    return await captureJpeg(client, board, shareOfBudget(1), DEVICE_SCALE);
   } finally {
     signal.removeEventListener('abort', stop);
     await client.close();
@@ -87,7 +99,7 @@ export async function renderSavedBoard(
 )                       {
   const timeoutMs = opts.timeoutMs ?? BOARD_RENDER_TIMEOUT_MS;
   const chromePath = findChromiumBinary();
-  if (!chromePath) throw new Error('Chrome or Chromium not found');
+  if (!chromePath) throw new Error('Chrome or Chromium not found; set AGY_CHROME_PATH');
   const page = buildPage(workspaceRoot, boardId, opts.pluginRoot);
 
   const abort = new AbortController();

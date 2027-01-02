@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { findChromiumBinary } from '../src/export/cdp.ts';
-import { renderSavedBoard, storeRender } from '../src/eval/board-render.ts';
+import { addPolicy, renderSavedBoard, storeRender } from '../src/eval/board-render.ts';
 import {
   base64Length, MAX_INLINE_BASE64_BYTES, MAX_LONG_EDGE_PX, planEncoding, shareOfBudget,
 } from '../src/eval/image-budget.ts';
 import { probeResult, savedBoardResult } from '../src/mcp/picture-results.ts';
 import { createDesignMcpServer } from '../src/mcp/server.ts';
 import type { McpToolResult } from '../src/mcp/server.ts';
+import { runDesignGc } from '../src/storage/gc.ts';
 import { ensureDesignWorkspace, upsertBoard } from '../src/storage/workspace.ts';
 
 const pluginRoot = resolve(import.meta.dirname, '../..');
@@ -34,10 +37,12 @@ function encodeAll(size: { width: number; height: number }, share: number, bytes
   }
 }
 
-test('a picture that fits is encoded once, at its own size and quality 80', () => {
-  const { steps, outcome } = encodeAll({ width: 390, height: 844 }, MAX_INLINE_BASE64_BYTES, 0.2);
-  assert.equal(outcome, 'accept');
-  assert.deepEqual(steps.map(({ quality, scale }) => ({ quality, scale })), [{ quality: 80, scale: 1 }]);
+test('a picture that fits is encoded once, at quality 80 and up to twice its size', () => {
+  for (const [width, height, scale] of [[300, 200, 2], [390, 844, 1568 / 844], [1440, 900, 1568 / 1440]] as const) {
+    const { steps, outcome } = encodeAll({ width, height }, MAX_INLINE_BASE64_BYTES, 0.2);
+    assert.equal(outcome, 'accept');
+    assert.deepEqual(steps.map(({ quality, scale }) => ({ quality, scale })), [{ quality: 80, scale }]);
+  }
 });
 
 test('the long edge is limited in both orientations', () => {
@@ -50,7 +55,7 @@ test('the long edge is limited in both orientations', () => {
 test('quality is lowered before scale', () => {
   const { steps, outcome } = encodeAll({ width: 1440, height: 900 }, 200_000, 0.6);
   assert.equal(outcome, 'accept');
-  const firstSmaller = steps.findIndex(s => s.scale < 1);
+  const firstSmaller = steps.findIndex(s => s.scale < steps[0]!.scale);
   assert.ok(firstSmaller > 1);
   const qualities = steps.slice(0, firstSmaller).map(s => s.quality);
   assert.deepEqual(qualities, [...qualities].sort((a, b) => b - a));
@@ -165,7 +170,7 @@ test('saving, editing and patching a board return its picture', { skip }, async 
   assert.equal(picture!.mimeType, 'image/jpeg');
   assert.deepEqual([...picture!.bytes.subarray(0, 3)], [0xff, 0xd8, 0xff]);
   assert.ok(picture!.data.length <= MAX_INLINE_BASE64_BYTES);
-  assert.deepEqual(jpegSize(picture!.bytes), { width: 400, height: 300 });
+  assert.deepEqual(jpegSize(picture!.bytes), { width: 800, height: 600 });
   assert.deepEqual(readFileSync(join(root, path)), picture!.bytes);
 
   const { layerHashes } = first.structuredContent as { layerHashes: { html: string } };
@@ -197,7 +202,7 @@ test('a missing browser does not fail the save', async () => {
   process.env.AGY_CHROME_PATH = '';
   try {
     const result = await client(root)('design_upsert_board', { id: 'a', html: '<p>Saved</p>' });
-    assert.match(text(result), /render=unavailable \(Chrome or Chromium not found\)$/);
+    assert.match(text(result), /render=unavailable \(Chrome or Chromium not found; set AGY_CHROME_PATH\)$/);
     assert.ok(existsSync(join(root, '.design/boards/a.html')));
     assert.equal(result.isError, undefined);
   } finally {
@@ -242,9 +247,67 @@ test('a probe returns at most four pictures in the requested order, within the b
   const result = await client(root)('design_probe', { boardIds: [...ids].reverse(), layers: [3] });
   assert.match(text(result), /^(PASS|FAIL) \[CDP[^\n]*$/);
   const shown = pictures(result);
-  assert.deepEqual(shown.map(p => jpegSize(p.bytes).width), [380, 360, 340, 320]);
+  assert.deepEqual(shown.map(p => jpegSize(p.bytes).width), [760, 720, 680, 640]);
   assert.ok(shown.reduce((sum, p) => sum + p.data.length, 0) <= MAX_INLINE_BASE64_BYTES);
   assert.match(text(result, 5), /^Contact sheet: /);
   assert.equal(result.content.length, 6);
   assert.ok(!JSON.stringify(result.structuredContent).includes(shown[0]!.data));
+});
+
+test('the content policy comes before any script and keeps the doctype first', () => {
+  for (const doctype of ['', '<!doctype html>', '<!-- note -->\n<!DOCTYPE html>']) {
+    const rest = '<html lang="en"><script>early()</script><head><title>x</title></head></html>';
+    const page = addPolicy(doctype + rest, '<base href="https://example.com/">');
+    assert.ok(page.startsWith(doctype + '<meta http-equiv="Content-Security-Policy"'));
+    assert.ok(page.endsWith('<base href="https://example.com/">' + rest));
+  }
+});
+
+test('a save never reaches the network, whatever the board tries', { skip, timeout: 60_000 }, async () => {
+  const root = workspace();
+  ensureDesignWorkspace(root);
+  const requests: string[] = [];
+  const web = createServer((request, response) => { requests.push(request.url!); response.end(); });
+  await new Promise<void>(done => web.listen(0, '127.0.0.1', done));
+  const url = `http://127.0.0.1:${(web.address() as AddressInfo).port}`;
+  const wait = 'const until = Date.now() + 300; while (Date.now() < until);';
+  const boards: Record<string, { html: string; logicJs?: string }> = {
+    fetches: { html: `<img src="${url}/img" alt=""><p>Loads</p>`, logicJs: `fetch('${url}/fetch').catch(() => {});` },
+    early: { html: `<!doctype html><html lang="en"><script>fetch('${url}/early').catch(() => {});
+      new Image().src = '${url}/early-img'; new WebSocket('${url.replace('http', 'ws')}/early-ws');</script>
+      <head><title>Early</title></head><body><p>Early</p></body></html>` },
+    navigates: { html: `<meta http-equiv="refresh" content="0;url=${url}/refresh"><p>Navigates</p>`,
+      logicJs: `location.href = '${url}/href'; ${wait}` },
+    opens: { html: '<p>Opens</p>', logicJs: `window.open('${url}/open'); ${wait}` },
+  };
+  const call = client(root);
+  try {
+    for (const [id, board] of Object.entries(boards)) {
+      const result = await call('design_upsert_board', { id, platform: 'web', w: 200, h: 200, ...board });
+      assert.equal(result.isError, undefined, text(result));
+      assert.match(text(result), / render=/);
+      assert.deepEqual(requests, [], id);
+    }
+    // A cancelled navigation leaves the board in place instead of photographing an error page.
+    const still = await call('design_upsert_board', { id: 'still', platform: 'web', w: 200, h: 200, html: '<p>Navigates</p>' });
+    const moved = readFileSync(join(root, '.design/.cache/renders/navigates.jpg'));
+    assert.deepEqual(moved, pictures(still)[0]!.bytes);
+  } finally {
+    web.close();
+  }
+});
+
+test('garbage collection removes the renders of deleted boards only', async () => {
+  const root = workspace();
+  ensureDesignWorkspace(root);
+  upsertBoard(root, { id: 'live.one', html: '<p>Live</p>' });
+  for (const id of ['live.one', 'gone']) for (const version of ['old', 'new']) storeRender(root, id, Buffer.from(version));
+  const file = (name: string) => join(root, '.design/.cache/renders', name);
+  const gone = ['.cache/renders/gone.jpg', '.cache/renders/gone.prev.jpg'];
+  const dry = await runDesignGc(root);
+  assert.deepEqual(dry.candidates.filter(path => path.startsWith('.cache/renders/')), gone);
+  assert.ok(existsSync(file('gone.jpg')));
+  await runDesignGc(root, { dryRun: false });
+  assert.ok(!existsSync(file('gone.jpg')) && !existsSync(file('gone.prev.jpg')));
+  assert.ok(existsSync(file('live-one.jpg')) && existsSync(file('live-one.prev.jpg')));
 });

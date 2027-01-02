@@ -21,6 +21,7 @@ import {
   readManifest,
   sha256Hex,
 } from './workspace.js';
+import { rendersDir, renderStem } from './render-files.js';
 import { computeAssetReferenceGraph, getAssetManifestPath, readAssetManifest } from './assets.js';
 
 const GC_LOCK_TTL_MS = 30_000;
@@ -191,6 +192,22 @@ export async function runDesignGc(
             reason: 'orphaned-snapshot',
           });
         }
+      }
+    }
+
+    // Renders of boards that no longer exist in .design/.cache/renders/
+    const rendersRoot = rendersDir(workspaceRoot);
+    if (existsSync(rendersRoot)) {
+      const liveStems = new Set([...liveBoardIds].map(renderStem));
+      for (const file of readdirSync(rendersRoot).sort()) {
+        if (!file.endsWith('.jpg') || liveStems.has(file.split('.')[0] )) continue;
+        const abs = join(rendersRoot, file);
+        candidates.push({
+          absPath: abs,
+          relPath: relative(designDir, abs).split('\\').join('/'),
+          sizeBytes: statSync(abs).size,
+          reason: 'orphaned-render',
+        });
       }
     }
 
