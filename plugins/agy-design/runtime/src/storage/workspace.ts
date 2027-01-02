@@ -143,6 +143,13 @@ export interface BoardBundle {
   components: BoardBundleComponent[];
 }
 
+/** File names are built from board ids. Boards that already have such an id keep it. */
+function assertNewBoardId(boardId: string): void {
+  if (/[/\\\0]/.test(boardId) || boardId === '.' || boardId === '..') {
+    throw new Error(`Board id ${JSON.stringify(boardId)} must not contain "/", "\\" or NUL, or be "." or "..".`);
+  }
+}
+
 function sanitizeBoardFileId(boardId: string): string {
   return boardId.replace(/[^a-zA-Z0-9_-]/g, '-');
 }
@@ -325,6 +332,7 @@ export function upsertBoard(
 ): { manifest: CanvasManifest; board: ModularBoardEntry; cssFile?: string; logicFile?: string } {
   const manifest = ensureDesignWorkspace(workspaceRoot);
   const existing = manifest.boards[input.id] as ModularBoardEntry | undefined;
+  if (!existing) assertNewBoardId(input.id);
   assertBoardMutable(existing, { forceReopen: input.forceReopen });
 
   return withBoardLock(workspaceRoot, existing?.uid ?? input.id, () => {
@@ -462,6 +470,7 @@ export function copyBoard(
   newBoardId: string,
   opts?: { label?: string; offsetX?: number; offsetY?: number; x?: number; y?: number },
 ): { manifest: CanvasManifest; board: BoardEntry } {
+  assertNewBoardId(newBoardId);
   const manifest = readManifest(workspaceRoot);
   const src = manifest.boards[sourceBoardId];
   if (!src) throw new Error(`Source board not found: ${sourceBoardId}`);

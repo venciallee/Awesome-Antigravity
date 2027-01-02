@@ -22,7 +22,7 @@ import { createDesignMcpServer } from '../src/mcp/server.ts';
 import type { McpToolResult } from '../src/mcp/server.ts';
 import { BROWSER_ENV_VARS, browserFromEnv } from '../src/shared/browser-env.ts';
 import { runDesignGc } from '../src/storage/gc.ts';
-import { ensureDesignWorkspace, upsertBoard } from '../src/storage/workspace.ts';
+import { ensureDesignWorkspace, readManifest, upsertBoard } from '../src/storage/workspace.ts';
 
 const pluginRoot = resolve(import.meta.dirname, '../..');
 const skip = !findChromiumBinary();
@@ -516,4 +516,35 @@ test('garbage collection removes the renders of deleted boards only', async () =
   await runDesignGc(root, { dryRun: false });
   assert.ok(!existsSync(file('gone.jpg')) && !existsSync(file('gone.prev.jpg')));
   assert.ok(existsSync(file('live-one.jpg')) && existsSync(file('live-one.prev.jpg')));
+});
+
+test('a new board id cannot be a path, and existing boards keep theirs', async () => {
+  const root = workspace();
+  const call = client(root, { pictures: false });
+  await call('design_upsert_board', { id: 'home', html: '<p>Home</p>' });
+  const boards = () => Object.keys(readManifest(root).boards).sort();
+  for (const id of ['a/b', '../up', 'a\\b', 'a\0b', '.', '..']) {
+    for (const [name, args] of [
+      ['design_upsert_board', { id, html: '<p>New</p>' }],
+      ['design_copy_board', { sourceBoardId: 'home', newBoardId: id }],
+      ['design_branch_board', { sourceBoardId: 'home', newId: id }],
+    ] as const) {
+      const result = await call(name, args);
+      assert.equal(result.isError, true, `${name} ${id}`);
+      assert.match(text(result), /Board id .* must not contain/);
+    }
+  }
+  assert.deepEqual(boards(), ['home']);
+
+  for (const id of ['v1.2', '首页', 'a b', '...']) {
+    assert.equal((await call('design_upsert_board', { id, html: '<p>New</p>' })).isError, undefined, id);
+  }
+
+  const meta = join(root, '.design/boards/home.meta.json');
+  const canvas = join(root, '.design/canvas.json');
+  for (const file of [meta, canvas].filter(existsSync)) {
+    writeFileSync(file, readFileSync(file, 'utf8').replaceAll('"home"', '"old/home"'));
+  }
+  assert.ok(boards().includes('old/home'));
+  upsertBoard(root, { id: 'old/home', html: '<p>Changed</p>' });
 });
