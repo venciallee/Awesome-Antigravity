@@ -5,7 +5,7 @@ import { join } from 'node:path';
                                             
                                                      
                                                       
-import { isolatePreview } from './action-probes.js';
+import { isolatePreview, readablePhrase } from './action-probes.js';
                                                            
 import { roleDifferences, roleHint,                                         } from './role-states.js';
                                                      
@@ -14,7 +14,7 @@ import { themeDestinations } from '../storage/theme-links.js';
 
                           
                 
-                                                                                   
+                                                                                                         
  
                              
                
@@ -50,7 +50,7 @@ export function validateJourneys(journeys           , ids             ) {
         !Array.isArray(step.expect) ||
         !step.expect.length ||
         step.expect.length > 8 ||
-        step.expect.some((x) => !value(x?.ueId) || !value(x?.text))
+        step.expect.some((x) => !value(x?.ueId) || !value(x?.text) || (x.exact !== undefined && typeof x.exact !== 'boolean'))
       )
         throw Error(
           at + ' requires 1–8 visible results with nonempty ueId and text of up to 256 characters.',
@@ -525,9 +525,22 @@ export async function runJourneys(
         await open(current, route?.choices);
       }
       const ok = await client.evaluate         (
-        '(async()=>{const checks=' +
-          JSON.stringify(step.expect) +
-          ';for(let i=0;i<20;i++){await new Promise(r=>setTimeout(r,50));if(checks.every(c=>{const ns=document.querySelectorAll("[data-ue-id="+CSS.escape(c.ueId)+"]");if(ns.length!==1)return false;const e=ns[0],r=e.getBoundingClientRect(),front=document.elementFromPoint((Math.max(0,r.left)+Math.min(innerWidth,r.right))/2,(Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2);return front&&(front.contains(e)||e.contains(front))&&!e.closest("[hidden],[inert]")&&e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&r.width&&r.height&&r.bottom>0&&r.top<innerHeight&&r.left<innerWidth&&r.right>0&&e.innerText.trim().split(/\\s+/).join(" ").includes(c.text.trim().split(/\\s+/).join(" "))}))return true}return false})()',
+        '(async()=>{const checks=' + JSON.stringify(step.expect) +
+          ', readable=' + readablePhrase.toString() + ';' +
+          `const normalize = s => s.replace(/\\s+/g, ' ').trim();
+          for (let i = 0; i < 20; i++) {
+            await new Promise(r => setTimeout(r, 50));
+            if (checks.every(c => {
+              const ns = document.querySelectorAll('[data-ue-id=' + CSS.escape(c.ueId) + ']');
+              if (ns.length !== 1) return false;
+              const e = ns[0];
+              if (e.closest('[hidden],[inert]') || !e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return false;
+              const actual = normalize(e.innerText || ''), expected = normalize(c.text);
+              return (c.exact ? actual === expected : actual.includes(expected)) && readable(e, expected);
+            })) return true;
+          }
+          return false;
+        })()`,
       );
       result.screenshot = 'journeys/' + steps.length + '.png';
       mkdirSync(join(outputDir, 'journeys'), { recursive: true });

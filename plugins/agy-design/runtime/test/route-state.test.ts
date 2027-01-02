@@ -66,6 +66,21 @@ for (const v of [1, 2])
       assert.equal(Object.fromEntries(destinations(dir)).sun, 'square');
     },
   );
+test('give state restoration guidance only when the destination misses the expected content', live, async t => {
+  const dir = create(t);
+  const server = createDesignMcpServer({ defaultWorkspaceRoot: dir });
+  for (const text of ['Missing name', 'Rooms']) {
+    const journeys = [{ start: 'start', steps: [
+      { click: 'open', to: 'pick', expect: [{ ueId: 'heading', text }] },
+    ] }];
+    const response = await server.handleMessage({ id: 1, jsonrpc: '2.0', method: 'tools/call',
+      params: { name: 'design_probe', arguments: { boardIds: ['start', 'pick'], journeys, layers: [3] } } });
+    const result = response?.result as { content: {text: string}[]; structuredContent: { routes: {passed:boolean}[] } };
+    assert.equal(result.structuredContent.routes[0]?.passed, text === 'Rooms');
+    assert.equal(result.content[0]!.text.includes('state-family.md'), text !== 'Rooms');
+  }
+});
+
 test('manual, conditional, replaced or unrelated destinations do not auto-pair', (t) => {
   const dir = create(t);
   copyBoard(dir, 'start', 'sun', { targetTheme: 'light' });
@@ -353,4 +368,34 @@ test('matching colors do not mask a copied literal when a project role changes',
     { role: 'confirm', id: 'go', text: false, fill: true },
   ]);
   assert(report.observed.selection.surfaces.some((s: { fill: string }) => s.fill === 'rgb(102, 17, 68)'));
+});
+
+test('journey evidence requires the requested words in view even when the container is visible', live, async t => {
+  const dir = create(t);
+  const cases = [
+    ['split', '<span>West</span> <b>room</b>', true],
+    ['substring', 'West room Annex', true],
+    ['whole', 'West room Annex', false],
+    ['clipped', 'Current<div style="margin-top:160px">West room</div>', false],
+    ['covered', '<span>West room</span><i style="position:absolute;inset:0 auto auto 0;width:120px;height:26px;background:white"></i>', false],
+    ['transparent', '<span style="color:transparent">West room</span>', false],
+    ['colored', '<span style="color:rgba(255,0,0,0)">West room</span>', false],
+    ['br', 'West<br>room', true],
+    ['pointer', '<span style="pointer-events:none">West room</span>', true],
+    ['caps', '<span style="text-transform:uppercase">West room</span>', true],
+    ['later', '<span style="opacity:0">West room</span> <span>West room</span>', true],
+  ] as const;
+  upsertBoard(dir, {id:'hub', w:390,h:844,platform:'ios',
+    html:'<main>'+cases.map(([id]) => '<button data-ue-id="go-'+id+'" data-flow-to="'+id+'">Open</button>').join('')+'</main>'});
+  for (const [id, content] of cases) {
+    upsertBoard(dir, {id, w:390,h:844,platform:'ios',
+      html:'<main><section data-ue-id="result">'+content+'</section></main>',
+      css:'main{padding:36px 18px}section{height:100px;position:relative;overflow:hidden;font:16px/24px system-ui}'});
+  }
+  const run=await runDesignProbe(dir, {
+    layers:[3], boardIds:['hub', ...cases.map(([id])=>id)],
+    journeys:cases.map(([id])=>({start:'hub',steps:[{click:'go-'+id,to:id,expect:[{ueId:'result',text:id==='caps'?'WEST ROOM':'West room',exact:['whole','split','caps','br'].includes(id)}]}]}))
+  });
+  assert.deepEqual(run.routes?.map(s=>[s.to,s.passed]),cases.map(([id,,passed])=>[id,passed]));
+  assert.ok(!JSON.stringify(run.routes).includes('West room'));
 });

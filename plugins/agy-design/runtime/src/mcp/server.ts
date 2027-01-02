@@ -1490,9 +1490,9 @@ export function createDesignMcpServer(opts?: {
           repeatBaseline:{type:'boolean',description:'Repeat exactly the saved action plan from baselineRunId. Omit boardIds, checks, packs, layers and evidenceProfile. Requires a run with saveDraft.'},
           baselineRunId:{type:'string',description:'Compare this run to an earlier run with the same boards, journeys, viewport and profile.'},
           evidenceProfile:{type:'string',enum:['draft','prototype','handoff','formal']},
-          journeys:{type:'array',maxItems:12,description:'Include each start and destination in boardIds. Choose a non-default item, navigate, then assert its value on return. For fixed mock options use data-flow-scope, data-flow-choice and data-flow-when. Each step clicks a real element and checks visible text on its destination.',
+          journeys:{type:'array',maxItems:12,description:'Include each start and destination in boardIds. Change a non-default item, navigate, then verify its title and state on separate visible nodes. Use exact:true for complete labels. Reverse the change on return. For fixed mock options use data-flow-scope, data-flow-choice and data-flow-when.',
             items:{type:'object',required:['start','steps'],properties:{start:{type:'string'},steps:{type:'array',items:{type:'object',required:['click','to','expect'],properties:{
-              click:{type:'string'},to:{type:'string'},expect:{type:'array',items:{type:'object',required:['ueId','text'],properties:{ueId:{type:'string'},text:{type:'string'}}}}
+              click:{type:'string'},to:{type:'string'},expect:{type:'array',items:{type:'object',required:['ueId','text'],properties:{ueId:{type:'string'},text:{type:'string'},exact:{type:'boolean'}}}}
             }}}}}},
           interactionChecks: {
             type: 'array', maxItems: 32,
@@ -1572,6 +1572,9 @@ export function createDesignMcpServer(opts?: {
       if (res.interactions?.some(step => !step.passed) ||
           sortedFindings.some(f => ['STATE-ROW-OVERLAP','ROW-STATE-CHANGE','ROW-ENTRY-CONTEXT','ACTION-READING-ORDER'].includes(f.id))) {
         lines.push('For the affected step or row, see skills/design/references/replay-recipes.md in the plugin.');
+      }
+      if (res.routes?.some(step => !step.passed && step.reason === 'Expected content not visible in destination')) {
+        lines.push('Inspect the destination screenshot and check both the item and its state. For cross-board choices read skills/design/references/state-family.md. The agy:choices event signals a DOM update and carries no values.');
       }
       if (sortedFindings.some(f => f.id === 'L1-TOK-DTAR')) {
         lines.push('For unresolved project bindings, see skills/design/references/layout-scale.md in the plugin. Preview changes and preserve scope.');

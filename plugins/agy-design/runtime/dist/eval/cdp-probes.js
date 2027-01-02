@@ -808,8 +808,27 @@ export function buildDomAuditScript(
       }
 
       // 8d. HIER-BADGE-01: badges/card <= 2, badges/list-row <= 1, data points/list-row <= 4
+      // A visible ordinal belongs to the list structure. Require the whole
+      // sequence to agree with HTML numbering, including explicit resets.
+      const ordinals = new WeakSet();
+      for (const list of document.querySelectorAll('ol')) {
+        const items = Array.from(list.children).filter(li => li.tagName === 'LI');
+        if (items.length < 2) continue;
+        const delta = list.reversed ? -1 : 1;
+        let number = list.reversed && !list.hasAttribute('start') ? items.length : list.start;
+        const markers = [];
+        for (const item of items) {
+          if (item.hasAttribute('value')) number = item.value;
+          const first = Array.from(item.childNodes).find(n => n.nodeType === 1 || (n.nodeType === 3 && n.textContent.trim()));
+          if (!first || first.nodeType !== 1 || !first.matches('span,div') || first.children.length ||
+              first.textContent.trim() !== String(number) || item.textContent.trim() === String(number)) break;
+          markers.push(first);
+          number += delta;
+        }
+        if (markers.length === items.length) for (const marker of markers) ordinals.add(marker);
+      }
       const isPillBadge = (el) => {
-        if (!isVisible(el) || el.closest('button, input, select, textarea, a[href], [role="tablist"], [role="button"], [role="radio"]')) return false;
+        if (ordinals.has(el) || !isVisible(el) || el.closest('button, input, select, textarea, a[href], [role="tablist"], [role="button"], [role="radio"]')) return false;
         if (!el.textContent.trim() && !el.hasAttribute('aria-label')) return false;
         const r = el.getBoundingClientRect();
         if (r.height <= 0 || r.height > 30 || r.width > 220) return false;
