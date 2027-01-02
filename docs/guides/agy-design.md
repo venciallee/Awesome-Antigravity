@@ -71,6 +71,10 @@ Try `node plugins/agy-design/evals/visual.mjs find "mobile focus"` from the repo
 
 With Chrome or Chromium, the default `design_probe` checks HTML previews at 390×844, 498×800, 768×1024 and 1440×900. See `viewports` in the report for each result and failure screenshot. Page overflow, squeezed text, clipping or overlaps block acceptance. Custom layouts may need their own container queries. Static checks alone cannot verify fit.
 
+**The agent sees what it draws.** With Chrome or Chromium, every HTML board that the agent saves or patches comes back to it as a picture at the board's own size, with the long edge limited to 1568 px. `design_probe` shows up to four boards this way before it lists its findings. A save takes longer because of this, by at most 8 seconds. If no picture can be made, the board is still saved and the result says why. 3D scenes are saved without a picture.
+
+These pictures go to the model as part of the tool result. They show everything visible on the board, including your local images. Keep anything you do not want to send out of the board, or turn the pictures off: add `"env": { "AGY_DESIGN_INLINE_RENDER": "0" }` to the `agy-design` server in the plugin's `mcp_config.json` and reopen Antigravity. Tool results then contain only the path of each picture, which an agent with file access can still open. The latest picture of a board and the one before it are stored in `.design/.cache/renders/`.
+
 **Check interactive previews.** Ask for a concrete sequence such as “Select large, check that the total becomes ¥32, then add to bag and verify the receipt.” The agent can pass these steps to `design_probe` as `interactionChecks`. For boards with controller code, the probe also clicks eligible `data-action` controls in a disposable local Chromium preview after saving the screenshot. Errors, blocked clicks, unchanged selections and missing feedback fail acceptance. Chrome or Chromium is required for these checks. Static checks alone leave interaction unverified. Each requested step that runs saves a local screenshot under `.design/.eval/<run>/steps/`. Check these for sensitive content before sharing.
 
 Start by typing `/design` to open the side-pane canvas immediately, or send a full prompt directly:
@@ -118,7 +122,7 @@ In Design Studio, check **Banana Design** in **New Project** or the canvas **Ask
 
 Expect two static concepts side by side by default. Reply “Build A with B’s typography” or select a concept and ask to make it editable. The agent builds a separate board and keeps the references. Default project exports skip marked concept boards. Request them explicitly for a review.
 
-Antigravity's online image tool receives the visual brief and controls model availability. Keep sensitive details out. Selecting a board sends its context to chat without attaching its screenshot. Explicitly identify any image you want the generator to use. Concept files live in `.design/assets/banana/`. If generation is unavailable, you can continue with ordinary `/design`.
+Antigravity's online image tool receives the visual brief and controls model availability. Keep sensitive details out. Selecting a board sends its context to chat without attaching its screenshot. Saving a board does [send its picture to the model](#use-it). Explicitly identify any image you want the generator to use. Concept files live in `.design/assets/banana/`. If generation is unavailable, you can continue with ordinary `/design`.
 
 #### Canvas workflow
 
@@ -260,6 +264,10 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 安装 Chrome 或 Chromium 后，`design_probe` 默认在 390×844、498×800、768×1024、1440×900 四种窗口下检查 HTML 预览。报告中的 `viewports` 列出每个窗口的结果和失败截图。检测到页面横向溢出、文字挤成窄列、裁切或重叠时，验收不通过。自定义布局可能还需补充容器查询。仅靠静态检查无法确认适配效果。
 
+**Agent 能看到自己画的画板。** 安装 Chrome 或 Chromium 后，Agent 每次保存或修改 HTML 画板，都会收到这张画板的图片。图片按画板原尺寸生成，长边不超过 1568 px。`design_probe` 也会先给出最多 4 张画板图片，再列出检查结果。保存因此会变慢，最多多等 8 秒。图片生成失败时画板照常保存，结果里会写明原因。3D 场景保存后不附图片。
+
+这些图片会随工具结果发送给模型，画板上看得见的内容都在图里，包括你的本地图片。不想发送的内容不要放进画板，也可以关闭图片：在插件的 `mcp_config.json` 里给 `agy-design` 服务加上 `"env": { "AGY_DESIGN_INLINE_RENDER": "0" }`，再重新打开 Antigravity。关闭后工具结果只包含图片路径，能读取文件的 Agent 仍可自行打开图片。每张画板最近一次和上一次的图片保存在 `.design/.cache/renders/`。
+
 **验收交互。** 可以直接要求「点大杯，确认总价变成 ¥32，再加入茶袋并核对回执」。Agent 可用 `design_probe` 的 `interactionChecks` 按顺序验证这些结果。对于带交互代码的画板，检查还会在截图后用临时 Chromium 预览点击符合条件的 `data-action` 控件。点击报错、控件被挡、选中状态不变或缺少反馈都会阻止通过。需要安装 Chrome 或 Chromium，静态检查无法证明交互可用。每一步实际执行的指定操作都会在本地 `.design/.eval/<run>/steps/` 保存截图，分享前请检查其中是否有敏感内容。
 
 在对话里直接输入 `/design` 即可秒开右侧画布，也可以直接附带完整需求：
@@ -298,7 +306,7 @@ mkdir -p ~/.gemini/config/plugins && ln -sfn "$(pwd)/plugins/agy-design" ~/.gemi
 
 默认先并排看两张静态概念图。在对话里回复「用 A 的布局和 B 的字体做成可编辑稿」，或选中一张图，让 Agent 按它重建。原图保留在画布上，可编辑稿另建画板。默认导出项目时跳过标记为概念图的画板，需要一起评审时可明确指定。
 
-Antigravity 的在线生图工具会接收视觉需求，实际模型取决于宿主。请勿填写敏感信息。选中画板会将画板上下文带入对话，默认不附截图。如需用某张图在线生成，请明确指定。概念图保存在 `.design/assets/banana/`。生图不可用时，可以改用普通 `/design`。
+Antigravity 的在线生图工具会接收视觉需求，实际模型取决于宿主。请勿填写敏感信息。选中画板会将画板上下文带入对话，默认不附截图。保存画板则会[把图片发送给模型](#使用)。如需用某张图在线生成，请明确指定。概念图保存在 `.design/assets/banana/`。生图不可用时，可以改用普通 `/design`。
 
 #### 画布工作流
 
