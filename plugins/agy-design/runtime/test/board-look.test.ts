@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import {
   existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
@@ -11,7 +12,7 @@ import { checkLookRequest, frameGrid, lookAtBoard } from '../src/eval/board-look
 import type { LookRequest } from '../src/eval/board-look.ts';
 import { storeRender } from '../src/eval/board-render.ts';
 import { base64Length, MAX_LONG_EDGE_PX, shareOfBudget } from '../src/eval/image-budget.ts';
-import { findChromiumBinary } from '../src/export/cdp.ts';
+import { findChromiumBinary, RawCdpClient } from '../src/export/cdp.ts';
 import { renderStem } from '../src/storage/render-files.ts';
 import { ensureDesignWorkspace, upsertBoard } from '../src/storage/workspace.ts';
 
@@ -713,6 +714,7 @@ test('a script that blocks forever times out and the next look still works', { s
     /timed out after 20000 ms/,
   );
   assert.ok(!existsSync(join(root, '.design/.cache/renders/stuck.look.jpg')));
+  assert.deepEqual(await waitForNoHeadlessChildren(), []);
 
   const next = await lookAtBoard(root, 'fine', { at: [0] }, { pluginRoot });
   assert.ok(next.jpeg.length > 0);
@@ -752,4 +754,150 @@ test('a linked renders directory or directory at .look.jpg is rejected without w
   upsertBoard(root2, { id: 'card', w: 200, h: 200, html: '<p>Card</p>' });
   mkdirSync(join(root2, '.design/.cache/renders/card.look.jpg'), { recursive: true });
   await assert.rejects(lookAtBoard(root2, 'card', { at: [0] }, { pluginRoot }), /not a regular file/i);
+});
+
+function headlessChildren(): string[] {
+  const out = execFileSync('ps', ['-axo', 'ppid=,command='], { encoding: 'utf8' });
+  const parent = String(process.pid);
+  const found: string[] = [];
+  for (const line of out.split(/\r?\n/)) {
+    const match = /^\s*(\d+)\s+(.+)$/.exec(line);
+    if (match && match[1] === parent && /--headless|chrom|msedge|brave/i.test(match[2]!)) {
+      found.push(match[2]!);
+    }
+  }
+  return found;
+}
+
+async function waitForNoHeadlessChildren(limitMs = 2_000): Promise<string[]> {
+  const deadline = performance.now() + limitMs;
+  let leftover = headlessChildren();
+  while (leftover.length > 0 && performance.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    leftover = headlessChildren();
+  }
+  return leftover;
+}
+
+test('RawCdpClient.send rejects after close without relaunching and works again after launch', { skip, timeout: 60_000 }, async () => {
+  const client = new RawCdpClient({ width: 200, height: 200 });
+  try {
+    await client.launch();
+    assert.ok(headlessChildren().length > 0, 'launched browser must appear as a child process');
+    await client.close();
+    assert.deepEqual(await waitForNoHeadlessChildren(), []);
+
+    await assert.rejects(
+      client.send('Fetch.disable'),
+      (err: unknown) => err instanceof Error && err.message === 'Browser is closed',
+    );
+    assert.deepEqual(headlessChildren(), []);
+
+    await client.launch();
+    assert.equal(await client.evaluate<number>('1 + 1'), 2);
+  } finally {
+    await client.close();
+  }
+});
+
+test('RawCdpClient.send launches a browser on first use when never launched', { skip, timeout: 60_000 }, async () => {
+  const client = new RawCdpClient({ width: 200, height: 200 });
+  try {
+    const res = await client.send<{ frameTree: { frame: { id: string } } }>('Page.getFrameTree');
+    assert.ok(typeof res.frameTree?.frame?.id === 'string' && res.frameTree.frame.id.length > 0);
+  } finally {
+    await client.close();
+  }
+});
+
+test('a hover transition on a clicked button is not counted as the click effect', { skip, timeout: 60_000 }, async () => {
+  const root = workspace();
+  ensureDesignWorkspace(root);
+  const buttonCss = `
+    button {
+      width: 120px;
+      height: 48px;
+      background: #ddd;
+      color: #111;
+      border: 1px solid #333;
+      transition: background .15s;
+    }
+    button:hover {
+      background: #2563eb;
+    }
+  `;
+  upsertBoard(root, {
+    id: 'hover-noop',
+    platform: 'web',
+    w: 240,
+    h: 200,
+    html: `<div data-ue-id="panel" style="width:240px;height:200px;background:#fff;padding:12px;box-sizing:border-box">
+      <button type="button" data-ue-id="act">Action</button>
+    </div>`,
+    css: buttonCss,
+  });
+  upsertBoard(root, {
+    id: 'hover-effect',
+    platform: 'web',
+    w: 240,
+    h: 200,
+    html: `<div data-ue-id="panel" style="width:240px;height:200px;background:#fff;padding:12px;box-sizing:border-box">
+      <button type="button" data-ue-id="act">Action</button>
+    </div>`,
+    css: buttonCss,
+    logicJs: `
+      boardRoot.querySelector('[data-ue-id="act"]').addEventListener('click', () => {
+        boardRoot.querySelector('[data-ue-id="panel"]').style.background = '#c00';
+      });
+    `,
+  });
+
+  const noopLook = await lookAtBoard(root, 'hover-noop', {
+    at: [0],
+    steps: [{ click: 'act', waitMs: 100 }],
+  }, { pluginRoot });
+  assert.deepEqual(noopLook.frames[1], { label: 'click act', changed: 0 });
+
+  const effectLook = await lookAtBoard(root, 'hover-effect', {
+    at: [0],
+    steps: [{ click: 'act', waitMs: 100 }],
+  }, { pluginRoot });
+  assert.equal(effectLook.frames[1]!.label, 'click act');
+  assert.ok(assertRoundedChange(effectLook.frames[1]!.changed, 'click act') > 0.5);
+});
+
+test('a tiny moving dot is not rounded away to still', { skip, timeout: 60_000 }, async () => {
+  const root = workspace();
+  ensureDesignWorkspace(root);
+  upsertBoard(root, {
+    id: 'tiny-dot',
+    platform: 'web',
+    w: 400,
+    h: 300,
+    html: '<div class="stage"><div class="dot"></div></div>',
+    css: `
+      html, body { background: #000; }
+      .stage { position: relative; width: 400px; height: 300px; background: #000; overflow: hidden; }
+      .dot {
+        position: absolute;
+        left: 20px;
+        top: 150px;
+        width: 1px;
+        height: 1px;
+        background: #fff;
+        animation: slide 10s linear infinite;
+      }
+      @keyframes slide {
+        from { transform: translateX(0); }
+        to { transform: translateX(300px); }
+      }
+    `,
+  });
+
+  const look = await lookAtBoard(root, 'tiny-dot', { at: [0, 0.3] }, { pluginRoot });
+  assert.equal(look.still, false);
+  assert.deepEqual(look.frames, [
+    { label: '0 s', changed: null },
+    { label: '0.3 s', changed: 0.0001 },
+  ]);
 });
