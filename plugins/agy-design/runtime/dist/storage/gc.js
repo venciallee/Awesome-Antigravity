@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
                                                    
+import { boardStem } from './board-files.js';
 import {
   atomicWriteJson,
   ensureDesignWorkspace,
@@ -140,6 +141,10 @@ export async function runDesignGc(
     const fingerprintBefore = computeWorkspaceFingerprint(workspaceRoot);
     const manifest = readManifest(workspaceRoot);
     const liveBoardIds = new Set(Object.keys(manifest.boards));
+    const liveBoardKeys = new Set        ([
+      ...liveBoardIds,
+      ...Object.values(manifest.boards).map((b) => boardStem(b)),
+    ]);
     const liveBoardHashes = new Set(Object.values(manifest.boards).map((b) => b.contentHash));
 
     const assetGraph = computeAssetReferenceGraph(workspaceRoot);
@@ -154,7 +159,9 @@ export async function runDesignGc(
       for (const file of readdirSync(cacheBoardsDir).sort()) {
         const abs = join(cacheBoardsDir, file);
         const boardPrefix = file.split('.')[0] ?? '';
-        const isLiveBoard = liveBoardIds.has(boardPrefix);
+        const isLiveBoard =
+          liveBoardKeys.has(boardPrefix) ||
+          (boardPrefix.startsWith('preview-') && liveBoardKeys.has(boardPrefix.slice('preview-'.length)));
         let stale = !isLiveBoard;
         if (isLiveBoard && file.endsWith('.json')) {
           try {
@@ -181,8 +188,8 @@ export async function runDesignGc(
     const snapshotsDir = join(designDir, 'snapshots');
     if (existsSync(snapshotsDir)) {
       for (const file of readdirSync(snapshotsDir).sort()) {
-        const boardId = file.split('.')[0] ?? '';
-        if (!liveBoardIds.has(boardId)) {
+        const boardPrefix = file.split('.')[0] ?? '';
+        if (!liveBoardKeys.has(boardPrefix)) {
           const abs = join(snapshotsDir, file);
           candidates.push({
             absPath: abs,

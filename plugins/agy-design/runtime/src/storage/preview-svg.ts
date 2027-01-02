@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { extname, join } from 'node:path';
 import { escapeXml } from '../shared/escape.ts';
 import type { BoardEntry, BoardSnapshotEntry } from '../types.ts';
+import { boardStem, legacyBoardFileStem } from './board-files.ts';
 import { getDesignDir, readManifest, readTokensCss, resolveDesignPath, sha256Hex, shortHash } from './topology.ts';
 import type { AssetChunkResult } from '../types.ts';
 
@@ -370,11 +371,14 @@ function buildEvalShotsIndex(designDir: string): Map<string, string> {
   return index;
 }
 
-function lookupIndexedFile(index: Map<string, string>, boardId: string): string | null {
-  const direct = index.get(boardId);
-  if (direct) return direct;
-  const safeId = boardId.replace(/[^a-zA-Z0-9_-]/g, '-');
-  return index.get(safeId) ?? null;
+function lookupIndexedFile(index: Map<string, string>, board: Pick<BoardEntry, 'id' | 'file'>): string | null {
+  const stem = boardStem(board);
+  const byStem = index.get(stem);
+  if (byStem) return byStem;
+  if (legacyBoardFileStem(board.id) !== board.id) {
+    return index.get(board.id) ?? null;
+  }
+  return null;
 }
 
 function isSnapshotFresh(snapFile: string, boardContentHash: string): boolean {
@@ -406,10 +410,10 @@ function getOrBuildSvgPreview(
   const memHit = getCachedSvgMem(cacheFingerprint);
   if (memHit) return memHit;
 
-  const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
+  const stem = boardStem(board);
   const keyHash = shortHash(cacheFingerprint);
   const diskCacheDir = join(designDir, '.cache', 'boards');
-  const diskCachePath = join(diskCacheDir, `preview-${safeId}.${keyHash}.svg`);
+  const diskCachePath = join(diskCacheDir, `preview-${stem}.${keyHash}.svg`);
 
   if (existsSync(diskCachePath)) {
     try {
@@ -474,13 +478,13 @@ export function listSnapshotsPaged(
     const board = manifest.boards[boardId]!;
     let entry: BoardSnapshotEntry;
 
-    const snapFile = lookupIndexedFile(snapIndex, boardId);
+    const snapFile = lookupIndexedFile(snapIndex, board);
     if (snapFile && isSnapshotFresh(snapFile, board.contentHash)) {
       const mime = inferMimeType(snapFile);
       const dataUri = `data:${mime};base64,${readFileSync(snapFile).toString('base64')}`;
       entry = { boardId, hash: board.contentHash, mimeType: mime, dataUri, source: 'snapshot' };
     } else {
-      const evalShot = lookupIndexedFile(evalIndex, boardId);
+      const evalShot = lookupIndexedFile(evalIndex, board);
       if (evalShot) {
         const mime = inferMimeType(evalShot);
         const dataUri = `data:${mime};base64,${readFileSync(evalShot).toString('base64')}`;

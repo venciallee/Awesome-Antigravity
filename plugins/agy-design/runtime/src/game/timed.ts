@@ -5,8 +5,10 @@ import { createDesignMcpServer, getDefaultPluginRoot, writeStandaloneBoardPrevie
 import type { RunDesignProbeResult } from '../eval/index.ts';
 import type { PlaybackCheck } from '../eval/playback.ts';
 import type { InteractionCheck } from '../eval/action-probes.ts';
+import { boardFileStem, boardStem } from '../storage/board-files.ts';
 import { upsertBoard } from '../storage/workspace.ts';
 import { layerHashes, validateController, type SourceEdit } from '../storage/source-edit.ts';
+import type { BoardEntry } from '../types.ts';
 
 type Hashes = Partial<Record<SourceEdit['layer'], string>>;
 export interface TurnContext {
@@ -165,7 +167,9 @@ export async function runTimedBoard(opts: TimedBoardOptions): Promise<TurnResult
       'design_get_manifest', opts.edit ? { boardId: id } : {});
     if (!opts.edit && Object.hasOwn(before.manifest.boards, id)) throw new Error('Use edit mode for an existing board');
     out.layerHashes = before.layerHashes;
-    const previous = `.design/previews/${id}.html`;
+    const existingBoard = before.manifest.boards[id] as Pick<BoardEntry, 'id' | 'file'> | undefined;
+    const previewStem = existingBoard ? boardStem(existingBoard) : boardFileStem(id);
+    const previous = `.design/previews/${previewStem}.html`;
     if (opts.edit && existsSync(join(workspaceRoot, previous))) out.previewFile = previous;
     out.stage = 'generate';
     let draft: BoardDraft;

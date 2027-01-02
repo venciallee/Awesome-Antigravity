@@ -30,6 +30,7 @@ import {
   createDesignProject,
   detectProjectSource,
   ensureDesignWorkspace,
+  findSharedBoardFiles,
   getDiffPair,
   hasExplicitRegistryOverride,
   isEphemeralTempPath,
@@ -931,9 +932,23 @@ export function createDesignMcpServer(opts?: {
       const target = typeof args.boardId === 'string' ? manifest.boards[args.boardId] : undefined;
       if (args.boardId !== undefined && !target?.id) throw new Error('Unknown board');
       const hashes = target ? layerHashes(workspaceRoot, target) : undefined;
+      const sharedBoardFiles = findSharedBoardFiles(manifest);
+      const sharedBoardIds = [...new Set(sharedBoardFiles.flatMap((s) => s.boardIds))].sort();
+      const sharedNote =
+        sharedBoardFiles.length > 0
+          ? ` Warning: boards ${sharedBoardIds.map((id) => `"${id}"`).join(', ')} share files, so they hold only what was saved last. Saving or editing one of them gives that board its own files.`
+          : '';
       return okResult(
-        `Manifest "${manifest.title}" rev=${manifest.rev}, boards=${Object.keys(manifest.boards).length}, edges=${Object.keys(manifest.edges).length}, openComments=${openComments}` + (hashes ? ` layerHashes=${JSON.stringify(hashes)}` : ''),
-        { manifest, ...(hashes ? { layerHashes: hashes } : {}), tweaksCount: tweaks.controls.length, openComments },
+        `Manifest "${manifest.title}" rev=${manifest.rev}, boards=${Object.keys(manifest.boards).length}, edges=${Object.keys(manifest.edges).length}, openComments=${openComments}` +
+          (hashes ? ` layerHashes=${JSON.stringify(hashes)}` : '') +
+          sharedNote,
+        {
+          manifest,
+          ...(hashes ? { layerHashes: hashes } : {}),
+          ...(sharedBoardFiles.length > 0 ? { sharedBoardFiles } : {}),
+          tweaksCount: tweaks.controls.length,
+          openComments,
+        },
       );
     },
   );
@@ -1021,7 +1036,7 @@ export function createDesignMcpServer(opts?: {
           Object.keys(args).some(k => !['id', 'workspaceRoot', 'sourceEdit'].includes(k))) {
         throw new Error('Do not mix sourceEdit with a full save or metadata changes');
       }
-      const { manifest, board, cssFile, logicFile } = args.sourceEdit !== undefined
+      const { manifest, board, cssFile, logicFile, separatedFrom } = args.sourceEdit !== undefined
         ? editBoardLayer(workspaceRoot, id, args.sourceEdit as SourceEdit)
         : upsertBoard(workspaceRoot, {
         createOnly: opts?.createOnly,
@@ -1055,13 +1070,25 @@ export function createDesignMcpServer(opts?: {
         ...(logicFile ? [`logic=${logicFile}`] : []),
         `preview=${preview.previewFile}`,
       ];
+      let separatedNote = '';
+      if (separatedFrom) {
+        const quotedOthers = separatedFrom.sharedWith.map((b) => `"${b}"`);
+        const others =
+          quotedOthers.length === 1
+            ? quotedOthers[0]!
+            : `${quotedOthers.slice(0, -1).join(', ')} and ${quotedOthers[quotedOthers.length - 1]}`;
+        const keepVerb = quotedOthers.length === 1 ? 'keeps' : 'keep';
+        const pronoun = quotedOthers.length === 1 ? 'it' : 'them';
+        separatedNote = ` Board "${board.id}" shared files with ${others} (${separatedFrom.files.join(', ')}). "${board.id}" now has its own files. ${others} ${keepVerb} the old ones, which hold whatever was saved last, so check ${pronoun}.`;
+      }
       return okResult(
-        `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, ${extraFiles.join(', ')}). layerHashes=${JSON.stringify(hashes)}`,
+        `Upserted board "${board.id}" (${board.w}x${board.h}, rev=${manifest.rev}, ueIds=${compiled.ueIdIndex.length}, diagnostics=${compiled.diagnostics.length}, interactionWarnings=${interactionWarnings.length}, ${extraFiles.join(', ')}). layerHashes=${JSON.stringify(hashes)}${separatedNote}`,
         {
           rev: manifest.rev,
           board,
           ...(cssFile ? { cssFile } : {}),
           ...(logicFile ? { logicFile } : {}),
+          ...(separatedFrom ? { separatedFrom } : {}),
           previewFile: preview.previewFile,
           layerHashes: hashes,
           interactionWarnings,

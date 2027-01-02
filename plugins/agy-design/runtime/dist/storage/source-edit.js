@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { sanitizeLogicJsForClassicScript } from '../export/standalone-html.js';
 import { Script } from 'node:vm';
 import { resolveDesignPath, sha256Hex } from './topology.js';
+import { boardStem, candidateBoardFileStems } from './board-files.js';
                                               
 
                              
@@ -13,19 +14,29 @@ import { resolveDesignPath, sha256Hex } from './topology.js';
 
                                                                            
 
-export function layerSource(root        , board               , layer                     ) {
-  const safe = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
-  const rel = layer === 'html' ? board.file : layer === 'css'
-    ? board.cssFile ?? `boards/${safe}.css` : board.logicFile ?? `logic/${safe}.js`;
-  const canonical = layer === 'logicJs' ? `logic/${safe}.js` : `boards/${safe}.${layer}`;
-  if (rel !== canonical) return null;
+export function layerSource(
+  root        ,
+  board               ,
+  layer                     ,
+)                                                      {
+  const stem = boardStem(board);
+  const rel =
+    layer === 'html'
+      ? board.file
+      : layer === 'css'
+        ? (board.cssFile ?? `boards/${stem}.css`)
+        : (board.logicFile ?? `logic/${stem}.js`);
+  const canonicalPaths = candidateBoardFileStems(board.id).map((s) =>
+    layer === 'logicJs' ? `logic/${s}.js` : `boards/${s}.${layer}`,
+  );
+  if (!canonicalPaths.includes(rel)) return null;
   const file = resolveDesignPath(root, rel);
-  if (!existsSync(file) || realpathSync(file) !== resolve(realpathSync(root), '.design', canonical)) return null;
+  if (!existsSync(file) || realpathSync(file) !== resolve(realpathSync(root), '.design', rel)) return null;
   const text = readFileSync(file, 'utf8');
   return { file, text, hash: sha256Hex(text) };
 }
 
-export function layerHashes(root        , board               ) {
+export function layerHashes(root        , board               )                                               {
   if (board.renderMode === 'webgl-3d') return {};
   const result                                               = {};
   for (const layer of ['html', 'css', 'logicJs']         ) {

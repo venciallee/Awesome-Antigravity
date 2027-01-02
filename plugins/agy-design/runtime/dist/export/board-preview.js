@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { compileBoard, expandHostSelectorsForLightDom } from '../compiler/index.js';
 import { resolveActivePacks } from '../packs/index.js';
+import { boardStem } from '../storage/board-files.js';
 import { compileTweaksToCss, escapeHtmlText, inferMimeType, readManifest, readTweaks, resolveDesignPath } from '../storage/workspace.js';
 import { previewLayout } from './preview-layout.js';
 import { boardControllerScript, collectReferencedStarterScripts, resolvePreviewSurfaceMode } from '../compiler/preview.js';
@@ -77,8 +78,8 @@ export function compileStandaloneBoardPreviewHtml(
   const layout = previewLayout(board, previewBodyHtml);
   const stageBg = surfaceMode === 'dark' ? '#111216' : '#ECEBE6';
   const boardBg = board.dominantBg || (surfaceMode === 'dark' ? '#0D0E12' : '#FFFFFF');
-  const safeId = board.id.replace(/[^a-zA-Z0-9_-]/g, '-');
-  const previewRelPath = `previews/${safeId}.html`;
+  const stem = boardStem(board);
+  const previewRelPath = `previews/${stem}.html`;
 
   // Ensure Light DOM .ag-board-root receives :host and :host(...) token/tweak/board rules
   const previewCss = expandHostSelectorsForLightDom(
@@ -155,5 +156,5 @@ ${logicBootstrap}
 </html>
 `;
 
-  return { html, safeId, previewRelPath };
+  return { html, safeId: stem, previewRelPath };
 }
