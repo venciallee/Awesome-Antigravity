@@ -471,6 +471,8 @@ export function createDesignMcpServer(opts?: {
   createOnly?: boolean;
   /** False when no model reads the results, so that saves do not wait for a browser. */
   pictures?: boolean;
+  /** How long a save may wait for its picture. BOARD_RENDER_TIMEOUT_MS by default. */
+  renderTimeoutMs?: number;
   pluginRoot?: string;
   defaultWorkspaceRoot?: string;
 }): DesignMcpServer {
@@ -481,7 +483,8 @@ export function createDesignMcpServer(opts?: {
   const savedBoard = (workspaceRoot: string, board: BoardEntry, status: string, data: Record<string, unknown>) =>
     opts?.pictures === false || board.renderMode === 'webgl-3d' || board.file.endsWith('.scene.json')
       ? okResult(status, data)
-      : savedBoardResult(status, data, () => renderSavedBoard(workspaceRoot, board.id, { pluginRoot }));
+      : savedBoardResult(status, data, () => renderSavedBoard(workspaceRoot, board.id,
+        { pluginRoot, timeoutMs: opts?.renderTimeoutMs }));
 
   const APP_ONLY_META = { ui: { visibility: ['app'] } };
   const OPEN_CANVAS_META = {

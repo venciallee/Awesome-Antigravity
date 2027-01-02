@@ -296,7 +296,8 @@ export function getHubBoardPreviews(
     }
 
     if (!entry) {
-      const evalFile = scan.evalIndex.get(board.id) ?? scan.evalIndex.get(renderStem(board.id));
+      // The current name first. Runs before it was introduced used the raw id.
+      const evalFile = scan.evalIndex.get(renderStem(board.id)) ?? scan.evalIndex.get(board.id);
       if (evalFile && isRasterFreshForBoard(evalFile, board, boardMtimeMs, false)) {
         try {
           const mime = inferMimeType(evalFile);

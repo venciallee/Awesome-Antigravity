@@ -471,6 +471,8 @@ export function createDesignMcpServer(opts
                        
                                                                                         
                      
+                                                                                      
+                           
                       
                                 
  )                  {
@@ -481,7 +483,8 @@ export function createDesignMcpServer(opts
   const savedBoard = (workspaceRoot        , board            , status        , data                         ) =>
     opts?.pictures === false || board.renderMode === 'webgl-3d' || board.file.endsWith('.scene.json')
       ? okResult(status, data)
-      : savedBoardResult(status, data, () => renderSavedBoard(workspaceRoot, board.id, { pluginRoot }));
+      : savedBoardResult(status, data, () => renderSavedBoard(workspaceRoot, board.id,
+        { pluginRoot, timeoutMs: opts?.renderTimeoutMs }));
 
   const APP_ONLY_META = { ui: { visibility: ['app'] } };
   const OPEN_CANVAS_META = {

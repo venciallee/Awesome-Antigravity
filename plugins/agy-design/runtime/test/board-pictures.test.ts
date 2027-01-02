@@ -14,7 +14,7 @@ import { after, test } from 'node:test';
 import { getHubBoardPreviews } from '../src/compiler/hub-previews.ts';
 import { probeChromium } from '../src/cli/doctor.ts';
 import { findChromiumBinary, RawCdpClient } from '../src/export/cdp.ts';
-import { addPolicy, renderSavedBoard, storeRender } from '../src/eval/board-render.ts';
+import { addPolicy, BOARD_RENDER_TIMEOUT_MS, renderSavedBoard, storeRender } from '../src/eval/board-render.ts';
 import {
   base64Length, MAX_INLINE_BASE64_BYTES, MAX_LONG_EDGE_PX, planEncoding, shareOfBudget,
 } from '../src/eval/image-budget.ts';
@@ -160,8 +160,12 @@ const text = (result: McpToolResult, at = 0) => {
   assert.equal(block?.type, 'text');
   return block.type === 'text' ? block.text : '';
 };
+// Long enough for a busy CI machine. Tests of what a picture shows must not depend on the time limit.
+const renderTimeoutMs = 60_000;
+const patient = { pluginRoot, timeoutMs: renderTimeoutMs };
+
 function client(root: string, opts = {}) {
-  const server = createDesignMcpServer({ pluginRoot, defaultWorkspaceRoot: root, ...opts });
+  const server = createDesignMcpServer({ pluginRoot, defaultWorkspaceRoot: root, renderTimeoutMs, ...opts });
   return async (name: string, args: Record<string, unknown>) => {
     const reply = await server.handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call',
       params: { name, arguments: { workspaceRoot: root, ...args } } });
@@ -221,7 +225,7 @@ test('a missing browser does not fail the save', async () => {
   }
 });
 
-test('a page that never settles is cut off, and the next render still works', { skip, timeout: 30_000 }, async () => {
+test('a page that never settles is cut off, and the next render still works', { skip, timeout: 120_000 }, async () => {
   const root = workspace();
   ensureDesignWorkspace(root);
   upsertBoard(root, { id: 'stuck', w: 200, h: 200, html: '<p>Stuck</p>', logicJs: 'while (true) {}' });
@@ -229,8 +233,21 @@ test('a page that never settles is cut off, and the next render still works', { 
   const start = performance.now();
   await assert.rejects(renderSavedBoard(root, 'stuck', { pluginRoot, timeoutMs: 1500 }), /timed out after 1500 ms/);
   assert.ok(performance.now() - start < 2500);
-  assert.ok((await renderSavedBoard(root, 'fine', { pluginRoot })).jpeg.length > 0);
+  assert.ok((await renderSavedBoard(root, 'fine', patient)).jpeg.length > 0);
   assert.ok(!existsSync(join(root, '.design/.cache/renders/stuck.jpg')));
+});
+
+test('a server cuts a save render off after 8 seconds, or after its own limit', { skip, timeout: 120_000 }, async t => {
+  assert.equal(BOARD_RENDER_TIMEOUT_MS, 8_000);
+  const start = globalThis.setTimeout;
+  // Let the 8 seconds pass in 1.5.
+  t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms?: number) => start(run, ms === 8_000 ? 1_500 : ms)) as typeof setTimeout);
+  const stuck = { id: 'stuck', html: '<p>Stuck</p>', logicJs: 'while (true) {}' };
+  for (const [opts, limit] of [[{ renderTimeoutMs: undefined }, 8_000], [{ renderTimeoutMs: 1_200 }, 1_200]] as const) {
+    const result = await client(workspace(), opts)('design_upsert_board', stuck);
+    assert.equal(result.isError, undefined, text(result));
+    assert.ok(text(result).endsWith(`render=unavailable (timed out after ${limit} ms)`), text(result));
+  }
 });
 
 // One pixel of #c00.
@@ -242,7 +259,7 @@ test('a render shows local art and the end of an entrance', { skip }, async () =
   ensureDesignWorkspace(root);
   const render = async (id: string, html: string, css = '') => {
     upsertBoard(root, { id, w: 200, h: 200, html, css });
-    return (await renderSavedBoard(root, id, { pluginRoot })).jpeg;
+    return (await renderSavedBoard(root, id, patient)).jpeg;
   };
   const box = (style: string) => `<div style="width:200px;height:200px;${style}"></div>`;
   writeFileSync(join(root, '.design/assets/red.svg'),
@@ -257,7 +274,7 @@ test('a render shows local art and the end of an entrance', { skip }, async () =
   writeFileSync(join(root, '.design/assets/red.png'), redPng);
   upsertBoard(root, { id: 'mounted', w: 200, h: 200, html: '<img data-ue-id="i" alt="" style="display:block;width:200px;height:200px">',
     logicJs: "boardRoot.querySelector('img').src = '../assets/red.png';" });
-  assert.deepEqual((await renderSavedBoard(root, 'mounted', { pluginRoot })).jpeg, red);
+  assert.deepEqual((await renderSavedBoard(root, 'mounted', patient)).jpeg, red);
 });
 
 test('a probe returns at most four pictures in the requested order, within the budget', { skip, timeout: 120_000 }, async () => {
@@ -311,7 +328,7 @@ async function listen() {
 }
 const busy = 'const until = Date.now() + 500; while (Date.now() < until);';
 
-test('a save never reaches the network, whatever the board tries', { skip, timeout: 60_000 }, async () => {
+test('a save never reaches the network, whatever the board tries', { skip, timeout: 120_000 }, async () => {
   const root = workspace();
   ensureDesignWorkspace(root);
   const { seen, url, rtc, close } = await listen();
@@ -340,7 +357,7 @@ test('a save never reaches the network, whatever the board tries', { skip, timeo
   }
 });
 
-test('the offline browser alone stops requests, sockets and WebRTC', { skip, timeout: 60_000 }, async () => {
+test('the offline browser alone stops requests, sockets and WebRTC', { skip, timeout: 120_000 }, async () => {
   const { seen, url, rtc, close } = await listen();
   const page = `<!doctype html><img src="${url}/img" alt=""><script>fetch('${url}/fetch').catch(() => {});
     new WebSocket('${url.replace('http', 'ws')}/socket'); ${rtc}</script>`;
@@ -351,6 +368,7 @@ test('the offline browser alone stops requests, sockets and WebRTC', { skip, tim
       await browser.launch();
       await browser.setContent(page);
       await browser.evaluate('new Promise(done => setTimeout(done, 1000))');
+      for (let i = 0; !offline && i < 100 && new Set(seen).size < 5; i++) await new Promise(done => setTimeout(done, 100));
       const width = await browser.evaluate<number>('document.images[0].naturalWidth');
       return { width, kinds: [...new Set(seen)].sort() };
     } finally {
@@ -370,7 +388,7 @@ test('the content policy applies to a save', { skip }, async () => {
   ensureDesignWorkspace(root);
   const render = async (id: string, logicJs: string) => {
     upsertBoard(root, { id, w: 200, h: 200, html: '<p>Board</p>', logicJs });
-    return (await renderSavedBoard(root, id, { pluginRoot })).jpeg;
+    return (await renderSavedBoard(root, id, patient)).jpeg;
   };
   const paint = "document.body.style.background = '#c00'";
   const plain = await render('plain', '');
@@ -523,7 +541,7 @@ test('a linked renders directory is left alone by saves and garbage collection',
   }
 });
 
-test('a probe keeps its pictures in its own directory, whatever the board id', { skip, timeout: 60_000 }, async () => {
+test('a probe keeps its pictures in its own directory, whatever the board id', { skip, timeout: 120_000 }, async () => {
   const root = workspace();
   ensureDesignWorkspace(root);
   upsertBoard(root, { id: 'safe', platform: 'deck', w: 200, h: 200, html: '<p>Safe</p>' });
@@ -589,6 +607,25 @@ test('the canvas and the project list find the probe picture of the right board'
   assert.deepEqual(found(), ['svg-preview', 'dom']);
   writeFileSync(join(shots, `${renderStem('v1.2')}.png`), 'dotted');
   assert.deepEqual(found(), ['eval-shot', 'image']);
+});
+
+test('a newer probe picture wins over an older one that is named after the raw id', () => {
+  const root = workspace();
+  ensureDesignWorkspace(root);
+  upsertBoard(root, { id: 'v1.2', html: '<p>Dotted</p>' });
+  const shoot = (run: string, name: string) => {
+    const dir = join(root, '.design/.eval', run, 'shots');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${name}.png`), run);
+  };
+  const found = () => [
+    listSnapshots(root, ['v1.2'])[0]!,
+    getHubBoardPreviews(pluginRoot, [{ projectRoot: root, boardId: 'v1.2' }]).previews[0]!,
+  ].map(({ dataUri }) => Buffer.from(dataUri!.split(',')[1]!, 'base64').toString());
+  shoot('run-1', 'v1.2');
+  assert.deepEqual(found(), ['run-1', 'run-1']);
+  shoot('run-2', renderStem('v1.2'));
+  assert.deepEqual(found(), ['run-2', 'run-2']);
 });
 
 test('garbage collection goes on when renders is a file', async () => {
