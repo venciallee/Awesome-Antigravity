@@ -82,6 +82,7 @@ if (!explicitUrlMode) {
 setInterval(() => { if (!document.hidden && monitor.open) sample(); }, 5000);
 
 bootstrapAll();
+if (!pageKey) checkOutdatedHub();
 setInterval(() => {
   if (document.hidden || locked) return;
   loadStatus();

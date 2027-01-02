@@ -107,6 +107,8 @@ const I18N = {
     noDeviceToast: '未连接设备',
     lockedTitle: '无法查看此预览',
     lockedSub: '预览链接不完整或已失效。请从「+ → Plugins → Mobile Use」重新打开，或让 Agent 提供包含 # 后内容的新链接。',
+    outdatedTitle: '请重启 Mobile Use',
+    outdatedSub: '这个窗口还在运行更新前的版本。请重启 mobile-use 的 MCP 服务，再重新打开预览。在 Antigravity 里：Plugins → Installed → Mobile Use → MCP → mobile-use 旁的菜单 → Restart。',
     keyFailedToast: (label) => `${label} 失败`,
     savedShotToast: '已保存截图',
     refreshingToast: '正在刷新...',
@@ -260,6 +262,8 @@ const I18N = {
     noDeviceToast: 'No device connected',
     lockedTitle: 'No Access to This Preview',
     lockedSub: 'This link is incomplete or expired. Choose + → Plugins → Mobile Use or ask your agent to open the preview again. Keep the part after # in the link.',
+    outdatedTitle: 'Restart Mobile Use',
+    outdatedSub: 'This window still runs the version from before an update. Restart the mobile-use MCP server, then open the preview again. In Antigravity: Plugins → Installed → Mobile Use → MCP → menu next to mobile-use → Restart.',
     keyFailedToast: (label) => `${label} failed`,
     savedShotToast: 'Screenshot saved',
     refreshingToast: 'Refreshing...',
@@ -318,4 +322,12 @@ const checkLabel = (name) => t().checks[name] || name;
 
 function sdText(zh, en) {
   return activeLang === 'en' ? en : zh;
+}
+
+/** Why the page is locked, and what helps. */
+function lockedText() {
+  const tr = t();
+  return outdatedHub
+    ? { title: tr.outdatedTitle, sub: tr.outdatedSub }
+    : { title: tr.lockedTitle, sub: tr.lockedSub };
 }
