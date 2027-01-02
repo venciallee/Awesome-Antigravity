@@ -115,6 +115,30 @@ function addLegacyBoard(ws: string, tag: string): void {
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
+// Two older entries share one HTML file and record no stylesheet or controller. Both files
+// exist under the cleaned name, and both boards load them.
+function makeImplicitSharedWorkspace(): string {
+  const ws = makeTempDir('ag-board-implicit-');
+  ensureDesignWorkspace(ws);
+  const last = layers('last-saved');
+  mkdirSync(designFile(ws, 'logic'), { recursive: true });
+  writeFileSync(designFile(ws, 'boards/my-board.html'), last.html);
+  writeFileSync(designFile(ws, 'boards/my-board.css'), last.css);
+  writeFileSync(designFile(ws, 'logic/my-board.js'), last.logicJs);
+  const manifestPath = designFile(ws, 'canvas.json');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const entry = (id: string, uid: string, x: number) => ({
+    id, uid, label: id, file: 'boards/my-board.html', platform: 'web', renderMode: 'shadow-static',
+    x, y: 0, w: 1440, h: 900, contentHash: sha256Hex(last.html).slice(0, 12), status: 'draft', zone: 'canonical',
+  });
+  manifest.boards = {
+    'my board': entry('my board', 'brd_00000011', 0),
+    'my.board': entry('my.board', 'brd_00000012', 1600),
+  };
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  return ws;
+}
+
 const COLLIDING_PAIRS: Array<[string, string, string]> = [
   ['首页', '设置', 'two ids written only in Chinese characters'],
   ['v1.2', 'v1-2', 'a dot and a hyphen'],
@@ -347,6 +371,57 @@ describe('Workspaces saved by older versions', () => {
     assertHolds(ws, '设置', 'last-saved');
   });
 
+  it('keeps a stylesheet and a controller that sharing boards use without recording them', () => {
+    const ws = makeImplicitSharedWorkspace();
+    const last = layers('last-saved');
+    assertHolds(ws, 'my board', 'last-saved');
+    assertHolds(ws, 'my.board', 'last-saved');
+
+    // Saving only the HTML must not drop the other two layers of that board.
+    const html = '<main data-ue-id="root-new"><h1 data-ue-id="title-new">Saved again</h1></main>\n';
+    upsertBoard(ws, { id: 'my board', html });
+    const mine = readBoardBundle(ws, 'my board');
+    assert.equal(mine.html, html);
+    assert.equal(mine.css, last.css);
+    assert.equal(mine.logicJs, last.logicJs);
+    assertHolds(ws, 'my.board', 'last-saved');
+
+    // The separated board owns copies, so editing its stylesheet leaves the other board's alone.
+    const board = readManifest(ws).boards['my board'] as ModularBoardEntry;
+    assert.ok(board.cssFile && board.cssFile !== 'boards/my-board.css', `own stylesheet, got ${board.cssFile}`);
+    assert.ok(board.logicFile && board.logicFile !== 'logic/my-board.js', `own controller, got ${board.logicFile}`);
+    editBoardLayer(ws, 'my board', {
+      layer: 'css',
+      expectedHash: layerHashes(ws, board).css!,
+      replacements: [{ find: 'red', replace: 'blue' }],
+    });
+    assert.equal(readBoardBundle(ws, 'my board').css, '.screen-last-saved { color: blue; }\n');
+    assertHolds(ws, 'my.board', 'last-saved');
+  });
+
+  it('copies unrecorded layers when a single-layer edit separates a sharing board', () => {
+    const ws = makeImplicitSharedWorkspace();
+    const last = layers('last-saved');
+    const board = readManifest(ws).boards['my board'] as ModularBoardEntry;
+    editBoardLayer(ws, 'my board', {
+      layer: 'css',
+      expectedHash: layerHashes(ws, board).css!,
+      replacements: [{ find: 'red', replace: 'blue' }],
+    });
+    const mine = readBoardBundle(ws, 'my board');
+    assert.equal(mine.css, '.screen-last-saved { color: blue; }\n');
+    assert.equal(mine.html, last.html);
+    assert.equal(mine.logicJs, last.logicJs);
+    assertHolds(ws, 'my.board', 'last-saved');
+  });
+
+  it('keeps unrecorded layers of sharing boards when moving to the v2 layout', async () => {
+    const ws = makeImplicitSharedWorkspace();
+    await migrateTopologyToV2(ws);
+    assertHolds(ws, 'my board', 'last-saved');
+    assertHolds(ws, 'my.board', 'last-saved');
+  });
+
   it('keeps both boards of a sharing pair when moving to the v2 layout', async () => {
     const ws = makeSharedWorkspace();
     const res = await migrateTopologyToV2(ws);
@@ -503,6 +578,30 @@ describe('Board sidecars in the v2 layout', () => {
     assert.equal(all['t-upper']?.resolved, true);
     assert.equal(all['t-lower']?.anchor.boardId, 'ghost');
     assert.equal(all['t-lower']?.resolved, true);
+  });
+
+  it('drops the flow shard of a deleted edge when two source ids differ only in letter case', async () => {
+    const ws = makeTempDir('ag-board-v2-');
+    ensureDesignWorkspace(ws);
+    await migrateTopologyToV2(ws);
+    saveBoard(ws, 'Home', 'upper');
+    saveBoard(ws, 'home', 'lower');
+    saveBoard(ws, 'plain', 'three');
+    applyOps(ws, [
+      { type: 'edge.upsert', edge: edge('e-upper', 'Home', 'plain') },
+      { type: 'edge.upsert', edge: edge('e-lower', 'home', 'plain') },
+    ]);
+    assert.deepEqual(Object.keys(readManifest(ws).edges).sort(), ['e-lower', 'e-upper']);
+
+    // Where letter case counts, the shard of "Home" is a file of its own and must go with its edge.
+    applyOps(ws, [{ type: 'edge.delete', edgeId: 'e-upper' }]);
+    assert.deepEqual(Object.keys(readManifest(ws).edges), ['e-lower']);
+    applyOps(ws, [{ type: 'edge.upsert', edge: edge('e-upper', 'Home', 'plain') }]);
+    applyOps(ws, [{ type: 'edge.delete', edgeId: 'e-lower' }]);
+    assert.deepEqual(Object.keys(readManifest(ws).edges), ['e-upper']);
+    applyOps(ws, [{ type: 'edge.delete', edgeId: 'e-upper' }]);
+    assert.deepEqual(Object.keys(readManifest(ws).edges), []);
+    assert.deepEqual(readdirSync(designFile(ws, 'flows')).filter((f) => f.endsWith('.edges.json')), []);
   });
 
   it('keeps a sidecar where an older version wrote it', async () => {

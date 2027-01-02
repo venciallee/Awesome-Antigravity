@@ -22,6 +22,7 @@ import {
   candidateBoardFileStems,
   findBoardUsingStem,
   hashedBoardFileStem,
+  isPathRecordedByOtherBoard,
   legacyBoardFileStem,
   recordedBoardPaths,
   type BoardFileRecord,
@@ -447,19 +448,35 @@ export function persistEdgesV2(workspaceRoot: string, edges: Record<string, Flow
     bucket[edge.id] = edge;
     grouped.set(edge.sourceBoardId, bucket);
   }
-  const activeFilesLower = new Set<string>();
+  const writtenOwners = new Map<string, string>();
   for (const [sourceBoardId, bucket] of grouped.entries()) {
     let outPath = flowShardPathV2(workspaceRoot, sourceBoardId);
-    if (activeFilesLower.has(outPath.toLowerCase())) {
+    if (writtenOwners.has(outPath.toLowerCase())) {
       outPath = join(flowsDir, `${hashedBoardFileStem(sourceBoardId)}.edges.json`);
     }
-    activeFilesLower.add(outPath.toLowerCase());
+    writtenOwners.set(outPath.toLowerCase(), sourceBoardId);
     atomicWriteJson(outPath, { schemaVersion: 2, sourceBoardId, edges: bucket });
   }
   for (const name of readdirSync(flowsDir)) {
     if (!name.endsWith('.edges.json')) continue;
     const full = join(flowsDir, name);
-    if (!activeFilesLower.has(full.toLowerCase())) unlinkSync(full);
+    const owner = writtenOwners.get(full.toLowerCase());
+    if (owner === undefined) {
+      unlinkSync(full);
+      continue;
+    }
+    // On case-sensitive file systems, a stale shard can differ only in letter case.
+    let shardOwner: unknown;
+    try {
+      const parsed = JSON.parse(readFileSync(full, 'utf8')) as { sourceBoardId?: unknown } | null;
+      shardOwner =
+        parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? parsed.sourceBoardId
+          : undefined;
+    } catch {
+      continue;
+    }
+    if (shardOwner !== owner) unlinkSync(full);
   }
 }
 
@@ -513,22 +530,45 @@ export function separateSharedBoardFiles(
     }
   };
 
-  const ext = board.file.endsWith('.scene.json') ? '.scene.json' : extname(board.file) || '.html';
-  const nextFile = `boards/${targetStem}${ext}`;
-  relocate(board.file, nextFile);
-  board.file = nextFile;
+  // Copy unrecorded stylesheet/controller layers before changing `board.file`.
+  const priorStem = boardStem(board);
+  const copyUnrecorded = (oldRel: string, newRel: string): string | undefined => {
+    if (isPathRecordedByOtherBoard(manifest, oldRel, board.id)) return undefined;
+    const oldAbs = resolveDesignPath(workspaceRoot, oldRel);
+    if (!existsSync(oldAbs)) return undefined;
+    if (oldRel.toLowerCase() !== newRel.toLowerCase()) {
+      atomicWriteFile(resolveDesignPath(workspaceRoot, newRel), readFileSync(oldAbs));
+    }
+    const lower = oldRel.toLowerCase();
+    if (!sharedPathsLower.has(lower)) {
+      sharedPathsLower.add(lower);
+      sharedFiles.push(oldRel);
+    }
+    return newRel;
+  };
 
-  if (board.cssFile) {
+  if (!board.cssFile) {
+    const nextCss = copyUnrecorded(`boards/${priorStem}.css`, `boards/${targetStem}.css`);
+    if (nextCss) board.cssFile = nextCss;
+  } else {
     const nextCss = `boards/${targetStem}.css`;
     relocate(board.cssFile, nextCss);
     board.cssFile = nextCss;
   }
 
-  if (board.logicFile) {
+  if (!board.logicFile) {
+    const nextLogic = copyUnrecorded(`logic/${priorStem}.js`, `logic/${targetStem}.js`);
+    if (nextLogic) board.logicFile = nextLogic;
+  } else {
     const nextLogic = `logic/${targetStem}.js`;
     relocate(board.logicFile, nextLogic);
     board.logicFile = nextLogic;
   }
+
+  const ext = board.file.endsWith('.scene.json') ? '.scene.json' : extname(board.file) || '.html';
+  const nextFile = `boards/${targetStem}${ext}`;
+  relocate(board.file, nextFile);
+  board.file = nextFile;
 
   return {
     sharedWith: [...sharedWith].sort(),
