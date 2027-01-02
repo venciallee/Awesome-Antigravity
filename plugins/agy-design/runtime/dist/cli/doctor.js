@@ -171,7 +171,7 @@ export function runDoctor()               {
       cdpEvalAndExport: chromium.available,
       editablePptx: chromium.available ? 'full-cdp' : 'html-fallback',
       vectorPdf: chromium.available,
-      threeJs3d: false,
+      threeJs3d: true,
       webgl2Preview: chromium.available ? 'requires-draw-check' : 'html-only',
       blender3d: blender.available,
       videoEncode: ffmpeg.available,

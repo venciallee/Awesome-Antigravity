@@ -2051,7 +2051,7 @@ export function createDesignMcpServer(opts?: {
     {
       name: 'design_render_3d',
       title: 'Render 3D Stage',
-      description: 'Render a .scene.json board with Blender or offline WebGL2 primitives. The three selector is a legacy alias for webgl2. HTML alone is unverified.',
+      description: 'Render a .scene.json board with Blender, offline WebGL2 or bundled Three.js. Pass engine three and modelPath for self-contained GLB. HTML alone is unverified.',
       inputSchema: {
         type: 'object',
         required: ['boardId'],
@@ -2059,6 +2059,7 @@ export function createDesignMcpServer(opts?: {
           workspaceRoot: { type: 'string' },
           boardId: { type: 'string' },
           engine: { type: 'string', enum: ['auto', 'blender', 'webgl2', 'three'] },
+          modelPath: {type:'string',description:'Existing local assets/3d/name.glb, embedded resources only, up to 16 MiB.'},
           views: { type: 'array', items: { type: 'string' } },
         },
       },
@@ -2068,6 +2069,7 @@ export function createDesignMcpServer(opts?: {
       const mod = await import('../export/index.ts');
       const res = await mod.render3dScene(workspaceRoot, {
         boardId: String(args.boardId ?? ''),
+        modelPath: typeof args.modelPath==='string' ? args.modelPath : undefined,
         engine:
           args.engine === 'blender' || args.engine === 'three' || args.engine === 'webgl2' || args.engine === 'auto'
             ? args.engine

@@ -225,13 +225,14 @@ test('--check --source detects same-version drift before starting the installed 
 
     const entry=join(target,'runtime/dist/mcp-server.js');
     writeFileSync(entry,'throw Error("must never run a mismatched server")');
+    writeFileSync(join(target,'runtime/vendor/three/stage.min.js'),'throw Error("stale viewer")');
     writeFileSync(join(target,'skills/design/SKILL.md'),'private draft data');
     const wrong=runSetup(args);
     assert.equal(wrong.status,1);
     const data=JSON.parse(wrong.stdout);
     assert.equal(data.ok,false);
     assert.equal(data.sourceCheck.matches,false);
-    assert.deepEqual(data.sourceCheck.changed.sort(),['runtime/dist','skills']);
+    assert.deepEqual(data.sourceCheck.changed.sort(),['runtime/dist','runtime/vendor','skills']);
     assert.doesNotMatch(wrong.stdout+wrong.stderr,/private draft data|must never run/);
     assert.equal(readFileSync(join(target,'skills/design/SKILL.md'),'utf8'),'private draft data');
     if (process.platform !== 'win32') {

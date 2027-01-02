@@ -59,6 +59,7 @@ export class ChromeController {
   private readonly ac: AbortController;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private askBusy = false;
+  private bananaDefaulted = false;
   private askCopyPayload = '';
 
   constructor(host: ChromeControllerHost) {
@@ -193,7 +194,12 @@ export class ChromeController {
     }
     popover.hidden = !nextOpen;
     const banana = document.getElementById('ask-banana') as HTMLInputElement | null;
-    if (banana && (!nextOpen || startBanana || mode)) banana.checked = nextOpen && startBanana;
+    if (banana && (!nextOpen || startBanana || mode)) {
+      const draft = document.getElementById('ask-agent-input') as HTMLTextAreaElement | null;
+      this.bananaDefaulted = nextOpen && !!mode && !draft?.value.trim() &&
+        document.getElementById('app')?.dataset.emptyCanvas === 'true';
+      banana.checked = nextOpen && (startBanana || this.bananaDefaulted);
+    }
     const picker = document.getElementById('ask-workflow') as HTMLSelectElement | null;
     if (picker) {
       if (!nextOpen || startBanana || mode) picker.value = nextOpen && mode ? mode : '';
@@ -396,12 +402,18 @@ export class ChromeController {
         }, { signal });
       }
       picker.addEventListener('change', () => {
+        if (this.bananaDefaulted && !cgMode(picker.value)) {
+          const banana = byId('ask-banana') as HTMLInputElement | null;
+          if (banana) banana.checked = false;
+          this.bananaDefaulted = false;
+        }
         this.syncWorkflowHint();
         this.setAskStatus(null);
         byId('ask-agent-input')?.focus();
       }, { signal });
     }
     byId('ask-banana')?.addEventListener('change', () => {
+      this.bananaDefaulted = false;
       this.syncWorkflowHint();
       this.setAskStatus(null);
       byId('ask-agent-input')?.focus();

@@ -34,8 +34,11 @@ For a close-up, check the smallest bevel at actual output resolution.
    export. Keep GLB geometry uncompressed for portable inspection.
 2. Without Blender the local WebGL2 path draws up to 24 procedural primitives
    with a depth trace, approximate studio illumination, shadows and one
-   secondary reflection. The old engine selector `three` is an alias.
-   This does not load GLB meshes or solve refraction, caustics or multiple
+   secondary reflection. Use `engine: "three"` for the separate offline
+   Three.js renderer with room lighting. To inspect a GLB file use
+   `modelPath: "assets/3d/study.glb"` with that engine. Require a self-contained
+   GLB 2.0 mesh under the active design, at most 16 MiB, with embedded resources.
+   The procedural WebGL2 preview does not load GLB meshes or solve refraction, caustics or multiple
    bounces. Report missing evidence for unsupported effects.
 3. When Chromium cannot draw the scene, only HTML is available. Never use
    that status as evidence of a rendered frame. Check the chosen views for

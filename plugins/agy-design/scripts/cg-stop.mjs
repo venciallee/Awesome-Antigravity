@@ -16,17 +16,34 @@ export function stopDecision(event, read = readTurn) {
   const steps = read(event);
   const start = steps.findLastIndex(step => step.type === 'USER_INPUT');
   if (start < 0 || steps[start].content?.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/)?.[1]?.trim() !== prompt) return {};
-  let image = false;
+  let image = false, checked = false;
+  const concepts = new Set();
   for (const row of steps.slice(start + 1)) {
     for (const call of row.tool_calls ?? []) {
       // Host versions encode scalar arguments either directly or as JSON.
       const arg = key => String(call.args?.[key] ?? '').replace(/^"|"$/g, '');
-      if (call.name === 'generate_image' || (call.name === 'invoke_subagent' && arg('TypeName') === 'image-generator')) image = true;
+      if (call.name === 'generate_image' || (call.name === 'invoke_subagent' && arg('TypeName') === 'image-generator')) {
+        image = true;
+        checked = false;
+      }
       if (['ask_question','ask_permission','ask_custom_permission'].includes(call.name)) return {};
-      if (call.name === 'call_mcp_tool' && arg('ToolName') === 'design_probe') return {};
+      if (!image || call.name !== 'call_mcp_tool') continue;
+      let args = call.args?.Arguments;
+      if (typeof args === 'string') {
+        try { args = JSON.parse(args); } catch { return {}; }
+      }
+      if (arg('ToolName') === 'design_upsert_board' && args?.id) {
+        if (/data-banana-concept/i.test(args.html ?? '')) concepts.add(args.id);
+        else checked = false;
+      }
+      if (arg('ToolName') === 'design_probe') {
+        if (!args) return {}; // Older hosts may omit tool arguments.
+        const ids = (args.playbackChecks ?? []).map(step=>step.boardId);
+        checked ||= args.repeatBaseline === true || ids.some(id=>id && !concepts.has(id));
+      }
     }
   }
-  return image ? { decision: 'continue', reason } : {};
+  return image && !checked ? { decision: 'continue', reason } : {};
 }
 
 function readTurn({transcriptPath: file, conversationId: id}) {

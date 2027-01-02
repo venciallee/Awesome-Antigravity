@@ -58,7 +58,7 @@ async function checkViews(rt, workspace, client, output) {
     assert.deepEqual(saved, { ...scene, lightingPreset }, 'Relighting must preserve the camera and all primitives');
   }
   const result = await rt.render3dScene(workspace, {
-    boardId, engine: 'three', pluginRoot: rt.pluginRoot, views: ['front', 'side'],
+    boardId, engine: 'webgl2', pluginRoot: rt.pluginRoot, views: ['front', 'side'],
   });
   assert.equal(result.renders.length, 2, 'Missing front/side PNGs');
   if (rt.pluginRoot === fileURLToPath(new URL('../../', import.meta.url))) {

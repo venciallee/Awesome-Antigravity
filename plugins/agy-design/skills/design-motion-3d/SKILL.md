@@ -39,7 +39,7 @@ For game work use [interactive world direction](../design-studio/references/game
 
 ## 2. Hard Platform & CSP Rules
 
-- Use the offline scene renderer or the board's own WebGL code. Do not assume a global THREE library, import remote scripts or use dynamic evaluation.
+- Use design_render_3d with engine three for local GLB inspection or the board's own WebGL code. Do not assume a global THREE library, import remote scripts or use dynamic evaluation.
 - **Declarative `.scene.json` + Uncompressed `.glb`**: Express 3D scenes declaratively in `.design/boards/<id>.scene.json` (camera, studio lighting preset, PBR materials, procedural primitives or `.design/assets/3d/<id>.glb` reference, turntable/keyframe tracks).
 - **Deterministic Time & Camera Control**:
   - Motion boards must step purely from `t` via `stage.seek(ms)` so headless Chromium can capture exact frames without drift.

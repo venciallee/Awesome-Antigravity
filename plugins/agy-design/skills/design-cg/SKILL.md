@@ -22,9 +22,10 @@ Follow [Banana sharing rules](../design/references/banana-design.md) for the
 visual brief. Never send project files, board screenshots, paths or private
 copy by default. Read the actual returned image, save it locally, and put it
 on a separate concept board marked with `data-banana-concept` on the image.
-When only an asynchronous image tool exists, start building the playable
-scene in this turn while the job runs. Collect the returned image before
-the art pass. Never schedule a later reminder, or end the turn to wait.
+When only an asynchronous image tool exists, prepare the input and timing
+plan while the job runs. Inspect the actual image before the first visual
+board write. Establish silhouette, materials, light sources and exclusions.
+Never schedule a later reminder, or end the turn to wait.
 Use native image inspection. Avoid chaining file copies with shell utilities.
 Never treat a job ID as a returned image.
 Do not submit a second generation while the first is pending.

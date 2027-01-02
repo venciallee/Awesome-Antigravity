@@ -30,6 +30,7 @@ export interface Run {
     click: string;
     effect?: string;
     opening?: { screenshot: string };
+    radioSetup?: { click:string; screenshot:string };
     filterScreenshot?: string;
     revealed?: readonly {id:string; screenshot:string}[];
     returnScreenshot?: string;
@@ -148,6 +149,7 @@ export function inspectRun(root: string, report: Run, prior?: Run) {
     else byBoard.set(s.boardId, byBoard.get(s.boardId)! + 1);
     const action = s.narrowScale ? s.click + ' @320px/' + s.narrowScale * 100 + '%' : s.click;
     if (s.opening) capture(s.boardId,s.opening.screenshot,'steps',action+'/opening');
+    if (s.radioSetup) capture(s.boardId,s.radioSetup.screenshot,'steps',action+'/from/'+s.radioSetup.click);
     if (s.filterScreenshot) capture(s.boardId, s.filterScreenshot, 'steps', action + '/filter');
     if (s.mode === 'journey' || s.screenshot) capture(s.boardId, s.screenshot, 'steps', action);
     for (const item of s.revealed ?? []) capture(s.boardId,item.screenshot,'steps',action+'/reveal/'+item.id);

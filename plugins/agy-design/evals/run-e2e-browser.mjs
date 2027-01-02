@@ -1110,7 +1110,8 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
         return !doc.getElementById('ask-popover').hidden && doc.getElementById('ask-workflow').value === 'auto' &&
           !doc.getElementById('empty-artboard-grid').offsetWidth && doc.getElementById('ask-cg-title').offsetWidth > 0 &&
           !doc.getElementById('hub-new-proj-name') && doc.activeElement === input && input.placeholder.includes('game') &&
-          !doc.getElementById('ask-banana').checked && !window.__E2E_LOG__.some(e =>
+          doc.getElementById('ask-banana').checked && !doc.getElementById('ask-banana-hint').hidden &&
+          doc.getElementById('ask-banana-hint').textContent.includes('online') && !window.__E2E_LOG__.some(e =>
             e.method === 'ui/message' || ['design_app_prompt_agent', 'design_create_project', 'design_app_set_active_project'].includes(e.params?.name));
       })()`);
       if (!ready) throw Error('Game & CG should focus Ask without creating, switching or sending');
@@ -1193,9 +1194,9 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
       await cdp.evaluate(`document.getElementById('studio').contentDocument.querySelector('[data-cg-example="transition"]').click()`);
       await cdp.setViewport(320, 640, 1);
       await sleep(200);
-      await maybeShot('game-cg-small.png');
-      await cdp.evaluate(`document.getElementById('studio').contentDocument.getElementById('ask-banana').click()`);
       await maybeShot('game-cg-small-on.png');
+      await cdp.evaluate(`document.getElementById('studio').contentDocument.getElementById('ask-banana').click()`);
+      await maybeShot('game-cg-small.png');
       await cdp.evaluate(`(() => {
         const doc = document.getElementById('studio').contentDocument;
         const picker = doc.getElementById('ask-workflow');
@@ -1205,7 +1206,7 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
         if (toggle.top < mode.top || toggle.bottom > mode.bottom) throw Error('Mode and Banana Design should share a row');
         if (!label.offsetWidth || label.getBoundingClientRect().right > doc.getElementById('ask-agent-submit').getBoundingClientRect().left)
           throw Error('Banana Design covers Send');
-        doc.getElementById('ask-banana').click();
+        if (doc.getElementById('ask-banana').checked) throw Error('Opt-out was not retained');
         if (picker.value !== 'transition' || doc.getElementById('ask-popover').hidden) throw Error('Sample lost on resize');
         const brief = doc.getElementById('ask-agent-input');
         if (brief.scrollHeight > brief.clientHeight + 1 || doc.getElementById('ask-popover').scrollWidth >
@@ -1412,7 +1413,7 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
       })()`);
       await sleep(240);
       const messages = await cdp.evaluate(`window.__E2E_LOG__.filter(e => e.method === 'ui/message').map(e => e.params.content[0].text)`);
-      if (messages.length !== 1 || !messages[0].startsWith('/design-cg Animate the light')) throw Error('Unexpected automatic mode prompt');
+      if (messages.length !== 1 || messages[0].includes('Banana') || !messages[0].startsWith('/design-cg Animate the light')) throw Error('Unexpected automatic mode prompt');
       await cdp.setViewport(1280, 800, 2);
       return 'Board retained, existing Ask focused, one unqualified /design-cg prompt sent';
     });

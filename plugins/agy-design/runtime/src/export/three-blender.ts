@@ -1,4 +1,5 @@
 import { buildWebglStage } from './webgl-stage.ts';
+import { buildThreeStage, loadGlb } from './three-stage.ts';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -6,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { findChromiumBinary, RawCdpClient } from './cdp.ts';
 
 export interface Render3dOptions {
+  modelPath?: string;
   boardId: string;
   engine?: 'auto' | 'blender' | 'three' | 'webgl2';
   views?: string[];
@@ -13,7 +15,9 @@ export interface Render3dOptions {
 }
 
 export interface Render3dResult {
-  engineUsed: 'blender' | 'webgl2' | 'unverified';
+  engineUsed: 'blender' | 'webgl2' | 'three' | 'unverified';
+  renderer?: string;
+  device?: string;
   glbPath?: string;
   renders: string[];
   warnings: string[];
@@ -155,15 +159,19 @@ export async function render3dScene(
     throw Error('Expected a local scene board ID and supported camera views');
   }
   const enginePref = opts.engine ?? 'auto';
+  if (opts.modelPath && enginePref !== 'three') throw Error('Use engine three to inspect an existing GLB');
   const pluginRoot = opts.pluginRoot ?? defaultPluginRoot();
   const warnings: string[] = [];
 
   const { specPath, spec } = loadOrCreateSceneSpec(workspaceRoot, opts.boardId);
+  const useThree = enginePref === 'three' || (enginePref==='auto' && !spec.primitives?.length && !!spec.glbPath);
+  const model = opts.modelPath ?? (useThree && !spec.primitives?.length ? spec.glbPath : undefined);
+  const glb = model ? loadGlb(workspaceRoot,model) : undefined;
   const assets3dDir = join(workspaceRoot, '.design', 'assets', '3d');
   mkdirSync(assets3dDir, { recursive: true });
   const glbPath = join(assets3dDir, `${opts.boardId}.glb`);
 
-  const blenderPath = enginePref === 'three' || enginePref === 'webgl2' ? null : findBlenderBinary();
+  const blenderPath = useThree || enginePref === 'webgl2' ? null : findBlenderBinary();
   const runnerScript = join(pluginRoot, 'scripts', 'blender_runner.py');
 
   if (blenderPath && existsSync(runnerScript)) {
@@ -186,22 +194,26 @@ export async function render3dScene(
         '--views',
         views.join(','),
       ],
-      { encoding: 'utf8', timeout: 120000 },
+      { encoding: 'utf8', timeout: 120000 + 45000 * (views.includes('turntable') ? 12 : views.length) },
     );
 
     if (proc.status === 0) {
       const renders: string[] = [];
-      let reportedGlb: string | undefined = existsSync(glbPath) ? glbPath : undefined;
+      let reportedGlb: string | undefined;
+      let renderer: string | undefined, device: string | undefined;
 
       for (const line of (proc.stdout ?? '').split(/\r?\n/)) {
         const idx = line.indexOf('__AGY_EVENT__:');
         if (idx < 0) continue;
         try {
           const ev = JSON.parse(line.slice(idx + '__AGY_EVENT__:'.length)) as Record<string, unknown>;
-          if (typeof ev['glbPath'] === 'string') reportedGlb = ev['glbPath'];
+          if (ev.status !== 'ok') continue;
+          if (typeof ev.engineUsed==='string') renderer=ev.engineUsed;
+          if (typeof ev.deviceUsed==='string') device=ev.deviceUsed;
+          if (ev.glbPath === glbPath && isFile(glbPath)) reportedGlb = glbPath;
           if (Array.isArray(ev['renders'])) {
             for (const r of ev['renders']) {
-              if (typeof r === 'string') renders.push(r);
+              if (typeof r === 'string' && dirname(r) === assets3dDir && r.endsWith('.png') && isFile(r)) renders.push(r);
             }
           }
           if (Array.isArray(ev['warnings'])) {
@@ -214,8 +226,8 @@ export async function render3dScene(
         }
       }
 
-      return {
-        engineUsed: 'blender',
+      if (renderer && renders.length === views.reduce((n,v)=>n+(v==='turntable'?12:1),0)) return {
+        engineUsed: 'blender', renderer, device,
         glbPath: reportedGlb,
         renders,
         warnings,
@@ -223,11 +235,11 @@ export async function render3dScene(
     }
 
     warnings.push(
-      `Blender headless execution failed (exit ${proc.status ?? -1}); trying WebGL2: ${(proc.stderr || proc.stdout || '').slice(0, 240)}`,
+      `Blender did not confirm every view (${proc.error?.message ?? proc.signal ?? proc.status}); trying WebGL2. ${(proc.stderr || proc.stdout || '').slice(-240)}`,
     );
   } else if (enginePref === 'blender') {
     warnings.push('Blender was requested but not found on this machine; trying WebGL2.');
-  } else if (enginePref === 'auto') {
+  } else if (enginePref === 'auto' && !useThree) {
     warnings.push(
       'Blender not installed. Using the local WebGL2 preview of declarative primitives.',
     );
@@ -236,22 +248,25 @@ export async function render3dScene(
   const renders: string[] = [];
   const chromePath = findChromiumBinary();
   if (views.includes('turntable')) throw Error('Turntable rendering requires Blender. Choose a fixed view for WebGL2.');
-  warnings.push('Primitive preview with approximate lighting and one reflection bounce. No GLB import, transmission or Cycles reference.');
+  const build = (view:string) => useThree ? buildThreeStage(pluginRoot,spec,view,glb?.bytes) : buildWebglStage(spec,view);
+  if (!useThree) warnings.push('Primitive preview with approximate lighting and one reflection bounce. No GLB import, transmission or Cycles reference.');
+  else warnings.push('Three.js studio lighting uses a room environment. Inspect object reflections and transmission separately.');
   if (chromePath) {
     const cdp = new RawCdpClient({ chromePath, width: 1280, height: 720, enableWebGL:true, timeoutMs:45000 });
     try {
       await cdp.launch();
       for (const view of views) {
         await cdp.navigate('about:blank');
-        await cdp.setContent(buildWebglStage(spec,view));
-        if (!await cdp.evaluate("document.body.dataset.renderer === 'webgl2'"))
-          throw Error('WebGL2 draw was not confirmed');
+        await cdp.setContent(build(view));
+        if (useThree && !await cdp.evaluate('globalThis.__drawing')) throw Error('Three.js mesh draw failed');
+        if (!await cdp.evaluate("document.body.dataset.renderer === "+JSON.stringify(useThree?'three':'webgl2')))
+          throw Error('Browser draw was not confirmed');
         const png = await cdp.screenshot({format:'png', omitBackground: Boolean(spec.transparentBackground)});
-        const out = join(assets3dDir, opts.boardId+'-'+view+'.png');
+        const out = join(assets3dDir, opts.boardId+'-'+(useThree?'three':'webgl2')+'-'+view+'.png');
         writeFileSync(out,png);
         renders.push(out);
       }
-      return {engineUsed:'webgl2',renders,warnings};
+      return {engineUsed:useThree?'three':'webgl2', glbPath:glb?.path,renders,warnings};
     } catch (err) {
       warnings.push('Chromium preview failed: '+String(err).slice(0,180));
     } finally {
@@ -261,7 +276,7 @@ export async function render3dScene(
   warnings.push('No verified render. Open the saved WebGL2 preview files in a compatible browser.');
   const pages=views.map(view=>{
     const dest = join(assets3dDir,opts.boardId+'-'+view+'-stage.html');
-    writeFileSync(dest,buildWebglStage(spec,view),'utf8');
+    writeFileSync(dest,build(view),'utf8');
     return dest;
   });
   return {engineUsed:'unverified',renders:pages,warnings};

@@ -41,7 +41,7 @@ For [games and animation](runtime/game.md), replay a winning route, inspect cont
   7. Layered Figma SVG (`figma-svg`)
   8. Idempotent Local Figma Plugin Bridge IR (`figma-ir` + `.design/sync-map.json` + `figma-bridge/` free-tier plugin updating frames in place)
   9. **Claude Design Bidirectional Interop** (`/import-from-claude-design` skill & `design_import_claude` for live `https://claude.ai/...` link browser-export sync, multi-page `canvas.json` `.zip` sync, `__bundler` single-page HTML unpacking, `.dc.html` unwrapping, zero-CDN sanitized HTML/ZIP/PNG import with `approved` auto-branching + `design_export` `claude-bundle`, `claude-canvas-html`, and `claude-design-system` with multi-page `pages`/`data-page` preservation, Light-DOM `<ag-*>` flattening, `/*EDITMODE-BEGIN*/` Tweaks, `data-agy-sync-id` round-trip sync, and mandatory `privacyMode: "block"` cloud-upload scanning)
-  10. 3D Pipeline (`design_render_3d` -> headless Blender `.glb` + Cycles/EEVEE renders, with automatic WebGL2 fallback)
+  10. 3D Pipeline (`design_render_3d` -> headless Blender `.glb` + Cycles/EEVEE renders, with offline WebGL2 fallback and bundled Three.js GLB inspection)
 
 ### Setup & Verification
 
@@ -160,7 +160,7 @@ For [games and animation](runtime/game.md), replay a winning route, inspect cont
    完成后重开 Antigravity，输入 `/design` 或运行 `design_doctor`。完整安装、更新与卸载说明见[安装指南](../../docs/guides/agy-design.md#安装)。
 3. **可选外部引擎**（未安装时自动优雅降级）：
    - 本机 Chrome / Chromium（`CHROME_PATH` / `CHROMIUM_PATH`）：解锁完整 CDP 视觉探针、高保真 PPTX/PDF 导出与拼图截屏。
-   - Blender CLI（`blender` / `BLENDER_PATH`）：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；缺失时自动降级至 WebGL2 预览。
+   - Blender CLI（`blender` / `BLENDER_PATH`）：解锁程序化 `.glb` 建模与 Cycles/EEVEE 棚拍渲染；缺失时自动降级至 WebGL2 预览。内置 Three.js 可单独查看 GLB。
    - ffmpeg（`ffmpeg` / `FFMPEG_PATH`）：解锁动效画板导出 MP4/WebM 视频。
 4. **体检命令（`design_doctor`）**：
    ```sh

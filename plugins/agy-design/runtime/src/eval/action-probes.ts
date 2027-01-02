@@ -71,6 +71,7 @@ export interface InteractionCheck {
 }
 
 export interface InteractionResult {
+  radioSetup?: { click:string; screenshot:string };
   boardId: string;
   click: string;
   mode: 'auto' | 'journey';
@@ -547,6 +548,22 @@ function inspectActions(lookup: typeof localElement, phrase: typeof readablePhra
     extent,
     matchingIntent,
     ids: buttons.map((el) => el.dataset.ueId ?? ''),
+    // A default radio is only actionable after leaving it. Never click a
+    // hidden, disabled or duplicate peer, or a peer in a nested group.
+    defaults() {
+      const pairs: [string,string][] = [];
+      for (const group of root.querySelectorAll('[role=radiogroup]')) {
+        const members = Array.from(group.querySelectorAll<HTMLElement>('[role=radio]'))
+          .filter(el => el.closest('[role=radiogroup]') === group);
+        const checked = members.filter(el => el.getAttribute('aria-checked') === 'true');
+        const current = checked[0], id = current?.dataset.ueId;
+        if (checked.length !== 1 || !current || !id || find(id)!==current || !visible(current) || !enabled(current)) continue;
+        const other = members.find(el => el.getAttribute('aria-checked')==='false' && buttons.includes(el) &&
+          el.dataset.ueId && find(el.dataset.ueId)===el);
+        if (other?.dataset.ueId) pairs.push([id,other.dataset.ueId]);
+      }
+      return pairs;
+    },
     locate(id: string, expected: InteractionCheck['expect'], panelId?: string, resize?: InteractionCheck['resize']) {
       const el = find(id);
       if (!el || !visible(el) || !enabled(el)) return null;
@@ -755,10 +772,12 @@ export async function auditActions(
   const openingConflict = await frameFindings(client, boardId,
     narrowScale ? 'the opening frame at 320px and ' + narrowScale * 100 + '% text' : 'the opening frame');
   findings.push(...openingConflict);
-  const { ids, declared } = await client.evaluate<{ ids: string[]; declared: string[] }>(`(()=>{
-    const {ids,find}=${inspect};
-    return {ids,declared:${JSON.stringify(checks.map((s) => s.click))}.map(id=>find(id)?.dataset.ueId??id)};
+  const { ids, declared, defaults } = await client.evaluate<{ ids: string[]; declared: string[]; defaults:[string,string][] }>(`(()=>{
+    const {ids,find,defaults}=${inspect};
+    return {ids,defaults:defaults(),declared:${JSON.stringify(checks.map((s) => s.click))}.map(id=>find(id)?.dataset.ueId??id)};
   })()`);
+  const radioPeers = new Map(defaults.filter(([,peer])=>!flowIds.has(peer)));
+  ids.push(...radioPeers.keys());
   // Previously, a short component target also ran under its full automatic
   // ID. Repeat that independent observation for legacy comparisons.
   const automatic = narrowScale
@@ -807,13 +826,44 @@ export async function auditActions(
       }
     }
     let filterScreenshot: string | undefined;
+    let radioSetup: InteractionResult['radioSetup'];
     const blocked = async (code: string, detail: string) => {
       const shot = mode === 'journey' && (checks[0]?.narrowReplay || filter) ? await capture() : undefined;
       record(click, mode, code, detail);
       if (opening) results[results.length - 1]!.opening = opening;
       if (shot) results[results.length - 1]!.screenshot = shot;
       if (filterScreenshot) results[results.length - 1]!.filterScreenshot = filterScreenshot;
+      if (radioSetup) results[results.length - 1]!.radioSetup = radioSetup;
     };
+    const peer = mode==='auto' ? radioPeers.get(click) : undefined;
+    if (peer) {
+      const setup = await client.evaluate<{x:number;y:number;wanted:string|null}|null>(
+        inspect+'.locate('+JSON.stringify(peer)+',[])');
+      if (!setup || setup.wanted!=='true') {
+        await blocked('ACTION-BLOCKED','Cannot select a visible alternative before returning to the default radio.');
+        continue;
+      }
+      for (const type of ['mousePressed','mouseReleased']) {
+        await client.send('Input.dispatchMouseEvent',{type,x:setup.x,y:setup.y,button:'left',clickCount:1});
+      }
+      const changed = await client.evaluate<boolean>(`(async()=>{
+        const end=performance.now()+1400;
+        do {
+          await new Promise(resolve=>setTimeout(resolve,45));
+          const {find,visible}=${inspect};
+          const a=find(${JSON.stringify(click)}),b=find(${JSON.stringify(peer)});
+          if(a && b && visible(a) && visible(b) && a.closest('[role=radiogroup]') &&
+            a.closest('[role=radiogroup]')===b.closest('[role=radiogroup]') &&
+            a.getAttribute('aria-checked')==='false' && b.getAttribute('aria-checked')==='true')return true;
+        }while(performance.now()<end);
+        return false;
+      })()`);
+      radioSetup={click:peer,screenshot:await capture('-radio')};
+      if (!changed) {
+        await blocked('ACTION-STATE','The peer did not release the default radio before the return click.');
+        continue;
+      }
+    }
     if (filter) {
       const before = await client.evaluate<string[] | null>(`(()=>{
         const {find,filteredRows,point}=${inspect};
@@ -908,7 +958,7 @@ export async function auditActions(
         JSON.stringify(trip?.panel ?? null) + ',' + JSON.stringify(resize ?? null) +
         ')',
     );
-    if (!target) {
+    if (!target || (radioSetup && (target.attr!=='aria-checked' || target.wanted!=='true' || !target.siblings.includes(radioSetup.click)))) {
       await blocked('ACTION-BLOCKED', 'Click target is missing, ambiguous, disabled, hidden or covered.');
       continue;
     }
@@ -1350,7 +1400,7 @@ export async function auditActions(
     const changedRows = beforeRows.length && !outcome.code && !errors.length
       ? await sampleRows(client) : [];
     const screenshot =
-      mode === 'journey' || outcome.code === 'ACTION-HIDDEN' || outcome.effect === 'feedback-only'
+      mode === 'journey' || radioSetup || outcome.code === 'ACTION-HIDDEN' || outcome.effect === 'feedback-only'
         ? await capture(opened ? '-return' : '')
         : undefined;
     await checkPageWidth(opened ? 'after returning from' : 'after', screenshot);
@@ -1388,6 +1438,7 @@ export async function auditActions(
     if (errors.length) record(click, mode, 'ACTION-ERROR', errors.splice(0).join(' ').slice(0, 320));
     else record(click, mode, outcome.code, outcome.detail);
     const result = results[results.length - 1]!;
+    if (radioSetup) result.radioSetup = radioSetup;
     if (!result.passed && outcome.repair) result.repair = outcome.repair;
     if (result.passed && outcome.expansion) result.expansion = outcome.expansion;
     if (result.passed && outcome.effect) result.effect = outcome.effect;

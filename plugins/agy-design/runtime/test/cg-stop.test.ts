@@ -21,5 +21,12 @@ test('only resume an unfinished Studio Banana build once, with no transcript ech
   for (const call of [{name:'ask_question'},{name:'ask_permission'},{name:'call_mcp_tool',args:{ToolName:'"design_probe"'}}])
     assert.deepEqual(stopDecision(event,()=>[...pending,{tool_calls:[call]}]),{});
   assert.deepEqual(stopDecision(event,()=>[...pending,request]),{});
+  const tool=(ToolName:string, args:unknown)=>({name:'call_mcp_tool',args:{ToolName,Arguments:JSON.stringify(args)}});
+  const concept=tool('design_upsert_board',{id:'ref',html:'<img data-banana-concept="ref">'});
+  const check=tool('design_probe',{boardIds:['ref'],layers:[1]});
+  const play=tool('design_probe',{boardIds:['scene'],playbackChecks:[{boardId:'scene',changed:'orb'}]});
+  assert.equal(stopDecision(event,()=>[...pending,{tool_calls:[concept,check]}]).decision,'continue');
+  assert.deepEqual(stopDecision(event,()=>[...pending,{tool_calls:[concept,check,play]}]),{});
+  assert.equal(stopDecision(event,()=>[...pending,{tool_calls:[play,tool('design_upsert_board',{id:'scene'})]}]).decision,'continue');
   assert.deepEqual(stopDecision(event,()=>[...pending,{type:'USER_INPUT',content:'cancel'}]),{});
 });

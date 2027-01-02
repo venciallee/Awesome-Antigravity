@@ -259,7 +259,7 @@ function installIntoPluginsDir({ sourceDir, pluginsDir, copy, force }) {
 // project files, runtime source tree or account information are required.
 function compareSource(installed, source) {
   const groups = [
-    'plugin.json', 'mcp_config.json', 'hooks.json', 'runtime/package.json', 'runtime/dist', 'skills',
+    'plugin.json', 'mcp_config.json', 'hooks.json', 'runtime/package.json', 'runtime/dist', 'runtime/vendor', 'skills',
     'agents', 'packs', 'assets', 'scripts', 'starters', 'templates',
   ];
   const digest = data => createHash('sha256').update(data).digest('hex');
