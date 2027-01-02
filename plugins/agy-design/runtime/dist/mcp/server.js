@@ -484,7 +484,7 @@ export function createDesignMcpServer(opts
   const savedBoard = (workspaceRoot        , board            , status        , data                         ) =>
     opts?.pictures === false || board.renderMode === 'webgl-3d' || board.file.endsWith('.scene.json')
       ? okResult(status, data)
-      : savedBoardResult(status, data, () => renderSavedBoard(workspaceRoot, board.id,
+      : savedBoardResult(workspaceRoot, status, data, () => renderSavedBoard(workspaceRoot, board.id,
         { pluginRoot, timeoutMs: opts?.renderTimeoutMs }));
 
   const APP_ONLY_META = { ui: { visibility: ['app'] } };
@@ -972,7 +972,7 @@ export function createDesignMcpServer(opts
       name: 'design_upsert_board',
       title: 'Create or Update Artboard',
       description:
-        'Create or replace a single artboard (.design/boards/<id>.html or .scene.json, plus optional separated boards/<id>.css and logic/<id>.js), auto-compile all 4 layers, and return compact board metadata and, for an HTML board, a picture of it.',
+        'Create or replace a single artboard (.design/boards/<id>.html or .scene.json, plus optional separated boards/<id>.css and logic/<id>.js), auto-compile all 4 layers, and return compact board metadata and, for an HTML board, a picture of it with its file path.',
       inputSchema: {
         type: 'object',
         required: ['id'],
@@ -1120,7 +1120,7 @@ export function createDesignMcpServer(opts
       name: 'design_patch_board',
       title: 'Patch Artboard Surgically',
       description:
-        'Surgically update one element text, style override (<style id="ue-overrides">), board geometry, or full HTML with optional OCC contentHash check.',
+        'Surgically update one element text, style override (<style id="ue-overrides">), board geometry, or full HTML with optional OCC contentHash check. Returns a picture of an HTML board with its file path.',
       inputSchema: {
         type: 'object',
         required: ['boardId'],
@@ -1225,7 +1225,7 @@ export function createDesignMcpServer(opts
     {
       name: 'design_probe',
       title: 'Run Design Eval Probes',
-      description: 'Check design, preview layout at 390, 498, 768 and 1440 px, and local clicks. Layer 3 returns viewports and failure screenshots. onAction handlers receive (event, target). Use interactionChecks for ordered clicks and expected visible results. Use playbackChecks for frame-timed input and visible outcomes.',
+      description: 'Check design, preview layout at 390, 498, 768 and 1440 px, and local clicks. Layer 3 returns viewports and failure screenshots. onAction handlers receive (event, target). Use interactionChecks for ordered clicks and expected visible results. Use playbackChecks for frame-timed input and visible outcomes. Returns pictures of up to four boards with their file paths.',
       inputSchema: {
         type: 'object',
         properties: {
