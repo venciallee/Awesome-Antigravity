@@ -18,6 +18,7 @@ const DEVICE_SCALE = 2;
 
 /** The longest that rendering may delay a save, including the wait for earlier renders. */
 export const BOARD_RENDER_TIMEOUT_MS = 8_000;
+export const NO_BROWSER_ERROR = 'Chrome or Chromium not found; set AGY_CHROME_PATH';
 
 // A save must not fetch anything remote just to draw a picture. The paused requests in photograph()
 // enforce that. This policy is a second layer and also covers what Fetch does not see, such as WebSocket.
@@ -34,26 +35,30 @@ export interface BoardRender {
   jpeg: Buffer;
 }
 
-/** Writes the board's render and keeps the one that it replaces as <id>.prev.jpg. Never writes through a link. */
-export function storeRender(workspaceRoot: string, boardId: string, jpeg: Buffer): string {
-  const name = `${renderStem(boardId)}.jpg`;
-  const previous = `${renderStem(boardId)}.prev.jpg`;
+/** Writes a file in .design/.cache/renders/, optionally moving the current regular file to `previous`. Never writes through a link. */
+export function writeRenderFile(workspaceRoot: string, name: string, bytes: Buffer, previous?: string): string {
   const dir = rendersDir(workspaceRoot, { create: true })!;
   const entryOf = (entry: string) => lstatSync(join(dir, entry), { throwIfNoEntry: false });
-  for (const entry of [name, previous]) {
+  for (const entry of previous ? [name, previous] : [name]) {
     const found = entryOf(entry);
     if (found && !found.isFile() && !found.isSymbolicLink()) {
       throw new Error(`.design/.cache/renders/${entry} is not a regular file`);
     }
   }
   const file = join(dir, name);
-  if (entryOf(name)?.isFile()) renameSync(file, join(dir, previous));
-  atomicWriteFile(file, jpeg);
+  if (previous && entryOf(name)?.isFile()) renameSync(file, join(dir, previous));
+  atomicWriteFile(file, bytes);
   return relative(workspaceRoot, join(getDesignDir(workspaceRoot), '.cache', 'renders', name)).replace(/\\/g, '/');
 }
 
+/** Writes the board's render and keeps the one that it replaces as <id>.prev.jpg. Never writes through a link. */
+export function storeRender(workspaceRoot: string, boardId: string, jpeg: Buffer): string {
+  const stem = renderStem(boardId);
+  return writeRenderFile(workspaceRoot, `${stem}.jpg`, jpeg, `${stem}.prev.jpg`);
+}
+
 // The same document that design_probe photographs, so that both pictures agree.
-function buildPage(workspaceRoot: string, boardId: string, pluginRoot: string) {
+export function buildPage(workspaceRoot: string, boardId: string, pluginRoot: string) {
   const designDir = getDesignDir(workspaceRoot);
   const manifest = readManifest(workspaceRoot);
   const board = manifest.boards[boardId];
@@ -106,7 +111,7 @@ export async function renderSavedBoard(
 ): Promise<BoardRender> {
   const timeoutMs = opts.timeoutMs ?? BOARD_RENDER_TIMEOUT_MS;
   const chromePath = findChromiumBinary();
-  if (!chromePath) throw new Error('Chrome or Chromium not found; set AGY_CHROME_PATH');
+  if (!chromePath) throw new Error(NO_BROWSER_ERROR);
   const page = buildPage(workspaceRoot, boardId, opts.pluginRoot);
 
   const abort = new AbortController();
