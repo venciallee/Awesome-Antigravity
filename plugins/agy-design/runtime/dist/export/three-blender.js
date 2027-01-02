@@ -1,3 +1,5 @@
+import { buildWebglStage } from './webgl-stage.js';
+import { buildThreeStage, loadGlb } from './three-stage.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -13,14 +15,17 @@ import { readManifest, resolveDesignPath } from '../storage/topology.js';
 import { findChromiumBinary, RawCdpClient } from './cdp.js';
 
                                   
+                     
                   
-                                        
+                                                   
                    
                       
  
 
                                  
-                                  
+                                                            
+                    
+                  
                    
                     
                      
@@ -62,10 +67,10 @@ function isFile(p        )          {
  * Discovers a local Blender executable across macOS, Linux, and Windows.
  */
 export function findBlenderBinary()                {
-  const envOverride = process.env['AGY_BLENDER_PATH'] ?? process.env['BLENDER'];
+  const envOverride = process.env['AGY_BLENDER_PATH'] ?? process.env['BLENDER_PATH'] ?? process.env['BLENDER'];
   if (envOverride !== undefined) {
     const trimmed = envOverride.trim();
-    if (!trimmed) return null; // Explicit empty string disables Blender (for Pure Three.js fallback testing)
+    if (!trimmed) return null; // Explicit empty string disables Blender (for offline fallback testing)
     return isFile(trimmed) ? trimmed : null;
   }
 
@@ -210,127 +215,28 @@ function loadOrCreateSceneSpec(
   return { specPath, spec, stem, starterScene };
 }
 
-/**
- * Generates an offline, zero-CDN Canvas2D/WebGL isometric preview stage for Pure Three.js fallback
- * when Blender is absent. Works inside both headless Chromium and standard browsers via file://.
- */
-function buildPureThreeFallbackHtml(spec           , view        )         {
-  const bg = spec.transparentBackground ? 'transparent' : (spec.background ?? '#FAF9F5');
-  const primitivesJson = JSON.stringify(spec.primitives ?? []);
-  const viewAngleDeg = view === 'front' ? 0 : view === 'side' ? 90 : view === 'top' ? 45 : 35;
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8"/>
-<title>${spec.title ?? spec.id} (${view})</title>
-<style>
-html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: ${bg}; overflow: hidden; }
-canvas { display: block; width: 100%; height: 100%; }
-</style>
-</head>
-<body>
-<canvas id="stage" width="1280" height="720"></canvas>
-<script>
-(() => {
-  const canvas = document.getElementById('stage');
-  const ctx = canvas.getContext('2d');
-  const primitives = ${primitivesJson};
-  const yaw = (${viewAngleDeg} * Math.PI) / 180;
-  const pitch = ${view === 'top' ? 1.15 : 0.42};
-
-  function project(x, y, z) {
-    const rx = x * Math.cos(yaw) - z * Math.sin(yaw);
-    const rz = x * Math.sin(yaw) + z * Math.cos(yaw);
-    const ry = y * Math.cos(pitch) - rz * Math.sin(pitch);
-    const depth = y * Math.sin(pitch) + rz * Math.cos(pitch) + 6;
-    const scale = 280 / Math.max(1.5, depth);
-    return { x: canvas.width / 2 + rx * scale, y: canvas.height * 0.62 - ry * scale, scale, depth };
-  }
-
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-  // Subtle studio ground contact shadow
-  const gCenter = project(0, 0, 0);
-  const grad = ctx.createRadialGradient(gCenter.x, gCenter.y + 40, 10, gCenter.x, gCenter.y + 40, 220);
-  grad.addColorStop(0, 'rgba(20,20,19,0.22)');
-  grad.addColorStop(1, 'rgba(20,20,19,0)');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.ellipse(gCenter.x, gCenter.y + 40, 210, 68, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  const sorted = primitives.map((p) => {
-    const pos = p.position || [0, 0.5, 0];
-    return { p, proj: project(pos[0], pos[1], pos[2]) };
-  }).sort((a, b) => b.proj.depth - a.proj.depth);
-
-  for (const { p, proj } of sorted) {
-    const sc = p.scale || [1, 1, 1];
-    const w = sc[0] * proj.scale * 1.4;
-    const h = sc[1] * proj.scale * 1.4;
-    const fill = p.color || '#D97757';
-
-    ctx.save();
-    ctx.translate(proj.x, proj.y);
-    if (p.kind === 'sphere' || p.kind === 'torus') {
-      const r = Math.max(w, h) * 0.5;
-      const sg = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r);
-      sg.addColorStop(0, '#ffffff');
-      sg.addColorStop(0.28, fill);
-      sg.addColorStop(1, '#141413');
-      ctx.fillStyle = sg;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fill();
-      if (p.kind === 'torus') {
-        ctx.globalCompositeOperation = 'destination-out';
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else {
-      const rad = p.kind === 'rounded-box' ? Math.min(w, h) * 0.14 : 4;
-      const bgGrad = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
-      bgGrad.addColorStop(0, fill);
-      bgGrad.addColorStop(1, '#141413');
-      ctx.fillStyle = bgGrad;
-      ctx.beginPath();
-      ctx.roundRect(-w / 2, -h / 2, w, h, rad);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  window.__AGY_READY__ = true;
-})();
-</script>
-</body>
-</html>`;
-}
-
-/**
- * Compiles and renders a 3D board's .scene.json file, naming outputs after the board stem.
- * Prefers Blender headless CLI when installed; degrades seamlessly to Pure Three.js fallback when absent.
- */
 export async function render3dScene(
   workspaceRoot        ,
   opts                 ,
 )                          {
   const views = opts.views && opts.views.length > 0 ? opts.views : ['hero'];
+  if (views.length>12 || views.some(v=>!['hero','front','side','top','turntable'].includes(v))) {
+    throw Error('Expected a local scene board ID and supported camera views');
+  }
   const enginePref = opts.engine ?? 'auto';
+  if (opts.modelPath && enginePref !== 'three') throw Error('Use engine three to inspect an existing GLB');
   const pluginRoot = opts.pluginRoot ?? defaultPluginRoot();
   const warnings           = [];
 
   const { specPath, spec, stem, starterScene } = loadOrCreateSceneSpec(workspaceRoot, opts.boardId);
+  const useThree = enginePref === 'three' || (enginePref==='auto' && !spec.primitives?.length && !!spec.glbPath);
+  const model = opts.modelPath ?? (useThree && !spec.primitives?.length ? spec.glbPath : undefined);
+  const glb = model ? loadGlb(workspaceRoot,model) : undefined;
   const assets3dDir = resolveDesignPath(workspaceRoot, 'assets/3d');
   mkdirSync(assets3dDir, { recursive: true });
   const glbPath = resolveDesignPath(workspaceRoot, `assets/3d/${stem}.glb`);
 
-  const blenderPath = enginePref === 'three' ? null : findBlenderBinary();
+  const blenderPath = useThree || enginePref === 'webgl2' ? null : findBlenderBinary();
   const runnerScript = join(pluginRoot, 'scripts', 'blender_runner.py');
 
   if (blenderPath && existsSync(runnerScript)) {
@@ -354,22 +260,26 @@ export async function render3dScene(
         '--views',
         views.join(','),
       ],
-      { encoding: 'utf8', timeout: 120000 },
+      { encoding: 'utf8', timeout: 120000 + 45000 * (views.includes('turntable') ? 12 : views.length) },
     );
 
     if (proc.status === 0) {
       const renders           = [];
-      let reportedGlb                     = existsSync(glbPath) ? glbPath : undefined;
+      let reportedGlb                    ;
+      let renderer                    , device                    ;
 
       for (const line of (proc.stdout ?? '').split(/\r?\n/)) {
         const idx = line.indexOf('__AGY_EVENT__:');
         if (idx < 0) continue;
         try {
           const ev = JSON.parse(line.slice(idx + '__AGY_EVENT__:'.length))                           ;
-          if (typeof ev['glbPath'] === 'string') reportedGlb = ev['glbPath'];
+          if (ev.status !== 'ok') continue;
+          if (typeof ev.engineUsed==='string') renderer=ev.engineUsed;
+          if (typeof ev.deviceUsed==='string') device=ev.deviceUsed;
+          if (ev.glbPath === glbPath && isFile(glbPath)) reportedGlb = glbPath;
           if (Array.isArray(ev['renders'])) {
             for (const r of ev['renders']) {
-              if (typeof r === 'string') renders.push(r);
+              if (typeof r === 'string' && dirname(r) === assets3dDir && r.endsWith('.png') && isFile(r)) renders.push(r);
             }
           }
           if (Array.isArray(ev['warnings'])) {
@@ -382,8 +292,8 @@ export async function render3dScene(
         }
       }
 
-      return {
-        engineUsed: 'blender',
+      if (renderer && renders.length === views.reduce((n,v)=>n+(v==='turntable'?12:1),0)) return {
+        engineUsed: 'blender', renderer, device,
         glbPath: reportedGlb,
         renders,
         warnings,
@@ -392,50 +302,52 @@ export async function render3dScene(
     }
 
     warnings.push(
-      `Blender headless execution failed (exit ${proc.status ?? -1}); falling back to Pure Three.js stage: ${(proc.stderr || proc.stdout || '').slice(0, 240)}`,
+      `Blender did not confirm every view (${proc.error?.message ?? proc.signal ?? proc.status}); trying WebGL2. ${(proc.stderr || proc.stdout || '').slice(-240)}`,
     );
   } else if (enginePref === 'blender') {
-    warnings.push('Blender was requested but not found on this machine; falling back to Pure Three.js stage.');
-  } else if (enginePref === 'auto') {
+    warnings.push('Blender was requested but not found on this machine; trying WebGL2.');
+  } else if (enginePref === 'auto' && !useThree) {
     warnings.push(
-      'Blender not installed: compiled declarative .scene.json via Pure Three.js fallback (interactive orbit + PBR studio ready; install Blender for Cycles path-traced caustics/SSS/AgX renders).',
+      'Blender not installed. Using the local WebGL2 preview of declarative primitives.',
     );
   }
 
-  // Pure Three.js Fallback Path (zero external Blender requirement)
   const renders           = [];
   const chromePath = findChromiumBinary();
-
+  if (views.includes('turntable')) throw Error('Turntable rendering requires Blender. Choose a fixed view for WebGL2.');
+  const build = (view       ) => useThree ? buildThreeStage(pluginRoot,spec,view,glb?.bytes) : buildWebglStage(spec,view);
+  if (!useThree) warnings.push('Primitive preview with approximate lighting and one reflection bounce. No GLB import, transmission or Cycles reference.');
+  else warnings.push('Three.js studio lighting uses a room environment. Inspect object reflections and transmission separately.');
   if (chromePath) {
-    const cdp = new RawCdpClient({ chromePath, width: 1280, height: 720, deviceScaleFactor: 2 });
+    const cdp = new RawCdpClient({ chromePath, width: 1280, height: 720, enableWebGL:true, timeoutMs:45000 });
     try {
       await cdp.launch();
       for (const view of views) {
-        const html = buildPureThreeFallbackHtml(spec, view);
-        await cdp.setContent(html);
-        const png = await cdp.screenshot({ format: 'png', omitBackground: Boolean(spec.transparentBackground) });
-        const outPng = resolveDesignPath(workspaceRoot, `assets/3d/${stem}-${view}.png`);
-        writeFileSync(outPng, png);
-        renders.push(outPng);
+        await cdp.navigate('about:blank');
+        await cdp.setContent(build(view));
+        if (useThree && !await cdp.evaluate('globalThis.__drawing')) throw Error('Three.js mesh draw failed');
+        if (!await cdp.evaluate("document.body.dataset.renderer === "+JSON.stringify(useThree?'three':'webgl2')))
+          throw Error('Browser draw was not confirmed');
+        const png = await cdp.screenshot({format:'png', omitBackground: Boolean(spec.transparentBackground)});
+        const out = resolveDesignPath(workspaceRoot, `assets/3d/${stem}-${useThree ? 'three' : 'webgl2'}-${view}.png`);
+        writeFileSync(out,png);
+        renders.push(out);
       }
+      return {engineUsed:useThree?'three':'webgl2', glbPath:glb?.path,renders,warnings,starterScene};
     } catch (err) {
-      warnings.push(`Chromium 3D snapshot capture failed (${String(err)}); wrote interactive fallback HTML.`);
+      warnings.push('Chromium preview failed: '+String(err).slice(0,180));
     } finally {
       await cdp.close();
     }
   }
-
-  if (renders.length === 0) {
-    const fallbackHtmlPath = resolveDesignPath(workspaceRoot, `assets/3d/${stem}-stage.html`);
-    writeFileSync(fallbackHtmlPath, buildPureThreeFallbackHtml(spec, views[0] ?? 'hero'), 'utf8');
-    renders.push(fallbackHtmlPath);
-  }
-
-  return {
-    engineUsed: 'three',
-    glbPath: existsSync(glbPath) ? glbPath : undefined,
-    renders,
-    warnings,
-    ...(starterScene ? { starterScene } : {}),
-  };
+  warnings.push('No verified render. Open the saved preview files in a compatible browser.');
+  const pages=views.map(view=>{
+    // A dot separates the camera from the sanitized stem, so a board
+    // named "lamp-front" cannot overwrite the front view of "lamp".
+    const suffix = view === 'hero' ? '' : '.' + view;
+    const dest = resolveDesignPath(workspaceRoot, `assets/3d/${stem}${suffix}-stage.html`);
+    writeFileSync(dest,build(view),'utf8');
+    return dest;
+  });
+  return {engineUsed:'unverified',renders:pages,warnings,starterScene};
 }

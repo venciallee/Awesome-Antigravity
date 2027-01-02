@@ -1,3 +1,7 @@
+import { themeDestinations } from './theme-links.js';
+import { syncBoardLinks } from './links.js';
+import { updateSystem } from './design-system.js';
+import { freezeBoard } from './build-inputs.js';
 import { editSource, layerHashes, layerSource,                 } from './source-edit.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
@@ -8,7 +12,7 @@ import { deviceFrame } from '../../../starters/src/device-frame.js';
                                                       
                      
 import {
-  applyBoardOrElementOp, createBoardHtmlReader,
+  applyBoardOrElementOp, createBoardHtmlReader, themeMarkup,
   patchElementStylesInHtml, patchElementTextInHtml,
 } from './html-patcher.js';
 import {
@@ -72,6 +76,7 @@ function defaultDimensionsForPlatform(platform               )                  
       return { w: 794, h: 1123 };
     case 'motion':
       return { w: 1280, h: 720 };
+    case 'game':
     case '3d':
       return { w: 800, h: 600 };
   }
@@ -161,7 +166,7 @@ function assertNewBoardId(boardId        )       {
   }
 }
 
-function collectReferencedComponentNames(workspaceRoot        , html        )           {
+export function collectReferencedComponentNames(workspaceRoot        , html        )           {
   const seen = new Set        ();
   const queue           = [];
   const compDir = join(getDesignDir(workspaceRoot), 'components');
@@ -327,7 +332,7 @@ export function editBoardLayer(
       atomicWriteFile(target.file, next);
       if (edit.layer === 'html') board.contentHash = shortHash(next);
       manifest.rev++;
-      writeManifestBack(root, manifest, { touchedBoardIds: [id] });
+      writeManifestBack(root, manifest, { touchedBoardIds: [id],edgesDirty:edit.layer==='html' && syncBoardLinks(manifest,id,next) });
     }
     return {
       manifest,
@@ -343,6 +348,8 @@ export function upsertBoard(
   workspaceRoot        ,
   input   
                          
+                          
+                              
                                                                          
                
                    
@@ -374,6 +381,7 @@ export function upsertBoard(
   const manifest = ensureDesignWorkspace(workspaceRoot);
   const existing = manifest.boards[input.id]                                 ;
   if (!existing) assertNewBoardId(input.id);
+  if(input.exploration && existing && existing.zone!=='exploration')throw Error('Use a new board ID for an exploration');
   assertBoardMutable(existing, { forceReopen: input.forceReopen });
 
   return withBoardLock(workspaceRoot, existing?.uid ?? input.id, () => {
@@ -504,14 +512,18 @@ export function upsertBoard(
       frameInsets,
       dominantBg: input.dominantBg ?? existing?.dominantBg ?? '#FAF9F5',
       status: existing?.status ?? 'draft',
-      zone: existing?.zone ?? 'canonical',
+      zone: existing?.zone ?? (input.exploration?'exploration':'canonical'),
       tags: input.tags ?? existing?.tags,
       ...(specVersionHash ? { specVersionHash } : {}),
     };
 
+    if(input.refreshedFrom&&board.themePair&&input.checkpoint){
+      board.themePair.copiedLayers=layerHashes(workspaceRoot,board);
+      board.themePair.sourceLayers=layerHashes(workspaceRoot,input.refreshedFrom);
+    }
     manifest.boards[input.id] = board;
     manifest.rev += 1;
-    writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [input.id] });
+    writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [input.id],edgesDirty:syncBoardLinks(manifest,input.id,fileContent) });
     return {
       manifest,
       board,
@@ -522,18 +534,42 @@ export function upsertBoard(
   });
 }
 
+// A theme update is explicit and guarded. A divergent, locked or historical twin is never overwritten.
+function refreshThemeBoard(root       ,source           ,target                     ,mode                         ){
+  const pair=target?.themePair;
+  if(!target?.uid || !pair?.copiedLayers || mode!==pair.mode || source.id!==pair.sourceId ||
+     source.uid!==pair.sourceUid || source.themePair) throw Error('Expected a recorded theme pair from this source.');
+  if(target.status!=='draft'||target.locked||target.hidden||source.status==='archived'||source.hidden)
+    throw Error('Review the board status first. Only a visible, unlocked draft can be refreshed.');
+  if(source.w!==target.w||source.h!==target.h||source.platform!==target.platform)
+    throw Error('Theme pair dimensions or platform changed. Reconcile the layouts first.');
+  const hashes=layerHashes(root,target);
+  for(const layer of ['html','css','logicJs']         )if(hashes[layer]!==pair.copiedLayers[layer]){
+    throw Error('Theme copy has independent edits. Inspect the diff before changing either board.');
+  }
+  const bundle=readBoardBundle(root,source.id);
+  return upsertBoard(root,{id:target.id,html:themeMarkup(bundle.html,mode),css:bundle.css,logicJs:bundle.logicJs,
+    checkpoint:{uid:target.uid,hashes},refreshedFrom:source});
+}
+
 export function copyBoard(
   workspaceRoot        ,
   sourceBoardId        ,
   newBoardId        ,
-  opts                                                                                 ,
+  opts                                                                                                                                                           ,
 )                                                  {
   assertNewBoardId(newBoardId);
   const manifest = readManifest(workspaceRoot);
   const src = manifest.boards[sourceBoardId];
   if (!src) throw new Error(`Source board not found: ${sourceBoardId}`);
+  if (opts?.refreshTheme) return refreshThemeBoard(workspaceRoot,src,manifest.boards[newBoardId],opts.targetTheme);
+  if (!newBoardId || Object.hasOwn(Object.prototype,newBoardId) || Object.hasOwn(manifest.boards, newBoardId)) throw new Error('Board ID already in use');
   const srcFull = resolveDesignPath(workspaceRoot, src.file);
-  const sourceContent = readFileSync(srcFull, 'utf8');
+  const mode=opts?.targetTheme;
+  if(mode && (src.themePair || Object.values(manifest.boards).some(b=> b.themePair?.sourceId===src.id && b.status!=='archived'))) throw Error('This board already has a theme pair. Use an ordinary copy for a new direction.');
+  if(mode && !src.file.endsWith('.html')) throw Error('Only HTML boards support a theme pair.');
+  const original=readFileSync(srcFull, 'utf8');
+  const sourceContent = mode?themeMarkup(original,mode):original;
   const newStem = chooseNewBoardStem(manifest, newBoardId);
   const suffix = src.file.endsWith('.scene.json') ? '.scene.json' : extname(src.file) || '.html';
   const relFile = `boards/${newStem}${suffix}`;
@@ -563,9 +599,13 @@ export function copyBoard(
 
   const copied                    = {
     ...src,
+    locked: false,
+    hidden: false,
+    themePair:mode?{sourceId:src.id,sourceUid:src.uid,mode}:undefined,
+    zone: opts?.exploration || src.zone === 'exploration' ? 'exploration' : 'canonical',
     id: newBoardId,
     uid: makeBoardUid(newBoardId),
-    label: opts?.label ?? `${src.label} Copy`,
+    label: opts?.label ?? (mode ? `${src.label} · ${mode}` : `${src.label} Copy`),
     file: relFile,
     ...(copiedCssFile ? { cssFile: copiedCssFile } : { cssFile: undefined }),
     ...(copiedLogicFile ? { logicFile: copiedLogicFile } : { logicFile: undefined }),
@@ -573,6 +613,7 @@ export function copyBoard(
     y: opts?.y ?? src.y + (opts?.offsetY ?? 0),
     contentHash: shortHash(sourceContent),
     status: 'draft',
+    approvedBuild: undefined,
     approvedContentHash: undefined,
     approvedAt: undefined,
     approvedBy: undefined,
@@ -583,9 +624,13 @@ export function copyBoard(
       branchedAt: new Date().toISOString(),
     },
   };
+  if(copied.themePair){
+    copied.themePair.copiedLayers=layerHashes(workspaceRoot,copied);
+    copied.themePair.sourceLayers=layerHashes(workspaceRoot,src);
+  }
   manifest.boards[newBoardId] = copied;
   manifest.rev += 1;
-  writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [newBoardId] });
+  writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [newBoardId],edgesDirty:suffix==='.html'&&syncBoardLinks(manifest,newBoardId,sourceContent) });
   return { manifest, board: copied };
 }
 
@@ -593,14 +638,17 @@ export async function setBoardStatus(
   workspaceRoot        ,
   boardId        ,
   status             ,
-  opts                                                                                                ,
+  opts                                                                                                                     ,
 )                                   {
   const manifest = readManifest(workspaceRoot);
   const board = manifest.boards[boardId];
   if (!board) throw new Error(`Board not found: ${boardId}`);
 
+  if (opts?.expectedRev !== undefined && opts.expectedRev !== manifest.rev) throw Error('Project changed. Review the current board before changing its status.');
+  if (!['draft','in-review','approved','implemented','archived'].includes(status)) throw Error('Invalid board status');
+  if (board.zone==='exploration' && (status==='approved'||status==='implemented')) throw Error('Promote the exploration to a draft before approval.');
   const prevStatus              = board.status ?? 'draft';
-  if (prevStatus === 'approved' && (status === 'draft' || status === 'in-review') && !opts?.forceReopen) {
+  if ((prevStatus === 'approved' || prevStatus === 'implemented') && (status === 'draft' || status === 'in-review') && !opts?.forceReopen) {
     const err = new Error(
       `Board "${boardId}" is approved and frozen. Pass forceReopen: true (with reason) or call design_branch_board to create an editable draft copy.`,
     )                             ;
@@ -609,14 +657,30 @@ export async function setBoardStatus(
   }
 
   return withBoardLock(workspaceRoot, board.uid ?? boardId, () => {
+    if(board.themePair && (status==='approved'||status==='implemented') && !board.approvedBuild){
+      const routes=themeDestinations(Object.values(manifest.boards),Object.values(manifest.edges));
+      const targets                                                     ={};
+      for(const edge of Object.values(manifest.edges)){
+        const id=routes.get(edge.id),uid=id && manifest.boards[id]?.uid;
+        if(edge.sourceBoardId===board.id && id && uid)targets[edge.id]={id,uid};
+      }
+      board.themePair.approvedTargets=targets;
+    }
+    if(board.themePair && (status==='draft'||status==='in-review'))delete board.themePair.approvedTargets;
     board.status = status;
     board.statusNote = opts?.note ?? opts?.reason ?? board.statusNote;
     if (status === 'approved') {
+      if (!board.approvedBuild) board.approvedBuild = freezeBoard(workspaceRoot, manifest, board);
       board.approvedContentHash = board.contentHash;
       board.approvedAt = new Date().toISOString();
       board.approvedBy = opts?.by ?? 'user';
       board.locked = true;
-    } else if (status === 'draft') {
+    } else if (status === 'implemented') {
+      if (!board.approvedBuild) board.approvedBuild = freezeBoard(workspaceRoot, manifest, board);
+      board.locked = true;
+    } else if (status === 'draft' || status === 'in-review') {
+      delete board.approvedBuild;
+      if(board.zone==='archive'){ board.zone='canonical';board.hidden=false; }
       board.locked = false;
       delete board.supersededBy;
       delete board.retiredAt;
@@ -646,7 +710,7 @@ export async function setBoardStatus(
 export async function branchBoard(
   workspaceRoot        ,
   sourceBoardId        ,
-  opts                                                             ,
+  opts                                                                                    ,
 )                                   {
   const manifest = readManifest(workspaceRoot);
   const src = manifest.boards[sourceBoardId];
@@ -660,6 +724,7 @@ export async function branchBoard(
   }
 
   const { manifest: updated, board } = copyBoard(workspaceRoot, sourceBoardId, targetId, {
+    exploration: opts?.exploration,
     label: opts?.label ?? `${src.label} (Branch)`,
     x: opts?.x,
     y: opts?.y,
@@ -678,8 +743,21 @@ export async function promoteExploration(
   workspaceRoot        ,
   explorationSlug        ,
   boardId        ,
+  expectedRev        ,
 )                                   {
   const manifest = ensureDesignWorkspace(workspaceRoot);
+  if(expectedRev!==undefined&&expectedRev!==manifest.rev)throw Error('Project changed. Review the latest candidate before promotion.');
+  const candidate=manifest.boards[boardId];
+  if(candidate?.zone==='exploration'){
+    assertBoardMutable(candidate);
+    return withBoardLock(workspaceRoot,candidate.uid??boardId,()=>{
+      candidate.zone='canonical';
+      candidate.status='draft';
+      manifest.rev++;
+      writeManifestBack(workspaceRoot,manifest,{touchedBoardIds:[boardId]});
+      return {ok:true,promotedFrom:explorationSlug,board:candidate,rev:manifest.rev};
+    });
+  }
   const designDir = getDesignDir(workspaceRoot);
   const safeExp = explorationSlug.replace(/[^a-zA-Z0-9_-]/g, '-');
   const safeBoard = boardId.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -792,7 +870,7 @@ export function patchBoard(
     }
 
     manifest.rev += 1;
-    writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [board.id] });
+    writeManifestBack(workspaceRoot, manifest, { touchedBoardIds: [board.id],edgesDirty:contentChanged && syncBoardLinks(manifest,board.id,source) });
     return { manifest, board };
   });
 }
@@ -1071,6 +1149,7 @@ export function applyOps(
       case 'token.set': {
         const segs = op.tokenPath.split('.').filter(Boolean);
         if (segs.length > 0) {
+          if (segs.some(s=>['__proto__','constructor','prototype'].includes(s))) throw new Error('Invalid token path');
           setNestedToken(getTokens(), segs, op.value);
           tokensDirty = true;
           projectDirty = true;
@@ -1146,22 +1225,31 @@ export function applyOps(
     separateSharedBoardFiles(workspaceRoot, manifest, board                     );
     atomicWriteFile(resolveDesignPath(workspaceRoot, board.file), content);
     board.contentHash = shortHash(content);
+    if(syncBoardLinks(manifest,board.id,content))edgesDirty=true;
   }
 
   if (tokensDirty && tokensCache) {
-    atomicWriteJson(tokensPath, tokensCache);
-    atomicWriteFile(join(designDir, 'tokens.css'), compileTokensToCss(tokensCache));
+    if(existsSync(join(designDir,'system-sources.json'))){
+      const overrides                       ={};
+      for(const op of ops) if(op.type==='token.set' && op.tokenPath.split('.').some(Boolean))setNestedToken(overrides,op.tokenPath.split('.').filter(Boolean),op.value);
+      updateSystem(workspaceRoot,{overrides});
+    }else{
+      atomicWriteJson(tokensPath,tokensCache);
+      atomicWriteFile(join(designDir,'tokens.css'),compileTokensToCss(tokensCache));
+    }
     manifest.tokensHash = shortHash(readFileSync(tokensPath));
   }
 
-  if (tweaksDirty && tweaksCache) {
+  if (tweaksDirty) {
+    const tweaksCache = getTweaks();
     tweaksCache.rev += 1;
     const tweaksPath = join(designDir, 'tweaks.json');
     atomicWriteJson(tweaksPath, tweaksCache);
     manifest.tweaksHash = shortHash(readFileSync(tweaksPath));
   }
 
-  if (commentsDirty && commentsCache) {
+  if (commentsDirty) {
+    const commentsCache = getComments();
     commentsCache.rev += 1;
     writeComments(workspaceRoot, commentsCache);
   }

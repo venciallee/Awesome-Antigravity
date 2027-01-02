@@ -61,7 +61,7 @@ test('diagnostic scores cannot compensate a failed gate or missing evidence', ()
   g.scores.feel = { values: [5, 4, null, 3], evidence: 'Input trace at frame 8' };
   r.cases = [g];
   const report = scoreReview(r);
-  assert.deepEqual(report.totals, { pass: 0, fail: 1, unverified: 11 });
+  assert.deepEqual(report.totals, { pass: 0, fail: 1, unverified: 18 });
   const game = report.cases[0].tracks[0];
   assert.equal(game.diagnosticMean, 4);
   assert.equal(game.score, null);
@@ -84,7 +84,7 @@ test('only complete independent judgments unlock scores, X tasks count once', ()
     }
   }
   const result = scoreReview(r);
-  assert.equal(result.totals.pass, 12);
+  assert.equal(result.totals.pass, 19);
   assert.ok(result.cases.every(c => c.tracks.every(t => t.coverage === 1 && t.score === 3)));
   r.cases[0].gates.entry = '-';
   const [game, agent] = scoreReview(r).cases[0].tracks;
@@ -136,5 +136,5 @@ test('HTML report escapes review text and includes score detail and sources', ()
   assert.ok(html.includes('&lt;script&gt;'));
   assert.equal(html.match(/id="dim-/g).length, 30);
   assert.equal(html.match(/<article id="ref-/g).length, library.length);
-  assert.ok(html.includes('12 未验证'));
+  assert.ok(html.includes('19 未验证'));
 });

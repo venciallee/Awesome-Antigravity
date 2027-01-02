@@ -14,6 +14,7 @@ export interface CdpLaunchOptions {
   enableWebGL?: boolean;
   /** Resolve no host and send no UDP. Also covers sockets and WebRTC, which Fetch does not see. */
   offline?: boolean;
+  stableRaster?: boolean;
 }
 
 export interface CdpClipRect {
@@ -196,6 +197,7 @@ export class RawCdpClient {
       timeoutMs: opts.timeoutMs ?? 20000,
       enableWebGL: opts.enableWebGL ?? false,
       offline: opts.offline ?? false,
+      stableRaster: opts.stableRaster ?? false,
     };
   }
 
@@ -248,6 +250,10 @@ export class RawCdpClient {
     }
     if (this.opts.offline) {
       args.push('--host-resolver-rules=MAP * ~NOTFOUND', '--webrtc-ip-handling-policy=disable_non_proxied_udp');
+    }
+    // Avoid GPU tile and incremental repaint variations for exact static crops.
+    if (this.opts.stableRaster) {
+      args.push('--disable-gpu-rasterization', '--disable-partial-raster');
     }
     if (this.opts.enableWebGL) {
       args.push('--use-gl=angle', '--enable-unsafe-swiftshader');

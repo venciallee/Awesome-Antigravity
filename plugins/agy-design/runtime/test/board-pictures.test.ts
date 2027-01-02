@@ -622,7 +622,7 @@ test('a probe keeps its pictures in its own directory, whatever the board id', {
   const before = readdirSync(root);
   const { renders } = (await client(root)('design_probe', { boardIds: [id], layers: [3] }))
     .structuredContent as { renders: { path: string }[] };
-  assert.match(renders[0]!.path, /^\.design\/\.eval\/run-\d+\/renders\/-+escaped-[0-9a-f]{8}\.jpg$/);
+  assert.match(renders[0]!.path, /^\.design\/\.eval\/run-\d+-[0-9a-f]{8}\/renders\/-+escaped-[0-9a-f]{8}\.jpg$/);
   assert.ok(existsSync(join(root, renders[0]!.path.replace('/renders/', '/shots/').replace('.jpg', '.png'))));
   assert.deepEqual(readdirSync(root), before);
 });

@@ -1096,6 +1096,152 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
       return 'New project, global, live, prefix deduplication, reset and copy fallback OK';
     });
 
+    await runCheck('B3cg', 'Game & CG opens Ask directly, preserves the brief and resets after sending', async () => {
+      await cdp.setViewport(1280, 800, 1);
+      await cdp.navigate(`${baseUrl}/?mode=global&theme=dark&promptFallback=1`);
+      await cdp.evaluate(`document.getElementById('studio').contentDocument.getElementById('btn-open-hub').click()`);
+      await sleep(300);
+      await maybeShot('game-cg-hub.png');
+      await cdp.evaluate(`document.getElementById('studio').contentDocument.getElementById('hub-btn-game-cg').click()`);
+      await sleep(360);
+      const ready = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const input = doc.getElementById('ask-agent-input');
+        return !doc.getElementById('ask-popover').hidden && doc.getElementById('ask-workflow').value === 'auto' &&
+          !doc.getElementById('empty-artboard-grid').offsetWidth && doc.getElementById('ask-cg-title').offsetWidth > 0 &&
+          !doc.getElementById('hub-new-proj-name') && doc.activeElement === input && input.placeholder.includes('game') &&
+          doc.getElementById('ask-banana').checked && !doc.getElementById('ask-banana-hint').hidden &&
+          doc.getElementById('ask-banana-hint').textContent.includes('online') && !window.__E2E_LOG__.some(e =>
+            e.method === 'ui/message' || ['design_app_prompt_agent', 'design_create_project', 'design_app_set_active_project'].includes(e.params?.name));
+      })()`);
+      if (!ready) throw Error('Game & CG should focus Ask without creating, switching or sending');
+      await maybeShot('game-cg-ask.png');
+      await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const input = doc.getElementById('ask-agent-input');
+        const picker = doc.getElementById('ask-workflow');
+        const examples = [...doc.querySelectorAll('[data-cg-example]')];
+        if (doc.getElementById('canvas-dock').offsetWidth || examples.length !== 3) throw Error('Duplicate dock or missing examples');
+        for (const item of examples) {
+          const b = item.getBoundingClientRect();
+          if (!item.querySelector('img').naturalWidth || !item.contains(doc.elementFromPoint(b.x+b.width/2,b.y+b.height/2)))
+            throw Error('Unusable example: ' + item.dataset.cgExample);
+          item.click();
+          if (input.value !== item.dataset.brief || doc.activeElement !== input || picker.value !== item.dataset.cgExample)
+            throw Error('Wrong sample or lost keyboard focus');
+        }
+        input.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', shiftKey:true, bubbles:true}));
+        if (window.__E2E_LOG__.some(e => e.method === 'ui/message' || e.params?.name === 'design_app_prompt_agent'))
+          throw Error('Examples and line breaks must not send');
+      })()`);
+      await maybeShot('game-cg-sample.png');
+      await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const input = doc.getElementById('ask-agent-input');
+        input.value = 'Move the light';
+        input.dispatchEvent(new Event('input'));
+        doc.querySelector('[data-cg-example="game"]').click();
+        if (input.value !== 'Move the light') throw Error('Sample replaced custom text');
+        doc.getElementById('ask-cg-close').click();
+        if (!doc.getElementById('canvas-dock').offsetWidth || doc.activeElement.id !== 'btn-ask-agent') throw Error('Close did not restore Ask');
+        doc.getElementById('btn-open-hub').click();
+        doc.getElementById('hub-btn-game-cg').click();
+        input.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+        if (!doc.getElementById('ask-popover').hidden || doc.getElementById('ask-workflow').value ||
+            !doc.getElementById('empty-artboard-grid').offsetWidth) throw Error('Escape leaked mode or hid normal presets');
+        doc.getElementById('btn-open-hub').click();
+        doc.getElementById('hub-btn-game-cg').click();
+        const picker = doc.getElementById('ask-workflow');
+        picker.value = 'cg';
+        picker.dispatchEvent(new Event('change'));
+        if (input.value !== 'Move the light' || !input.placeholder.includes('shot')) throw Error('Lost draft or stale hint');
+        const hint = doc.getElementById('ask-banana-hint');
+        if (doc.getElementById('ask-banana-label').textContent !== 'Banana Design' || !hint.hidden)
+          throw Error('Banana Design label or default state changed');
+        doc.getElementById('ask-banana').click();
+        if (hint.hidden || !hint.textContent.includes('online') ||
+            window.__E2E_LOG__.some(e => e.method === 'ui/message' || e.params?.name === 'design_app_prompt_agent'))
+          throw Error('Enabling Banana must disclose online generation and wait for Send');
+      })()`);
+      await cdp.evaluate(`Promise.all(document.getElementById('studio').contentDocument.getElementById('ask-popover')
+        .getAnimations().map(animation => animation.finished)).then(() => true)`);
+      await maybeShot('game-cg-banana.png');
+      await cdp.evaluate(`document.getElementById('studio').contentDocument.getElementById('ask-agent-submit').click()`);
+      await sleep(230);
+      const offline = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const prompts = window.__E2E_LOG__.filter(e => e.params?.name === 'design_app_prompt_agent');
+        return prompts.length === 1 && prompts[0].params.arguments.prompt.startsWith('/design-cg cg Move the light') &&
+          prompts[0].params.arguments.prompt.includes('Use Banana Design to generate concept art first. Then build') &&
+          !doc.getElementById('ask-copy-btn').hidden;
+      })()`);
+      if (!offline) throw Error('Standalone prompt not available for copying');
+      await cdp.setViewport(390, 844, 2);
+      await cdp.navigate(`${baseUrl}/?mode=aux_pane&theme=light`);
+      await cdp.evaluate(`document.getElementById('studio').contentDocument.getElementById('btn-open-hub').click()`);
+      await sleep(300);
+      await maybeShot('game-cg-mobile-hub.png');
+      const bounds = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const button = doc.getElementById('hub-btn-game-cg');
+        const b = button.getBoundingClientRect();
+        button.click();
+        return [b.left,b.right,doc.documentElement.clientWidth];
+      })()`);
+      if (bounds[0] < 0 || bounds[1] > bounds[2] || bounds[1] <= bounds[0]) throw Error('Game & CG entry outside viewport');
+      await sleep(280);
+      await maybeShot('game-cg-mobile.png');
+      await cdp.evaluate(`document.getElementById('studio').contentDocument.querySelector('[data-cg-example="transition"]').click()`);
+      await cdp.setViewport(320, 640, 1);
+      await sleep(200);
+      await maybeShot('game-cg-small-on.png');
+      await cdp.evaluate(`document.getElementById('studio').contentDocument.getElementById('ask-banana').click()`);
+      await maybeShot('game-cg-small.png');
+      await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const picker = doc.getElementById('ask-workflow');
+        const label = doc.getElementById('ask-banana-label');
+        const toggle = doc.getElementById('ask-banana').getBoundingClientRect();
+        const mode = picker.getBoundingClientRect();
+        if (toggle.top < mode.top || toggle.bottom > mode.bottom) throw Error('Mode and Banana Design should share a row');
+        if (!label.offsetWidth || label.getBoundingClientRect().right > doc.getElementById('ask-agent-submit').getBoundingClientRect().left)
+          throw Error('Banana Design covers Send');
+        if (doc.getElementById('ask-banana').checked) throw Error('Opt-out was not retained');
+        if (picker.value !== 'transition' || doc.getElementById('ask-popover').hidden) throw Error('Sample lost on resize');
+        const brief = doc.getElementById('ask-agent-input');
+        if (brief.scrollHeight > brief.clientHeight + 1 || doc.getElementById('ask-popover').scrollWidth >
+            doc.getElementById('ask-popover').clientWidth) throw Error('Clipped example on narrow screen');
+        picker.value = 'game';
+        picker.dispatchEvent(new Event('change'));
+        if (!doc.getElementById('ask-agent-input').placeholder.includes('player')) throw Error('Missing game prompt');
+        picker.value = 'transition';
+        picker.dispatchEvent(new Event('change'));
+        for (const id of ['ask-agent-input', 'ask-workflow', 'ask-banana', 'ask-agent-submit']) {
+          const el = doc.getElementById(id);
+          const b = el.getBoundingClientRect();
+          if (b.left < 0 || b.right > doc.documentElement.clientWidth || b.width <= 0 ||
+              b.top < 0 || b.bottom > doc.documentElement.clientHeight ||
+              !el.contains(doc.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))) {
+            throw Error('Unreachable control: ' + id);
+          }
+        }
+        doc.getElementById('ask-agent-input').value = 'Land and turn';
+        doc.getElementById('ask-agent-submit').click();
+      })()`);
+      await sleep(240);
+      const sent = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        doc.getElementById('btn-ask-agent').click();
+        return [doc.getElementById('ask-workflow').value, ...window.__E2E_LOG__.filter(e => e.method==='ui/message')
+          .map(e => e.params.content[0].text)];
+      })()`);
+      if (JSON.stringify(sent) !== JSON.stringify(['', '/design-cg transition Land and turn'])) {
+        throw Error('Unexpected CG dispatch or leaked mode: ' + JSON.stringify(sent));
+      }
+      await cdp.setViewport(1280, 800, 2);
+      return 'Direct Ask, draft retention, optional art, clipboard fallback, transition and one-request scope OK';
+    });
+
     await runCheck('B3c', 'Projects Hub Start Chat (global fallback modal, aux_pane new-chat _meta, toast above hub)', async () => {
       // 1) Global standalone fallback: clicking Start Chat must show fallback modal + visible toast above #projects-hub-overlay
       await cdp.navigate(`${baseUrl}/?mode=global&theme=dark&promptFallback=1`);
@@ -1236,6 +1382,40 @@ async function runRealBrowserChecks(chromePath, canvasHtml, screenshotsDir, audi
       if (created.emptyCanvas !== 'false') throw new Error(`Expected data-empty-canvas="false", got ${created.emptyCanvas}`);
       await maybeShot('studio-dark-board.png');
       return `design_upsert_board called (${created.upsertCount}), emptyCanvas=false, dark=☀ / light=☾ OK`;
+    });
+
+    await runCheck('B4cg', 'Game & CG keeps the current artboard and uses the docked Ask', async () => {
+      await cdp.setViewport(1280, 800, 1);
+      await cdp.navigate(`${baseUrl}/?mode=aux_pane&theme=dark`);
+      await cdp.evaluate(`document.getElementById('studio').contentDocument.querySelector('[data-preset="desktop"]').click()`);
+      await sleep(350);
+      const before = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const id = doc.querySelector('#world-layer .artboard-host')?.dataset.boardId;
+        doc.getElementById('btn-open-hub').click();
+        doc.getElementById('hub-btn-game-cg').click();
+        return id;
+      })()`);
+      await sleep(350);
+      const after = await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        const box = doc.getElementById('ask-popover').getBoundingClientRect();
+        return { id: doc.querySelector('#world-layer .artboard-host')?.dataset.boardId,
+          docked: box.top > doc.documentElement.clientHeight / 2 && !doc.getElementById('ask-cg-title').offsetWidth,
+          focused: doc.activeElement.id === 'ask-agent-input' };
+      })()`);
+      if (!before || before !== after.id || !after.docked || !after.focused) throw Error('Existing canvas changed or Ask missing');
+      await maybeShot('game-cg-board.png');
+      await cdp.evaluate(`(() => {
+        const doc = document.getElementById('studio').contentDocument;
+        doc.getElementById('ask-agent-input').value = 'Animate the light';
+        doc.getElementById('ask-agent-submit').click();
+      })()`);
+      await sleep(240);
+      const messages = await cdp.evaluate(`window.__E2E_LOG__.filter(e => e.method === 'ui/message').map(e => e.params.content[0].text)`);
+      if (messages.length !== 1 || messages[0].includes('Banana') || !messages[0].startsWith('/design-cg Animate the light')) throw Error('Unexpected automatic mode prompt');
+      await cdp.setViewport(1280, 800, 2);
+      return 'Board retained, existing Ask focused, one unqualified /design-cg prompt sent';
     });
 
     // B5: Responsive Check (run on fresh empty canvas at 390x844 2x2 grid & 1280x800 1x4 grid, 0 overflow)

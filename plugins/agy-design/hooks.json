@@ -1,5 +1,12 @@
 {
   "agy-design-project-context": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/cg-stop.mjs",
+        "timeout": 5
+      }
+    ],
     "SessionStart": [
       {
         "type": "command",

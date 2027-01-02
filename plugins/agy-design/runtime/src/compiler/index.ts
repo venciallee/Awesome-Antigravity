@@ -1,3 +1,6 @@
+import { localElement } from '../shared/lookup.ts';
+import { approvedRoot, globalStyle, buildVersion } from '../storage/build-inputs.ts';
+import { readManifest } from '../storage/topology.ts';
 import { createGameKit } from '../game/kit.ts';
 import { escapeHtmlAttr } from '../shared/escape.ts';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -21,7 +24,7 @@ import {
 import { resolveAssetById, sanitizeSvgIcon } from '../storage/assets.ts';
 import { computeReferencedComponentHashes, expandPartialsInHtml } from './parts.ts';
 
-export const COMPILER_VERSION = '2.4.1';
+export const COMPILER_VERSION = buildVersion;
 
 export interface ModularCompiledBoardArtifact extends CompiledBoardArtifact {
   /** Separated controller JS composed from `.design/logic/<id>.js` (+ any sanitized legacy inline script). */
@@ -147,7 +150,8 @@ function sanitizeAndExtract(
  * Stage 2: Deterministic streaming HTML tokenizer that auto-stamps `data-ue-id`
  * and computes `astPath` index without mutating SVG internals or inert script tags.
  */
-export function autoStampUeIds(html: string): { html: string; ueIdIndex: UeIdNodeSummary[] } {
+export function autoStampUeIds(html: string): { html: string; ueIdIndex: UeIdNodeSummary[]; hasHiddenGraphic?: boolean } {
+  let hasHiddenGraphic = false;
   const ueIdIndex: UeIdNodeSummary[] = [];
   const usedIds = new Set<string>();
 
@@ -195,6 +199,7 @@ export function autoStampUeIds(html: string): { html: string; ueIdIndex: UeIdNod
       const astPath = parent.path ? `${parent.path}/${lower}[${idx}]` : `${lower}[${idx}]`;
 
       const insideSvg = svgDepth > 0;
+      if ((insideSvg || lower === 'svg') && /\shidden(?:\s|=|$)/i.test(attrs)) hasHiddenGraphic = true;
       if (lower === 'svg' && !isVoid) svgDepth += 1;
 
       let result = full;
@@ -232,7 +237,7 @@ export function autoStampUeIds(html: string): { html: string; ueIdIndex: UeIdNod
     },
   );
 
-  return { html: out, ueIdIndex };
+  return { html: out, ueIdIndex, ...(hasHiddenGraphic ? {hasHiddenGraphic} : {}) };
 }
 
 const SPACING_SCALE: Record<string, string> = {
@@ -702,7 +707,7 @@ export function rewriteCssForShadowDom(css: string): string {
   let out = css;
 
   out = out.replace(
-    /@media\s+(?:screen\s+and\s+)?\(\s*((?:min|max)-width\s*:\s*[^)]+)\)/gi,
+    /@media(?:\s+screen\s+and)?\s*\(\s*((?:min|max)-width\s*:\s*[^)]+)\)/gi,
     '@container ag-board ($1)',
   );
 
@@ -897,6 +902,7 @@ function loadWorkspaceComponentStyles(workspaceRoot: string): { css: string; has
   const blocks: string[] = [];
   const hashParts: string[] = [];
   for (const name of cssFiles) {
+    if (!globalStyle(workspaceRoot, name.slice(0,-4))) continue;
     const content = readFileSync(join(compDir, name), 'utf8').trim();
     if (!content) continue;
     const compName = name.slice(0, -'.css'.length);
@@ -958,7 +964,7 @@ function resolvePartSelectors(js: string, html: string, diagnostics: CompileDiag
     candidates.set(local, list);
   }
   const warned = new Set<string>();
-  return js.replace(
+  const resolved=js.replace(
     /(["'`])\[data-ue-id=(["'])([\w.-]+)\2\]\1/g,
     (literal, quote: string, attr: string, local: string) => {
       const matches = candidates.get(local);
@@ -976,6 +982,89 @@ function resolvePartSelectors(js: string, html: string, diagnostics: CompileDiag
       return literal;
     },
   );
+  // Scope only simple exact lookups, e.g. a helper taking an ID parameter.
+  // The runtime helper never splices component strings into executable code.
+  return resolvePartLookups(resolved);
+}
+
+function resolvePartLookups(js: string) {
+  // Leave general selectors, expressions, document queries and other scopes alone.
+  const concat =
+    /^boardRoot\.querySelector\(\s*(['"])\[data-ue-id=(['"])\1\s*\+\s*([a-zA-Z_$][\w$]*)\s*\+\s*\1\2\]\1\s*\)/;
+  const template =
+    /^boardRoot\.querySelector\(\s*\x60\[data-ue-id=(['"])\$\{([a-zA-Z_$][\w$]*)\}\1\]\x60\s*\)/;
+  const call = (variable: string) => '(' + localElement.toString() + ')(boardRoot,' + variable + ')';
+  // Limit replacement to return statements and single-line lookup declarations.
+  // Do not parse lookalikes inside multiline strings, comments or template text.
+  let raw = false,
+    block = false;
+  return js
+    .split('\n')
+    .map((line) => {
+      const eligible =
+        !raw &&
+        !block &&
+        /^\s*(?:return\s+|(?:const|let|var)\s+[\w$]+\s*=\s*(?:\(?[\w$]+\)?\s*=>\s*)?)boardRoot\.querySelector\(/.test(
+          line,
+        );
+      for (let i = 0; i < line.length; i++) {
+        if (block) {
+          if (line.startsWith('*/', i)) {
+            block = false;
+            i++;
+          }
+          continue;
+        }
+        if (line[i] === '\\') {
+          i++;
+          continue;
+        }
+        if (raw) {
+          if (line.charCodeAt(i) === 96) raw = false;
+          continue;
+        }
+        if (line.startsWith('//', i)) break;
+        if (line.startsWith('/*', i)) {
+          block = true;
+          i++;
+          continue;
+        }
+        if (line.charCodeAt(i) === 96) {
+          raw = true;
+          continue;
+        }
+        if (line[i] === '"' || line[i] === "'") {
+          const q = line[i];
+          while (++i < line.length && line[i] !== q) if (line[i] === '\\') i++;
+        }
+      }
+      if (!eligible) return line;
+      const start = line.indexOf('boardRoot.querySelector(');
+      const expr = line.slice(start);
+      const match = concat.exec(expr) ?? template.exec(expr);
+      if (!match || !/^\s*;?\s*$/.test(expr.slice(match[0].length))) return line;
+      return line.slice(0, start) + call(match.at(-1)!) + expr.slice(match[0].length);
+    })
+    .join('\n');
+}
+
+// SVG has no HTMLElement.hidden reflection. Bind only groups that already
+// declare a hidden alternative, without changing a browser prototype or the source.
+function linkGraphicVisibility(root: Element) {
+  const groups = new Set<Element>();
+  for (const node of root.querySelectorAll('svg[hidden],svg [hidden]')) {
+    if (node.parentElement) groups.add(node.parentElement);
+  }
+  for (const group of groups) {
+    for (const el of group.children) {
+      if (el.namespaceURI !== 'http://www.w3.org/2000/svg' || 'hidden' in el) continue;
+      Object.defineProperty(el, 'hidden', {
+        configurable: true,
+        get() { return el.hasAttribute('hidden'); },
+        set(value) { el.toggleAttribute('hidden', Boolean(value)); },
+      });
+    }
+  }
 }
 
 function sanitizeSeparatedLogicJs(
@@ -1081,10 +1170,16 @@ export function compileBoardSource(
     : componentAnnotatedHtml;
 
   // Stage 2: Deterministic data-ue-id stamping
-  const { html: stampedHtml, ueIdIndex } = autoStampUeIds(iconExpandedHtml);
+  const { html: stampedHtml, ueIdIndex, hasHiddenGraphic } = autoStampUeIds(iconExpandedHtml);
 
   // Stage 3: Utility CSS generation
-  const utilCss = generateUtilityCss(stampedHtml);
+  const separatedLogic = sanitizeSeparatedLogicJs(opts.logicJs, diagnostics);
+  const logic = [separatedLogic, inlineJs.trim()].filter(Boolean).join('\n\n');
+  const graphicVisibility = hasHiddenGraphic && /\.hidden\b/.test(logic);
+  const utilCss = [
+    generateUtilityCss(stampedHtml),
+    graphicVisibility ? '@layer reset { :where(svg[hidden], svg [hidden]) { display: none !important; } }' : '',
+  ].filter(Boolean).join('\n\n');
 
   // Stage 4: 4-Layer CSS Cascade Composition:
   //   Layer 1: tokens.css -> Layer 2: .design/components/*.css + <ag-part> CSS -> Layer 3: utility + boards/<id>.css + inline CSS
@@ -1126,14 +1221,13 @@ export function compileBoardSource(
       : { html: stampedHtml, css: mergedCss, externalAssets: [] };
 
   // Layer 4: Separated interaction/state controller JS (strictly isolated from HTML markup)
-  const separatedLogic = sanitizeSeparatedLogicJs(opts.logicJs, diagnostics);
-  const authoredLogic = resolvePartSelectors(
-    [separatedLogic, inlineJs.trim()].filter(Boolean).join('\n\n'), assetResult.html, diagnostics,
-  );
-
-  const combinedLogicJs = authoredLogic.startsWith('/* @agy-game */')
-    ? `const agyGame = (${createGameKit.toString()})(globalThis.__agyRecordPlan);\n${authoredLogic}`
-    : authoredLogic;
+  const authoredLogic = resolvePartSelectors(logic, assetResult.html, diagnostics);
+  const combinedLogicJs = [
+    authoredLogic.startsWith('/* @agy-game */')
+      ? `const agyGame = (${createGameKit.toString()})(globalThis.__agyRecordPlan);` : '',
+    graphicVisibility ? `(${linkGraphicVisibility.toString()})(boardRoot);` : '',
+    authoredLogic,
+  ].filter(Boolean).join('\n');
 
   return {
     boardId: opts.boardId,
@@ -1171,6 +1265,8 @@ export function compileBoard(
   boardId: string,
   opts?: { bypassCache?: boolean },
 ): ModularCompiledBoardArtifact {
+  const entry = readManifest(workspaceRoot).boards[boardId];
+  if (entry) workspaceRoot = approvedRoot(workspaceRoot, entry);
   const bundle = readBoardBundle(workspaceRoot, boardId);
   const { board, html: source, css: boardCss, logicJs, cssFile, logicFile } = bundle;
   const contentHash = shortHash(source);

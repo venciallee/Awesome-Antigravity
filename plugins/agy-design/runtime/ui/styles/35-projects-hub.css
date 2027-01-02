@@ -335,6 +335,21 @@
   flex-shrink: 0;
 }
 
+@media (max-width: 840px) {
+  .hub-topbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 10px;
+  }
+  .hub-search { order: 1; flex: 1 1 100%; }
+}
+
+@media (max-width: 610px) {
+  .hub-topbar-right { flex: 1 1 100%; justify-content: flex-end; gap: 5px; }
+  .hub-topbar-right .hub-primary-btn,
+  #hub-btn-game-cg { padding-inline: 8px; }
+}
+
 .hub-icon-btn {
   width: 32px;
   height: 32px;
@@ -690,7 +705,7 @@
     padding: 18px 16px 96px;
   }
   .hub-topbar {
-    padding: 0 12px;
+    padding: 8px 12px;
     gap: 8px;
   }
   .hub-brand span:last-child {

@@ -217,23 +217,48 @@
 
           <!-- Single-Layer Borderless Ask Antigravity Popover (Hidden by default) -->
           <div id="ask-popover" hidden role="dialog" aria-label="Ask Antigravity">
-            <div class="ask-input-row">
-              <input id="ask-agent-input" type="text" placeholder="Describe a screen, layout, or change..." autocomplete="off" />
-              <button type="button" class="ask-submit-btn" id="ask-agent-submit" title="Send to Antigravity" aria-label="Send prompt">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="13" x2="8" y2="3.5"/><polyline points="4 7.5 8 3.5 12 7.5"/></svg>
+            <div class="cg-intro">
+              <h1 id="ask-cg-title">Game &amp; CG</h1>
+              <button type="button" id="ask-cg-close" title="Return to canvas (Esc)" aria-label="Return to canvas"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"></path></svg></button>
+            </div>
+            <div class="ask-compose">
+              <div class="ask-input-row">
+                <textarea id="ask-agent-input" rows="1" aria-label="Design request" autocomplete="off" placeholder="Describe a screen, layout, or change..."></textarea>
+                <button type="button" class="ask-submit-btn" id="ask-agent-submit" title="Send to Antigravity" aria-label="Send prompt"><svg width="14" height="14" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M12 20V4m-7 7l7-7 7 7"></path></svg></button>
+              </div>
+              <div class="ask-mode-row">
+                <select id="ask-workflow" aria-label="Design workflow">
+                  <option value="">Design</option>
+                </select>
+                <label class="banana-mode">
+                  <input type="checkbox" id="ask-banana" aria-describedby="ask-banana-hint" />
+                  <span id="ask-banana-label">Banana Design</span>
+                </label>
+                <span id="ask-banana-hint">Compare two concepts via online image generation</span>
+              </div>
+              <div id="ask-status-row" class="ask-status-row" hidden role="status" aria-live="polite">
+                <span id="ask-status-text" class="ask-status-text"></span>
+                <button type="button" id="ask-copy-btn" class="ask-copy-btn" hidden>Copy</button>
+              </div>
+            </div>
+            <section class="cg-examples" aria-labelledby="cg-examples-heading">
+              <h2 id="cg-examples-heading">Try an example</h2>
+              <button type="button" class="cg-example" data-cg-example="game" data-brief="Build a side-scrolling game. Jump between cliffs at sunset, collect sparks and retry instantly if you miss a landing." title="Use this example">
+                <img src="{{cg:ridge}}" alt="" />
+                <span>Ridge Runner</span><small>Game</small>
+                <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M18 18L6 6M6 17V6h11"></path></svg>
               </button>
-            </div>
-            <div class="ask-mode-row">
-              <label class="banana-mode">
-                <input type="checkbox" id="ask-banana" aria-describedby="ask-banana-hint" />
-                Banana Design
-              </label>
-              <span id="ask-banana-hint">Compare two concepts via online image generation</span>
-            </div>
-            <div id="ask-status-row" class="ask-status-row" hidden role="status" aria-live="polite">
-              <span id="ask-status-text" class="ask-status-text"></span>
-              <button type="button" id="ask-copy-btn" class="ask-copy-btn" hidden>Copy</button>
-            </div>
+              <button type="button" class="cg-example" data-cg-example="cg" data-brief="Animate a polished chrome knot rotating slowly under blue studio lights. Let a narrow strip of light travel along the curves in a seamless loop." title="Use this example">
+                <img src="{{cg:chrome}}" alt="" />
+                <span>Liquid Chrome</span><small>CG animation</small>
+                <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M18 18L6 6M6 17V6h11"></path></svg>
+              </button>
+              <button type="button" class="cg-example" data-cg-example="transition" data-brief="Follow a sports car through the city at dusk. Sweep the camera down behind the car, then let me steer into the first turn without a cut." title="Use this example">
+                <img src="{{cg:drive}}" alt="" />
+                <span>Neon Pursuit</span><small>Cutscene to gameplay</small>
+                <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M18 18L6 6M6 17V6h11"></path></svg>
+              </button>
+            </section>
           </div>
 
           <!-- Sleek Floating Bottom Glass Dock (Linear Duotone 20px icons + Keycap Tooltips) -->

@@ -46,7 +46,7 @@ export async function captureJpeg(
 )                  {
   const size = { width: board.w, height: board.h };
   const tried           = [];
-  for (let jpeg = Buffer.alloc(0); ;) {
+  for (let jpeg         = Buffer.alloc(0); ;) {
     const plan = planEncoding(size, tried, share);
     if (plan.kind === 'accept') return jpeg;
     if (plan.kind === 'omit') throw new Error('picture does not fit the size limit');

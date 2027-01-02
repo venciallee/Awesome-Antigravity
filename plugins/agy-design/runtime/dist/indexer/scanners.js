@@ -1090,3 +1090,92 @@ export function scanWorkspaceDesignSystem(
     scannedFiles: Array.from(new Set(scannedFiles)).sort(),
   };
 }
+
+// Locator only. A match is a starting point for inspection, never proof of product behavior.
+export function locateProductTerms(root        , terms         ) {
+  if (
+    !Array.isArray(terms) ||
+    !terms.length ||
+    terms.length > 8 ||
+    terms.some(
+      (t) => typeof t !== 'string' || !/^[\p{L}_][\p{L}\p{N}_. -]{1,55}$/u.test(t) || t.trim().length < 2,
+    )
+  )
+    throw Error('Supply one to eight short names from the brief.');
+  const normalize = (s        ) => s.toLowerCase().replace(/[._ -]+/g, '');
+  const keys = [...new Set((terms            ).map(normalize))];
+  if (keys.some((k) => k.length < 2)) throw Error('Use at least two letters per term.');
+  const files = walkWorkspaceFiles(root);
+                                                                                                     
+  const hits                                                     = [];
+  let scanned = 0,
+    skipped = 0;
+  for (const file of files) {
+    const path = relative(root, file).replace(/\\/g, '/');
+    if (!/\.(swift|kt|dart|tsx?|jsx?|vue|css|scss|less)$/i.test(path) || /(^|\/)\.|[\x00-\x1f]/.test(path))
+      continue;
+    const content = safeReadUtf8(file);
+    if (content === null || content.includes('\x00')) {
+      skipped++;
+      continue;
+    }
+    scanned++;
+    const positions = new Map               ();
+    const name = normalize(basename(path));
+    for (const [i, line] of content.split(/\r?\n/).entries()) {
+      if (/^\s*(?:\/\/|\/\*|\*)/.test(line)) continue;
+      const text = normalize(line);
+      keys.forEach((k, term) => {
+        if (!text.includes(k)) return;
+        const hit        = positions.get(term) ?? { term, line: i + 1, last: i + 1 };
+        hit.last = i + 1;
+        // These are navigation hints only. Keep the decision and a later
+        // assignment near the declaration without sending the source text.
+        if (/\b(?:if|guard|unless|when|case|switch)\b|&&|\|\|/.test(line)) hit.condition ??= i + 1;
+        if (text.includes(k + '=') && !text.includes(k + '==')) hit.assignment = i + 1;
+        positions.set(term, hit);
+      });
+    }
+    const names = keys.filter((k) => name.includes(k)).length;
+    if (!positions.size && !names) continue;
+    const isTest = /(^|\/)(tests?|fixtures?|mocks?)\/|test(s)?\./i.test(path);
+    hits.push({
+      path,
+      matches: [...positions.values()],
+      rank: positions.size * 3 + names * 2 - (isTest ? 3 : 0),
+    });
+  }
+  hits.sort((a, b) => b.rank - a.rank || a.path.localeCompare(b.path));
+  // Give each matching term and platform a chance before filling by total relevance.
+  const selected = new Set                       ();
+  for (const [i, k] of keys.entries()) {
+    const hit = hits.find(
+      (h) => h.matches.some((m) => m.term === i) || normalize(basename(h.path)).includes(k),
+    );
+    if (hit) selected.add(hit);
+  }
+  for (const suffix of ['.swift', '.kt', '.dart', '.tsx']) {
+    const hit = hits.find((h) => h.path.endsWith(suffix));
+    if (hit) selected.add(hit);
+  }
+  for (const h of hits) {
+    if (selected.size >= 12) break;
+    selected.add(h);
+  }
+  const locations = Array.from(selected, (h) => ({
+    path: h.path,
+    lines: h.matches.map((m) => [
+      keys[m.term],
+      ...new Set([m.line, m.condition, m.assignment, m.last].filter(Boolean)),
+    ]),
+  }));
+  return {
+    scanned,
+    skipped,
+    walkLimitReached: files.length >= MAX_FILES_WALK,
+    omitted: hits.length - locations.length,
+    locations,
+    scope:
+      'Relative paths only. Each lines entry gives a term and up to four line numbers including likely conditions and writes. Inspect later matches as well as definitions. These are lexical hints, not verified behavior. No match does not establish absence.',
+  };
+}

@@ -1,3 +1,5 @@
+import { updateSystem } from '../storage/design-system.js';
+import { writeManifestBack } from '../storage/topology.js';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
              
@@ -2105,9 +2107,7 @@ export async function initUeSpecFromTemplate(
   const designMd = buildDesignMdFromSpec(resolvedSpec);
 
   atomicWriteJson(specPath, resolvedSpec);
-  atomicWriteJson(tokensPath, tokens);
-  atomicWriteFile(tokensCssPath, tokensCss);
-  atomicWriteFile(designMdPath, designMd);
+  updateSystem(workspaceRoot, {project:{tokens,css:tokensCss,guide:designMd}});
 
   const tweaks               = {
     schemaVersion: 1,
@@ -2121,7 +2121,7 @@ export async function initUeSpecFromTemplate(
   manifest.tokensHash = shortHash(readFileSync(tokensPath));
   manifest.tweaksHash = shortHash(readFileSync(tweaksPath));
   manifest.rev += 1;
-  atomicWriteJson(join(designDir, 'canvas.json'), manifest);
+  writeManifestBack(workspaceRoot,manifest,{projectDirty:true,touchedBoardIds:[]});
 
   let specBoardId                    ;
   if (opts.createSpecBoard !== false) {

@@ -1,5 +1,6 @@
-                                                        
+                                                                         
 import { evaluateContrast, parseCssColor, wcagRelativeLuminance } from './contrast.js';
+import { scanHtmlTags, isVoidTag } from '../storage/html-patcher.js';
 import { motionChecker } from './motion-values.js';
 
                               
@@ -11,6 +12,7 @@ import { motionChecker } from './motion-values.js';
                             
                             
                              
+                                                                             
  
 
                                      
@@ -302,6 +304,9 @@ function computeDtar(
   const declRegex = /([a-z-]+)\s*:\s*([^;{}]+?)(?:;|(?=\s*\}))/gi;
   let total = 0;
   let bound = 0;
+  let variableUses = 0;
+  let literalMatches = 0;
+  const unmatched = { paint: 0, spacing: 0, radius: 0, type: 0 };
   let m                        ;
 
   while ((m = declRegex.exec(cleaned)) !== null) {
@@ -327,7 +332,12 @@ function computeDtar(
 
     if (usesVar || matchesKnownToken || onSpacingGrid) {
       bound += 1;
-    }
+      if (usesVar) variableUses++;
+      else if (matchesKnownToken) literalMatches++;
+    } else if (prop.startsWith('font-')) unmatched.type++;
+    else if (prop === 'border-radius') unmatched.radius++;
+    else if (/^(padding|margin)|gap$/.test(prop)) unmatched.spacing++;
+    else unmatched.paint++;
   }
 
   if (total < 4) return { findings, dtar: null };
@@ -341,11 +351,42 @@ function computeDtar(
       layer: 0,
       category: 'tokens',
       message: `Design Token Adherence Rate (DTAR) is ${Math.round(dtar * 100)}% (target >= 90% when tokens are indexed).`,
-      fixHint: 'Replace hard-coded color, spacing, radius, and type literals with var(--token) from .design/tokens.css.',
+      fixHint: [
+        'Unmatched declarations: ' + Object.entries(unmatched).map(([key,n]) => key+' '+n).join(', ') + '.',
+        'Of '+total+', '+variableUses+' use variables and '+literalMatches+' match token values literally.',
+        'Neither proves inheritance. Compare the relevant project roles and test a theme change before rebinding.',
+      ].join(' '),
     });
   }
 
   return { findings, dtar };
+}
+
+// Count siblings within their actual list, control or conditional panel.
+// A button's label must not become a peer of unrelated badges outside it.
+function largestBadgeGroup(html        ) {
+  const stack                                      =[];
+  const base={count:0};
+  let max=0;
+  for(const tag of scanHtmlTags(html)) {
+    const {tagName:name,attrs}=tag;
+    if(tag.kind==='close'){
+      while(stack.length && stack.pop() .tag!==name) { /* close nested elements */ }
+      continue;
+    }
+    const parent=stack.at(-1)?.group ?? base;
+    const role=attrs.get('role')?.toLowerCase();
+    const control= /^(button|a|select|summary)$/.test(name) ||
+      attrs.has('data-action') || attrs.has('tabindex') || attrs.has('data-flow-to') ||
+      /^(button|link|checkbox|radio|switch|tab|option)$/.test(role ?? '');
+    const boundary=control || attrs.has('hidden') || /^(main|section|article|li|tr|dialog|template)$/.test(name) ||
+      /^(dialog|group|radiogroup|tablist|listitem|tabpanel|row)$/.test(role ?? '');
+    const group=boundary ? {count:0} : parent;
+    if(!control && !role && /^(span|div|small)$/.test(name) &&
+      /\b(?:badge|pill|chip|tag)\b/i.test(attrs.get('class')??'')) max=Math.max(max,++group.count);
+    if(!tag.selfClosing&&!isVoidTag(name))stack.push({tag:name,group});
+  }
+  return max;
 }
 
 function checkAntiSlop(
@@ -421,9 +462,7 @@ function checkAntiSlop(
 
   // Compare passive badges within a group. A toolbar full of toggles
   // and independent tags across unrelated sections are different cases.
-  const badgeCounts = stripScriptAndStyle(html).split(/<\/?(?:main|section|article|li|tr)\b[^>]*>/i).map(group =>
-    (group.match(/<(?:span|div|small)\b(?![^>]*\b(?:role|data-action|tabindex)\s*=)[^>]*\bclass\s*=\s*["'][^"']*\b(?:badge|pill|chip|tag)\b[^"']*["']/gi) ?? []).length);
-  const badgeCount = badgeCounts.reduce((max, n) => Math.max(max, n), 0);
+  const badgeCount = largestBadgeGroup(html);
   if (badgeCount >= 8) {
     slopFlags++;
     findings.push({
@@ -1786,6 +1825,12 @@ function checkTechnicalDiagramStatic(board            , html        )           
       }
     }
 
+    // A background, a frame and decorative strokes can intersect inside an
+    // illustration. Require actual nodes or diagram semantics in this case.
+    const subject = /\bdata-composition\s*=\s*["']subject["']/i.test(svgAttrs);
+    const diagramMarks = /<(?:text|marker|foreignObject)\b|\b(?:marker-(?:end|start)|data-(?:node|edge))\s*=/i;
+    if (!isExplicitDiagram && subject && !nodeRects.length && !diagramMarks.test(svgInner)) continue;
+
     const lines                                                            = [];
     const lineRe = /<line\b([^>]*)>/gi;
     let lm                        ;
@@ -1808,19 +1853,20 @@ function checkTechnicalDiagramStatic(board            , html        )           
         }
       }
     }
+    const declaredGraph = isExplicitDiagram || /\sdata-(?:edge|node)\s*=/i.test(svgInner);
     if (crossingPairs > 0) {
-      reasons.push(`${crossingPairs} crossing diagram edge pair(s)`);
+      reasons.push(`${crossingPairs} crossing ${declaredGraph ? 'diagram edge' : 'line'} pair(s)`);
     }
 
     const piercingCount = lines.filter((seg) =>
       nodeRects.some((rect) => segmentPiercesRectInterior(seg, rect)),
     ).length;
     if (piercingCount > 0) {
-      reasons.push(`${piercingCount} edge line(s) piercing through node rectangle interiors`);
+      reasons.push(`${piercingCount} line(s) crossing rectangle interiors`);
     }
 
     if (saturatedHueBuckets.size >= 4) {
-      reasons.push(`${saturatedHueBuckets.size} distinct high-saturation rainbow node fills (violates 80/20 color restraint)`);
+      reasons.push(`${saturatedHueBuckets.size} distinct high-saturation hue bands across rectangles`);
     }
 
     if (reasons.length > 0) {
@@ -1832,9 +1878,12 @@ function checkTechnicalDiagramStatic(board            , html        )           
         ...(ueId ? { ueId } : {}),
         layer: 0,
         category: 'diagram',
-        message: `Technical SVG diagram craft violation: ${reasons.join('; ')}.`,
-        fixHint:
-          'Use orthogonal zero-crossing corridors, keep edges outside node interiors, apply an 80/20 muted palette with 1-2 semantic focal hues, and add paint-order stroke halos to edge labels.',
+        message: `${declaredGraph ? 'Diagram' : 'Possible diagram'} review: ${reasons.join('; ')}.`,
+        fixHint: [
+          !declaredGraph && 'Confirm which shapes actually communicate connections. Preserve intentional intersections in illustrations, maps and plots.',
+          (crossingPairs || piercingCount) && 'Trace related nodes in the render. Reroute ambiguous connectors without changing their meaning.',
+          saturatedHueBuckets.size >= 4 && 'Check whether the fills compete for attention. Keep meaningful categories distinguishable.',
+        ].filter(Boolean).join(' '),
       });
       break;
     }
@@ -2450,11 +2499,78 @@ export function runStaticProbesForBoard(ctx                    )                
 }
 
 /** Advisory only. A replay of the delivered board decides whether an action works. */
-export function checkController(boardId        , logic        )                {
+// Compare the compiled controls because the author may have omitted an ID
+// that the previous compiler generated. A label match is only a repair hint.
+export function controlChanges(boardId       , before                   , after                   )                {
+  const buttons = (items                   ) => items.filter(item =>
+    item.tag === 'button' && /^[a-zA-Z0-9_.:-]{1,128}$/.test(item.ueId));
+  const previous=buttons(before), next=buttons(after);
+  const ids = new Set(next.map(item=>item.ueId));
+  const missing = previous.filter(item=>!ids.has(item.ueId));
+  if (!missing.length) return [];
+  const unique = (list                   ) => {
+    const byName = new Map                      ();
+    for (const {label,ueId} of list) {
+      if (!label?.trim()) continue;
+      byName.set(label, byName.has(label) ? null : ueId);
+    }
+    return byName;
+  };
+  const names=unique(previous), replacements=unique(next);
+  const originalIds=new Set(previous.map(item=>item.ueId));
+  const detail=missing.slice(0,12).map(({ueId,label})=>{
+    const candidate=label && names.get(label)===ueId && replacements.get(label);
+    return candidate && !originalIds.has(candidate) ? ueId+' (possible rename to '+candidate+')' : ueId;
+  });
+  return [{
+    id:'FLOW-BUTTON-CHANGE', severity:'P2', layer:0, category:'interaction', boardId,
+    message:missing.length+' previous button ID(s) absent from compiled buttons: '+detail.join(', ')+'.',
+    fixHint:'For unchanged actions restore the original data-ue-id and its references. Verify behavior, then replay the original plan. A possible rename is unverified. Explain intentional changes separately.',
+  }];
+}
+
+export function checkController(boardId        , logic        , html = '')                {
   const findings                = [];
   const warn = (id        , message        , fixHint        ) => {
     findings.push({ boardId, id, layer: 0, category: 'interaction', severity: 'P2', message, fixHint });
   };
+  // Early author feedback only. Delegation and framework wiring cannot be
+  // inferred from the absence of a static action attribute.
+  if (html && logic.includes('onAction') && !/addEventListener|\bonclick\b|dataset\.action\s*=/.test(logic)) {
+    const unbound = new Set        ();
+    for (const { kind, tagName, attrs } of scanHtmlTags(html)) {
+      if (kind !== 'open' || tagName !== 'button' || attrs.get('type') !== 'button') continue;
+      if (['disabled','hidden','inert','data-action','data-flow-to','data-flow-choice','onclick','popovertarget','commandfor'].some(k => attrs.has(k)) ||
+          attrs.get('aria-disabled') === 'true') continue;
+      const id = attrs.get('data-ue-id');
+      if (id && /^[a-zA-Z0-9_.:-]{1,96}$/.test(id)) unbound.add(id);
+    }
+    if (unbound.size) warn('FLOW-UNBOUND',
+      'No direct action mapping on '+unbound.size+' button(s). Check '+[...unbound].slice(0,12).join(', ')+'.',
+      'Test real clicks. Preserve existing IDs, including generated IDs when revising markup. Make the promised outcome visible and reversible. Report unavailable operations honestly.');
+  }
+  // Only flag the concrete mismatch between a static control and a literal
+  // registration. Dynamic actions must still be exercised in the browser.
+  if (html && logic.includes('onAction') && !/dataset\.action\s*=|data-action/i.test(logic)) {
+    const actions = new Set        ();
+    const controls = new Set        ();
+    for (const tag of scanHtmlTags(html)) {
+      if (tag.kind === 'close') continue;
+      const action = tag.attrs.get('data-action');
+      const id = tag.attrs.get('data-ue-id');
+      if (action) actions.add(action);
+      if (id && (tag.tagName === 'button' || tag.attrs.get('role') === 'button')) controls.add(id);
+    }
+    const missing = new Set        ();
+    for (const match of logic.matchAll(/^\s*onAction\(\s*['"]([\w:.-]{1,96})['"]\s*,/gm)) {
+      const name = match[1] ;
+      if (controls.has(name) && !actions.has(name)) missing.add(name);
+    }
+    if (missing.size) {
+      warn('FLOW-BINDING-01', 'Matching control IDs have no matching data-action for ' + [...missing].slice(0,5).join(', ') + '.',
+        'Add data-action matching onAction to the trigger. data-ue-id alone identifies a layer. Replay each click.');
+    }
+  }
   const handler = /^\s*onAction\(\s*['"][^'"]+['"]\s*,\s*(?:async\s+)?\(?\s*(\w+)\s*\)?\s*=>\s*\{?([^{}]{0,400})/gm;
   for (const match of logic.matchAll(handler)) {
     const first = match[1];

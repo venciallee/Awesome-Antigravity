@@ -1,0 +1,9 @@
+{
+  "name": "Accessibility Debugging",
+  "source": "https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/skills/a11y-debugging/SKILL.md",
+  "actions": [
+    "Check names, order and state in the accessibility tree. Pair labels with controls. Announce asynchronous results without duplicating every status.",
+    "Use actual Tab, Shift+Tab, Enter and Escape on a clean preview. Check visible focus, containment inside dialogs and return to the original control. Make color changes understandable without color.",
+    "Check contrast on rendered surfaces, keyboard-only alternatives and zoom. Use a11y-debugging in an authorized Chrome DevTools session for a full audit. A small tab sample cannot certify accessibility."
+  ]
+}

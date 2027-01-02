@@ -1,0 +1,9 @@
+{
+  "name": "Modern Web Guidance",
+  "source": "https://github.com/GoogleChrome/modern-web-guidance/blob/main/skills/modern-web-guidance/SKILL.md",
+  "actions": [
+    "Pick the smallest native element for the task. Prefer a real link, button, dialog or form control. Use logical spacing and fluid sizing. Check intrinsic minimums in long labels.",
+    "Use a supported baseline first. Gate optional features with CSS.supports or @supports. Handle reduced motion and use container queries for embedded layouts.",
+    "Check actual narrow, wide and zoomed renders. For a target browser compatibility question use the installed modern-web-guidance search if authorized, then verify the exact feature in that browser."
+  ]
+}

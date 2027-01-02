@@ -288,7 +288,7 @@ export function assertBoardMutable(
   opts                            ,
 )       {
   if (!board) return;
-  if (board.status === 'approved' && !opts?.forceReopen) {
+  if ((board.status === 'approved' || board.status === 'implemented') && !opts?.forceReopen) {
     const err = new Error(
       `Board "${board.id}" is approved and frozen. Branch it via design_branch_board or reopen explicitly with forceReopen: true.`,
     )                                               ;

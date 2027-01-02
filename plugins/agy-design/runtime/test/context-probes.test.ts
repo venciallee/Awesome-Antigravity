@@ -98,6 +98,9 @@ test('section runs and fallback findings stay local', () => {
   assert.ok(check('',tags).some(f => f.id === 'SLOP-PILL-OVERLOAD'));
   assert.ok(!check('', '<button class="chip">Switch</button>'.repeat(8)).some(f => f.id === 'SLOP-PILL-OVERLOAD'));
   assert.ok(!check('', '<li><span class="chip">Item</span></li>'.repeat(8)).some(f => f.id === 'SLOP-PILL-OVERLOAD'));
+  assert.ok(!check('', '<button aria-label="x > y"><span class="chip">Choice</span></button>'.repeat(8)).some(f=>f.id==='SLOP-PILL-OVERLOAD'));
+  assert.ok(check('', '<button>'+tags+'</button>').some(f=>f.id==='SLOP-PILL-OVERLOAD'));
+  assert.ok(check('', '<main>'+tags.slice(0,tags.length/2)+'<section>Group</section>'+tags.slice(tags.length/2)+'</main>').some(f=>f.id==='SLOP-PILL-OVERLOAD'));
   const panel = '<section class="panel">Data</section>';
   const css = '.panel{border:1px solid #bbb;border-radius:10px}';
   assert.ok(!check('.panel{border:0px solid transparent}', panel.repeat(8), 390).some(f => f.id === 'TASTE-CARDSOUP-01'));
@@ -105,6 +108,24 @@ test('section runs and fallback findings stay local', () => {
   assert.ok(!check(css, ('<div>' + panel.repeat(3) + '</div>').repeat(2), 390).some(f => f.id === 'TASTE-CARDSOUP-01'));
   assert.ok(check(css, '<h2>Data</h2>' + panel.repeat(6), 390).some(f => f.id === 'TASTE-CARDSOUP-01'));
   assert.ok(check('.foo{font-family:var(--font-sans)} .bar{font-family:"Example Sans"}').some(f => f.id === 'SLOP-GENERIC-FONT'));
+});
+
+test('a labelled subject needs diagram evidence before applying connector rules', () => {
+  const art = '<svg data-composition="subject">' + '<rect width="800" height="610"/>'.repeat(4) +
+    '<line x1="10" y1="50" x2="150" y2="10"/><line x1="10" y1="10" x2="150" y2="50"/></svg>';
+  const warning = (markup: string) => check('',markup).some(f => f.id === 'DIAG-SVG-01');
+  assert.equal(warning(art),false);
+  assert.equal(warning(art.replace('<svg','<svg data-diagram="true"')),true);
+  assert.equal(warning(art.replace('</svg>','<text>Start</text></svg>')),true);
+  assert.equal(warning(art.replace('width="800" height="610"', 'width="110" height="45"')),true);
+  const inferred = art.replace('data-composition="subject"','');
+  assert.equal(warning(inferred),true);
+  const cue = (svg:string) => check('',svg).find(f=>f.id==='DIAG-SVG-01')!;
+  assert.equal(cue(inferred).severity,'P1');
+  assert.match(cue(inferred).message,/Possible diagram/);
+  assert.match(cue(inferred).fixHint!,/intentional intersections/);
+  assert.doesNotMatch(cue(inferred).fixHint!,/palette|80\/20/);
+  assert.match(cue(art.replace('<svg','<svg data-diagram="true"')).message,/crossing diagram edge/);
 });
 
 test('rendered hierarchy checks use the actual reading group, action and gap axis', { skip: !findChromiumBinary() }, async () => {
@@ -137,14 +158,52 @@ test('rendered hierarchy checks use the actual reading group, action and gap axi
     const photo = '<figure style="margin:0"><img width="800" height="640" alt="Sample" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22800%22 height=%22640%22%3E%3Crect width=%22800%22 height=%22640%22/%3E%3C/svg%3E"></figure>';
     const density = async (markup: string) => {
       await client.setContent('<!doctype html><body style="margin:0">' + markup + '</body>');
-      await client.evaluate('document.querySelector("img").decode()');
+      await client.evaluate('document.querySelector("img")?.decode()');
       const report = await client.evaluate<{hierarchyFindings:{id:string;severity:string}[]}>(audit);
       return report.hierarchyFindings.find(f => f.id === 'HIER-SPACE-01')?.severity;
     };
+    const scene = '<p>Beginning</p><svg style="position:absolute;top:0" data-composition="subject" role="img" aria-label="Still life" width="800" height="640">' +
+      '<rect width="800" height="640" fill="navy"/><circle cx="390" cy="320" r="150" fill="yellow"/></svg><p style="position:absolute;bottom:5px">End</p>';
+    assert(!(await inspect(scene)).includes('HIER-HOLLOW-01'));
+    assert((await inspect(scene.replace('<circle','<circle opacity="0"'))).includes('HIER-HOLLOW-01'));
+    assert((await inspect(scene.replace('cx="390"', 'cx="1300"'))).includes('HIER-HOLLOW-01'));
     assert.equal(await density(photo), 'P2');
     assert.equal(await density('<a href="#item">' + photo + '</a>'), 'P1');
+    const drawing = '<svg role="img" aria-label="Pattern" width="800" height="640"><rect width="800" height="640"/></svg>';
+    const framed = (art: string) => '<figure style="margin:0">' + art + '</figure>';
+    assert.equal(await density(framed(drawing)), 'P2');
+    assert.equal(await density('<section data-composition="subject">' + drawing + '</section>'), 'P2');
+    const wrapper = '<div data-composition="subject" aria-label="Pattern">' +
+      drawing.replace('role="img" aria-label="Pattern"', '') + '</div>';
+    assert.equal(await density(wrapper), 'P2');
+    assert.equal(await density(wrapper.replace('aria-label="Pattern"', '')), 'P1');
+    assert.equal(await density(wrapper.replace('<svg', '<svg role="button"')), 'P1');
+    assert.equal(await density(wrapper.replace('<rect', '<rect onclick="return false"')), 'P1');
+    assert.equal(await density(wrapper.replace('<svg', '<button>Next</button><svg')), 'P1');
+    assert.equal(await density(wrapper.replace('<rect', '<rect opacity="0"')), 'P1');
+    assert.equal(await density(drawing), 'P1');
+    assert.equal(await density(framed(drawing.replace('role="img"', 'role="button"'))), 'P1');
+    assert.equal(await density(framed(drawing.replace('<rect', '<rect data-action="pick"'))), 'P1');
+    assert.equal(await density(framed(drawing.replace('<rect', '<rect visibility="hidden"'))), 'P1');
+    assert.equal(await density(framed(drawing.replace('<rect', '<rect fill="none"'))), 'P1');
+    assert.equal(await density(framed(drawing.replace('<rect', '<rect fill="rgba(50,30,10,0)"'))), 'P1');
+    assert.equal(await density('<a href="#open">' + framed(drawing) + '</a>'), 'P1');
+    assert.equal(await density(framed(drawing) + '<button style="position:fixed;inset:0">Choose</button>'), 'P1');
     const group = '<div style="display:flex;flex-direction:column;gap:16px"><p>Print</p><p>Stock</p></div>';
     assert.ok(!(await inspect('<main style="display:flex;gap:12px">' + group.repeat(2) + '</main>')).includes('HIER-PROX-01'));
     assert.ok((await inspect('<main style="display:flex;flex-direction:column;gap:10px">' + group.repeat(2) + '</main>')).includes('HIER-PROX-01'));
   } finally { await client.close(); }
+});
+
+test('token warnings distinguish paint from spacing and do not infer bindings from matching literals', () => {
+  const result = runStaticProbesForBoard({
+    board,
+    html: '<style>.item{color:var(--ink);background:#fff;padding:3px;gap:13px;font-size:17px;border-radius:7px}</style>',
+    tokenValues: new Set(['#fff']),
+  });
+  assert.equal(result.metrics.dtar, 0.333);
+  const finding = result.findings.find(f => f.id === 'L1-TOK-DTAR');
+  assert.equal(finding?.severity, 'P1');
+  assert.match(finding!.fixHint!, /paint 0, spacing 2, radius 1, type 1/);
+  assert.match(finding!.fixHint!, /Of 6, 1 use variables and 1 match token values literally/);
 });

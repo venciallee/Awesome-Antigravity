@@ -12,6 +12,7 @@
  * Zero external CDN, zero browser storage, zero dynamic eval.
  */
 
+import { createFlowChoices } from '../src/shared/flow-choices.ts';
 import type { CameraState, Point2D, Rect2D, ViewportSize } from './camera.ts';
 import { clampNumber, projectWorldRectToScreen } from './camera.ts';
 import type { FlowEdge } from './flow-layer.ts';
@@ -136,6 +137,7 @@ export class MobileUiController {
   private lastContextBarTop = 64;
   private pagerOpen = false;
   private pagerPlayMode = false;
+  private pagerChoices = createFlowChoices();
   private pagerBoardId: string | null = null;
   private pagerTouchStart: Point2D | null = null;
   private zoomBadgeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1155,6 +1157,7 @@ export class MobileUiController {
     this.host.onBeforeOpenOverlay?.('pager');
     this.pagerOpen = true;
     this.pagerPlayMode = playMode;
+    this.pagerChoices = createFlowChoices();
     this.pagerBoardId = boardId && this.host.getBoardById(boardId) ? boardId : boards[0]!.id;
     const overlay = document.getElementById('focus-pager-overlay');
     if (overlay) {
@@ -1173,6 +1176,7 @@ export class MobileUiController {
   public closeFocusPager(): void {
     this.pagerOpen = false;
     this.pagerPlayMode = false;
+    this.pagerChoices = createFlowChoices();
     const overlay = document.getElementById('focus-pager-overlay');
     if (overlay) overlay.dataset.open = 'false';
     this.host.onRequestRender();
@@ -1264,6 +1268,7 @@ export class MobileUiController {
       shadow.append(style, wrap);
 
       if (this.pagerPlayMode) {
+        this.pagerChoices.mount(wrap);
         const outgoing = this.host.getFlowEdgesForBoard(board.id);
         shadow.addEventListener('click', (ev) => {
           const path = ev.composedPath();
@@ -1271,10 +1276,15 @@ export class MobileUiController {
             if (!(node instanceof Element)) continue;
             const ueId = node.getAttribute('data-ue-id');
             if (!ueId) continue;
-            const edge = outgoing.find((e) => e.sourceUeId === ueId);
-            const targetId = edge?.branches[0]?.targetBoardId;
+            if (node.closest('[disabled],[aria-disabled=true],[inert],[hidden]')) return;
+            const matches = outgoing.filter((e) => e.sourceUeId === ueId && e.trigger === 'tap');
+            if (matches.length !== 1 || matches[0]!.branches.length !== 1) continue;
+            const branch = matches[0]!.branches[0]!;
+            if (branch.condition) continue;
+            const targetId = branch.targetBoardId;
             const targetBoard = targetId ? this.host.getBoardById(targetId) : undefined;
             if (targetId && targetBoard) {
+              ev.preventDefault();
               this.pagerBoardId = targetId;
               this.renderFocusPagerBoard();
               this.host.onShowToast(`→ ${targetBoard.label}`);
@@ -1310,6 +1320,7 @@ export class MobileUiController {
       'click',
       () => {
         this.pagerPlayMode = !this.pagerPlayMode;
+        this.pagerChoices = createFlowChoices();
         this.renderFocusPagerBoard();
       },
       sig,

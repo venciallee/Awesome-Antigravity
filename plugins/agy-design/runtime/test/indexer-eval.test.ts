@@ -1042,6 +1042,12 @@ describe('Static Probes, Anti-Slop, Pack Rules, and Graceful Degraded Design Pro
       closest(_sel: string): MockElement | null {
         return null;
       }
+      checkVisibility() {
+        for (let node: MockElement | null = this; node; node = node.parentElement) {
+          if (node.styles.display === 'none' || node.styles.visibility === 'hidden' || node.styles.opacity === '0') return false;
+        }
+        return true;
+      }
       contains(other: MockElement): boolean {
         let cur: MockElement | null = other;
         while (cur) {

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, realpathSync, lstatSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type {
@@ -7,6 +7,8 @@ import type {
   ResolvedPackEntry,
   ResolvedPacksResult,
 } from '../types.ts';
+
+import { sceneFocus } from './quality.ts';
 
 interface DiscoveredPack {
   manifest: PackManifest;
@@ -35,7 +37,7 @@ function findPackDirs(rootDir: string): string[] {
       if (name.startsWith('.')) continue;
       const child = join(current, name);
       try {
-        if (statSync(child).isDirectory()) {
+        if (lstatSync(child).isDirectory()) {
           stack.push(child);
         }
       } catch {
@@ -106,6 +108,8 @@ export function listAvailablePacks(
       ...(entry.manifest.era ? { era: entry.manifest.era } : {}),
       ...(entry.manifest.extends ? { extends: entry.manifest.extends } : {}),
       source: entry.source,
+      ...(sceneNames(entry).length ? { scenes: sceneNames(entry) } : {}),
+      ...(practiceNames(entry).length ? { practices: practiceNames(entry) } : {}),
     }))
     .sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -141,11 +145,41 @@ function readPackRules(packDir: string, packId: string, warnings: string[]): Arr
   }
 }
 
-export function resolveActivePacks(
+export function resolveActivePacks(pluginRoot: string, workspaceRoot: string, packIds: string[]): ResolvedPacksResult {
+  return resolveSources(pluginRoot, workspaceRoot, packIds).resolved;
+}
+
+// Allocate short notes first, then divide the remaining text budget between
+// the longer sources. Keep source boundaries from discovery, including extends.
+export function packContext(pluginRoot: string, workspaceRoot: string, packIds: string[]) {
+  const { resolved, guidanceParts } = resolveSources(pluginRoot, workspaceRoot, packIds);
+  const limit = 4000;
+  if (resolved.mergedGuidance.length <= limit) return { resolved, text: resolved.mergedGuidance };
+  const count = guidanceParts.length;
+  let remaining = limit - 2 * (count - 1);
+  if (remaining < count * 80) return { resolved, text: 'Too many guidance sources. Request fewer packIds at a time.' };
+  const notes = new Array<string>(count);
+  const ordered = guidanceParts.map((part, index) => ({ part, index })).sort((a,b) => a.part.length - b.part.length);
+  const suffix = '\n[excerpt]';
+  for (const [i, { part, index }] of ordered.entries()) {
+    const share = Math.floor(remaining / (count - i));
+    let note = part;
+    if (part.length > share) {
+      const prefix = part.slice(0, share - suffix.length);
+      const end = Math.max(prefix.lastIndexOf('\n'), prefix.lastIndexOf('. ') + 1, prefix.lastIndexOf('。') + 1, prefix.lastIndexOf(' '));
+      note = (end >= prefix.length * 0.65 ? prefix.slice(0, end) : prefix.replace(/[\uD800-\uDBFF]$/, '')).trimEnd() + suffix;
+    }
+    notes[index] = note;
+    remaining -= note.length;
+  }
+  return { resolved, text: notes.join('\n\n') };
+}
+
+function resolveSources(
   pluginRoot: string,
   workspaceRoot: string,
   packIds: string[],
-): ResolvedPacksResult {
+) {
   const { registry, warnings } = discoverAllPacks(pluginRoot, workspaceRoot);
   const orderedPacks: DiscoveredPack[] = [];
   const resolvedSet = new Set<string>();
@@ -216,11 +250,184 @@ export function resolveActivePacks(
     }
   }
 
-  return {
+  const resolved: ResolvedPacksResult = {
     packs,
     mergedTokensCss: cssParts.join('\n'),
     mergedRules: [...ruleById.values(), ...anonymousRules],
     mergedGuidance: guidanceParts.join('\n\n'),
     warnings,
   };
+  return { resolved, guidanceParts };
+}
+
+// Optional scene content stays outside pack.json so enumeration and platform
+// resolution do not load visual studies into every design task.
+const validScene = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z0-9-]{0,47}$/.test(v);
+function sceneNames(pack: DiscoveredPack) {
+  const names = pack.manifest.scenes;
+  return Array.isArray(names) ? [...new Set(names.filter(validScene))].slice(0, 64) : [];
+}
+
+function practiceNames(pack: DiscoveredPack) {
+  const names = pack.manifest.practices;
+  return Array.isArray(names) ? [...new Set(names.filter(validScene))].slice(0, 32) : [];
+}
+
+// A practice addresses one decision across media. Load only requested data.
+// Pack content has no authority to execute commands or fetch dependencies.
+export function practiceNotes(
+  pluginRoot: string,
+  workspace: string,
+  ids: unknown,
+  packId: unknown = 'art-direction',
+) {
+  if (
+    !Array.isArray(ids) ||
+    !ids.length ||
+    ids.length > 3 ||
+    !ids.every(validScene) ||
+    new Set(ids).size !== ids.length ||
+    typeof packId !== 'string'
+  )
+    throw Error('Choose one to three distinct practice names.');
+  const { registry } = discoverAllPacks(pluginRoot, workspace);
+  return ids.map((id: string) => {
+    let pack = registry.get(packId);
+    const visited = new Set<string>();
+    while (pack && !practiceNames(pack).includes(id)) {
+      if (visited.has(pack.manifest.id)) throw Error('Cyclic practice pack inheritance');
+      visited.add(pack.manifest.id);
+      pack = pack.manifest.extends ? registry.get(pack.manifest.extends) : undefined;
+    }
+    if (!pack) throw Error('Unknown practice. Check the pack catalog.');
+    const file = join(realpathSync(pack.dir), 'practices', id + '.json');
+    const info = lstatSync(file);
+    if (!info.isFile() || realpathSync(file) !== file || info.size > 8192)
+      throw Error('Expected a small local practice file.');
+    const raw = JSON.parse(readFileSync(file, 'utf8'));
+    const short = (s: unknown) => typeof s === 'string' && s.trim().length > 0 && s.length <= 320;
+    if (
+      !short(raw?.name) ||
+      !Array.isArray(raw.actions) ||
+      !raw.actions.length ||
+      raw.actions.length > 4 ||
+      !raw.actions.every(short)
+    )
+      throw Error('Malformed practice data');
+    return {
+      id,
+      pack: pack.manifest.id,
+      origin: pack.source,
+      name: raw.name,
+      actions: raw.actions,
+      ...(short(raw.source) && /^https:\/\/[^\s]+$/.test(raw.source) ? { source: raw.source } : {}),
+    };
+  });
+}
+
+export function sceneStudy(
+  pluginRoot: string,
+  workspace: string,
+  scene: unknown,
+  task: unknown = 'create',
+  packId: unknown = 'art-direction',
+) {
+  if (
+    !validScene(scene) ||
+    typeof packId !== 'string' ||
+    !['create', 'extend', 'edit', 'review', 'recompose'].includes(String(task)) ||
+    typeof task !== 'string'
+  )
+    throw Error('Expected a scene name, a pack and a design task');
+  const { registry } = discoverAllPacks(pluginRoot, workspace);
+  const visited = new Set<string>();
+  let pack = registry.get(packId);
+  while (pack && !sceneNames(pack).includes(scene)) {
+    if (visited.has(pack.manifest.id)) throw Error('Cyclic scene pack inheritance');
+    visited.add(pack.manifest.id);
+    pack = pack.manifest.extends ? registry.get(pack.manifest.extends) : undefined;
+  }
+  if (!pack) throw Error('Scene unavailable in this pack. List the available scenes.');
+  const folder = realpathSync(pack.dir);
+  const file = join(folder, 'scenes', scene + '.json');
+  const info = lstatSync(file);
+  if (!info.isFile() || realpathSync(file) !== file || info.size > 8192)
+    throw Error('Expected a small local scene definition.');
+  const raw = JSON.parse(readFileSync(file, 'utf8'));
+  const phrase = (v: unknown) => {
+    if (typeof v !== 'string' || !v.trim() || v.length > 320)
+      throw Error('Expected a short scene observation');
+    return v.trim();
+  };
+  const list = (x: unknown, min: number, max: number) => {
+    if (!Array.isArray(x) || x.length < min || x.length > max) throw Error('Invalid scene list');
+    return x.map(phrase);
+  };
+  const routes = list(raw.routes, 2, 3);
+  const focus = sceneFocus(raw.focus, task);
+  if (new Set(routes).size !== routes.length) throw Error('Expected distinct composition alternatives');
+  return {
+    scene,
+    pack: pack.manifest.id,
+    version: pack.manifest.version,
+    source: pack.source,
+    task,
+    ...(task === 'create' || task === 'recompose' ? { question: phrase(raw.question), routes } : {}),
+    ...(focus ? { focus } : {}),
+    preserve: phrase(raw.preserve),
+    checks: list(raw.checks, 1, 4),
+  };
+}
+
+// A saved scene is a local design reference. Scope it to the current decision
+// and avoid borrowing an unrelated platform's visual language.
+export function studioStudy(
+  pluginRoot: string,
+  workspace: string,
+  input: {
+    task: string;
+    platform?: unknown;
+    scene?: unknown;
+    pack?: unknown;
+    profiles: string[];
+  },
+) {
+  if (input.task === 'import') return {};
+  if (input.scene !== undefined)
+    return { study: sceneStudy(pluginRoot, workspace, input.scene, input.task, input.pack) };
+  if (input.task !== 'extend' && input.task !== 'recompose') return {};
+  const family = ['ios', 'android', 'miniprogram'].includes(String(input.platform))
+    ? 'mobile'
+    : input.platform === 'web'
+      ? 'web'
+      : input.platform === 'game'
+        ? 'game'
+        : input.platform === 'motion' || input.platform === '3d'
+          ? 'cg'
+          : undefined;
+  const catalog = input.profiles.length
+    ? discoverAllPacks(pluginRoot, workspace).registry.get('art-direction') : undefined;
+  const available = catalog ? sceneNames(catalog) : [];
+  const families = catalog?.manifest.sceneFamilies;
+  const options = input.profiles.flatMap((p) => {
+    const pair = p.split(':');
+    if (pair.length === 2 && validScene(pair[0]) && validScene(pair[1]))
+      return [{ pack: pair[0], id: pair[1] }];
+    if (!validScene(p) || p === 'banana' || !available.includes(p)) return [];
+    if (family && p !== family) {
+      const allowed = families && typeof families === 'object' && Object.hasOwn(families,p)
+        ? (families as Record<string,unknown>)[p] : undefined;
+      if (!Array.isArray(allowed) || !allowed.includes(family)) return [];
+    }
+    return [{ pack: 'art-direction', id: p }];
+  });
+  const selected = input.pack === undefined && options.length === 1 ? options[0] : undefined;
+  const scene = selected?.id ?? family;
+  if (!scene) return {};
+  try {
+    return { study: sceneStudy(pluginRoot, workspace, scene, input.task, selected?.pack ?? input.pack) };
+  } catch {
+    // Optional local extensions can disappear. Keep core project access intact.
+    return { studyUnavailable: scene };
+  }
 }

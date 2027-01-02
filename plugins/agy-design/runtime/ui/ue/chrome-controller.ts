@@ -13,6 +13,7 @@ import { TOAST_DEFAULT_DURATION_MS } from '../engine/constants.ts';
 import type { ToolMode } from '../engine/types.ts';
 import { copyTextToClipboard } from './dom-utils.ts';
 import { getThemeToggleIcon } from './presets.ts';
+import { cgMode, cgModes, designPrompt, type CgMode } from './design-mode.ts';
 
 export interface ChromeControllerHost {
   isMobileLayout: () => boolean;
@@ -58,6 +59,7 @@ export class ChromeController {
   private readonly ac: AbortController;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private askBusy = false;
+  private bananaDefaulted = false;
   private askCopyPayload = '';
 
   constructor(host: ChromeControllerHost) {
@@ -111,12 +113,7 @@ export class ChromeController {
       sendBtn.style.display = 'inline-flex';
       sendBtn.textContent = isLiveChat ? 'Send' : 'Copy';
     }
-    const askInput = document.getElementById('ask-agent-input') as HTMLInputElement | null;
-    if (askInput) {
-      askInput.placeholder = isLiveChat
-        ? 'Describe a screen, layout, or change...'
-        : 'Describe a design (use /design side pane for live AI)...';
-    }
+    this.syncWorkflowHint();
   }
 
   public syncSurfaceModeButton(): void {
@@ -185,7 +182,7 @@ export class ChromeController {
             : 'Retry');
   }
 
-  public toggleAskPopover(forceOpen?: boolean, startBanana = false): void {
+  public toggleAskPopover(forceOpen?: boolean, startBanana = false, mode?: CgMode): void {
     const popover = document.getElementById('ask-popover') as HTMLDivElement | null;
     if (!popover) return;
     const nextOpen = forceOpen !== undefined ? forceOpen : popover.hidden;
@@ -197,11 +194,61 @@ export class ChromeController {
     }
     popover.hidden = !nextOpen;
     const banana = document.getElementById('ask-banana') as HTMLInputElement | null;
-    if (banana && (!nextOpen || startBanana)) banana.checked = nextOpen && startBanana;
+    if (banana && (!nextOpen || startBanana || mode)) {
+      const draft = document.getElementById('ask-agent-input') as HTMLTextAreaElement | null;
+      this.bananaDefaulted = nextOpen && !!mode && !draft?.value.trim() &&
+        document.getElementById('app')?.dataset.emptyCanvas === 'true';
+      banana.checked = nextOpen && (startBanana || this.bananaDefaulted);
+    }
+    const picker = document.getElementById('ask-workflow') as HTMLSelectElement | null;
+    if (picker) {
+      if (!nextOpen || startBanana || mode) picker.value = nextOpen && mode ? mode : '';
+      this.syncWorkflowHint();
+    }
     if (nextOpen) {
-      const input = document.getElementById('ask-agent-input') as HTMLInputElement | null;
+      const input = document.getElementById('ask-agent-input') as HTMLTextAreaElement | null;
       if (startBanana && input) input.value = '';
       input?.focus();
+    }
+  }
+
+  private syncWorkflowHint(): void {
+    const picker = document.getElementById('ask-workflow') as HTMLSelectElement | null;
+    const mode = cgMode(picker?.value ?? '');
+    document.getElementById('ask-popover')?.toggleAttribute('data-cg', !!mode);
+    const auto = picker?.querySelector<HTMLOptionElement>('option[value="auto"]');
+    if (auto) {
+      const shortLabel = mode && document.getElementById('app')?.dataset.emptyCanvas === 'true';
+      auto.text = shortLabel ? 'Auto' : cgModes.auto.label;
+    }
+    const input = document.getElementById('ask-agent-input') as HTMLTextAreaElement | null;
+    if (input) {
+      input.placeholder = mode ? cgModes[mode].placeholder
+        : document.getElementById('app')?.dataset.liveChat === 'true'
+          ? 'Describe a screen, layout, or change...'
+          : 'Describe a design (use /design side pane for live AI)...';
+    }
+    const label = document.querySelector<HTMLLabelElement>('#ask-popover .banana-mode');
+    if (label) label.title = mode ? 'Generate concept art online before building the game or animation' : '';
+    const hint = document.getElementById('ask-banana-hint');
+    if (hint) {
+      hint.hidden = !!mode && !document.querySelector('#ask-banana:checked');
+      hint.textContent = mode ? 'Generate concept art online first' : 'Compare two concepts online';
+    }
+    this.syncExamples();
+  }
+
+  private syncExamples(): void {
+    const input = document.getElementById('ask-agent-input') as HTMLTextAreaElement | null;
+    const picker = document.getElementById('ask-workflow') as HTMLSelectElement | null;
+    const heading = document.getElementById('cg-examples-heading');
+    if (!input || !picker || !heading) return;
+    const examples = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-cg-example]'));
+    const custom = !!input.value.trim() && !examples.some(b => b.dataset.brief === input.value);
+    heading.textContent = custom ? 'Choose a format' : 'Try an example';
+    for (const button of examples) {
+      button.title = custom ? 'Change format and keep your brief' : 'Use this example';
+      button.setAttribute('aria-pressed', String(button.dataset.cgExample === picker.value));
     }
   }
 
@@ -211,6 +258,9 @@ export class ChromeController {
     if (btn) btn.disabled = busy;
     const banana = document.getElementById('ask-banana') as HTMLInputElement | null;
     if (banana) banana.disabled = busy;
+    const picker = document.getElementById('ask-workflow') as HTMLSelectElement | null;
+    if (picker) picker.disabled = busy;
+    for (const example of document.querySelectorAll<HTMLButtonElement>('[data-cg-example]')) example.disabled = busy;
   }
 
   public setAskStatus(
@@ -250,13 +300,12 @@ export class ChromeController {
 
   private async submitAskPopover(): Promise<void> {
     if (this.askBusy) return;
-    const input = document.getElementById('ask-agent-input') as HTMLInputElement | null;
+    const input = document.getElementById('ask-agent-input') as HTMLTextAreaElement | null;
     const brief = input?.value.trim() ?? '';
     if (!brief) return;
     const banana = document.getElementById('ask-banana') as HTMLInputElement | null;
-    const text = banana?.checked && !/^\/design\s+banana(?:\s|$)/i.test(brief)
-      ? '/design banana ' + brief.replace(/^\/design(?:\s+|$)/i, '')
-      : brief;
+    const picker = document.getElementById('ask-workflow') as HTMLSelectElement | null;
+    const text = designPrompt(brief, cgMode(picker?.value ?? ''), !!banana?.checked);
     this.setAskStatus(null);
     this.setAskBusy(true);
     try {
@@ -330,15 +379,53 @@ export class ChromeController {
     byId('btn-new-design')?.addEventListener('click', () => this.toggleAskPopover(true), { signal });
     byId('btn-ask-agent')?.addEventListener('click', () => this.toggleAskPopover(), { signal });
     byId('ask-agent-submit')?.addEventListener('click', () => void this.submitAskPopover(), { signal });
+    byId('ask-cg-close')?.addEventListener('click', () => {
+      this.toggleAskPopover(false);
+      byId('btn-ask-agent')?.focus();
+    }, { signal });
+    const picker = byId('ask-workflow') as HTMLSelectElement | null;
+    if (picker) {
+      picker.options.length = 1;
+      for (const [mode, { label }] of Object.entries(cgModes)) picker.add(new Option(label, mode));
+      const examples = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-cg-example]'));
+      for (const button of examples) {
+        button.addEventListener('click', () => {
+          const input = byId('ask-agent-input') as HTMLTextAreaElement | null;
+          const mode = cgMode(button.dataset.cgExample ?? '');
+          if (!input || !mode || this.askBusy) return;
+          // Replace only untouched sample text. User edits survive a change of medium.
+          if (!input.value.trim() || examples.some(b => b.dataset.brief === input.value)) {
+            input.value = button.dataset.brief ?? '';
+          }
+          picker.value = mode;
+          picker.dispatchEvent(new Event('change'));
+        }, { signal });
+      }
+      picker.addEventListener('change', () => {
+        if (this.bananaDefaulted && !cgMode(picker.value)) {
+          const banana = byId('ask-banana') as HTMLInputElement | null;
+          if (banana) banana.checked = false;
+          this.bananaDefaulted = false;
+        }
+        this.syncWorkflowHint();
+        this.setAskStatus(null);
+        byId('ask-agent-input')?.focus();
+      }, { signal });
+    }
     byId('ask-banana')?.addEventListener('change', () => {
+      this.bananaDefaulted = false;
+      this.syncWorkflowHint();
       this.setAskStatus(null);
       byId('ask-agent-input')?.focus();
     }, { signal });
-    byId('ask-agent-input')?.addEventListener('input', () => this.setAskStatus(null), { signal });
+    byId('ask-agent-input')?.addEventListener('input', () => {
+      this.syncExamples();
+      this.setAskStatus(null);
+    }, { signal });
     byId('ask-copy-btn')?.addEventListener(
       'click',
       () => {
-        const input = byId('ask-agent-input') as HTMLInputElement | null;
+        const input = byId('ask-agent-input') as HTMLTextAreaElement | null;
         const payload = this.askCopyPayload || input?.value.trim() || '';
         if (!payload) return;
         const btn = byId('ask-copy-btn') as HTMLButtonElement | null;
@@ -366,7 +453,7 @@ export class ChromeController {
       'keydown',
       (e: KeyboardEvent) => {
         if (e.isComposing || e.keyCode === 229) return;
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
           void this.submitAskPopover();
         } else if (e.key === 'Escape') {

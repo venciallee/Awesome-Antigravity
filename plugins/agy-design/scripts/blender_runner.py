@@ -71,6 +71,12 @@ def configure_render_engine(bpy, scene, prefer="CYCLES", samples=48):
     except Exception:
         pass
 
+    # Avoid first-run Metal kernel compilation exhausting the preview budget
+    # on a cold macOS host. A configured GPU is still available on request.
+    default_device = "CPU" if platform.system() == "Darwin" else "AUTO"
+    if os.environ.get("AGY_CYCLES_DEVICE", default_device).upper() == "CPU":
+        scene.cycles.device = "CPU"
+        return ("CYCLES", "CPU")
     selected_device = "CPU"
     try:
         prefs = bpy.context.preferences.addons["cycles"].preferences
@@ -266,20 +272,28 @@ def main():
 
     renders = []
     requested_views = [v.strip() for v in args.views.split(",") if v.strip()]
+    camera = spec.get("camera") or {}
+    cx, cy, cz = camera.get("position", [2.8, 2.0, 3.6])
+    tx, ty, tz = camera.get("target", [0, 0.5, 0])
+    target = (tx, -tz, ty)
+    view_presets["hero"] = (cx, -cz, cy)
+    if "fov" in camera:
+        vertical = math.radians(max(10, min(140, float(camera["fov"]))))
+        cam_obj.data.angle = 2 * math.atan(math.tan(vertical / 2) * 16 / 9)
 
     for view in requested_views:
         if view == "turntable":
             frames = 12
             for f in range(frames):
                 ang = (2.0 * math.pi * f) / frames
-                aim_camera(cam_obj, (3.8 * math.sin(ang), -3.8 * math.cos(ang), 1.8))
+                aim_camera(cam_obj, (3.8 * math.sin(ang), -3.8 * math.cos(ang), 1.8), target)
                 out_png = os.path.join(args.out_dir, f"{base_name}-turntable-{f + 1:03d}.png")
                 scene.render.filepath = out_png
                 bpy.ops.render.render(write_still=True)
                 renders.append(out_png)
         else:
             loc = view_presets.get(view, view_presets["hero"])
-            aim_camera(cam_obj, loc)
+            aim_camera(cam_obj, loc, target)
             out_png = os.path.join(args.out_dir, f"{base_name}-{view}.png")
             scene.render.filepath = out_png
             bpy.ops.render.render(write_still=True)

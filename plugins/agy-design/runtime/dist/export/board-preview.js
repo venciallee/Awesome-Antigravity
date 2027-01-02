@@ -1,12 +1,15 @@
+import { createFlowChoices } from '../shared/flow-choices.js';
+import { themedManifest } from '../storage/theme-links.js';
+import { approvedRoot, readDependency } from '../storage/build-inputs.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { compileBoard, expandHostSelectorsForLightDom } from '../compiler/index.js';
 import { resolveActivePacks } from '../packs/index.js';
 import { boardStem } from '../storage/board-files.js';
 import { compileTweaksToCss, escapeHtmlText, inferMimeType, readManifest, readTweaks, resolveDesignPath } from '../storage/workspace.js';
-import { previewLayout } from './preview-layout.js';
+import { previewLayout, reflowSurfaceCss } from './preview-layout.js';
 import { boardControllerScript, collectReferencedStarterScripts, resolvePreviewSurfaceMode } from '../compiler/preview.js';
 
-const PREVIEW_MAX_INLINE_ASSET_BYTES = 2 * 1024 * 1024; // 2 MiB inline threshold for standalone previews
+const PREVIEW_MAX_INLINE_ASSET_BYTES = 4 * 1024 * 1024; // Match the CDP inline budget.
 
 function resolveAssetsForStandalonePreview(workspaceRoot        , html        )         {
   const inlineOrRel = (relPath        )         => {
@@ -50,6 +53,20 @@ function resolveAssetsForStandalonePreview(workspaceRoot        , html        ) 
   return out;
 }
 
+/** The canvas comparison and standalone preview must use the same inputs. */
+export function comparisonSurface(root       ,boardId       ,pluginRoot       ){
+  const manifest=readManifest(root);
+  const board=manifest.boards[boardId];
+  if(!board)throw Error('Unknown reference board');
+  const source=approvedRoot(root,board);
+  const compiled=compileBoard(source,boardId,{bypassCache:true});
+  const pinned=source!==root && readDependency(source,'approved-pack.json');
+  const pack=pinned?JSON.parse(pinned.toString()).css:resolveActivePacks(pluginRoot,source,manifest.activePacks).mergedTokensCss;
+  const mode=resolvePreviewSurfaceMode(compiled.html,board.dominantBg);
+  const css=['@layer reset, tokens, pack, component, board, overrides, tweaks;',pack,compiled.css,compileTweaksToCss(readTweaks(source))].filter(Boolean).join('\n\n');
+  return {html:resolveAssetsForStandalonePreview(source,compiled.html),css:resolveAssetsForStandalonePreview(source,css),mode,compiled};
+}
+
 /**
  * Compiles a 100% self-contained standalone preview HTML for one artboard:
  * inlines tokens.css, active pack tokens, tweaks.css, expanded <ag-part> components,
@@ -61,18 +78,12 @@ export function compileStandaloneBoardPreviewHtml(
   boardId        ,
   opts                                                                      ,
 )                                                           {
-  const manifest = readManifest(workspaceRoot);
+  const manifest = themedManifest(readManifest(workspaceRoot));
   const board = manifest.boards[boardId];
   if (!board) {
     throw new Error(`Board "${boardId}" not found for standalone preview`);
   }
-  const compiled = compileBoard(workspaceRoot, boardId, { bypassCache: true });
-  const tweaksCss = compileTweaksToCss(readTweaks(workspaceRoot));
-  const resolvedPacks = resolveActivePacks(opts.pluginRoot, workspaceRoot, manifest.activePacks);
-  const packTokensCss = (resolvedPacks.mergedTokensCss ?? '').trim();
-
-  const surfaceMode = resolvePreviewSurfaceMode(compiled.html, board.dominantBg);
-  const previewBodyHtml = resolveAssetsForStandalonePreview(workspaceRoot, compiled.html);
+  const {html:previewBodyHtml,css,mode:surfaceMode,compiled}=comparisonSurface(workspaceRoot,boardId,opts.pluginRoot);
   const starterScripts = collectReferencedStarterScripts(opts.pluginRoot, previewBodyHtml);
 
   const layout = previewLayout(board, previewBodyHtml);
@@ -82,25 +93,35 @@ export function compileStandaloneBoardPreviewHtml(
   const previewRelPath = `previews/${stem}.html`;
 
   // Ensure Light DOM .ag-board-root receives :host and :host(...) token/tweak/board rules
-  const previewCss = expandHostSelectorsForLightDom(
-    resolveAssetsForStandalonePreview(
-      workspaceRoot,
-      [
-        '@layer reset, tokens, pack, component, board, overrides, tweaks;',
-        packTokensCss,
-        compiled.css,
-        tweaksCss,
-      ]
-        .filter(Boolean)
-        .join('\n\n'),
-    ),
-  );
+  const previewCss = expandHostSelectorsForLightDom(css);
 
   const logic = compiled.logicJs && opts.transformController ? opts.transformController(compiled.logicJs) : compiled.logicJs;
   const logicBootstrap = boardControllerScript(logic, 'ag-preview-root');
+  const routes=Object.values(manifest.edges).filter(e=>e.sourceBoardId===boardId&&e.trigger==='tap'&&e.sourceUeId&&e.branches.length===1&&!e.branches[0]?.condition)
+    .map(e=>[e.sourceUeId,e.branches[0] .targetBoardId]).filter(([,to])=>!!to&&/^[\w-]+$/.test(to)&&Object.hasOwn(manifest.boards,to));
+  const hasChoices = /\sdata-flow-scope\s*=/i.test(previewBodyHtml);
+  const nav=routes.length||hasChoices?`<script>
+    (()=>{const routes=new Map(${JSON.stringify(routes).replace(/</g,'\\u003c')});
+    const root=document.getElementById('ag-preview-root');
+    const choices=${hasChoices ? '('+createFlowChoices.toString()+')(location.hash)' : 'null'};
+    choices?.mount(root);
+    document.addEventListener('click',event=>{
+      const source=event.composedPath().find(node=>node instanceof Element&&routes.has(node.getAttribute('data-ue-id')));
+      if(!source||source.closest('[disabled],[aria-disabled=true],[inert],[hidden]'))return;
+      const target=routes.get(source.getAttribute('data-ue-id'));
+      event.preventDefault();
+      const route=new CustomEvent('agy:navigate',{detail:target,cancelable:true});
+      const carry=choices?.route(root)||'';
+      const hash=source.getAttribute('href')?.match(/#.*$/)?.[0]||carry;
+      if(carry && hash===carry) route.choices=carry;
+      if(document.dispatchEvent(route)){
+        location.assign('./'+target+'.html'+hash);
+      }
+    })})();
+  </script>`:'';
 
   const starterScriptTag = starterScripts ? `<script>\n${starterScripts}\n${layout.bootstrap}\n</script>` : '';
-  const rootFrameStyle = layout.framed
+  const rootFrameStyle = layout.framed || board.frameChrome === 'none'
     ? 'background: transparent; box-shadow: none; border-radius: 0;'
     : `background: ${escapeHtmlText(boardBg)}; ${layout.mobile ? 'border-radius: 28px; box-shadow: 0 24px 64px rgba(0,0,0,0.22); overflow-x: hidden; overflow-y: auto;' : 'box-shadow: 0 12px 40px rgba(0,0,0,0.14);'}`;
 
@@ -112,6 +133,7 @@ export function compileStandaloneBoardPreviewHtml(
   <title>${escapeHtmlText(board.label ?? board.id)} — AGY Design Preview</title>
   <style>
 ${previewCss}
+${layout.fit ? '' : reflowSurfaceCss(board)}
     :where(ag-ios-frame *, ag-android-frame *) { scrollbar-width: none; }
     :where(ag-ios-frame *, ag-android-frame *)::-webkit-scrollbar { display: none; }
     html, body {
@@ -152,6 +174,7 @@ ${previewBodyHtml}
   </div>
 ${starterScriptTag}
 ${logicBootstrap}
+${nav}
 </body>
 </html>
 `;

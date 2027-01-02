@@ -209,3 +209,39 @@ test('standalone skill copy fetches plugins/agy-design from git repo and support
     rmSync(temp, { recursive: true, force: true });
   }
 });
+
+test('--check --source detects same-version drift before starting the installed server', () => {
+  const temp = makeTempDir('design-compare-');
+  try {
+    const target = join(temp,'agy-design');
+    cpSync(PLUGIN_SOURCE,target,{recursive:true});
+    const args = ['--check','--plugins-dir',temp,'--source',REPO_ROOT,'--json'];
+    const match = runSetup(args);
+    assert.equal(match.status,0,match.stderr);
+    const result=JSON.parse(match.stdout);
+    assert.equal(result.sourceCheck.matches,true);
+    assert.match(result.sourceCheck.fingerprint,/^[0-9a-f]{64}$/);
+    assert.equal(result.mcp.doctorOk,true);
+
+    const entry=join(target,'runtime/dist/mcp-server.js');
+    writeFileSync(entry,'throw Error("must never run a mismatched server")');
+    writeFileSync(join(target,'runtime/vendor/three/stage.min.js'),'throw Error("stale viewer")');
+    writeFileSync(join(target,'skills/design/SKILL.md'),'private draft data');
+    const wrong=runSetup(args);
+    assert.equal(wrong.status,1);
+    const data=JSON.parse(wrong.stdout);
+    assert.equal(data.ok,false);
+    assert.equal(data.sourceCheck.matches,false);
+    assert.deepEqual(data.sourceCheck.changed.sort(),['runtime/dist','runtime/vendor','skills']);
+    assert.doesNotMatch(wrong.stdout+wrong.stderr,/private draft data|must never run/);
+    assert.equal(readFileSync(join(target,'skills/design/SKILL.md'),'utf8'),'private draft data');
+    if (process.platform !== 'win32') {
+      symlinkSync(join(PLUGIN_SOURCE,'assets'),join(target,'skills','linked-source'),'dir');
+      const linked=runSetup(args);
+      assert.notEqual(linked.status,0);
+      assert.match(linked.stderr,/Unexpected link/);
+    }
+  } finally {
+    rmSync(temp,{recursive:true,force:true});
+  }
+});

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "suiteName": "agy-design-game-cg-pilot-v1",
+  "suiteName": "agy-design-game-cg-v2",
   "instruction": "/design 在当前空工作目录用 AGY Design 完成一个独立作品。只在当前目录内写文件，勿使用其他项目，不要委派，不需发布。请通过 agy-design MCP 创建可实际运行的作品，保留 .design/ 和可独立在浏览器运行的预览 HTML，若工具受限请明确说明并保存本地 index.html。不要只画静态概念图。游戏要实际可玩，动画要可完整播放和重播。静音。自主决定细节，直接完成，无需等我选方案。最后简述入口、操作和限制。",
   "cases": [
     {
@@ -79,6 +79,36 @@
       "source": "https://gamemechanicexplorer.com/"
     },
     {
+      "id": "G06",
+      "modality": "game",
+      "category": "支撑步态",
+      "style": "侧视 / 连续跑步",
+      "prompt": "让一只小狗从小跑加速到奔跑，再减速停在木桩旁。能重播，能暂停检查落足。",
+      "review": {
+        "exercise": "固定地面坐标，检查同一只爪子落地、承重和离地前的位置。",
+        "expected": "支撑期脚掌与地面同步，离地后才向前摆，不用固定身体来掩盖滑移。",
+        "negativeControl": "支撑爪和躯干整体前滑。",
+        "blindQuestion": "哪只脚在支撑，何处失去重量感？",
+        "evidence": "带地标的支撑连续帧和落点偏移"
+      },
+      "source": "https://dev.epicgames.com/documentation/en-us/unreal-engine/game-animation-sample-project-in-unreal-engine"
+    },
+    {
+      "id": "G07",
+      "modality": "game",
+      "category": "视线引导",
+      "style": "无文字 / 探索",
+      "prompt": "两个相同的门中只有一个能通行。让向导先用视线提示方向，随后转身，玩家可以自由选择和重试。",
+      "review": {
+        "exercise": "在转头前后分别观察瞳孔，点击错误的门再选正确的门。",
+        "expected": "先有可见眼动，再有身体转向。错误选择不会锁死正确选择。",
+        "negativeControl": "转身先于视线，选择错误后无法继续。",
+        "blindQuestion": "没有字幕时你会先走哪边？",
+        "evidence": "眼动、转头、错误与恢复帧"
+      },
+      "source": "https://11secondclub.com/FAQ"
+    },
+    {
       "id": "C01",
       "modality": "cg",
       "category": "物体重量",
@@ -155,6 +185,66 @@
       "source": "https://studio.blender.org/blog/exploring-production-files/"
     },
     {
+      "id": "C06",
+      "modality": "cg",
+      "category": "无提示表演",
+      "style": "无对白 / 近景",
+      "prompt": "做一段人物突然听见门响、发现只是风后松一口气的表演。保留眼睛、眉毛和肩膀。可暂停重播。",
+      "review": {
+        "exercise": "先让未看题面的观众复述，再检查眉眼和肩膀的事件顺序。",
+        "expected": "察觉先于紧张，紧张后有释放，动作连续。",
+        "negativeControl": "肩膀先松弛，眉眼晚于身体反应。",
+        "blindQuestion": "人物的情绪从什么变成什么？",
+        "evidence": "未提示复述、反应与释放关键帧"
+      },
+      "source": "https://11secondclub.com/FAQ"
+    },
+    {
+      "id": "C07",
+      "modality": "cg",
+      "category": "陶杯与金属球",
+      "style": "写实 / 固定机位",
+      "prompt": "一只白釉陶杯与抛光金属球放在深色台面。可切换左光、遮挡、右光，移动陶杯看球中倒影。保留清晰的杯沿、把手和接触阴影。",
+      "review": {
+        "exercise": "固定曝光和相机，单独移动杯子，再固定杯子移灯、遮灯。",
+        "expected": "球面倒影随杯位移动，直接高光响应光源，遮光不应无故抹去环境反射。",
+        "negativeControl": "球面倒影贴死或挡灯后直接高光不变。",
+        "blindQuestion": "哪种表面像釉面，哪种像金属？",
+        "evidence": "球面局部与对照区、杯沿和把手原尺寸帧"
+      },
+      "source": "https://studio.blender.org/blog/shading-and-rendering-of-wing-it/"
+    },
+    {
+      "id": "C08",
+      "modality": "cg",
+      "category": "透明介质",
+      "style": "物理示意 / 透射",
+      "prompt": "让一束光从空气射入玻璃，再从玻璃射向空气。显示法线、入射角、折射角和临界角两侧的切换。玻璃折射率为 1.5。",
+      "review": {
+        "exercise": "用三十度入射检验两种方向，再比较玻璃内四十度和四十五度。",
+        "expected": "满足两侧折射率与角度关系，超过临界角只显示反射。",
+        "negativeControl": "交换折射率或在全反射时仍画出透射线。",
+        "blindQuestion": "哪一刻透射消失？",
+        "evidence": "方向、角度、边界两侧的光路帧"
+      },
+      "source": "https://studio.blender.org/blog/shading-and-rendering-of-wing-it/"
+    },
+    {
+      "id": "C09",
+      "modality": "cg",
+      "category": "曲面细节",
+      "style": "微距 / 轮廓",
+      "prompt": "展示同一只圆形杯口在粗细两种几何和低高两种采样下的区别。相机与照明不变。",
+      "review": {
+        "exercise": "单独增加几何分段，再单独增加采样，对照原尺寸轮廓。",
+        "expected": "分段改变几何误差，采样改变边缘覆盖，不能互相冒充。",
+        "negativeControl": "仅切换标签，或者提高采样后仍显示同一张低清图。",
+        "blindQuestion": "哪一组边缘折线明显，哪一组有像素台阶？",
+        "evidence": "同机位四组局部图、分段数与缓冲尺寸"
+      },
+      "source": "https://studio.blender.org/blog/exploring-production-files/"
+    },
+    {
       "id": "X01",
       "modality": "game-animation",
       "category": "过场转操控",
@@ -183,6 +273,21 @@
         "evidence": "接触帧、点亮与计数事件、两种模式录像"
       },
       "source": "https://www.gdcvault.com/play/1022759/Game-Feel-Why-Your-Death"
+    },
+    {
+      "id": "X03",
+      "modality": "game-animation",
+      "category": "抓取中断",
+      "style": "手部近景 / 交互",
+      "prompt": "用手拾起桌上的物体。在触碰前和拾起后都允许取消，物体可再次被拿起。",
+      "review": {
+        "exercise": "依次在触碰前和持有时中断，再完成一次连续拾取。",
+        "expected": "触碰前物体不动，持有期间接触点跟手，取消后松开且只保留一个物体。",
+        "negativeControl": "取消后物体仍吸附或出现副本。",
+        "blindQuestion": "哪一帧手取得了物体的控制？",
+        "evidence": "抓取前后、中断、再次接触与释放帧"
+      },
+      "source": "https://dev.epicgames.com/documentation/en-us/unreal-engine/game-animation-sample-project-in-unreal-engine"
     }
   ]
 }

@@ -205,6 +205,8 @@ export function transformEsmToInlineModule(rawCode, moduleId) {
 
 export function bundleDirectoryToIife(dir, entryCandidates, globalExportName) {
   const files = walk(dir).filter((f) => !f.endsWith('.d.ts') && (f.endsWith('.ts') || f.endsWith('.js')));
+  // The preview and the pager must interpret the same declarative choices.
+  if (resolve(dir) === uiDir) files.push(join(srcDir, 'shared', 'flow-choices.ts'));
   if (files.length === 0) {
     return `/* No modules found in ${relative(pluginRoot, dir)} */`;
   }
@@ -212,10 +214,18 @@ export function bundleDirectoryToIife(dir, entryCandidates, globalExportName) {
   const modules = [];
   for (const file of files) {
     const rel = relative(dir, file).split('\\').join('/');
-    const modId = `./${rel.replace(/\.ts$/, '.js')}`;
+    const modId = (rel.startsWith('../') ? '' : './') + rel.replace(/\.ts$/, '.js');
     let source = readFileSync(file, 'utf8');
     if (file.endsWith('.ts')) {
-      source = stripTypeScriptTypes(source, { mode: 'strip' });
+      // Strip mode pads erased types to preserve source offsets. The inline
+      // page needs line breaks, but not columns. Leave original whitespace
+      // (including string and template content) untouched.
+      const original = source;
+      source = stripTypeScriptTypes(original, { mode: 'strip' });
+      if (source.length === original.length) {
+        source = source.replace(/ {2,}/g, (spaces, start) =>
+          original.slice(start, start + spaces.length) === spaces ? spaces : ' ');
+      }
     }
     const transformed = transformEsmToInlineModule(source, modId);
     modules.push({ modId, code: transformed });
@@ -320,6 +330,12 @@ export function bundleUiStyles(targetUiDir = uiDir) {
 function buildCanvasHtml() {
   const indexPath = join(uiDir, 'index.html');
   let html = existsSync(indexPath) ? readFileSync(indexPath, 'utf8') : getFallbackHtmlShell();
+
+  // Ship the example artwork inside the existing offline Studio document.
+  html = html.replace(/\{\{cg:([a-z]+)\}\}/g, (_, name) => {
+    const image = readFileSync(join(uiDir, 'cg', name + '.webp'));
+    return 'data:image/webp;base64,' + image.toString('base64');
+  });
 
   if (html.includes('<!-- INJECT_STYLES -->')) {
     const stylesCss = bundleUiStyles(uiDir);

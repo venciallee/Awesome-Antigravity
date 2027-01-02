@@ -101,6 +101,17 @@ describe('3D render finds the scene of a board', () => {
     assert.equal(res.renders[0], designFile(ws, 'assets/3d/hero-stage.html'));
   });
 
+  it('keeps a view suffix separate from a board name in offline previews', async () => {
+    const ws = makeWorkspace();
+    save3d(ws, 'lamp', 'one');
+    save3d(ws, 'lamp-front', 'two');
+    const front = await render3dScene(ws, { boardId: 'lamp', engine: 'three', views: ['front'] });
+    const hero = await render3dScene(ws, { boardId: 'lamp-front', engine: 'three' });
+    assert.notEqual(front.renders[0], hero.renders[0]);
+    assertDrew(front.renders[0]!, 'one');
+    assertDrew(hero.renders[0]!, 'two');
+  });
+
   for (const [a, b] of [['Home', 'home'], ['v1.2', 'v1-2'], ['首页', '设置']] as const) {
     it(`keeps the renders of "${a}" and "${b}" apart`, async () => {
       const ws = makeWorkspace();
@@ -230,7 +241,7 @@ const name = arg('--name') ?? JSON.parse(spec).id ?? 'scene';
 writeFileSync(arg('--out-glb'), spec);
 const renders = arg('--views').split(',').map((v) => join(arg('--out-dir'), name + '-' + v + '.png'));
 for (const r of renders) writeFileSync(r, spec);
-console.log('__AGY_EVENT__:' + JSON.stringify({ glbPath: arg('--out-glb'), renders, warnings: [] }));
+console.log('__AGY_EVENT__:' + JSON.stringify({ status: 'ok', engineUsed: 'CYCLES', deviceUsed: 'CPU', glbPath: arg('--out-glb'), renders, warnings: [] }));
 `);
     chmodSync(file, 0o755);
     process.env['AGY_BLENDER_PATH'] = file;

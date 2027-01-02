@@ -11,13 +11,15 @@ function getTask(id) {
   return task;
 }
 
-export function gameCgPrompt(id, followUp = false) {
+export function gameCgPrompt(id, followUp = false, designer = false) {
   const task = getTask(id);
   if (followUp) {
     if (!task.followUp) throw new Error('No follow-up for ' + id);
     return task.followUp;
   }
-  return suite.instruction + ' ' + task.style + '。' + task.prompt;
+  const mode = task.modality === 'game-animation' ? 'transition' : task.modality;
+  const instruction = designer ? suite.instruction.replace(/^\/design /, '/design-cg ' + mode + ' ') : suite.instruction;
+  return instruction + ' ' + task.style + '。' + task.prompt;
 }
 
 export function gameCgReport(rows) {
@@ -49,8 +51,8 @@ export function runGameCg(args) {
     console.log(JSON.stringify(suite.cases.map(({ id, modality, category }) => ({ id, modality, category })), null, 2));
     return;
   }
-  if (args.length === 3 && ['--prompt', '--follow-up'].includes(args[1])) {
-    console.log(gameCgPrompt(args[2], args[1] === '--follow-up'));
+  if (args.length === 3 && ['--prompt', '--designer-prompt', '--follow-up'].includes(args[1])) {
+    console.log(gameCgPrompt(args[2], args[1] === '--follow-up', args[1] === '--designer-prompt'));
     return;
   }
   if (args.length === 3 && args[1] === '--reviews') {

@@ -52,14 +52,20 @@ export function editSource(text: string, edit: SourceEdit): string {
     throw Object.assign(new Error('Layer changed. Read the latest layer hash and source before editing.'), { code: 'OCC_CONFLICT' });
   }
   if (!Array.isArray(edit.replacements) || !edit.replacements.length || edit.replacements.length > 32) {
-    throw new Error('Expected 1–32 literal replacements');
+    const count = Array.isArray(edit.replacements) ? edit.replacements.length : 'a non-array';
+    throw new Error('Expected 1–32 literal replacements in sourceEdit.replacements, received ' + count +
+      '. Supply [{"find":"unique original fragment","replace":"new fragment"}]. No edits applied.');
   }
-  const spans = edit.replacements.map(pair => {
+  const spans = edit.replacements.map((pair, index) => {
     if (typeof pair?.find !== 'string' || !pair.find || typeof pair.replace !== 'string') {
-      throw new Error('Each replacement needs non-empty find and string replace');
+      throw new Error('Expected sourceEdit.replacements[' + index + '] to contain a non-empty find and a string replace. Received ' +
+        (Array.isArray(pair) ? 'an array' : typeof pair) + '. No edits applied. For a single change use replacements: [{"find":"old value","replace":"new value"}].');
     }
     const start = text.indexOf(pair.find);
-    if (start < 0 || text.indexOf(pair.find, start + 1) !== -1) throw new Error('Expected one exact match per edit');
+    if (start < 0 || text.indexOf(pair.find, start + 1) !== -1) {
+      const reason = start < 0 ? 'no match. Read the current layer' : 'multiple matches. Include unique surrounding text';
+      throw new Error('Expected one exact match per edit. Replacement ' + (index + 1) + ' has ' + reason + '. No edits applied.');
+    }
     return { start, end: start + pair.find.length, value: pair.replace };
   }).sort((a, b) => a.start - b.start);
   let cursor = 0, next = '';

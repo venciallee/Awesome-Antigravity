@@ -1,4 +1,23 @@
 import type { BoardEntry } from '../types.ts';
+import { requestsMobileReflow } from '../storage/html-patcher.ts';
+
+// A percentage minimum inside a block with only min-height resolves against
+// an indefinite height. A single grid track fills spare space and can still
+// grow with a reading page. Do not regroup unrelated siblings or imports.
+export function reflowSurfaceCss(board: BoardEntry) {
+  if (board.platform !== 'web' || board.tags?.includes('source-layout')) return '';
+  const content = ':not(style,script,template,meta,link)';
+  return `@layer reset {
+    :where(.ag-board-root:has(> [data-mobile-layout="reflow"]:not([data-doc-type])):not(:has(> ${content} ~ ${content}))) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }`;
+}
+
+export function mobileReflow(board: BoardEntry, html: string) {
+  return (board.platform === 'ios' || board.platform === 'android') && requestsMobileReflow(html);
+}
 
 export function previewLayout(board: BoardEntry, html: string) {
   // Ignore device mockups embedded in a web page. Only its outer stage sets the mode.
@@ -7,6 +26,32 @@ export function previewLayout(board: BoardEntry, html: string) {
   const framed = device || /^<ag-window-frame\b/i.test(tag);
   const mobile = device || ['ios', 'android', 'miniprogram'].includes(board.platform);
   const paper = /^<ag-doc-page\b/i.test(tag) || /\sdata-doc-type=["'](?:poster|flier|print)["']/i.test(tag);
+  // Reflow only an authored outer container. Fixed game and timeline stages
+  // retain their original coordinates unless their surrounding UI opts in.
+  if ((board.platform === 'game' || board.platform === 'motion') && requestsMobileReflow(html)) {
+    return {
+      fit: false, framed, mobile, bootstrap: '', rules: '',
+      sizing: `
+        width: min(100%, ${board.w}px);
+        min-width: 0;
+        min-height: 100dvh;
+        container-type: inline-size;
+        zoom: 1;`,
+    };
+  }
+  // Keep the canvas size at wide widths. A smaller window changes the actual
+  // containing block so the board's own responsive rules can run without zoom.
+  if (mobileReflow(board, html)) return {
+    fit: false, framed, mobile, bootstrap: '', rules: '',
+    sizing: `
+      flex: none;
+      width: min(100%, ${board.w}px);
+      min-width: 0;
+      height: min(100dvh, ${board.h}px);
+      container-type: size;
+      overflow: auto;
+      zoom: 1;`,
+  };
   const fit = mobile || paper || /^<ag-deck-stage\b/i.test(tag) || !['doc', 'web'].includes(board.platform);
   const intrinsic = /^<ag-(?:doc-page|miniprogram-frame|motion-stage)\b/i.test(tag);
   const x = board.frameInsets?.x ?? 0;
@@ -34,7 +79,11 @@ export function previewLayout(board: BoardEntry, html: string) {
 
   return {
     fit, framed, mobile, sizing,
-    rules: fit ? fixedRules : reflowRules,
+    // At the authored size a native imported layout must retain the author's wrapping and media rules.
+    // A narrower viewport may still need the reading-surface fallbacks.
+    rules: fit ? fixedRules : board.tags?.includes('source-layout')
+      ? `@media (width < ${board.w}px) {\n${reflowRules}\n}`
+      : reflowRules,
     bootstrap: fit && intrinsic ? measureStarter : '',
   };
 }

@@ -16,6 +16,7 @@
 import { copyTextToClipboard, escapeHtml, escapeHtmlAttr, formatPlatformLabel } from './dom-utils.ts';
 import { CSS_CASCADE_LAYER_ORDER } from '../engine/constants.ts';
 import { resolveBoardSurfaceMode } from '../engine/board-mounter.ts';
+import { cgModes, type OpenDesignPrompt } from './design-mode.ts';
 
 export type HubTab = 'projects' | 'drafts';
 export type HubSourceFilter = 'all' | 'linked' | 'unlinked' | 'repo' | 'standalone' | 'archived';
@@ -153,7 +154,7 @@ export interface ProjectsHubHost {
   onOpenProjectCanvas: (project: HubProjectItem, focusBoardId?: string) => Promise<void>;
   onBindProjectToChat: (project: HubProjectItem) => Promise<void>;
   onStartChatForProject: (project: HubProjectItem) => Promise<HubStartChatResult | void>;
-  onOpenBananaDesign: () => void;
+  onOpenDesign: OpenDesignPrompt;
   onCreateProject: (params: {
     name: string;
     storage: 'standalone' | 'repo';
@@ -819,6 +820,7 @@ export class ProjectsHubController {
             </svg>
           </button>
           <button type="button" class="hub-icon-btn" id="hub-btn-theme" aria-label="Toggle theme" title="Toggle Dark / Light"></button>
+          <button type="button" class="hub-ghost-btn" id="hub-btn-game-cg" title="Open Game &amp; CG in the current canvas">${escapeHtml(cgModes.auto.label)}</button>
           <button type="button" class="hub-primary-btn" id="hub-btn-new-project">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M8 3.25V12.75M3.25 8H12.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
@@ -853,6 +855,11 @@ export class ProjectsHubController {
       this.syncThemeButton();
     }, { signal });
     this.root.querySelector('#hub-btn-new-project')?.addEventListener('click', () => this.openNewProjectModal(), { signal });
+
+    this.root.querySelector('#hub-btn-game-cg')?.addEventListener('click', () => {
+      this.close();
+      this.host.onOpenDesign({ mode: 'auto', banana: false });
+    }, { signal });
 
     const searchInput = this.root.querySelector<HTMLInputElement>('#hub-search-input');
     const clearBtn = this.root.querySelector<HTMLButtonElement>('#hub-search-clear');
@@ -2474,7 +2481,7 @@ export class ProjectsHubController {
       if (this.modal !== creating) return;
       this.modal = null;
       this.close();
-      if (creating.banana) this.host.onOpenBananaDesign();
+      if (creating.banana) this.host.onOpenDesign({ banana: true });
     } else {
       if (this.modal?.kind === 'new-project') {
         this.modal.busy = false;

@@ -100,3 +100,31 @@ test('real preview distinguishes early hits, correct contact, frozen frames and 
     assert.ok(report.findings.some(f => f.boardId === 'broken' && f.id === 'ACTION-ERROR'));
     assert.equal(report.passed, false);
   });
+
+test(
+  'single unmodified shortcuts dispatch the same physical key on press and release',
+  { skip: !findChromiumBinary() },
+  async (t) => {
+    const root = workspace(t);
+    const boardId = 'keys';
+    const html = '<output data-ue-id="result">Ready</output>';
+    const logicJs = `
+      const report = e => boardRoot.querySelector('output').textContent = [e.type,e.code,e.key].join('/');
+      window.onkeydown = report;
+      window.onkeyup = report;`;
+    upsertBoard(root, { id: boardId, platform: 'ios', html, logicJs });
+    const playbackChecks = ['l', 'e', 'f', '3'].flatMap((key) => {
+      const code = key === '3' ? 'Digit3' : 'Key' + key.toUpperCase();
+      return [
+        { boardId, keyDown: key, expect: { ueId: 'result', text: 'keydown/' + code + '/' + key } },
+        { boardId, keyUp: code, expect: { ueId: 'result', text: 'keyup/' + code + '/' + key } },
+      ];
+    });
+    const report = await runDesignProbe(root, { layers: [3], playbackChecks });
+    assert.equal(report.playback?.length, 8);
+    assert.ok(
+      report.playback.every((r) => r.passed),
+      JSON.stringify(report.playback),
+    );
+  },
+);

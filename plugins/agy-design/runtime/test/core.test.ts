@@ -358,6 +358,16 @@ describe('6-Stage Zero-CDN Board Compiler', () => {
 });
 
 describe('Build Bundler, Doctor & MCP JSON-RPC Server', () => {
+  it('retains meaningful whitespace when compacting type padding', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'design-padding-'));
+    try {
+      writeFileSync(join(dir,'sample.ts'), 'export const title: string = "A    B";\nexport const note: string = `line\\n  padded  文本`;');
+      const bundle=bundleDirectoryToIife(dir,['./sample.js'],'__PAD__');
+      assert.ok(bundle.includes('"A    B"') && bundle.includes('  padded  文本'));
+      assert.ok(!bundle.includes('title         ='));
+    } finally { rmSync(dir,{recursive:true,force:true}); }
+  });
+
   it('bundles ESM modules into collision-free offline IIFE via build.mjs', () => {
     const dir = makeTempDir('ag-bundle-');
     writeFileSync(
@@ -411,8 +421,10 @@ describe('Build Bundler, Doctor & MCP JSON-RPC Server', () => {
       };
     };
 
-    assert.equal(toolsRes.result.tools.length, 42, `Expected 42 registered MCP tools, got ${toolsRes.result.tools.length}`);
+    assert.equal(toolsRes.result.tools.length, 44, `Expected 44 registered MCP tools, got ${toolsRes.result.tools.length}`);
 
+    assert.ok(toolsRes.result.tools.some(t=>t.name==='design_set_direction'));
+    assert.ok(toolsRes.result.tools.some(t=>t.name==='design_record_review'));
     const openTool = toolsRes.result.tools.find((t) => t.name === 'design_open_canvas');
     assert.ok(openTool);
     const agUi = openTool._meta?.['com.google.antigravity/ui'] as { entrypoints: Array<Record<string, unknown>> };

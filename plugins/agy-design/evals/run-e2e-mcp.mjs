@@ -35,6 +35,7 @@ const EXPECTED_PACKS = [
   'android-m3@expressive',
   'apple-ios-base',
   'apple-ios@26-liquid-glass',
+  'art-direction',
   'dribbble-craft',
   'editorial-paper',
   'expressive-consumer',
@@ -279,7 +280,13 @@ async function main() {
       for (const expected of EXPECTED_PACKS) {
         assert.ok(availableIds.includes(expected), `Missing pack: ${expected}`);
       }
-      assert.equal(availableIds.length, 14, `Expected 14 packs, got ${availableIds.length}`);
+      assert.deepEqual(availableIds, [...EXPECTED_PACKS].sort());
+      const { data: sceneData } = await client.callTool('design_list_packs', {
+        workspaceRoot: ws, scene: 'poster', taskKind: 'create',
+      });
+      assert.equal(sceneData.study.pack, 'art-direction');
+      assert.equal(sceneData.study.routes.length, 2);
+      assert.equal(packsData.study, undefined);
       const warnings = packsData.resolved?.warnings ?? [];
       assert.equal(warnings.length, 0, `Unexpected pack resolve warnings: ${warnings.join('; ')}`);
 

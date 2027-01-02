@@ -100,8 +100,18 @@ export interface BoardEntry {
   hidden?: boolean;
   status?: BoardStatus;
   zone?: BoardZone;
+  /** An explicitly paired snapshot, not a live alias of the editable source. */
+  themePair?: {
+    sourceId: string;
+    sourceUid?: string;
+    mode: 'light' | 'dark';
+    approvedTargets?: Record<string, { id:string; uid:string }>;
+    copiedLayers?: Partial<Record<'html'|'css'|'logicJs',string>>;
+    sourceLayers?: Partial<Record<'html'|'css'|'logicJs',string>>;
+  };
   tags?: string[];
   approvedContentHash?: string;
+  approvedBuild?: string;
   approvedAt?: string;
   approvedBy?: string;
   statusNote?: string;
@@ -147,6 +157,7 @@ export interface FlowBranch {
 }
 
 export interface FlowEdge {
+  inferred?: boolean;
   id: string;
   sourceBoardId: string;
   sourceUeId?: string;
@@ -530,6 +541,7 @@ export interface AssetManifest {
 }
 
 export interface ComponentMeta {
+  styleScope?: 'global' | 'consumers';
   name: string;
   file: string;
   version: number;
@@ -626,6 +638,8 @@ export interface PackRule {
 
 export interface AvailablePackSummary {
   id: string;
+  scenes?: string[];
+  practices?: string[];
   kind: 'platform' | 'aesthetic';
   era?: string;
   extends?: string;
@@ -785,6 +799,7 @@ export interface DoctorReport {
     editablePptx: 'full-cdp' | 'html-fallback';
     vectorPdf: boolean;
     threeJs3d: boolean;
+    webgl2Preview: 'requires-draw-check' | 'html-only';
     blender3d: boolean;
     videoEncode: boolean;
   };
@@ -841,6 +856,7 @@ export interface ClaudeImportBoardResult {
 }
 
 export interface ClaudeImportReport {
+  links?: {mapped:number;unresolved:number;unsupportedScripts:number};
   ok: boolean;
   dryRun: boolean;
   detectedMode: 'html' | 'bundle' | 'images';

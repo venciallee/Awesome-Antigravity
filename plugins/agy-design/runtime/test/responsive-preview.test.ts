@@ -31,6 +31,24 @@ test('offscreen list rows cannot cover a sibling, visible and internal collision
     assert.equal(v.issues.includes('VIEWPORT-OVERLAP'), v.boardId !== 'scrolling', JSON.stringify(v));
   }
 });
+test('paint outside a shrinking row gives measured advice only for a flex scroll column', {skip:!chromePath}, async t=>{
+  const ws=mkdtempSync(join(tmpdir(),'agy-flex-review-'));
+  t.after(()=>rmSync(ws,{recursive:true,force:true}));
+  for(const id of ['compact','natural','normal']) {
+    upsertBoard(ws, {id,platform:'web',w:580,h:600,
+      html:'<main><p>Start</p><div data-ue-id="status"><span data-ue-id="info">First line<br>Second line<br>Third line</span></div><p>Finish</p></main>',
+      css:'main{display:flex;flex-direction:column;width:280px;height:104px;overflow-y:'+(id==='normal'?'visible':'auto')+
+        ';font:18px/26px sans-serif}p{margin:0;flex:0 0 39px}div[data-ue-id="status"]{display:flex;align-items:center;min-height:26px;flex-shrink:'+(id==='natural'?'0':'1')+'}'
+    });
+  }
+  const r=await runDesignProbe(ws,{pluginRoot,layers:[3]});
+  const overlap=(id:string)=>r.findings.find(f=>f.boardId===id&&f.id==='VIEWPORT-OVERLAP');
+  assert.match(overlap('compact')?.message??'',/spans .*shrinkable row/);
+  assert.match(overlap('compact')?.fixHint??'',/flex-shrink/);
+  assert.equal(overlap('natural'),undefined);
+  assert.ok(overlap('normal')&&!overlap('normal')?.fixHint?.includes('flex-shrink'));
+});
+
 const doc = {
   id: 'overview', platform: 'doc', w: 1200, h: 920,
   html: `<main data-doc-type="design-rfc"><header><div><h1>阅读计划 Reading list for this month</h1></div>
